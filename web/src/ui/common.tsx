@@ -892,7 +892,7 @@ export function useBlobUrl(id: string | undefined): { url?: string; done: boolea
       setResult({ id, url: cached, done: true });
       return;
     }
-    setResult({ id, done: false });
+    if (round === 0) setResult({ id, done: false });
     // Offline, it keeps loading until the connection returns.
     if (!online) return;
     void (async () => {

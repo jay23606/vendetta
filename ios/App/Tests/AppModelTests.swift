@@ -174,16 +174,14 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.state.topics["t-master"]?.currentTool)
     }
 
-    /// A drawn picture whose fetch was refused, as while its worker restarted,
-    /// is offered again once the chats change, so its row shows it without a reload.
-    func testARefusedPictureIsOfferedAgainWhenTheChatsChange() async throws {
+    /// A drawn picture whose fetch was refused stays failed across ordinary chat
+    /// changes and is offered again only on reconnect (or a new blob ID).
+    func testARefusedPictureStaysFailedUntilReconnect() async throws {
         MockSocket.drawsPictures = true
         MockSocket.picturesWithheld = true
-        AppModel.fetchAgain = 0
         defer {
             MockSocket.drawsPictures = false
             MockSocket.picturesWithheld = false
-            AppModel.fetchAgain = 10
         }
         let model = model()
         model.start()
@@ -195,9 +193,12 @@ final class AppModelTests: XCTestCase {
         model.gaveUpFetch(id)
         XCTAssertNil(model.fetchRounds[id])
         MockSocket.picturesWithheld = false
-        // Another chat changes: the picture is offered again, and its fetch now succeeds.
+        // Ordinary chat changes do not re-request failed pictures.
         let removed = await model.setPicture(topic: "t-coach")
         XCTAssertTrue(removed)
+        XCTAssertNil(model.fetchRounds[id])
+        // Reconnect (a fresh welcome) offers the failed picture again.
+        model.reconnect()
         let offered = await wait { model.fetchRounds[id] == 1 }
         XCTAssertTrue(offered)
         let url = await model.blobURL(id)

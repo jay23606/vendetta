@@ -62,8 +62,6 @@ import { draftAfter } from "../kit/forward";
 import { type UiContribution, pageLink } from "../kit/ui";
 
 const FETCH_PREFIX = "fetch:";
-/** How long a given-up fetch waits before a change of the chats offers it again. */
-const fetchAgainMs = () => testMs("FETCH_AGAIN", 10_000);
 
 /** Hears a page's new saved value. */
 export type PageStateListener = (value: unknown) => void;
@@ -603,8 +601,8 @@ export class AppStore {
   private blobWaiters = new Map<string, ((url: string | undefined) => void)[]>();
   /** Each pending fetch's deadline: a reply lost to a reconnect fails it, never a later fetch of the same attachment. */
   private blobDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Attachments a view gave up fetching, with when: asked again once the chats change `fetchAgainMs` later. */
-  private unfetched = new Map<string, number>();
+  /** Attachments a view gave up fetching: offered again only on reconnect (or a new blob ID). */
+  private unfetched = new Set<string>();
   /** How often each given-up attachment was offered again: a view showing it fetches once more when this grows. */
   readonly fetchRounds = new Map<string, number>();
   private localUploads = new Map<string, Outgoing[]>();
@@ -1358,8 +1356,8 @@ export class AppStore {
       this.carry(this.carryFrom);
     }
     if (this.state.topics !== topicsBefore) this.openPendingPush();
-    // What failed while a worker restarted or the relay moved is there again once the chats move: no reload needed.
-    if (this.unfetched.size && (this.state.topics !== topicsBefore || frame.type === "welcome")) this.fetchAgain();
+    // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
+    if (this.unfetched.size && frame.type === "welcome") this.fetchAgain();
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
     // Sandbox projects are reread as a job to make, remove, or recreate one starts and ends, so home shows it building, then ready.
     for (const instance of chat.changedProjectJobs(jobsBefore, this.state.jobs)) void this.refreshSandboxes(instance);
@@ -2613,15 +2611,14 @@ export class AppStore {
     });
   }
 
-  /** A view stopped trying to fetch `id`: it is offered again on a later change of the chats. */
+  /** A view stopped trying to fetch `id`: stays failed until a reconnect (or a new blob ID). */
   gaveUpFetch(id: string) {
-    this.unfetched.set(id, Date.now());
+    this.unfetched.add(id);
   }
 
-  /** Offers again each attachment given up on at least `fetchAgainMs` ago. */
-  private fetchAgain(now = Date.now()) {
-    for (const [id, at] of [...this.unfetched]) {
-      if (now - at < fetchAgainMs()) continue;
+  /** Offers again each attachment given up on before a reconnect. */
+  private fetchAgain() {
+    for (const id of [...this.unfetched]) {
       this.unfetched.delete(id);
       this.fetchRounds.set(id, (this.fetchRounds.get(id) ?? 0) + 1);
     }

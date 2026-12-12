@@ -608,11 +608,10 @@ final class AppModel {
     @ObservationIgnored private var blobWaiters: [String: [CheckedContinuation<URL?, Never>]] = [:]
     /// Each pending fetch's try, so a reply lost to a reconnect fails it, never a later fetch of the same attachment.
     @ObservationIgnored private var fetchTries: [String: Int] = [:]
-    /// Attachments a view gave up fetching, with when: offered again once the chats change `fetchAgain` later.
-    @ObservationIgnored private var unfetched: [String: Date] = [:]
+    /// Attachments a view gave up fetching: offered again only on reconnect (or a new blob ID).
+    @ObservationIgnored private var unfetched: Set<String> = []
     /// How often each given-up attachment was offered again: a view showing it fetches once more when this grows.
     private(set) var fetchRounds: [String: Int] = [:]
-    nonisolated(unsafe) static var fetchAgain: TimeInterval = 10
     @ObservationIgnored private var localUploads: [String: [OutgoingAttachment]] = [:]
     /// Pending `media` requests by blob, and the grants this device holds.
     @ObservationIgnored var mediaWaiters: [String: [CheckedContinuation<MediaGrant, Never>]] = [:]
@@ -1405,8 +1404,8 @@ final class AppModel {
             sendLiveActivities()
         }
         if opening != nil && !changes.topics.isEmpty { openCreated() }
-        // What failed while a worker restarted or the relay moved is there again once the chats move: no reload needed.
-        if !unfetched.isEmpty, !changes.topics.isEmpty || events.contains(where: { $0["type"] == "welcome" }) {
+        // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
+        if !unfetched.isEmpty, events.contains(where: { $0["type"] == "welcome" }) {
             offerFetchesAgain()
         }
         if !markSends.isEmpty, !changes.isEmpty { settleAcceptedMarks() }
@@ -1482,7 +1481,7 @@ final class AppModel {
                 }
             case .blob(let id, let mime, let data, _):
                 let url = blobs.store(id: id, data: data, mime: mime)
-                unfetched[id] = nil
+                unfetched.remove(id)
                 blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: url) }
             case .tasks(let list):
                 tasks = list
@@ -2502,17 +2501,17 @@ final class AppModel {
         blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: nil) }
     }
 
-    /// A view stopped trying to fetch `id`: it is offered again on a later change of the chats.
+    /// A view stopped trying to fetch `id`: stays failed until a reconnect (or a new blob ID).
     func gaveUpFetch(_ id: String) {
-        unfetched[id] = Date()
+        unfetched.insert(id)
     }
 
-    /// Offers again each attachment given up on at least `fetchAgain` ago.
-    private func offerFetchesAgain(now: Date = Date()) {
-        for (id, at) in unfetched where now.timeIntervalSince(at) >= Self.fetchAgain {
-            unfetched[id] = nil
+    /// Offers again each attachment given up on before a reconnect.
+    private func offerFetchesAgain() {
+        for id in unfetched {
             fetchRounds[id, default: 0] += 1
         }
+        unfetched.removeAll()
     }
 
     // MARK: Alerts

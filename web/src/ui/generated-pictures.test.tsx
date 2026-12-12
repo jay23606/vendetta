@@ -34,8 +34,8 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a h
   go("#/topic/t2");
   const again = user;
   const lead = within(await screen.findByRole("main", { name: "Fix the HUD resize" }));
-  await waitFor(() => expect(document.querySelector(".chat__head .chat-mark")).not.toBeNull());
-  expect(document.querySelector(".chat__head .chat-mark img")).toBeNull();
+  await waitFor(() => expect(document.querySelector(".chat__head .manager-mark")).not.toBeNull());
+  expect(document.querySelector(".chat__head .manager-mark img")).toBeNull();
   await again.click(lead.getByRole("button", { name: "More" }));
   await again.click(await screen.findByRole("menuitem", { name: "Change picture…" }));
   const picker = within(await screen.findByRole("dialog", { name: "Chat picture" }));
@@ -74,32 +74,25 @@ test("history rows show their pictures as chat rows do: the drawn one of a chat-
   expect(history("Old pricing experiment")).toHaveClass("is-plain");
 });
 
-test("a picture whose fetches were refused, as while its worker restarted, shows once the chats change, without a reload", async () => {
-  (globalThis as unknown as { VENDETTA_TEST: Record<string, unknown> }).VENDETTA_TEST = { FETCH_AGAIN_MS: 0 };
-  try {
-    await openApp("#/", { before: () => mock("/pictures-withheld?on=1") });
-    const picture = () => mark("Web client parity").querySelector("img.avatar__image");
-    // Each drawn picture is asked three times, then given up.
-    const asked = () => {
-      const counts = new Map<string, number>();
-      for (const frame of sentFrames(["fetch"])) if (String(frame.blob).startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
-      return counts.size ? Math.min(...counts.values()) : 0;
-    };
-    await waitFor(() => expect(asked()).toBeGreaterThanOrEqual(3), { timeout: 8000 });
-    expect(picture()).toBeNull();
-    await mock("/pictures-withheld?on=0");
-    // Another chat changes in place, its rows staying put: the picture is asked again.
-    let pinned = 0;
-    await waitFor(
-      async () => {
-        pinned += 1;
-        const pins = [{ page: `plan-${pinned}`, title: "Plan", blob: `page-plan-${pinned}` }];
-        await fetch(`${MOCK}/live`, { method: "POST", body: JSON.stringify({ topic: "t2", pins }) });
-        expect(picture()).not.toBeNull();
-      },
-      { timeout: 8000, interval: 500 },
-    );
-  } finally {
-    delete (globalThis as unknown as { VENDETTA_TEST?: unknown }).VENDETTA_TEST;
-  }
+test("a picture whose fetches fail stays failed across chat changes until reconnect", async () => {
+  await openApp("#/", { before: () => mock("/pictures-withheld?on=1") });
+  const picture = () => mark("Web client parity").querySelector("img.avatar__image");
+  // Each drawn picture is asked three times, then given up.
+  const asked = () => {
+    const counts = new Map<string, number>();
+    for (const frame of sentFrames(["fetch"])) if (String(frame.blob).startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
+    return counts;
+  };
+  await waitFor(() => expect(asked().size && Math.min(...asked().values())).toBeGreaterThanOrEqual(3), { timeout: 8000 });
+  expect(picture()).toBeNull();
+  const afterGiveUp = new Map(asked());
+  await mock("/pictures-withheld?on=0");
+  // Ordinary chat changes do not re-request failed pictures or flicker them.
+  await fetch(`${MOCK}/live`, { method: "POST", body: JSON.stringify({ topic: "t2", pins: [{ page: "plan-1", title: "Plan", blob: "page-plan-1" }] }) });
+  await waitFor(() => expect(row("Fix the HUD resize")).toBeTruthy());
+  expect(asked()).toEqual(afterGiveUp);
+  expect(picture()).toBeNull();
+  // On reconnect (new welcome), failed pictures are fetched again and show.
+  await mock("/restart");
+  await waitFor(() => expect(picture()).not.toBeNull(), { timeout: 8000 });
 }, 20_000);
