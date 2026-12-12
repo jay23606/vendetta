@@ -1618,7 +1618,6 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
         labels,
         [
             "Search in chat",
-            "Pin",
             "Mute",
             "Keep",
             "Make Ephemeral",
@@ -1635,9 +1634,9 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
     assert!(screen.contains("This chat · 1–9 or ↑↓ Enter"), "{screen}");
-    // 3 mutes it as the apps do.
+    // 2 mutes it as the apps do.
     view.model.outbox.clear();
-    press(&mut view, KeyCode::Char('3'));
+    press(&mut view, KeyCode::Char('2'));
     assert!(view.chat_menu.is_none());
     let sent = view.model.outbox.clone();
     assert!(
@@ -1648,7 +1647,7 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
     );
     // ↓ to the plugin's item and Enter: its ui_action, with this chat.
     view.key(alt_period);
-    for _ in 0..10 {
+    for _ in 0..9 {
         press(&mut view, KeyCode::Down);
     }
     press(&mut view, KeyCode::Enter);

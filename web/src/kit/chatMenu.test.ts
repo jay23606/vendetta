@@ -7,24 +7,24 @@ const fixture = Object.values(
 
 describe("a chat's menu", () => {
   test("on a chat row: a voice note first, then its other actions", () => {
-    expect(chatMenu({ unread: true })).toEqual(["voice", "pin", "mute", "keep", "ephemeral", "read", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "restart", "stop", "delete"]);
+    expect(chatMenu({ unread: true })).toEqual(["voice", "mute", "keep", "ephemeral", "read", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "restart", "stop", "delete"]);
     // Without transcription, neither a voice note nor voice mode.
-    expect(chatMenu({ unread: true, voice: false })).toEqual(["pin", "mute", "keep", "ephemeral", "read", RULE, "usage", "terminal", "rename", "picture", "managers", RULE, "restart", "stop", "delete"]);
+    expect(chatMenu({ unread: true, voice: false })).toEqual(["mute", "keep", "ephemeral", "read", RULE, "usage", "terminal", "rename", "picture", "managers", RULE, "restart", "stop", "delete"]);
     expect(chatMenu({ window: true, voice: false }).slice(0, 2)).toEqual(["open", RULE]);
   });
 
   test("on the board: its chat and a voice note first, then Interrupt and the rest in their order, the voice note not again", () => {
     const items = chatMenu({ window: true, interrupt: true, unread: true });
-    expect(items).toEqual(["open", "voice", RULE, "interrupt", RULE, "pin", "mute", "keep", "ephemeral", "read", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "restart", "stop", "delete"]);
+    expect(items).toEqual(["open", "voice", RULE, "interrupt", RULE, "mute", "keep", "ephemeral", "read", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "restart", "stop", "delete"]);
     const actions = items.filter((item) => item !== RULE);
     expect(new Set(actions).size).toBe(actions.length);
   });
 
   test("a manager's changes what its agents run on and stops managing; a member's leaves its team", () => {
-    expect(chatMenu({ manager: true })).toEqual(["voice", "pin", "mute", "keep", "ephemeral", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "teamChoices", "stopManaging", RULE, "restart", "stop", "delete"]);
+    expect(chatMenu({ manager: true })).toEqual(["voice", "mute", "keep", "ephemeral", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "teamChoices", "stopManaging", RULE, "restart", "stop", "delete"]);
     expect(chatMenu({ member: true })).toContain("removeFromManager");
     // A sub-manager leaves its manager's team and keeps its own; releasing it never dissolves that.
-    expect(chatMenu({ member: true, manager: true })).toEqual(["voice", "pin", "mute", "keep", "ephemeral", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "removeFromManager", "teamChoices", RULE, "restart", "stop", "delete"]);
+    expect(chatMenu({ member: true, manager: true })).toEqual(["voice", "mute", "keep", "ephemeral", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "removeFromManager", "teamChoices", RULE, "restart", "stop", "delete"]);
     expect(chatMenu({ member: true })).not.toContain("teamChoices");
     // The Master is never in a team.
     expect(chatMenu({ master: true, manager: true })).not.toContain("teamChoices");
@@ -36,7 +36,7 @@ describe("a chat's menu", () => {
   });
 
   test("Master's is never renamed, kept, or deleted, and an agent no longer there is not stopped", () => {
-    expect(chatMenu({ window: true, interrupt: true, master: true, live: false })).toEqual(["open", "voice", RULE, "interrupt", RULE, "pin", "mute", RULE, "usage", "terminal", "voiceMode", "picture"]);
+    expect(chatMenu({ window: true, interrupt: true, master: true, live: false })).toEqual(["open", "voice", RULE, "interrupt", RULE, "mute", RULE, "usage", "terminal", "voiceMode", "picture"]);
   });
 
   test("only a declared agent or the Master is never ephemeral", () => {
@@ -45,23 +45,23 @@ describe("a chat's menu", () => {
   });
 
   test("a declared agent's file names it and keeps its team: no rename, no leaving it, no stop managing; Start while paused or failed", () => {
-    expect(chatMenu({ declared: true, member: true, manager: true })).toEqual(["voice", "pin", "mute", "keep", RULE, "usage", "terminal", "voiceMode", "picture", RULE, "teamChoices", RULE, "restart", "stop", "delete"]);
+    expect(chatMenu({ declared: true, member: true, manager: true })).toEqual(["voice", "mute", "keep", RULE, "usage", "terminal", "voiceMode", "picture", RULE, "teamChoices", RULE, "restart", "stop", "delete"]);
     expect(chatMenu({ declared: true, manager: true })).not.toContain("stopManaging");
     expect(chatMenu({ declared: true, startable: true, live: false }).slice(-3)).toEqual([RULE, "start", "delete"]);
     // Only a declared agent starts here.
     expect(chatMenu({ startable: true })).not.toContain("start");
   });
 
-  test("another worker's, out of reach, is read-only: pin, mute, read, and nothing that changes it", () => {
+  test("another worker's, out of reach, is read-only: mute, read, and nothing that changes it", () => {
     const menu = chatMenu({ unreachable: true, unread: true, interrupt: true });
-    expect(menu).toEqual(["pin", "mute", "read", RULE, "usage"]);
+    expect(menu).toEqual(["mute", "read", RULE, "usage"]);
   });
 
   test("a shared chat's lists what a shared project gives, never the sharer's own actions", () => {
     const shared = { by: "Georgi", state: "linked" } as const;
-    expect(chatMenu({ interrupt: true, manager: true, member: true, shared })).toEqual(["interrupt", RULE, "voice", "pin", "mute", RULE, "usage", "terminal", "voiceMode"]);
+    expect(chatMenu({ interrupt: true, manager: true, member: true, shared })).toEqual(["interrupt", RULE, "voice", "mute", RULE, "usage", "terminal", "voiceMode"]);
     // Out of reach, nothing that writes.
-    expect(chatMenu({ interrupt: true, shared: { ...shared, state: "unreachable" } })).toEqual(["pin", "mute", RULE, "usage", "terminal"]);
+    expect(chatMenu({ interrupt: true, shared: { ...shared, state: "unreachable" } })).toEqual(["mute", RULE, "usage", "terminal"]);
   });
 
 });
