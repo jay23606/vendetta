@@ -103,6 +103,10 @@ pub struct AgentDialog {
 #[serde(deny_unknown_fields)]
 pub struct InterruptAgent {
     pub id: String,
+    /// Send now: only while a prompt the agent's bridge holds for it still
+    /// waits; one that already joined the turn leaves it running (`taken`).
+    #[serde(default, skip_serializing_if = "off")]
+    pub held: bool,
 }
 
 request!(InterruptAgent = "interrupt_agent" => Interrupted);

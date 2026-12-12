@@ -1583,6 +1583,7 @@ test('a prompt sent mid-turn joins the next root tool result as typed input does
 });
 
 const held = (n, text) => ({ id: String(n).repeat(32), text });
+const heldOf = held;
 
 test('a prompt held when Vendetta interrupts a running tool runs right after the turn, not inside the refused result', async () => {
   const { bridge, $ } = fixture();
@@ -1611,6 +1612,83 @@ test('a prompt held when Vendetta interrupts a running tool runs right after the
   bridge.currentTurn = 'next';
   store = { value: [held(2, 'later')], version: store.version };
   assert.equal((await bridge.deliverHeld($, row, async e => e)).message.content.length, 2);
+});
+
+test('Send now interrupts only while a prompt is still held: one that joined the turn first leaves it running', async () => {
+  const settled = calls => calls.filter(call => call.url.endsWith('/settle')).map(call => call.body.status);
+  const sendNow = { id: commandId, session_id: 'session', op: 'interrupt', held: true };
+  const storeOf = value => {
+    let store = { value, version: 1 };
+    const gate = { write: null };
+    return {
+      held: {
+        get: async () => store,
+        set: async (value, version) => {
+          if (gate.write) await gate.write;
+          return version === store.version ? (store = { value, version: version + 1 }, { isSet: true }) : { isSet: false };
+        },
+      },
+      gate,
+      value: () => store.value,
+    };
+  };
+  const running = (bridge, $) => {
+    bridge.currentTurn = 'turn';
+    bridge.state = 'running';
+    $.clock = { after: () => ({ cancel: () => {} }) };
+  };
+  const row = { message: { content: [{ type: 'tool_result', tool_use_id: 'bash', content: 'done' }] } };
+
+  // Already joined: nothing held, so the turn runs on and nothing is refused.
+  {
+    const { bridge, $, calls } = fixture();
+    const held = storeOf([]);
+    $.held = held.held;
+    const aborts = [];
+    $.turn = { abort: async args => { aborts.push(args); } };
+    running(bridge, $);
+    const refusals = [];
+    bridge.tools.set('bash', { tool: 'Bash', interrupt: result => refusals.push(result) });
+    await bridge.dispatch($, sendNow, bridge.socket);
+    assert.deepEqual(settled(calls), ['taken']);
+    assert.deepEqual(aborts, []);
+    assert.deepEqual(refusals, []);
+    assert.equal(bridge.refusesCall({ tool_use_id: 'next' }), null, 'the turn goes on');
+    assert.equal(bridge.pending, null);
+  }
+
+  // The join is writing when the press arrives: the interrupt waits for it, then leaves the turn running.
+  {
+    const { bridge, $, calls } = fixture();
+    const held = storeOf([heldOf(1, 'answer this')]);
+    $.held = held.held;
+    $.turn = { abort: async () => { throw new Error('nothing is aborted'); } };
+    running(bridge, $);
+    const write = deferred();
+    held.gate.write = write.promise;
+    const joining = bridge.deliverHeld($, row, async e => e);
+    const interrupting = bridge.dispatch($, sendNow, bridge.socket);
+    write.resolve();
+    const joined = await joining;
+    await interrupting;
+    assert.equal(joined.message.content.length, 2, 'the prompt joined the turn');
+    assert.deepEqual(settled(calls), ['taken']);
+    assert.equal(bridge.refusesCall({ tool_use_id: 'next' }), null);
+  }
+
+  // Still held: the turn stops, and the prompt runs as the next one.
+  {
+    const { bridge, $, calls } = fixture();
+    const held = storeOf([heldOf(2, 'send this now')]);
+    $.held = held.held;
+    const aborts = [];
+    $.turn = { abort: async args => { aborts.push(args); bridge.currentTurn = null; } };
+    running(bridge, $);
+    await bridge.dispatch($, sendNow, bridge.socket);
+    assert.deepEqual(aborts, [{ turnId: 'turn' }]);
+    assert.deepEqual(settled(calls), ['accepted']);
+    assert.deepEqual(held.value().map(({ text }) => text), ['send this now']);
+  }
 });
 
 test('prompts held when the turn ends without a tool result run next, once, and are read', { timeout: 2000 }, async () => {

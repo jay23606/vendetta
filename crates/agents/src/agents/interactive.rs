@@ -183,7 +183,11 @@ enum Operation<'a> {
     Text {
         text: &'a str,
     },
-    Interrupt,
+    Interrupt {
+        /// Send now: only while a prompt the bridge holds still waits.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        held: bool,
+    },
     Approve {
         approval_id: &'a str,
         allow: bool,
@@ -207,6 +211,19 @@ struct ImagePayload<'a> {
 
 #[derive(Debug)]
 struct Rejected(&'static str, Refusal);
+
+/// A Send now interrupt its bridge left unsent: the prompts it was for
+/// already joined the running turn, which goes on with them.
+#[derive(Debug)]
+pub struct Taken;
+
+impl std::fmt::Display for Taken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("The running turn already took the waiting prompts")
+    }
+}
+
+impl std::error::Error for Taken {}
 
 /// A command its bridge refused unrun because it opens a panel only the
 /// agent's terminal shows, with the bridge's line saying so.
@@ -585,11 +602,13 @@ pub fn withdraw(agent: &Agent, start: &str, command: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn interrupt(agent: &Agent, start: &str) -> Result<()> {
+/// Ends the agent's running turn natively. `held` (Send now): only while a
+/// prompt its bridge holds still waits; else [`Taken`], and nothing is sent.
+pub fn interrupt(agent: &Agent, start: &str, held: bool) -> Result<()> {
     directory()
         .and_then(|directory| Client::new(agent, start, directory))
         .map_err(|_| rejection("Native interrupt target is unavailable"))?
-        .interrupt()
+        .interrupt(held)
 }
 
 struct Client {
@@ -725,7 +744,7 @@ impl Client {
         Ok(())
     }
 
-    fn interrupt(&self) -> Result<()> {
+    fn interrupt(&self, held: bool) -> Result<()> {
         // Nothing is sent while the bridge is unreachable or a question is open.
         self.inspect()
             .ok()
@@ -733,7 +752,7 @@ impl Client {
             .filter(|inspection| inspection.question.is_none())
             .ok_or_else(|| rejection("Native interrupt preflight was rejected"))?;
         let response = self
-            .exchange(Operation::Interrupt)?
+            .exchange(Operation::Interrupt { held })?
             .context("Native interrupt outcome is unknown")?;
         ensure!(
             response.submitted == Some(true),
@@ -850,6 +869,9 @@ impl Client {
                 }
                 _ => None,
             };
+            if response.rejected == Some(true) && response.error.as_deref() == Some("taken") {
+                return Err(anyhow::Error::new(Taken));
+            }
             if response.rejected == Some(true)
                 && let Some(output) = response
                     .output

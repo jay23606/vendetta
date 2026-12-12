@@ -531,17 +531,28 @@ fn an_interrupt_outlasts_the_mods_turn_end_wait() {
 #[test]
 fn interrupt_needs_a_running_turn_without_a_question() {
     let mut host = host();
-    let interrupt = |host: &Host| {
+    let interrupt_as = |host: &Host, held: bool| {
         let request = External {
             v: 1,
             identity: host.identity.clone(),
-            op: Operation::Interrupt,
+            op: Operation::Interrupt { held },
         };
         host.operation(request, &mut host.response())
     };
+    let interrupt = |host: &Host| interrupt_as(host, false);
     assert!(interrupt(&host).is_err(), "idle");
     host.snapshot.as_mut().unwrap().state = State::Running;
     assert_eq!(interrupt(&host).unwrap(), Some(json!({"op":"interrupt"})));
+    // Send now's asks the Mod to check its held prompts first.
+    assert_eq!(
+        interrupt_as(&host, true).unwrap(),
+        Some(json!({"op":"interrupt","held":true}))
+    );
+    let parsed: External = serde_json::from_value(
+        json!({"v":1,"identity":host.identity,"op":"interrupt","held":true}),
+    )
+    .unwrap();
+    assert!(matches!(parsed.op, Operation::Interrupt { held: true }));
     host.snapshot.as_mut().unwrap().state = State::Input;
     assert!(interrupt(&host).is_err(), "a question is open");
     host.snapshot.as_mut().unwrap().state = State::Approval;
@@ -845,6 +856,29 @@ fn http_rejects_ambiguous_framing() {
         write!(client, "POST /state HTTP/1.1\r\n{header}\r\n\r\n{{}}").unwrap();
         assert!(http(&mut server).is_err());
     }
+}
+#[test]
+fn a_send_now_whose_prompts_the_turn_took_is_refused_as_taken() {
+    let mut host = host();
+    let (stream, client) = UnixStream::pair().unwrap();
+    host.pending = Some(Pending {
+        id: "0123456789abcdef0123456789abcdef".into(),
+        session_id: "session".into(),
+        command: None,
+        stream,
+        deadline: Instant::now() + COMMAND_TIME,
+        dispatched: true,
+        queued: None,
+        submit: false,
+    });
+    host.control("/settle", br#"{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"taken"}"#).unwrap();
+    assert!(host.pending.is_none());
+    let mut reply = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(client), &mut reply).unwrap();
+    let reply: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(reply["ok"], false);
+    assert_eq!(reply["rejected"], true, "nothing was interrupted");
+    assert_eq!(reply["error"], "taken");
 }
 #[test]
 fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {

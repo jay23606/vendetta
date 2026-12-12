@@ -58,7 +58,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
   one run idle still running 4.5 s with no dialog (`/compact`) is accepted, and what
   comes until it has run is held, in order, then goes (owner, 2026-12-02);
   a turn Vendetta interrupts keeps them out of its refused tools' results, so they run
-  as the next turn (the apps' Send now). An interrupt holds until its turn ends: a call
+  as the next turn (Send now: only while one is held). An interrupt holds until its turn ends: a call
   queued behind the refused ones, or streamed after them, is refused before it starts;
   until then a band above Claude's prompt shows them, marked sent from Vendetta.
   The Mod reports each accepted prompt read once it joins or enters Claude's input, and

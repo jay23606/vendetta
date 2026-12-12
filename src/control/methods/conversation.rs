@@ -966,8 +966,11 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
             .get(&args.id)
             .context("Agent identity unavailable")?
             .start;
-        match vendetta_agents::agents::interactive::interrupt(&agent, start) {
+        match vendetta_agents::agents::interactive::interrupt(&agent, start, args.held) {
             Ok(()) => {}
+            Err(error) if error.is::<vendetta_agents::agents::interactive::Taken>() => {
+                return reject(InputBlockReason::Taken);
+            }
             Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {
                 return reject(InputBlockReason::Unavailable);
             }

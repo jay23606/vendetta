@@ -185,6 +185,9 @@ pub enum InputBlockReason {
     TerminalPrompt,
     /// The command opens a panel only the agent's terminal shows; never run.
     TerminalOnly,
+    /// Send now found the message already taken into the running turn, which
+    /// goes on with it; nothing was interrupted.
+    Taken,
 }
 
 impl InputBlockReason {
@@ -213,6 +216,9 @@ impl InputBlockReason {
             Self::Working => "The agent is working on a turn; try again once it is idle.",
             Self::TerminalPrompt => {
                 "A dialog in the agent's terminal holds its input; answer it from its card here, or in the terminal."
+            }
+            Self::Taken => {
+                "The agent already took this message into its turn, which goes on with it."
             }
             Self::TerminalOnly => {
                 "This command opens a panel in the agent's terminal; run it there."

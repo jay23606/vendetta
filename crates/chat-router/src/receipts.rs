@@ -196,8 +196,14 @@ impl Router {
             );
             return Ok(());
         }
-        match self.interrupt(index, update.sequence, &agent) {
+        match self.interrupt_turn(index, update.sequence, &agent, true) {
             Ok(()) => self.callback_notice(update, "Stopping the turn: your message goes next."),
+            // It joined the turn between the press and the interrupt: stopping
+            // that turn would leave it unanswered.
+            Err(error) if error.is::<super::Taken>() => self.callback_notice(
+                update,
+                "The agent already has your message in this turn; it goes on with it.",
+            ),
             Err(_) => self.callback_refusal(
                 update,
                 "The agent refused to stop its turn. Your message still waits.",

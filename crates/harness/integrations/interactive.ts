@@ -136,7 +136,9 @@ function sameIdentity(a: Identity | null, b: Identity): boolean {
 
 function validRequest(value: unknown): value is Request {
   if (!record(value) || value.v !== 1 || !validIdentity(value.identity)) return false;
-  if (value.op === "inspect" || value.op === "todos" || value.op === "commands" || value.op === "tools" || value.op === "interrupt") return keys(value, ["v", "identity", "op"]);
+  if (value.op === "inspect" || value.op === "todos" || value.op === "commands" || value.op === "tools") return keys(value, ["v", "identity", "op"]);
+  // `held` (Send now) is the Claude Mod's check of its held prompts; these bridges keep none and interrupt alike.
+  if (value.op === "interrupt") return keys(value, ["v", "identity", "op", "held"]) && (value.held === undefined || typeof value.held === "boolean");
   if (value.op === "answer") {
     if (!keys(value, ["v", "identity", "op", "question_id", "answers", "cancel"])
       || typeof value.question_id !== "string" || !/^[a-f0-9]{32}$/.test(value.question_id)

@@ -270,6 +270,9 @@ enum Settlement {
     Terminal,
     /// Unsent: Claude's question cannot take this answer; another can answer it.
     Invalid,
+    /// A Send now interrupt left unsent: the prompts it was for already
+    /// joined the running turn, which goes on with them.
+    Taken,
 }
 #[derive(Deserialize)]
 struct Settle {
@@ -322,7 +325,11 @@ enum Operation {
         answers: Vec<Answer>,
         cancel: bool,
     },
-    Interrupt,
+    Interrupt {
+        /// Send now: only while a prompt the Mod holds still waits.
+        #[serde(default)]
+        held: bool,
+    },
     Approve {
         approval_id: String,
         allow: bool,
@@ -1002,10 +1009,13 @@ impl Host {
                     Settlement::Rejected => "unavailable",
                     Settlement::Invalid => "invalid_answer",
                     Settlement::Terminal => "terminal_prompt",
+                    Settlement::Taken => "taken",
                     _ => "uncertain",
                 });
-                response["rejected"] =
-                    json!(matches!(status, Settlement::Rejected | Settlement::Invalid));
+                response["rejected"] = json!(matches!(
+                    status,
+                    Settlement::Rejected | Settlement::Invalid | Settlement::Taken
+                ));
             }
             // Plain text only, bounded; the worker shows it in the chat.
             if let Some(output) = output.filter(|output| {
@@ -1657,7 +1667,7 @@ impl Host {
                     json!({"op":"answer","question_id":question_id,"answers":answers,"cancel":cancel}),
                 ))
             }
-            Operation::Interrupt => {
+            Operation::Interrupt { held } => {
                 // The Mod repeats these guards and aborts only the main loop's turn.
                 ensure!(
                     self.fresh()
@@ -1668,7 +1678,11 @@ impl Host {
                             .is_some_and(|s| s.state == State::Running && s.question.is_none()),
                     "Interrupt unavailable"
                 );
-                Ok(Some(json!({"op":"interrupt"})))
+                Ok(Some(if held {
+                    json!({"op":"interrupt","held":true})
+                } else {
+                    json!({"op":"interrupt"})
+                }))
             }
             Operation::Approve { approval_id, allow } => {
                 // The Mod repeats these guards against its own open dialog.

@@ -536,6 +536,8 @@ export class NativeBridge {
     // The turn Vendetta interrupts keeps its held prompts out of the refused
     // tools' results: they run as the next turn, right after it ends.
     this.keepHeld = null;
+    // A held prompt's join into a tool result, while its write is in flight.
+    this.joining = null;
   }
   cleared(id) {
     if (this.named === id) this.namedNext = true;
@@ -1189,6 +1191,14 @@ export class NativeBridge {
     if (turnId === null || this.state !== 'running' || blocking || this.asking() || this.cancellation) return this.settle(api, command, 'rejected', socket);
     this.pending = command;
     this.keepHeld = turnId;
+    // Send now stops the turn only for prompts still held. One that joined a
+    // tool result meanwhile is this turn's already: stopping it would leave
+    // the prompt unanswered, so the turn goes on with it.
+    if (command.held === true && !await this.stillHeld(api)) {
+      if (this.keepHeld === turnId) this.keepHeld = null;
+      if (this.pending === command) this.pending = null;
+      return this.settle(api, command, 'taken', socket);
+    }
     const running = [...this.tools.values()].filter(entry => entry.interrupt);
     let status = 'uncertain';
     try {
@@ -1214,6 +1224,14 @@ export class NativeBridge {
     if (this.pending === command) this.pending = null;
     await this.settle(api, command, status, socket);
     void this.publish(api);
+  }
+  // Whether a prompt is still held, once a join already taking some has written.
+  async stillHeld(api) {
+    await this.joining;
+    try {
+      const { value = [] } = await api.held.get();
+      return value.some(heldPrompt);
+    } catch { return true; }
   }
   // The owner's answer to the open permission dialog from Vendetta: the call
   // ends, which closes the dialog. Declined, it is refused; approved, it ends
@@ -1463,7 +1481,10 @@ export class NativeBridge {
   async deliverHeld(api, e, next) {
     if (e.agentId !== undefined || (this.keepHeld !== null && this.keepHeld === this.currentTurn)) return next(e);
     // A held command never joins as text: it runs once the turn ends.
-    const held = await this.takeHeld(api, prompt => !slashCommand(prompt.text)).catch(() => []);
+    const joining = this.takeHeld(api, prompt => !slashCommand(prompt.text)).catch(() => []);
+    this.joining = joining;
+    const held = await joining;
+    if (this.joining === joining) this.joining = null;
     if (!held.length) return next(e);
     const result = await next({ ...e, message: { ...e.message, content: [...e.message.content, ...held.map(({ text }) => ({ type: 'text', text: steering(text) }))] } });
     void this.delivered(api, held.map(({ id }) => id), 'read');

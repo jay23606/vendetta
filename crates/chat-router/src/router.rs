@@ -2596,9 +2596,26 @@ impl Router {
     }
 
     fn interrupt(&mut self, index: usize, sequence: i64, agent: &Agent) -> Result<()> {
+        self.interrupt_turn(index, sequence, agent, false)
+    }
+
+    /// Ends `agent`'s running turn. `held` (Send now): only while the
+    /// prompts its bridge holds still wait; one the turn already took leaves
+    /// it running, refused as [`Taken`].
+    fn interrupt_turn(
+        &mut self,
+        index: usize,
+        sequence: i64,
+        agent: &Agent,
+        held: bool,
+    ) -> Result<()> {
         self.state.topics[index].pending = Some(Pending::Interrupt { sequence });
         self.save()?;
-        let receipt = self.call("interrupt_agent", json!({"id": agent.id}))?;
+        let mut args = json!({"id": agent.id});
+        if held {
+            args["held"] = json!(true);
+        }
+        let receipt = self.call("interrupt_agent", args)?;
         ensure!(
             receipt["id"] == agent.id
                 && (receipt["interrupt_sent"] == true || receipt["rejected"] == true),
@@ -2607,6 +2624,9 @@ impl Router {
         // A refused interrupt sent nothing, so it settles too.
         self.state.topics[index].pending = None;
         self.save()?;
+        if receipt["reason"] == "taken" {
+            return Err(Taken.into());
+        }
         ensure!(
             receipt["interrupt_sent"] == true,
             "The agent refused the interrupt; nothing was sent"
@@ -3592,3 +3612,16 @@ fn is_observation(method: &str) -> bool {
                 | "report_shown"
         )
 }
+
+/// A Send now whose prompts the running turn already took: nothing was
+/// interrupted, and the turn goes on with them.
+#[derive(Debug)]
+pub(crate) struct Taken;
+
+impl std::fmt::Display for Taken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("The running turn already took the waiting prompts")
+    }
+}
+
+impl std::error::Error for Taken {}

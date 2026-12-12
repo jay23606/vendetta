@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-12
+lastUpdated: 2026-12-13
 lead: false
 ---
 
@@ -284,7 +284,8 @@ its text again, as a new message, and mark a cancelled one cancelled. While one
 waits and its agent runs a turn, and the agent's harness has `delivers_now`,
 clients offer Send now: `press` with `data: "n:now"` on that owner message stops
 the turn (an interrupt) and what waits for it goes at once as the next turn; a
-toast says how it went. While one waits and Vendetta can still keep it from the
+toast says how it went. One the turn took meanwhile stops nothing: the turn goes on
+with it, and the toast says so. While one waits and Vendetta can still keep it from the
 agent (it waits behind a question, or the agent's harness holds it, as Claude's
 does mid-turn), it carries `cancellable: true`, and clients offer Cancel beside
 Send now: `press` with `data: "n:cancel"` takes it back, never sent, and its
