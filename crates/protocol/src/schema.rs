@@ -116,6 +116,8 @@ pub fn typed_methods() -> Vec<Typed> {
         typed::<rpc::coordinator::ListWorkers>(),
         typed::<rpc::desktop::MasterLocation>(),
         typed::<rpc::teams::MuteAgents>(),
+        typed::<rpc::teams::GetAgentOrder>(),
+        typed::<rpc::teams::SetAgentOrder>(),
         typed::<rpc::desktop::OpenProject>(),
         typed::<rpc::overview::Overview>(),
         typed::<rpc::deletions::PlanHistoryDeletion>(),

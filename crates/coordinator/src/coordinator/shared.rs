@@ -14,8 +14,8 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use vendetta_agents::agents::shared::{MUTES, Shared, TEAMS};
-use vendetta_agents::agents::{mutes::Mutes, teams::Teams};
+use vendetta_agents::agents::shared::{MUTES, ORDER, Shared, TEAMS};
+use vendetta_agents::agents::{mutes::Mutes, order::Order, teams::Teams};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +113,7 @@ impl<T: Shared> One<T> {
 pub struct Stores {
     teams: One<Teams>,
     mutes: One<Mutes>,
+    order: One<Order>,
 }
 
 fn parse<T: DeserializeOwned>(params: &Value) -> Result<T> {
@@ -124,19 +125,25 @@ impl Stores {
         Ok(Self {
             teams: One::open(state.join("teams.json"))?,
             mutes: One::open(state.join("mutes.json"))?,
+            order: One::open(state.join("order.json"))?,
         })
     }
 
     /// Each store's version, for a link to tell when it changed.
-    pub fn versions(&self) -> [u64; 2] {
-        [self.teams.version(), self.mutes.version()]
+    pub fn versions(&self) -> [u64; 3] {
+        [
+            self.teams.version(),
+            self.mutes.version(),
+            self.order.version(),
+        ]
     }
 
     /// The store at `index` of [`Stores::versions`], whole: `(name, version, value)`.
     pub fn whole(&self, index: usize) -> (&'static str, u64, Value) {
         let (name, (version, value)) = match index {
             0 => (TEAMS, self.teams.current()),
-            _ => (MUTES, self.mutes.current()),
+            1 => (MUTES, self.mutes.current()),
+            _ => (ORDER, self.order.current()),
         };
         (name, version, value)
     }
@@ -152,11 +159,13 @@ impl Stores {
                 match store {
                     TEAMS => self.teams.set(base, parse(params)?, by, name),
                     MUTES => self.mutes.set(base, parse(params)?, by, name),
+                    ORDER => self.order.set(base, parse(params)?, by, name),
                     _ => bail!("No store {store}"),
                 }
             }
             ("shared_merge", TEAMS) => self.teams.merge(parse(params)?),
             ("shared_merge", MUTES) => self.mutes.merge(parse(params)?),
+            ("shared_merge", ORDER) => self.order.merge(parse(params)?),
             _ => bail!("No store {store}"),
         }
     }
@@ -254,7 +263,7 @@ mod tests {
         assert_eq!(stores.whole(1), ("mutes", 3, json!(["a", "b", "c"])));
         // Kept across a restart.
         let again = Stores::open(dir.path()).unwrap();
-        assert_eq!(again.versions(), [0, 3]);
+        assert_eq!(again.versions(), [0, 3, 0]);
         assert!(
             stores
                 .serve(

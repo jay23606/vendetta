@@ -480,9 +480,13 @@ fn linked(
                     value,
                 } => {
                     vendetta_agents::agents::shared::received(&store, version, &value);
-                    // Teams and mutes show in every listing.
-                    for event in [Event::Teams, Event::Agents] {
-                        publish(&event);
+                    if store == vendetta_agents::agents::shared::ORDER {
+                        publish(&Event::Order);
+                    } else {
+                        // Teams and mutes show in every listing.
+                        for event in [Event::Teams, Event::Agents] {
+                            publish(&event);
+                        }
                     }
                 }
                 Own::Schedules { version, records } => schedules_told(version, records),

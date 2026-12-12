@@ -3,8 +3,9 @@
 use super::*;
 use vendetta_protocol::rpc::control::{TeamUpdate, Told};
 use vendetta_protocol::rpc::teams::{
-    AssignAgents, Choices, DeleteAgent, EphemeralAgents, KeepAgents, MuteAgents, ReleaseAgents,
-    SetManagers, SetTeamChoice, Team, TeamChoiceSet, TeamEntry, Teams, TeamsView,
+    AgentOrder, AssignAgents, Choices, DeleteAgent, EphemeralAgents, GetAgentOrder, KeepAgents,
+    MuteAgents, ReleaseAgents, SetAgentOrder, SetManagers, SetTeamChoice, Team, TeamChoiceSet,
+    TeamEntry, Teams, TeamsView,
 };
 
 pub(super) const METHODS: &[Method] = &[
@@ -15,6 +16,8 @@ pub(super) const METHODS: &[Method] = &[
     ("release_agents", release_agents),
     ("set_managers", set_managers),
     ("mute_agents", mute_agents),
+    ("agent_order", agent_order),
+    ("set_agent_order", set_agent_order),
     ("delete_agent", delete_agent),
     ("keep_agents", keep_agents),
     ("ephemeral_agents", ephemeral_agents),
@@ -160,6 +163,18 @@ fn set_managers(control: &mut Control, _name: &str, arguments: Value) -> Result<
 fn mute_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: MuteAgents = serde_json::from_value(arguments)?;
     control.mute(&args.agents, args.muted)
+}
+
+fn agent_order(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let _: GetAgentOrder = serde_json::from_value(arguments)?;
+    let _ = control;
+    let order = (*vendetta_agents::agents::order::current()).clone();
+    Ok(serde_json::to_value(AgentOrder { order })?)
+}
+
+fn set_agent_order(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let args: SetAgentOrder = serde_json::from_value(arguments)?;
+    control.set_agent_order(&args.agents)
 }
 
 fn delete_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {

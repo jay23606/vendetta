@@ -568,6 +568,8 @@ managers flags it.
 | Method | Notes |
 |---|---|
 | `mute_agents {agents, muted}` | Mutes or unmutes agents named by conversation or process key: `{agents: [conversation_key], muted}`, then `agents` and `history`. The chooser, supervised plugins, and callers no agent runs may name any agent; an agent only members of its own team (any of a member's managers may). Refuses, changing nothing, unknown keys. |
+| `agent_order {}` | Returns the owner's manual agent order: `{order: [conversation_key]}`. |
+| `set_agent_order {agents}` | Splices `agents` (sibling conversation or process keys) into the shared manual order in their given relative order: `{order: [conversation_key]}`, then emits `order`. Stored on the coordinator when joined (cached on each worker), else on the worker. |
 
 Deleting a conversation from the history takes it out of every team, unmutes it, and
 stops keeping it.

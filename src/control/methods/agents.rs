@@ -761,6 +761,16 @@ fn place_in_teams(agents: &mut [Value]) {
     } else {
         mutes
     };
+    let order = vendetta_agents::agents::order::current();
+    if named.iter().any(|(process, _)| order.contains(process))
+        || order.iter().any(|key| ended(key))
+    {
+        let _ = vendetta_agents::agents::order::update(|order| {
+            vendetta_agents::agents::order::rename(order, &named);
+            vendetta_agents::agents::order::forget(order, ended);
+            Ok(())
+        });
+    }
     // A kept process key follows its conversation, but an ended one stays:
     // it still keeps that exited conversation.
     if named

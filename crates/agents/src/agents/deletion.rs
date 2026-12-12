@@ -336,6 +336,12 @@ pub fn forget(gone: &[String], processes: &[String]) {
         crate::agents::kept::forget(mutes, |key| gone.iter().any(|deleted| deleted == key));
         Ok(())
     });
+    let _ = crate::agents::order::update(|order| {
+        crate::agents::order::forget(order, |key| {
+            gone.iter().chain(processes).any(|deleted| deleted == key)
+        });
+        Ok(())
+    });
     for store in [&crate::agents::kept::KEPT, &crate::agents::kept::EPHEMERAL] {
         let _ = store.update(|kept| {
             crate::agents::kept::forget(kept, |key| {

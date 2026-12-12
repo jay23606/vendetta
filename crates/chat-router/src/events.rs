@@ -184,6 +184,7 @@ impl Router {
                 | Event::Canvas
                 | Event::Projects
                 | Event::Teams
+                | Event::Order
                 | Event::Actions
                 | Event::Sandboxes
                 | Event::ProjectFiles

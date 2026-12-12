@@ -36,6 +36,7 @@ pub mod master_start;
 pub mod mutes;
 pub mod names;
 pub mod native;
+pub mod order;
 pub mod overview;
 pub mod owner;
 pub mod pages;

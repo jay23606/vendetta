@@ -1052,7 +1052,7 @@ fn session_loop(
     let (link, lines) = super::link::Link::new(vendetta_link::Side::Listener, accept, on_event);
     let mut told = 0;
     // The shared stores' versions this link last heard: none yet.
-    let mut shared_told: [Option<u64>; 2] = [None, None];
+    let mut shared_told: [Option<u64>; 3] = [None, None, None];
     let mut settings_told: Option<u64> = None;
     let mut installs_told: Option<u64> = None;
     let mut schedules_told = 0;

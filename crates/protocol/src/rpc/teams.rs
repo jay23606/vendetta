@@ -168,6 +168,30 @@ pub struct MuteAgents {
 
 request!(MuteAgents = "mute_agents" => Muted);
 
+/// Reads the owner's manual agent order (canonical conversation keys).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetAgentOrder {}
+
+request!(GetAgentOrder = "agent_order" => AgentOrder);
+
+/// Sets the relative order of sibling agents (canonical conversation or process keys).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetAgentOrder {
+    pub agents: Vec<String>,
+}
+
+request!(SetAgentOrder = "set_agent_order" => AgentOrder);
+
+/// The owner's manual agent order, in order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct AgentOrder {
+    #[serde(deserialize_with = "super::lenient")]
+    pub order: Vec<String>,
+}
+
 /// The conversations muted or unmuted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]

@@ -14,6 +14,7 @@
 use crate::agents::{
     kept::Store,
     mutes::Mutes,
+    order::Order,
     teams::{Team, Teams},
 };
 use anyhow::{Result, bail};
@@ -25,6 +26,7 @@ use vendetta_protocol::{rpc::coordinator::COORDINATOR_UNREACHABLE, worker_identi
 /// The stores the coordinator holds, by the name the link carries.
 pub const TEAMS: &str = "teams";
 pub const MUTES: &str = "mutes";
+pub const ORDER: &str = "order";
 
 /// How often a change made from a stale copy is made again.
 const TRIES: usize = 5;
@@ -41,6 +43,27 @@ pub trait Shared: Clone + Default + PartialEq + Serialize + DeserializeOwned {
     /// Why worker `by` may not make this `after`: never, unless a store says.
     fn refused(&self, _after: &Self, _by: &str) -> Option<String> {
         None
+    }
+}
+
+impl Shared for Order {
+    fn mapped(&self, key: &dyn Fn(&str) -> String) -> Self {
+        self.iter().map(|value| key(value)).collect()
+    }
+
+    fn merge(&mut self, other: Self) {
+        for key in other {
+            if !self.contains(&key) {
+                self.push(key);
+            }
+        }
+    }
+
+    fn dropped(&self, after: &Self) -> Vec<String> {
+        self.iter()
+            .filter(|key| !after.contains(key))
+            .map(|key| format!("unorders {key}"))
+            .collect()
     }
 }
 
@@ -228,6 +251,8 @@ pub fn received(name: &str, version: u64, value: &Value) {
             .map(|teams| received_as(crate::agents::teams::store(), TEAMS, &id, version, &teams)),
         MUTES => serde_json::from_value::<Mutes>(value.clone())
             .map(|mutes| received_as(crate::agents::mutes::store(), MUTES, &id, version, &mutes)),
+        ORDER => serde_json::from_value::<Order>(value.clone())
+            .map(|order| received_as(crate::agents::order::store(), ORDER, &id, version, &order)),
         _ => return,
     };
     if let Err(error) = parsed {
@@ -287,6 +312,7 @@ pub fn first_upload() -> Option<Vec<(&'static str, Value)>> {
     let dir = vendetta_protocol::state_directory();
     let teams = crate::agents::teams::store().read(&dir).unwrap_or_default();
     let mutes = crate::agents::mutes::store().read(&dir).unwrap_or_default();
+    let order = crate::agents::order::store().read(&dir).unwrap_or_default();
     Some(vec![
         (
             TEAMS,
@@ -295,6 +321,10 @@ pub fn first_upload() -> Option<Vec<(&'static str, Value)>> {
         (
             MUTES,
             serde_json::to_value(mutes.mapped(&|key| up(&id, key))).ok()?,
+        ),
+        (
+            ORDER,
+            serde_json::to_value(order.mapped(&|key| up(&id, key))).ok()?,
         ),
     ])
 }

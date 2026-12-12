@@ -2550,6 +2550,43 @@ impl Control {
         )?)
     }
 
+    /// Sets the relative manual order of sibling agents (conversation or
+    /// process keys), persisted in the shared order store (coordinator when
+    /// joined, worker when standalone).
+    fn set_agent_order(&mut self, keys: &[String]) -> Result<Value> {
+        self.require_owner_or_worker("set_agent_order")?;
+        ensure!(!keys.is_empty(), "Name at least one agent");
+        ensure!(keys.len() <= 1024, "Too many agents in one reorder");
+        let live = self.listed_with_fleet("list_agents", json!({})).ok();
+        let history = self
+            .listed_with_fleet("list_history", json!({"limit": 2000}))
+            .ok();
+        let mut conversations: Vec<String> = Vec::with_capacity(keys.len());
+        for key in keys {
+            ensure!(!key.is_empty(), "An agent to order needs a key");
+            let resolved = live
+                .as_ref()
+                .and_then(|v| conversation_of(key, &v["agents"]))
+                .or_else(|| {
+                    history
+                        .as_ref()
+                        .and_then(|v| conversation_of(key, &v["entries"]))
+                })
+                .transpose()?
+                .unwrap_or_else(|| key.clone());
+            if !conversations.contains(&resolved) {
+                conversations.push(resolved);
+            }
+        }
+        vendetta_agents::agents::order::update(|order| {
+            vendetta_agents::agents::order::set(order, &conversations)
+        })?;
+        let order = (*vendetta_agents::agents::order::current()).clone();
+        Ok(serde_json::to_value(
+            vendetta_protocol::rpc::teams::AgentOrder { order },
+        )?)
+    }
+
     /// Deletes an agent: the owner any but the Master, a manager a member of
     /// its own team it no longer needs. Stops it, if live, with one SIGTERM
     /// once confirmed idle, then deletes the exited conversation, its chats

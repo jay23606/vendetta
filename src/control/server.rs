@@ -3082,6 +3082,7 @@ struct Observed {
     names: Option<u64>,
     teams: Option<u64>,
     mutes: Option<u64>,
+    order: Option<u64>,
     kept: Option<u64>,
     projects: Option<u64>,
     config: Option<u64>,
@@ -3409,6 +3410,14 @@ fn scan(control: &mut Control, host: &Terminals, observed: &mut Observed) -> Vec
         &mut observed.mutes,
         fingerprint(&vendetta_agents::agents::mutes::stamp()),
     );
+    // Manual agent order, synced across apps.
+    let order = changed(
+        &mut observed.order,
+        fingerprint(&vendetta_agents::agents::order::stamp()),
+    );
+    if order {
+        events.push(Event::Order);
+    }
     // And keeping, or making ephemeral.
     let kept = changed(
         &mut observed.kept,
