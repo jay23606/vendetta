@@ -151,6 +151,12 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// The file apart from its transcripts that `conversation_title` reads,
+    /// if any: its change asks for the title again.
+    fn title_file(&self) -> Option<PathBuf> {
+        None
+    }
+
     // Sessions.
 
     /// The folders holding its transcripts, under the home folder `home`.

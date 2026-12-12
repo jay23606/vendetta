@@ -10,6 +10,9 @@ use std::{
     time::SystemTime,
 };
 
+/// The index, under an `antigravity-cli` folder.
+pub const INDEX: &str = "cache/conversation_metadata.json";
+
 /// The most of the index read.
 const MAX_INDEX: u64 = 32 * 1024 * 1024;
 
@@ -46,7 +49,7 @@ static CACHE: Mutex<Option<Cached>> = Mutex::new(None);
 
 /// Conversation `id` as the index at `data` (an `antigravity-cli` folder) has it.
 pub fn entry(data: &Path, id: &str) -> Option<Entry> {
-    let path = data.join("cache/conversation_metadata.json");
+    let path = data.join(INDEX);
     let metadata = std::fs::metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_INDEX {
         return None;

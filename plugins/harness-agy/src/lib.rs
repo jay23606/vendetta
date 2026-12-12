@@ -141,10 +141,15 @@ impl Plugin for Agy {
             profile_tools: Vec::new(),
             refusals: Default::default(),
             status_source: "hook".into(),
-            // It holds its conversation's database open, not its transcript.
             logins: vec![vendetta_protocol::LoginProvider::Google],
-            open_transcript_prefix: Some("conversations/".into()),
-            pane_title: Default::default(),
+            // It holds its conversation's presence lock open as long as it
+            // runs it; its database only at times, its transcript never.
+            open_transcript_prefix: Some("presence/".into()),
+            // It never titles its pane: its conversation's title stands in.
+            pane_title: vendetta_protocol::PaneTitle {
+                generic: Some(owned(&["agy"])),
+                ..Default::default()
+            },
         }
     }
 
@@ -168,10 +173,10 @@ impl Plugin for Agy {
         Some(Box::<status::Transcript>::default())
     }
 
-    /// `antigravity-cli/conversations/ID.db` stands for that conversation's
+    /// `antigravity-cli/presence/ID.lock` stands for that conversation's
     /// transcript under `brain`.
     fn open_transcript(&self, open: &Path) -> Option<PathBuf> {
-        let id = open.file_name()?.to_str()?.strip_suffix(".db")?;
+        let id = open.file_name()?.to_str()?.strip_suffix(".lock")?;
         let data = open.parent()?.parent()?;
         valid_id(id).then(|| transcript(data, id))
     }
@@ -240,6 +245,12 @@ impl Plugin for Agy {
 
     fn conversation_title(&self, _file: &mut std::fs::File, id: &str) -> Option<String> {
         index::entry(&index::data_dir(None)?, id)?.title
+    }
+
+    /// agy writes a title into its index some time after the turn that
+    /// earned it, when the transcript may not change again.
+    fn title_file(&self) -> Option<PathBuf> {
+        Some(index::data_dir(None)?.join(index::INDEX))
     }
 
     // Launch and resume.

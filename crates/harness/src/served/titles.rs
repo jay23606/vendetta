@@ -125,7 +125,7 @@ fn title(
                 .map(|title| title.trim().to_owned());
             (title, Some(index))
         }
-        None => (kit.conversation_title(&mut file, id), None),
+        None => (kit.conversation_title(&mut file, id), kit.title_file()),
     };
     let title = title.filter(|title| {
         !title.is_empty() && title.len() <= 4096 && !title.chars().any(char::is_control)
