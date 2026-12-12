@@ -82,19 +82,6 @@ pub struct KitTree {
 /// How many levels of teams a list nests; deeper members show at the last.
 pub const DEEPEST: u32 = 8;
 
-/// How a state sorts: approvals, questions, work, then the rest.
-pub fn priority(state: AgentState) -> u8 {
-    match state {
-        AgentState::Approval => 0,
-        AgentState::Question => 1,
-        AgentState::Running | AgentState::Starting | AgentState::TeamWorking => 2,
-        AgentState::Limited => 3,
-        AgentState::Idle => 4,
-        AgentState::Unknown => 5,
-        AgentState::Exited => 6,
-    }
-}
-
 /// What the list asks of a tree.
 pub struct Query<'a> {
     /// Chats whose title or project holds it, ignoring case.
@@ -259,7 +246,13 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
         }
         manager_of = managers(topics, &shown, &by_id);
     }
-    let rank = |id: &str| query.order.iter().position(|o| *o == id);
+    let rank_map: HashMap<&str, usize> = query
+        .order
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (*id, i))
+        .collect();
+    let rank = |id: &str| rank_map.get(id).copied();
     let order = |a: &usize, b: &usize| match (rank(topics[*a].id), rank(topics[*b].id)) {
         (Some(ra), Some(rb)) => ra.cmp(&rb),
         (None, Some(_)) => std::cmp::Ordering::Less,
@@ -330,7 +323,7 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
             None => by_group.push((group, vec![index])),
         }
     }
-    let mut sections: Vec<(i64, KitTreeSection)> = by_group
+    let mut sections: Vec<(i64, Option<usize>, KitTreeSection)> = by_group
         .into_iter()
         .map(|(group, mut heads)| {
             heads.sort_by(order);
@@ -344,11 +337,14 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
                 });
                 beneath(topics, &members, &order, head, 1, &mut rows);
             }
-            let latest = rows
+            // Stable section order: never jumps on activity while agents run.
+            // Most recently created agent on top by default, honoring manual order on ties.
+            let newest = rows
                 .iter()
-                .map(|r| topics[r.index()].activity)
+                .map(|r| topics[r.index()].created_ms)
                 .max()
                 .unwrap_or(0);
+            let best_rank = rows.iter().filter_map(|r| rank(topics[r.index()].id)).min();
             let section = KitTreeSection {
                 id: if group.is_empty() {
                     "ungrouped".to_owned()
@@ -360,19 +356,28 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
                     .to_owned(),
                 rows,
             };
-            (latest, section)
+            (newest, best_rank, section)
         })
         .collect();
-    // Chats first, right below the Master; then by latest activity.
-    sections.sort_by(|(la, a), (lb, b)| {
+    // Chats first, right below the Master; then newest created, then manual order, then title.
+    sections.sort_by(|(na, ra, a), (nb, rb, b)| {
         (b.title == CHATS)
             .cmp(&(a.title == CHATS))
-            .then_with(|| lb.cmp(la))
+            .then_with(|| nb.cmp(na))
+            .then_with(|| match (ra, rb) {
+                (Some(ra), Some(rb)) => ra.cmp(rb),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            })
             .then_with(|| a.title.cmp(&b.title))
     });
     KitTree {
         master: master.map(|m| m as u32),
-        sections: sections.into_iter().map(|(_, section)| section).collect(),
+        sections: sections
+            .into_iter()
+            .map(|(_, _, section)| section)
+            .collect(),
     }
 }
 

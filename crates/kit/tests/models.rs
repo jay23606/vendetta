@@ -219,8 +219,6 @@ fn a_limited_chat_says_when_its_usage_limit_resets_and_sorts_after_work() {
     assert_eq!(AgentState::parse("limited"), AgentState::Limited);
     assert_eq!(AgentState::Limited.label(), "Usage limit");
     assert!(!AgentState::Limited.needs_attention() && !AgentState::Limited.turn_ended());
-    assert!(tree::priority(AgentState::Running) < tree::priority(AgentState::Limited));
-    assert!(tree::priority(AgentState::Limited) < tree::priority(AgentState::Idle));
     assert_eq!(tree::simple_state(AgentState::Limited), AgentState::Limited);
     let wire: vendetta_app_wire::Topic = serde_json::from_value(json!({
         "id": "t1", "title": "Refactor", "state": "limited", "limit_resets_ms": 7_200_000,

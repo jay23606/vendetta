@@ -506,3 +506,53 @@ fn agents_stay_in_created_desc_order_regardless_of_state_and_honor_manual_order(
     assert_eq!(ids(&["old", "mid", "new"]), ["old", "mid", "new"]);
     assert_eq!(ids(&["old", "mid"]), ["new", "old", "mid"]);
 }
+
+#[test]
+fn project_sections_stay_stable_while_agents_run() {
+    let mk = |id: &'static str, group: &'static str, created_ms: i64, activity: i64| TreeTopic {
+        id,
+        title: id,
+        state: AgentState::Running,
+        group: Some(group),
+        master: false,
+        managers: vec![],
+        activity,
+        created_ms,
+        declared: false,
+        start: false,
+        unread: false,
+        place: "",
+    };
+    let groups = [("g1", "alpha"), ("g2", "beta")];
+    // beta has the newer agent (created_ms 200), alpha has higher activity (9999).
+    // Sections must stay in created_ms desc order and never jump on activity.
+    let topics = vec![mk("a1", "g1", 100, 9999), mk("b1", "g2", 200, 1)];
+    let built = tree::tree(
+        &topics,
+        &groups,
+        &Query {
+            filter: "",
+            exited: true,
+            starting: &[],
+            project: None,
+            order: &[],
+        },
+    );
+    let titles: Vec<&str> = built.sections.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["beta", "alpha"]);
+    // On equal created_ms, manual order breaks the tie.
+    let tied = vec![mk("a1", "g1", 100, 1), mk("b1", "g2", 100, 9999)];
+    let ordered = tree::tree(
+        &tied,
+        &groups,
+        &Query {
+            filter: "",
+            exited: true,
+            starting: &[],
+            project: None,
+            order: &["b1", "a1"],
+        },
+    );
+    let ordered_titles: Vec<&str> = ordered.sections.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(ordered_titles, ["beta", "alpha"]);
+}
