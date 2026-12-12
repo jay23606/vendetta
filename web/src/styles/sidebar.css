@@ -1046,6 +1046,7 @@ a.team-tag--member:hover {
   gap: 6px;
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   min-height: 26px;
   padding: 0 6px;
   border: 0;
