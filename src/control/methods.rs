@@ -1689,9 +1689,7 @@ impl Control {
                     }
                 }
                 let id = agent["id"].as_str().unwrap_or_default().to_owned();
-                let ready = agent["session_id"]
-                    .as_str()
-                    .is_some_and(|session| !session.is_empty())
+                let ready = may_take_input(&agent)
                     && !id.is_empty()
                     && self
                         .call(
@@ -2040,18 +2038,7 @@ impl Control {
                         conversation = Some(key.to_owned());
                     }
                     let id = agent["id"].as_str().unwrap_or_default().to_owned();
-                    // A harness that names its conversation only with its
-                    // first prompt (agy) takes that prompt before it is named.
-                    let named = agent["session_id"]
-                        .as_str()
-                        .is_some_and(|session| !session.is_empty())
-                        || agent["provider"]
-                            .as_str()
-                            .and_then(vendetta_base::harnesses::id_of)
-                            .is_some_and(|provider| {
-                                vendetta_agents::agents::harness::capabilities(provider)
-                                    .idle_until_recorded
-                            });
+                    let named = may_take_input(&agent);
                     let status = (named && !id.is_empty())
                         .then(|| {
                             self.call(
@@ -5020,6 +5007,21 @@ fn mark_pictures(name: &str, listing: &mut Value) {
     if let Some(Value::Array(entries)) = entries {
         vendetta_agents::agents::pictures::mark(entries);
     }
+}
+
+/// Whether a listed agent may be asked if it takes input: named by its
+/// conversation, or of a harness that names its conversation only with its
+/// first prompt (agy), which takes that prompt before it is named.
+fn may_take_input(agent: &Value) -> bool {
+    agent["session_id"]
+        .as_str()
+        .is_some_and(|session| !session.is_empty())
+        || agent["provider"]
+            .as_str()
+            .and_then(vendetta_base::harnesses::id_of)
+            .is_some_and(|provider| {
+                vendetta_agents::agents::harness::capabilities(provider).idle_until_recorded
+            })
 }
 
 #[cfg(test)]

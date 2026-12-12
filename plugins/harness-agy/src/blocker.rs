@@ -3,8 +3,9 @@
 //! dialog) draw a "↑/↓ Navigate" footer under their options. Numbered options
 //! are a choice, each picked by its digit; any other picker is its text. A
 //! screen without that footer, or with the slash-command list under the
-//! prompt, holds nothing. A blank screen is agy still starting: what is
-//! typed before it draws its prompt is lost.
+//! prompt, holds nothing. A screen without its prompt box (blank, or its
+//! "Signing in" splash) is agy still starting: what is typed before it draws
+//! its prompt is lost.
 use vendetta_harness::native::{Blocker, DialogOption};
 
 /// The lines a picker spans at most.
@@ -15,7 +16,8 @@ const MAX_TEXT: usize = 1800;
 const FOOTER: &str = "\u{2191}/\u{2193} Navigate";
 /// The slash-command list's footer: the prompt still takes text.
 const COMPLETION: &str = "tab Complete";
-/// What a blank screen reads as: agy has not drawn its prompt yet.
+/// What a screen without agy's prompt box reads as: it has not drawn its
+/// prompt yet.
 pub(crate) const STARTING: &str = "Starting";
 
 pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
@@ -30,10 +32,15 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
         .filter(|line| !line.trim().is_empty())
         .collect();
     let bottom = lines.len().saturating_sub(4);
-    let footer = bottom
-        + lines[bottom..]
-            .iter()
-            .rposition(|line| line.trim_start().starts_with(FOOTER))?;
+    let Some(footer) = lines[bottom..]
+        .iter()
+        .rposition(|line| line.trim_start().starts_with(FOOTER))
+        .map(|footer| bottom + footer)
+    else {
+        return (!has_prompt(&lines)).then(|| Blocker::Unknown {
+            text: STARTING.to_owned(),
+        });
+    };
     if lines[footer].contains(COMPLETION) {
         return None;
     }
@@ -82,6 +89,22 @@ pub(crate) fn screen_idle(screen: &str) -> Option<String> {
     let empty = lines[top + 1..bottom].iter().all(|line| line.trim() == ">");
     let above = lines[..top].last()?;
     (empty && top + 1 < bottom && above.contains(INTERRUPTED)).then(|| "Interrupted".to_owned())
+}
+
+/// Whether agy's prompt box is at the bottom of the screen: a rule, the
+/// prompt's `>` line and any more it wraps to, a rule, then its footer. agy
+/// draws it once it takes input, and keeps it while it works.
+fn has_prompt(lines: &[&str]) -> bool {
+    let from = lines.len().saturating_sub(4);
+    let Some(bottom) = lines[from..].iter().rposition(|line| is_rule(line)) else {
+        return false;
+    };
+    let bottom = from + bottom;
+    lines[..bottom]
+        .iter()
+        .rposition(|line| is_rule(line))
+        .and_then(|top| lines.get(top + 1))
+        .is_some_and(|line| line.trim_start().starts_with('>'))
 }
 
 /// A rule across the screen: box-drawing dashes only.
@@ -210,12 +233,17 @@ mod tests {
             "{RULE}\n> /\n{RULE}\n> /add-dir   Add a directory\n  /agents   List agents\n   ↓ 91 more\n  ↑/↓ Navigate · enter Select · tab Complete\n{STATUS}\n"
         );
         assert_eq!(blocker(&commands), None);
-        assert_eq!(blocker("Steps:\n1. Build it\n2. Ship it\n"), None);
+        let working =
+            format!("1. Build it\n2. Ship it\n  \u{280b} Working\n{RULE}\n>\n{RULE}\n{STATUS}\n");
+        assert_eq!(blocker(&working), None);
     }
 
     #[test]
-    fn a_blank_screen_is_starting() {
-        for screen in ["", "\n\n   \n"] {
+    fn a_screen_without_its_prompt_box_is_starting() {
+        // agy 1.5.30 draws its sign-in splash for a second before its prompt:
+        // what is typed into it is lost.
+        let splash = "     \u{2584}\u{2580}\u{2580}\u{2584}\n    \u{2580}\u{2580}\u{2580}\u{2580}\u{2580}\u{2580}\n Welcome to the Antigravity CLI. You are currently not signed in.\n \u{28f7}  Signing in...\n";
+        for screen in ["", "\n\n   \n", splash, "Steps:\n1. Build it\n2. Ship it\n"] {
             let Some(Blocker::Unknown { text }) = blocker(screen) else {
                 panic!("not starting: {screen:?}");
             };
