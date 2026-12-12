@@ -51,6 +51,11 @@ export class Endpoints {
     this.inner.coordinatorAnswered();
   }
 
+  /** The app is back from away, as a hidden tab: the coordinator is tried first, as its silence starts over. */
+  resumed(now: number) {
+    this.inner.resumed(now);
+  }
+
   /** The worker serving directly, for "Direct to NAME"; null on the paired server. */
   direct(): WorkerAddress | null {
     return JSON.parse(this.inner.direct()) as WorkerAddress | null;

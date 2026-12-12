@@ -1,5 +1,5 @@
 {
-  "about": "Which endpoint an app connects to: its paired server, a worker directly once the coordinator has been silent 10 s (the one that served last, else each in order until one answers), the coordinator tried every 30 s while direct, and back once it answers. A pairing with no workers never leaves its server. Each step is a call at `at` ms: `target` expects {url, worker (name or null), fresh}; `retry` expects the URL or null; `direct` the worker's name or null; `workers` names them anew, as a `workers` event does; `unreachable` asks whether a chat on `worker` (an id or null) is out of reach. A worker with no `url` is never fallen back to. A chat is out of reach while the app is direct to another worker than its own, and on the coordinator while its worker reads unreachable. `serving` is a `welcome`'s or `snapshot`'s `self_worker` (`worker`, an id or null): a pairing whose server names one is a worker's, which never leaves it, and where every other worker's chat is out of reach; a worker's list, without `url`s, keeps those the coordinator gave. `note` expects the out-of-reach note for a chat on worker `name`; `coordinator` whether the pairing is a coordinator's with workers to fall back to.",
+  "about": "Which endpoint an app connects to: its paired server, a worker directly once the coordinator has been silent 10 s (the one that served last, else each in order until one answers), the coordinator tried every 30 s while direct, and back once it answers. A pairing with no workers never leaves its server. Each step is a call at `at` ms: `target` expects {url, worker (name or null), fresh}; `retry` expects the URL or null; `direct` the worker's name or null; `workers` names them anew, as a `workers` event does; `unreachable` asks whether a chat on `worker` (an id or null) is out of reach. A worker with no `url` is never fallen back to. A chat is out of reach while the app is direct to another worker than its own, and on the coordinator while its worker reads unreachable. `serving` is a `welcome`'s or `snapshot`'s `self_worker` (`worker`, an id or null): a pairing whose server names one is a worker's, which never leaves it, and where every other worker's chat is out of reach; a worker's list, without `url`s, keeps those the coordinator gave. `note` expects the out-of-reach note for a chat on worker `name`; `coordinator` whether the pairing is a coordinator's with workers to fall back to. `resumed`: the app is back from away (suspended, a hidden tab), which is no silence: the coordinator is tried first, or, while direct, at once.",
   "timers": {"fallback_ms": 10000, "retry_ms": 30000},
   "coordinator": "wss://coordinator.example/v1",
   "workers": [
@@ -191,6 +191,34 @@
         {"at": 0, "do": "serving", "worker": null},
         {"at": 0, "do": "unreachable", "worker": "ffeeddccbbaa9988", "expect": true},
         {"at": 0, "do": "note", "name": "lab", "expect": "lab isn't linked to the coordinator. What shows is the last it sent; send again once it's back."}
+      ]
+    },
+    {
+      "name": "time away is no silence: back, the coordinator is tried first, and a worker still serves once it stays silent 10 s",
+      "steps": [
+        {"at": 0, "do": "target", "expect": {"url": "wss://coordinator.example/v1", "worker": null, "fresh": false}},
+        {"at": 0, "do": "answered"},
+        {"at": 1000, "do": "failed"},
+        {"at": 91000, "do": "resumed"},
+        {"at": 91000, "do": "target", "expect": {"url": "wss://coordinator.example/v1", "worker": null, "fresh": false}},
+        {"at": 91000, "do": "direct", "expect": null},
+        {"at": 92000, "do": "failed"},
+        {"at": 94000, "do": "target", "expect": {"url": "wss://coordinator.example/v1", "worker": null, "fresh": false}},
+        {"at": 95000, "do": "failed"},
+        {"at": 102000, "do": "target", "expect": {"url": "wss://desk.example/v1", "worker": "desk", "fresh": true}}
+      ]
+    },
+    {
+      "name": "back from away while direct, the coordinator is tried at once",
+      "steps": [
+        {"at": 0, "do": "target", "expect": {"url": "wss://coordinator.example/v1", "worker": null, "fresh": false}},
+        {"at": 0, "do": "failed"},
+        {"at": 10000, "do": "target", "expect": {"url": "wss://desk.example/v1", "worker": "desk", "fresh": true}},
+        {"at": 10000, "do": "answered"},
+        {"at": 12000, "do": "retry", "expect": null},
+        {"at": 12000, "do": "resumed"},
+        {"at": 12000, "do": "retry", "expect": "wss://coordinator.example/v1"},
+        {"at": 13000, "do": "retry", "expect": null}
       ]
     }
   ]

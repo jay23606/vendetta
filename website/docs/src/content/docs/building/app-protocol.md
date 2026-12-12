@@ -450,7 +450,8 @@ message alone.
 
 A device paired with the coordinator is paired with each worker too: while the coordinator
 does not answer, a client connects to a worker's `url` (never to one without) with the same
-token, takes a snapshot there, and returns to the coordinator once it answers again. It
+token, takes a snapshot there, and returns to the coordinator once it answers again. Time
+the client spent suspended or hidden is no silence: back, it tries the coordinator first. It
 keeps the coordinator's `workers` for that: a direct worker's list, which has no `url`,
 never replaces them.
 

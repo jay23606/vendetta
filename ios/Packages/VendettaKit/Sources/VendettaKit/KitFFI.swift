@@ -1046,6 +1046,11 @@ public protocol KitEndpointsProtocol: AnyObject, Sendable {
     func pairedWorker()  -> String?
     
     /**
+     * The app is back from away: the coordinator is tried first.
+     */
+    func resumed(nowMs: Int64) 
+    
+    /**
      * While direct, the coordinator's URL once it is due to be tried again.
      */
     func retryDue(nowMs: Int64)  -> String?
@@ -1196,6 +1201,16 @@ open func pairedWorker() -> String?  {
     uniffi_vendetta_kit_fn_method_kitendpoints_paired_worker(self.uniffiClonePointer(),$0
     )
 })
+}
+    
+    /**
+     * The app is back from away: the coordinator is tried first.
+     */
+open func resumed(nowMs: Int64)  {try! rustCall() {
+    uniffi_vendetta_kit_fn_method_kitendpoints_resumed(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(nowMs),$0
+    )
+}
 }
     
     /**
@@ -12995,6 +13010,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitendpoints_paired_worker() != 46173) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_kitendpoints_resumed() != 26190) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_kitendpoints_retry_due() != 54812) {

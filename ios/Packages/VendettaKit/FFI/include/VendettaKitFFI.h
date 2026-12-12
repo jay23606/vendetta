@@ -432,6 +432,11 @@ int8_t uniffi_vendetta_kit_fn_method_kitendpoints_load(void*_Nonnull ptr, RustBu
 RustBuffer uniffi_vendetta_kit_fn_method_kitendpoints_paired_worker(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITENDPOINTS_RESUMED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITENDPOINTS_RESUMED
+void uniffi_vendetta_kit_fn_method_kitendpoints_resumed(void*_Nonnull ptr, int64_t now_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITENDPOINTS_RETRY_DUE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITENDPOINTS_RETRY_DUE
 RustBuffer uniffi_vendetta_kit_fn_method_kitendpoints_retry_due(void*_Nonnull ptr, int64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -2900,6 +2905,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_kitendpoints_load(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITENDPOINTS_PAIRED_WORKER
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITENDPOINTS_PAIRED_WORKER
 uint16_t uniffi_vendetta_kit_checksum_method_kitendpoints_paired_worker(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITENDPOINTS_RESUMED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITENDPOINTS_RESUMED
+uint16_t uniffi_vendetta_kit_checksum_method_kitendpoints_resumed(void
     
 );
 #endif

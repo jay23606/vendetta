@@ -2431,6 +2431,8 @@ final class AppModel {
             takeShares()
             ensureLiveStatus()
             if away > 5, let session {
+                // The coordinator was not tried while away: that is no silence to fall back on.
+                endpoints?.resumed(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
                 Task { await session.reconnect() }
             } else {
                 reconnectNow()

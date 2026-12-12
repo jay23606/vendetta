@@ -14,6 +14,8 @@
 //!   list's order until one answers. A move takes a fresh snapshot.
 //! - While direct, the coordinator is tried every [`Timers::retry_ms`]; once
 //!   it answers, the app moves back.
+//! - Time the app spent away (suspended in the background, a hidden tab) is
+//!   no silence: back, it tries the coordinator first ([`Endpoints::resumed`]).
 //!
 //! Every call takes the time as `now_ms`, so tests drive its timers.
 
@@ -260,6 +262,18 @@ impl Endpoints {
         Some(self.coordinator.clone())
     }
 
+    /// The app is back from away, as suspended in the background: the
+    /// coordinator was not tried meanwhile, so its silence starts over, and,
+    /// while direct, it is tried again at once.
+    pub fn resumed(&mut self, now_ms: i64) {
+        if self.current.is_some() {
+            self.retry_at = Some(now_ms);
+        } else {
+            self.down_since = None;
+            self.failed.clear();
+        }
+    }
+
     /// A retry found the coordinator answering: the app moves back to it.
     pub fn coordinator_answered(&mut self) {
         self.current = None;
@@ -501,6 +515,11 @@ mod web {
             self.0.coordinator_answered();
         }
 
+        /// The app is back from away: the coordinator is tried first.
+        pub fn resumed(&mut self, now_ms: f64) {
+            self.0.resumed(now_ms as i64);
+        }
+
         /// The worker serving directly, `{id, name, url?, state}` or `null`, in JSON.
         pub fn direct(&self) -> String {
             serde_json::to_string(&self.0.direct()).unwrap_or_default()
@@ -645,6 +664,11 @@ mod ffi {
 
         pub fn coordinator_answered(&self) {
             self.with(Endpoints::coordinator_answered);
+        }
+
+        /// The app is back from away: the coordinator is tried first.
+        pub fn resumed(&self, now_ms: i64) {
+            self.with(|endpoints| endpoints.resumed(now_ms));
         }
 
         /// The worker serving directly, for "direct to NAME".
