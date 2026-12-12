@@ -273,22 +273,21 @@ struct SearchChoiceRow: View {
             switch choice.kind {
             case .chat(let topic):
                 let state = model.simple ? SimpleState.shown(model.shownState(topic)) : model.shownState(topic)
-                RowMark(
-                    state: state, symbol: topic.master ? "crown.fill" : nil, picture: topic.rowPicture, dimmed: choice.exited, bare: true)
+                AgentMark(topic: topic, state: state, symbol: topic.master ? "crown.fill" : nil, dimmed: choice.exited)
                 VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                     HStack(spacing: 6) {
                         Text(choice.title).font(Quiet.Fonts.rowTitle).lineLimit(1)
                             .foregroundStyle(choice.exited ? Quiet.muted : Quiet.ink)
-                        MutedMark(topic: topic)
                         Spacer(minLength: 4)
                         Text(state.label).font(Quiet.Fonts.meta).foregroundStyle(state.tone).lineLimit(1).fixedSize()
+                        // At the line's end, where it always is.
+                        MutedMark(topic: topic)
                     }
                     HStack(spacing: 6) {
-                        TeamTagMark(topic: topic, part: .manager, followed: true)
                         ProjectMeta(
                             project: topic.master ? "Master" : choice.project ?? "Other",
                             color: choice.project.flatMap { model.projectColor($0) }, provider: provider)
-                        TeamTagMark(topic: topic, part: .member, separated: true)
+                        TeamTagMark(topic: topic, separated: true)
                     }
                     .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                 }

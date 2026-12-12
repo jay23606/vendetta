@@ -1,11 +1,9 @@
 import Foundation
 
-/// Which tags an agent's name carries: `Manager` on every agent that manages
-/// a team, wherever its name shows, and its managers' names on a member: all
-/// of them where it is drawn beneath none, the others where it is drawn
-/// beneath one. A manager in another's team has both.
+/// The tag beside a member's name: its managers' names, all of them where it
+/// is drawn beneath none, the others where it is drawn beneath one. A manager
+/// carries no tag: its avatar's team badge marks it.
 public enum TeamTag: Equatable, Sendable {
-    case manager
     /// The managers' names, as their chats show them, oldest first; `also`
     /// where the member is drawn beneath another of its managers.
     case member([String], also: Bool = false)
@@ -13,15 +11,13 @@ public enum TeamTag: Equatable, Sendable {
     /// How long a manager's name may be in a member's tag.
     public static let limit = 24
 
-    /// The tags of `topic` among `topics`, `Manager` first. `under` is the
-    /// manager a row is drawn directly beneath, which says whose it is
-    /// already. Managers not among `topics` are left out: never guessed.
-    public static func tags(of topic: Topic, in topics: [String: Topic], under: String? = nil) -> [TeamTag] {
-        if topic.master { return [] }
-        var tags: [TeamTag] = topic.manager ? [.manager] : []
+    /// The tag of `topic` among `topics`, or nil. `under` is the manager a row
+    /// is drawn directly beneath, which says whose it is already. Managers not
+    /// among `topics` are left out: never guessed.
+    public static func of(_ topic: Topic, in topics: [String: Topic], under: String? = nil) -> TeamTag? {
+        if topic.master { return nil }
         let names = others(of: topic, in: topics, under: under).map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) }
-        if !names.isEmpty { tags.append(.member(names, also: under.map(topic.managers.contains) ?? false)) }
-        return tags
+        return names.isEmpty ? nil : .member(names, also: under.map(topic.managers.contains) ?? false)
     }
 
     /// The managers a member's tag names, oldest first: each of its managers
@@ -36,11 +32,6 @@ public enum TeamTag: Equatable, Sendable {
         }
     }
 
-    /// The first of `topic`'s tags, or nil.
-    public static func of(_ topic: Topic, in topics: [String: Topic], under: String? = nil) -> TeamTag? {
-        tags(of: topic, in: topics, under: under).first
-    }
-
     /// The tag of the chat `id`, for views that know only its id.
     public static func of(id: String?, in topics: [String: Topic], under: String? = nil) -> TeamTag? {
         id.flatMap { topics[$0] }.flatMap { of($0, in: topics, under: under) }
@@ -51,27 +42,20 @@ public enum TeamTag: Equatable, Sendable {
         teamShortened(name: name, limit: UInt32(max(0, limit)))
     }
 
-    /// What the tag reads after its glyph: `Manager`, or `also` beneath
-    /// another manager and the first managers' names, then how many more.
+    /// What the tag reads after its glyph: `also` beneath another manager and
+    /// the first managers' names, then how many more.
     public func names(limit: Int = TeamTag.limit) -> String {
         switch self {
-        case .manager: "Manager"
         case .member(let names, let also): teamMemberNames(names: names, also: also, limit: UInt32(max(0, limit)))
         }
     }
 
-    /// What the tag reads: `Manager`, or `↳` and the managers' names.
-    public var text: String {
-        switch self {
-        case .manager: "Manager"
-        case .member: "↳ " + names()
-        }
-    }
+    /// What the tag reads: `↳` and the managers' names.
+    public var text: String { "↳ " + names() }
 
     /// What VoiceOver reads, the managers' names in full.
     public var spoken: String {
         switch self {
-        case .manager: "Manager"
         case .member(let names, let also): teamMemberSpoken(names: names, also: also)
         }
     }

@@ -526,16 +526,12 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(drawn?.picture, .generated("gen-ab"))
         XCTAssertEqual(drawn?.picture?.handSet, false)
         XCTAssertEqual(drawn?.picture?.imageId, "gen-ab")
-        XCTAssertEqual(drawn?.rowPicture, .generated("gen-ab"))
-        XCTAssertEqual(drawn?.showsTeamGlyph, false)
 
         with(["image": "gen-ab", "generated": true], manager: true, seq: 7)
-        XCTAssertEqual(state.topics["t1"]?.showsTeamGlyph, true, "a manager keeps its team glyph")
-        XCTAssertNil(state.topics["t1"]?.rowPicture)
+        XCTAssertEqual(state.topics["t1"]?.picture, .generated("gen-ab"), "a manager keeps its drawn picture")
 
         with(["image": "avatar-ab"], manager: true, seq: 8)
-        XCTAssertEqual(state.topics["t1"]?.showsTeamGlyph, false, "the owner's picture wins")
-        XCTAssertEqual(state.topics["t1"]?.rowPicture, .image("avatar-ab"))
+        XCTAssertEqual(state.topics["t1"]?.picture, .image("avatar-ab"), "the owner's picture wins")
         XCTAssertEqual(state.topics["t1"]?.picture?.handSet, true)
     }
 

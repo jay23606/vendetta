@@ -13,15 +13,13 @@ final class TeamTagTests: XCTestCase {
         "solo": Topic(id: "solo", title: "Solo", state: .idle, group: "g2"),
     ]
 
-    /// A manager carries its tag everywhere, a team header with its members
-    /// beneath included; the Master and an agent outside every team carry none.
-    func testManagersAlwaysCarryTheirTag() {
-        XCTAssertEqual(TeamTag.of(topics["lead"]!, in: topics), .manager)
-        XCTAssertEqual(TeamTag.of(topics["lead"]!, in: topics, under: "lead"), .manager)
+    /// A manager carries no tag (its avatar's badge marks it), nor do the Master
+    /// and an agent outside every team.
+    func testManagersCarryNoTag() {
+        XCTAssertNil(TeamTag.of(topics["lead"]!, in: topics))
+        XCTAssertNil(TeamTag.of(topics["lead"]!, in: topics, under: "lead"))
         XCTAssertNil(TeamTag.of(topics["m"]!, in: topics))
         XCTAssertNil(TeamTag.of(topics["solo"]!, in: topics))
-        XCTAssertEqual(TeamTag.manager.text, "Manager")
-        XCTAssertEqual(TeamTag.manager.spoken, "Manager")
     }
 
     /// A member names its manager except beneath it, and never a manager the
@@ -36,15 +34,13 @@ final class TeamTagTests: XCTestCase {
         XCTAssertEqual(TeamTag.member(["Lead"]).spoken, "Managed by Lead")
     }
 
-    /// A manager in another's team carries both tags away from its manager,
-    /// and only `Manager` beneath it.
-    func testASubManagerCarriesBothTags() {
+    /// A manager in another's team carries its member tag away from its
+    /// manager, and none beneath it.
+    func testASubManagerCarriesItsMemberTag() {
         var topics = topics
         topics["near"]?.manager = true
-        XCTAssertEqual(TeamTag.tags(of: topics["near"]!, in: topics), [.manager, .member(["Review team agents"])])
-        XCTAssertEqual(TeamTag.tags(of: topics["near"]!, in: topics, under: "lead"), [.manager])
-        XCTAssertEqual(TeamTag.of(topics["near"]!, in: topics), .manager)
-        XCTAssertEqual(TeamTag.tags(of: topics["m"]!, in: topics), [])
+        XCTAssertEqual(TeamTag.of(topics["near"]!, in: topics), .member(["Review team agents"]))
+        XCTAssertNil(TeamTag.of(topics["near"]!, in: topics, under: "lead"))
     }
 
     /// The tag shows the manager's current name: a rename shows at once.
@@ -65,9 +61,9 @@ final class TeamTagTests: XCTestCase {
         XCTAssertTrue(TeamTag.member([long]).text.hasSuffix("…"))
     }
 
-    /// The chat list draws members beneath their manager untagged; one shown
-    /// at the top of a project because its manager is in another carries the
-    /// manager's name.
+    /// The chat list draws members beneath their manager untagged, and a
+    /// manager untagged; one shown at the top of a project because its manager
+    /// is in another carries the manager's name.
     func testTheListTagsOnlyMembersAwayFromTheirManager() {
         func tags(_ tree: Tree) -> [String: TeamTag] {
             var tags: [String: TeamTag] = [:]
@@ -80,7 +76,7 @@ final class TeamTagTests: XCTestCase {
             return tags
         }
         let all = Tree(topics: topics, groups: groups, activity: { _ in 0 }, filter: "", exited: true, starting: [], project: nil)
-        XCTAssertEqual(tags(all), ["lead": .manager])
+        XCTAssertEqual(tags(all), [:])
         // The shop alone: its member's manager runs in vendetta, so it heads its row.
         let shop = Tree(topics: topics, groups: groups, activity: { _ in 0 }, filter: "", exited: true, starting: [], project: "shop")
         XCTAssertEqual(shop.sections.flatMap(\.rows).map(\.topic.id).sorted(), ["far", "lost", "solo"])

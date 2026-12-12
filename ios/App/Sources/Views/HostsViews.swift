@@ -471,8 +471,9 @@ struct SandboxRuntimeSection: View {
 // MARK: Workers
 
 // Workers (docs/app-protocol.md, "Workers"): the list is `AppModel.workers`, kept whole from the
-// frames; chats draw their worker with `WorkerIcon` (TopicListView.swift), whose built-in icons are
-// `WorkerGlyph`'s SF Symbols; the mock's `MUX_FLEET_WORKER` pairs with worker desk.
+// frames; chats draw their worker's icon with `PlaceMark` and projects with `WorkerMark`
+// (TopicListView.swift), whose built-in icons are `WorkerGlyph`'s SF Symbols; the mock's
+// `MUX_FLEET_WORKER` pairs with worker desk.
 
 /// The coordinator's workers, each with its OS, state, and icon; the admin picks an icon.
 struct WorkersView: View {

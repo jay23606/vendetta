@@ -205,10 +205,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(url)
     }
 
-    /// Pictures Vendetta drew show in rows and are fetched as PNGs; a manager
-    /// keeps its team glyph over one, the owner's picture wins over both, and
-    /// removing the owner's brings the drawn one back.
-    func testDrawnPicturesShowUnlessAManagersGlyphOrTheOwnersPictureWins() async throws {
+    /// Pictures Vendetta drew show in rows and are fetched as PNGs; a manager shows its
+    /// own, drawn or the owner's, under its team badge, and removing the owner's brings the
+    /// drawn one back.
+    func testDrawnPicturesShowAndTheOwnersPictureWins() async throws {
         MockSocket.drawsPictures = true
         defer { MockSocket.drawsPictures = false }
         let model = model()
@@ -218,22 +218,18 @@ final class AppModelTests: XCTestCase {
         let running = try XCTUnwrap(model.state.topics["t-running"])
         guard case .generated(let id) = running.picture else { return XCTFail("\(String(describing: running.picture))") }
         XCTAssertTrue(id.hasPrefix("gen-"))
-        XCTAssertEqual(running.rowPicture, running.picture)
-        XCTAssertFalse(running.showsTeamGlyph)
         let url = await model.blobURL(id)
         let data = try Data(contentsOf: try XCTUnwrap(url))
         let image = try XCTUnwrap(UIImage(data: data))
         XCTAssertEqual(image.size.width * image.scale, 256)
         XCTAssertEqual(MockSocket.drawnPicture("t-running"), MockSocket.drawnPicture("t-running"), "the same picture each time")
 
-        // Release lead, a manager with only a drawn picture: its team glyph stays.
+        // Release lead, a manager with only a drawn picture: its avatar draws it.
         let lead = try XCTUnwrap(model.state.topics["t-lead"])
-        XCTAssertNotNil(lead.picture)
-        XCTAssertTrue(lead.showsTeamGlyph)
-        XCTAssertNil(lead.rowPicture)
+        XCTAssertTrue(lead.manager)
+        guard case .generated = lead.picture else { return XCTFail("\(String(describing: lead.picture))") }
         // Storefront lead, a manager with the owner's picture: it shows.
-        XCTAssertEqual(model.state.topics["t-store"]?.rowPicture, .emoji("🛍️"))
-        XCTAssertEqual(model.state.topics["t-store"]?.showsTeamGlyph, false)
+        XCTAssertEqual(model.state.topics["t-store"]?.picture, .emoji("🛍️"))
         // The Master gets none.
         XCTAssertNil(model.state.topics["t-master"]?.picture)
 
@@ -2740,8 +2736,8 @@ extension AppModelTests {
         // The same header with no chats names no worker: the mark is what it adds.
         var bare = section
         bare.rows = []
-        let mark = Self.drawn(WorkerMark(names: ["vm"]).environment(model)).width
-        XCTAssertGreaterThan(mark, 10)
+        let mark = Self.drawn(WorkerMark(workers: model.workerMarks(section.topics)).environment(model)).width
+        XCTAssertGreaterThan(mark, 5, "vm's icon")
         let named = Self.drawn(SimpleProjectHeader(section: section).environment(model)).width
         let unnamed = Self.drawn(SimpleProjectHeader(section: bare).environment(model)).width
         XCTAssertEqual(named - unnamed, mark + 6, accuracy: 1, "the header draws the worker mark")
@@ -2840,7 +2836,8 @@ extension AppModelTests {
         XCTAssertEqual(model.unreachableWorker(running)?.name, "vm")
         XCTAssertNil(model.unreachableWorker(model.state.topics["t-thinking"]), "desk's own chats take input")
         XCTAssertEqual(model.unreachableNote("vm"), "vm can't be reached from here, so this chat is read-only.")
-        XCTAssertEqual(model.iconWorker(of: running)?.name, "vm")
+        XCTAssertEqual(model.place(of: running)?.full, "vm")
+        XCTAssertEqual(model.place(of: running)?.icon, "apple")
         XCTAssertEqual(model.workerIcon("8899aabbccddeeff"), "apple")
         XCTAssertEqual(model.workerIcon("00112233aabbccdd"), "linux")
 
@@ -2888,6 +2885,13 @@ extension AppModelTests {
         XCTAssertNil(crab)
         let shown = await wait { model.workerIcon("00112233aabbccdd") == "🦀" }
         XCTAssertTrue(shown)
+        // Its chats' places and its projects' marks draw the pick in its name's place.
+        let thinking = try XCTUnwrap(model.state.topics["t-thinking"])
+        XCTAssertEqual(model.place(of: thinking)?.icon, "🦀")
+        XCTAssertEqual(model.place(of: thinking)?.full, "desk")
+        let marks = model.state.tree().sections.flatMap { model.workerMarks($0.topics) }
+        XCTAssertTrue(marks.contains(ShownWorker(name: "desk", icon: "🦀")))
+        XCTAssertTrue(marks.contains(ShownWorker(name: "vm", icon: "apple")))
         let cloud = await model.setWorkerIcon("8899aabbccddeeff", icon: "cloud")
         XCTAssertNil(cloud)
         let clouded = await wait { model.workerIcon("8899aabbccddeeff") == "cloud" }
@@ -2985,9 +2989,15 @@ extension AppModelTests {
     func testACoordinatorListingNoWorkersStillMarksTheChatsWorkers() async throws {
         setenv("MUX_FLEET_UNLISTED", "1", 1)
         addTeardownBlock { unsetenv("MUX_FLEET_UNLISTED") }
+        UserDefaults.standard.removeObject(forKey: AppModel.workersKey)
         let model = await fleetModel()
         XCTAssertEqual(Set(model.state.tree().sections.flatMap { model.workerNames($0.topics) }), ["desk", "vm"])
         XCTAssertNotNil(model.state.tree().master)
+        // With no icon to draw, a worker reads by its name.
+        XCTAssertTrue(model.state.tree().sections.flatMap { model.workerMarks($0.topics) }.allSatisfy { $0.icon == nil })
+        let running = try XCTUnwrap(model.state.topics["t-running"])
+        XCTAssertNil(model.place(of: running)?.icon)
+        XCTAssertEqual(model.place(of: running)?.short, "vm")
     }
 
     /// Direct to desk, which names vm's chats' worker by its id: the marks say vm, never the id.

@@ -1813,7 +1813,7 @@ struct ProjectHeader: View {
             if let need { FileNeedTag(need: need) }
             if let status = section.status { ProjectStatusTag(status: status) }
             GroupMark(project: section.title)
-            WorkerMark(names: model.workerNames(section.topics))
+            WorkerMark(workers: model.workerMarks(section.topics))
             if let summary, let fit {
                 switch fit.counts {
                 case .full: ProjectCounts(summary: summary)
@@ -1890,7 +1890,7 @@ struct SimpleProjectHeader: View {
                 .accessibilityIdentifier("project-sandbox-\(section.title)")
             }
             // The workers its chats run on, as the full header names them.
-            WorkerMark(names: model.workerNames(section.topics))
+            WorkerMark(workers: model.workerMarks(section.topics))
             if shared {
                 Image(systemName: "person.2")
                     .font(.caption2)
@@ -2042,16 +2042,17 @@ struct TopicRow: View {
                     mark(size: Quiet.Metrics.markNested)
                     if unread > 0 { UnreadDot(muted: topic.muted) }
                     UnreadCount(count: unread, muted: topic.muted)
+                    Spacer(minLength: 0)
+                    MutedMark(topic: topic)
                 }
                 HStack(spacing: 6) {
                     titleText(unread: unread)
-                    MutedMark(topic: topic)
                     KeptMark(kept: topic.kept, ephemeral: topic.ephemeral)
                     ReloadMark(topic: topic)
                     DeclaredMark(declared: topic.declared, state: false)
                     SandboxMark(sandbox: topic.sandbox?.dimmed == true && !model.simple ? topic.sandbox : nil, name: false)
                     if let away {
-                        WorkerMark(name: away.name, unreachable: true, symbol: false)
+                        WorkerMark(name: away.name, icon: model.listedWorkerIcon(away.id), unreachable: true, symbol: false)
                     }
                     SharedMark(shared: topic.shared)
                     SharesMark(shares: topic.shares)
@@ -2069,7 +2070,7 @@ struct TopicRow: View {
                     if let body = asked?.body { questionInset(body) }
                 } else if state == .starting {
                     StartingLabel()
-                } else if state == .teamWorking && !(topic.showsTeamGlyph && icon == nil) {
+                } else if state == .teamWorking && !topic.manager {
                     TintedStatus(state: state, text: state.label, lineLimit: 3)
                 } else if state == .limited {
                     LimitedStatus(resetsMs: topic.limitResetsMs, lineLimit: 3)
@@ -2096,13 +2097,12 @@ struct TopicRow: View {
                 HStack(alignment: .center, spacing: 6) {
                     if unread > 0 { UnreadDot(muted: topic.muted) }
                     titleText(unread: unread)
-                    MutedMark(topic: topic)
                     KeptMark(kept: topic.kept, ephemeral: topic.ephemeral)
                     ReloadMark(topic: topic)
                     DeclaredMark(declared: topic.declared, state: false)
                     SandboxMark(sandbox: topic.sandbox?.dimmed == true && !model.simple ? topic.sandbox : nil, name: false)
                     if let away {
-                        WorkerMark(name: away.name, unreachable: true, symbol: false)
+                        WorkerMark(name: away.name, icon: model.listedWorkerIcon(away.id), unreachable: true, symbol: false)
                     }
                     SharedMark(shared: topic.shared, name: false)
                     SharesMark(shares: topic.shares)
@@ -2116,6 +2116,8 @@ struct TopicRow: View {
                     }
                     Spacer(minLength: 4)
                     UnreadCount(count: unread, muted: topic.muted)
+                    // At the line's end, where it always is.
+                    MutedMark(topic: topic)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     // The name keeps the first line; its project when away from it, then its member tag, lead the second.
@@ -2130,7 +2132,7 @@ struct TopicRow: View {
                         TintedStatus(state: state, text: status(asked), lineLimit: 2, glyph: false)
                     } else if state == .starting {
                         StartingLabel()
-                    } else if state == .teamWorking && !(topic.showsTeamGlyph && icon == nil) {
+                    } else if state == .teamWorking && !topic.manager {
                         TintedStatus(state: state, text: state.label, glyph: false)
                     } else if state == .limited {
                         // Neither failed nor idle: when it can work again.
@@ -2192,32 +2194,22 @@ struct TopicRow: View {
         }
     }
 
-    /// Its team tags; at the top of its own project, "Managed by" its manager
-    /// elsewhere in place of the member tag. Omits redundant Manager tag when the avatar shows it.
+    /// Its member tag; at the top of its own project, "Managed by" its manager elsewhere in
+    /// its place. A manager's own mark is its avatar's team badge.
     @ViewBuilder
     private func teamTags(followed: Bool) -> some View {
-        let avatarIsManager = topic.showsTeamGlyph && icon == nil
         if let managedBy, !model.simple {
-            if !avatarIsManager { TeamTagMark(topic: topic, part: .manager, followed: true) }
             ManagedByMark(manager: managedBy, followed: followed)
         } else {
-            TeamTagMark(topic: topic, under: under, part: avatarIsManager ? .member : .all, followed: followed)
+            TeamTagMark(topic: topic, under: under, followed: followed)
         }
     }
 
-    /// The owner's picture, the Master's crown, a manager's team glyph on its
-    /// own colour's tile (green when its team is working), the picture Vendetta drew, else its state alone.
+    /// Its avatar, as its chat's header draws it (`AgentMark`).
     private func mark(size: CGFloat) -> some View {
-        let manager = topic.showsTeamGlyph && icon == nil
-        let teamWorking = manager && state == .teamWorking
-        let color = manager ? model.managerColor(topic) : nil
-        return RowMark(
-            state: teamWorking ? .unknown : state,
-            symbol: manager ? "person.2.fill" : icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
-            picture: topic.rowPicture, size: size,
-            dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil, bare: true,
-            tint: teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project),
-            tile: color.map(Quiet.tile))
+        AgentMark(
+            topic: topic, state: state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") }, size: size,
+            dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil)
     }
 
     /// Bright while unread, dim once read, as Linear's inbox.
@@ -2373,20 +2365,15 @@ struct TeamFoldActions: ViewModifier {
     }
 }
 
-/// The tag beside an agent's name: `Manager` on a manager, everywhere; on a
-/// member drawn anywhere but beneath its manager, the manager's name. Nothing
-/// for the Master, an agent in no team, or one whose manager is unknown here.
+/// The tag beside a member's name drawn anywhere but beneath its manager: the
+/// manager's name. Nothing for the Master, a manager (its avatar's badge marks
+/// it), an agent in no team, or one whose manager is unknown here.
 struct TeamTagMark: View {
-    /// Which tags a place draws: rows with a line of details below the name
-    /// put the member tag there, so the name keeps the first line.
-    enum Part { case all, manager, member }
-
     @Environment(AppModel.self) private var model
     var topic: Topic?
     /// The manager it is drawn beneath, whom the member tag leaves out.
     var under: String? = nil
     var size: CGFloat? = nil
-    var part = Part.all
     /// Before the tag on a details line, after what is already there.
     var separated = false
     /// At the start of a second line, before what follows it there.
@@ -2397,27 +2384,13 @@ struct TeamTagMark: View {
     var body: some View {
         // Simple mode has no teams to show.
         let topics = model.listing.topics
-        let tags = model.simple ? [] : topic.map { TeamTag.tags(of: $0, in: topics, under: under).filter(shows) } ?? []
-        if !tags.isEmpty, let topic {
+        if !model.simple, let topic, let tag = TeamTag.of(topic, in: topics, under: under) {
             let others = TeamTag.others(of: topic, in: topics, under: under)
             if separated { Text("·").foregroundStyle(Quiet.faint) }
-            ForEach(Array(tags.enumerated()), id: \.offset) { item in
-                // A manager's chip in its own colour; a member's reference in its first named manager's.
-                if item.element == .manager {
-                    TeamTagLabel(tag: item.element, size: size, color: model.managerColor(topic))
-                } else {
-                    TeamTagLabel(tag: item.element, size: size, color: model.managerColor(id: others.first?.id))
-                        .modifier(OpensManagers(managers: opens ? others : []))
-                }
-            }
+            // In its first named manager's colour.
+            TeamTagLabel(tag: tag, size: size, color: model.managerColor(id: others.first?.id))
+                .modifier(OpensManagers(managers: opens ? others : []))
             if followed { Text("·").foregroundStyle(Quiet.faint) }
-        }
-    }
-
-    private func shows(_ tag: TeamTag) -> Bool {
-        switch (part, tag) {
-        case (.all, _), (.manager, .manager), (.member, .member): true
-        default: false
         }
     }
 }
@@ -2477,31 +2450,19 @@ struct ElsewhereMark: View {
     }
 }
 
-/// A chat header's team tag; a member's opens its manager's chat.
+/// A chat header's member tag, which opens its manager's chat.
 struct ManagerLink: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
     /// After other text on its line, behind a dot.
     var separated = false
-    /// Which of a sub-manager's two tags: its own `Manager`, or its manager's.
-    var part = TeamTagMark.Part.all
 
     var body: some View {
-        let tag = model.simple ? nil : TeamTag.tags(of: topic, in: model.listing.topics).first { tag in
-            switch (part, tag) {
-            case (.all, _), (.manager, .manager), (.member, .member): true
-            default: false
-            }
-        }
-        if let tag {
-            if case .member = tag {
-                let others = TeamTag.others(of: topic, in: model.listing.topics)
-                if separated { Text("·") }
-                TeamTagLabel(tag: tag, color: model.managerColor(id: others.first?.id))
-                    .modifier(OpensManagers(managers: others))
-            } else {
-                TeamTagLabel(tag: tag, color: model.managerColor(topic))
-            }
+        if !model.simple, let tag = TeamTag.of(topic, in: model.listing.topics) {
+            let others = TeamTag.others(of: topic, in: model.listing.topics)
+            if separated { Text("·") }
+            TeamTagLabel(tag: tag, color: model.managerColor(id: others.first?.id))
+                .modifier(OpensManagers(managers: others))
         }
     }
 }
@@ -2618,45 +2579,29 @@ struct ManagerMenuItems: View {
     }
 }
 
-/// A team tag as drawn: the manager's a small outlined chip, a member's its
-/// manager's name in muted text. Each keeps its room before the agent's own
-/// name gives up any.
+/// A member's team tag as drawn: its manager's name in muted text, after the
+/// team glyph in the manager's colour. It keeps its room before the agent's
+/// own name gives up any.
 struct TeamTagLabel: View {
     var tag: TeamTag
     var size: CGFloat? = nil
-    /// The manager's colour: Manager's glyph and word, the reference's glyph.
+    /// The manager's colour, the glyph's.
     var color: UInt32? = nil
 
     var body: some View {
-        let tint = color.map(Quiet.project)
-        switch tag {
-        case .manager:
-            // A plain label, never a chip: it is no button.
-            HStack(spacing: 3) {
-                Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(tint ?? Quiet.muted)
-                Text(tag.text).foregroundStyle(tint ?? Quiet.ink2)
-            }
-                .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.chip)
-                .lineLimit(1)
-                .fixedSize()
-                .layoutPriority(2)
-                .accessibilityLabel(tag.spoken)
-                .accessibilityIdentifier("tag-manager")
-        case .member(let names, let also):
-            // Two names at most, shorter when there are two, then how many more.
-            let limit = names.count > 1 ? 14 : 18
-            HStack(spacing: 3) {
-                Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(tint ?? Quiet.faint)
-                Text(TeamTag.member(names, also: also).names(limit: limit)).foregroundStyle(Quiet.muted)
-            }
-                .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.meta.weight(.medium))
-                .lineLimit(1)
-                // At most 24 characters: the agent's own name gives way first.
-                .fixedSize()
-                .layoutPriority(1)
-                .accessibilityLabel(tag.spoken)
-                .accessibilityIdentifier("tag-member")
+        // Two names at most, shorter when there are two, then how many more.
+        let limit = switch tag { case .member(let names, _): names.count > 1 ? 14 : 18 }
+        HStack(spacing: 3) {
+            Image(systemName: "person.2.fill").imageScale(.small).foregroundStyle(color.map(Quiet.project) ?? Quiet.faint)
+            Text(tag.names(limit: limit)).foregroundStyle(Quiet.muted)
         }
+        .font(size.map { .system(size: $0, weight: .medium) } ?? Quiet.Fonts.meta.weight(.medium))
+        .lineLimit(1)
+        // At most 24 characters: the agent's own name gives way first.
+        .fixedSize()
+        .layoutPriority(1)
+        .accessibilityLabel(tag.spoken)
+        .accessibilityIdentifier("tag-member")
     }
 }
 
@@ -2798,54 +2743,39 @@ struct WorkerGlyph: View {
     }
 }
 
-/// The worker a chat runs on, at a glance by its icon; a long press shows its name.
-struct WorkerIcon: View {
-    @Environment(AppModel.self) private var model
-    var worker: WireTopicWorker
-    var size: CGFloat = 12
-
-    var body: some View {
-        let name = worker.name
-        WorkerGlyph(icon: model.workerIcon(worker.id), size: size)
-            .foregroundStyle(Quiet.faint)
-            .padding(4)
-            .contentShape(Rectangle())
-            .padding(-4)
-            .contextMenu {
-                Text("On \(name)")
-            }
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("On \(name)")
-            .accessibilityIdentifier("worker-icon-\(name)")
-    }
-}
-
 /// Which of the coordinator's workers an agent runs on, or a project's agents do: a
-/// quiet label, shown only while there is more than one worker.
+/// quiet mark, shown only while there is more than one worker. Each worker shows as
+/// its icon, its name only for VoiceOver; a worker the workers list lacks by its name.
 struct WorkerMark: View {
-    var names: [String]
+    var workers: [ShownWorker]
     /// The worker is out of reach while the app is direct to another: dimmed, and says so.
     var unreachable = false
     /// Where a header says "Unreachable" on the line below, the name alone.
     var state = true
-    /// Beside its worker's icon, no rack of its own.
+    /// A rack before the names of workers drawn without an icon.
     var symbol = true
 
-    init(name: String?, unreachable: Bool = false, state: Bool = true, symbol: Bool = true) {
-        names = name.map { [$0] } ?? []
+    /// One worker, such as one out of reach: its icon, else its name.
+    init(name: String?, icon: String? = nil, unreachable: Bool = false, state: Bool = true, symbol: Bool = true) {
+        workers = name.map { [ShownWorker(name: $0, icon: icon)] } ?? []
         self.unreachable = unreachable
         self.state = state
         self.symbol = symbol
     }
-    init(names: [String]) { self.names = names }
+    init(workers: [ShownWorker]) { self.workers = workers }
 
     var body: some View {
-        if !names.isEmpty {
-            let list = names.joined(separator: ", ")
-            HStack(spacing: 2) {
-                if symbol { Image(systemName: "server.rack") }
-                Text(list).lineLimit(1)
+        if !workers.isEmpty {
+            let names = workers.map(\.name)
+            let named = workers.filter { $0.icon == nil }.map(\.name)
+            HStack(spacing: 3) {
+                ForEach(Array(workers.compactMap(\.icon).enumerated()), id: \.offset) { WorkerGlyph(icon: $0.element, size: 11) }
+                if !named.isEmpty {
+                    HStack(spacing: 2) {
+                        if symbol { Image(systemName: "server.rack") }
+                        Text(named.joined(separator: ", ")).lineLimit(1)
+                    }
+                }
                 // The name gives way first: the state always shows.
                 if unreachable && state { Text("· unreachable").lineLimit(1).fixedSize() }
             }
@@ -3279,23 +3209,34 @@ struct CheckoutLineText: View {
     }
 }
 
-/// Where an agent runs, quietly: a rack and its worker's name, or a box and its sandbox's
-/// (`arch`, `arch/home`), as a row shows it before its folder or beside its name.
+/// Where an agent runs, quietly: its worker's icon, with a box and its sandbox's name in one, as
+/// a row shows it before its folder and a header below its name. A worker the workers list
+/// lacks is named instead (`arch`, `arch/home`) after a rack or a box. The worker's name is
+/// VoiceOver's.
 struct PlaceMark: View {
     var place: AgentPlace
     /// Before a folder on the same line: a separator follows.
     var separated = false
-    /// Its symbol; none for a host beside its worker's icon.
+    /// A named worker's rack; a sandbox's box always shows.
     var symbol = true
+    var ink = Quiet.faint
 
     var body: some View {
         HStack(spacing: 2) {
-            if symbol { Image(systemName: place.symbol) }
-            Text(place.short).lineLimit(1)
+            if let icon = place.icon {
+                WorkerGlyph(icon: icon, size: separated ? 11 : 12)
+                if let sandbox = place.sandboxName {
+                    Image(systemName: "shippingbox").padding(.leading, 2)
+                    Text(sandbox).lineLimit(1)
+                }
+            } else {
+                if symbol || place.sandbox { Image(systemName: place.symbol) }
+                Text(place.short).lineLimit(1)
+            }
             if separated { Text("·").padding(.leading, 2) }
         }
         .font(separated ? Quiet.Fonts.meta : .caption)
-        .foregroundStyle(Quiet.faint)
+        .foregroundStyle(ink)
         // Before a folder it stays whole; beside a name, the name keeps its room first.
         .fixedSize(horizontal: separated, vertical: false)
         .layoutPriority(separated ? 0 : -1)

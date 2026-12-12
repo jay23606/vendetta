@@ -721,9 +721,9 @@ extension MockSocket {
 
 /// The mock's drawn pictures, as the pictures plugin gives them: on with
 /// `MUX_PICTURES`, or `MockSocket.drawsPictures` in a test. Release lead is a
-/// manager with only a drawn picture (its row keeps the team glyph);
-/// Storefront lead a manager the owner gave an emoji; Training coach a chat
-/// with both, whose row shows the owner's.
+/// manager with only a drawn picture, which its avatar shows with the team
+/// badge; Storefront lead a manager the owner gave an emoji; Training coach a
+/// chat with both, whose row shows the owner's.
 extension MockSocket {
     nonisolated(unsafe) static var drawsPictures = ProcessInfo.processInfo.environment["MUX_PICTURES"] != nil
     /// Drawn pictures' fetches are refused, as the app plugin refuses one its worker cannot read while it restarts.

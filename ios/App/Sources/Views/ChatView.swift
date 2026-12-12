@@ -916,26 +916,18 @@ struct ChatTitle: View {
             .accessibilityIdentifier("chat-title")
     }
 
-    /// The chat's name and, below it, its state, host, and harness icon.
-    /// For a manager, its icon alone is shown (green when its team is working).
+    /// The chat's avatar, name, and, below it, its state, host, and harness icon.
     @ViewBuilder
     private func chatTitle(_ title: String) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                if let info, info.manager, !model.simple {
-                    let teamWorking = model.shownState(info) == .teamWorking
-                    Image(systemName: "person.2.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(
-                            teamWorking
-                                ? AgentState.teamWorking.tone
-                                : (model.managerColor(info).map(Quiet.project) ?? Quiet.muted))
-                        .accessibilityLabel(teamWorking ? "Manager, team working" : "Manager")
+                // The avatar its row draws (`AgentMark`), a manager's with its team badge.
+                if let info, AgentMark.drawn(info, symbol: masterSymbol) {
+                    AgentMark(topic: info, state: avatarState(info), symbol: masterSymbol, size: 26)
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
-                    if typeSize.isAccessibilitySize { ManagerLink(topic: info, part: .member) }
-                    MutedMark(topic: info)
+                    if typeSize.isAccessibilitySize { ManagerLink(topic: info) }
                     ReloadMark(topic: info)
                     DeclaredMark(declared: info.declared, state: false)
                     SandboxMark(sandbox: info.sandbox, name: false, state: typeSize.isAccessibilitySize)
@@ -945,7 +937,9 @@ struct ChatTitle: View {
                     }
                     // Its state, Unreachable, shows on the line below.
                     if let away = model.unreachableWorker(info) {
-                        WorkerMark(name: away.name, unreachable: true, state: typeSize.isAccessibilitySize, symbol: false)
+                        WorkerMark(
+                            name: away.name, icon: model.listedWorkerIcon(away.id), unreachable: true,
+                            state: typeSize.isAccessibilitySize, symbol: false)
                     }
                     // Beside the name only at accessibility sizes, which have no line below.
                     if typeSize.isAccessibilitySize { SharedMark(shared: info.shared) }
@@ -962,6 +956,12 @@ struct ChatTitle: View {
                         .accessibilityLabel(busy)
                 }
             }
+            // The muted mark keeps the line's end, its room on both sides so the name stays centred.
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, info?.muted == true ? 20 : 0)
+            .overlay(alignment: .trailing) {
+                if let info { MutedMark(topic: info) }
+            }
             if let info, !typeSize.isAccessibilitySize {
                 // A sub-manager's tag may leave no room for the state's
                 // name; its dot stays, and VoiceOver reads it.
@@ -974,7 +974,17 @@ struct ChatTitle: View {
         }
     }
 
-    /// Below the chat's name: its state (omitted when the green manager icon already
+    /// The Master's crown, as its row draws it.
+    private var masterSymbol: String? { info?.master == true ? "crown" : nil }
+
+    /// The state its avatar shows, as its row's: none known while its worker is out of reach.
+    private func avatarState(_ info: Topic) -> AgentState {
+        if model.unreachableWorker(info) != nil { return .unknown }
+        let raw = model.shownState(info)
+        return model.simple ? SimpleState.shown(raw) : raw
+    }
+
+    /// Below the chat's name: its state (omitted when the avatar's green team badge already
     /// signifies team working), host, harness icon, and member link. Project name is omitted.
     private func stateLine(_ info: Topic, label: Bool, meta: Bool) -> some View {
         let raw = model.shownState(info)
@@ -983,7 +993,7 @@ struct ChatTitle: View {
         let quiet = (model.simple && state == .idle) || (info.manager && !model.simple && state == .teamWorking)
         let word = model.simple ? (raw == .starting ? AgentState.starting.label : state == .running ? "Working" : state.label)
             : info.declared?.stateLabel ?? state.label
-        let host = meta && model.unreachableWorker(info) == nil ? model.place(of: info)?.full ?? "" : ""
+        let place = meta && model.unreachableWorker(info) == nil ? model.place(of: info) : nil
         let provider = meta ? (info.provider ?? model.history.first { $0.topic == info.id }?.provider ?? "") : ""
         return HStack(spacing: 4) {
             // A new agent's start stands in for its state, worded and toned as the start bar.
@@ -998,17 +1008,17 @@ struct ChatTitle: View {
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
-            if !host.isEmpty {
+            if let place {
                 if !quiet || info.starting { Text("·") }
-                Text(host)
+                PlaceMark(place: place, symbol: place.sandbox, ink: Quiet.muted)
             }
             // The provider as its icon, its name for VoiceOver.
             if !provider.isEmpty {
-                if !host.isEmpty || (label && !quiet) { Text("·") }
+                if place != nil || (label && !quiet) { Text("·") }
                 ProviderIcon(provider: provider)
             }
             // A sub-manager names its own manager here too.
-            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true, part: .member) }
+            if !info.managers.isEmpty { ManagerLink(topic: info, separated: true) }
             if let sandbox = info.sandbox, sandbox.dimmed, !model.simple {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)

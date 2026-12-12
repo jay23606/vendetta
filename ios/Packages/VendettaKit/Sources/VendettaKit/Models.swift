@@ -948,13 +948,3 @@ extension WireOrigin {
     /// The label as one line, for VoiceOver and quotes.
     public var title: String { originTitle(kind: kind.rawValue, name: name) }
 }
-
-extension Topic {
-    /// A manager without a picture of the owner's shows its team glyph: a
-    /// drawn picture never replaces it.
-    public var showsTeamGlyph: Bool { manager && picture?.handSet != true }
-
-    /// The picture its row draws: the owner's, else the one Vendetta drew,
-    /// unless its team glyph takes the place.
-    public var rowPicture: ChatPicture? { showsTeamGlyph ? nil : picture }
-}

@@ -1045,12 +1045,15 @@ final class AppModel {
         knownWorkerNames.map { (name: $0.value, linked: workerLinks[$0.key] ?? false) }.sorted { $0.name < $1.name }
     }
 
-    /// Where a chat's agent runs: its worker, named as the coordinator names it, and its
-    /// sandbox; nil off a coordinator for a host's own agent (#381).
+    /// Where a chat's agent runs: its worker, named as the coordinator names it, with the icon
+    /// it is drawn with while the workers list has it, and its sandbox; nil off a coordinator
+    /// for a host's own agent (#381).
     func place(of topic: Topic) -> AgentPlace? {
         // Off a fleet only the chat names its worker: no endpoint lookup for each row's draw.
         let worker = topic.worker ?? (onWorkers ? worker(of: topic) : nil)
-        return AgentPlace(worker: worker.map { Self.displayName($0, names: knownWorkerNames) }, sandbox: topic.sandbox?.name)
+        return AgentPlace(
+            worker: worker.map { Self.displayName($0, names: knownWorkerNames) }, sandbox: topic.sandbox?.name,
+            icon: worker.flatMap { listedWorkerIcon($0.id) })
     }
 
     /// A worker's name as a person reads it: never its id, which a server names a worker
@@ -1100,18 +1103,16 @@ final class AppModel {
         return endpoints?.unreachableNote(name: name) ?? workerUnreachableNote(name: name, direct: false)
     }
 
-    /// The worker a chat's icon shows: as the chat names it, else, direct to a worker,
-    /// as the coordinator named it; nil off a fleet.
-    func iconWorker(of topic: Topic) -> WireTopicWorker? {
-        // Off a fleet only the chat names its worker: no endpoint lookup for each row's draw.
-        guard let worker = topic.worker ?? (onWorkers ? worker(of: topic) : nil) else { return nil }
-        return WireTopicWorker(id: worker.id, name: Self.displayName(worker, names: knownWorkerNames))
-    }
-
     /// The icon `worker` is drawn with (the kit's `workerIcon`): the owner's pick, else by its OS.
     func workerIcon(_ worker: String) -> String {
         let listed = workers.first { $0.id == worker }
         return VendettaKit.workerIcon(os: listed?.os ?? "", icon: listed?.icon)
+    }
+
+    /// The icon a chat's place draws for `worker` in its name's place: the owner's pick, else
+    /// its OS's; nil for a worker the workers list lacks, whose name shows instead.
+    func listedWorkerIcon(_ worker: String) -> String? {
+        workers.first { $0.id == worker }.map { VendettaKit.workerIcon(os: $0.os ?? "", icon: $0.icon) }
     }
 
     static let workersKey = "workerList"
@@ -1150,8 +1151,20 @@ final class AppModel {
     }
 
     func workerNames(_ topics: [Topic]) -> [String] {
+        workerMarks(topics).map(\.name)
+    }
+
+    /// The workers a project's chats run on, in name order, each with the icon its mark draws
+    /// (`listedWorkerIcon`); none off a fleet.
+    func workerMarks(_ topics: [Topic]) -> [ShownWorker] {
         guard onWorkers else { return [] }
-        return Set(topics.compactMap { worker(of: $0).map { Self.displayName($0, names: knownWorkerNames) } }).sorted()
+        var seen: [String: String?] = [:]
+        for topic in topics {
+            guard let worker = worker(of: topic) else { continue }
+            let name = Self.displayName(worker, names: knownWorkerNames)
+            if seen.index(forKey: name) == nil { seen[name] = .some(listedWorkerIcon(worker.id)) }
+        }
+        return seen.map { ShownWorker(name: $0.key, icon: $0.value) }.sorted { $0.name < $1.name }
     }
 
     /// The worker each chat runs on as the coordinator named it, by `fleet_key`: a worker
@@ -2883,4 +2896,11 @@ final class SystemPathSource: PathSource {
         monitor.start(queue: DispatchQueue(label: "dev.gngeorgiev.vendetta.path"))
         self.monitor = monitor
     }
+}
+
+/// A worker as a project's mark shows it: its icon, else, for a worker the workers list
+/// lacks, its name.
+struct ShownWorker: Equatable {
+    var name: String
+    var icon: String?
 }

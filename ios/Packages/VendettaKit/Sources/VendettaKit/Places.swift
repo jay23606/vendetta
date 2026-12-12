@@ -154,15 +154,22 @@ public struct AgentPlace: Equatable, Sendable {
     public var full: String
     /// It is a sandbox, not a host.
     public var sandbox: Bool
+    /// The sandbox's name, drawn beside its worker's icon.
+    public var sandboxName: String?
+    /// The icon its worker is drawn with in the worker's name's place (the kit's
+    /// `workerIcon`); nil for a worker the app's workers list lacks, which is named instead.
+    public var icon: String?
 
     /// The place of an agent on `worker` in `sandbox`; nil when neither is named.
-    public init?(worker: String?, sandbox: String?) {
+    public init?(worker: String?, sandbox: String?, icon: String? = nil) {
         guard let short = placeShort(worker: worker, sandbox: sandbox),
             let full = placeFull(worker: worker, sandbox: sandbox)
         else { return nil }
         self.short = short
         self.full = full
         self.sandbox = sandbox?.isEmpty == false
+        sandboxName = self.sandbox ? sandbox : nil
+        self.icon = worker == nil ? nil : icon
     }
 
     /// An SF Symbol: a box for a sandbox, a rack for a host.

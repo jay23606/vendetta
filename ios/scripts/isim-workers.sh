@@ -1,7 +1,7 @@
 #!/bin/bash
 # Workers in isim on the app's own mock (MockFleet, UITestScenario.swift): every chat's row and
-# header show its worker's icon (desk Linux, vm macOS; isim opens no context menu on a hold, so
-# the long press that names it is not driven here); Settings →
+# header show its worker's icon in its name's place (desk Linux, vm macOS; `place-NAME`, the
+# name VoiceOver's); Settings →
 # Workers lists both and the admin gives desk an emoji; paired with worker desk itself
 # (MUX_FLEET_WORKER), vm's chat reads but takes no input, its menu keeping what reads it and Mute.
 # One isim process per case, all at once, driven from here and waiting on the screen. With SHOTS
@@ -17,7 +17,7 @@ says() { grep -qF "$2" "$out/$1.txt"; }
 closed() { ! grep -q "id=worker-icon-emoji\b" "$1" && grep -qF 🦀 "$1"; }
 
 icons() {
-  until_has worker-icon-vm
+  until_has place-vm
   look list; to "shot $out/list.png; openurl vendetta://topic/t-running"
   until_has chat-title
   look header; to "shot $out/header.png"
@@ -37,7 +37,7 @@ settings() {
   look picked; to "shot $out/picked.png"
 }
 readonly_chat() {
-  until_has worker-icon-vm
+  until_has worker-mark-vm-unreachable
   to "openurl vendetta://topic/t-running"
   until_says "can't be reached from here, so this chat is read-only"
   look readonly; to "shot $out/readonly.png; tapid chat-actions"
@@ -50,8 +50,8 @@ drive settings settings MUX_FLEET=1 MUX_SHARING=1
 drive readonly readonly_chat MUX_FLEET_WORKER=1
 cases_done
 
-check has list worker-icon-desk
-check has header worker-icon-vm
+check has list place-desk
+check has header place-vm
 check has workers worker-row-vm
 check says workers macOS
 check has bad worker-icon-emoji-problem

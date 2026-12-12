@@ -409,21 +409,16 @@ struct HistoryRow: View {
         let entry = model.shown(entry)
         let topic = entry.topic.flatMap { model.listing.topics[$0] }
         HStack(alignment: .top, spacing: Quiet.Metrics.markGap) {
-            let manager = topic?.showsTeamGlyph == true
-            let color = manager ? topic.flatMap(model.managerColor) : nil
             // A conversation without a chat has its own picture, as its chat would.
-            RowMark(
-                state: state, symbol: manager ? "person.2.fill" : nil, picture: manager ? nil : topic?.picture ?? entry.picture,
-                dimmed: exited || entry.sandbox?.dimmed == true, bare: true,
-                tint: color.map(Quiet.project), tile: color.map(Quiet.tile))
+            if let topic {
+                AgentMark(topic: topic, state: state, picture: entry.picture, dimmed: exited || entry.sandbox?.dimmed == true)
+            } else {
+                RowMark(state: state, picture: entry.picture, dimmed: exited || entry.sandbox?.dimmed == true, bare: true)
+            }
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 HStack(alignment: .center, spacing: 6) {
                     Text(entry.title).font(Quiet.Fonts.rowTitle).lineLimit(1)
                         .foregroundStyle(exited ? Quiet.muted : Quiet.ink)
-                    if entry.muted {
-                        Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(.secondary)
-                            .accessibilityLabel("Muted")
-                    }
                     KeptMark(kept: entry.kept, ephemeral: entry.ephemeral)
                     SandboxMark(sandbox: entry.sandbox)
                     if model.keeping.contains(model.keepKey(entry)) {
@@ -438,11 +433,15 @@ struct HistoryRow: View {
                                 .font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).fixedSize()
                         }
                     }
+                    // At the line's end, where it always is.
+                    if entry.muted {
+                        Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityLabel("Muted")
+                    }
                 }
                 HStack(alignment: .center, spacing: 6) {
-                    TeamTagMark(topic: topic, part: .manager, followed: true)
                     ProjectMeta(project: entry.project, color: model.projectColor(entry.project), provider: entry.provider)
-                    TeamTagMark(topic: topic, part: .member, separated: true)
+                    TeamTagMark(topic: topic, separated: true)
                     Spacer(minLength: 4)
                     DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
                     if model.deletingAgents.contains(entry.id) {
@@ -1052,16 +1051,19 @@ struct NewAgentSheet: View {
         let topic = model.listing.topics[id]
         let title = model.listing.displayName(id)
         return HStack(spacing: 12) {
-            RowMark(state: topic?.state, picture: topic?.rowPicture, size: 34)
+            if let topic {
+                AgentMark(topic: topic, state: topic.state, size: 34, bare: false)
+            } else {
+                RowMark(state: nil, size: 34)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(title).font(.body.weight(.medium)).lineLimit(1)
                 }
                 if let topic {
                     HStack(spacing: 4) {
-                        TeamTagMark(topic: topic, part: .manager, followed: true)
                         Text(model.listing.projectName(topic)).lineLimit(1)
-                        TeamTagMark(topic: topic, part: .member, separated: true)
+                        TeamTagMark(topic: topic, separated: true)
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 }
@@ -1459,7 +1461,7 @@ struct ManagerPicker: View {
             }
         } label: {
             HStack(spacing: 12) {
-                RowMark(state: topic.state, picture: topic.rowPicture, size: 40, dimmed: exited)
+                AgentMark(topic: topic, state: topic.state, size: 40, dimmed: exited, bare: false)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(topic.title).font(.body.weight(.medium)).lineLimit(1)
@@ -1572,7 +1574,7 @@ struct ManagersSheet: View {
             chosen = next
         } label: {
             HStack(spacing: 12) {
-                RowMark(state: candidate.state, picture: candidate.rowPicture, size: 36, dimmed: exited)
+                AgentMark(topic: candidate, state: candidate.state, size: 36, dimmed: exited, bare: false)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(candidate.title).font(.body.weight(.medium)).lineLimit(1)
                         .foregroundStyle(exited ? Color.secondary : Color.primary)

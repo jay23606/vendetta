@@ -664,7 +664,8 @@ struct StepMarker: View {
 // MARK: - Rows: Linear's inbox pattern
 
 /// A row's leading mark: a monochrome symbol (provider, Master, project) or
-/// the chat's picture in a neutral circle, with the state's glyph at its corner.
+/// the chat's picture in a neutral circle, with the state's glyph at its corner;
+/// a manager's team badge takes that corner, and the state the top one.
 struct RowMark: View {
     var state: AgentState?
     var symbol: String? = nil
@@ -678,24 +679,31 @@ struct RowMark: View {
     /// the symbol its full colour. Nil keeps the neutral circle.
     var tint: Color? = nil
     var tile: Color? = nil
+    /// A manager's team badge at the bottom corner, in this colour.
+    var team: Color? = nil
+    /// What VoiceOver reads for it; nil hides it, as the row says the rest.
+    var label: String? = nil
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         let size = size * min(scale, 1.6)
-        if bare && symbol == nil && picture == nil {
-            Group {
-                if let state { StateGlyph(state: state, size: size * 0.35) }
+        Group {
+            if bare && symbol == nil && picture == nil && team == nil {
+                Group {
+                    if let state { StateGlyph(state: state, size: size * 0.35) }
+                }
+                .frame(width: size, height: size)
+                .opacity(dimmed ? 0.55 : 1)
+            } else {
+                circled(size)
             }
-            .frame(width: size, height: size)
-            .opacity(dimmed ? 0.55 : 1)
-            .accessibilityHidden(true)
-        } else {
-            circled(size)
         }
+        .modifier(MarkLabel(label: label))
     }
 
     private func circled(_ size: CGFloat) -> some View {
-        ZStack(alignment: .bottomTrailing) {
+        let filled = symbol != nil || picture != nil
+        return ZStack(alignment: .bottomTrailing) {
             Circle()
                 .fill(tile ?? Quiet.paper2)
                 .overlay {
@@ -710,15 +718,33 @@ struct RowMark: View {
                 }
                 .frame(width: size, height: size)
                 .opacity(dimmed ? 0.55 : 1)
-            if let state, symbol != nil || picture != nil {
-                StateGlyph(state: state, size: size * 0.32)
-                    .padding(size * 0.05)
-                    // A capsule: round behind a dot, and around the team glyph's width.
-                    .background(Capsule().fill(Quiet.paper))
+            if let team {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: size * 0.17, weight: .bold))
+                    .foregroundStyle(Quiet.paper)
+                    .frame(width: size * 0.42, height: size * 0.42)
+                    .background(Circle().fill(team))
+                    .overlay(Circle().stroke(Quiet.paper, lineWidth: max(1.5, size * 0.05)))
+                    .offset(x: size * 0.08, y: size * 0.08)
+            } else if let state, filled {
+                corner(state, size)
                     .offset(x: size * 0.08, y: size * 0.08)
             }
         }
-        .accessibilityHidden(true)
+        .overlay(alignment: .topTrailing) {
+            if team != nil, let state, filled {
+                corner(state, size)
+                    .offset(x: size * 0.08, y: -size * 0.08)
+            }
+        }
+    }
+
+    /// The state's glyph at a corner of the circle.
+    private func corner(_ state: AgentState, _ size: CGFloat) -> some View {
+        StateGlyph(state: state, size: size * 0.32)
+            .padding(size * 0.05)
+            // A capsule: round behind a dot, and around the team glyph's width.
+            .background(Capsule().fill(Quiet.paper))
     }
 
     @ViewBuilder private func mark(_ size: CGFloat) -> some View {
@@ -729,6 +755,54 @@ struct RowMark: View {
         } else if let state {
             StateGlyph(state: state, size: size * 0.35)
         }
+    }
+}
+
+/// A mark VoiceOver reads by its label, or skips without one.
+private struct MarkLabel: ViewModifier {
+    var label: String?
+
+    func body(content: Content) -> some View {
+        if let label {
+            content.accessibilityElement(children: .ignore).accessibilityLabel(label)
+        } else {
+            content.accessibilityHidden(true)
+        }
+    }
+}
+
+/// An agent's avatar, the same in its row and its chat's header: its picture (the owner's,
+/// else the one Vendetta drew), else the Master's crown, else its state; a manager's on its
+/// colour's tile, with the team badge at the bottom corner, green while its team works.
+struct AgentMark: View {
+    @Environment(AppModel.self) private var model
+    var topic: Topic
+    var state: AgentState?
+    var symbol: String? = nil
+    /// The picture to draw when its chat has none, such as its conversation's own.
+    var picture: ChatPicture? = nil
+    var size: CGFloat = Quiet.Metrics.mark
+    var dimmed = false
+    /// With nothing but its state to draw, that glyph alone, with no circle.
+    var bare = true
+
+    /// Whether it draws more than a bare state glyph: the header shows it only then.
+    static func drawn(_ topic: Topic, symbol: String?) -> Bool {
+        topic.manager || topic.picture != nil || symbol != nil
+    }
+
+    var body: some View {
+        let picture = topic.picture ?? picture
+        let manager = topic.manager
+        let teamWorking = manager && state == .teamWorking
+        let color = manager ? model.managerColor(topic) : nil
+        RowMark(
+            // The badge's green says its team works; a picture's corner says nothing more.
+            state: teamWorking && (picture != nil || symbol != nil) ? nil : state,
+            symbol: symbol, picture: picture, size: size, dimmed: dimmed, bare: bare,
+            tile: color.map(Quiet.tile),
+            team: manager ? (teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project) ?? Quiet.muted) : nil,
+            label: manager ? (teamWorking ? "Manager, team working" : "Manager") : nil)
     }
 }
 
