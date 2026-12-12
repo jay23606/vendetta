@@ -17,7 +17,8 @@ ones), its hooks running the build's `vendetta-harness-agy`. Then:
 - a reply naming a `vendetta://` link that opens nothing goes back once, and
   only the fixed reply is read;
 - an interrupt (Ctrl+C) leaves it idle, `Interrupted`, though agy runs no hook.
-- its permission prompt, which no hook tells of either, reads as input.
+- its permission prompt, which no hook tells of either, reads as input;
+- its title is the one agy writes into its index after a turn.
 
 Needs `agy` signed in; it uses the account's quota on its cheapest model.
 Its conversation is deleted from agy at the end.
@@ -247,6 +248,17 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             wait_for(lambda: state() == 'idle', lambda: f'Not idle after the interrupt: {agent()}\n{screen()}', timeout=20)
             assert 'Interrupted' in (agent().get('detail') or ''), agent()
             print('PASS an interrupt leaves it idle, read off its transcript or screen')
+
+            # agy titles a conversation in its index some time after a turn.
+            index = Path.home() / '.gemini/antigravity-cli/cache/conversation_metadata.json'
+
+            def indexed():
+                summary = json.loads(index.read_text())['conversations'].get(conversation, {})
+                return (summary.get('summary') or {}).get('Title', '').strip()
+            title = wait_for(indexed, 'agy never titled the conversation')
+            wait_for(lambda: (agent() or {}).get('title') == title,
+                     lambda: f'Not titled {title!r}: {agent()}', timeout=20)
+            print("PASS its title is agy's own, in tmux, once agy indexes it")
             control.close()
     finally:
         subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)
