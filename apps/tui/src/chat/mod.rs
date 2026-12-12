@@ -567,6 +567,64 @@ impl ChatView {
         self.rebuild();
     }
 
+    /// Moves the selected chat one slot up (`delta < 0`) or down (`delta > 0`)
+    /// among its siblings in the same section and nesting level, synced to all apps.
+    fn reorder_selected(&mut self, delta: isize) {
+        let Some(list::Row::Chat { topic, depth }) = self.rows.get(self.selected).cloned() else {
+            return;
+        };
+        if self
+            .model
+            .chat
+            .state
+            .topics
+            .get(&topic)
+            .is_some_and(|t| t.master)
+        {
+            return;
+        }
+        // Find section bounds surrounding `self.selected`.
+        let sec_start = (0..=self.selected)
+            .rev()
+            .find(|&i| matches!(self.rows[i], list::Row::Section { .. }))
+            .map_or(0, |i| i + 1);
+        let sec_end = ((self.selected + 1)..self.rows.len())
+            .find(|&i| matches!(self.rows[i], list::Row::Section { .. }))
+            .unwrap_or(self.rows.len());
+        let siblings: Vec<String> = (sec_start..sec_end)
+            .filter_map(|i| match &self.rows[i] {
+                list::Row::Chat { topic: t, depth: d } if *d == depth => Some(t.clone()),
+                _ => None,
+            })
+            .collect();
+        let Some(pos) = siblings.iter().position(|t| t == &topic) else {
+            return;
+        };
+        let target = if delta < 0 {
+            if pos == 0 {
+                return;
+            }
+            pos - 1
+        } else {
+            if pos + 1 >= siblings.len() {
+                return;
+            }
+            pos + 1
+        };
+        let mut next = siblings;
+        next.swap(pos, target);
+        self.model.reorder_agents(next);
+        self.list_key_at = None;
+        self.rebuild();
+        if let Some(new_idx) = self
+            .rows
+            .iter()
+            .position(|r| r.topic() == Some(topic.as_str()))
+        {
+            self.selected = new_idx;
+        }
+    }
+
     fn rebuild(&mut self) {
         self.held = false;
         self.restore_drafts();
@@ -963,7 +1021,20 @@ impl ChatView {
             }
             return Outcome::Stay;
         }
-        // Rename and Delete are the terminal's own keys, outside the kit's.
+        // Rename, Delete, and Shift+Up/Down (or Shift+K/J) reorder are the terminal's own keys.
+        if self.focus == Focus::List && key.modifiers == KeyModifiers::SHIFT {
+            match key.code {
+                KeyCode::Up | KeyCode::Char('K') => {
+                    self.reorder_selected(-1);
+                    return Outcome::Stay;
+                }
+                KeyCode::Down | KeyCode::Char('J') => {
+                    self.reorder_selected(1);
+                    return Outcome::Stay;
+                }
+                _ => {}
+            }
+        }
         if key.modifiers.is_empty() {
             match key.code {
                 KeyCode::F(2) => return self.rename(),

@@ -114,8 +114,8 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
             order: &order,
         },
     );
-    let pins: Vec<&str> = model.pins.iter().map(String::as_str).collect();
-    let built = tree::arrange(&built, &input, &[], &pins);
+    // P1: synced manual order replaces local chat pins.
+    let built = tree::arrange(&built, &input, &[], &[]);
     let mut rows = Vec::new();
     if let Some(master) = built.master.filter(|_| project.is_none()) {
         rows.push(Row::Chat {

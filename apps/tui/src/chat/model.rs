@@ -813,6 +813,26 @@ impl Model {
         self.queue_naming(topic, text, &[]);
     }
 
+    /// Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps.
+    pub(crate) fn reorder_agents(&mut self, topics: Vec<String>) {
+        if topics.is_empty() || !self.online() {
+            return;
+        }
+        let set: std::collections::HashSet<&str> = topics.iter().map(String::as_str).collect();
+        let prev = &mut self.chat.state.order;
+        let first = prev.iter().position(|id| set.contains(id.as_str()));
+        prev.retain(|id| !set.contains(id.as_str()));
+        let at = first.unwrap_or(prev.len()).min(prev.len());
+        prev.splice(at..at, topics.iter().cloned());
+        let id = self.next_id("req");
+        self.outbox.push(json!({
+            "type": "agents",
+            "action": "reorder",
+            "request": id,
+            "args": { "topics": topics },
+        }));
+    }
+
     /// Queues a message that names agents or tasks with @.
     pub(crate) fn queue_naming(&mut self, topic: &str, text: &str, mentions: &[(&str, String)]) {
         let text = text.trim();

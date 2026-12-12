@@ -1846,11 +1846,21 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
             .find(|t| *t != "t0")
             .map(str::to_owned)
     };
-    pick_from_menu(&mut view, "t3", "Pin");
-    assert_eq!(view.model.pins, ["t3"]);
-    assert_eq!(first_chat(&view).as_deref(), Some("t3"), "{:?}", view.rows);
-    pick_from_menu(&mut view, "t3", "Unpin");
-    assert!(view.model.pins.is_empty());
+    // P1: synced manual reorder (Shift+Up) replaces local chat pins.
+    view.focus = Focus::List;
+    view.selected = view
+        .rows
+        .iter()
+        .position(|r| r.topic() == Some("t2"))
+        .unwrap();
+    view.model.outbox.clear();
+    view.key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(first_chat(&view).as_deref(), Some("t2"), "{:?}", view.rows);
+    assert_eq!(view.model.outbox[0]["action"], "reorder");
+    assert_eq!(
+        view.model.outbox[0]["args"],
+        json!({"topics": ["t2", "t1", "t3"]})
+    );
     // An emoji sets the picture; an empty field removes it.
     pick_from_menu(&mut view, "t2", "Change picture…");
     assert!(matches!(view.dialog, Some(Dialog::Picture { .. })));
