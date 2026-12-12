@@ -29,6 +29,7 @@ These rules are the owner's: change them only when asked, and add new ones here,
   `background` and republishes as they end. Its job snapshot names no process,
   so a server job cannot be told apart (`vendetta_harness::serving`) and counts.
 - A selector or view open in omp's terminal never holds a message, which goes natively; a slash command, which is typed, is refused while one covers the editor (`/tree`'s Enter switches the session) and the chat shows its text with Dismiss. `blocker` names only omp's titled selector frame closed on the last line; any other screen holds nothing.
+- Send now (`interrupt` with `held`, #519) aborts only while `hasPendingMessages()` still counts a queued message, checked and aborted with no await between; a turn that took it is refused as `taken` and goes on.
 - omp on a host target that takes the coordinator's Claude login (owner, 2026-12-08) gets
   `VENDETTA_ANTHROPIC_UNIX_SOCKET` (the worker's `claude.sock`) and `ANTHROPIC_BASE_URL`
   `http://claude.vendetta.invalid` at launch (`src/worker/proxies.rs`

@@ -1004,6 +1004,27 @@ test("omp interrupts only a running root turn with no question or approval, thro
   } finally { await f.close(); }
 });
 
+test("omp's Send now interrupts only while a message waits in its queue, never the turn that took it", async () => {
+  const f = await interactiveFixture();
+  try {
+    f.setIdle(false);
+    await f.emit("agent_start");
+    // The owner's message is queued while the turn runs: Send now stops it, so the message goes next.
+    let queued = true;
+    f.ctx.hasPendingMessages = () => queued;
+    expect(await f.request({ op: "interrupt", held: true })).toMatchObject({ ok: true, submitted: true });
+    expect(f.aborts()).toBe(1);
+    // The turn took the message at its next step before the press arrived: it goes on with it.
+    queued = false;
+    expect(await f.request({ op: "interrupt", held: true })).toMatchObject({ ok: false, rejected: true, error: "taken" });
+    expect(f.aborts()).toBe(1);
+    // The owner's own interrupt still stops the turn whatever waits.
+    expect(await f.request({ op: "interrupt" })).toMatchObject({ ok: true, submitted: true });
+    expect(f.aborts()).toBe(2);
+    expect(await f.request({ op: "interrupt", held: "yes" } as never)).toMatchObject({ ok: false, error: "invalid_request" });
+  } finally { await f.close(); }
+});
+
 test("a final reply with broken vendetta links goes back once, and its turn ends once", async () => {
   const dir = mkdtempSync(join(tmpdir(), "vendetta-omp-links-"));
   const previous = { state: process.env.XDG_STATE_HOME, path: process.env.PATH, tmux: process.env.TMUX, pane: process.env.TMUX_PANE };

@@ -1205,6 +1205,11 @@ export default function vendetta(pi: ExtensionAPI): Promise<void> | undefined {
     if (!context || !current || current.session_id !== request.identity.session_id) throw rejection("stale_identity");
     if (asks || pending || questions.size || approvals.size || review) throw rejection("busy");
     if (!active || context.isIdle()) throw rejection("idle");
+    // Send now (`held`) stops the turn only while a message still waits in
+    // omp's queue: one the turn already took would go unanswered. Checked and
+    // aborted with no await between, so omp cannot take it in the gap.
+    if (request.held === true && typeof context.hasPendingMessages === "function"
+      && !context.hasPendingMessages()) throw rejection("taken");
     try { context.abort(); } catch { throw new Error("internal"); }
   }
 

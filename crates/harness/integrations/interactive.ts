@@ -60,6 +60,8 @@ export type Request = {
   question_id?: string; answers?: Answer[]; cancel?: boolean;
   images?: Array<{ mime_type: string; data: string }>; text?: string;
   approval_id?: string; allow?: boolean; model?: string; effort?: string;
+  /** Send now: interrupt only while a message still waits for the turn. */
+  held?: boolean;
 };
 /** The main loop's permission dialog the owner can answer: `vendetta_protocol::relayed::Approval`. */
 export type Approval = {
@@ -101,7 +103,7 @@ type Options = {
 };
 
 const MAX_BODY = 24 * 1024 * 1024;
-type RejectionCode = "stale_identity" | "stale_question" | "invalid_question" | "invalid_answer" | "invalid_request" | "busy" | "idle" | "unsupported" | "unavailable";
+type RejectionCode = "stale_identity" | "stale_question" | "invalid_question" | "invalid_answer" | "invalid_request" | "busy" | "idle" | "unsupported" | "unavailable" | "taken";
 const rejectionKey = Symbol.for("vendetta.interactive.rejection");
 const rejectionHost = globalThis as typeof globalThis & {
   [rejectionKey]?: new (code: RejectionCode) => Error & { readonly code: RejectionCode };
@@ -137,7 +139,6 @@ function sameIdentity(a: Identity | null, b: Identity): boolean {
 function validRequest(value: unknown): value is Request {
   if (!record(value) || value.v !== 1 || !validIdentity(value.identity)) return false;
   if (value.op === "inspect" || value.op === "todos" || value.op === "commands" || value.op === "tools") return keys(value, ["v", "identity", "op"]);
-  // `held` (Send now) is the Claude Mod's check of its held prompts; these bridges keep none and interrupt alike.
   if (value.op === "interrupt") return keys(value, ["v", "identity", "op", "held"]) && (value.held === undefined || typeof value.held === "boolean");
   if (value.op === "answer") {
     if (!keys(value, ["v", "identity", "op", "question_id", "answers", "cancel"])
