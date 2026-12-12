@@ -297,6 +297,12 @@ final class AppModel {
     @ObservationIgnored private var chat = ChatState()
     /// What the chat lists show, set only when it changes: not as an agent's
     /// reply streams or its tool calls change.
+    /// Updates the local copy of manual agent order and refreshes `listing` immediately.
+    func setLocalOrder(_ order: [String]) {
+        chat.order = order
+        listing = Listing(chat)
+    }
+
     private(set) var listing = Listing()
     /// The first full state has arrived from Vendetta, now or on an earlier launch.
     private(set) var synced = false
@@ -815,8 +821,8 @@ final class AppModel {
             || chat.admin != listing.admin
         // A working agent's tool calls change its chat every few seconds; the
         // listing leaves them out, so it stays unless something else changed.
-        let stays = !changes.groups && changes.chats.isEmpty && !settings && listing.holds(changes.topics, of: chat)
-        project(changes, listing: !changes.topics.isEmpty || changes.groups || !changes.chats.isEmpty || settings, stays: stays)
+        let stays = !changes.groups && !changes.order && changes.chats.isEmpty && !settings && listing.holds(changes.topics, of: chat)
+        project(changes, listing: !changes.topics.isEmpty || changes.groups || changes.order || !changes.chats.isEmpty || settings, stays: stays)
         return changes
     }
 

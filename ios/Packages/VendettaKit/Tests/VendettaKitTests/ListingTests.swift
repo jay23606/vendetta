@@ -128,7 +128,8 @@ final class ListingTests: XCTestCase {
         XCTAssertNotEqual(Listing(stateChanged), listing)
         state.upsert(Message(id: "5", topic: "c", from: .agent, ts: 400, text: "five"))
         XCTAssertNotEqual(Listing(state), listing)
-        XCTAssertEqual(Listing(state).tree().sections.first?.rows.first?.id, "c")
+        // Activity updates listing without jumping agent rows (O1: stable createdMs order).
+        XCTAssertEqual(Listing(state).tree().sections.first?.rows.first?.id, "d")
     }
 
     func testAChatsSummaryIsWhatItsRowAndBarsShow() {

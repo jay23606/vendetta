@@ -21,6 +21,8 @@ public struct Changes: Equatable, Sendable {
     public var dropped = false
     /// A chat's Progress changed.
     public var progress = false
+    /// Manual agent order changed.
+    public var order = false
     /// Chats, by key, whose messages changed.
     public var chats: Set<String> = []
     /// The server pushed every project file again.
@@ -28,7 +30,7 @@ public struct Changes: Equatable, Sendable {
 
     public init() {}
 
-    public var isEmpty: Bool { topics.isEmpty && !groups && !queues && !dropped && !progress && chats.isEmpty && !projectFiles }
+    public var isEmpty: Bool { topics.isEmpty && !groups && !queues && !dropped && !progress && !order && chats.isEmpty && !projectFiles }
 
     public mutating func formUnion(_ other: Changes) {
         topics.formUnion(other.topics)
@@ -36,6 +38,7 @@ public struct Changes: Equatable, Sendable {
         queues = queues || other.queues
         dropped = dropped || other.dropped
         progress = progress || other.progress
+        order = order || other.order
         chats.formUnion(other.chats)
         projectFiles = projectFiles || other.projectFiles
     }
@@ -92,6 +95,10 @@ extension ChatState {
         if let groups = report.groups {
             self.groups = Dictionary(groups.map { ($0.id, ProjectGroup(kit: $0)) }, uniquingKeysWith: { $1 })
             changes.groups = true
+        }
+        if let order = report.order {
+            self.order = order
+            changes.order = true
         }
         if let queues = report.queues {
             self.queues = Dictionary(queues.map { ($0.topic, MessageQueue(kit: $0)) }, uniquingKeysWith: { $1 })
@@ -352,7 +359,7 @@ extension Topic {
             reloadPending: t.reloadPending, staleMs: t.staleMs, stoppingMs: t.stoppingMs, staleBuild: decoded(t.staleBuild), history: t.history.flatMap(WireTopicHistory.init(rawValue:)), ended: t.ended, limitResetsMs: t.limitResetsMs,
             background: t.backgroundJobs.map { WireTopicBackground(jobs: $0, since_ms: t.backgroundSinceMs ?? 0) }, turnStartedMs: t.turnStartedMs, deletesMs: t.deletesMs, sandbox: decoded(t.sandbox), worker: decoded(t.worker), checkout: decoded(t.checkout), declared: decoded(t.declared),
             shared: decoded(t.shared), shares: decoded(t.shares) ?? [], start: decoded(t.start),
-            conversation: t.conversation, fleetKey: t.fleetKey)
+            conversation: t.conversation, fleetKey: t.fleetKey, provider: t.provider)
     }
 }
 

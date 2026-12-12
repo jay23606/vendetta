@@ -237,9 +237,9 @@ struct TopicListView: View {
         let home = listing.home(
             pins: model.pins, sandboxes: model.sandboxProjects[""] ?? [], jobs: model.jobs, received: received,
             history: model.history, files: model.projectFiles, starting: model.resumingTopics)
-        // Hiding exited agents hides their rows, never their project: it stays, its header alone.
+        // All agents (live and exited) stay in one unified list; status dot distinguishes them.
         let tree = model.pins.arrange(
-            listing.tree(filter: titles ? query : "", exited: showExited || searching, starting: model.resumingTopics))
+            listing.tree(filter: titles ? query : "", exited: true, starting: model.resumingTopics))
             .withProjects(
                 model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups,
                 received: received, filter: titles ? query : "", chatGroups: listing.chatGroups)
@@ -284,12 +284,18 @@ struct TopicListView: View {
                         let folds = FoldedTeams(foldedRaw)
                         let filtered = !query.trimmingCharacters(in: .whitespaces).isEmpty
                         // A project's chats beneath it, whatever checkout or worktree each runs in.
-                        ForEach(Array(section.rows.prefix(limit))) { row in
+                        let visibleRows = Array(section.rows.prefix(limit))
+                        ForEach(visibleRows) { row in
                             // A manager's team beneath it, a sub-manager's beneath that.
                             ForEach(row.lines(folded: folds, searching: filtered)) { line in
                                 let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
                                 chatRow(line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row)
                             }
+                        }
+                        .onMove { from, to in
+                            var ids = visibleRows.map(\.id)
+                            ids.move(fromOffsets: from, toOffset: to)
+                            Task { await model.reorderAgents(ids) }
                         }
                         if section.rows.count > limit {
                             RouteLink(route: .project(section.title), button: true) {
@@ -381,27 +387,6 @@ struct TopicListView: View {
                 }
             }
             }
-        }
-        // Those with unread replies are listed already, until read.
-        let exitedCount = listing.topics.values.filter {
-            $0.state == .exited && !$0.master && $0.start == nil && !model.resumingTopics.contains($0.id)
-                && !listing.unreadExited.contains($0.id)
-        }.count
-        if titles && !searching && exitedCount > 0 && layout == .tree {
-            Button {
-                Haptics.select()
-                withAnimation(.quietMotion) { showExited.toggle() }
-            } label: {
-                Label(
-                    showExited ? "Hide exited agents" : "Show \(exitedCount) exited agent\(exitedCount == 1 ? "" : "s")",
-                    systemImage: showExited ? "eye.slash" : "eye")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 36)
-            }
-            .buttonStyle(.plain)
-            .listRowSeparator(.hidden)
-            .accessibilityIdentifier("toggle-exited")
         }
         // The list ends with a new project, empty or not: a person's first one included.
         if titles && !searching && !selecting {
@@ -834,7 +819,6 @@ struct TopicListChrome: ViewModifier {
                         Label("Calendar", systemImage: "calendar")
                     }
                 }
-                Toggle(isOn: $showExited) { Label("Show Exited Agents", systemImage: "eye") }
                 Button(action: editPins) { Label("Edit Pins", systemImage: "pin") }
                 Button(action: newProject) { Label("New Project", systemImage: "shippingbox") }
                     .accessibilityIdentifier("home-new-project")
@@ -2077,13 +2061,8 @@ struct TopicRow: View {
                     ReloadMark(topic: topic)
                     DeclaredMark(declared: topic.declared, state: false)
                     SandboxMark(sandbox: topic.sandbox?.dimmed == true && !model.simple ? topic.sandbox : nil, name: false)
-                    // Its worker at a glance, before its place.
-                    if let worker = model.iconWorker(of: topic) { WorkerIcon(worker: worker) }
                     if let away {
                         WorkerMark(name: away.name, unreachable: true, symbol: false)
-                    } else if CheckoutLine(topic.checkout) == nil, let place = model.place(of: topic) {
-                        // No folder line to lead: the place goes beside the name, its worker's icon before it.
-                        PlaceMark(place: place, symbol: place.sandbox)
                     }
                     SharedMark(shared: topic.shared)
                     SharesMark(shares: topic.shares)
@@ -2101,7 +2080,7 @@ struct TopicRow: View {
                     if let body = asked?.body { questionInset(body) }
                 } else if state == .starting {
                     StartingLabel()
-                } else if state == .teamWorking {
+                } else if state == .teamWorking && !(topic.showsTeamGlyph && icon == nil) {
                     TintedStatus(state: state, text: state.label, lineLimit: 3)
                 } else if state == .limited {
                     LimitedStatus(resetsMs: topic.limitResetsMs, lineLimit: 3)
@@ -2110,11 +2089,7 @@ struct TopicRow: View {
                     Text(words).font(Quiet.Fonts.rowSecondary)
                         .foregroundStyle(stateWords(words) ? state.tone : secondaryInk(unread)).lineLimit(3)
                 }
-                if let line = CheckoutLine(topic.checkout) {
-                    Text(MetaLine(away == nil ? model.place(of: topic)?.short : nil, line.text()).text)
-                        .font(Quiet.Fonts.meta).foregroundStyle(Quiet.faint)
-                }
-                UpdateLine(topic: topic)
+                rowMetaLine
                 if let latest { age(latest.date) }
             }
             .padding(.vertical, Quiet.Metrics.rowPad)
@@ -2137,13 +2112,8 @@ struct TopicRow: View {
                     ReloadMark(topic: topic)
                     DeclaredMark(declared: topic.declared, state: false)
                     SandboxMark(sandbox: topic.sandbox?.dimmed == true && !model.simple ? topic.sandbox : nil, name: false)
-                    // Its worker at a glance, before its place.
-                    if let worker = model.iconWorker(of: topic) { WorkerIcon(worker: worker) }
                     if let away {
                         WorkerMark(name: away.name, unreachable: true, symbol: false)
-                    } else if CheckoutLine(topic.checkout) == nil, let place = model.place(of: topic) {
-                        // No folder line to lead: the place goes beside the name, its worker's icon before it.
-                        PlaceMark(place: place, symbol: place.sandbox)
                     }
                     SharedMark(shared: topic.shared, name: false)
                     SharesMark(shares: topic.shares)
@@ -2156,14 +2126,10 @@ struct TopicRow: View {
                             .accessibilityLabel(busy)
                     }
                     Spacer(minLength: 4)
-                    if pinned && unread == 0 {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Quiet.faint)
-                            .accessibilityLabel("Pinned")
-                    }
                     UnreadCount(count: unread, muted: topic.muted)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    // The name keeps the first line; its project when away from it, then its team tag, lead the second.
+                    // The name keeps the first line; its project when away from it, then its member tag, lead the second.
                     if elsewhere { ElsewhereMark(topic: topic, followed: true) }
                     teamTags(followed: true)
                         .font(Quiet.Fonts.rowSecondary)
@@ -2175,8 +2141,7 @@ struct TopicRow: View {
                         TintedStatus(state: state, text: status(asked), lineLimit: 2, glyph: false)
                     } else if state == .starting {
                         StartingLabel()
-                    } else if state == .teamWorking {
-                        // Idle itself, not done: what its team does shows in their own rows.
+                    } else if state == .teamWorking && !(topic.showsTeamGlyph && icon == nil) {
                         TintedStatus(state: state, text: state.label, glyph: false)
                     } else if state == .limited {
                         // Neither failed nor idle: when it can work again.
@@ -2203,8 +2168,7 @@ struct TopicRow: View {
                     StaleFor(staleMs: topic.staleMs, font: Quiet.Fonts.meta)
                     if let latest { age(latest.date) }
                 }
-                if let line = CheckoutLine(topic.checkout) { CheckoutLineText(line: line, place: away == nil ? model.place(of: topic) : nil) }
-                UpdateLine(topic: topic)
+                rowMetaLine
                 if let body = asked?.body { questionInset(body).padding(.top, 4) }
             }
         }
@@ -2215,29 +2179,56 @@ struct TopicRow: View {
         .accessibilityValue("\(state.label)\(unread > 0 ? ", \(unread) unread" : "")")
     }
 
+    /// Harness icon + host/machine + branch (falling back to folder basename if no branch).
+    @ViewBuilder
+    private var rowMetaLine: some View {
+        let place = away == nil ? model.place(of: topic) : nil
+        let provider = model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
+        let checkout = CheckoutLine(topic.checkout)
+        let branchOrFolder = checkout?.branch ?? checkout?.folders.last
+        if !provider.isEmpty || place != nil || branchOrFolder != nil {
+            HStack(spacing: 4) {
+                if !provider.isEmpty { ProviderIcon(provider: provider, size: 11) }
+                if let place {
+                    PlaceMark(place: place, separated: branchOrFolder != nil, symbol: place.sandbox)
+                }
+                if let branchOrFolder {
+                    Text(branchOrFolder).lineLimit(1)
+                }
+            }
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(Quiet.faint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("checkout-line")
+        }
+    }
+
     /// Its team tags; at the top of its own project, "Managed by" its manager
-    /// elsewhere in place of the member tag.
+    /// elsewhere in place of the member tag. Omits redundant Manager tag when the avatar shows it.
     @ViewBuilder
     private func teamTags(followed: Bool) -> some View {
+        let avatarIsManager = topic.showsTeamGlyph && icon == nil
         if let managedBy, !model.simple {
-            TeamTagMark(topic: topic, part: .manager, followed: true)
+            if !avatarIsManager { TeamTagMark(topic: topic, part: .manager, followed: true) }
             ManagedByMark(manager: managedBy, followed: followed)
         } else {
-            TeamTagMark(topic: topic, under: under, followed: followed)
+            TeamTagMark(topic: topic, under: under, part: avatarIsManager ? .member : .all, followed: followed)
         }
     }
 
     /// The owner's picture, the Master's crown, a manager's team glyph on its
-    /// own colour's tile, the picture Vendetta drew, else its state alone.
+    /// own colour's tile (green when its team is working), the picture Vendetta drew, else its state alone.
     private func mark(size: CGFloat) -> some View {
         let manager = topic.showsTeamGlyph && icon == nil
+        let teamWorking = manager && state == .teamWorking
         let color = manager ? model.managerColor(topic) : nil
         return RowMark(
-            state: state,
+            state: teamWorking ? .unknown : state,
             symbol: manager ? "person.2.fill" : icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
             picture: topic.rowPicture, size: size,
             dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil, bare: true,
-            tint: color.map(Quiet.project), tile: color.map(Quiet.tile))
+            tint: teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project),
+            tile: color.map(Quiet.tile))
     }
 
     /// Bright while unread, dim once read, as Linear's inbox.

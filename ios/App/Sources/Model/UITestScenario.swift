@@ -1564,6 +1564,10 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 if muted { Self.muted.insert(topic) } else { Self.muted.remove(topic) }
                 value = ["conversation_key": .string("conv-\(topic)"), "muted": .bool(muted)]
                 renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
+            case "reorder":
+                let list = frame["args"]["topics"].array?.compactMap(\.string) ?? []
+                value = ["order": .array(list.map { .string($0) })]
+                push(["type": "order", "order": .array(list.map { .string($0) })])
             case "keep":
                 // As the server: by chat or by conversation key; a chat's topic event follows the answer.
                 let topic = frame["args"]["topic"].string

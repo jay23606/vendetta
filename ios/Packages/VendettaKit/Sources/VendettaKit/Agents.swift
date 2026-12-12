@@ -642,7 +642,7 @@ public struct Pins: Codable, Equatable, Sendable {
     public func arrange(_ tree: Tree) -> Tree {
         let (kit, topics, managers) = tree.kit()
         var arranged = Tree(
-            kit: treeArrange(tree: kit, ids: topics.map(\.id), projects: projects, chats: chats), topics: topics, managers: managers)
+            kit: treeArrange(tree: kit, ids: topics.map(\.id), projects: projects, chats: []), topics: topics, managers: managers)
         // A sandbox project with no agents keeps how its sandbox is.
         let status = Dictionary(tree.sections.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
         for index in arranged.sections.indices { arranged.sections[index].status = status[arranged.sections[index].id] ?? nil }

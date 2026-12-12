@@ -29,8 +29,7 @@ struct ProjectView: View {
             .map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
-        // A team with anyone still running is live, as is one its file keeps running.
-        let (live, exited) = section?.liveAndEnded ?? ([], [])
+        let allRows = section?.rows ?? []
         let chats = Set(topics.map(\.id))
         // Exited conversations without a chat here, ready to resume.
         let resumable = model.history.filter { entry in
@@ -56,20 +55,18 @@ struct ProjectView: View {
             ForEach(files) { ProjectFileSection(file: $0) }
                 .listRowBackground(Color.clear)
             Group {
-                // Its live chats in one section, whatever checkout or worktree each runs in.
-                if !live.isEmpty {
+                // All project chats in one unified list (live and exited together), with manual drag reorder.
+                if !allRows.isEmpty {
                     Section {
-                        ForEach(live) { team($0) }
+                        ForEach(allRows) { team($0) }
+                            .onMove { from, to in
+                                var ids = allRows.map(\.id)
+                                ids.move(fromOffsets: from, toOffset: to)
+                                Task { await model.reorderAgents(ids) }
+                            }
                     } header: {
-                        label("Agents", rows: live, counts: true)
+                        label("Agents", rows: allRows, counts: true)
                             .accessibilityIdentifier("project-agents")
-                    }
-                }
-                if !exited.isEmpty {
-                    Section {
-                        ForEach(exited) { team($0) }
-                    } header: {
-                        label("Exited", rows: exited)
                     }
                 }
                 if !resumable.isEmpty {

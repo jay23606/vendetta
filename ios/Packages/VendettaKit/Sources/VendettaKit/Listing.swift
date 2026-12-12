@@ -21,6 +21,8 @@ public struct Listing: Equatable, Sendable {
     public private(set) var transcription = false
     /// This device's person is the admin, so the home menu offers Sharing.
     public private(set) var admin = false
+    /// The owner's manual agent order, as topic IDs.
+    public private(set) var order: [String] = []
     /// The trees this listing made: a listing never changes, and one redraw
     /// of the home screen asks for the same tree several times.
     private let trees = Trees()
@@ -30,7 +32,7 @@ public struct Listing: Equatable, Sendable {
     public static func == (a: Listing, b: Listing) -> Bool {
         a.topics == b.topics && a.groups == b.groups && a.activity == b.activity
             && a.unreadExited == b.unreadExited && a.personalHub == b.personalHub
-            && a.transcription == b.transcription && a.admin == b.admin
+            && a.transcription == b.transcription && a.admin == b.admin && a.order == b.order
     }
 
     public init(_ state: ChatState) {
@@ -42,6 +44,7 @@ public struct Listing: Equatable, Sendable {
         personalHub = state.personalHub
         transcription = state.transcription
         admin = state.admin
+        order = state.order
     }
 
     /// A chat as the lists hold it: without what a working agent changes all the time.
@@ -68,7 +71,7 @@ public struct Listing: Equatable, Sendable {
             Tree(
                 topics: topics, groups: groups, activity: { activity[$0.id] ?? $0.createdMs },
                 unread: { unreadExited.contains($0.id) }, filter: filter, exited: exited, starting: starting,
-                project: project)
+                project: project, order: order)
         }
     }
 

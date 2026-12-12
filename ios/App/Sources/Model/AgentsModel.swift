@@ -607,6 +607,26 @@ extension AppModel {
         }
     }
 
+    /// Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps.
+    func reorderAgents(_ topics: [String]) async {
+        guard !topics.isEmpty else { return }
+        let previous = state.order
+        let set = Set(topics)
+        let first = previous.firstIndex { set.contains($0) }
+        var rest = previous.filter { !set.contains($0) }
+        let at = min(first ?? rest.count, rest.count)
+        rest.insert(contentsOf: topics, at: at)
+        setLocalOrder(rest)
+        switch await request("agents", "reorder", ["topics": .array(topics.map { .string($0) })]) {
+        case .done:
+            Haptics.select()
+        case .failed(let message), .uncertain(let message):
+            setLocalOrder(previous)
+            Haptics.error()
+            toast = Toast(text: message, isError: true)
+        }
+    }
+
     /// Keeps a chat's conversation from auto-delete, or no longer, for every
     /// app. The chat's topic event brings the change; history is read again
     /// for its entries. Never resent.

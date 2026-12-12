@@ -109,7 +109,7 @@ fn the_list_is_built_as_on_ios() {
                             &built,
                             &topics,
                             &strs(&pins["projects"]),
-                            &strs(&pins["chats"]),
+                            &[],
                         );
                         Value::from(
                             arranged
@@ -146,12 +146,7 @@ fn the_list_is_built_as_on_ios() {
                 "{q}"
             );
             for (pins, want) in pins_list.iter().zip(result["pinned"].as_array().unwrap()) {
-                let arranged = tree::arrange(
-                    &built,
-                    &topics,
-                    &strs(&pins["projects"]),
-                    &strs(&pins["chats"]),
-                );
+                let arranged = tree::arrange(&built, &topics, &strs(&pins["projects"]), &[]);
                 let sections: Vec<Value> = arranged
                     .sections
                     .iter()

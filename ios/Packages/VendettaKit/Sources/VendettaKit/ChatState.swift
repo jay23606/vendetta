@@ -211,6 +211,8 @@ public struct ChatState: Codable, Equatable, Sendable {
     public var admin = false
     /// How many messages' copies asked for with `get_message` are still on their way.
     public internal(set) var awaitingCopies = 0
+    /// The owner's manual agent order, as topic IDs.
+    public var order: [String] = []
 
     /// The engine this copy reads; shared by copies until one changes.
     var engine = EngineBox()
@@ -224,7 +226,7 @@ public struct ChatState: Codable, Equatable, Sendable {
             && a.voiceMaxSeconds == b.voiceMaxSeconds && a.device == b.device && a.queues == b.queues
             && a.progress == b.progress
             && a.droppedQueues == b.droppedQueues && a.projectFiles == b.projectFiles && a.admin == b.admin
-            && a.awaitingCopies == b.awaitingCopies
+            && a.awaitingCopies == b.awaitingCopies && a.order == b.order
     }
 
     public static func key(_ topic: String?) -> String { topic ?? rootKey }
@@ -478,7 +480,7 @@ public struct ChatState: Codable, Equatable, Sendable {
     public func tree(filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil) -> Tree {
         Tree(
             topics: topics, groups: groups, activity: activity, unread: { !$0.muted && unread($0.id) > 0 },
-            filter: filter, exited: exited, starting: starting, project: project)
+            filter: filter, exited: exited, starting: starting, project: project, order: order)
     }
 
     /// The chats Mark as Read covers, each once: each of `chats` with its
@@ -498,7 +500,7 @@ public struct ChatState: Codable, Equatable, Sendable {
         topics.values.sorted { $0.id < $1.id }.map {
             KitTreeTopic(
                 id: $0.id, title: $0.title, state: $0.state.rawValue, group: $0.group, master: $0.master,
-                managers: $0.managers, activity: activity($0), declared: $0.declared != nil, start: $0.start != nil)
+                managers: $0.managers, activity: activity($0), createdMs: $0.createdMs, declared: $0.declared != nil, start: $0.start != nil)
         }
     }
 
@@ -539,18 +541,19 @@ extension Tree {
     /// ordered by `activity`.
     init(
         topics: [String: Topic], groups: [String: ProjectGroup], activity: (Topic) -> Int64,
-        unread: (Topic) -> Bool = { _ in false }, filter: String, exited: Bool, starting: Set<String>, project: String?
+        unread: (Topic) -> Bool = { _ in false }, filter: String, exited: Bool, starting: Set<String>, project: String?,
+        order: [String] = []
     ) {
         let list = Array(topics.values)
         let built = treeBuild(
             topics: list.map {
                 KitTreeTopic(
                     id: $0.id, title: $0.title, state: $0.state.rawValue, group: $0.group, master: $0.master,
-                    managers: $0.managers, activity: activity($0), declared: $0.declared != nil, start: $0.start != nil,
+                    managers: $0.managers, activity: activity($0), createdMs: $0.createdMs, declared: $0.declared != nil, start: $0.start != nil,
                     unread: unread($0), place: $0.place)
             },
             groups: groups.values.map { KitGroup(id: $0.id, title: $0.name) }, filter: filter, exited: exited,
-            starting: Array(starting), project: project)
+            starting: Array(starting), project: project, order: order)
         let shown = list.map { topic in
             guard topic.state == .exited, starting.contains(topic.id) else { return topic }
             var resumed = topic

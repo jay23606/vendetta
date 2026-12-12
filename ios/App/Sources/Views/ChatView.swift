@@ -448,14 +448,6 @@ struct ChatView: View {
                         StartBar(topic: info)
                             .transition(.opacity)
                     }
-                    // On an older build of its harness: which, and Restart.
-                    if let info, let line = model.updateLine(info), !starting {
-                        UpdateBar(
-                            text: line, canRestart: info.access.manages && model.unreachableWorker(info) == nil,
-                            restarting: model.restarting.contains(info.id)
-                        ) { requestRestart(info.id, asking: $restartAsking, model: model) }
-                            .transition(.opacity)
-                    }
                     // At its usage limit: when it can work again; messages still send.
                     if limited {
                         UsageLimitBar(resetsMs: info?.limitResetsMs)
@@ -838,8 +830,11 @@ struct ChatMenu: View {
                 if let info, info.state != .exited, !info.starting, info.access.manages, !model.simple,
                     model.unreachableWorker(info) == nil
                 {
+                    let hasUpdate = model.updateLine(info) != nil
                     Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
-                        Label(ChatAction.restart.title, systemImage: ChatAction.restart.symbol)
+                        Label(
+                            hasUpdate ? "Restart · Update Available" : ChatAction.restart.title,
+                            systemImage: ChatAction.restart.symbol)
                     }
                     .disabled(model.restarting.contains(topic))
                     .accessibilityIdentifier("chat-restart")
@@ -869,7 +864,23 @@ struct ChatMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            let updateBadge = info.map {
+                model.updateLine($0) != nil && $0.state != .exited && !$0.starting && $0.access.manages && !model.simple
+                    && model.unreachableWorker($0) == nil
+            } ?? false
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "ellipsis.circle")
+                if updateBadge {
+                    Text("1")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 14, minHeight: 14)
+                        .background(Color.accentColor, in: Capsule())
+                        .offset(x: 6, y: -5)
+                        .accessibilityLabel("1 update available")
+                }
+            }
         }
         .accessibilityIdentifier("chat-actions")
     }
@@ -897,48 +908,36 @@ struct ChatTitle: View {
     }
 
     var body: some View {
-        Group {
-            if info?.manager == true && !typeSize.isAccessibilitySize {
-                // The Manager tag stays beside a name that fits whole, else leads the line below.
-                ViewThatFits(in: .horizontal) {
-                    chatTitle(title, managerInline: true)
-                    chatTitle(title, managerInline: false)
-                }
-            } else {
-                chatTitle(title, managerInline: true)
-            }
-        }
-        // Like system bars, the title stops growing before accessibility sizes.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .frame(width: width)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("chat-title")
+        chatTitle(title)
+            // Like system bars, the title stops growing before accessibility sizes.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .frame(width: width)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat-title")
     }
 
-    /// The chat's name and, below it, its state; a manager's tag beside the
-    /// name, or with `managerInline` false, leading the line below.
+    /// The chat's name and, below it, its state, host, and harness icon.
+    /// For a manager, its icon alone is shown (green when its team is working).
     @ViewBuilder
-    private func chatTitle(_ title: String, managerInline: Bool) -> some View {
+    private func chatTitle(_ title: String) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                if managerInline && info?.manager == true && !typeSize.isAccessibilitySize {
-                    // Beside the tag, the name is whole or this layout is not used.
-                    Text(title).font(.headline).lineLimit(1).fixedSize()
-                } else {
-                    Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                if let info, info.manager, !model.simple {
+                    let teamWorking = model.shownState(info) == .teamWorking
+                    Image(systemName: "person.2.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(
+                            teamWorking
+                                ? AgentState.teamWorking.tone
+                                : (model.managerColor(info).map(Quiet.project) ?? Quiet.muted))
+                        .accessibilityLabel(teamWorking ? "Manager, team working" : "Manager")
                 }
+                Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
-                    // Its worker at a glance; a long press names it.
-                    if let worker = model.iconWorker(of: info) { WorkerIcon(worker: worker, size: 13) }
-                    // A member's manager goes on the line below, where it has room.
-                    if info.manager && (managerInline || typeSize.isAccessibilitySize) { ManagerLink(topic: info, part: .manager) }
                     if typeSize.isAccessibilitySize { ManagerLink(topic: info, part: .member) }
                     MutedMark(topic: info)
-                    KeptMark(kept: info.kept, ephemeral: info.ephemeral)
                     ReloadMark(topic: info)
                     DeclaredMark(declared: info.declared, state: false)
-                    // Its state, if not running, shows beside the chat's below.
-                    // Its name shows with its worker's as the place below; its state, if not running, there too.
                     SandboxMark(sandbox: info.sandbox, name: false, state: typeSize.isAccessibilitySize)
                     // Accessibility sizes have no line below: the place goes here.
                     if typeSize.isAccessibilitySize, model.unreachableWorker(info) == nil, let place = model.place(of: info) {
@@ -964,34 +963,29 @@ struct ChatTitle: View {
                 }
             }
             if let info, !typeSize.isAccessibilitySize {
-                // A sub-manager's two tags may leave no room for the state's
+                // A sub-manager's tag may leave no room for the state's
                 // name; its dot stays, and VoiceOver reads it.
                 ViewThatFits(in: .horizontal) {
-                    stateLine(info, managerInline: managerInline, label: true, meta: true)
-                    stateLine(info, managerInline: managerInline, label: true, meta: false)
-                    stateLine(info, managerInline: managerInline, label: false, meta: false)
+                    stateLine(info, label: true, meta: true)
+                    stateLine(info, label: true, meta: false)
+                    stateLine(info, label: false, meta: false)
                 }
             }
         }
     }
 
-    /// Below the chat's name: its state, where it runs, team tags, sandbox,
-    /// and when auto-delete removes it; the state's name only with `label`.
-    private func stateLine(_ info: Topic, managerInline: Bool, label: Bool, meta: Bool) -> some View {
+    /// Below the chat's name: its state (omitted when the green manager icon already
+    /// signifies team working), host, harness icon, and member link. Project name is omitted.
+    private func stateLine(_ info: Topic, label: Bool, meta: Bool) -> some View {
         let raw = model.shownState(info)
         // Simple: working, or needing the person, or nothing; idle and exited alike.
         let state = model.simple ? SimpleState.shown(raw) : raw
-        let quiet = model.simple && state == .idle
+        let quiet = (model.simple && state == .idle) || (info.manager && !model.simple && state == .teamWorking)
         let word = model.simple ? (raw == .starting ? AgentState.starting.label : state == .running ? "Working" : state.label)
             : info.declared?.stateLabel ?? state.label
-        let line = meta ? MetaLine(model.runsIn(info, provider: false)).text : ""
-        let provider = meta ? model.history.first { $0.topic == info.id }?.provider ?? "" : ""
+        let host = meta && model.unreachableWorker(info) == nil ? model.place(of: info)?.full ?? "" : ""
+        let provider = meta ? (info.provider ?? model.history.first { $0.topic == info.id }?.provider ?? "") : ""
         return HStack(spacing: 4) {
-            // A manager whose name needs the whole line: its tag leads this one.
-            if info.manager && !managerInline {
-                ManagerLink(topic: info, part: .manager)
-                Text("·")
-            }
             // A new agent's start stands in for its state, worded and toned as the start bar.
             if model.unreachableWorker(info) != nil {
                 // Out of reach: its last state is no longer known.
@@ -1004,13 +998,13 @@ struct ChatTitle: View {
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
-            if !line.isEmpty {
+            if !host.isEmpty {
                 if !quiet || info.starting { Text("·") }
-                Text(line)
+                Text(host)
             }
             // The provider as its icon, its name for VoiceOver.
             if !provider.isEmpty {
-                if !line.isEmpty || (label && !quiet) { Text("·") }
+                if !host.isEmpty || (label && !quiet) { Text("·") }
                 ProviderIcon(provider: provider)
             }
             // A sub-manager names its own manager here too.

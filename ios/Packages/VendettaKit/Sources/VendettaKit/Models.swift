@@ -304,6 +304,8 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     public var conversation: String?
     /// The same chat's key on every endpoint of a fleet: an endpoint switch carries the open chat and drafts by it.
     public var fleetKey: String?
+    /// Its harness provider ID (`claude`, `codex`, `omp`, …).
+    public var provider: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, state, group, master, manager, managers, read, createdMs, picture, pins, muted, kept, ephemeral, deletesMs
@@ -316,7 +318,7 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
         picture: ChatPicture? = nil, tools: [ToolCall] = [], subagents: [Subagent] = [], pins: [PagePin] = [], muted: Bool = false,
         kept: Bool = false, ephemeral: Bool = false, reloadPending: Bool = false, staleMs: Int64? = nil, stoppingMs: Int64? = nil, staleBuild: WireStaleBuild? = nil, history: WireTopicHistory? = nil, ended: String? = nil, limitResetsMs: Int64? = nil, background: WireTopicBackground? = nil, turnStartedMs: Int64? = nil, deletesMs: Int64? = nil, sandbox: WireAgentSandbox? = nil, worker: WireTopicWorker? = nil, checkout: WireTopicCheckout? = nil,
         declared: WireDeclared? = nil, shared: WireSharedFrom? = nil, shares: [WireShareTo] = [], start: WireStart? = nil, conversation: String? = nil,
-        fleetKey: String? = nil
+        fleetKey: String? = nil, provider: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -353,6 +355,7 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
         self.start = start
         self.conversation = conversation
         self.fleetKey = fleetKey
+        self.provider = provider
     }
 
     public init(wire: WireTopic) {
@@ -364,7 +367,7 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
             subagents: (wire.subagents ?? []).map(Subagent.init(wire:)),
             pins: (wire.pins ?? []).map(PagePin.init(wire:)), muted: wire.muted, kept: wire.kept, ephemeral: wire.ephemeral,
             reloadPending: wire.reload_pending, staleMs: wire.stale_ms, stoppingMs: wire.stopping_ms, staleBuild: wire.stale_build, history: wire.history, ended: wire.ended, limitResetsMs: wire.limit_resets_ms, background: wire.background, turnStartedMs: wire.turn_started_ms, deletesMs: wire.deletes_ms, sandbox: wire.sandbox, worker: wire.worker, checkout: wire.checkout, declared: wire.declared, shared: wire.shared,
-            shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key)
+            shares: wire.shares ?? [], start: wire.start, conversation: wire.conversation, fleetKey: wire.fleet_key, provider: wire.provider)
     }
 
     /// Saved chats keep their pins and teams, so a resumed connection, which

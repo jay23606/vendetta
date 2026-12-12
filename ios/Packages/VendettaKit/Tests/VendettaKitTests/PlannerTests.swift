@@ -386,7 +386,8 @@ final class PlannerTests: XCTestCase {
         pins.toggle(chat: "a2")
         let arranged = pins.arrange(tree)
         XCTAssertEqual(arranged.sections.map(\.title), ["gamma", "beta", "alpha"])
-        XCTAssertEqual(arranged.sections[2].topics.map(\.id), ["a3", "a2", "a1"])
+        // P1: project pins order projects; synced manual order replaces local chat pins.
+        XCTAssertEqual(arranged.sections[2].topics.map(\.id), ["a1", "a2", "a3"])
         pins.toggle(project: "gamma")
         XCTAssertEqual(pins.arrange(tree).sections.map(\.title), ["beta", "alpha", "gamma"])
     }

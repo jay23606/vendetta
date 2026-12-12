@@ -4190,7 +4190,6 @@ public struct KitMessage {
     public var responses: [String]?
     public var thinking: [UInt32]?
     public var progress: String?
-    public var order: [String]?
     public var progressUpdate: String?
     public var progressItem: String?
     public var question: String?
@@ -4218,7 +4217,7 @@ public struct KitMessage {
     public init(id: String, topic: String?, from: String, ts: Int64, kind: String, text: String, format: String, bold: [UInt32], buttons: [[KitChoice]], replyPrompt: Bool, replyTo: String?, blobs: [KitBlob], clientId: String?, edited: Int64?, delivery: String?, receipt: String?, cancellable: Bool, error: String?, reason: String?, refusal: String?, history: Bool, 
         /**
          * A worker's note, or a muted chat's message: never unread.
-         */quiet: Bool, transcript: String?, interrupted: Bool, responses: [String]?, thinking: [UInt32]?, progress: String?, order: [String]?, progressUpdate: String?, progressItem: String?, question: String?, answered: String?, approval: String?, secret: String?, links: [String]?, same: [String]?, alert: String?, page: String?, timer: KitTimer?, anchor: String?, refs: String?, origin: String?, marks: String?, marked: [KitBlob]?, spoken: String?, pageMarks: String?, mentions: String?, note: String?, rev: UInt64) {
+         */quiet: Bool, transcript: String?, interrupted: Bool, responses: [String]?, thinking: [UInt32]?, progress: String?, progressUpdate: String?, progressItem: String?, question: String?, answered: String?, approval: String?, secret: String?, links: [String]?, same: [String]?, alert: String?, page: String?, timer: KitTimer?, anchor: String?, refs: String?, origin: String?, marks: String?, marked: [KitBlob]?, spoken: String?, pageMarks: String?, mentions: String?, note: String?, rev: UInt64) {
         self.id = id
         self.topic = topic
         self.from = from
@@ -4246,7 +4245,6 @@ public struct KitMessage {
         self.responses = responses
         self.thinking = thinking
         self.progress = progress
-        self.order = order
         self.progressUpdate = progressUpdate
         self.progressItem = progressItem
         self.question = question
@@ -4359,9 +4357,6 @@ extension KitMessage: Equatable, Hashable {
         if lhs.progress != rhs.progress {
             return false
         }
-        if lhs.order != rhs.order {
-            return false
-        }
         if lhs.progressUpdate != rhs.progressUpdate {
             return false
         }
@@ -4456,7 +4451,6 @@ extension KitMessage: Equatable, Hashable {
         hasher.combine(responses)
         hasher.combine(thinking)
         hasher.combine(progress)
-        hasher.combine(order)
         hasher.combine(progressUpdate)
         hasher.combine(progressItem)
         hasher.combine(question)
@@ -4517,7 +4511,6 @@ public struct FfiConverterTypeKitMessage: FfiConverterRustBuffer {
                 responses: FfiConverterOptionSequenceString.read(from: &buf), 
                 thinking: FfiConverterOptionSequenceUInt32.read(from: &buf), 
                 progress: FfiConverterOptionString.read(from: &buf), 
-                order: FfiConverterOptionSequenceString.read(from: &buf), 
                 progressUpdate: FfiConverterOptionString.read(from: &buf), 
                 progressItem: FfiConverterOptionString.read(from: &buf), 
                 question: FfiConverterOptionString.read(from: &buf), 
@@ -4570,7 +4563,6 @@ public struct FfiConverterTypeKitMessage: FfiConverterRustBuffer {
         FfiConverterOptionSequenceString.write(value.responses, into: &buf)
         FfiConverterOptionSequenceUInt32.write(value.thinking, into: &buf)
         FfiConverterOptionString.write(value.progress, into: &buf)
-        FfiConverterOptionSequenceString.write(value.order, into: &buf)
         FfiConverterOptionString.write(value.progressUpdate, into: &buf)
         FfiConverterOptionString.write(value.progressItem, into: &buf)
         FfiConverterOptionString.write(value.question, into: &buf)

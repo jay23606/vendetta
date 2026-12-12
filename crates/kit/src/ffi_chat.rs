@@ -99,7 +99,6 @@ pub struct KitMessage {
     pub responses: Option<Vec<String>>,
     pub thinking: Option<Vec<u32>>,
     pub progress: Option<String>,
-    pub order: Option<Vec<String>>,
     pub progress_update: Option<String>,
     pub progress_item: Option<String>,
     pub question: Option<String>,
