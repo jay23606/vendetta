@@ -15,8 +15,9 @@ pub type Order = Vec<String>;
 /// Splices `agents` into `order` in their exact given relative order,
 /// preserving all other agents' positions. If any of `agents` are already
 /// present in `order`, the reordered slice is inserted at their earliest
-/// existing position; otherwise it is appended at the end. Returns whether
-/// `order` changed.
+/// existing position; otherwise it is appended at the end. Never fails for
+/// store size: if the list exceeds `LIMIT`, trailing entries outside `agents`
+/// are trimmed. Returns whether `order` changed.
 pub fn set(order: &mut Order, agents: &[String]) -> Result<bool> {
     let mut seen = HashSet::with_capacity(agents.len());
     for key in agents {
@@ -31,7 +32,17 @@ pub fn set(order: &mut Order, agents: &[String]) -> Result<bool> {
     order.retain(|k| !seen.contains(k.as_str()));
     let insert_at = first_existing.unwrap_or(order.len()).min(order.len());
     order.splice(insert_at..insert_at, agents.iter().cloned());
-    ensure!(order.len() <= LIMIT, "Too many ordered agents");
+    if order.len() > LIMIT {
+        let mut drop = order.len() - LIMIT;
+        let mut i = order.len();
+        while i > 0 && drop > 0 {
+            i -= 1;
+            if !seen.contains(order[i].as_str()) {
+                order.remove(i);
+                drop -= 1;
+            }
+        }
+    }
     Ok(*order != before)
 }
 
@@ -69,6 +80,13 @@ pub fn rename(order: &mut Order, pairs: &[(String, String)]) -> bool {
 pub fn forget(order: &mut Order, drop: impl Fn(&str) -> bool) -> bool {
     let before = order.len();
     order.retain(|k| !drop(k));
+    order.len() != before
+}
+
+/// Keeps only keys for which `keep` returns true. Returns whether anything changed.
+pub fn prune(order: &mut Order, keep: impl Fn(&str) -> bool) -> bool {
+    let before = order.len();
+    order.retain(|k| keep(k));
     order.len() != before
 }
 
@@ -130,5 +148,18 @@ mod tests {
         assert_eq!(order, keys(&["conv-1"]));
         assert!(set(&mut order, &keys(&[""])).is_err());
         assert!(set(&mut order, &keys(&["a", "a"])).is_err());
+    }
+
+    #[test]
+    fn prune_and_limit_never_fail_reorder() {
+        let mut order: Order = (0..LIMIT).map(|i| format!("old-{i}")).collect();
+        // Reordering at the limit trims stale trailing entries instead of failing.
+        assert!(set(&mut order, &keys(&["new-a", "new-b"])).unwrap());
+        assert_eq!(order.len(), LIMIT);
+        assert!(order.contains(&"new-a".to_owned()));
+        assert!(order.contains(&"new-b".to_owned()));
+        // Pruning drops keys for topics that no longer exist.
+        assert!(prune(&mut order, |k| k.starts_with("new-")));
+        assert_eq!(order, keys(&["new-a", "new-b"]));
     }
 }
