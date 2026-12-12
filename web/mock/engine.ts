@@ -58,6 +58,7 @@ function wireTopic(t: J): J {
   sentState.set(t.id, state);
   return {
     ...rest,
+    provider: t.provider ?? "claude",
     state,
     manager: t.manager === true,
     muted: t.muted === true,

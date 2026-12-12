@@ -4,7 +4,12 @@ import { expect, test } from "vitest";
 import { mock, openApp, row, screen, waitFor } from "../test/app";
 
 test("declutters header and rows and keeps live+exited unified", async () => {
-  const { user } = await openApp("#/", { before: () => mock("/on-workers") });
+  const { user } = await openApp("#/", {
+    before: async () => {
+      await mock("/on-workers");
+      await mock("/checkouts");
+    },
+  });
 
   // Exited chats stay inline (no Show exited agents toggle).
   expect(screen.queryByRole("button", { name: /Show .* exited/i })).toBeNull();
@@ -15,6 +20,14 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(mgrRow.querySelector(".team-tag--manager")).toBeNull();
   expect(mgrRow.querySelector(".worker-icon")).toBeNull();
   expect(mgrRow.textContent).not.toContain("update available");
+  // Harness icon + host shown; default branch "main" is hidden on rows.
+  expect(mgrRow.querySelector(".row__where-provider")).not.toBeNull();
+  expect(mgrRow.querySelector(".row__where-place")?.textContent).toContain("desk");
+  expect(mgrRow.querySelector(".row__where-branch")).toBeNull();
+
+  // Non-default branch IS shown on its row.
+  const worktreeRow = await waitFor(() => row("Web client parity"));
+  expect(worktreeRow.querySelector(".row__where-branch")?.textContent).toBe("places");
 
   // Open the chat and verify header declutter: no Manager text pill, no project name, host shown, no update text.
   await user.click(mgrRow.querySelector<HTMLElement>(".row__link")!);
@@ -29,6 +42,21 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(head.querySelector(".chat__update")).toBeNull();
   expect(head.querySelector(".chat__worker")).toBeNull();
   expect(head.querySelector(".chat__place")?.textContent).toContain("desk");
+
+  // Manager with team working + pending update: green manager mark + "1" badge on More button.
+  const docsLead = await waitFor(() => {
+    const el = [...document.querySelectorAll<HTMLElement>(".sidebar .row")].find((r) => r.querySelector(".row__title")?.textContent === "Docs lead");
+    expect(el).toBeTruthy();
+    return el!;
+  });
+  expect(docsLead.querySelector(".manager-mark.is-team-working")).not.toBeNull();
+  await user.click(docsLead.querySelector<HTMLElement>(".row__link")!);
+  await waitFor(() => {
+    const h = document.querySelector(".chat__head") as HTMLElement | null;
+    expect(h?.textContent).toContain("Docs lead");
+    expect(h?.querySelector(".manager-mark.is-team-working")).not.toBeNull();
+    expect(h?.querySelector(".more-badge")?.textContent).toBe("1");
+  });
 });
 
 test("reorders sibling rows by drag-and-drop and syncs order", async () => {

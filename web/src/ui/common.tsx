@@ -1025,12 +1025,13 @@ export function ProjectTile({ project, state, className }: { project: string; st
 export function ManagerMark({ topic, state, dim }: { topic: string; state?: AgentState; dim?: boolean }) {
   const color = useManagerColor(topic);
   const teamWorking = state === "team_working";
+  const tileColor = teamWorking ? undefined : color;
   return (
     <RowMark
       state={teamWorking ? undefined : state}
       dim={dim}
-      className={cx("q-tile", "manager-mark", teamWorking && "is-team-working", ...colored(color))}
-      style={colorStyle(color)}
+      className={cx("q-tile", "manager-mark", teamWorking && "is-team-working", ...colored(tileColor))}
+      style={colorStyle(tileColor)}
       icon={<Users size={16} fill="currentColor" strokeWidth={1.5} />}
     />
   );

@@ -167,6 +167,9 @@ extension MockSocket {
         var topic: [String: JSON] = [
             "id": .string(id), "title": .string(names[id] ?? title), "state": .string(stopped.contains(id) ? "exited" : state),
             "group": .string(group),
+            "provider": .string(
+                ["t-approval", "t-docs", "t-payments"].contains(id) ? "codex"
+                    : ["t-question", "t-banner", "t-notes"].contains(id) ? "omp" : "claude"),
             "master": .bool(master), "manager": .bool(teams[id] != nil), "read": "0", "created_ms": 0,
             "muted": .bool(muted.contains(id)), "kept": false, "ephemeral": false, "reload_pending": false,
         ]

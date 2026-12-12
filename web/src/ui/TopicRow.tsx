@@ -81,21 +81,22 @@ function FoldedTeam({ team, urgent, attention }: { team: number; urgent?: AgentS
   );
 }
 
+const DEFAULT_BRANCHES = new Set(["main", "master"]);
+
 /**
- * Where its agent works: harness icon, host/machine, and branch (falling back to folder basename
- * only when there is no branch). Never repeats the worktree folder beside its branch.
+ * Where its agent works: harness icon, host/machine, and branch (only when it isn't the default).
  */
 function RowWhere({ checkout, place, provider }: { checkout: Topic["checkout"]; place?: AgentPlace; provider?: string }) {
   const where = rowWhere(checkout);
-  const branchOrFolder = where?.branch || where?.last;
-  if (!place && !branchOrFolder && !provider) return null;
+  const branch = where?.branch && !DEFAULT_BRANCHES.has(where.branch) ? where.branch : undefined;
+  if (!place && !branch && !provider) return null;
   const titleParts = [place?.full, where ? where.head + where.last : undefined, where?.branch].filter(Boolean);
   return (
     <span className="row__where" title={titleParts.join(" · ") || undefined}>
       {provider && <ProviderIcon provider={provider} size={11} className="row__where-provider" />}
       {place && <PlaceMark place={place} symbol={place.sandbox} className="row__where-place" />}
-      {place && branchOrFolder && <span className="row__where-dot"> · </span>}
-      {branchOrFolder && <span className="row__where-branch">{branchOrFolder}</span>}
+      {place && branch && <span className="row__where-dot"> · </span>}
+      {branch && <span className="row__where-branch">{branch}</span>}
     </span>
   );
 }

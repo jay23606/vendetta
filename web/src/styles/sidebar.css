@@ -787,6 +787,7 @@ span.row__delete {
 }
 .manager-mark.is-team-working {
   color: var(--tone-work, var(--color-ok, #22c55e));
+  background: color-mix(in srgb, var(--tone-work, var(--color-ok, #22c55e)) 16%, transparent);
 }
 .quick-voice__to {
   margin-bottom: var(--space-sm);

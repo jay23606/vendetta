@@ -2179,21 +2179,21 @@ struct TopicRow: View {
         .accessibilityValue("\(state.label)\(unread > 0 ? ", \(unread) unread" : "")")
     }
 
-    /// Harness icon + host/machine + branch (falling back to folder basename if no branch).
+    /// Harness icon + host/machine + non-default branch.
     @ViewBuilder
     private var rowMetaLine: some View {
         let place = away == nil ? model.place(of: topic) : nil
         let provider = model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
-        let checkout = CheckoutLine(topic.checkout)
-        let branchOrFolder = checkout?.branch ?? checkout?.folders.last
-        if !provider.isEmpty || place != nil || branchOrFolder != nil {
+        let rawBranch = CheckoutLine(topic.checkout)?.branch
+        let branch = rawBranch.flatMap { ($0 == "main" || $0 == "master") ? nil : $0 }
+        if !provider.isEmpty || place != nil || branch != nil {
             HStack(spacing: 4) {
                 if !provider.isEmpty { ProviderIcon(provider: provider, size: 11) }
                 if let place {
-                    PlaceMark(place: place, separated: branchOrFolder != nil, symbol: place.sandbox)
+                    PlaceMark(place: place, separated: branch != nil, symbol: place.sandbox)
                 }
-                if let branchOrFolder {
-                    Text(branchOrFolder).lineLimit(1)
+                if let branch {
+                    Text(branch).lineLimit(1)
                 }
             }
             .font(Quiet.Fonts.meta)

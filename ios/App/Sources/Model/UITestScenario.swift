@@ -522,7 +522,14 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     /// The chat whose agent ignores Stop, as one stuck in a tool does.
     static let stubborn = "t-payments"
     /// Chats whose agent runs an older build of its harness, until restarted.
-    static let staleBuilds: [String: JSON] = ["t-checklist": ["running": "2.1.330", "installed": "2.1.331"]]
+    /// `MUX_STALE=t-lead,…` adds more chats with a pending update (for isim shots).
+    static let staleBuilds: [String: JSON] = {
+        var map: [String: JSON] = ["t-checklist": ["running": "2.1.330", "installed": "2.1.331"]]
+        for id in (ProcessInfo.processInfo.environment["MUX_STALE"] ?? "").split(separator: ",") {
+            map[String(id)] = ["running": "2.1.330", "installed": "2.1.331"]
+        }
+        return map
+    }()
     /// Chats whose history read failed (`MUX_HISTORY_FAILED=t-docs,…`), `failed`
     /// or `retrying`, until a Retry reads it: they show none of their messages
     /// but the newest `MUX_HISTORY_KEEP` (0) meanwhile.

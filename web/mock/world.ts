@@ -55,8 +55,8 @@ export const topics: Record<string, J> = {
   // A manager: Web client parity and Resumed audit are its team.
   t2: { id: "t2", title: "Fix the HUD resize", state: "question", group: "g-mux", master: false, manager: true, read: "0", created_ms: now - 200 * minute },
   // Waiting on approval, its session reloads for new tools the admin shared once it is idle.
-  t3: { id: "t3", title: "Release notes", state: "approval", group: "g-mux", master: false, read: "0", created_ms: now - 300 * minute, reload_pending: true },
-  t4: { id: "t4", title: "Checkout copy", state: "idle", group: "g-shop", master: false, read: "0", created_ms: now - 400 * minute },
+  t3: { id: "t3", title: "Release notes", state: "approval", group: "g-mux", master: false, provider: "codex", read: "0", created_ms: now - 300 * minute, reload_pending: true },
+  t4: { id: "t4", title: "Checkout copy", state: "idle", group: "g-shop", master: false, provider: "omp", read: "0", created_ms: now - 400 * minute },
   // Its agent outlives Stop's SIGTERM: Stop leaves it stopping (`stopping_ms`), and Force stop ends it.
   t5: { id: "t5", title: "Product photos", state: "idle", group: "g-shop", master: false, read: "0", created_ms: now - 500 * minute, ignoresStop: true },
   // A long conversation being resumed: its provider has reported nothing yet.
@@ -65,20 +65,20 @@ export const topics: Record<string, J> = {
   // Two pages pinned, the training log last; its fixtures follow the others'.
   t7: { id: "t7", title: "Training coach", state: "idle", group: "g-coach", master: false, read: "0", created_ms: now - 60 * minute },
   // Ended, after starting Release notes.
-  t8: { id: "t8", title: "Health check", state: "exited", group: "g-mux", master: false, read: "0", created_ms: now - 6 * 60 * minute },
+  t8: { id: "t8", title: "Health check", state: "exited", group: "g-mux", master: false, provider: "codex", read: "0", created_ms: now - 6 * 60 * minute },
   // In project sandboxes: one running, whose screen the worker reads through it, and one stopped, its conversation exited.
   // Its agent runs an older Claude than a launch starts now: Restart moves it.
   t9: { id: "t9", title: "Pantry sync", state: "idle", group: "g-groceries", master: false, read: "0", created_ms: now - 70 * minute, stale_build: { running: "2.1.330", installed: "2.1.334" } },
   // Its stopped sandbox's transcript could not be read: Retry reads it (`retry_history`).
   t10: { id: "t10", title: "Watering plan", state: "exited", group: "g-garden", master: false, read: "0", created_ms: now - 8 * 60 * minute, history: "failed" },
   // A manager in docs-site whose member runs in acme-art.shop: listed beneath it, tagged with its name everywhere else.
-  t11: { id: "t11", title: "Docs lead", state: "idle", group: "g-docs", master: false, manager: true, read: "0", created_ms: now - 20 * 60 * minute },
+  t11: { id: "t11", title: "Docs lead", state: "idle", group: "g-docs", master: false, manager: true, read: "0", created_ms: now - 20 * 60 * minute, stale_build: { running: "2.1.330", installed: "2.1.334" } },
   // Muted, as agents a manager starts are: its unread messages never join a total.
-  t12: { id: "t12", title: "Changelog sweep", state: "idle", group: "g-shop", master: false, managers: ["t11"], read: "0", created_ms: now - 19 * 60 * minute, muted: true },
+  t12: { id: "t12", title: "Changelog sweep", state: "idle", group: "g-shop", master: false, provider: "codex", managers: ["t11"], read: "0", created_ms: now - 19 * 60 * minute, muted: true },
   // A sub-manager in Docs lead's team, with a team of its own: three levels, as teams nest.
   t13: { id: "t13", title: "API reference lead", state: "idle", group: "g-docs", master: false, manager: true, managers: ["t11"], read: "0", created_ms: now - 14 * 60 * minute, muted: true },
   // At work while both its leads are idle: API reference lead and Docs lead show Team working.
-  t14: { id: "t14", title: "Endpoint examples", state: "running", group: "g-docs", master: false, managers: ["t13"], read: "0", created_ms: now - 13 * 60 * minute, muted: true },
+  t14: { id: "t14", title: "Endpoint examples", state: "running", group: "g-docs", master: false, provider: "omp", managers: ["t13"], read: "0", created_ms: now - 13 * 60 * minute, muted: true },
   // billing's vendetta.toml declares a team: its lead runs, one member is paused, one failed in a crash loop,
   // and a fourth, added after the folder was trusted, waits for approval with no chat yet.
   t16: { id: "t16", title: "Billing lead", state: "idle", group: "g-billing", master: false, manager: true, read: "0", created_ms: now - 30 * 60 * minute, declared: { folder: "/home/demo/billing", id: "lead", paused: false, idle_stopped: false } },
