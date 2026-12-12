@@ -264,17 +264,15 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
                     shared.hub.lock().set_live_states(&states);
                     shared.hub.changed.notify_all();
                 }
-                if read_order {
-                    if let Some(Ok(reply)) = events
+                if read_order
+                    && let Some(Ok(reply)) = events
                         .as_ref()
                         .map(|client| client.call_timeout("agent_order", json!({}), CALL_TIMEOUT))
-                        && let Ok(parsed) = serde_json::from_value::<
-                            vendetta_protocol::rpc::teams::AgentOrder,
-                        >(reply)
-                    {
-                        shared.hub.lock().set_order(parsed.order);
-                        shared.hub.changed.notify_all();
-                    }
+                    && let Ok(parsed) =
+                        serde_json::from_value::<vendetta_protocol::rpc::teams::AgentOrder>(reply)
+                {
+                    shared.hub.lock().set_order(parsed.order);
+                    shared.hub.changed.notify_all();
                 }
             }
         })?;

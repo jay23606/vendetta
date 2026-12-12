@@ -61,6 +61,7 @@ fn topic(id: &str, name: &str, group: Option<&str>, read: u64) -> wire::Topic {
         limit_resets_ms: None,
         background: None,
         turn_started_ms: None,
+        provider: None,
     }
 }
 
@@ -118,6 +119,7 @@ fn snapshot(epoch: &str, seq: u64, topics: Vec<wire::Topic>, messages: Vec<Messa
             older: Vec::new(),
             workers: Vec::new(),
             self_worker: None,
+            order: Vec::new(),
             home: Vec::new(),
         },
     )

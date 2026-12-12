@@ -573,7 +573,7 @@ function askReadCovers(state: ChatState, targets: { chats?: readonly string[]; p
   return JSON.parse(
     kit.treeReadCovers(
       JSON.stringify({
-        topics: topics.map((t) => ({ id: t.id, title: t.title, state: t.state, group: t.group, master: t.master, managers: t.managers ?? [], activity: activity(state, t), declared: !!t.declared, start: !!t.start })),
+        topics: topics.map((t) => ({ id: t.id, title: t.title, state: t.state, group: t.group, master: t.master, managers: t.managers ?? [], activity: activity(state, t), createdMs: t.createdMs, declared: !!t.declared, start: !!t.start })),
         groups: Object.values(state.groups).map((g) => [g.id, groupTitle(g)]),
         ...targets,
       }),

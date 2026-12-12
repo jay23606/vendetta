@@ -189,6 +189,7 @@ fn the_masters_chat_is_marked_by_the_workers_flag_never_its_name() {
     let bound = |destination: &crate::Destination, key: &str, master: bool| crate::Chat {
         destination: destination.clone(),
         conversation_key: key.into(),
+        provider: String::new(),
         muted: false,
         kept: false,
         ephemeral: false,

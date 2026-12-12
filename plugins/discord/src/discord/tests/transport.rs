@@ -12,6 +12,7 @@ fn messages_into_a_muted_agents_channel_suppress_notifications() {
     client.set_chats(&[crate::Chat {
         destination: destination(),
         conversation_key: "conversation-a".into(),
+        provider: String::new(),
         muted: true,
         kept: false,
         ephemeral: false,
@@ -93,6 +94,7 @@ fn an_approval_into_a_muted_agents_channel_sounds_unless_its_turn_is_quiet() {
     client.set_chats(&[crate::Chat {
         destination: destination(),
         conversation_key: "conversation-a".into(),
+        provider: String::new(),
         muted: true,
         kept: false,
         ephemeral: false,

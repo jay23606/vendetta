@@ -48,12 +48,12 @@ function step(state: chat.ChatState, frame: unknown): chat.ChatState {
 }
 
 describe("chat state", () => {
-  it("builds the tree with Master first and attention sorted", () => {
+  it("builds the tree with Master first and stable created_ms order", () => {
     const state = loaded();
     const tree = chat.tree(state);
     expect(tree.master?.id).toBe("tm");
     expect(tree.sections.map((s) => s.title)).toEqual(["shop", "vendetta"]);
-    expect(tree.sections[1].topics.map((t) => t.id)).toEqual(["t2", "t1"]);
+    expect(tree.sections[1].topics.map((t) => t.id)).toEqual(["t1", "t2"]);
     expect(chat.displayName(state, "t1")).toBe("tests");
     expect(state.personalHub).toBe(true);
     expect(chat.tree(state, "cart").sections.map((s) => s.title)).toEqual(["shop"]);
@@ -640,7 +640,7 @@ describe("overview", () => {
 describe("starting agents", () => {
   const resuming = (key: string, topic?: string, since = 1000): ReadonlyMap<string, Resuming> => new Map([[key, { key, topic, since }]]);
 
-  it("reads chats as starting and sorts them with running ones", () => {
+  it("reads chats as starting without changing their stable order", () => {
     let state = loaded();
     expect(chat.starting(state, [])).toBe(state);
     expect(chat.starting(state, ["gone"])).toBe(state);
@@ -650,7 +650,7 @@ describe("starting agents", () => {
     expect(chat.starting(shown, ["t3"])).toBe(shown);
     state = step(state, { type: "topic", seq: 6, topic: topic("t4", "migration", "starting", "g1") });
     state = step(state, { type: "topic", seq: 7, topic: topic("t5", "lint", "idle", "g1") });
-    expect(chat.tree(state).sections.find((s) => s.title === "vendetta")?.topics.map((t) => t.id)).toEqual(["t2", "t1", "t4", "t5"]);
+    expect(chat.tree(state).sections.find((s) => s.title === "vendetta")?.topics.map((t) => t.id)).toEqual(["t1", "t2", "t4", "t5"]);
   });
 
   it("stops reading a resume as starting once the server shows it live, or after a minute", () => {

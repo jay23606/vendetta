@@ -510,6 +510,7 @@ fn messages_into_a_muted_agents_topic_arrive_without_a_sound() {
     bot.set_chats(&[super::super::Chat {
         destination: destination(),
         conversation_key: "conversation-a".into(),
+        provider: String::new(),
         muted: true,
         kept: false,
         ephemeral: false,
@@ -569,6 +570,7 @@ fn an_approval_into_a_muted_agents_topic_sounds_unless_its_turn_is_quiet() {
     bot.set_chats(&[super::super::Chat {
         destination: destination(),
         conversation_key: "conversation-a".into(),
+        provider: String::new(),
         muted: true,
         kept: false,
         ephemeral: false,
