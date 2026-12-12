@@ -95,6 +95,8 @@ pub struct SwitcherChoice {
     pub project: String,
     /// When it was last active, in milliseconds; a project's newest chat's.
     pub activity: i64,
+    #[uniffi(default = 0)]
+    pub created_ms: i64,
     pub exited: bool,
     pub muted: bool,
     pub is_project: bool,
@@ -745,6 +747,8 @@ pub struct KitTreeTopic {
     /// Its managers' chats, oldest first.
     pub managers: Vec<String>,
     pub activity: i64,
+    #[uniffi(default = 0)]
+    pub created_ms: i64,
     pub declared: bool,
     /// The chat has a `start`: listed whatever its state.
     #[uniffi(default = false)]
@@ -775,6 +779,7 @@ fn tree_topics(topics: &[KitTreeTopic]) -> Vec<crate::tree::TreeTopic<'_>> {
             master: t.master,
             managers: t.managers.iter().map(String::as_str).collect(),
             activity: t.activity,
+            created_ms: t.created_ms,
             declared: t.declared,
             start: t.start,
             unread: t.unread,
@@ -785,7 +790,7 @@ fn tree_topics(topics: &[KitTreeTopic]) -> Vec<crate::tree::TreeTopic<'_>> {
 
 /// The chats by project, as the list shows them; `project` keeps one project's
 /// chats and their teams.
-#[uniffi::export]
+#[uniffi::export(default(order = []))]
 pub fn tree_build(
     topics: Vec<KitTreeTopic>,
     groups: Vec<KitGroup>,
@@ -793,6 +798,7 @@ pub fn tree_build(
     exited: bool,
     starting: Vec<String>,
     project: Option<String>,
+    order: Vec<String>,
 ) -> KitTree {
     let list = tree_topics(&topics);
     let groups: Vec<(&str, &str)> = groups
@@ -800,11 +806,13 @@ pub fn tree_build(
         .map(|g| (g.id.as_str(), g.title.as_str()))
         .collect();
     let starting = strs(&starting);
+    let order = strs(&order);
     let query = crate::tree::Query {
         filter: &filter,
         exited,
         starting: &starting,
         project: project.as_deref(),
+        order: &order,
     };
     crate::tree::tree(&list, &groups, &query)
 }
@@ -862,6 +870,7 @@ pub fn tree_arrange(
             master: false,
             managers: Vec::new(),
             activity: 0,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,
@@ -882,6 +891,7 @@ fn titled(titles: &[String]) -> Vec<crate::tree::TreeTopic<'_>> {
             master: false,
             managers: Vec::new(),
             activity: 0,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,
@@ -920,6 +930,7 @@ pub fn tree_live_and_ended(rows: Vec<KitTreeRow>, alive: Vec<bool>) -> KitLiveAn
             master: false,
             managers: Vec::new(),
             activity: 0,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,
@@ -957,6 +968,7 @@ pub fn tree_simple(
             master: false,
             managers: Vec::new(),
             activity: *activity,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,

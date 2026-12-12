@@ -2566,8 +2566,10 @@ public struct WireTopic: Codable, Equatable, Sendable {
 	/// switches endpoints finds its chats again by this. Absent while none is
 	/// bound.
 	public let fleet_key: String?
+	/// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
+	public let provider: String?
 
-	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?) {
+	public init(id: String, title: String, state: WireTopicState, group: String?, master: Bool, manager: Bool, managers: [String]?, read: String, created_ms: Int64, avatar: WireAvatar?, tools: [WireToolCall]?, subagents: [WireSubagent]?, pins: [WirePin]?, muted: Bool, kept: Bool, ephemeral: Bool, reload_pending: Bool, stale_ms: Int64?, limit_resets_ms: Int64?, background: WireTopicBackground?, turn_started_ms: Int64?, stopping_ms: Int64?, stale_build: WireStaleBuild?, history: WireTopicHistory?, ended: String?, deletes_ms: Int64?, sandbox: WireAgentSandbox?, worker: WireTopicWorker?, checkout: WireTopicCheckout?, declared: WireDeclared?, shared: WireSharedFrom?, shares: [WireShareTo]?, start: WireStart?, conversation: String?, fleet_key: String?, provider: String?) {
 		self.id = id
 		self.title = title
 		self.state = state
@@ -2603,6 +2605,7 @@ public struct WireTopic: Codable, Equatable, Sendable {
 		self.start = start
 		self.conversation = conversation
 		self.fleet_key = fleet_key
+		self.provider = provider
 	}
 }
 
@@ -2957,8 +2960,10 @@ public struct WireSnapshot: Codable, Equatable, Sendable {
 	public let self_worker: String?
 	/// The owner's Home Screen pins, as the `home` event carries them.
 	public let home: [WireHomePin]?
+	/// The owner's manual agent order, as topic IDs (`order` event).
+	public let order: [String]?
 
-	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, groups: [WireGroup], topics: [WireTopic], messages: [WireMessage], root_read: String, queues: [WireQueue], progress: [WireAgentProgress]?, older: [String]?, workers: [WireWorkerAddress]?, self_worker: String?, home: [WireHomePin]?) {
+	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, groups: [WireGroup], topics: [WireTopic], messages: [WireMessage], root_read: String, queues: [WireQueue], progress: [WireAgentProgress]?, older: [String]?, workers: [WireWorkerAddress]?, self_worker: String?, home: [WireHomePin]?, order: [String]?) {
 		self.epoch = epoch
 		self.seq = seq
 		self.device = device
@@ -2974,6 +2979,7 @@ public struct WireSnapshot: Codable, Equatable, Sendable {
 		self.workers = workers
 		self.self_worker = self_worker
 		self.home = home
+		self.order = order
 	}
 }
 

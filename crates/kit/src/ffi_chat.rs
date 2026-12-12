@@ -99,6 +99,7 @@ pub struct KitMessage {
     pub responses: Option<Vec<String>>,
     pub thinking: Option<Vec<u32>>,
     pub progress: Option<String>,
+    pub order: Option<Vec<String>>,
     pub progress_update: Option<String>,
     pub progress_item: Option<String>,
     pub question: Option<String>,
@@ -340,6 +341,7 @@ pub struct KitTopic {
     pub conversation: Option<String>,
     /// Its conversation as every endpoint of the fleet names it, for `kit_carry`.
     pub fleet_key: Option<String>,
+    pub provider: Option<String>,
 }
 
 fn topic(t: &Topic) -> KitTopic {
@@ -406,6 +408,7 @@ fn topic(t: &Topic) -> KitTopic {
         start: some_json(&t.start),
         conversation: t.conversation.clone(),
         fleet_key: t.fleet_key.clone(),
+        provider: t.provider.clone(),
     }
 }
 
@@ -570,6 +573,7 @@ pub struct KitReport {
     pub queues: Option<Vec<KitQueue>>,
     /// Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
     pub progress: Option<String>,
+    pub order: Option<Vec<String>>,
     pub dropped: Option<Vec<KitQueue>>,
     pub chats: Vec<KitChatChange>,
 }
@@ -618,6 +622,7 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
         changes.groups = true;
         changes.queues = true;
         changes.progress = true;
+        changes.order = true;
         changes.dropped = true;
         changes.messages = state
             .messages
@@ -681,6 +686,7 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
         progress: changes
             .progress
             .then(|| serde_json::to_string(&state.progress).unwrap_or_default()),
+        order: changes.order.then(|| state.order.clone()),
         dropped: changes.dropped.then(|| {
             state
                 .dropped

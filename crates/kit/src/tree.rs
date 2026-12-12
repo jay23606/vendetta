@@ -19,6 +19,8 @@ pub struct TreeTopic<'a> {
     pub managers: Vec<&'a str>,
     /// When it was last active, in milliseconds.
     pub activity: i64,
+    /// When the chat was created, in milliseconds (immutable default sort key).
+    pub created_ms: i64,
     /// A project file declares it: it always runs.
     pub declared: bool,
     /// A new agent's chat still starting (`Topic::start`), failed ones too:
@@ -104,6 +106,9 @@ pub struct Query<'a> {
     pub starting: &'a [&'a str],
     /// One project's chats and their teams, wherever those run.
     pub project: Option<&'a str>,
+    /// The owner's manual agent order, as topic IDs. Unordered agents appear
+    /// at the top by `created_ms` descending; ordered agents follow in order.
+    pub order: &'a [&'a str],
 }
 
 /// Each shown chat's shown managers, oldest first. A link on a loop, a chat
@@ -254,11 +259,15 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
         }
         manager_of = managers(topics, &shown, &by_id);
     }
-    let order = |a: &usize, b: &usize| {
-        priority(state(*a))
-            .cmp(&priority(state(*b)))
-            .then(topics[*b].activity.cmp(&topics[*a].activity))
-            .then(topics[*a].id.cmp(topics[*b].id))
+    let rank = |id: &str| query.order.iter().position(|o| *o == id);
+    let order = |a: &usize, b: &usize| match (rank(topics[*a].id), rank(topics[*b].id)) {
+        (Some(ra), Some(rb)) => ra.cmp(&rb),
+        (None, Some(_)) => std::cmp::Ordering::Less,
+        (Some(_), None) => std::cmp::Ordering::Greater,
+        (None, None) => topics[*b]
+            .created_ms
+            .cmp(&topics[*a].created_ms)
+            .then_with(|| topics[*a].id.cmp(topics[*b].id)),
     };
     let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
     for &index in &shown {
@@ -415,6 +424,7 @@ pub fn read_covers(
                 exited: true,
                 starting: &[],
                 project: Some(project),
+                order: &[],
             },
         );
         for row in shown.sections.iter().flat_map(|s| &s.rows) {
@@ -438,6 +448,7 @@ pub fn read_all(topics: &[TreeTopic], groups: &[(&str, &str)]) -> Vec<usize> {
             exited: true,
             starting: &[],
             project: None,
+            order: &[],
         },
     );
     let mut covered: Vec<usize> = Vec::with_capacity(topics.len());

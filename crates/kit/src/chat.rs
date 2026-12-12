@@ -90,6 +90,9 @@ pub struct State {
     /// names no chat by that key: the first chat it names by it takes them.
     #[serde(skip)]
     pub unclaimed: HashMap<String, Vec<Message>>,
+    /// The owner's manual agent order, as topic IDs.
+    #[serde(default)]
+    pub order: Vec<String>,
 }
 
 /// What one chat's list did.
@@ -158,6 +161,7 @@ pub struct Changes {
     pub queues: bool,
     pub dropped: bool,
     pub progress: bool,
+    pub order: bool,
     pub messages: BTreeMap<String, ChatChange>,
 }
 
@@ -172,6 +176,7 @@ impl Changes {
             && !self.queues
             && !self.dropped
             && !self.progress
+            && !self.order
             && self.messages.is_empty()
     }
 }
@@ -707,6 +712,8 @@ impl Chat {
         // Chats the server holds nothing more of have no gap left to fill.
         self.state.gaps.retain(|k, _| older.contains(k));
         self.state.older = older;
+        self.state.order = each::<String>(frame.get("order"));
+        self.changes.order = true;
         // Read whole, revisions included.
         self.upsert_all(messages);
         let gaps: Vec<(String, u64)> = self
@@ -897,6 +904,10 @@ impl Chat {
                 }
             }
             "project_files" => return vec![Effect::ProjectFiles(index)],
+            "order" => {
+                self.state.order = each::<String>(frame.get("order"));
+                self.changes.order = true;
+            }
             "topic_deleted" => {
                 let Some(id) = text(frame, "topic") else {
                     return vec![];

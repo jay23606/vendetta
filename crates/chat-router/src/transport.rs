@@ -776,6 +776,8 @@ pub struct Chat {
     /// Its agent exited and its conversation can't continue: why, as the
     /// refusal of a send to it says.
     pub ended: Option<String>,
+    /// Its harness provider ID (`claude`, `codex`, `omp`, …).
+    pub provider: String,
 }
 
 /// A note between the people of a shared chat, as the sharer's worker lists it.

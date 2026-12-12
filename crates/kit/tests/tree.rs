@@ -37,17 +37,31 @@ fn strs(value: &Value) -> Vec<&str> {
 
 #[test]
 fn the_list_is_built_as_on_ios() {
-    let fixture = fixture();
-    let groups: Vec<(&str, &str)> = fixture["groups"]
+    let mut fixture = fixture();
+    let update = std::env::var_os("UPDATE_FIXTURE").is_some();
+    let groups_owned: Vec<(String, String)> = fixture["groups"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|g| (g["id"].as_str().unwrap(), g["name"].as_str().unwrap()))
+        .map(|g| {
+            (
+                g["id"].as_str().unwrap().to_owned(),
+                g["name"].as_str().unwrap().to_owned(),
+            )
+        })
         .collect();
-    for case in fixture["cases"].as_array().unwrap() {
-        let topics: Vec<TreeTopic> = case["topics"]
-            .as_array()
-            .unwrap()
+    let groups: Vec<(&str, &str)> = groups_owned
+        .iter()
+        .map(|(id, name)| (id.as_str(), name.as_str()))
+        .collect();
+    let pins_list = fixture["pins"].as_array().unwrap().clone();
+    let searches_list: Vec<String> = strs(&fixture["searches"])
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    for case in fixture["cases"].as_array_mut().unwrap() {
+        let topics_val = case["topics"].as_array().unwrap().clone();
+        let topics: Vec<TreeTopic> = topics_val
             .iter()
             .map(|t| TreeTopic {
                 id: t["id"].as_str().unwrap(),
@@ -62,20 +76,22 @@ fn the_list_is_built_as_on_ios() {
                     .filter_map(|m| m.as_str())
                     .collect(),
                 activity: t["created"].as_i64().unwrap(),
+                created_ms: t["created"].as_i64().unwrap(),
                 declared: t["declared"].as_bool().unwrap_or(false),
                 start: t["start"].as_bool().unwrap_or(false),
                 unread: t["unread"].as_bool().unwrap_or(false),
                 place: t["place"].as_str().unwrap_or_default(),
             })
             .collect();
-        for result in case["results"].as_array().unwrap() {
-            let q = &result["query"];
+        for result in case["results"].as_array_mut().unwrap() {
+            let q = result["query"].clone();
             let starting = strs(&q["starting"]);
             let query = Query {
                 filter: q["filter"].as_str().unwrap(),
                 exited: q["exited"].as_bool().unwrap(),
                 starting: &starting,
                 project: q["project"].as_str(),
+                order: &[],
             };
             let built = tree::tree(&topics, &groups, &query);
             let sections: Vec<Value> = built
@@ -83,18 +99,53 @@ fn the_list_is_built_as_on_ios() {
                 .iter()
                 .map(|s| json!({"id": s.id, "title": s.title, "rows": rows(&s.rows, &topics)}))
                 .collect();
+            if update {
+                result["sections"] = Value::from(sections);
+                result["master"] = json!(built.master.map(|m| topics[m as usize].id));
+                let pinned: Vec<Value> = pins_list
+                    .iter()
+                    .map(|pins| {
+                        let arranged = tree::arrange(
+                            &built,
+                            &topics,
+                            &strs(&pins["projects"]),
+                            &strs(&pins["chats"]),
+                        );
+                        Value::from(
+                            arranged
+                                .sections
+                                .iter()
+                                .map(|s| {
+                                    json!({"id": s.id, "title": s.title, "rows": rows(&s.rows, &topics)})
+                                })
+                                .collect::<Vec<Value>>(),
+                        )
+                    })
+                    .collect();
+                result["pinned"] = Value::from(pinned);
+                let mut searched = Vec::new();
+                let mut live_out = Vec::new();
+                for section in &built.sections {
+                    for query in &searches_list {
+                        let found = tree::matching(&section.rows, &topics, query);
+                        searched.push(rows(&found, &topics));
+                    }
+                    let (alive, ended) = tree::live_and_ended(&section.rows, &topics, &starting);
+                    live_out.push(
+                        json!({"live": rows(&alive, &topics), "ended": rows(&ended, &topics)}),
+                    );
+                }
+                result["searched"] = Value::from(searched);
+                result["live"] = Value::from(live_out);
+                continue;
+            }
             assert_eq!(Value::from(sections), result["sections"], "{q}");
             assert_eq!(
                 json!(built.master.map(|m| topics[m as usize].id)),
                 result["master"],
                 "{q}"
             );
-            for (pins, want) in fixture["pins"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .zip(result["pinned"].as_array().unwrap())
-            {
+            for (pins, want) in pins_list.iter().zip(result["pinned"].as_array().unwrap()) {
                 let arranged = tree::arrange(
                     &built,
                     &topics,
@@ -114,7 +165,7 @@ fn the_list_is_built_as_on_ios() {
                 .iter()
                 .zip(result["live"].as_array().unwrap())
             {
-                for query in strs(&fixture["searches"]) {
+                for query in &searches_list {
                     let found = tree::matching(&section.rows, &topics, query);
                     assert_eq!(
                         &rows(&found, &topics),
@@ -160,6 +211,11 @@ fn the_list_is_built_as_on_ios() {
             }
         }
     }
+    if update {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kit/tree.json");
+        std::fs::write(&path, serde_json::to_string(&fixture).unwrap()).unwrap();
+    }
 }
 
 #[test]
@@ -172,6 +228,7 @@ fn a_member_of_several_managers_shows_beneath_each() {
         master: false,
         managers,
         activity,
+        created_ms: activity,
         declared: false,
         start: false,
         unread: false,
@@ -191,6 +248,7 @@ fn a_member_of_several_managers_shows_beneath_each() {
         exited: true,
         starting: &[],
         project: None,
+        order: &[],
     };
     let built = tree::tree(&topics, &[("g", "G")], &query);
     assert_eq!(
@@ -237,6 +295,7 @@ fn a_starting_chat_stays_listed_whatever_its_state_so_retry_is_reachable() {
         master: false,
         managers: vec![],
         activity: 1,
+        created_ms: 1,
         declared: false,
         start,
         unread: false,
@@ -253,6 +312,7 @@ fn a_starting_chat_stays_listed_whatever_its_state_so_retry_is_reachable() {
         exited: false,
         starting: &[],
         project: None,
+        order: &[],
     };
     let built = tree::tree(&topics, &[("g", "G")], &query);
     let mut listed: Vec<&str> = built.sections[0]
@@ -274,6 +334,7 @@ fn chats_is_the_first_section_below_the_master_ahead_of_pins() {
         master,
         managers: Vec::new(),
         activity,
+        created_ms: activity,
         declared: false,
         start: false,
         unread: false,
@@ -292,6 +353,7 @@ fn chats_is_the_first_section_below_the_master_ahead_of_pins() {
         exited: true,
         starting: &[],
         project: None,
+        order: &[],
     };
     let built = tree::tree(&topics, &groups, &query);
     assert_eq!(built.master, Some(0));
@@ -321,6 +383,7 @@ fn an_exited_chat_with_unread_stays_listed_until_read() {
         master: false,
         managers: Vec::new(),
         activity: 1,
+        created_ms: 1,
         declared: false,
         start: false,
         unread,
@@ -333,6 +396,7 @@ fn an_exited_chat_with_unread_stays_listed_until_read() {
             exited: false,
             starting: &[],
             project: None,
+            order: &[],
         };
         let built = tree::tree(topics, &groups, &query);
         built
@@ -368,6 +432,7 @@ fn the_list_filter_finds_a_chat_by_where_it_runs() {
         master: false,
         managers: vec![],
         activity: 1,
+        created_ms: 1,
         declared: false,
         start: false,
         unread: false,
@@ -384,6 +449,7 @@ fn the_list_filter_finds_a_chat_by_where_it_runs() {
             exited: true,
             starting: &[],
             project: None,
+            order: &[],
         };
         let built = tree::tree(&topics, &[("g", "G")], &query);
         let mut ids: Vec<&str> = built
@@ -397,4 +463,51 @@ fn the_list_filter_finds_a_chat_by_where_it_runs() {
     assert_eq!(listed("MAC"), ["docs"]);
     assert_eq!(listed("sandbox home"), ["api"]);
     assert_eq!(listed("arch"), ["api", "fix"]);
+}
+
+#[test]
+fn agents_stay_in_created_desc_order_regardless_of_state_and_honor_manual_order() {
+    let mk = |id: &'static str, state: AgentState, created_ms: i64, activity: i64| TreeTopic {
+        id,
+        title: id,
+        state,
+        group: Some("g"),
+        master: false,
+        managers: vec![],
+        activity,
+        created_ms,
+        declared: false,
+        start: false,
+        unread: false,
+        place: "",
+    };
+    // Oldest is Approval with huge activity; newest is Exited with tiny activity.
+    // O1: newest created_ms stays on top, no jumping on state or activity.
+    let topics = vec![
+        mk("old", AgentState::Approval, 100, 9999),
+        mk("mid", AgentState::Running, 200, 5000),
+        mk("new", AgentState::Exited, 300, 1),
+    ];
+    let ids = |order: &[&str]| -> Vec<&str> {
+        let built = tree::tree(
+            &topics,
+            &[("g", "G")],
+            &Query {
+                filter: "",
+                exited: true,
+                starting: &[],
+                project: None,
+                order,
+            },
+        );
+        built.sections[0]
+            .rows
+            .iter()
+            .map(|r| topics[r.index()].id)
+            .collect()
+    };
+    assert_eq!(ids(&[]), ["new", "mid", "old"]);
+    // Manual order overrides default; an unordered new agent still lands on top.
+    assert_eq!(ids(&["old", "mid", "new"]), ["old", "mid", "new"]);
+    assert_eq!(ids(&["old", "mid"]), ["new", "old", "mid"]);
 }

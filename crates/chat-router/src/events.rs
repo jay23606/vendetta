@@ -281,6 +281,7 @@ impl Router {
                     stale_build: None,
                     // The teams' listing places exited ones.
                     managers: Vec::new(),
+                    provider: String::new(),
                 };
                 (key.clone(), flags)
             })

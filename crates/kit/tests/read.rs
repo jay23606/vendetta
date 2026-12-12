@@ -35,6 +35,7 @@ fn mark_as_read_covers_each_target_recursively() {
             master: t["master"].as_bool().unwrap(),
             managers: strs(&t["managers"]),
             activity: t["activity"].as_i64().unwrap(),
+            created_ms: t["activity"].as_i64().unwrap(),
             declared: false,
             start: false,
             unread: false,

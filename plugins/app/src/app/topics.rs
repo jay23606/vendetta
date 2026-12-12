@@ -122,6 +122,7 @@ impl State {
             fleet_key: self
                 .fleet_key(&topic.id)
                 .or_else(|| topic.fleet_key.clone()),
+            provider: self.providers.get(&topic.id).cloned(),
         }
     }
 
@@ -452,6 +453,7 @@ impl State {
         let mut turns = HashMap::new();
         let mut stopping = HashMap::new();
         let mut stale_builds = HashMap::new();
+        let mut providers = HashMap::new();
         let mut pictures = HashMap::new();
         let mut ended = HashMap::new();
         let mut sandboxes = HashMap::new();
@@ -537,6 +539,9 @@ impl State {
             }
             if let Some(stale) = chat.stale_build {
                 stale_builds.insert(chat.topic.clone(), stale);
+            }
+            if let Some(provider) = chat.provider {
+                providers.insert(chat.topic.clone(), provider);
             }
             if let Some(picture) = chat.picture.filter(|id| crate::app::is_picture(id)) {
                 pictures.insert(chat.topic.clone(), picture);
@@ -659,6 +664,14 @@ impl State {
         );
         self.stale_builds = stale_builds;
         changed.extend(
+            self.providers
+                .keys()
+                .chain(providers.keys())
+                .filter(|topic| self.providers.get(*topic) != providers.get(*topic))
+                .cloned(),
+        );
+        self.providers = providers;
+        changed.extend(
             self.pictures
                 .keys()
                 .chain(pictures.keys())
@@ -718,6 +731,47 @@ impl State {
             {
                 self.emit_topic(&meta);
             }
+        }
+        self.sync_order();
+    }
+
+    /// Replaces the canonical conversation-key order from the worker and emits
+    /// an `order` event if the mapped topic-ID order changed.
+    pub(crate) fn set_order(&mut self, keys: Vec<String>) {
+        self.order_keys = keys;
+        self.sync_order();
+    }
+
+    /// Maps the canonical conversation-key order to this endpoint's live/bound topic IDs.
+    pub(crate) fn topic_order(&self) -> Vec<String> {
+        let mut by_key: HashMap<&str, &str> = HashMap::with_capacity(self.conversation_keys.len());
+        for (topic, key) in &self.conversation_keys {
+            if self
+                .persisted
+                .topics
+                .get(topic)
+                .is_some_and(|meta| !meta.deleted)
+            {
+                by_key.insert(key.as_str(), topic.as_str());
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for key in &self.order_keys {
+            if let Some(&topic) = by_key.get(key.as_str())
+                && seen.insert(topic)
+            {
+                out.push(topic.to_owned());
+            }
+        }
+        out
+    }
+
+    fn sync_order(&mut self) {
+        let next = self.topic_order();
+        if next != self.shown_order {
+            self.shown_order.clone_from(&next);
+            self.emit(json!({"type": "order", "order": next}));
         }
     }
 

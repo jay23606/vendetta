@@ -1592,6 +1592,8 @@ export interface Topic {
 	 * bound.
 	 */
 	fleet_key?: string;
+	/** The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound. */
+	provider?: string;
 }
 
 /**
@@ -1852,6 +1854,8 @@ export interface Snapshot {
 	self_worker?: string;
 	/** The owner's Home Screen pins, as the `home` event carries them. */
 	home?: HomePin[];
+	/** The owner's manual agent order, as topic IDs (`order` event). */
+	order?: string[];
 }
 
 /**

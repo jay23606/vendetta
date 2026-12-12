@@ -284,6 +284,12 @@ pub(crate) struct State {
     stopping: HashMap<String, i64>,
     /// Each chat's agent on an older build of its harness.
     stale_builds: HashMap<String, vendetta_protocol::StaleBuild>,
+    /// Each chat's harness provider ID (`claude`, `codex`, `omp`, …).
+    providers: HashMap<String, String>,
+    /// The owner's manual agent order, as canonical conversation keys.
+    order_keys: Vec<String>,
+    /// The mapped topic-ID order last emitted in an `order` event.
+    shown_order: Vec<String>,
     /// The picture drawn for each chat's conversation, a `gen-` blob.
     pictures: HashMap<String, String>,
     /// Why each chat whose exited conversation can't continue can't.
@@ -400,6 +406,8 @@ pub(crate) struct BoundChat {
     pub managers: Vec<String>,
     /// Why its exited conversation can't continue.
     pub ended: Option<String>,
+    /// Its harness provider ID (`claude`, `codex`, `omp`, …).
+    pub provider: Option<String>,
 }
 
 /// A chat's place in a team.
@@ -516,6 +524,9 @@ impl Hub {
                 turns: HashMap::new(),
                 stopping: HashMap::new(),
                 stale_builds: HashMap::new(),
+                providers: HashMap::new(),
+                order_keys: Vec::new(),
+                shown_order: Vec::new(),
                 pictures: HashMap::new(),
                 ended: HashMap::new(),
                 history: HashMap::new(),

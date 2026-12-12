@@ -288,6 +288,7 @@ fn topic(t: &Topic) -> Value {
     set("start", json!(t.start));
     set("conversation", json!(t.conversation));
     set("fleetKey", json!(t.fleet_key));
+    set("provider", json!(t.provider));
     set(
         "avatar",
         match &t.picture {
@@ -377,6 +378,7 @@ fn report(
         changes.groups = true;
         changes.queues = true;
         changes.progress = true;
+        changes.order = true;
         changes.dropped = true;
         changes.messages = state
             .messages
@@ -437,6 +439,9 @@ fn report(
     }
     if changes.progress {
         out.insert("progress".into(), json!(state.progress));
+    }
+    if changes.order {
+        out.insert("order".into(), json!(state.order));
     }
     if changes.dropped {
         out.insert("dropped".into(), json!(state.dropped));

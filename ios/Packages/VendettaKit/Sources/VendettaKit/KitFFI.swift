@@ -4190,6 +4190,7 @@ public struct KitMessage {
     public var responses: [String]?
     public var thinking: [UInt32]?
     public var progress: String?
+    public var order: [String]?
     public var progressUpdate: String?
     public var progressItem: String?
     public var question: String?
@@ -4217,7 +4218,7 @@ public struct KitMessage {
     public init(id: String, topic: String?, from: String, ts: Int64, kind: String, text: String, format: String, bold: [UInt32], buttons: [[KitChoice]], replyPrompt: Bool, replyTo: String?, blobs: [KitBlob], clientId: String?, edited: Int64?, delivery: String?, receipt: String?, cancellable: Bool, error: String?, reason: String?, refusal: String?, history: Bool, 
         /**
          * A worker's note, or a muted chat's message: never unread.
-         */quiet: Bool, transcript: String?, interrupted: Bool, responses: [String]?, thinking: [UInt32]?, progress: String?, progressUpdate: String?, progressItem: String?, question: String?, answered: String?, approval: String?, secret: String?, links: [String]?, same: [String]?, alert: String?, page: String?, timer: KitTimer?, anchor: String?, refs: String?, origin: String?, marks: String?, marked: [KitBlob]?, spoken: String?, pageMarks: String?, mentions: String?, note: String?, rev: UInt64) {
+         */quiet: Bool, transcript: String?, interrupted: Bool, responses: [String]?, thinking: [UInt32]?, progress: String?, order: [String]?, progressUpdate: String?, progressItem: String?, question: String?, answered: String?, approval: String?, secret: String?, links: [String]?, same: [String]?, alert: String?, page: String?, timer: KitTimer?, anchor: String?, refs: String?, origin: String?, marks: String?, marked: [KitBlob]?, spoken: String?, pageMarks: String?, mentions: String?, note: String?, rev: UInt64) {
         self.id = id
         self.topic = topic
         self.from = from
@@ -4245,6 +4246,7 @@ public struct KitMessage {
         self.responses = responses
         self.thinking = thinking
         self.progress = progress
+        self.order = order
         self.progressUpdate = progressUpdate
         self.progressItem = progressItem
         self.question = question
@@ -4357,6 +4359,9 @@ extension KitMessage: Equatable, Hashable {
         if lhs.progress != rhs.progress {
             return false
         }
+        if lhs.order != rhs.order {
+            return false
+        }
         if lhs.progressUpdate != rhs.progressUpdate {
             return false
         }
@@ -4451,6 +4456,7 @@ extension KitMessage: Equatable, Hashable {
         hasher.combine(responses)
         hasher.combine(thinking)
         hasher.combine(progress)
+        hasher.combine(order)
         hasher.combine(progressUpdate)
         hasher.combine(progressItem)
         hasher.combine(question)
@@ -4511,6 +4517,7 @@ public struct FfiConverterTypeKitMessage: FfiConverterRustBuffer {
                 responses: FfiConverterOptionSequenceString.read(from: &buf), 
                 thinking: FfiConverterOptionSequenceUInt32.read(from: &buf), 
                 progress: FfiConverterOptionString.read(from: &buf), 
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
                 progressUpdate: FfiConverterOptionString.read(from: &buf), 
                 progressItem: FfiConverterOptionString.read(from: &buf), 
                 question: FfiConverterOptionString.read(from: &buf), 
@@ -4563,6 +4570,7 @@ public struct FfiConverterTypeKitMessage: FfiConverterRustBuffer {
         FfiConverterOptionSequenceString.write(value.responses, into: &buf)
         FfiConverterOptionSequenceUInt32.write(value.thinking, into: &buf)
         FfiConverterOptionString.write(value.progress, into: &buf)
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
         FfiConverterOptionString.write(value.progressUpdate, into: &buf)
         FfiConverterOptionString.write(value.progressItem, into: &buf)
         FfiConverterOptionString.write(value.question, into: &buf)
@@ -5870,6 +5878,7 @@ public struct KitReport {
      * Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
      */
     public var progress: String?
+    public var order: [String]?
     public var dropped: [KitQueue]?
     public var chats: [KitChatChange]
 
@@ -5878,7 +5887,7 @@ public struct KitReport {
     public init(effects: [KitEffect], scalars: KitScalars, topics: [KitTopic], removedTopics: [String], groups: [KitProjectGroup]?, queues: [KitQueue]?, 
         /**
          * Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
-         */progress: String?, dropped: [KitQueue]?, chats: [KitChatChange]) {
+         */progress: String?, order: [String]?, dropped: [KitQueue]?, chats: [KitChatChange]) {
         self.effects = effects
         self.scalars = scalars
         self.topics = topics
@@ -5886,6 +5895,7 @@ public struct KitReport {
         self.groups = groups
         self.queues = queues
         self.progress = progress
+        self.order = order
         self.dropped = dropped
         self.chats = chats
     }
@@ -5919,6 +5929,9 @@ extension KitReport: Equatable, Hashable {
         if lhs.progress != rhs.progress {
             return false
         }
+        if lhs.order != rhs.order {
+            return false
+        }
         if lhs.dropped != rhs.dropped {
             return false
         }
@@ -5936,6 +5949,7 @@ extension KitReport: Equatable, Hashable {
         hasher.combine(groups)
         hasher.combine(queues)
         hasher.combine(progress)
+        hasher.combine(order)
         hasher.combine(dropped)
         hasher.combine(chats)
     }
@@ -5957,6 +5971,7 @@ public struct FfiConverterTypeKitReport: FfiConverterRustBuffer {
                 groups: FfiConverterOptionSequenceTypeKitProjectGroup.read(from: &buf), 
                 queues: FfiConverterOptionSequenceTypeKitQueue.read(from: &buf), 
                 progress: FfiConverterOptionString.read(from: &buf), 
+                order: FfiConverterOptionSequenceString.read(from: &buf), 
                 dropped: FfiConverterOptionSequenceTypeKitQueue.read(from: &buf), 
                 chats: FfiConverterSequenceTypeKitChatChange.read(from: &buf)
         )
@@ -5970,6 +5985,7 @@ public struct FfiConverterTypeKitReport: FfiConverterRustBuffer {
         FfiConverterOptionSequenceTypeKitProjectGroup.write(value.groups, into: &buf)
         FfiConverterOptionSequenceTypeKitQueue.write(value.queues, into: &buf)
         FfiConverterOptionString.write(value.progress, into: &buf)
+        FfiConverterOptionSequenceString.write(value.order, into: &buf)
         FfiConverterOptionSequenceTypeKitQueue.write(value.dropped, into: &buf)
         FfiConverterSequenceTypeKitChatChange.write(value.chats, into: &buf)
     }
@@ -7235,6 +7251,7 @@ public struct KitTopic {
      * Its conversation as every endpoint of the fleet names it, for `kit_carry`.
      */
     public var fleetKey: String?
+    public var provider: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7262,7 +7279,7 @@ public struct KitTopic {
          */conversation: String?, 
         /**
          * Its conversation as every endpoint of the fleet names it, for `kit_carry`.
-         */fleetKey: String?) {
+         */fleetKey: String?, provider: String?) {
         self.id = id
         self.title = title
         self.state = state
@@ -7300,6 +7317,7 @@ public struct KitTopic {
         self.start = start
         self.conversation = conversation
         self.fleetKey = fleetKey
+        self.provider = provider
     }
 }
 
@@ -7421,6 +7439,9 @@ extension KitTopic: Equatable, Hashable {
         if lhs.fleetKey != rhs.fleetKey {
             return false
         }
+        if lhs.provider != rhs.provider {
+            return false
+        }
         return true
     }
 
@@ -7462,6 +7483,7 @@ extension KitTopic: Equatable, Hashable {
         hasher.combine(start)
         hasher.combine(conversation)
         hasher.combine(fleetKey)
+        hasher.combine(provider)
     }
 }
 
@@ -7510,7 +7532,8 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
                 shares: FfiConverterOptionString.read(from: &buf), 
                 start: FfiConverterOptionString.read(from: &buf), 
                 conversation: FfiConverterOptionString.read(from: &buf), 
-                fleetKey: FfiConverterOptionString.read(from: &buf)
+                fleetKey: FfiConverterOptionString.read(from: &buf), 
+                provider: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -7552,6 +7575,7 @@ public struct FfiConverterTypeKitTopic: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.start, into: &buf)
         FfiConverterOptionString.write(value.conversation, into: &buf)
         FfiConverterOptionString.write(value.fleetKey, into: &buf)
+        FfiConverterOptionString.write(value.provider, into: &buf)
     }
 }
 
@@ -7963,6 +7987,7 @@ public struct KitTreeTopic {
      */
     public var managers: [String]
     public var activity: Int64
+    public var createdMs: Int64
     public var declared: Bool
     /**
      * The chat has a `start`: listed whatever its state.
@@ -7982,7 +8007,7 @@ public struct KitTreeTopic {
     public init(id: String, title: String, state: String, group: String?, master: Bool, 
         /**
          * Its managers' chats, oldest first.
-         */managers: [String], activity: Int64, declared: Bool, 
+         */managers: [String], activity: Int64, createdMs: Int64 = Int64(0), declared: Bool, 
         /**
          * The chat has a `start`: listed whatever its state.
          */start: Bool = false, 
@@ -7999,6 +8024,7 @@ public struct KitTreeTopic {
         self.master = master
         self.managers = managers
         self.activity = activity
+        self.createdMs = createdMs
         self.declared = declared
         self.start = start
         self.unread = unread
@@ -8034,6 +8060,9 @@ extension KitTreeTopic: Equatable, Hashable {
         if lhs.activity != rhs.activity {
             return false
         }
+        if lhs.createdMs != rhs.createdMs {
+            return false
+        }
         if lhs.declared != rhs.declared {
             return false
         }
@@ -8057,6 +8086,7 @@ extension KitTreeTopic: Equatable, Hashable {
         hasher.combine(master)
         hasher.combine(managers)
         hasher.combine(activity)
+        hasher.combine(createdMs)
         hasher.combine(declared)
         hasher.combine(start)
         hasher.combine(unread)
@@ -8080,6 +8110,7 @@ public struct FfiConverterTypeKitTreeTopic: FfiConverterRustBuffer {
                 master: FfiConverterBool.read(from: &buf), 
                 managers: FfiConverterSequenceString.read(from: &buf), 
                 activity: FfiConverterInt64.read(from: &buf), 
+                createdMs: FfiConverterInt64.read(from: &buf), 
                 declared: FfiConverterBool.read(from: &buf), 
                 start: FfiConverterBool.read(from: &buf), 
                 unread: FfiConverterBool.read(from: &buf), 
@@ -8095,6 +8126,7 @@ public struct FfiConverterTypeKitTreeTopic: FfiConverterRustBuffer {
         FfiConverterBool.write(value.master, into: &buf)
         FfiConverterSequenceString.write(value.managers, into: &buf)
         FfiConverterInt64.write(value.activity, into: &buf)
+        FfiConverterInt64.write(value.createdMs, into: &buf)
         FfiConverterBool.write(value.declared, into: &buf)
         FfiConverterBool.write(value.start, into: &buf)
         FfiConverterBool.write(value.unread, into: &buf)
@@ -8229,6 +8261,7 @@ public struct SwitcherChoice {
      * When it was last active, in milliseconds; a project's newest chat's.
      */
     public var activity: Int64
+    public var createdMs: Int64
     public var exited: Bool
     public var muted: Bool
     public var isProject: Bool
@@ -8253,7 +8286,7 @@ public struct SwitcherChoice {
          */project: String, 
         /**
          * When it was last active, in milliseconds; a project's newest chat's.
-         */activity: Int64, exited: Bool, muted: Bool, isProject: Bool, 
+         */activity: Int64, createdMs: Int64 = Int64(0), exited: Bool, muted: Bool, isProject: Bool, 
         /**
          * When this device last showed it, in milliseconds; none if never.
          */visited: Int64?, 
@@ -8266,6 +8299,7 @@ public struct SwitcherChoice {
         self.title = title
         self.project = project
         self.activity = activity
+        self.createdMs = createdMs
         self.exited = exited
         self.muted = muted
         self.isProject = isProject
@@ -8289,6 +8323,9 @@ extension SwitcherChoice: Equatable, Hashable {
             return false
         }
         if lhs.activity != rhs.activity {
+            return false
+        }
+        if lhs.createdMs != rhs.createdMs {
             return false
         }
         if lhs.exited != rhs.exited {
@@ -8316,6 +8353,7 @@ extension SwitcherChoice: Equatable, Hashable {
         hasher.combine(title)
         hasher.combine(project)
         hasher.combine(activity)
+        hasher.combine(createdMs)
         hasher.combine(exited)
         hasher.combine(muted)
         hasher.combine(isProject)
@@ -8337,6 +8375,7 @@ public struct FfiConverterTypeSwitcherChoice: FfiConverterRustBuffer {
                 title: FfiConverterString.read(from: &buf), 
                 project: FfiConverterString.read(from: &buf), 
                 activity: FfiConverterInt64.read(from: &buf), 
+                createdMs: FfiConverterInt64.read(from: &buf), 
                 exited: FfiConverterBool.read(from: &buf), 
                 muted: FfiConverterBool.read(from: &buf), 
                 isProject: FfiConverterBool.read(from: &buf), 
@@ -8350,6 +8389,7 @@ public struct FfiConverterTypeSwitcherChoice: FfiConverterRustBuffer {
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterString.write(value.project, into: &buf)
         FfiConverterInt64.write(value.activity, into: &buf)
+        FfiConverterInt64.write(value.createdMs, into: &buf)
         FfiConverterBool.write(value.exited, into: &buf)
         FfiConverterBool.write(value.muted, into: &buf)
         FfiConverterBool.write(value.isProject, into: &buf)
@@ -11928,7 +11968,7 @@ public func treeArrange(tree: KitTree, ids: [String], projects: [String], chats:
  * The chats by project, as the list shows them; `project` keeps one project's
  * chats and their teams.
  */
-public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String, exited: Bool, starting: [String], project: String?) -> KitTree  {
+public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String, exited: Bool, starting: [String], project: String?, order: [String] = []) -> KitTree  {
     return try!  FfiConverterTypeKitTree_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_tree_build(
         FfiConverterSequenceTypeKitTreeTopic.lower(topics),
@@ -11936,7 +11976,8 @@ public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String
         FfiConverterString.lower(filter),
         FfiConverterBool.lower(exited),
         FfiConverterSequenceString.lower(starting),
-        FfiConverterOptionString.lower(project),$0
+        FfiConverterOptionString.lower(project),
+        FfiConverterSequenceString.lower(order),$0
     )
 })
 }
@@ -12766,7 +12807,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_tree_arrange() != 57311) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_tree_build() != 24835) {
+    if (uniffi_vendetta_kit_checksum_func_tree_build() != 43400) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_live_and_ended() != 62208) {

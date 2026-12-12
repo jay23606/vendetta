@@ -1201,7 +1201,7 @@ RustBuffer uniffi_vendetta_kit_fn_func_tree_arrange(RustBuffer tree, RustBuffer 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_BUILD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_BUILD
-RustBuffer uniffi_vendetta_kit_fn_func_tree_build(RustBuffer topics, RustBuffer groups, RustBuffer filter, int8_t exited, RustBuffer starting, RustBuffer project, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_func_tree_build(RustBuffer topics, RustBuffer groups, RustBuffer filter, int8_t exited, RustBuffer starting, RustBuffer project, RustBuffer order, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_LIVE_AND_ENDED

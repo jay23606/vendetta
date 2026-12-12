@@ -82,6 +82,7 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
             master: t.master,
             managers: t.managers.iter().map(String::as_str).collect(),
             activity: model.chat.activity(t),
+            created_ms: t.created_ms,
             declared: t.declared.is_some(),
             start: t.start.is_some(),
             unread: !t.muted && model.unread(&t.id) > 0,
@@ -101,14 +102,16 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
         Layout::Projects => filter.project.as_deref(),
         Layout::Tree => None,
     };
+    let order: Vec<&str> = state.order.iter().map(String::as_str).collect();
     let built = tree::tree(
         &input,
         &groups,
         &Query {
             filter: &filter.query,
-            exited: !filter.query.trim().is_empty(),
+            exited: true,
             starting: &[],
             project,
+            order: &order,
         },
     );
     let pins: Vec<&str> = model.pins.iter().map(String::as_str).collect();

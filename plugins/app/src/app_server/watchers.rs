@@ -218,17 +218,33 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
         .spawn(move || {
             let mut events: Option<vendetta_protocol::Client> = None;
             while !shared.stop.load(Ordering::Acquire) {
-                let Some(fresh) =
-                    resubscribe(&shared, &mut events, &[vendetta_protocol::Topic::Agents])
-                else {
+                let Some(fresh) = resubscribe(
+                    &shared,
+                    &mut events,
+                    &[
+                        vendetta_protocol::Topic::Agents,
+                        vendetta_protocol::Topic::Order,
+                    ],
+                ) else {
                     continue;
                 };
+                let mut read_agents = fresh;
+                let mut read_order = fresh;
                 if !fresh {
                     match events
                         .as_ref()
                         .map(|client| client.next_event(Duration::from_millis(500)))
                     {
-                        Some(Ok(Some(_))) => {}
+                        Some(Ok(Some(vendetta_protocol::Event::Order))) => {
+                            read_order = true;
+                        }
+                        Some(Ok(Some(vendetta_protocol::Event::Resync))) => {
+                            read_agents = true;
+                            read_order = true;
+                        }
+                        Some(Ok(Some(_))) => {
+                            read_agents = true;
+                        }
                         Some(Ok(None)) => continue,
                         _ => {
                             events = None;
@@ -236,16 +252,30 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
                         }
                     }
                 }
-                let Some(Ok(listed)) = events
-                    .as_ref()
-                    .map(|client| client.call_timeout("list_agents", json!({}), CALL_TIMEOUT))
-                else {
-                    events = None;
-                    continue;
-                };
-                let states = live_states(&listed);
-                shared.hub.lock().set_live_states(&states);
-                shared.hub.changed.notify_all();
+                if read_agents {
+                    let Some(Ok(listed)) = events
+                        .as_ref()
+                        .map(|client| client.call_timeout("list_agents", json!({}), CALL_TIMEOUT))
+                    else {
+                        events = None;
+                        continue;
+                    };
+                    let states = live_states(&listed);
+                    shared.hub.lock().set_live_states(&states);
+                    shared.hub.changed.notify_all();
+                }
+                if read_order {
+                    if let Some(Ok(reply)) = events
+                        .as_ref()
+                        .map(|client| client.call_timeout("agent_order", json!({}), CALL_TIMEOUT))
+                        && let Ok(parsed) = serde_json::from_value::<
+                            vendetta_protocol::rpc::teams::AgentOrder,
+                        >(reply)
+                    {
+                        shared.hub.lock().set_order(parsed.order);
+                        shared.hub.changed.notify_all();
+                    }
+                }
             }
         })?;
     Ok(())

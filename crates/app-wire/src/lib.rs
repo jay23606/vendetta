@@ -2644,6 +2644,9 @@ pub struct Topic {
     /// bound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet_key: Option<String>,
+    /// The harness provider ID (`claude`, `codex`, `omp`, `opencode`, …); absent while unbound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Background work that keeps a chat's ended turn running.
@@ -3063,6 +3066,9 @@ pub struct Snapshot {
     /// The owner's Home Screen pins, as the `home` event carries them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home: Vec<HomePin>,
+    /// The owner's manual agent order, as topic IDs (`order` event).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<String>,
 }
 
 /// A worker of the coordinator, and where its app endpoint answers.

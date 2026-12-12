@@ -606,6 +606,8 @@ struct ListTopic {
     #[serde(default)]
     managers: Vec<String>,
     activity: f64,
+    #[serde(default, rename = "createdMs")]
+    created_ms: f64,
     #[serde(default)]
     declared: bool,
     /// The chat has a `start`: listed whatever its state.
@@ -636,6 +638,9 @@ struct ListQuery {
     projects: Vec<String>,
     #[serde(default)]
     chats: Vec<String>,
+    /// Manual agent order (topic IDs).
+    #[serde(default)]
+    order: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -686,6 +691,7 @@ fn list_topics(topics: &[ListTopic]) -> Vec<crate::tree::TreeTopic<'_>> {
             master: t.master,
             managers: t.managers.iter().map(String::as_str).collect(),
             activity: t.activity as i64,
+            created_ms: t.created_ms as i64,
             declared: t.declared,
             start: t.start,
             unread: t.unread,
@@ -709,6 +715,7 @@ pub fn tree_build(json: &str) -> String {
         .map(|(id, title)| (id.as_str(), title.as_str()))
         .collect();
     let starting = strs(&query.starting);
+    let order = strs(&query.order);
     let built = crate::tree::tree(
         &topics,
         &groups,
@@ -717,6 +724,7 @@ pub fn tree_build(json: &str) -> String {
             exited: query.exited,
             starting: &starting,
             project: query.project.as_deref(),
+            order: &order,
         },
     );
     let tree = crate::tree::arrange(&built, &topics, &strs(&query.projects), &strs(&query.chats));
@@ -778,6 +786,7 @@ pub fn tree_matching(rows: Vec<u32>, titles: Vec<String>, query: &str) -> Vec<u3
             master: false,
             managers: Vec::new(),
             activity: 0,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,
@@ -808,6 +817,7 @@ pub fn tree_live_and_ended(rows: Vec<u32>, alive: Vec<u8>) -> String {
             master: false,
             managers: Vec::new(),
             activity: 0,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,
@@ -838,6 +848,7 @@ pub fn tree_simple(
             master: false,
             managers: Vec::new(),
             activity: *activity as i64,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,
@@ -918,6 +929,7 @@ pub fn tree_arrange(json: &str) -> String {
             master: false,
             managers: Vec::new(),
             activity: 0,
+            created_ms: 0,
             declared: false,
             start: false,
             unread: false,

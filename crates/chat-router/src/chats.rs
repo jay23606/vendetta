@@ -68,6 +68,8 @@ pub(super) struct Flags {
     pub(crate) shared_key: Option<String>,
     /// Who this person shares it with.
     pub(crate) shares: Vec<crate::app_wire::ShareTo>,
+    /// Its harness provider ID (`claude`, `codex`, `omp`, …).
+    pub(crate) provider: String,
     /// It reloads for the admin's new tools once idle.
     pub(crate) reload_pending: bool,
     /// When its native bridge last reported, while it reports no more.
@@ -265,6 +267,7 @@ impl Router {
                     stale_build: agent.stale_build.clone(),
                     master: self.is_master(agent),
                     managers: agent.managers.clone(),
+                    provider: agent.provider.to_string(),
                 },
             );
             let muted = standing(&self.chats.made, key, listed.muted, now, &mut settled_mutes);
@@ -297,6 +300,11 @@ impl Router {
                 master: listed.master,
                 managers: listed.managers,
                 ended: ended.get(key).map(|why| (*why).to_owned()),
+                provider: if listed.provider.is_empty() {
+                    topic.provider.clone()
+                } else {
+                    listed.provider
+                },
             });
         }
         self.person_notes.set_shared(

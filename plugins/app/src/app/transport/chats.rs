@@ -253,6 +253,7 @@ impl App {
                     master: chat.master,
                     managers: chat.managers.clone(),
                     ended: chat.ended.clone(),
+                    provider: (!chat.provider.is_empty()).then(|| chat.provider.clone()),
                 })
             })
             .collect::<Vec<BoundChat>>();

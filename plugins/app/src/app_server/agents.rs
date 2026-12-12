@@ -153,6 +153,46 @@ pub(super) fn mute(shared: &Shared, arguments: MuteAgents) -> Result<Value> {
     Ok(json!({"conversation_key": conversation, "muted": reply.muted}))
 }
 
+/// The worker's `set_agent_order` for sibling chats named by topic ID.
+pub(super) fn reorder_args(
+    shared: &Shared,
+    args: &Value,
+) -> Result<vendetta_protocol::rpc::teams::SetAgentOrder> {
+    let topics = args["topics"]
+        .as_array()
+        .context("Missing topics")?
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect::<Vec<_>>();
+    anyhow::ensure!(!topics.is_empty(), "Name at least one chat to reorder");
+    let mut agents = Vec::with_capacity(topics.len());
+    for topic in topics {
+        if let Some(conversation) = chat_binding(shared, topic)
+            .and_then(|binding| binding["conversation_key"].as_str().map(str::to_owned))
+            && !agents.contains(&conversation)
+        {
+            agents.push(conversation);
+        }
+    }
+    anyhow::ensure!(!agents.is_empty(), "No bound agents to reorder");
+    Ok(vendetta_protocol::rpc::teams::SetAgentOrder { agents })
+}
+
+/// Updates the shared manual agent order on the worker/coordinator and syncs the hub.
+pub(super) fn reorder(
+    shared: &Shared,
+    arguments: vendetta_protocol::rpc::teams::SetAgentOrder,
+) -> Result<Value> {
+    let reply = client(shared)?.request_timeout(&arguments, CALL_TIMEOUT)?;
+    let order = {
+        let mut state = shared.hub.lock();
+        state.set_order(reply.order);
+        state.topic_order()
+    };
+    shared.hub.changed.notify_all();
+    Ok(json!({"order": order}))
+}
+
 /// The worker's `keep_agents` for the conversation behind a chat, or one
 /// `history` lists.
 pub(super) fn keep_args(shared: &Shared, args: &Value) -> Result<KeepAgents> {
