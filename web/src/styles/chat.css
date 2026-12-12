@@ -29,6 +29,14 @@
   gap: 6px;
   min-width: 0;
 }
+.chat__place.place-mark {
+  color: inherit;
+  font: inherit;
+}
+/* At the title line's end, where it always is. */
+.chat__muted {
+  margin-left: auto;
+}
 .chat__busy {
   flex: none;
   color: var(--color-muted);

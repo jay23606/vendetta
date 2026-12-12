@@ -1,12 +1,11 @@
 // An exited or live conversation in History, and the History list.
-import { handSet } from "../kit/avatar";
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
 import { useEffect } from "react";
 import { sandboxDown, stateLabel } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
 import { isManager, memberTags } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, SandboxMark, MutedMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ManagerMark, ProjectBar, ProviderIcon } from "./common";
+import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, SandboxMark, MutedMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ProjectBar, ProviderIcon } from "./common";
 import { useSwipeActions } from "./touch";
 import { SharedMark } from "./Sharing";
 import { groupTitle } from "../kit/sharing";
@@ -74,11 +73,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
     >
       {swipe.layer}
       <button type="button" className="row__link" onClick={open} disabled={!!deleting || (!entry.exited && !live)} title={entry.exited ? "Resume this conversation" : live ? "Open its chat" : "No chat in the app"}>
-        {manager && live && entry.topic && !handSet(avatar) ? (
-          <ManagerMark topic={entry.topic} state={entry.state} dim={entry.exited || sandboxDown(entry.sandbox)} />
-        ) : (
-          <ChatMark state={entry.state} avatar={avatar} team={manager} dim={entry.exited || sandboxDown(entry.sandbox)} />
-        )}
+        <ChatMark state={entry.state} avatar={avatar} team={manager} topic={live ? entry.topic : undefined} dim={entry.exited || sandboxDown(entry.sandbox)} />
         <span className="row__body">
           <span className="row__top">
             <span className="row__title">{highlight(entry.title, query)}</span>
@@ -93,7 +88,6 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
           </span>
           <span className="row__bottom">
             <span className="row__subtitle row__meta">
-              <TeamTags topic={live ? entry.topic : undefined} part="manager" className="line-tag" />
               {/* A sandbox is named after its project: its badge stands where the project would. */}
               <ProjectBar project={entry.shared ? groupTitle({ name: entry.project, sharedBy: entry.shared.by }) : entry.project} small className="row__bar" />
               {entry.sandbox ? <SandboxMark sandbox={entry.sandbox} /> : <span className="row__project">{highlight(entry.project, query)}</span>}
@@ -103,7 +97,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
                 </span>
               )}
               {/* Its manager on this line, so the name keeps the first. */}
-              <TeamTags topic={live ? entry.topic : undefined} part="member" opens className="row__lead" />
+              <TeamTags topic={live ? entry.topic : undefined} opens className="row__lead" />
             </span>
             {entry.exited && <DeletesIn deletesMs={entry.deletesMs} className="row__deletes" />}
             {entry.exited ? <Play size={14} className="row__resume" aria-label="Resume" /> : <StateDot state={entry.state} size={8} />}

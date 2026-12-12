@@ -7,8 +7,7 @@ import { stateLabel } from "../kit/models";
 import { belowButton } from "../kit/press";
 import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
-import { handSet } from "../kit/avatar";
-import { clip, isManager, memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
+import { clip, memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
 import { type ReceivedShare, groupTitle } from "../kit/sharing";
@@ -106,12 +105,13 @@ function TeamGlyph({ size }: { size: number }) {
  * The chat's picture, or else its initials on a neutral tile (Master's crown),
  * with the state in a corner.
  */
-export function Avatar({ name, state, master, size = 40, dim, avatar: set, team }: { name: string; state?: AgentState; master?: boolean; size?: number; dim?: boolean; avatar?: ChatAvatar; team?: boolean }) {
-  const avatar = useShownPicture(set, team);
+export function Avatar({ name, state, master, size = 40, dim, avatar, team }: { name: string; state?: AgentState; master?: boolean; size?: number; dim?: boolean; avatar?: ChatAvatar; team?: boolean }) {
+  const simple = useApp((s) => s.simple);
+  const badge = team && !simple;
   const emoji = avatar && "emoji" in avatar ? avatar.emoji : undefined;
   const fallback = master ? <Crown size={size * 0.44} strokeWidth={1.75} /> : <span style={{ fontSize: size * 0.36 }}>{initials(name)}</span>;
   return (
-    <span className={cx("avatar", master && "avatar--master", emoji && "avatar--emoji", dim && "is-dim")} style={{ width: size, height: size }} aria-hidden>
+    <span className={cx("avatar", master && "avatar--master", emoji && "avatar--emoji", dim && "is-dim", badge && "has-team")} style={{ width: size, height: size }} aria-hidden>
       {emoji ? (
         <span className="avatar__emoji" style={{ fontSize: size * 0.55 }}>
           {emoji}
@@ -121,15 +121,22 @@ export function Avatar({ name, state, master, size = 40, dim, avatar: set, team 
       ) : (
         fallback
       )}
-      {state && <StateDot state={state} size={Math.max(11, size * 0.38)} />}
+      {state && !(badge && state === "team_working") && <StateDot state={state} size={Math.max(11, size * 0.38)} />}
+      {badge && <TeamBadge working={state === "team_working"} />}
     </span>
   );
 }
 
-/** The picture a chat's mark shows: the owner's, else the drawn one; a manager (`team`) keeps its team mark over a drawn one, but in Simple, which has no teams. */
-function useShownPicture(avatar: ChatAvatar | undefined, team?: boolean): ChatAvatar | undefined {
-  const simple = useApp((s) => s.simple);
-  return team && !simple && !handSet(avatar) ? undefined : avatar;
+/** A manager's team badge at its avatar's bottom corner: in its colour, green while its team works. */
+function TeamBadge({ working, color, topic }: { working: boolean; color?: number; topic?: string }) {
+  const size = useApp((s) => (topic ? teamSize(s.state, topic) : undefined));
+  const tint = working ? undefined : color;
+  const label = working ? "Manager, team working" : "Manager";
+  return (
+    <span className={cx("q-mark__team", working && "is-team-working", ...colored(tint))} style={colorStyle(tint)} role="img" aria-label={label} title={size === undefined ? label : `Manager of ${size} agent${size === 1 ? "" : "s"}${working ? ", team working" : ""}`}>
+      <Users size={9} fill="currentColor" strokeWidth={1.5} aria-hidden />
+    </span>
+  );
 }
 
 /** A picture filling the circle, fetched once and cached; the initials while it loads or when it cannot be shown. */
@@ -293,33 +300,19 @@ export function MemberTag({ tags, also = false, opens = false, member, className
 }
 
 /**
- * A chat's team tags after its name: Manager on a manager; on a member, a
- * sub-manager too, its managers' names, each but `under`, the manager its row is
- * drawn beneath, where those read "also". `opens` makes the names open a
- * manager's chat, as everywhere but a picker. `part` draws only one of
- * them, for a row that puts the member tags on their own line.
+ * A member's team tag after its name: its managers' names, each but `under`, the
+ * manager its row is drawn beneath, where those read "also". `opens` makes the
+ * names open a manager's chat, as everywhere but a picker. A manager carries no
+ * tag: its avatar's team badge marks it.
  */
-export function TeamTags({ topic, under, opens = false, part, className }: { topic?: string; under?: string; opens?: boolean; part?: "manager" | "member"; className?: string }) {
+export function TeamTags({ topic, under, opens = false, className }: { topic?: string; under?: string; opens?: boolean; className?: string }) {
   const simple = useApp((s) => s.simple);
-  const manager = useApp((s) => isManager(topic ? s.state.topics[topic] : undefined));
-  const size = useApp((s) => (manager && topic ? teamSize(s.state, topic) : 0));
   // As one string, so the selector's value stays the same between renders.
   const leads = useApp((s) => memberTags(s.state, topic, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
-  const own = useManagerColor(manager ? topic : undefined);
   // Simple mode has no teams to show.
-  if (simple) return null;
-  const managerTag = manager && part !== "member" ? <ManagerTag className={className} color={own} title={`Manager of ${size} agent${size === 1 ? "" : "s"}`} /> : null;
-  const tags = leads ? leads.split("\n").map((line) => line.split("\t") as [string, string]) : [];
-  // A sub-manager wears both: Manager, and its managers' names where it is not beneath them.
-  const memberChip = tags.length && part !== "manager" ? <MemberTagOf tags={tags} also={!!under} opens={opens} member={topic} className={className} /> : null;
-  return managerTag && memberChip ? (
-    <>
-      {managerTag}
-      {memberChip}
-    </>
-  ) : (
-    managerTag ?? memberChip
-  );
+  if (simple || !leads) return null;
+  const tags = leads.split("\n").map((line) => line.split("\t") as [string, string]);
+  return <MemberTagOf tags={tags} also={!!under} opens={opens} member={topic} className={className} />;
 }
 
 /**
@@ -394,14 +387,21 @@ const SANDBOX_TITLE: Record<SandboxState, string> = {
   updating: "its sandbox is being updated to Vendetta's new version: it takes input again once it runs",
 };
 
-/** The worker an agent, or a project's agents, run on, while chats run on more than one. */
-export function WorkerMark({ names, unreachable, className, symbol = true }: { names: string[]; unreachable?: boolean; className?: string; symbol?: boolean }) {
-  if (!names.length) return null;
-  const list = names.join(", ");
+/**
+ * The worker an agent, or a project's agents, run on, while chats run on more than one: each by
+ * its icon, its name the label's; a worker the workers list lacks by its name, after a rack.
+ */
+export function WorkerMark({ workers, unreachable, className, symbol = true }: { workers: readonly { id: string; name: string }[]; unreachable?: boolean; className?: string; symbol?: boolean }) {
+  // As one string, so the selector's value stays the same between renders.
+  const icons = useApp((s) => workers.map((w) => s.listedWorkerIconOf(w.id) ?? "").join("\n")).split("\n");
+  if (!workers.length) return null;
+  const list = workers.map((w) => w.name).join(", ");
+  const named = workers.filter((_, i) => !icons[i]).map((w) => w.name);
   return (
     <span className={cx("worker-mark", unreachable && "is-down", className)} title={unreachable ? `Runs on ${list}, which can't be reached now` : `Runs on ${list}`} aria-label={`On ${list}${unreachable ? ", unreachable" : ""}`} role="img">
-      {symbol && <Server size={12} aria-hidden />}
-      <span className="worker-mark__name">{list}</span>
+      {workers.map((w, i) => icons[i] && <span key={w.id} className="worker-mark__icon" data-worker={w.name} data-icon={icons[i]}><WorkerGlyph icon={icons[i]} size={12} /></span>)}
+      {named.length > 0 && symbol && <Server size={12} aria-hidden />}
+      {named.length > 0 && <span className="worker-mark__name">{named.join(", ")}</span>}
       {unreachable && <span className="sandbox-mark__state">unreachable</span>}
     </span>
   );
@@ -415,23 +415,32 @@ export function WorkerGlyph({ icon, size = 12 }: { icon: string; size?: number }
   return Glyph ? <Glyph size={size} aria-hidden /> : <span className="worker-glyph__emoji" style={{ fontSize: size }} aria-hidden>{icon}</span>;
 }
 
-/** The worker a chat runs on, at a glance by its icon; hovering names it. */
-export function WorkerIcon({ worker, size = 12, className }: { worker: { id: string; name: string }; size?: number; className?: string }) {
-  const icon = useApp((s) => s.workerIconOf(worker.id));
-  return (
-    <span className={cx("worker-icon", className)} title={worker.name} aria-label={`Worker ${worker.name}`} role="img" data-icon={icon} data-worker={worker.name}>
-      <WorkerGlyph icon={icon} size={size} />
-    </span>
-  );
-}
-
-/** Where an agent runs (#381), quietly: a rack and its worker's name, or a box and its sandbox's (`arch`, `arch/home`). */
+/**
+ * Where an agent runs (#381), quietly: its worker's icon, with a box and its sandbox's name in one;
+ * a worker the workers list lacks is named instead (`arch`, `arch/home`) after a rack or a box.
+ * The worker's name is the label's.
+ */
 export function PlaceMark({ place, className, symbol = true }: { place: AgentPlace; className?: string; symbol?: boolean }) {
+  const icon = useApp((s) => (place.worker ? s.listedWorkerIconOf(place.worker) : undefined));
   const Icon = place.sandbox ? Container : Server;
   return (
-    <span className={cx("place-mark", className)} title={`Runs on ${place.full}`} aria-label={`On ${place.full}`} role="img" data-place={place.short}>
-      {symbol && <Icon size={12} aria-hidden />}
-      <span className="place-mark__name">{place.short}</span>
+    <span className={cx("place-mark", className)} title={`Runs on ${place.full}`} aria-label={`On ${place.full}`} role="img" data-place={place.short} data-icon={icon}>
+      {icon ? (
+        <>
+          <WorkerGlyph icon={icon} size={12} />
+          {place.sandboxName && (
+            <>
+              <Container size={12} aria-hidden className="place-mark__box" />
+              <span className="place-mark__name">{place.sandboxName}</span>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          {(symbol || place.sandbox) && <Icon size={12} aria-hidden />}
+          <span className="place-mark__name">{place.short}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -1021,22 +1030,6 @@ export function ProjectTile({ project, state, className }: { project: string; st
   );
 }
 
-/** A manager's mark: the team glyph in its colour on a tile tinted with it; turns green when its team is working. */
-export function ManagerMark({ topic, state, dim }: { topic: string; state?: AgentState; dim?: boolean }) {
-  const color = useManagerColor(topic);
-  const teamWorking = state === "team_working";
-  const tileColor = teamWorking ? undefined : color;
-  return (
-    <RowMark
-      state={teamWorking ? undefined : state}
-      dim={dim}
-      className={cx("q-tile", "manager-mark", teamWorking && "is-team-working", ...colored(tileColor))}
-      style={colorStyle(tileColor)}
-      icon={<Users size={16} fill="currentColor" strokeWidth={1.5} />}
-    />
-  );
-}
-
 /** A harness's declared name; an id no harness has as itself. */
 export { providerName };
 
@@ -1215,28 +1208,47 @@ export function age(at: number, now = Date.now()): string {
  * A row's leading mark: a monochrome icon (or the chat's own picture) in a neutral circle, the state at its corner.
  * With `plain` and nothing to hold, no circle: the state's glyph alone, centred in the same width, so titles line up.
  */
-export function RowMark({ state, icon, dim, children, className, plain = false, style }: { state?: AgentState; icon?: ReactNode; dim?: boolean; children?: ReactNode; className?: string; plain?: boolean; style?: React.CSSProperties }) {
+export function RowMark({ state, icon, dim, children, className, plain = false, style, team }: { state?: AgentState; icon?: ReactNode; dim?: boolean; children?: ReactNode; className?: string; plain?: boolean; style?: React.CSSProperties; team?: ReactNode }) {
   const inner = children ?? icon;
   return (
-    <span className={cx("q-mark", dim && "is-dim", plain && !inner && "is-plain", className)} style={style} aria-hidden>
+    <span className={cx("q-mark", dim && "is-dim", plain && !inner && !team && "is-plain", className)} style={style} aria-hidden={team ? undefined : true}>
       {inner ?? (state && <StateGlyph state={state} size={13} />)}
+      {/* A manager's team badge takes the bottom corner, the state the top one. */}
       {inner && state && (
-        <span className="q-mark__state">
+        <span className={cx("q-mark__state", !!team && "is-top")} aria-hidden>
           <StateGlyph state={state} size={12} />
         </span>
       )}
+      {team}
     </span>
   );
 }
 
-/** A chat's `RowMark`: its own picture or emoji, the Master's crown, or else its state alone, centred. */
-export function ChatMark({ state, master, avatar: set, dim, team }: { state?: AgentState; master?: boolean; avatar?: ChatAvatar; dim?: boolean; team?: boolean }) {
-  const avatar = useShownPicture(set, team);
+/**
+ * An agent's avatar, the same in its row and its chat's header: its picture or emoji, else the
+ * Master's crown, else its state alone, centred. A manager's (`team`) sits on its colour's tile with
+ * the team badge at the bottom corner, green while its team works; `topic` gives that colour.
+ */
+export function ChatMark({ state, master, avatar, dim, team, topic }: { state?: AgentState; master?: boolean; avatar?: ChatAvatar; dim?: boolean; team?: boolean; topic?: string }) {
+  const simple = useApp((s) => s.simple);
+  const manager = !!team && !simple;
+  const color = useManagerColor(manager ? topic : undefined);
+  const working = manager && state === "team_working";
   const crown = master ? <Crown size={16} strokeWidth={1.75} /> : undefined;
   const emoji = avatar && "emoji" in avatar ? avatar.emoji : undefined;
   const inner = emoji ? <span className="avatar__emoji">{emoji}</span> : avatar && "image" in avatar ? <AvatarImage id={avatar.image} fallback={crown} /> : crown;
+  // The badge's green says its team works; a picture's corner says nothing more.
+  const shown = working && inner ? undefined : state;
+  const tile = manager && !avatar ? color : undefined;
   return (
-    <RowMark state={state} dim={dim} plain className={cx("chat-mark", master && "is-master", avatar && "has-picture")}>
+    <RowMark
+      state={shown}
+      dim={dim}
+      plain
+      className={cx("chat-mark", master && "is-master", avatar && "has-picture", manager && "is-manager", manager && !avatar && "q-tile", ...colored(tile))}
+      style={colorStyle(tile)}
+      team={manager ? <TeamBadge working={working} color={color} topic={topic} /> : undefined}
+    >
       {inner}
     </RowMark>
   );

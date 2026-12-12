@@ -1,25 +1,27 @@
 // Pictures the pictures plugin drew: a row shows one with its state at the corner, a
-// manager keeps its team mark, a hand-set picture wins, and only a hand-set one is removed.
+// manager its own with the team badge, and only a hand-set one is removed.
 import { expect, test } from "vitest";
 import { MOCK, agentsSent, all, go, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
 
 const mark = (title: string) => row(title).querySelector<HTMLElement>(".q-mark")!;
 
-test("a drawn picture shows in its row with the state at its corner; a manager keeps its team mark", async () => {
+test("a drawn picture shows in its row with the state at its corner; a manager's with its team badge", async () => {
   await openApp("#/");
   // A member with a drawn picture: the image, the state at its bottom right.
   await waitFor(() => expect(mark("Web client parity").querySelector("img.avatar__image")).not.toBeNull());
   expect(mark("Web client parity")).toHaveClass("chat-mark", "has-picture");
   expect(mark("Web client parity").querySelector(".q-mark__state .state-dot")).not.toBeNull();
-  // A manager's drawn picture never replaces its team mark.
-  expect(mark("Fix the HUD resize")).toHaveClass("manager-mark");
-  expect(mark("Fix the HUD resize").querySelector("img")).toBeNull();
+  // A manager shows its own drawn picture, the team badge at the bottom corner and its state at the top.
+  await waitFor(() => expect(mark("Fix the HUD resize").querySelector("img.avatar__image")).not.toBeNull());
+  expect(mark("Fix the HUD resize")).toHaveClass("chat-mark", "is-manager");
+  expect(mark("Fix the HUD resize").querySelector(".q-mark__team")).toHaveAccessibleName("Manager");
+  expect(mark("Fix the HUD resize").querySelector(".q-mark__state.is-top .state-dot")).not.toBeNull();
   // Without a picture, the state alone.
   expect(mark("Checkout copy")).toHaveClass("is-plain");
   expect(mark("Checkout copy").querySelector("img")).toBeNull();
 });
 
-test("the chat picture dialog previews a drawn picture and offers no Remove; a hand-set one wins over a manager's mark", async () => {
+test("the chat picture dialog previews a drawn picture and offers no Remove; a manager's header draws its row's avatar", async () => {
   const { user } = await openApp("#/topic/t1");
   const chat = within(screen.getByRole("main", { name: "Web client parity" }));
   await waitFor(() => expect(document.querySelector(".chat__head .chat-mark img.avatar__image")).not.toBeNull());
@@ -30,12 +32,12 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a h
   expect(dialog.queryByRole("button", { name: "Remove picture" })).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
 
-  // On a manager, the drawn picture stays out of the header too; the owner's emoji shows everywhere.
+  // On a manager, the header draws the row's avatar: its drawn picture with the team badge; the owner's emoji shows everywhere.
   go("#/topic/t2");
   const again = user;
   const lead = within(await screen.findByRole("main", { name: "Fix the HUD resize" }));
-  await waitFor(() => expect(document.querySelector(".chat__head .manager-mark")).not.toBeNull());
-  expect(document.querySelector(".chat__head .manager-mark img")).toBeNull();
+  await waitFor(() => expect(document.querySelector(".chat__head .chat-mark.is-manager img.avatar__image")).not.toBeNull());
+  expect(document.querySelector(".chat__head .chat-mark .q-mark__team")).not.toBeNull();
   await again.click(lead.getByRole("button", { name: "More" }));
   await again.click(await screen.findByRole("menuitem", { name: "Change picture…" }));
   const picker = within(await screen.findByRole("dialog", { name: "Chat picture" }));
@@ -44,7 +46,8 @@ test("the chat picture dialog previews a drawn picture and offers no Remove; a h
   await waitFor(() => expect(mark("Fix the HUD resize").querySelector(".avatar__emoji")).toHaveTextContent("🦊"));
   // The topic event can show the pick before its reply closes the dialog; More is reachable once it has.
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat picture" })).toBeNull());
-  expect(mark("Fix the HUD resize")).not.toHaveClass("manager-mark");
+  expect(mark("Fix the HUD resize").querySelector(".q-mark__team")).not.toBeNull();
+  expect(document.querySelector(".chat__head .chat-mark .avatar__emoji")).toHaveTextContent("🦊");
   await again.click(lead.getByRole("button", { name: "More" }));
   await again.click(await screen.findByRole("menuitem", { name: "Change picture…" }));
   expect(within(await screen.findByRole("dialog", { name: "Chat picture" })).getByRole("button", { name: "Remove picture" })).toBeInTheDocument();
@@ -56,7 +59,7 @@ test("in Simple, which has no teams, a manager shows its drawn picture in its ro
   await waitFor(() => expect(document.querySelector(".chat__head .chat-mark img.avatar__image")).not.toBeNull());
 });
 
-test("history rows show their pictures as chat rows do: the drawn one of a chat-less conversation, a manager's team mark", async () => {
+test("history rows show their pictures as chat rows do: the drawn one of a chat-less conversation, a manager's with its team badge", async () => {
   const { user } = await openApp("#/");
   await user.click(await screen.findByRole("radio", { name: "History" }));
   const history = (title: string) => all(".sidebar .row--history").find((el) => el.querySelector(".row__title")?.textContent === title)?.querySelector<HTMLElement>(".q-mark");
@@ -67,9 +70,9 @@ test("history rows show their pictures as chat rows do: the drawn one of a chat-
   expect(history("Personal coach")?.querySelector(".q-mark__state .state-dot")).not.toBeNull();
   // A live member: its chat's drawn picture.
   await waitFor(() => expect(history("Web client parity")?.querySelector("img.avatar__image")).not.toBeNull());
-  // A live manager keeps its team mark over its drawn picture.
-  expect(history("Fix the HUD resize")).toHaveClass("manager-mark");
-  expect(history("Fix the HUD resize")?.querySelector("img")).toBeNull();
+  // A live manager: its drawn picture with the team badge.
+  await waitFor(() => expect(history("Fix the HUD resize")?.querySelector("img.avatar__image")).not.toBeNull());
+  expect(history("Fix the HUD resize")?.querySelector(".q-mark__team")).not.toBeNull();
   // None at all: the state alone.
   expect(history("Old pricing experiment")).toHaveClass("is-plain");
 });

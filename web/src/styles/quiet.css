@@ -284,6 +284,41 @@
   color: var(--q-ink-2);
 }
 /* Nothing to hold: the glyph alone, in the same width. */
+/* A manager's team badge at the bottom corner: in its colour, green while its team works; the state then takes the top corner. */
+.q-mark__team {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: max(15px, 42%);
+  height: max(15px, 42%);
+  border-radius: 50%;
+  background: var(--q-muted);
+  color: var(--q-paper);
+  box-shadow: 0 0 0 2px var(--row-ground, var(--q-paper));
+}
+.q-mark__team.has-pc {
+  background: var(--pc);
+}
+.q-mark__team.is-team-working {
+  background: var(--tone-work, var(--color-ok, #22c55e));
+}
+.q-mark__state.is-top {
+  top: -3px;
+  bottom: auto;
+}
+.avatar .q-mark__team {
+  width: max(11px, 42%);
+  height: max(11px, 42%);
+  right: -2px;
+  bottom: -2px;
+  box-shadow: 0 0 0 2px var(--avatar-ground, var(--color-paper));
+}
+.avatar.has-team .state-dot {
+  top: -4px;
+  bottom: auto;
+}
 .q-mark.is-plain {
   background: transparent;
 }

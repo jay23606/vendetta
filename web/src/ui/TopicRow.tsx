@@ -1,5 +1,4 @@
 // An agent's row in the chat lists, with its team's rails, and a starting agent's row.
-import { handSet } from "../kit/avatar";
 import { Check, ChevronDown } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
@@ -9,7 +8,7 @@ import { isResolvedMenu } from "../kit/question";
 import { type TeamFold, count, isManager } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { StartStatus } from "./Start";
-import { type Confirmation, DeclaredMark, DeletesIn, EphemeralMark, KeptMark, PlaceMark, ProviderIcon, SandboxMark, WorkerMark, ReloadMark, MutedMark, StaleFor, LimitedWords, TeamTags, ManagedByTag, ElsewhereTag, Spinner, StateDot, UnreadBadge, cx, ChatMark, TintedStatus, UnreadDot, age, ManagerMark, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, DeclaredMark, DeletesIn, EphemeralMark, KeptMark, PlaceMark, ProviderIcon, SandboxMark, WorkerMark, ReloadMark, MutedMark, StaleFor, LimitedWords, TeamTags, ManagedByTag, ElsewhereTag, Spinner, StateDot, UnreadBadge, cx, ChatMark, TintedStatus, UnreadDot, age, colored, colorStyle, useManagerColor } from "./common";
 import { useSwipeActions } from "./touch";
 import { SharedMark, SharesMark } from "./Sharing";
 import { useChatActions } from "./chatActions";
@@ -186,12 +185,12 @@ export const TopicRow = memo(function TopicRow({
   const simple = useApp((s) => s.simple);
   const preview = useApp((s) => chat.rowPreview(s.state, topic.id, topic.state));
   // At its usage limit, the row says so and when it resets, over its last words.
-  // For a manager whose team is working, the green manager icon signifies it so the preview stays readable.
+  // For a manager whose team is working, its avatar's green team badge says so, so the preview stays readable.
   const limited = !away && topic.state === "limited";
-  const managerIcon = isManager(topic) && !handSet(topic.avatar) && !simple;
-  const subtitle = (!away && needsAttention(topic.state)) || limited || draft ? undefined : away ? preview : topic.state === "team_working" ? (managerIcon ? (preview ?? stateLabel.idle) : stateLabel.team_working) : (preview ?? stateLabel[topic.state]);
+  const manager = isManager(topic) && !simple;
+  const subtitle = (!away && needsAttention(topic.state)) || limited || draft ? undefined : away ? preview : topic.state === "team_working" ? (manager ? (preview ?? stateLabel.idle) : stateLabel.team_working) : (preview ?? stateLabel[topic.state]);
   // The second line is the state itself, not the agent's words: it takes the state's tone.
-  const stateWords = !away && (topic.state === "running" || topic.state === "idle" || (topic.state === "team_working" && !managerIcon)) && subtitle === stateLabel[topic.state];
+  const stateWords = !away && (topic.state === "running" || topic.state === "idle" || (topic.state === "team_working" && !manager)) && subtitle === stateLabel[topic.state];
   const asking = useAsking(topic);
   const [dragOver, setDragOver] = useState(false);
   const canDrag = !selecting && !simple && !topic.master && !!siblings && siblings.length > 1;
@@ -202,11 +201,8 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      {isManager(topic) && !handSet(topic.avatar) && !simple ? (
-        <ManagerMark topic={topic.id} state={topic.state} dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")} />
-      ) : (
-        <ChatMark state={topic.state} master={topic.master} avatar={topic.avatar} dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")} />
-      )}
+      {/* Its avatar, as its chat's header draws it. */}
+      <ChatMark state={topic.state} master={topic.master} avatar={topic.avatar} team={isManager(topic)} topic={topic.id} dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")} />
       <span className="row__body">
         <span className="row__top">
           {unreadCount > 0 && <UnreadDot muted={topic.muted} />}
@@ -215,10 +211,9 @@ export const TopicRow = memo(function TopicRow({
           <span className="row__marks">
             {/* The place names the sandbox: its mark shows only while down, unnamed. */}
             {sandboxDown(topic.sandbox) && <SandboxMark sandbox={topic.sandbox} named={false} className="row__sandbox" />}
-            {awayOn && <WorkerMark names={[awayOn.name]} unreachable symbol={false} className="row__sandbox" />}
+            {awayOn && <WorkerMark workers={[awayOn]} unreachable symbol={false} className="row__sandbox" />}
             <SharedMark shared={topic.shared} className="row__shared" />
             <SharesMark shares={topic.shares} className="row__shared" />
-            {topic.muted && <MutedMark className="row__muted" />}
             {topic.kept && !simple && <KeptMark className="row__kept" />}
             {topic.ephemeral && <EphemeralMark className="row__kept" />}
             {topic.reloadPending && !simple && <ReloadMark className="row__reload" />}
@@ -227,21 +222,15 @@ export const TopicRow = memo(function TopicRow({
           </span>
           <span className="row__end">
             <UnreadBadge count={unreadCount} muted={topic.muted} />
+            {/* At the line's end, where it always is. */}
+            {topic.muted && <MutedMark className="row__muted" />}
           </span>
         </span>
         <span className="row__bottom">
           {/* The name keeps the first line: its project when away from it, then its member tag, lead the second.
-              A manager's avatar already shows the manager icon (green when team working). */}
+              A manager's own mark is its avatar's team badge. */}
           {elsewhere && !simple && <ElsewhereTag topic={topic.id} className="line-tag" />}
-          {!simple &&
-            (managedBy ? (
-              <>
-                {!managerIcon && <TeamTags topic={topic.id} part="manager" className="line-tag" />}
-                <ManagedByTag manager={managedBy} className="line-tag" />
-              </>
-            ) : (
-              <TeamTags topic={topic.id} under={under} part={managerIcon ? "member" : undefined} opens className="line-tag" />
-            ))}
+          {!simple && (managedBy ? <ManagedByTag manager={managedBy} className="line-tag" /> : <TeamTags topic={topic.id} under={under} opens className="line-tag" />)}
           {topic.start ? (
             // A new agent's start, as its chat says it; the first message waits under it.
             <StartStatus start={topic.start} className="row__status" />

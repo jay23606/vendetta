@@ -564,6 +564,12 @@
 .place-mark svg {
   flex: none;
 }
+.place-mark__box {
+  margin-left: 2px;
+}
+.worker-mark__icon {
+  display: inline-flex;
+}
 .worker-mark__name,
 .place-mark__name {
   max-width: 16ch;

@@ -5,7 +5,7 @@ import { AudioLines, Headset, MailOpen, CalendarClock, ChevronLeft, Folders, Lis
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { CHATS } from "../kit/constants";
-import { type AgentState, needsAttention, onWorkers, stateLabel, workerNames } from "../kit/models";
+import { type AgentState, needsAttention, onWorkers, stateLabel, topicWorkers } from "../kit/models";
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable, snippet } from "../kit/search";
@@ -181,7 +181,7 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
       <a className="project__toggle" href={`#/${routePath({ kind: "project", project: section.title })}`} title="Open the project with all its agents" aria-current={current ? "page" : undefined}>
         <ProjectBar project={section.title} />
         <span className="project__name">{section.title}</span>
-        {fleet && <WorkerMark names={workerNames(section.topics)} className="project__sandbox" />}
+        {fleet && <WorkerMark workers={topicWorkers(section.topics)} className="project__sandbox" />}
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && !simple && <FileNeedTag need={summary.fileNeed} />}
         {/* Simple marks a sandbox project always, naming its sandbox's state only when it is not running. */}
@@ -239,7 +239,7 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
   const group = summary.section?.group;
   const sandbox = group?.sandbox ?? summary.section?.topics.find((t) => t.sandbox)?.sandbox;
   const fleet = useApp((s) => onWorkers(s.state.topics));
-  const workers = fleet ? workerNames(summary.section?.topics ?? []) : [];
+  const workers = fleet ? topicWorkers(summary.section?.topics ?? []) : [];
   return (
     <div className={cx("row", "project-row", summary.attention > 0 && "needs-you", summary.unread > 0 && "is-unread")} onContextMenu={menu.fromContext} onPointerDown={menu.fromHold}>
       <button type="button" className="row__link" onClick={() => onEnter(summary.name)} aria-label={`${summary.name}: ${countsLabel(summary, stateLabel)}${summary.unread ? `, ${summary.unread} unread` : ""}${summary.fileNeed ? `. ${fileNeedSpoken(summary.fileNeed)}` : ""}`}>
@@ -249,7 +249,7 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
             {summary.unread > 0 && <UnreadDot />}
             <span className="row__title">{summary.name}</span>
             {summary.section?.status ? <ProjectStatusTag status={summary.section.status} /> : sandbox && <SandboxMark sandbox={sandbox} named={false} className="row__sandbox" />}
-            <WorkerMark names={workers} className="row__sandbox" />
+            <WorkerMark workers={workers} className="row__sandbox" />
             {summary.fileNeed && <FileNeedTag need={summary.fileNeed} />}
             {pinned && <Pin size={12} className="row__pin" aria-label="Pinned" />}
           </span>

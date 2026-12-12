@@ -1,5 +1,5 @@
-// Workers (docs/app-protocol.md, "Workers"): every chat shows its worker's icon on its row and
-// header, named on hover; on a worker's own pairing other workers' chats stay listed and readable
+// Workers (docs/app-protocol.md, "Workers"): every chat shows its worker's icon in its place on its
+// row and header, in the name's stead, named on hover and in its label; on a worker's own pairing other workers' chats stay listed and readable
 // but read-only; Settings → Workers lists each worker and lets the admin pick its icon.
 import { expect, test } from "vitest";
 import { all, mock, openApp, row, screen, sentFrames, waitFor, within } from "../test/app";
@@ -7,7 +7,7 @@ import { all, mock, openApp, row, screen, sentFrames, waitFor, within } from "..
 const DESK = "00112233aabbccdd";
 const VM = "8899aabbccddeeff";
 
-const iconOf = (el: ParentNode) => el.querySelector<HTMLElement>(".worker-icon");
+const iconOf = (el: ParentNode) => el.querySelector<HTMLElement>(".place-mark[data-icon]");
 
 test("on a fleet each chat's row and header show its worker's icon, its name on hover", async () => {
   const { user } = await openApp("#/", {
@@ -16,22 +16,29 @@ test("on a fleet each chat's row and header show its worker's icon, its name on 
       await mock("/on-workers");
     },
   });
-  // vm is a Mac: apple; desk runs Linux.
+  // vm is a Mac: apple; desk runs Linux. The name is the label's and the hover's, never drawn.
   await waitFor(() => expect(iconOf(row("Checkout copy"))?.dataset.icon).toBe("apple"));
-  expect(iconOf(row("Checkout copy"))).toHaveAttribute("title", "vm");
+  expect(iconOf(row("Checkout copy"))).toHaveAccessibleName("On vm");
+  expect(iconOf(row("Checkout copy"))).toHaveAttribute("title", "Runs on vm");
+  expect(iconOf(row("Checkout copy"))?.textContent).toBe("");
   expect(iconOf(row("Product photos"))?.dataset.icon).toBe("linux");
-  expect(iconOf(row("Product photos"))).toHaveAttribute("title", "desk");
-  // Beside its icon a host's place has no rack of its own; a sandbox's keeps its box.
-  expect(row("Product photos").querySelector(".place-mark svg")).toBeNull();
+  expect(iconOf(row("Product photos"))).toHaveAccessibleName("On desk");
+  // A sandbox's place: its worker's icon, then a box and the sandbox's name.
+  expect(iconOf(row("Pantry sync"))).toHaveAccessibleName("On desk · sandbox groceries");
+  expect(iconOf(row("Pantry sync"))?.textContent).toBe("groceries");
+  // A project's header shows its workers' icons, their names in its label.
+  const project = all(".sidebar .project").find((el) => el.querySelector(".project__name")?.textContent === "vendetta")!;
+  expect(within(project).getByRole("img", { name: "On desk" }).querySelector(".worker-mark__name")).toBeNull();
   await user.click(row("Checkout copy").querySelector<HTMLElement>(".row__link")!);
-  await waitFor(() => expect(document.querySelector(".chat__head .worker-icon")).toHaveAttribute("title", "vm"));
-  expect(document.querySelector<HTMLElement>(".chat__head .worker-icon")?.dataset.icon).toBe("apple");
+  await waitFor(() => expect(document.querySelector(".chat__head .chat__place")).toHaveAccessibleName("On vm"));
+  expect(document.querySelector<HTMLElement>(".chat__head .chat__place")?.dataset.icon).toBe("apple");
+  expect(document.querySelector(".chat__head .chat__place")?.textContent).toBe("");
 });
 
 test("off a fleet no chat shows a worker icon, and Settings lists no workers", async () => {
   await openApp("#/");
   await waitFor(() => row("Checkout copy"));
-  expect(all(".sidebar .worker-icon")).toHaveLength(0);
+  expect(all(".sidebar .place-mark[data-icon], .sidebar .worker-mark__icon")).toHaveLength(0);
   location.hash = "#/settings";
   await screen.findByRole("main", { name: "Settings" });
   expect(screen.queryByRole("region", { name: "Workers" })).toBeNull();

@@ -104,17 +104,20 @@ describe("desktop", () => {
       if (!found) throw new Error("no Docs lead row");
       return found;
     };
-    await waitFor(() => expect(lead().querySelector(".row__status")).toHaveTextContent(/^Team working$/));
-    // The team glyph at the mark's corner, in the running tone.
-    expect(lead().querySelector(".q-mark__state .state-dot.is-team.tone-live")).not.toBeNull();
+    // Its avatar's team badge turns green; its second line keeps the manager's own words.
+    await waitFor(() => expect(lead().querySelector(".q-mark__team.is-team-working")).toHaveAccessibleName("Manager, team working"));
+    expect(lead().querySelector(".row__status")?.textContent ?? "").not.toMatch(/^Team working$/);
     await user.click(lead().querySelector<HTMLElement>(".row__link") ?? lead());
-    await waitFor(() => expect(document.querySelector(".chat__state")).toHaveTextContent(/^Team working$/));
+    // The header draws the same avatar, its green badge standing for the state's words.
+    await waitFor(() => expect(document.querySelector(".chat__head .q-mark__team.is-team-working")).not.toBeNull());
+    expect(document.querySelector(".chat__state")).toBeNull();
     // Sending stays open: the manager itself is idle.
     expect(screen.getByRole("textbox", { name: /Message/ })).toHaveAttribute("contenteditable", "true");
     // The last of the tree finishes: both leads are done.
     await mock("/state?topic=t14&state=idle");
     await waitFor(() => expect(document.querySelector(".chat__state")).toHaveTextContent(/^Ready$/));
-    await waitFor(() => expect(lead().querySelector(".state-dot.is-team")).toBeNull());
+    await waitFor(() => expect(lead().querySelector(".q-mark__team.is-team-working")).toBeNull());
+    expect(lead().querySelector(".q-mark__team")).toHaveAccessibleName("Manager");
   });
 });
 

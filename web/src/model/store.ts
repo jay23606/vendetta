@@ -916,6 +916,13 @@ export class AppStore {
     return workerIcon(this.workerList.find((worker) => worker.id === id));
   }
 
+  /** The icon a chat's place draws for worker `id` in its name's place: the owner's pick, else its OS's;
+   *  none for a worker the workers list lacks, whose name shows instead. */
+  listedWorkerIconOf(id: string): string | undefined {
+    const listed = this.workerList.find((worker) => worker.id === id);
+    return listed ? workerIcon(listed) : undefined;
+  }
+
   /** Gives worker `id` the owner's icon, a built-in one or one emoji, or its OS's default with null:
    *  undefined once the coordinator took it, else what to show. */
   async setWorkerIcon(id: string, icon: string | null): Promise<string | undefined> {

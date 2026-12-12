@@ -742,6 +742,10 @@ export interface AgentPlace {
   short: string;
   full: string;
   sandbox: boolean;
+  /** Its worker's id, whose icon stands in its name's place while the workers list has it. */
+  worker?: string;
+  /** The sandbox's name, drawn beside its worker's icon. */
+  sandboxName?: string;
 }
 
 /** The place of an agent on worker `worker` in sandbox `sandbox`: none when neither is named,
@@ -755,12 +759,16 @@ export function agentPlace(worker: string | undefined, sandbox: string | undefin
 /** A chat's place, its worker as `worker` names it when given (the one the coordinator
  *  named, while the app is direct to another). */
 export function topicPlace(topic: Pick<Topic, "worker" | "sandbox">, worker?: Wire.TopicWorker): AgentPlace | undefined {
-  return agentPlace((topic.worker ?? worker)?.name, topic.sandbox?.name);
+  const on = topic.worker ?? worker;
+  const place = agentPlace(on?.name, topic.sandbox?.name);
+  return place && { ...place, worker: on?.id, sandboxName: place.sandbox ? topic.sandbox?.name : undefined };
 }
 
-/** The names of the other workers these chats run on, in order, for a project's row. */
-export function workerNames(topics: readonly Topic[]): string[] {
-  return [...new Set(topics.flatMap((topic) => (topic.worker ? [topic.worker.name] : [])))].sort();
+/** The workers these chats run on, one per name, in name order, for a project's row. */
+export function topicWorkers(topics: readonly Topic[]): Wire.TopicWorker[] {
+  const byName = new Map<string, Wire.TopicWorker>();
+  for (const topic of topics) if (topic.worker && !byName.has(topic.worker.name)) byName.set(topic.worker.name, topic.worker);
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The worker a chat's agent runs on while it is out of reach, and read-only: the app is on another worker (paired with it, or

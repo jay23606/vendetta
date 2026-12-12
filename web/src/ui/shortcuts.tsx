@@ -670,7 +670,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
             const topicState = c.topic.state;
             return (
               <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", topicState === "exited" && "is-exited")}>
-                <ChatMark state={topicState} master={c.topic.master} avatar={c.topic.avatar} team={isManager(c.topic)} />
+                <ChatMark state={topicState} master={c.topic.master} avatar={c.topic.avatar} team={isManager(c.topic)} topic={c.topic.id} />
                 <span className="switcher__text">
                   <span className="switcher__title">{c.title}</span>
                   <span className="switcher__where small muted">

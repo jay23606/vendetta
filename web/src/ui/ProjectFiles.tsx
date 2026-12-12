@@ -296,7 +296,7 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
   const state = rowState(agent, topic);
   const body = (
     <>
-      <ChatMark state={state} avatar={topic?.avatar} team={isManager(topic)} dim={!topic || topic.state === "exited"} />
+      <ChatMark state={state} avatar={topic?.avatar} team={isManager(topic)} topic={topic?.id} dim={!topic || topic.state === "exited"} />
       <span className="row__body">
         <span className="row__top">
           <span className="row__title">{name}</span>

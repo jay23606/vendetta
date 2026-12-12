@@ -32,7 +32,8 @@ const toast = () => document.querySelector(".toast");
 const bar = () => screen.queryByRole("toolbar", { name: "Selected agents" });
 const main = (name: string) => within(screen.getByRole("main", { name }));
 const rightClick = (user: User, target: Element) => user.pointer({ keys: "[MouseRight]", target });
-const managerTag = (el: Element) => el.querySelector(".team-tag--manager");
+/** A manager's mark: its avatar's team badge, which names it "Manager" and, on hover, its team's size. */
+const managerTag = (el: Element) => el.querySelector(".q-mark__team");
 
 /** Opens the search from the chat list's box and types into it. */
 async function searchFor(user: User, text: string) {
@@ -72,7 +73,7 @@ test("nests a manager's team beneath it, marks the manager, and never the Master
   await waitFor(() => expect(managerTag(manager())).not.toBeNull());
   expect(manager()).not.toHaveClass("row--member");
   expect(byTitle("Release notes")).not.toHaveClass("row--member");
-  expect(managerTag(manager())).toHaveTextContent(/^Manager$/);
+  expect(managerTag(manager())).toHaveAccessibleName(/^Manager/);
   expect(managerTag(manager())).toHaveAttribute("title", "Manager of 2 agents");
   expect(mentioning("Master").every((r) => !r.querySelector(".team-tag"))).toBe(true);
   // Its members come right beneath it, one level in.
@@ -107,7 +108,7 @@ test("New agent in team starts one in the manager's project and team, beneath it
 
 test("tags managers wherever their names show, and members wherever they are not beneath their manager", async () => {
   const { user } = await openApp();
-  await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveTextContent(/^Manager$/));
+  await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveAccessibleName(/^Manager/));
   // Beneath its manager, from another project, a member wears no member tag, only its own project.
   const docsSweep = one(group("docs-site"), "Changelog sweep");
   expect(docsSweep).toHaveClass("row--member");
@@ -124,7 +125,7 @@ test("tags managers wherever their names show, and members wherever they are not
   // History lists every agent away from its manager.
   await user.click(screen.getByRole("radio", { name: "History" }));
   const hist = (title: string) => all(".sidebar .row--history").find((r) => r.querySelector(".row__title")?.textContent === title)!;
-  await waitFor(() => expect(managerTag(hist("Fix the HUD resize"))).toHaveTextContent(/^Manager$/));
+  await waitFor(() => expect(managerTag(hist("Fix the HUD resize"))).toHaveAccessibleName(/^Manager/));
   // A member's manager goes on the metadata line, so its own name keeps the first.
   const parity = hist("Web client parity");
   expect(parity.querySelector(".row__subtitle .team-tag--member")).toHaveTextContent("Fix the HUD resize");
@@ -136,8 +137,8 @@ test("tags managers wherever their names show, and members wherever they are not
   // (The browser shows one of its light and dark logos: count the light one.)
   await waitFor(() => expect(all(".row__subtitle [data-provider=claude] img:not(.is-dark)", hist("Web client parity"))).toHaveLength(1));
   expect(hist("Changelog sweep").querySelector(".row__subtitle .team-tag--member")).toHaveTextContent("Docs lead");
-  // A manager's tag leads its second line, so the name keeps the first.
-  expect(hist("Fix the HUD resize").querySelector(".row__subtitle .team-tag--manager")).toHaveTextContent(/^Manager$/);
+  // A manager's mark is its avatar's team badge: no tag beside its name.
+  expect(hist("Fix the HUD resize").querySelector(".q-mark__team")).toHaveAccessibleName(/^Manager/);
   expect(hist("Fix the HUD resize").querySelector(".row__top .team-tag")).toBeNull();
   expect(hist("Release notes").querySelector(".team-tag")).toBeNull();
   // A member's chat header names its manager, and opens its chat.
@@ -145,10 +146,10 @@ test("tags managers wherever their names show, and members wherever they are not
   const header = () => within(screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head")!);
   const managedBy = await waitFor(() => header().getByRole("button", { name: "Managed by Fix the HUD resize" }));
   expect(header().queryAllByText("Manager", { exact: true })).toHaveLength(0);
-  expect(screen.getByRole("main", { name: "Web client parity" }).querySelector(".chat__head .team-tag--manager")).toBeNull();
+  expect(screen.getByRole("main", { name: "Web client parity" }).querySelector(".chat__head .q-mark__team")).toBeNull();
   await user.click(managedBy);
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
-  await waitFor(() => expect(screen.getByRole("main", { name: "Fix the HUD resize" }).querySelector(".chat__head .team-tag--manager")).toHaveTextContent(/^Manager$/));
+  await waitFor(() => expect(screen.getByRole("main", { name: "Fix the HUD resize" }).querySelector(".chat__head .q-mark__team")).toHaveAccessibleName(/^Manager/));
   // The overview's cards say so too: how many a manager manages, and a member's first manager.
   await user.click(screen.getByRole("button", { name: "Overview" }));
   const overview = () => within(screen.getByRole("main", { name: "Overview" }));
@@ -240,7 +241,7 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   const box = within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox");
   await user.clear(box);
   await user.type(box, "API reference");
-  await waitFor(() => expect(found("API reference lead")[0]?.querySelector(".team-tag--manager")).toHaveTextContent(/^Manager$/));
+  await waitFor(() => expect(found("API reference lead")[0]?.querySelector(".q-mark__team")).toHaveAccessibleName(/^Manager/));
   expect(found("API reference lead")[0].querySelector(".team-tag--member")).toHaveTextContent("Docs lead");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
@@ -302,7 +303,7 @@ test("a sub-manager leaves its team keeping its own, and a manager never joins a
   await user.click(screen.getByRole("menuitem", { name: "Remove from Docs lead’s Team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Docs lead's team$/));
   await waitFor(() => expect(one(docs(), "API reference lead")).not.toHaveClass("row--member"));
-  expect(managerTag(one(docs(), "API reference lead"))).toHaveTextContent(/^Manager$/);
+  expect(managerTag(one(docs(), "API reference lead"))).toHaveAccessibleName(/^Manager/);
   await waitFor(() => expect(one(docs(), "Endpoint examples")).toHaveAttribute("data-depth", "1"));
 });
 
@@ -365,7 +366,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   // It shows beneath its manager, and in its own project managed by it.
   await waitFor(() => expect(one(group("vendetta"), "Checkout copy")).toHaveClass("row--member"));
   expect(one(group("acme-art.shop"), "Checkout copy").querySelector(".managed-by")).toHaveTextContent(/^Managed by Fix the HUD resize$/);
-  expect(byTitle("Fix the HUD resize").querySelector(`.team-tag--manager[title="Manager of 3 agents"]`)).not.toBeNull();
+  expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 3 agents"]`)).not.toBeNull();
   // A manager that was not told still has its new member.
   await mock(`/fail?request=notice&message=${encodeURIComponent("It is waiting on an approval")}`);
   await selectAgents(user);
@@ -373,7 +374,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   await user.click(barButton("Add to Manager…"));
   await user.click(await waitFor(() => choice("Fix the HUD resize")[0] ?? Promise.reject(new Error("no choice"))));
   await waitFor(() => expect(document.querySelector(".toast--warning")).toHaveTextContent("was not told: It is waiting on an approval"));
-  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-tag--manager[title="Manager of 4 agents"]`)).not.toBeNull());
+  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 4 agents"]`)).not.toBeNull());
 });
 
 test("removes agents from their manager, and confirms before dissolving a team", async () => {
@@ -383,7 +384,7 @@ test("removes agents from their manager, and confirms before dissolving a team",
   await user.click(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize’s Team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Fix the HUD resize's team$/));
   await waitFor(() => expect(byTitle("Resumed audit")).not.toHaveClass("row--member"));
-  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.team-tag--manager[title="Manager of 1 agent"]`)).not.toBeNull());
+  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 1 agent"]`)).not.toBeNull());
   // A selection with a manager: it may join a team, and its team ends only once confirmed.
   await selectAgents(user);
   await check(user, "Fix the HUD resize");
@@ -464,7 +465,7 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   const manager = all(".row", group("dot")).find((r) => r.textContent?.includes("New manager"))!;
-  expect(manager.querySelector(`.team-tag--manager[title="Manager of 0 agents"]`)).not.toBeNull();
+  expect(manager.querySelector(`.q-mark__team[title="Manager of 0 agents"]`)).not.toBeNull();
 });
 
 /** A segmented choice's options and the one that is on. */

@@ -13,7 +13,7 @@ import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, LimitedWords, ManagerMark, StateGlyph, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, SandboxMark, Menu, ProviderIcon, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, WorkerMark, cx, separator, useMenu } from "./common";
+import { Button, ChatMark, Chip, LimitedWords, StateGlyph, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, PlaceMark, SandboxMark, Menu, ProviderIcon, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, WorkerMark, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -671,38 +671,32 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       }}
     >
       <header className="chat__head">
-        {isManager(info) && !simple && topic ? (
-          <ManagerMark topic={topic} state={info?.state} dim={!!away || sandboxDown(info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
-        ) : (
-          <ChatMark master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} team={isManager(info)} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
-        )}
+        {/* The avatar its row draws, a manager's with its team badge. */}
+        <ChatMark master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} team={isManager(info)} topic={topic} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
         <div className="chat__title">
           <div className="chat__name" ref={nameRow}>
             <h1 ref={title}>{name}</h1>
-            {!tagBelow && <TeamTags topic={topic} part="member" opens className="chat__tag" />}
+            {!tagBelow && <TeamTags topic={topic} opens className="chat__tag" />}
             {/* Its place below names the sandbox. */}
             <SandboxMark sandbox={simple ? simpleSandbox(info?.sandbox) : info?.sandbox} named={false} />
-            {away && <WorkerMark names={[away.name]} unreachable symbol={false} />}
+            {away && <WorkerMark workers={[away]} unreachable symbol={false} />}
             <SharedMark shared={shared} />
             <DeclaredMark declared={info?.declared} />
-            {info?.muted && (
-              <span className="chat__chip" role="img" aria-label="Muted" title="Muted: no notifications but its alerts">
-                <Chip active icon={<BellOff size={12} aria-hidden />}>Muted</Chip>
-              </span>
-            )}
             {info?.reloadPending && (
               <span className="chat__chip" role="img" aria-label={reloadWords(simple).label} title={reloadWords(simple).title}>
                 <Chip icon={<RefreshCw size={12} aria-hidden />}>Updating tools</Chip>
               </span>
             )}
             {busy && <Spinner size={13} label={busy} className="chat__busy" />}
+            {/* The muted mark keeps the line's end. */}
+            {info?.muted && <MutedMark className="chat__muted" />}
           </div>
           <p>
-            {tagBelow && <TeamTags topic={topic} part="member" opens className="chat__tag line-tag" />}
+            {tagBelow && <TeamTags topic={topic} opens className="chat__tag line-tag" />}
             {info ? (
               <>
                 {/* Simple says only that the agent works or needs you; ready and not running look alike.
-                    For a manager whose team is working, the green manager icon signifies it. */}
+                    For a manager whose team is working, its avatar's green team badge says it. */}
                 {away ? (
                   <span className="chat__state">Unreachable</span>
                 ) : info.start ? (
@@ -715,11 +709,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                 )}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
-                {place && (
-                  <span className="chat__place" title={`Runs on ${place.full}`}>
-                    {place.full}
-                  </span>
-                )}
+                {place && <PlaceMark place={place} symbol={place.sandbox} className="chat__place" />}
                 {/* The provider as its mark, as iOS's header shows it. */}
                 {provider && !simple && <ProviderIcon provider={provider} className="chat__provider" />}
                 {shared ? <span className="chat__shared">Shared by {shared.by}</span> : sharedWith(info.shares) && <span className="chat__shared">{sharedWith(info.shares)}</span>}

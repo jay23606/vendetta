@@ -130,7 +130,7 @@ export function Inspector({ topic }: { topic?: string }) {
   return (
     <aside className="inspector" aria-label={`About ${name}`}>
       <div className="inspector__card">
-        <ChatMark master={info.master} state={info.state} avatar={info.avatar} team={isManager(info)} dim={sandboxDown(info.sandbox)} />
+        <ChatMark master={info.master} state={info.state} avatar={info.avatar} team={isManager(info)} topic={topic} dim={sandboxDown(info.sandbox)} />
         <div className="inspector__who">
           <h2>
             {name}

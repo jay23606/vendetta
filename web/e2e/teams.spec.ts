@@ -13,12 +13,13 @@ async function searchFor(page: Page, text: string) {
 /** A chat the search found, by its exact title. */
 const found = (page: Page, title: string) => page.getByRole("dialog", { name: "Search" }).getByRole("option").filter({ has: page.locator(".switcher__title", { hasText: new RegExp(`^${title}$`) }) });
 
-test("a manager's name keeps its row's first line at 1280 wide, its tag leading the second", async ({ page }) => {
+test("a manager's name keeps its row's first line at 1280 wide, its avatar's team badge marking it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
   await fetch(`${MOCK}/retitle?topic=t2&title=${encodeURIComponent("Review team agents")}`);
   const manager = page.locator(".sidebar .row").filter({ has: page.locator(".row__title", { hasText: /^Review team agents$/ }) });
-  await expect(manager.locator(".row__bottom .team-tag--manager")).toHaveText("Manager");
+  await expect(manager.locator(".chat-mark .q-mark__team")).toBeVisible();
+  await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
   await expect(manager.locator(".row__top .team-tag")).toHaveCount(0);
   // The whole name shows beside only the time and its marks.
   expect(await manager.locator(".row__title").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -27,20 +28,35 @@ test("a manager's name keeps its row's first line at 1280 wide, its tag leading 
   await expect(found(page, "Web client parity").locator(".team-tag--member")).toContainText("Review team agents");
 });
 
-test("a chat header keeps the Manager tag beside a name that fits, and moves it beneath one that does not", async ({ page }) => {
+test("a chat header keeps a member's tag beside a name that fits, and moves it beneath one that does not", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await open(page, "#/topic/t2");
+  await open(page, "#/topic/t1");
   const head = page.locator(".chat__head");
-  await expect(head.locator(".chat__name .team-tag--manager")).toHaveText("Manager");
-  await fetch(`${MOCK}/retitle?topic=t2&title=${encodeURIComponent("Review team agents and await requests from the owner, ".repeat(4).trim())}`);
-  await expect(head.locator("p .team-tag--manager")).toHaveText("Manager");
+  await expect(head.locator(".chat__name .team-tag--member")).toContainText("Fix the HUD resize");
+  await fetch(`${MOCK}/retitle?topic=t1&title=${encodeURIComponent("Port the web client to every screen the app has, ".repeat(4).trim())}`);
+  await expect(head.locator("p .team-tag--member")).toContainText("Fix the HUD resize");
   await expect(head.locator(".chat__name .team-tag")).toHaveCount(0);
-  await fetch(`${MOCK}/retitle?topic=t2&title=Lead`);
-  await expect(head.locator(".chat__name .team-tag--manager")).toHaveText("Manager");
+  await fetch(`${MOCK}/retitle?topic=t1&title=Parity`);
+  await expect(head.locator(".chat__name .team-tag--member")).toContainText("Fix the HUD resize");
 });
 
-test("tags that are no buttons look like none: Manager, declared, and a chat's states are plain labels", async ({ page }) => {
-  await open(page, "#/topic/t6");
+test("a manager's chat header draws its row's avatar, team badge and all, and its muted bell at the title line's end", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page, "#/topic/t13");
+  const head = page.locator(".chat__head");
+  await expect(head.locator(".chat-mark .q-mark__team")).toBeVisible();
+  await expect(head.locator(".team-tag--manager")).toHaveCount(0);
+  // The bell sits at the line's end, right of the name and its tag.
+  const bell = head.locator(".chat__name .muted-mark");
+  await expect(bell).toBeVisible();
+  const [name, tag, line] = await Promise.all([head.locator("h1").boundingBox(), head.locator(".chat__name .team-tag").boundingBox(), head.locator(".chat__name").boundingBox()]);
+  const at = (await bell.boundingBox())!;
+  expect(at.x).toBeGreaterThan(Math.max(name!.x + name!.width, tag!.x + tag!.width));
+  expect(Math.abs(at.x + at.width - (line!.x + line!.width))).toBeLessThan(1);
+});
+
+test("tags that are no buttons look like none: declared and a project file's states are plain labels", async ({ page }) => {
+  await open(page, "#/");
   const plain = async (selector: string) => {
     const el = page.locator(selector).first();
     await expect(el).toBeVisible();
@@ -50,8 +66,6 @@ test("tags that are no buttons look like none: Manager, declared, and a chat's s
     });
     expect(style, selector).toEqual({ shadow: "none", border: true, background: "rgba(0, 0, 0, 0)" });
   };
-  await plain(".sidebar .row .team-tag--manager");
-  await plain(".chat__head .q-label");
   await page.evaluate(() => (location.hash = "#/project/billing"));
   await plain(".declared-mark");
   await plain(".project-file__state");
