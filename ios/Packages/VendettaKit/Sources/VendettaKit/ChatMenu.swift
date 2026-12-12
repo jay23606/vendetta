@@ -83,22 +83,22 @@ public enum ChatAction: String, CaseIterable, Sendable {
     public static let startingHidden: Set<ChatAction> = [.interrupt, .voiceNote, .restart, .stop, .pause]
 
     /// What a read-only chat keeps while its worker is out of reach (the kit's `chat_menu`):
-    /// reading it, and the owner's own pin, mute, and read marker.
-    public static let unreachableKept: Set<ChatAction> = [.open, .read, .pin, .unpin, .mute, .unmute]
+    /// reading it, and the owner's own mute and read marker.
+    public static let unreachableKept: Set<ChatAction> = [.open, .read, .mute, .unmute]
 
     static func fullMenu(
-        for topic: Topic, interrupt: Bool, pinned: Bool, open: Bool, voice: Bool, unread: Bool
+        for topic: Topic, interrupt: Bool, pinned _: Bool, open: Bool, voice: Bool, unread: Bool
     ) -> [[ChatAction]] {
         let access = topic.access
         let read: [ChatAction] = unread ? [.read] : []
         if !access.manages {
             let drives = access.drives
-            var rest: [ChatAction] = read + [pinned ? .unpin : .pin, topic.muted ? .unmute : .mute, .terminal]
+            var rest: [ChatAction] = read + [topic.muted ? .unmute : .mute, .terminal]
             if !open && voice && drives { rest.insert(.voiceNote, at: 0) }
             return [open ? (voice && drives ? [.open, .voiceNote] : [.open]) : [], interrupt && drives ? [.interrupt] : [], rest]
                 .filter { !$0.isEmpty }
         }
-        var rest: [ChatAction] = read + [pinned ? .unpin : .pin, topic.muted ? .unmute : .mute]
+        var rest: [ChatAction] = read + [topic.muted ? .unmute : .mute]
         if !topic.master {
             rest.append(topic.kept ? .unkeep : .keep)
             if topic.declared == nil { rest.append(topic.ephemeral ? .notEphemeral : .ephemeral) }

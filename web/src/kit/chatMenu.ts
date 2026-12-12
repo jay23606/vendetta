@@ -68,7 +68,7 @@ export interface ChatMenuOptions {
 
 /** What a chat offers none of while its agent starts, as iOS's `ChatMenu.startingHidden`. */
 /** What a read-only chat keeps while its worker is out of reach: reading it, and the owner's own pin, mute, and read marker. */
-export const UNREACHABLE_KEPT: ReadonlySet<ChatAction> = new Set<ChatAction>(["open", "pin", "mute", "read", "usage"]);
+export const UNREACHABLE_KEPT: ReadonlySet<ChatAction> = new Set<ChatAction>(["open", "mute", "read", "usage"]);
 
 export const STARTING_HIDDEN: ReadonlySet<ChatAction> = new Set<ChatAction>(["interrupt", "voice", "restart", "stop"]);
 
@@ -139,7 +139,6 @@ function menuActions({ window = false, interrupt = false, unread = false, master
     ...(window ? (["open", "voice", RULE] as const) : []),
     ...(interrupt ? (["interrupt", RULE] as const) : []),
     ...(window ? [] : (["voice"] as const)),
-    "pin",
     "mute",
     // Auto-delete never removes the Master, so it is never kept.
     ...(master ? [] : (["keep"] as const)),

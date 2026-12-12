@@ -328,7 +328,6 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
   const leads = useApp((s) => (s.simple ? "" : memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n")));
   const actions = chatMenu({ window: !!open, interrupt, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), master: topic.master, live: topic.state !== "exited", member: managerList.length > 0, manager: topic.manager, voice: voiceOn, declared: !!topic.declared, startable: startable(topic.declared), shared: topic.shared, simple, working, starting: !!topic.start, unreachable: away })
-    .filter((action) => action !== "pin")
     .map((action) => (action === RULE ? separator : item(action)));
   // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
   const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);

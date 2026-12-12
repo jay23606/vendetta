@@ -47,7 +47,7 @@ pub struct Options {
 /// mute, and what a Collaborator may do.
 fn shared_need(action: &str) -> Option<&'static str> {
     match action {
-        "open" | "pin" | "mute" | "read" | "usage" | "terminal" => Some("always"),
+        "open" | "mute" | "read" | "usage" | "terminal" => Some("always"),
         "voice" | "voiceMode" => Some("send"),
         "interrupt" => Some("interrupt"),
         _ => None,
@@ -60,7 +60,7 @@ const SIMPLE: &[&str] = &[
 const STARTING_HIDDEN: &[&str] = &["interrupt", "voice", "restart", "stop"];
 /// What a read-only chat's menu keeps (docs/app-protocol.md, "Workers"):
 /// reading it, and the owner's own pin, mute, and read marker.
-const UNREACHABLE_KEPT: &[&str] = &["open", "pin", "mute", "read", "usage"];
+const UNREACHABLE_KEPT: &[&str] = &["open", "mute", "read", "usage"];
 
 /// Rules only between what is left, none first or last or twice.
 fn tidy(actions: Vec<&'static str>) -> Vec<&'static str> {
@@ -135,7 +135,7 @@ fn menu_actions(o: &Options) -> Vec<&'static str> {
     if !o.window {
         out.push("voice");
     }
-    out.extend(["pin", "mute"]);
+    out.push("mute");
     // Auto-delete never removes the Master, so it is never kept.
     if !o.master {
         out.push("keep");
@@ -246,7 +246,6 @@ mod tests {
                 "interrupt",
                 RULE,
                 "voice",
-                "pin",
                 "mute",
                 "keep",
                 "ephemeral",
@@ -312,7 +311,7 @@ mod tests {
             interrupt: true,
             ..live()
         });
-        assert_eq!(shared, ["pin", "mute", RULE, "usage", "terminal"]);
+        assert_eq!(shared, ["mute", RULE, "usage", "terminal"]);
         let simple = actions(&Options {
             simple: true,
             ..live()
@@ -324,15 +323,15 @@ mod tests {
             ..live()
         });
         assert!(!starting.iter().any(|a| STARTING_HIDDEN.contains(a)));
-        assert_eq!(starting.first(), Some(&"pin"));
-        // A read-only chat: reading it, pin, mute, and nothing that changes it.
+        assert_eq!(starting.first(), Some(&"mute"));
+        // A read-only chat: reading it, mute, and nothing that changes it.
         let away = actions(&Options {
             unreachable: true,
             unread: true,
             interrupt: true,
             ..live()
         });
-        assert_eq!(away, ["pin", "mute", "read", RULE, "usage"]);
+        assert_eq!(away, ["mute", "read", RULE, "usage"]);
         // Never two rules together, nor one at either end.
         for list in [&shared, &simple, &starting, &away] {
             assert_ne!(list.first(), Some(&RULE));

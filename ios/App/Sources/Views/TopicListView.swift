@@ -1316,7 +1316,6 @@ struct ChatActions: ViewModifier {
     }
 
     private func row(_ content: Content) -> some View {
-        let pinned = model.pins.pinned(chat: topic.id)
         return content
             .swipeActions(edge: .leading) {
                 if model.feed(topic.id).unread > 0 {
@@ -1346,16 +1345,6 @@ struct ChatActions: ViewModifier {
                     }
                     .tint(control.destructive ? .red : .gray)
                     .disabled(control.action == nil)
-                }
-                // Pins are Advanced's: Simple keeps their order, without the action.
-                if !model.simple {
-                    Button {
-                        Haptics.select()
-                        model.updatePins { $0.toggle(chat: topic.id) }
-                    } label: {
-                        pinned ? Label("Unpin", systemImage: "pin.slash.fill") : Label("Pin", systemImage: "pin.fill")
-                    }
-                    .tint(.orange)
                 }
                 if topic.access.drives && !topic.starting && !away {
                     Button {

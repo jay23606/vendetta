@@ -1487,7 +1487,7 @@ struct ManagerPicker: View {
     }
 }
 
-/// Pinned projects and chats: drag to reorder, swipe to unpin.
+/// Pinned projects: drag to reorder, swipe to unpin (chat ordering is synced via manual drag reorder).
 struct PinsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -1502,24 +1502,9 @@ struct PinsSheet: View {
                         .onMove { from, to in model.updatePins { $0.projects.move(fromOffsets: from, toOffset: to) } }
                         .onDelete { offsets in model.updatePins { $0.projects.remove(atOffsets: offsets) } }
                 }
-                Section("Chats") {
-                    if pins.chats.isEmpty { Text("Pin a chat by swiping it right.").foregroundStyle(.secondary) }
-                    ForEach(pins.chats, id: \.self) { chat in
-                        Label {
-                            HStack(spacing: 6) {
-                                Text(model.listing.displayName(chat)).lineLimit(1)
-                                TeamTagMark(topic: model.listing.topics[chat], opens: false)
-                            }
-                        } icon: {
-                            Image(systemName: "bubble.left")
-                        }
-                    }
-                    .onMove { from, to in model.updatePins { $0.chats.move(fromOffsets: from, toOffset: to) } }
-                    .onDelete { offsets in model.updatePins { $0.chats.remove(atOffsets: offsets) } }
-                }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle("Pinned")
+            .navigationTitle("Pinned Projects")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
