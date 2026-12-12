@@ -1021,20 +1021,7 @@ impl ChatView {
             }
             return Outcome::Stay;
         }
-        // Rename, Delete, and Shift+Up/Down (or Shift+K/J) reorder are the terminal's own keys.
-        if self.focus == Focus::List && key.modifiers == KeyModifiers::SHIFT {
-            match key.code {
-                KeyCode::Up | KeyCode::Char('K') => {
-                    self.reorder_selected(-1);
-                    return Outcome::Stay;
-                }
-                KeyCode::Down | KeyCode::Char('J') => {
-                    self.reorder_selected(1);
-                    return Outcome::Stay;
-                }
-                _ => {}
-            }
-        }
+        // Rename and Delete are the terminal's own fixed keys.
         if key.modifiers.is_empty() {
             match key.code {
                 KeyCode::F(2) => return self.rename(),
@@ -1296,6 +1283,16 @@ impl ChatView {
             ChatAction::GoToPage => {
                 self.going = true;
                 self.model.toast = Some(("A plugin page's letter…".into(), false));
+            }
+            ChatAction::MoveUp => {
+                if self.focus == Focus::List {
+                    self.reorder_selected(-1);
+                }
+            }
+            ChatAction::MoveDown => {
+                if self.focus == Focus::List {
+                    self.reorder_selected(1);
+                }
             }
             ChatAction::Stop => {
                 if let Some(topic) = open {

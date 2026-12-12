@@ -87,6 +87,10 @@ pub(crate) enum ChatAction {
     FindInChat,
     /// `g`: the next letter opens that plugin page.
     GoToPage,
+    /// Move the selected chat up one slot among its siblings.
+    MoveUp,
+    /// Move the selected chat down one slot among its siblings.
+    MoveDown,
 }
 
 use ChatAction::*;
@@ -220,6 +224,18 @@ const TERMINAL: &[(&str, ChatAction, &str, &[&str])] = &[
         GoToPage,
         "A plugin page: then its letter",
         &["g"],
+    ),
+    (
+        "moveUp",
+        MoveUp,
+        "Move the chat up in its list",
+        &["Shift+Up", "Alt+k"],
+    ),
+    (
+        "moveDown",
+        MoveDown,
+        "Move the chat down in its list",
+        &["Shift+Down", "Alt+j"],
     ),
 ];
 
