@@ -163,6 +163,8 @@ export interface Topic {
   conversation?: string;
   /** Its conversation as every endpoint of the fleet names it, by which a switch of endpoints finds it again. */
   fleetKey?: string;
+  /** Its harness provider ID (`claude`, `codex`, `omp`, …). */
+  provider?: string;
   /** When auto-delete will remove this stopped conversation, or an ephemeral one while it stays idle. */
   deletesMs?: number;
   /** The project sandbox the agent runs in; absent for the host's own. */

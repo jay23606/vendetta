@@ -1,7 +1,7 @@
 // The home list: Master, projects and their agents, history, and search. Its rows
 // and dialogs are TopicRow, HistoryRow, NewAgentDialog, AddToManagerDialog, and PinsDialog.
 import { navIcon, runContribution, useSlot } from "./plugin/slots";
-import { AudioLines, Headset, MailOpen, CalendarClock, ChevronLeft, Folders, ListTree, Eye, EyeOff, Layers, CalendarDays, ChevronDown, ChevronUp, Clock, Container, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
+import { AudioLines, Headset, MailOpen, CalendarClock, ChevronLeft, Folders, ListTree, Layers, CalendarDays, ChevronDown, ChevronUp, Clock, Container, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { CHATS } from "../kit/constants";
@@ -353,13 +353,11 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   const selected = route.kind === "topic" ? route.topic : undefined;
   const searching = searchable(query);
   const titles = !searching || findsTitles(scope);
-  // Hiding exited agents hides their rows, never their project: it stays, its header alone.
+  // All agents (live and exited) stay in one unified list; status dot distinguishes them.
   const tree = useMemo(
-    () => inHomeOrder(arrange(chat.withProjects(chat.tree(state, titles ? query : "", s.showExited || searching), state, s.sandboxes[""] ?? [], titles ? query : ""), s.pins), home, titles ? query : ""),
-    [state, titles, query, s.pins, s.showExited, searching, s.sandboxes, home],
+    () => inHomeOrder(arrange(chat.withProjects(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? [], titles ? query : ""), s.pins), home, titles ? query : ""),
+    [state, titles, query, s.pins, s.sandboxes, home],
   );
-  // Those with unread replies are listed already, until read.
-  const exitedCount = Object.values(state.topics).filter((t) => t.state === "exited" && !t.master && !t.start && !chat.unreadExited(state, t)).length;
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
   useEffect(() => searchMessages(() => store.view, query, scope, setFound), [query, scope]);
@@ -434,27 +432,37 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
             <section key={section.id} className="group" aria-label={section.title} data-flip={`group:${section.id}`}>
               <ProjectHeader section={section} summary={summaryOf.get(section.id)} collapsed={hidden} pinned={s.pins.projects.includes(section.title)} onNewAgent={onNewAgent} />
               {!hidden &&
-                rowsOf(section)
-                  .slice(0, limit)
-                  .map((r) => ({ ...r, key: chat.rowKey(r) }))
-                  .map(({ topic, depth, above, managedBy, elsewhere, key }) => (
-                    <TopicRow
-                      key={key}
-                      above={above?.join("\n")}
-                      topic={topic}
-                      title={topic.title}
-                      pinned={s.pins.chats.includes(topic.id)}
-                      selected={selected === topic.id}
-                      onConfirm={onConfirm}
-                      query={query}
-                      depth={depth}
-                      managedBy={managedBy}
-                      elsewhere={elsewhere}
-                      // Its project's header marks the sandbox: a member from another project keeps its own.
-                      onPick={pick}
-                      {...teamProps(shownRows.get(section.id)?.teams.get(topic.id), !filtering)}
-                    />
-                  ))}
+                (() => {
+                  const visible = rowsOf(section).slice(0, limit);
+                  return visible
+                    .map((r) => ({ ...r, key: chat.rowKey(r) }))
+                    .map((r) => {
+                      const { topic, depth, above, managedBy, elsewhere, key } = r;
+                      const parent = depth > 0 ? above?.at(-1) : undefined;
+                      const siblings = !filtering
+                        ? visible.filter((x) => x.depth === depth && (depth === 0 || x.above?.at(-1) === parent)).map((x) => x.topic.id)
+                        : undefined;
+                      return (
+                        <TopicRow
+                          key={key}
+                          above={above?.join("\n")}
+                          topic={topic}
+                          title={topic.title}
+                          pinned={false}
+                          selected={selected === topic.id}
+                          onConfirm={onConfirm}
+                          query={query}
+                          depth={depth}
+                          managedBy={managedBy}
+                          elsewhere={elsewhere}
+                          siblings={siblings}
+                          // Its project's header marks the sandbox: a member from another project keeps its own.
+                          onPick={pick}
+                          {...teamProps(shownRows.get(section.id)?.teams.get(topic.id), !filtering)}
+                        />
+                      );
+                    });
+                })()}
               {/* Here, where it was asked: the project's page is a click on its name. */}
               {!hidden && rowsOf(section).length > limit && (
                 <button type="button" className="see-all" onClick={() => store.expandProject(section.title, true)}>
@@ -469,12 +477,6 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
             </section>
           );
         })}
-      {titles && !searching && exitedCount > 0 && (
-        <button type="button" className="exited-toggle" onClick={() => store.setShowExited(!s.showExited)}>
-          {s.showExited ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
-          {s.showExited ? "Hide exited agents" : `Show ${exitedCount} exited agent${exitedCount === 1 ? "" : "s"}`}
-        </button>
-      )}
       {exited.length > 0 && (
         <>
           <div className="list__label">Exited</div>
@@ -551,29 +553,36 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
   const matches = (title: string) => !q || title.toLowerCase().includes(q);
   const rows = chat.keepRows(summary.section?.rows ?? [], (t) => matches(t.title));
   const filtering = !!q;
-  const live = foldTeams(chat.keepRows(rows, (t) => t.state !== "exited"), filtering ? [] : s.foldedTeams);
-  const exited = foldTeams(chat.keepRows(rows, (t) => t.state === "exited"), filtering ? [] : s.foldedTeams);
+  const allShown = foldTeams(rows, filtering ? [] : s.foldedTeams);
   // Exited conversations of this project without a chat here, ready to resume.
   const resumable = (s.history ?? []).filter((e) => e.exited && entryProject(e) === summary.name && !(e.topic && s.state.topics[e.topic]) && matches(e.title)).map((e) => shownEntry(e, s.resuming, s.state.topics));
   const row =
-    (teams: typeof live.teams) =>
-    ({ topic, depth, above, managedBy, elsewhere }: chat.TreeRow) => (
-      <TopicRow
-        key={chat.rowKey({ topic, depth, above })}
-        above={above?.join("\n")}
-        topic={topic}
-        title={topic.title}
-        pinned={s.pins.chats.includes(topic.id)}
-        selected={selected === topic.id}
-        onConfirm={onConfirm}
-        query={query}
-        depth={depth}
-        managedBy={managedBy}
-        elsewhere={elsewhere}
-        onPick={pick}
-        {...teamProps(teams.get(topic.id), !filtering)}
-      />
-    );
+    (teams: typeof allShown.teams, list: readonly chat.TreeRow[]) =>
+    (r: chat.TreeRow) => {
+      const { topic, depth, above, managedBy, elsewhere } = r;
+      const parent = depth > 0 ? above?.at(-1) : undefined;
+      const siblings = !filtering
+        ? list.filter((x) => x.depth === depth && (depth === 0 || x.above?.at(-1) === parent)).map((x) => x.topic.id)
+        : undefined;
+      return (
+        <TopicRow
+          key={chat.rowKey({ topic, depth, above })}
+          above={above?.join("\n")}
+          topic={topic}
+          title={topic.title}
+          pinned={false}
+          selected={selected === topic.id}
+          onConfirm={onConfirm}
+          query={query}
+          depth={depth}
+          managedBy={managedBy}
+          elsewhere={elsewhere}
+          siblings={siblings}
+          onPick={pick}
+          {...teamProps(teams.get(topic.id), !filtering)}
+        />
+      );
+    };
   const pinned = s.pins.projects.includes(summary.name);
   return (
     <section className="list project-agents" aria-label={summary.name}>
@@ -592,9 +601,8 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
         <ProjectLinks project={summary.name} />
         <NewHere project={summary.name} group={summary.section?.group} onNewAgent={onNewAgent} />
       </div>
-      {live.rows.map(row(live.teams))}
-      {exited.rows.length + resumable.length > 0 && <div className="list__label">Exited</div>}
-      {exited.rows.map(row(exited.teams))}
+      {allShown.rows.map(row(allShown.teams, allShown.rows))}
+      {resumable.length > 0 && <div className="list__label">Resume</div>}
       {resumable.map((e) => (
         <HistoryRow key={e.id} entry={e} onResume={onResume} onConfirm={onConfirm} query={query} />
       ))}
@@ -932,7 +940,6 @@ export function Sidebar() {
   useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn && !simple);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);
   const searchHint = useHint("searchChats");
-  const showExited = useApp((s) => s.showExited);
   // Pulled down, the chat list reconnects at once and the history rereads, as on iOS.
   const pull = usePullToRefresh(() => (tab === "history" ? store.refreshHistory() : store.reconnectNow()), { scroller: list });
   const onResume = (entry: HistoryEntry) => setConfirm(resumeConfirmation(entry));
@@ -1017,7 +1024,6 @@ export function Sidebar() {
               ...(simple
                 ? []
                 : [
-                    { label: "Show exited agents", icon: <Eye size={15} />, checked: showExited, onSelect: () => store.setShowExited(!showExited) },
                     { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => setPins(true) },
                   ]),
               { label: "New project", icon: <Plus size={15} />, onSelect: () => setNewSandbox(true) },

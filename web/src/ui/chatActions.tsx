@@ -103,14 +103,15 @@ export const restartable = (topic: Topic | undefined, away: boolean): topic is T
 /** "Claude 2.1.330 · update available" while a chat's agent runs an older build of its harness. */
 export function useUpdateLabel(topic: Topic | undefined): string | undefined {
   const build = topic?.staleBuild;
-  const provider = useApp((s) => (build && topic ? s.history?.find((e) => e.topic === topic.id)?.provider : undefined));
+  const historyProvider = useApp((s) => (build && topic && !topic.provider ? s.history?.find((e) => e.topic === topic.id)?.provider : undefined));
   if (!build) return undefined;
+  const provider = topic?.provider ?? historyProvider;
   return provider ? updateLabel(providerName(provider), build.running) : "Update available";
 }
 
-/** The Restart item of a chat's menus. */
-export const restartItem = (topic: string, restarting: boolean, onConfirm: (c: Confirmation) => void): MenuItem => ({
-  label: "Restart agent",
+/** The Restart item of a chat's menus; shows update detail when a newer harness build is installed. */
+export const restartItem = (topic: string, restarting: boolean, onConfirm: (c: Confirmation) => void, update?: string): MenuItem => ({
+  label: update ? "Restart · update available" : "Restart agent",
   icon: <RefreshCw size={15} />,
   disabled: restarting,
   onSelect: () => void restartAgent(topic, onConfirm),
@@ -252,6 +253,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   // Beneath one of its managers, a row leaves that one; with one manager, that one; elsewhere, every team.
   const leaving = under && managerList.includes(under) ? under : managerList.length === 1 ? managerList[0] : undefined;
   const leavingName = useApp((s) => (leaving ? s.state.topics[leaving]?.title ?? "" : ""));
+  const update = useUpdateLabel(topic);
   const item = (action: ChatAction): MenuItem => {
     switch (action) {
       case "open":
@@ -298,7 +300,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
       case "start":
         return { label: "Start agent", icon: <Play size={15} />, disabled: starting, onSelect: () => topic.declared && void store.startDeclared(topic.declared.folder, topic.declared.id, title) };
       case "restart":
-        return { ...restartItem(topic.id, restarting, onConfirm), disabled: restarting || topic.stoppingMs !== undefined };
+        return { ...restartItem(topic.id, restarting, onConfirm, update), disabled: restarting || topic.stoppingMs !== undefined };
       case "stop":
         return stopItem(topic.id, control, { label: topic.declared ? "Pause agent" : "Stop agent", icon: <StopCircle size={15} />, danger: true, disabled: stopping, onSelect: () => onConfirm(stopConfirmation(topic)) }, forcing, onConfirm);
       case "delete":
@@ -320,13 +322,14 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
                 ? { label: control.label, icon: <StopCircle size={18} />, onSelect: () => {} }
                 : { label: control.label, icon: <OctagonX size={18} />, tone: "danger" as const, onSelect: () => !forcing && onConfirm(forceStopConfirmation(topic.id)) },
           ] : []),
-      ...(simple ? [] : [{ label: pinned ? "Unpin" : "Pin", icon: pinned ? <PinOff size={18} /> : <Pin size={18} />, onSelect: () => store.pinChat(topic.id, !pinned) }]),
       ...(voiceOn && allows(topic.shared, "send") && !topic.start && !away ? [{ label: "Voice Note", icon: <Mic size={18} />, onSelect: () => setRecording(true) }] : []),
     ],
   };
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
   const leads = useApp((s) => (s.simple ? "" : memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n")));
-  const actions = chatMenu({ window: !!open, interrupt, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), master: topic.master, live: topic.state !== "exited", member: managerList.length > 0, manager: topic.manager, voice: voiceOn, declared: !!topic.declared, startable: startable(topic.declared), shared: topic.shared, simple, working, starting: !!topic.start, unreachable: away }).map((action) => (action === RULE ? separator : item(action)));
+  const actions = chatMenu({ window: !!open, interrupt, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), master: topic.master, live: topic.state !== "exited", member: managerList.length > 0, manager: topic.manager, voice: voiceOn, declared: !!topic.declared, startable: startable(topic.declared), shared: topic.shared, simple, working, starting: !!topic.start, unreachable: away })
+    .filter((action) => action !== "pin")
+    .map((action) => (action === RULE ? separator : item(action)));
   // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
   const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
   return {

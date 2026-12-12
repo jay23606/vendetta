@@ -2272,6 +2272,28 @@ export class AppStore {
     this.setPins({ ...this.pins, chats: pinned ? [...chats, topic] : chats });
   }
 
+  /** Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps. */
+  async reorderAgents(topics: string[]): Promise<boolean> {
+    if (!topics.length) return false;
+    // Optimistically splice into the current order for instant drag feedback.
+    const set = new Set(topics);
+    const prev = this.state.order;
+    const first = prev.findIndex((id) => set.has(id));
+    const rest = prev.filter((id) => !set.has(id));
+    const at = first < 0 ? rest.length : Math.min(first, rest.length);
+    const optimistic = [...rest.slice(0, at), ...topics, ...rest.slice(at)];
+    this.state = chat.withLists(this.state, { order: optimistic });
+    this.changed();
+    const outcome = await this.call("agents", "reorder", { topics }, 20);
+    if (outcome.kind !== "done") {
+      this.state = chat.withLists(this.state, { order: prev });
+      this.showToast(outcome.message, true);
+      this.changed();
+      return false;
+    }
+    return true;
+  }
+
   // MARK: Reading, presence, and attention
 
   /** Vendetta holds older messages of the chat than this browser does. */

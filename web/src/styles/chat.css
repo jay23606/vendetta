@@ -699,3 +699,25 @@ button.thinking__label {
 .chat__history.is-above .empty {
   padding: var(--space-md) var(--space-lg);
 }
+
+.chat__more-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.more-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
+}

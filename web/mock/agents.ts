@@ -366,6 +366,8 @@ function notice(manager: J, text: string): J {
 
 const conversationKey = (t: J) => resumed[t.id] ?? `k-${t.id}`;
 
+const worldOrder: string[] = [];
+
 export function handleAgents(ws: any, frame: J) {
   const ok = (value: J) => setTimeout(() => out(ws, JSON.stringify({ type: "agents_result", request: frame.request, action: frame.action, ok: true, value })), 400);
   const fail = (message: string) => setTimeout(() => out(ws, JSON.stringify({ type: "agents_result", request: frame.request, action: frame.action, ok: false, uncertain: false, message })), 400);
@@ -631,6 +633,18 @@ export function handleAgents(ws: any, frame: J) {
       if (typeof frame.args?.muted !== "boolean") return fail("Missing muted");
       mute(topic, frame.args.muted);
       return ok({ conversation_key: keyOf(topic), muted: frame.args.muted });
+    }
+    case "reorder": {
+      const list = Array.isArray(frame.args?.topics) ? frame.args.topics.filter((t: unknown): t is string => typeof t === "string") : [];
+      if (!list.length) return fail("Missing topics");
+      const set = new Set(list);
+      const prev = worldOrder;
+      const first = prev.findIndex((id) => set.has(id));
+      const rest = prev.filter((id) => !set.has(id));
+      const at = first < 0 ? rest.length : Math.min(first, rest.length);
+      worldOrder.splice(0, worldOrder.length, ...rest.slice(0, at), ...list, ...rest.slice(at));
+      emit({ type: "order", order: [...worldOrder] });
+      return ok({ order: [...worldOrder] });
     }
     case "commands": {
       // As the server: a chat with no conversation is refused; a list takes a moment to gather.

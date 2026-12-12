@@ -1,7 +1,7 @@
 // An agent's row in the chat lists, with its team's rails, and a starting agent's row.
 import { handSet } from "../kit/avatar";
-import { Check, ChevronDown, Pin } from "lucide-react";
-import { memo, useMemo } from "react";
+import { Check, ChevronDown } from "lucide-react";
+import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentPlace, type AgentState, type Topic, sandboxDown, needsAttention, simpleSandbox, topicPlace, unreachableWorker, simpleState, stateLabel, toolText } from "../kit/models";
 import { rowWhere } from "../kit/places";
@@ -9,10 +9,10 @@ import { isResolvedMenu } from "../kit/question";
 import { type TeamFold, count, isManager } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { StartStatus } from "./Start";
-import { type Confirmation, DeclaredMark, DeletesIn, EphemeralMark, KeptMark, PlaceMark, SandboxMark, WorkerIcon, WorkerMark, ReloadMark, MutedMark, StaleFor, LimitedWords, TeamTags, ManagedByTag, ElsewhereTag, Spinner, StateDot, UnreadBadge, cx, ChatMark, TintedStatus, UnreadDot, age, ManagerMark, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, DeclaredMark, DeletesIn, EphemeralMark, KeptMark, PlaceMark, ProviderIcon, SandboxMark, WorkerMark, ReloadMark, MutedMark, StaleFor, LimitedWords, TeamTags, ManagedByTag, ElsewhereTag, Spinner, StateDot, UnreadBadge, cx, ChatMark, TintedStatus, UnreadDot, age, ManagerMark, colored, colorStyle, useManagerColor } from "./common";
 import { useSwipeActions } from "./touch";
 import { SharedMark, SharesMark } from "./Sharing";
-import { useChatActions, useUpdateLabel } from "./chatActions";
+import { useChatActions } from "./chatActions";
 
 export function highlight(text: string, query: string) {
   const q = query.trim();
@@ -82,30 +82,20 @@ function FoldedTeam({ team, urgent, attention }: { team: number; urgent?: AgentS
 }
 
 /**
- * Where its agent works: its folder and branch, `~/projects/vendetta · main`. A narrow row cuts
- * the folder from its start, keeping its last folder; the branch is never cut.
+ * Where its agent works: harness icon, host/machine, and branch (falling back to folder basename
+ * only when there is no branch). Never repeats the worktree folder beside its branch.
  */
-function RowWhere({ checkout, place }: { checkout: Topic["checkout"]; place?: AgentPlace }) {
+function RowWhere({ checkout, place, provider }: { checkout: Topic["checkout"]; place?: AgentPlace; provider?: string }) {
   const where = rowWhere(checkout);
-  if (!where) return null;
-  const cwd = where.head + where.last;
+  const branchOrFolder = where?.branch || where?.last;
+  if (!place && !branchOrFolder && !provider) return null;
+  const titleParts = [place?.full, where ? where.head + where.last : undefined, where?.branch].filter(Boolean);
   return (
-    <span className="row__where" title={[place?.full, cwd, where.branch].filter(Boolean).join(" · ")}>
-      {/* Where it runs leads, whole: the folder gives way first. */}
-      {place && (
-        <>
-          <PlaceMark place={place} symbol={place.sandbox} className="row__where-place" />
-          <span className="row__where-dot"> · </span>
-        </>
-      )}
-      {where.head && (
-        <span className="row__where-head">
-          <bdi>{where.head}</bdi>
-        </span>
-      )}
-      {where.last && <span className="row__where-last">{where.last}</span>}
-      {cwd && where.branch && <span className="row__where-dot"> · </span>}
-      {where.branch && <span className="row__where-branch">{where.branch}</span>}
+    <span className="row__where" title={titleParts.join(" · ") || undefined}>
+      {provider && <ProviderIcon provider={provider} size={11} className="row__where-provider" />}
+      {place && <PlaceMark place={place} symbol={place.sandbox} className="row__where-place" />}
+      {place && branchOrFolder && <span className="row__where-dot"> · </span>}
+      {branchOrFolder && <span className="row__where-branch">{branchOrFolder}</span>}
     </span>
   );
 }
@@ -133,7 +123,7 @@ function useAsking(topic: Topic): string | undefined {
 export const TopicRow = memo(function TopicRow({
   topic: given,
   title,
-  pinned,
+  pinned: _pinned,
   selected,
   onConfirm,
   query,
@@ -148,7 +138,10 @@ export const TopicRow = memo(function TopicRow({
   above = "",
   managedBy,
   elsewhere = false,
+  siblings,
 }: TeamProps & {
+  /** Sibling topic IDs at this level (project top-level or inside a team), enabling drag reorder. */
+  siblings?: string[];
   /** At the top of its own project, a member none of whose managers run there: its oldest manager's chat, named in place of the member tag. */
   managedBy?: string;
   /** Beneath a manager in another project: its own project leads the second line. */
@@ -175,14 +168,13 @@ export const TopicRow = memo(function TopicRow({
   // Another worker's, out of reach: its last state is no longer known, and it is read-only.
   const awayOn = useApp((s) => unreachableWorker(topic, s.endpoints));
   const away = !!awayOn;
-  // Where it runs (#381): before its folder, else beside its name; out of reach, its worker says so instead.
+  // Where it runs (#381): on the meta line with harness and branch; out of reach, its worker says so instead.
   const place = useMemo(() => (away ? undefined : topicPlace(topic)), [away, topic]);
-  const hasWhere = !!rowWhere(topic.checkout);
+  const historyProvider = useApp((s) => (!topic.provider ? s.history?.find((e) => e.topic === topic.id)?.provider : undefined));
+  const provider = topic.provider ?? historyProvider;
   const unreadCount = useApp((s) => chat.unread(s.state, topic.id));
   // A draft of only attachments says what they are.
   const draft = useApp((s) => s.drafts[topic.id] ?? s.draftMedia[topic.id]);
-  // Its agent runs an older build of its harness: quiet words beside its status.
-  const update = useUpdateLabel(topic);
   const busy = useApp((s) => (s.deleting.has(topic.id) ? "Deleting" : s.stopping.has(topic.id) || s.forceStopping.has(topic.id) || topic.stoppingMs !== undefined ? "Stopping" : s.restarting.has(topic.id) ? "Restarting" : s.renaming.has(topic.id) ? "Renaming" : undefined));
   const selecting = useApp((s) => !!s.selection) && !!onPick && !topic.master;
   const checked = useApp((s) => !!s.selection?.includes(topic.id));
@@ -192,13 +184,16 @@ export const TopicRow = memo(function TopicRow({
   // Simple mode: no teams, keeping, pins, or declared agents' marks.
   const simple = useApp((s) => s.simple);
   const preview = useApp((s) => chat.rowPreview(s.state, topic.id, topic.state));
-  // A manager whose team works says so over its last words: it has not finished.
   // At its usage limit, the row says so and when it resets, over its last words.
+  // For a manager whose team is working, the green manager icon signifies it so the preview stays readable.
   const limited = !away && topic.state === "limited";
-  const subtitle = (!away && needsAttention(topic.state)) || limited || draft ? undefined : away ? preview : topic.state === "team_working" ? stateLabel.team_working : (preview ?? stateLabel[topic.state]);
+  const managerIcon = isManager(topic) && !handSet(topic.avatar) && !simple;
+  const subtitle = (!away && needsAttention(topic.state)) || limited || draft ? undefined : away ? preview : topic.state === "team_working" ? (managerIcon ? (preview ?? stateLabel.idle) : stateLabel.team_working) : (preview ?? stateLabel[topic.state]);
   // The second line is the state itself, not the agent's words: it takes the state's tone.
-  const stateWords = !away && (topic.state === "running" || topic.state === "idle" || topic.state === "team_working") && subtitle === stateLabel[topic.state];
+  const stateWords = !away && (topic.state === "running" || topic.state === "idle" || (topic.state === "team_working" && !managerIcon)) && subtitle === stateLabel[topic.state];
   const asking = useAsking(topic);
+  const [dragOver, setDragOver] = useState(false);
+  const canDrag = !selecting && !simple && !topic.master && !!siblings && siblings.length > 1;
   const body = (
     <>
       {selecting && (
@@ -219,10 +214,7 @@ export const TopicRow = memo(function TopicRow({
           <span className="row__marks">
             {/* The place names the sandbox: its mark shows only while down, unnamed. */}
             {sandboxDown(topic.sandbox) && <SandboxMark sandbox={topic.sandbox} named={false} className="row__sandbox" />}
-            {/* Its worker at a glance, before its place; hovering names it. */}
-            {topic.worker && <WorkerIcon worker={topic.worker} />}
             {awayOn && <WorkerMark names={[awayOn.name]} unreachable symbol={false} className="row__sandbox" />}
-            {place && !hasWhere && <PlaceMark place={place} symbol={place.sandbox} className="row__sandbox" />}
             <SharedMark shared={topic.shared} className="row__shared" />
             <SharesMark shares={topic.shares} className="row__shared" />
             {topic.muted && <MutedMark className="row__muted" />}
@@ -233,21 +225,21 @@ export const TopicRow = memo(function TopicRow({
             {busy && <Spinner size={12} label={busy} className="row__busy" />}
           </span>
           <span className="row__end">
-            {pinned && !simple && <Pin size={12} className="row__pin" aria-label="Pinned" />}
             <UnreadBadge count={unreadCount} muted={topic.muted} />
           </span>
         </span>
         <span className="row__bottom">
-          {/* The name keeps the first line: its project when away from it, then its team tag, lead the second. */}
+          {/* The name keeps the first line: its project when away from it, then its member tag, lead the second.
+              A manager's avatar already shows the manager icon (green when team working). */}
           {elsewhere && !simple && <ElsewhereTag topic={topic.id} className="line-tag" />}
           {!simple &&
             (managedBy ? (
               <>
-                <TeamTags topic={topic.id} part="manager" className="line-tag" />
+                {!managerIcon && <TeamTags topic={topic.id} part="manager" className="line-tag" />}
                 <ManagedByTag manager={managedBy} className="line-tag" />
               </>
             ) : (
-              <TeamTags topic={topic.id} under={under} opens className="line-tag" />
+              <TeamTags topic={topic.id} under={under} part={managerIcon ? "member" : undefined} opens className="line-tag" />
             ))}
           {topic.start ? (
             // A new agent's start, as its chat says it; the first message waits under it.
@@ -275,12 +267,11 @@ export const TopicRow = memo(function TopicRow({
           {folded && team !== undefined && <FoldedTeam team={team} urgent={urgent} attention={attention} />}
           {!topic.start && <DeletesIn deletesMs={topic.deletesMs} className="row__deletes" />}
           <StaleFor staleMs={topic.staleMs} className="row__stale" />
-          {update && <span className="stale-for row__update">{update}</span>}
           {/* Simple says it in words, where the countdown would be. */}
           {topic.reloadPending && simple && <ReloadMark words className="row__reload" />}
           {latest && <span className="row__time num">{age(latest.ts)}</span>}
         </span>
-        <RowWhere checkout={topic.checkout} place={place} />
+        <RowWhere checkout={topic.checkout} place={place} provider={!simple ? provider : undefined} />
         {asking && <span className={cx("row__ask", "q-inset", topic.state === "approval" && "is-call")}>{asking}</span>}
       </span>
     </>
@@ -288,11 +279,27 @@ export const TopicRow = memo(function TopicRow({
   return (
     <div
       // While choosing, only the chosen rows stand out.
-      className={cx("row", selected && !selecting && "is-selected", unreadCount > 0 && "is-unread", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", swipe.className)}
+      className={cx("row", selected && !selecting && "is-selected", unreadCount > 0 && "is-unread", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && "is-drag-over", swipe.className)}
       ref={swipe.ref}
       style={depth > 0 ? { ...swipe.style, "--depth": depth } as React.CSSProperties : swipe.style}
       data-depth={depth || undefined}
       data-flip={[...above.split("\n").filter(Boolean), topic.id].join("/")}
+      draggable={canDrag || undefined}
+      onDragStart={canDrag ? (event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/x-vendetta-topic", topic.id); } : undefined}
+      onDragOver={canDrag ? (event) => { if (!event.dataTransfer.types.includes("text/x-vendetta-topic")) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDragOver(true); } : undefined}
+      onDragLeave={canDrag ? () => setDragOver(false) : undefined}
+      onDrop={canDrag ? (event) => {
+        setDragOver(false);
+        const dragged = event.dataTransfer.getData("text/x-vendetta-topic");
+        if (!dragged || dragged === topic.id || !siblings || !siblings.includes(dragged)) return;
+        event.preventDefault();
+        const next = siblings.filter((id) => id !== dragged);
+        const targetIndex = next.indexOf(topic.id);
+        if (targetIndex < 0) return;
+        next.splice(targetIndex, 0, dragged);
+        void store.reorderAgents(next);
+      } : undefined}
+      onDragEnd={canDrag ? () => setDragOver(false) : undefined}
       onContextMenu={selecting ? undefined : actions.onContextMenu}
       onPointerDown={(event) => {
         swipe.onPointerDown(event);

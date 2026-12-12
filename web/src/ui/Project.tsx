@@ -74,8 +74,7 @@ export function Project({ project }: { project: string }) {
   const rows = useMemo(() => matchingRows(all, query), [all, query]);
   const searching = query.trim() !== "";
   const topics = rows.map((r) => r.topic);
-  // A team with anyone still running, or declared by a file, stays live whole; the rest ended.
-  const { live, ended: exited } = useMemo(() => chat.liveAndEnded(rows), [rows]);
+  // One unified list of all project chats (live and exited together; status dot distinguishes them).
   /** Simple shows the newest few and every chat that works or needs the owner, until asked for all. */
   const [allChats, setAllChats] = useState(false);
   useEffect(() => setAllChats(false), [project]);
@@ -93,18 +92,22 @@ export function Project({ project }: { project: string }) {
   const expanded = allChats || searching;
   const simpleShown = expanded ? [...simpleList.shown, ...simpleList.hidden].sort((a, b) => chat.activity(state, b) - chat.activity(state, a)) : simpleList.shown;
   const flat = (list: Topic[]) => ({ rows: list.map((topic) => ({ topic, depth: 0 })), teams: new Map() as ReturnType<typeof foldTeams>["teams"] });
-  const shownLive = simple ? flat(simpleShown) : foldTeams(live, foldedTeams);
-  const shownExited = simple ? flat([]) : foldTeams(exited, foldedTeams);
+  const shownAll = simple ? flat(simpleShown) : foldTeams(rows, foldedTeams);
   const moreChats = simple && !expanded ? simpleList.hidden.length : 0;
   // Declared agents no chat shows yet sit among the agents, in their declared teams, as on iOS.
   const chatOfKey = useMemo(() => new Map((history ?? []).flatMap((e) => (e.topic ? [[e.conversationKey, e.topic] as [string, string]] : []))), [history]);
   const placed = simple
-    ? shownLive.rows.map((row) => ({ kind: "chat" as const, row }))
-    : placeDeclared(shownLive.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query));
+    ? shownAll.rows.map((row) => ({ kind: "chat" as const, row }))
+    : placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query));
+  const siblingsFor = (list: readonly chat.TreeRow[], target: chat.TreeRow): string[] => {
+    const parent = target.depth > 0 ? target.above?.at(-1) : undefined;
+    return list.filter((r) => r.depth === target.depth && (target.depth === 0 || r.above?.at(-1) === parent)).map((r) => r.topic.id);
+  };
   const row =
-    (teams: typeof shownLive.teams) =>
-    ({ topic, depth, above, managedBy, elsewhere }: chat.TreeRow) =>
-      simple ? (
+    (teams: typeof shownAll.teams, list: readonly chat.TreeRow[]) =>
+    (r: chat.TreeRow) => {
+      const { topic, depth, above, managedBy, elsewhere } = r;
+      return simple ? (
         // Simple: every chat on its own, an ended one resuming on a tap.
         <TopicRow key={topic.id} topic={topic} title={topic.title} pinned={false} selected={selected === topic.id} onConfirm={setConfirm} query={query} />
       ) : (
@@ -113,16 +116,18 @@ export function Project({ project }: { project: string }) {
           above={above?.join("\n")}
           topic={topic}
           title={topic.title}
-          pinned={pins.chats.includes(topic.id)}
+          pinned={false}
           selected={selected === topic.id}
           onConfirm={setConfirm}
           query={query}
           depth={depth}
           managedBy={managedBy}
           elsewhere={elsewhere}
+          siblings={!searching ? siblingsFor(list, r) : undefined}
           {...teamProps(teams.get(topic.id), true)}
         />
       );
+    };
   // The title's tile wears the project's colour.
   useEffect(() => store.readColors(), []);
   return (
@@ -193,21 +198,13 @@ export function Project({ project }: { project: string }) {
                 {simple ? "Chats" : "Agents"} <span className="num muted">{(simple ? simpleList.shown.length + simpleList.hidden.length : placed.length)}</span>
               </h2>
               <div className="list">
-                {placed.map((p) => (p.kind === "chat" ? row(shownLive.teams)(p.row) : <DeclaredRow key={`${p.file.folder}#${p.agent.id}`} file={p.file} agent={p.agent} depth={p.depth} onConfirm={setConfirm} />))}
+                {placed.map((p) => (p.kind === "chat" ? row(shownAll.teams, shownAll.rows)(p.row) : <DeclaredRow key={`${p.file.folder}#${p.agent.id}`} file={p.file} agent={p.agent} depth={p.depth} onConfirm={setConfirm} />))}
                 {moreChats > 0 && (
                   <button type="button" className="see-all" onClick={() => setAllChats(true)}>
                     <ChevronDown size={15} aria-hidden /> Show {moreChats} more
                   </button>
                 )}
               </div>
-            </section>
-          )}
-          {exited.length > 0 && !simple && (
-            <section className="project-group" aria-label="Exited">
-              <h2>
-                Exited <span className="num muted">{exited.length}</span>
-              </h2>
-              <div className="list">{shownExited.rows.map(row(shownExited.teams))}</div>
             </section>
           )}
           {resumable.length > 0 && !simple && (

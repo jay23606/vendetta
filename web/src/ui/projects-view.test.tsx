@@ -60,13 +60,13 @@ test("lists projects with their agents by state, remembered, and opens one to it
   await waitFor(() => expect(names()).toEqual(["acme-art.shop", "shop"]));
   await user.clear(search());
   await waitFor(() => expect(names()).toEqual(every));
-  // Entered: its agents as the tree lists them, live first, then exited.
+  // Entered: its agents in one unified list (O1: newest created_ms first, live and exited together).
   await user.click(projectRow("vendetta").querySelector<HTMLElement>(".row__link")!);
   const titles = () => all(".row__title", groupEl("vendetta")).map((el) => el.textContent);
-  await waitFor(() => expect(titles()).toEqual(["Release notes", "Fix the HUD resize", "Resumed audit", "Web client parity", "Health check", "Flaky test triage"]));
+  await waitFor(() => expect(titles()).toEqual(["Fix the HUD resize", "Resumed audit", "Web client parity", "Release notes", "Health check", "Flaky test triage"]));
   expect(all(".row--member", groupEl("vendetta"))).toHaveLength(2);
   expect(all(".row--member .team-tag", groupEl("vendetta"))).toHaveLength(0);
-  expect(all(".list__label", groupEl("vendetta")).map((el) => el.textContent)).toEqual(["Exited"]);
+  expect(all(".list__label", groupEl("vendetta")).map((el) => el.textContent)).toEqual(["Resume"]);
   expect(groupEl("vendetta").querySelector(".project__toggle .state-counts")).toHaveAttribute("aria-label", "1 approval required, 1 question waiting, 1 running, 1 starting, 2 exited");
   // A search inside filters its agents: a member without its manager wears its tag.
   const inside = () => screen.getByRole("searchbox", { name: "Search agents in the project" });
@@ -75,12 +75,12 @@ test("lists projects with their agents by state, remembered, and opens one to it
   expect(all(".row", groupEl("vendetta")).find((el) => el.textContent?.includes("Web client parity"))!.querySelector(".team-tag--member")).toHaveTextContent("Fix the HUD resize");
   await user.clear(inside());
   // Opening an agent keeps the project open; reloading too.
-  await waitFor(() => expect(titles()[0]).toBe("Release notes"));
+  await waitFor(() => expect(titles()[0]).toBe("Fix the HUD resize"));
   const release = all(".row", groupEl("vendetta")).find((el) => el.querySelector(".row__title")?.textContent === "Release notes")!;
   await user.click(release.querySelector<HTMLElement>(".row__link")!);
   await screen.findByRole("main", { name: "Release notes" });
   await reloadApp();
-  await waitFor(() => expect(titles()[0]).toBe("Release notes"));
+  await waitFor(() => expect(titles()[0]).toBe("Fix the HUD resize"));
   // Back to the projects.
   await user.click(screen.getByRole("button", { name: "Back to projects" }));
   await waitFor(() => expect(names()[1]).toBe("vendetta"));

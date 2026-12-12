@@ -49,6 +49,8 @@ export interface ChatState {
   progress: Record<string, Wire.Progress>;
   /** Queued messages a server restart dropped before they were sent. */
   droppedQueues: Record<string, QueueItem[]>;
+  /** The owner's manual agent order, as topic IDs. */
+  order: string[];
 }
 
 // MARK: The engine
@@ -105,6 +107,7 @@ interface Report {
   queues?: Record<string, MessageQueue>;
   progress?: Record<string, Wire.Progress>;
   dropped?: Record<string, QueueItem[]>;
+  order?: string[];
   chats: ChatReport[];
   failed?: string[];
   upto?: number | null;
@@ -134,6 +137,7 @@ function project(state: ChatState, report: Report): ChatState {
     !report.queues &&
     !report.progress &&
     !report.dropped &&
+    !report.order &&
     !report.chats.length;
   if (same) return state;
   const next: ChatState = { ...state, ...scalars };
@@ -146,6 +150,7 @@ function project(state: ChatState, report: Report): ChatState {
   if (report.queues) next.queues = report.queues;
   if (report.progress) next.progress = report.progress;
   if (report.dropped) next.droppedQueues = report.dropped;
+  if (report.order) next.order = report.order;
   if (report.chats.length) {
     next.messages = { ...state.messages };
     for (const chat of report.chats) {
@@ -192,6 +197,7 @@ export function emptyState(): ChatState {
     queues: {},
     progress: {},
     droppedQueues: {},
+    order: [],
   });
 }
 
@@ -409,7 +415,7 @@ function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, 
 }
 
 /** The state with the lists the app reads itself (people, shares, jobs) changed. */
-export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs">>): ChatState {
+export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs" | "order">>): ChatState {
   return own(engineOf(state), { ...state, ...lists });
 }
 
@@ -897,12 +903,13 @@ export function tree(state: ChatState, filter = "", exited = true, options: { st
   const built = JSON.parse(
     kit.treeBuild(
       JSON.stringify({
-        topics: topics.map((t) => ({ id: t.id, title: t.title, state: t.state, group: t.group, master: t.master, managers: t.managers ?? [], activity: activity(state, t), declared: !!t.declared, start: !!t.start, unread: unreadExited(state, t), place: topicPlace(t)?.full ?? "" })),
+        topics: topics.map((t) => ({ id: t.id, title: t.title, state: t.state, group: t.group, master: t.master, managers: t.managers ?? [], activity: activity(state, t), createdMs: t.createdMs, declared: !!t.declared, start: !!t.start, unread: unreadExited(state, t), place: topicPlace(t)?.full ?? "" })),
         groups: Object.values(state.groups).map((g) => [g.id, groupTitle(g)]),
         filter,
         exited,
         starting: [...starting],
         project: options.project ?? null,
+        order: state.order,
       }),
     ),
   ) as { master: number | null; sections: { id: string; title: string; rows: [number, number, { managedBy?: number; elsewhere?: boolean }?][] }[] };
@@ -967,7 +974,7 @@ export function arrangeTree(tree: Tree, pins: { projects: string[]; chats: strin
       return [topics.push(row.topic) - 1, row.depth];
     }),
   }));
-  const arranged = JSON.parse(kit.treeArrange(JSON.stringify({ sections, ids: topics.map((t) => t.id), projects: pins.projects, chats: pins.chats }))) as { id: string; rows: [number, number][] }[];
+  const arranged = JSON.parse(kit.treeArrange(JSON.stringify({ sections, ids: topics.map((t) => t.id), projects: pins.projects, chats: [] }))) as { id: string; rows: [number, number][] }[];
   const byId = new Map(tree.sections.map((section) => [section.id, section]));
   return { master: tree.master, sections: arranged.map((section) => withRows(byId.get(section.id)!, fromKitRows(section.rows, topics, source))) };
 }

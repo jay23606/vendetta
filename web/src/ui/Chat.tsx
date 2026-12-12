@@ -13,7 +13,7 @@ import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, LimitedWords, StateGlyph, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, SandboxMark, Menu, ProviderIcon, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, WorkerIcon, WorkerMark, cx, separator, useMenu } from "./common";
+import { Button, ChatMark, Chip, LimitedWords, ManagerMark, StateGlyph, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, SandboxMark, Menu, ProviderIcon, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, WorkerMark, cx, separator, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -24,7 +24,7 @@ import { GROWING_TEXT, OPENING_TEXT, filling } from "./opening";
 import { PageViewer } from "./Pages";
 import { PinnedStrip } from "./Pins";
 import { SubagentStrip } from "./Subagents";
-import { chatTarget, deleteConfirmation, renameConfirmation, restartAgent, restartItem, restartable, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
+import { chatTarget, deleteConfirmation, renameConfirmation, restartItem, restartable, stopConfirmation, stopItem, useStopControl, useUpdateLabel } from "./chatActions";
 import { NewChat } from "./NewChat";
 import { TeamChoicesDialog } from "./TeamChoices";
 import { UsageDialog } from "./Usage";
@@ -191,7 +191,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const awayNote = useApp((s) => (away ? (s.endpoints?.unreachableNote(away.name) ?? "") : ""));
   const received = useReceived(shared ? info?.group : undefined);
   const [sharing, setSharing] = useState(false);
-  const provider = useApp((s) => (topic ? s.history?.find((e) => e.topic === topic)?.provider : undefined));
+  const historyProvider = useApp((s) => (topic && !info?.provider ? s.history?.find((e) => e.topic === topic)?.provider : undefined));
+  const provider = info?.provider ?? historyProvider;
   const stoppedEntry = useApp((s) => (topic && shared && info?.sandbox?.state === "stopped" ? s.history?.find((e) => e.topic === topic && e.exited) : undefined));
   const unreadCount = useApp((s) => unread(s.state, topic));
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
@@ -597,7 +598,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           separator,
           ...(info?.declared && startable(info.declared) ? [{ label: "Start agent", icon: <Play size={15} />, disabled: starting, onSelect: () => void store.startDeclared(info.declared!.folder, info.declared!.id, name) }] : []),
           // On the harness build a launch starts now.
-          ...(restartable(info, !!away) ? [restartItem(topic, restarting, setConfirm)] : []),
+          ...(restartable(info, !!away) ? [restartItem(topic, restarting, setConfirm, updateLabel)] : []),
           // A starting agent cannot be stopped: Delete ends its start.
           ...((simple && info?.state !== "running" && info?.state !== "starting") || info?.start || away ? [] : [stopItem(topic, stopControl, {
             label: info?.declared ? "Pause agent" : "Stop agent",
@@ -670,31 +671,23 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       }}
     >
       <header className="chat__head">
-        <ChatMark master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} team={isManager(info)} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
+        {isManager(info) && !simple && topic ? (
+          <ManagerMark topic={topic} state={info?.state} dim={!!away || sandboxDown(info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
+        ) : (
+          <ChatMark master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} team={isManager(info)} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
+        )}
         <div className="chat__title">
           <div className="chat__name" ref={nameRow}>
             <h1 ref={title}>{name}</h1>
-            {!tagBelow && <TeamTags topic={topic} opens className="chat__tag" />}
+            {!tagBelow && <TeamTags topic={topic} part="member" opens className="chat__tag" />}
             {/* Its place below names the sandbox. */}
             <SandboxMark sandbox={simple ? simpleSandbox(info?.sandbox) : info?.sandbox} named={false} />
-            {/* Its worker at a glance; hovering names it. */}
-            {info?.worker && <WorkerIcon worker={info.worker} size={13} className="chat__worker" />}
             {away && <WorkerMark names={[away.name]} unreachable symbol={false} />}
             <SharedMark shared={shared} />
             <DeclaredMark declared={info?.declared} />
             {info?.muted && (
               <span className="chat__chip" role="img" aria-label="Muted" title="Muted: no notifications but its alerts">
                 <Chip active icon={<BellOff size={12} aria-hidden />}>Muted</Chip>
-              </span>
-            )}
-            {info?.kept && (
-              <span className="chat__chip" role="img" aria-label="Kept" title="Kept: never deleted automatically">
-                <Chip active icon={<Bookmark size={12} aria-hidden />}>Kept</Chip>
-              </span>
-            )}
-            {info?.ephemeral && (
-              <span className="chat__chip" role="img" aria-label="Ephemeral" title="Ephemeral: deleted after a while idle">
-                <Chip active icon={<Flame size={12} aria-hidden />}>Ephemeral</Chip>
               </span>
             )}
             {info?.reloadPending && (
@@ -705,24 +698,23 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             {busy && <Spinner size={13} label={busy} className="chat__busy" />}
           </div>
           <p>
-            {tagBelow && <TeamTags topic={topic} opens className="chat__tag line-tag" />}
+            {tagBelow && <TeamTags topic={topic} part="member" opens className="chat__tag line-tag" />}
             {info ? (
               <>
-                {/* Simple says only that the agent works or needs you; ready and not running look alike. */}
+                {/* Simple says only that the agent works or needs you; ready and not running look alike.
+                    For a manager whose team is working, the green manager icon signifies it. */}
                 {away ? (
                   <span className="chat__state">Unreachable</span>
                 ) : info.start ? (
                   <StartStatus start={info.start} className="chat__state" />
-                ) : !(simple && simpleState(info.state) === "idle") && (
+                ) : !(simple && simpleState(info.state) === "idle") && !(isManager(info) && !simple && info.state === "team_working") && (
                   <>
                     <StateGlyph state={simple ? simpleState(info.state) : info.state} size={8} />
                     <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : simple && info.state === "starting" ? "Starting…" : stateLabel[simple ? simpleState(info.state) : info.state]}</span>
                   </>
                 )}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
-                {updateLabel && <span className="chat__update">{updateLabel}</span>}
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
-                {project && <span className="chat__project">{project}</span>}
                 {place && (
                   <span className="chat__place" title={`Runs on ${place.full}`}>
                     {place.full}
@@ -762,11 +754,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               Start
             </Button>
           )}
-          {updateLabel && topic && restartable(info, !!away) && (
-            <Button size="sm" icon={<RefreshCw size={14} />} busy={restarting} onClick={() => void restartAgent(topic, setConfirm)}>
-              Restart
-            </Button>
-          )}
           {stoppedEntry && can("resume") && !away && (
             <Button size="sm" icon={<Play size={14} />} onClick={() => void store.resumeAgent(stoppedEntry)}>
               Start
@@ -787,7 +774,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               onClick={() => store.toggleInspector()}
             />
           )}
-          <Button variant="ghost" label="More" icon={<MoreHorizontal size={18} />} onClick={menu.fromButton} />
+          <span className="chat__more-wrap">
+            <Button variant="ghost" label={updateLabel && topic && restartable(info, !!away) ? "More (1 update available)" : "More"} icon={<MoreHorizontal size={18} />} onClick={menu.fromButton} />
+            {updateLabel && topic && restartable(info, !!away) && (
+              <span className="more-badge" title={updateLabel} aria-hidden>1</span>
+            )}
+          </span>
         </div>
         )}
         {menu.at && <Menu items={menuItems} at={menu.at} onClose={menu.close} />}

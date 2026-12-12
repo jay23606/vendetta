@@ -1021,11 +1021,18 @@ export function ProjectTile({ project, state, className }: { project: string; st
   );
 }
 
-/** A manager's mark: the team glyph in its colour on a tile tinted with it, its state at the corner. */
+/** A manager's mark: the team glyph in its colour on a tile tinted with it; turns green when its team is working. */
 export function ManagerMark({ topic, state, dim }: { topic: string; state?: AgentState; dim?: boolean }) {
   const color = useManagerColor(topic);
+  const teamWorking = state === "team_working";
   return (
-    <RowMark state={state} dim={dim} className={cx("q-tile", "manager-mark", ...colored(color))} style={colorStyle(color)} icon={<Users size={16} fill="currentColor" strokeWidth={1.5} />} />
+    <RowMark
+      state={teamWorking ? undefined : state}
+      dim={dim}
+      className={cx("q-tile", "manager-mark", teamWorking && "is-team-working", ...colored(color))}
+      style={colorStyle(color)}
+      icon={<Users size={16} fill="currentColor" strokeWidth={1.5} />}
+    />
   );
 }
 
