@@ -221,7 +221,8 @@ test("swiping the calendar left shows the next day, right the one before; a vert
 });
 
 test("a finger drags a pin by its grip to a new place", async ({ page }) => {
-  await open(page, "#/", { pins: JSON.stringify({ projects: ["alpha", "beta", "gamma"] }) });
+  await open(page);
+  await fetch(`${MOCK}/pinned`, { method: "POST", body: JSON.stringify({ projects: ["alpha", "beta", "gamma"] }) });
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Edit pins" }).click();
   const names = page.getByRole("dialog").locator(".pins__name");
@@ -234,7 +235,8 @@ test("a finger drags a pin by its grip to a new place", async ({ page }) => {
   const height = (await page.getByRole("dialog").locator(".pins__item").first().boundingBox())!.height;
   await swipe(page, from, 0, Math.round(height * 2.2));
   await expect(names).toHaveText(["beta", "gamma", "alpha"]);
-  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("vendetta.pins")))!).projects).toEqual(["beta", "gamma", "alpha"]);
+  // The worker keeps the order, for every device.
+  await expect.poll(async () => (await (await fetch(`${MOCK}/pinned`)).json()).projects).toEqual(["beta", "gamma", "alpha"]);
 });
 
 test("on a phone the Overview's lanes are pages a finger swipes between, the tab's underline following", async ({ page }) => {

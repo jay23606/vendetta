@@ -38,8 +38,8 @@ test("a chat that moves up glides from where it was to where it is, steadily, an
   const above = (await row(page, "Checkout copy").boundingBox())!.y;
   expect(before).toBeGreaterThan(above);
   await trace(page, "Product photos", 1200);
-  // A new reply makes it the project's most recent: it moves above Checkout copy.
-  await fetch(`${MOCK}/say?topic=t5&text=${encodeURIComponent("Cropped all of them.")}`);
+  // Pinned, on this device or another, it leads its project: it moves above Checkout copy.
+  await fetch(`${MOCK}/pinned`, { method: "POST", body: JSON.stringify({ agents: ["t5"] }) });
   await expect.poll(async () => (await photos.boundingBox())!.y, { timeout: 5000 }).toBeLessThan(above + 1);
   const seen = await frames(page);
   const after = (await photos.boundingBox())!.y;
@@ -66,7 +66,7 @@ test("with reduced motion a chat that moves still glides, as the owner asked", a
   const photos = row(page, "Product photos");
   const above = (await row(page, "Checkout copy").boundingBox())!.y;
   await trace(page, "Product photos", 1000);
-  await fetch(`${MOCK}/say?topic=t5&text=${encodeURIComponent("Cropped all of them.")}`);
+  await fetch(`${MOCK}/pinned`, { method: "POST", body: JSON.stringify({ agents: ["t5"] }) });
   await expect.poll(async () => (await photos.boundingBox())!.y, { timeout: 5000 }).toBeLessThan(above + 1);
   expect((await frames(page)).filter((f) => f.moving).length).toBeGreaterThan(3);
 });

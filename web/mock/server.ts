@@ -30,7 +30,7 @@ import { clearColors } from "./colors";
 import { handleFetch, handleGetMessage, handleNarrate, handleOlder, handleRetryHistory, historyRetry, olderDelay, olderRequests, handlePress, handleQueue, handleRead, handleSend, receipt, releaseTurns, resetTurns, turnHold } from "./chat";
 import { handlePage, handleTimer, pageStateRoute, watches } from "./pages";
 import { pinFile, resetHome } from "./home";
-import { handlePins, resetPins, setPins } from "./pins";
+import { handlePins, pinnedField, resetPins, setPins } from "./pins";
 import { commandApproval, commandFeed, commandLog, handleCommand, handleTranscribe, resetCommand, transcribed, transcripts } from "./command";
 import { handleUi, resetUi, sendUi, uiRoute } from "./ui";
 import { secretCardRoute } from "./secrets";
@@ -226,8 +226,10 @@ const served = Bun.serve({
       resetLink();
       return new Response("empty");
     }
-    if (url.pathname === "/pinned" && request.method === "POST") {
-      // The owner's pins change elsewhere: `{agents?, projects?}`, each list whole; every device gets the `pinned` event.
+    if (url.pathname === "/pinned") {
+      // The owner's pins as the worker keeps them; a POST changes them elsewhere: `{agents?, projects?}`,
+      // each list whole, and every device gets the `pinned` event.
+      if (request.method !== "POST") return Response.json(pinnedField().pinned);
       return request.json().then((next: { agents?: string[]; projects?: string[] }) => (setPins(next), new Response("pinned")));
     }
     if (url.pathname === "/group") {
