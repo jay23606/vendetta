@@ -733,6 +733,7 @@ impl State {
             }
         }
         self.sync_order();
+        self.sync_pins();
     }
 
     /// Replaces the canonical conversation-key order from the worker and emits
@@ -744,6 +745,12 @@ impl State {
 
     /// Maps the canonical conversation-key order to this endpoint's live/bound topic IDs.
     pub(crate) fn topic_order(&self) -> Vec<String> {
+        self.topics_of(&self.order_keys)
+    }
+
+    /// Conversation keys as this endpoint's live or bound chats, in their
+    /// order, once each; a key no chat has is left out.
+    fn topics_of(&self, keys: &[String]) -> Vec<String> {
         let mut by_key: HashMap<&str, &str> = HashMap::with_capacity(self.conversation_keys.len());
         for (topic, key) in &self.conversation_keys {
             if self
@@ -757,7 +764,7 @@ impl State {
         }
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        for key in &self.order_keys {
+        for key in keys {
             if let Some(&topic) = by_key.get(key.as_str())
                 && seen.insert(topic)
             {
@@ -765,6 +772,29 @@ impl State {
             }
         }
         out
+    }
+
+    /// Replaces the owner's pins from the worker and emits a `pinned` event
+    /// if what the apps see of them changed.
+    pub(crate) fn set_owner_pins(&mut self, pins: vendetta_protocol::rpc::teams::Pins) {
+        self.owner_pins = pins;
+        self.sync_pins();
+    }
+
+    /// The owner's pins as the apps see them: agents as their chats.
+    pub(crate) fn topic_pins(&self) -> wire::Pinned {
+        wire::Pinned {
+            agents: self.topics_of(&self.owner_pins.agents),
+            projects: self.owner_pins.projects.clone(),
+        }
+    }
+
+    fn sync_pins(&mut self) {
+        let next = self.topic_pins();
+        if next != self.shown_owner_pins {
+            self.shown_owner_pins.clone_from(&next);
+            self.emit(json!({"type": "pinned", "agents": next.agents, "projects": next.projects}));
+        }
     }
 
     fn sync_order(&mut self) {

@@ -331,6 +331,7 @@ impl State {
             self_worker: self.worker_id.clone(),
             home: self.home_pins(),
             order: self.topic_order(),
+            pinned: self.topic_pins(),
         }
     }
 
@@ -368,6 +369,8 @@ impl State {
             home: Vec<wire::HomePin>,
             #[serde(skip_serializing_if = "Vec::is_empty")]
             order: Vec<String>,
+            #[serde(skip_serializing_if = "wire::Pinned::is_empty")]
+            pinned: wire::Pinned,
         }
         let frame = Frame {
             kind: "snapshot",
@@ -403,6 +406,7 @@ impl State {
             self_worker: self.worker_id.as_deref(),
             home: self.home_pins(),
             order: self.topic_order(),
+            pinned: self.topic_pins(),
         };
         serde_json::to_string(&frame).expect("wire types serialize")
     }

@@ -120,6 +120,7 @@ fn snapshot(epoch: &str, seq: u64, topics: Vec<wire::Topic>, messages: Vec<Messa
             workers: Vec::new(),
             self_worker: None,
             order: Vec::new(),
+            pinned: Default::default(),
             home: Vec::new(),
         },
     )

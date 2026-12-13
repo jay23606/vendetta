@@ -1182,3 +1182,71 @@ fn listed_agents_give_their_chats_state_and_unknown_ones_none() {
     assert_eq!(states["running"].turn_started_ms, Some(1_000));
     assert_eq!(states.len(), 4);
 }
+
+#[test]
+fn pin_names_a_chats_conversation_or_a_project_to_the_worker() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let calls = fake_control(socket_path.clone(), |method, params| match method {
+        "set_pin" if params.get("agent").is_some() => Some(Ok(
+            json!({"agents": [params["agent"], "conv-elsewhere"], "projects": []}),
+        )),
+        "set_pin" => Some(Ok(json!({"agents": [], "projects": [params["project"]]}))),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let thread = app.create("✓ omp / Worker", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-native-owner.json"),
+        json!({"topics":[{"conversation_key":"conv-omp","destination":{"channel":"app","thread":thread}}]})
+            .to_string(),
+    )
+    .unwrap();
+    fixture.hub.lock().set_chats(vec![crate::app::BoundChat {
+        topic: thread.clone(),
+        conversation_key: "conv-omp".into(),
+        ..Default::default()
+    }]);
+    let (mut socket, _, _) = pair(&fixture);
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"p","action":"pin","args":{"topic":thread,"pinned":true}}),
+    );
+    // Every device hears the pins, the conversation as its chat.
+    let event = next_of(&mut socket, "pinned");
+    assert_eq!(event["agents"], json!([thread]), "{event}");
+    let reply = next_of(&mut socket, "agents_result");
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["value"], json!({"agents": [thread], "projects": []}));
+    write(
+        &mut socket,
+        json!({"type":"projects","request":"q","action":"pin","args":{"project":"web","pinned":true,"before":"ios"}}),
+    );
+    let reply = next_of(&mut socket, "projects_result");
+    assert_eq!(
+        reply["value"],
+        json!({"agents": [], "projects": ["web"]}),
+        "{reply}"
+    );
+    // A chat with no conversation behind it is refused before the worker.
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"n","action":"pin","args":{"topic":"t999","pinned":true}}),
+    );
+    assert_eq!(next_of(&mut socket, "error")["id"], "n");
+    let calls = calls.lock().unwrap();
+    assert_eq!(
+        *calls,
+        [
+            (
+                "set_pin".to_owned(),
+                json!({"agent": "conv-omp", "pinned": true})
+            ),
+            (
+                "set_pin".to_owned(),
+                json!({"project": "web", "pinned": true, "before": "ios"})
+            ),
+        ]
+    );
+}

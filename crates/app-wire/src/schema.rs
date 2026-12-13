@@ -41,7 +41,7 @@ wire_types! {
     FileSchedule, ProjectFileState, DeclaredAgent, DeclaredState, TopicWorker, AgentSandbox,
     Refusal, Topic, TopicBackground, Pin, HomePin, Home, ToolCall, Subagent, SubagentStatus,
     Avatar, QueueItem, Queue, Features, VoiceCallPhase, VoiceCallEnd, VoiceCallStart,
-    VoiceCallStarted, VoiceCall, VoiceCallFocus, VoiceCallProvider, VoiceCallStop, Harness, HarnessLogo, Harnesses, Snapshot,
+    VoiceCallStarted, VoiceCall, VoiceCallFocus, VoiceCallProvider, VoiceCallStop, Harness, HarnessLogo, Harnesses, Snapshot, Pinned,
     WorkerAddress, WorkerState, Older, OlderResult, Welcome, HistoryEntry, ProjectChoices,
     ProjectChoice, ProjectPlace, PlaceKind, ProjectRefusal, ProjectCheckout, StaleBuild, TopicCheckout,
     LaunchChoice, LaunchProvider, LaunchModel, AgentChoiceChange, TeamChoices, UploadKind,

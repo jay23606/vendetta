@@ -808,7 +808,7 @@ pub(super) fn handle(
                 }
                 // Mute is the owner's own; whatever else changes another
                 // worker's chat is refused here, before it is recorded.
-                if kind == "agents" && action != "mute" && action != "reorder" {
+                if kind == "agents" && !matches!(action.as_str(), "mute" | "reorder" | "pin") {
                     for topic in named_chats(args) {
                         refuse_elsewhere(shared, topic)?;
                     }
@@ -979,6 +979,19 @@ fn command_request(
             request,
             action.to_owned(),
             move |worker| mute(worker, arguments),
+        )?;
+        return Ok(None);
+    }
+    if kind == "agents" && action == "pin" {
+        let arguments = pin_args(shared, args)?;
+        spawn_request_as(
+            shared,
+            connection,
+            recorded,
+            kind,
+            request,
+            action.to_owned(),
+            move |worker| pin(worker, arguments),
         )?;
         return Ok(None);
     }

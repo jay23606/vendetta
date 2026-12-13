@@ -1,5 +1,5 @@
 //! Agent requests from the app, each a worker call: create with attachments,
-//! stop, interrupt, delete, rename, mute, keep, teams, and a chat's agent.
+//! stop, interrupt, delete, rename, mute, pin, keep, teams, and a chat's agent.
 use super::*;
 
 pub(super) fn client(shared: &Shared) -> Result<Arc<vendetta_protocol::Client>> {
@@ -151,6 +151,44 @@ pub(super) fn mute(shared: &Shared, arguments: MuteAgents) -> Result<Value> {
         .next()
         .context("Invalid mute receipt")?;
     Ok(json!({"conversation_key": conversation, "muted": reply.muted}))
+}
+
+/// The worker's `set_pin` for the agent behind a chat.
+pub(super) fn pin_args(
+    shared: &Shared,
+    args: &Value,
+) -> Result<vendetta_protocol::rpc::teams::SetPin> {
+    let topic = args["topic"].as_str().context("Missing chat")?;
+    let pinned = args["pinned"].as_bool().context("Missing pinned")?;
+    let conversation = chat_binding(shared, topic)
+        .and_then(|binding| binding["conversation_key"].as_str().map(str::to_owned))
+        .context("That chat has no agent to pin")?;
+    Ok(vendetta_protocol::rpc::teams::SetPin {
+        agent: Some(conversation),
+        pinned,
+        ..Default::default()
+    })
+}
+
+/// Pins or unpins an agent or a project for the owner, and answers with the
+/// pins as the apps see them: every device gets the `pinned` event.
+pub(super) fn pin(
+    shared: &Shared,
+    arguments: vendetta_protocol::rpc::teams::SetPin,
+) -> Result<Value> {
+    let reply = client(shared)?.request_timeout(&arguments, CALL_TIMEOUT)?;
+    Ok(pinned(shared, reply))
+}
+
+/// The worker's pins taken by the hub, and as the apps see them.
+pub(super) fn pinned(shared: &Shared, pins: vendetta_protocol::rpc::teams::Pins) -> Value {
+    let pinned = {
+        let mut state = shared.hub.lock();
+        state.set_owner_pins(pins);
+        state.topic_pins()
+    };
+    shared.hub.changed.notify_all();
+    json!({"agents": pinned.agents, "projects": pinned.projects})
 }
 
 /// The worker's `set_agent_order` for sibling chats named by topic ID.

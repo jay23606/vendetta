@@ -1818,6 +1818,14 @@ export interface WorkerAddress {
 	state: WorkerState;
 }
 
+/** The `pinned` event: the owner's pins, both lists whole, replacing the last. */
+export interface Pinned {
+	/** Pinned agents' chats, as topic IDs, in the order pinned. */
+	agents?: string[];
+	/** Pinned projects by name, in pin order. */
+	projects?: string[];
+}
+
 /** The full state, sent when a device cannot resume from its cursor. */
 export interface Snapshot {
 	epoch: string;
@@ -1856,6 +1864,8 @@ export interface Snapshot {
 	home?: HomePin[];
 	/** The owner's manual agent order, as topic IDs (`order` event). */
 	order?: string[];
+	/** The owner's pins (`pinned` event). */
+	pinned?: Pinned;
 }
 
 /**

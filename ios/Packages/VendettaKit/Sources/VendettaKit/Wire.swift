@@ -2930,6 +2930,19 @@ public struct WireWorkerAddress: Codable, Equatable, Sendable {
 	}
 }
 
+/// The `pinned` event: the owner's pins, both lists whole, replacing the last.
+public struct WirePinned: Codable, Equatable, Sendable {
+	/// Pinned agents' chats, as topic IDs, in the order pinned.
+	public let agents: [String]?
+	/// Pinned projects by name, in pin order.
+	public let projects: [String]?
+
+	public init(agents: [String]?, projects: [String]?) {
+		self.agents = agents
+		self.projects = projects
+	}
+}
+
 /// The full state, sent when a device cannot resume from its cursor.
 public struct WireSnapshot: Codable, Equatable, Sendable {
 	public let epoch: String
@@ -2962,8 +2975,10 @@ public struct WireSnapshot: Codable, Equatable, Sendable {
 	public let home: [WireHomePin]?
 	/// The owner's manual agent order, as topic IDs (`order` event).
 	public let order: [String]?
+	/// The owner's pins (`pinned` event).
+	public let pinned: WirePinned?
 
-	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, groups: [WireGroup], topics: [WireTopic], messages: [WireMessage], root_read: String, queues: [WireQueue], progress: [WireAgentProgress]?, older: [String]?, workers: [WireWorkerAddress]?, self_worker: String?, home: [WireHomePin]?, order: [String]?) {
+	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, groups: [WireGroup], topics: [WireTopic], messages: [WireMessage], root_read: String, queues: [WireQueue], progress: [WireAgentProgress]?, older: [String]?, workers: [WireWorkerAddress]?, self_worker: String?, home: [WireHomePin]?, order: [String]?, pinned: WirePinned?) {
 		self.epoch = epoch
 		self.seq = seq
 		self.device = device
@@ -2980,6 +2995,7 @@ public struct WireSnapshot: Codable, Equatable, Sendable {
 		self.self_worker = self_worker
 		self.home = home
 		self.order = order
+		self.pinned = pinned
 	}
 }
 
