@@ -409,15 +409,28 @@ fn theirs(entry: &mut Value, id: &str, name: &str) {
     let Some(map) = entry.as_object_mut() else {
         return;
     };
-    let theirs = |field: &str| map.get(field).cloned().unwrap_or(Value::Null);
-    let worker = json!({"id": id, "name": name, "pid": theirs("pid"), "pane": theirs("pane"),
-        "window": theirs("window"), "session": theirs("tmux_session_id")});
+    // A history entry has no window, and names its session `tmux_session`.
+    let theirs = |fields: &[&str], none: Value| {
+        fields
+            .iter()
+            .find_map(|field| map.get(*field).filter(|value| !value.is_null()).cloned())
+            .unwrap_or(none)
+    };
+    let worker = json!({"id": id, "name": name, "pid": theirs(&["pid"], json!(0)),
+        "pane": theirs(&["pane"], json!("")), "window": theirs(&["window"], json!("")),
+        "session": theirs(&["tmux_session_id", "tmux_session"], json!(""))});
     for field in ["pid", "pane_index", "window_index"] {
         if map.contains_key(field) {
             map.insert(field.into(), json!(0));
         }
     }
-    for field in ["pane", "window", "window_name", "tmux_session_id"] {
+    for field in [
+        "pane",
+        "window",
+        "window_name",
+        "tmux_session_id",
+        "tmux_session",
+    ] {
         if map.contains_key(field) {
             map.insert(field.into(), json!(""));
         }
@@ -1192,6 +1205,21 @@ mod tests {
                 "tmux_session_id": "", "worker": {"id": "w2", "name": "studio", "pid": 7,
                 "pane": "%1", "window": "@2", "session": "$3"}})
         );
+    }
+
+    #[test]
+    fn another_workers_history_entry_names_its_session_and_no_null() {
+        let mut entry = json!({"conversation_key": "claude:a", "pid": 7, "pane": "%1",
+            "tmux_session": "$3"});
+        theirs(&mut entry, "w2", "studio");
+        assert_eq!(
+            entry,
+            json!({"conversation_key": "claude:a", "pid": 0, "pane": "", "tmux_session": "",
+                "worker": {"id": "w2", "name": "studio", "pid": 7, "pane": "%1", "window": "",
+                "session": "$3"}})
+        );
+        // `vendetta agent find` decodes it as the protocol types it.
+        serde_json::from_value::<vendetta_protocol::AgentWorker>(entry["worker"].clone()).unwrap();
     }
 
     #[test]
