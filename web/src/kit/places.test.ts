@@ -110,6 +110,10 @@ describe("project records", () => {
     expect(createArgs(shop, "gpu")).toEqual({ project_id: shop.id });
     expect(createArgs(shop, "host")).toEqual({ project_id: shop.id, place: "host" });
     expect(createArgs(shop, "nowhere")).toEqual({ project_id: shop.id });
+    // A default its places do not list (a sandbox running another project) never runs: the place shown does.
+    const stale = { ...shop, defaultPlace: "company" };
+    expect(shownPlace(stale)?.place).toBe(shop.places?.[0]?.place);
+    expect(createArgs(stale)).toEqual({ project_id: shop.id, place: shop.places?.[0]?.place });
     expect(createArgs({ name: "soup", cwd: "/p/soup" })).toEqual({ project: "soup", cwd: "/p/soup" });
     expect(launchWhere({ name: "recipes", cwd: "", group: "g-ana", by: "Ana" }, "host")).toEqual({ project: "recipes", cwd: "", group: "g-ana" });
   });

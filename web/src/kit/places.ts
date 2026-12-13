@@ -105,7 +105,7 @@ export const shownPlace = (project: (ProjectSession & { group?: string }) | unde
 
 /**
  * What `create` names for an agent: Chats its id and place when on another worker, else nothing; a record its id, and the
- * place away from its default; a project with no record its name and folder.
+ * place it shows when that is not its default; a project with no record its name and folder.
  */
 export function createArgs(project: ProjectSession, chosen?: string): { project?: string; cwd?: string; project_id?: string; place?: string } {
   if (project.chats) {
@@ -114,8 +114,9 @@ export function createArgs(project: ProjectSession, chosen?: string): { project?
     return place && place !== HOST ? { project_id: project.id ?? "chats", place } : {};
   }
   if (!project.id) return { project: project.name, cwd: project.cwd };
-  const place = chosen && chosen !== project.defaultPlace && project.places?.some((p) => p.place === chosen) ? chosen : undefined;
-  return { project_id: project.id, ...(place ? { place } : {}) };
+  // The place the picker shows: named unless it is the default, so a default the places do not list never runs.
+  const place = project.places?.length ? placeOf(project, chosen)?.place : undefined;
+  return { project_id: project.id, ...(place && place !== project.defaultPlace ? { place } : {}) };
 }
 
 /**
