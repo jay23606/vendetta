@@ -1,0 +1,426 @@
+{
+  "about": "The list order of docs/protocol.md (List order): groups pinned, declared, live, exited, then the manual order (unordered newest first). Each row is `id` indented two spaces a level, with `[band]` unless live. `same` lists changes to topics that must leave every section unchanged; `siblings` names a row by position in a section and the ids a reorder may move it among.",
+  "groups": [
+    [
+      "g1",
+      "alpha"
+    ],
+    [
+      "g2",
+      "beta"
+    ],
+    [
+      "g3",
+      "gamma"
+    ]
+  ],
+  "cases": [
+    {
+      "name": "groups top to bottom; a pinned exited agent stays pinned; a new agent tops its group",
+      "topics": [
+        {
+          "id": "pin-exited",
+          "state": "exited",
+          "group": "g1",
+          "created": 100
+        },
+        {
+          "id": "pin-live",
+          "state": "running",
+          "group": "g1",
+          "created": 110
+        },
+        {
+          "id": "declared-paused",
+          "state": "exited",
+          "group": "g1",
+          "created": 120,
+          "declared": true
+        },
+        {
+          "id": "declared-live",
+          "state": "idle",
+          "group": "g1",
+          "created": 130,
+          "declared": true
+        },
+        {
+          "id": "live-old",
+          "state": "idle",
+          "group": "g1",
+          "created": 140
+        },
+        {
+          "id": "live-mid",
+          "state": "question",
+          "group": "g1",
+          "created": 150
+        },
+        {
+          "id": "exited-old",
+          "state": "exited",
+          "group": "g1",
+          "created": 160
+        },
+        {
+          "id": "exited-new",
+          "state": "exited",
+          "group": "g1",
+          "created": 170
+        },
+        {
+          "id": "live-new",
+          "state": "starting",
+          "group": "g1",
+          "created": 180
+        }
+      ],
+      "pinned": [
+        "pin-live",
+        "pin-exited"
+      ],
+      "order": [
+        "pin-exited",
+        "pin-live",
+        "live-old",
+        "live-mid",
+        "exited-new",
+        "exited-old"
+      ],
+      "sections": [
+        {
+          "title": "alpha",
+          "rows": [
+            "pin-exited [pinned]",
+            "pin-live [pinned]",
+            "declared-live [declared]",
+            "declared-paused [declared]",
+            "live-new",
+            "live-old",
+            "live-mid",
+            "exited-new [exited]",
+            "exited-old [exited]"
+          ]
+        }
+      ],
+      "same": [
+        {
+          "live-old": {
+            "state": "running",
+            "activity": 99999
+          }
+        },
+        {
+          "live-mid": {
+            "state": "idle",
+            "unread": true
+          }
+        },
+        {
+          "exited-old": {
+            "activity": 99999,
+            "unread": true
+          }
+        },
+        {
+          "pin-exited": {
+            "state": "running"
+          }
+        },
+        {
+          "declared-paused": {
+            "state": "running",
+            "activity": 99999
+          }
+        }
+      ],
+      "siblings": [
+        {
+          "section": "alpha",
+          "at": 0,
+          "rows": [
+            "pin-exited",
+            "pin-live"
+          ]
+        },
+        {
+          "section": "alpha",
+          "at": 2,
+          "rows": [
+            "declared-live",
+            "declared-paused"
+          ]
+        },
+        {
+          "section": "alpha",
+          "at": 5,
+          "rows": [
+            "live-new",
+            "live-old",
+            "live-mid"
+          ]
+        },
+        {
+          "section": "alpha",
+          "at": 8,
+          "rows": [
+            "exited-new",
+            "exited-old"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an agent exiting or this device resuming it crosses between live and exited",
+      "topics": [
+        {
+          "id": "a",
+          "state": "idle",
+          "group": "g1",
+          "created": 100
+        },
+        {
+          "id": "b",
+          "state": "exited",
+          "group": "g1",
+          "created": 200
+        },
+        {
+          "id": "c",
+          "state": "exited",
+          "group": "g1",
+          "created": 300
+        }
+      ],
+      "starting": [
+        "c"
+      ],
+      "sections": [
+        {
+          "title": "alpha",
+          "rows": [
+            "c",
+            "a",
+            "b [exited]"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "members sort within their team, pinning lifting one only among its team's",
+      "topics": [
+        {
+          "id": "lead",
+          "state": "idle",
+          "group": "g1",
+          "created": 100
+        },
+        {
+          "id": "solo",
+          "state": "idle",
+          "group": "g1",
+          "created": 500
+        },
+        {
+          "id": "m-exited",
+          "state": "exited",
+          "group": "g1",
+          "created": 200,
+          "managers": [
+            "lead"
+          ]
+        },
+        {
+          "id": "m-live",
+          "state": "running",
+          "group": "g1",
+          "created": 210,
+          "managers": [
+            "lead"
+          ]
+        },
+        {
+          "id": "m-pinned",
+          "state": "idle",
+          "group": "g1",
+          "created": 220,
+          "managers": [
+            "lead"
+          ]
+        },
+        {
+          "id": "m-declared",
+          "state": "exited",
+          "group": "g1",
+          "created": 230,
+          "managers": [
+            "lead"
+          ],
+          "declared": true
+        },
+        {
+          "id": "m-new",
+          "state": "idle",
+          "group": "g1",
+          "created": 240,
+          "managers": [
+            "lead"
+          ]
+        },
+        {
+          "id": "sub",
+          "state": "idle",
+          "group": "g1",
+          "created": 250,
+          "managers": [
+            "m-live"
+          ]
+        }
+      ],
+      "pinned": [
+        "m-pinned"
+      ],
+      "order": [
+        "m-live",
+        "m-exited"
+      ],
+      "sections": [
+        {
+          "title": "alpha",
+          "rows": [
+            "solo",
+            "lead",
+            "  m-pinned [pinned]",
+            "  m-declared [declared]",
+            "  m-new",
+            "  m-live",
+            "    sub",
+            "  m-exited [exited]"
+          ]
+        }
+      ],
+      "same": [
+        {
+          "m-live": {
+            "state": "idle",
+            "activity": 99999
+          }
+        },
+        {
+          "sub": {
+            "state": "question",
+            "unread": true
+          }
+        }
+      ],
+      "siblings": [
+        {
+          "section": "alpha",
+          "at": 0,
+          "rows": [
+            "solo",
+            "lead"
+          ]
+        },
+        {
+          "section": "alpha",
+          "at": 4,
+          "rows": [
+            "m-new",
+            "m-live"
+          ]
+        },
+        {
+          "section": "alpha",
+          "at": 6,
+          "rows": [
+            "sub"
+          ]
+        },
+        {
+          "section": "alpha",
+          "at": 7,
+          "rows": [
+            "m-exited"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "projects: Chats, then pinned projects in pin order, then the rest by newest agent",
+      "groups": [
+        [
+          "g1",
+          "alpha"
+        ],
+        [
+          "g2",
+          "beta"
+        ],
+        [
+          "g3",
+          "gamma"
+        ],
+        [
+          "gc",
+          "Chats"
+        ]
+      ],
+      "topics": [
+        {
+          "id": "a",
+          "state": "idle",
+          "group": "g1",
+          "created": 300
+        },
+        {
+          "id": "b",
+          "state": "idle",
+          "group": "g2",
+          "created": 100
+        },
+        {
+          "id": "c",
+          "state": "idle",
+          "group": "g3",
+          "created": 200
+        },
+        {
+          "id": "chat",
+          "state": "idle",
+          "group": "gc",
+          "created": 50
+        }
+      ],
+      "projects": [
+        "beta"
+      ],
+      "sections": [
+        {
+          "title": "Chats",
+          "rows": [
+            "chat"
+          ]
+        },
+        {
+          "title": "beta",
+          "rows": [
+            "b"
+          ]
+        },
+        {
+          "title": "alpha",
+          "rows": [
+            "a"
+          ]
+        },
+        {
+          "title": "gamma",
+          "rows": [
+            "c"
+          ]
+        }
+      ]
+    }
+  ]
+}
