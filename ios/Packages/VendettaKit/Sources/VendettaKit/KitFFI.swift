@@ -5096,6 +5096,91 @@ public func FfiConverterTypeKitPin_lower(_ value: KitPin) -> RustBuffer {
 
 
 /**
+ * The owner's pins (docs/app-protocol.md, `pinned`).
+ */
+public struct KitPinned {
+    /**
+     * Topic IDs, in the order pinned.
+     */
+    public var agents: [String]
+    /**
+     * Project names, in pin order.
+     */
+    public var projects: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Topic IDs, in the order pinned.
+         */agents: [String], 
+        /**
+         * Project names, in pin order.
+         */projects: [String]) {
+        self.agents = agents
+        self.projects = projects
+    }
+}
+
+#if compiler(>=6)
+extension KitPinned: Sendable {}
+#endif
+
+
+extension KitPinned: Equatable, Hashable {
+    public static func ==(lhs: KitPinned, rhs: KitPinned) -> Bool {
+        if lhs.agents != rhs.agents {
+            return false
+        }
+        if lhs.projects != rhs.projects {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(agents)
+        hasher.combine(projects)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitPinned: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitPinned {
+        return
+            try KitPinned(
+                agents: FfiConverterSequenceString.read(from: &buf), 
+                projects: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitPinned, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.agents, into: &buf)
+        FfiConverterSequenceString.write(value.projects, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitPinned_lift(_ buf: RustBuffer) throws -> KitPinned {
+    return try FfiConverterTypeKitPinned.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitPinned_lower(_ value: KitPinned) -> RustBuffer {
+    return FfiConverterTypeKitPinned.lower(value)
+}
+
+
+/**
  * What placement rules say of a harness on a place.
  */
 public struct KitPlacementVerdict {
@@ -5886,6 +5971,10 @@ public struct KitReport {
      */
     public var progress: String?
     public var order: [String]?
+    /**
+     * The owner's pins, when they changed.
+     */
+    public var pinned: KitPinned?
     public var dropped: [KitQueue]?
     public var chats: [KitChatChange]
 
@@ -5894,7 +5983,10 @@ public struct KitReport {
     public init(effects: [KitEffect], scalars: KitScalars, topics: [KitTopic], removedTopics: [String], groups: [KitProjectGroup]?, queues: [KitQueue]?, 
         /**
          * Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
-         */progress: String?, order: [String]?, dropped: [KitQueue]?, chats: [KitChatChange]) {
+         */progress: String?, order: [String]?, 
+        /**
+         * The owner's pins, when they changed.
+         */pinned: KitPinned?, dropped: [KitQueue]?, chats: [KitChatChange]) {
         self.effects = effects
         self.scalars = scalars
         self.topics = topics
@@ -5903,6 +5995,7 @@ public struct KitReport {
         self.queues = queues
         self.progress = progress
         self.order = order
+        self.pinned = pinned
         self.dropped = dropped
         self.chats = chats
     }
@@ -5939,6 +6032,9 @@ extension KitReport: Equatable, Hashable {
         if lhs.order != rhs.order {
             return false
         }
+        if lhs.pinned != rhs.pinned {
+            return false
+        }
         if lhs.dropped != rhs.dropped {
             return false
         }
@@ -5957,6 +6053,7 @@ extension KitReport: Equatable, Hashable {
         hasher.combine(queues)
         hasher.combine(progress)
         hasher.combine(order)
+        hasher.combine(pinned)
         hasher.combine(dropped)
         hasher.combine(chats)
     }
@@ -5979,6 +6076,7 @@ public struct FfiConverterTypeKitReport: FfiConverterRustBuffer {
                 queues: FfiConverterOptionSequenceTypeKitQueue.read(from: &buf), 
                 progress: FfiConverterOptionString.read(from: &buf), 
                 order: FfiConverterOptionSequenceString.read(from: &buf), 
+                pinned: FfiConverterOptionTypeKitPinned.read(from: &buf), 
                 dropped: FfiConverterOptionSequenceTypeKitQueue.read(from: &buf), 
                 chats: FfiConverterSequenceTypeKitChatChange.read(from: &buf)
         )
@@ -5993,6 +6091,7 @@ public struct FfiConverterTypeKitReport: FfiConverterRustBuffer {
         FfiConverterOptionSequenceTypeKitQueue.write(value.queues, into: &buf)
         FfiConverterOptionString.write(value.progress, into: &buf)
         FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterOptionTypeKitPinned.write(value.pinned, into: &buf)
         FfiConverterOptionSequenceTypeKitQueue.write(value.dropped, into: &buf)
         FfiConverterSequenceTypeKitChatChange.write(value.chats, into: &buf)
     }
@@ -7800,6 +7899,11 @@ public struct KitTreeRow {
      * row shows the member's project.
      */
     public var elsewhere: Bool
+    /**
+     * Which of its siblings' groups it sorts in; rows the tree builds always
+     * carry one, rows an app makes may not.
+     */
+    public var band: KitBand?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7812,11 +7916,16 @@ public struct KitTreeRow {
         /**
          * On a nested row whose chat's project differs from its manager's: the
          * row shows the member's project.
-         */elsewhere: Bool = false) {
+         */elsewhere: Bool = false, 
+        /**
+         * Which of its siblings' groups it sorts in; rows the tree builds always
+         * carry one, rows an app makes may not.
+         */band: KitBand? = nil) {
         self.topic = topic
         self.depth = depth
         self.managedBy = managedBy
         self.elsewhere = elsewhere
+        self.band = band
     }
 }
 
@@ -7839,6 +7948,9 @@ extension KitTreeRow: Equatable, Hashable {
         if lhs.elsewhere != rhs.elsewhere {
             return false
         }
+        if lhs.band != rhs.band {
+            return false
+        }
         return true
     }
 
@@ -7847,6 +7959,7 @@ extension KitTreeRow: Equatable, Hashable {
         hasher.combine(depth)
         hasher.combine(managedBy)
         hasher.combine(elsewhere)
+        hasher.combine(band)
     }
 }
 
@@ -7862,7 +7975,8 @@ public struct FfiConverterTypeKitTreeRow: FfiConverterRustBuffer {
                 topic: FfiConverterUInt32.read(from: &buf), 
                 depth: FfiConverterUInt32.read(from: &buf), 
                 managedBy: FfiConverterOptionUInt32.read(from: &buf), 
-                elsewhere: FfiConverterBool.read(from: &buf)
+                elsewhere: FfiConverterBool.read(from: &buf), 
+                band: FfiConverterOptionTypeKitBand.read(from: &buf)
         )
     }
 
@@ -7871,6 +7985,7 @@ public struct FfiConverterTypeKitTreeRow: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.depth, into: &buf)
         FfiConverterOptionUInt32.write(value.managedBy, into: &buf)
         FfiConverterBool.write(value.elsewhere, into: &buf)
+        FfiConverterOptionTypeKitBand.write(value.band, into: &buf)
     }
 }
 
@@ -8734,6 +8849,104 @@ extension GroupPlace: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
+ * The groups a project's agents, and each team's members, are listed in,
+ * top to bottom (docs/protocol.md, List order). A row is in the first that
+ * matches; a manual reorder moves it only among its group's siblings.
+ */
+
+public enum KitBand {
+    
+    /**
+     * In the owner's pins.
+     */
+    case pinned
+    /**
+     * A project file declares it.
+     */
+    case declared
+    /**
+     * Any other not exited, or one this device is resuming.
+     */
+    case live
+    case exited
+}
+
+
+#if compiler(>=6)
+extension KitBand: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitBand: FfiConverterRustBuffer {
+    typealias SwiftType = KitBand
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitBand {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .pinned
+        
+        case 2: return .declared
+        
+        case 3: return .live
+        
+        case 4: return .exited
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: KitBand, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .pinned:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .declared:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .live:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .exited:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitBand_lift(_ buf: RustBuffer) throws -> KitBand {
+    return try FfiConverterTypeKitBand.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitBand_lower(_ value: KitBand) -> RustBuffer {
+    return FfiConverterTypeKitBand.lower(value)
+}
+
+
+extension KitBand: Equatable, Hashable {}
+
+
+
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
  * What a tool call does, for the icon the apps draw beside it.
  */
 
@@ -9182,6 +9395,30 @@ fileprivate struct FfiConverterOptionTypeKitPageView: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeKitPinned: FfiConverterRustBuffer {
+    typealias SwiftType = KitPinned?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeKitPinned.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeKitPinned.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeKitPlacementVerdict: FfiConverterRustBuffer {
     typealias SwiftType = KitPlacementVerdict?
 
@@ -9318,6 +9555,30 @@ fileprivate struct FfiConverterOptionTypeToolCallParts: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeToolCallParts.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeKitBand: FfiConverterRustBuffer {
+    typealias SwiftType = KitBand?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeKitBand.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeKitBand.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -11972,8 +12233,10 @@ public func treeArrange(tree: KitTree, projects: [String]) -> KitTree  {
 /**
  * The chats by project, as the list shows them; `project` keeps one project's
  * chats and their teams.
+ * `pinned` the owner's pinned agents, as topic IDs: each the first group
+ * of its project's rows, or its team's; each row carries its `band`.
  */
-public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String, exited: Bool, starting: [String], project: String?, order: [String] = []) -> KitTree  {
+public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String, exited: Bool, starting: [String], project: String?, order: [String] = [], pinned: [String] = []) -> KitTree  {
     return try!  FfiConverterTypeKitTree_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_tree_build(
         FfiConverterSequenceTypeKitTreeTopic.lower(topics),
@@ -11982,7 +12245,8 @@ public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String
         FfiConverterBool.lower(exited),
         FfiConverterSequenceString.lower(starting),
         FfiConverterOptionString.lower(project),
-        FfiConverterSequenceString.lower(order),$0
+        FfiConverterSequenceString.lower(order),
+        FfiConverterSequenceString.lower(pinned),$0
     )
 })
 }
@@ -12032,6 +12296,19 @@ public func treeReadCovers(topics: [KitTreeTopic], groups: [KitGroup], chats: [S
         FfiConverterSequenceTypeKitGroup.lower(groups),
         FfiConverterSequenceString.lower(chats),
         FfiConverterSequenceString.lower(projects),$0
+    )
+})
+}
+/**
+ * The rows a manual reorder may move `rows[at]` among, by position, itself
+ * included: its depth's rows beneath the same manager row, or the section's
+ * top rows, with its `band`. Empty when `at` is past the end.
+ */
+public func treeSiblings(rows: [KitTreeRow], at: UInt32) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_tree_siblings(
+        FfiConverterSequenceTypeKitTreeRow.lower(rows),
+        FfiConverterUInt32.lower(at),$0
     )
 })
 }
@@ -12812,7 +13089,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_tree_arrange() != 27438) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_tree_build() != 43400) {
+    if (uniffi_vendetta_kit_checksum_func_tree_build() != 54973) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_live_and_ended() != 62208) {
@@ -12825,6 +13102,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_read_covers() != 11440) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_tree_siblings() != 36546) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_simple() != 50687) {

@@ -790,7 +790,9 @@ fn tree_topics(topics: &[KitTreeTopic]) -> Vec<crate::tree::TreeTopic<'_>> {
 
 /// The chats by project, as the list shows them; `project` keeps one project's
 /// chats and their teams.
-#[uniffi::export(default(order = []))]
+/// `pinned` the owner's pinned agents, as topic IDs: each the first group
+/// of its project's rows, or its team's; each row carries its `band`.
+#[uniffi::export(default(order = [], pinned = []))]
 pub fn tree_build(
     topics: Vec<KitTreeTopic>,
     groups: Vec<KitGroup>,
@@ -799,6 +801,7 @@ pub fn tree_build(
     starting: Vec<String>,
     project: Option<String>,
     order: Vec<String>,
+    pinned: Vec<String>,
 ) -> KitTree {
     let list = tree_topics(&topics);
     let groups: Vec<(&str, &str)> = groups
@@ -807,12 +810,14 @@ pub fn tree_build(
         .collect();
     let starting = strs(&starting);
     let order = strs(&order);
+    let pinned = strs(&pinned);
     let query = crate::tree::Query {
         filter: &filter,
         exited,
         starting: &starting,
         project: project.as_deref(),
         order: &order,
+        pinned: &pinned,
     };
     crate::tree::tree(&list, &groups, &query)
 }
@@ -849,6 +854,17 @@ pub fn tree_read_covers(
     crate::tree::read_covers(&list, &groups, &strs(&chats), &strs(&projects))
         .into_iter()
         .map(|i| topics[i].id.clone())
+        .collect()
+}
+
+/// The rows a manual reorder may move `rows[at]` among, by position, itself
+/// included: its depth's rows beneath the same manager row, or the section's
+/// top rows, with its `band`. Empty when `at` is past the end.
+#[uniffi::export]
+pub fn tree_siblings(rows: Vec<KitTreeRow>, at: u32) -> Vec<u32> {
+    crate::tree::siblings(&rows, at as usize)
+        .into_iter()
+        .map(|i| i as u32)
         .collect()
 }
 

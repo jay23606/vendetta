@@ -51,6 +51,14 @@ export interface ChatState {
   droppedQueues: Record<string, QueueItem[]>;
   /** The owner's manual agent order, as topic IDs. */
   order: string[];
+  /** The owner's pins: agents as topic IDs in the order pinned, projects by name in pin order. */
+  pinned: Pinned;
+}
+
+/** The owner's pins, from the snapshot and the `pinned` event. */
+export interface Pinned {
+  agents: string[];
+  projects: string[];
 }
 
 // MARK: The engine
@@ -108,6 +116,7 @@ interface Report {
   progress?: Record<string, Wire.Progress>;
   dropped?: Record<string, QueueItem[]>;
   order?: string[];
+  pinned?: Pinned;
   chats: ChatReport[];
   failed?: string[];
   upto?: number | null;
@@ -138,6 +147,7 @@ function project(state: ChatState, report: Report): ChatState {
     !report.progress &&
     !report.dropped &&
     !report.order &&
+    !report.pinned &&
     !report.chats.length;
   if (same) return state;
   const next: ChatState = { ...state, ...scalars };
@@ -151,6 +161,7 @@ function project(state: ChatState, report: Report): ChatState {
   if (report.progress) next.progress = report.progress;
   if (report.dropped) next.droppedQueues = report.dropped;
   if (report.order) next.order = report.order;
+  if (report.pinned) next.pinned = report.pinned;
   if (report.chats.length) {
     next.messages = { ...state.messages };
     for (const chat of report.chats) {
@@ -198,6 +209,7 @@ export function emptyState(): ChatState {
     progress: {},
     droppedQueues: {},
     order: [],
+    pinned: { agents: [], projects: [] },
   });
 }
 
@@ -738,11 +750,21 @@ export interface TreeRow {
   managedBy?: string;
   /** Beneath a manager in another project than its own: the row shows its project. */
   elsewhere?: boolean;
+  /** The group it sorts in among its siblings (docs/protocol.md, List order); absent is `live`. */
+  band?: Band;
 }
 
+/** The groups a project's rows, and each team's, are listed in, top to bottom. */
+export type Band = "pinned" | "declared" | "live" | "exited";
+
 /** A row's marks, only those it has. */
-function marksOf(row: TreeRow | undefined): Pick<TreeRow, "managedBy" | "elsewhere"> {
-  return { ...(row?.managedBy ? { managedBy: row.managedBy } : {}), ...(row?.elsewhere ? { elsewhere: true } : {}) };
+function marksOf(row: TreeRow | undefined): Pick<TreeRow, "managedBy" | "elsewhere" | "band"> {
+  return { ...(row?.managedBy ? { managedBy: row.managedBy } : {}), ...(row?.elsewhere ? { elsewhere: true } : {}), ...(row?.band && row.band !== "live" ? { band: row.band } : {}) };
+}
+
+/** The rows a manual reorder may move `rows[at]` among, by position, itself included: its level's rows beneath the same manager, in its group. */
+export function siblings(rows: readonly TreeRow[], at: number): number[] {
+  return [...kit.treeSiblings(Uint32Array.from(rows, (r) => r.depth), rows.map((r) => r.band ?? "live"), at)];
 }
 
 /** The rows with each one's `above` read from where it is listed: the rows above it, one level up each. */
@@ -910,9 +932,10 @@ export function tree(state: ChatState, filter = "", exited = true, options: { st
         starting: [...starting],
         project: options.project ?? null,
         order: state.order,
+        pinned: state.pinned.agents,
       }),
     ),
-  ) as { master: number | null; sections: { id: string; title: string; rows: [number, number, { managedBy?: number; elsewhere?: boolean }?][] }[] };
+  ) as { master: number | null; sections: { id: string; title: string; rows: [number, number, { managedBy?: number; elsewhere?: boolean; band?: Band }?][] }[] };
   const sections = built.sections.map((section) =>
     withRows(
       { id: section.id, title: section.title, rows: [], topics: [], ...(state.groups[section.id] ? { group: state.groups[section.id] } : {}) },
@@ -920,7 +943,7 @@ export function tree(state: ChatState, filter = "", exited = true, options: { st
         section.rows.map(([topic, depth, marks]) => ({
           topic: shown[topic],
           depth,
-          ...marksOf({ topic: shown[topic], depth, managedBy: marks?.managedBy === undefined ? undefined : shown[marks.managedBy]?.id, elsewhere: marks?.elsewhere }),
+          ...marksOf({ topic: shown[topic], depth, managedBy: marks?.managedBy === undefined ? undefined : shown[marks.managedBy]?.id, elsewhere: marks?.elsewhere, band: marks?.band }),
         })),
       ),
     ),

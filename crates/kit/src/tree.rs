@@ -52,6 +52,49 @@ pub struct KitTreeRow {
     /// row shows the member's project.
     #[cfg_attr(feature = "ffi", uniffi(default = false))]
     pub elsewhere: bool,
+    /// Which of its siblings' groups it sorts in; rows the tree builds always
+    /// carry one, rows an app makes may not.
+    #[cfg_attr(feature = "ffi", uniffi(default = None))]
+    pub band: Option<KitBand>,
+}
+
+/// The groups a project's agents, and each team's members, are listed in,
+/// top to bottom (docs/protocol.md, List order). A row is in the first that
+/// matches; a manual reorder moves it only among its group's siblings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum KitBand {
+    /// In the owner's pins.
+    Pinned,
+    /// A project file declares it.
+    Declared,
+    /// Any other not exited, or one this device is resuming.
+    #[default]
+    Live,
+    Exited,
+}
+
+impl KitBand {
+    /// Its name on the web: `pinned`, `declared`, `live`, `exited`.
+    pub fn name(self) -> &'static str {
+        match self {
+            KitBand::Pinned => "pinned",
+            KitBand::Declared => "declared",
+            KitBand::Live => "live",
+            KitBand::Exited => "exited",
+        }
+    }
+
+    /// Reads `name`'s names; anything else is none.
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "pinned" => KitBand::Pinned,
+            "declared" => KitBand::Declared,
+            "live" => KitBand::Live,
+            "exited" => KitBand::Exited,
+            _ => return None,
+        })
+    }
 }
 
 impl KitTreeRow {
@@ -96,6 +139,9 @@ pub struct Query<'a> {
     /// The owner's manual agent order, as topic IDs. Unordered agents appear
     /// at the top by `created_ms` descending; ordered agents follow in order.
     pub order: &'a [&'a str],
+    /// The owner's pinned agents, as topic IDs: the first group of their
+    /// project's rows, or their team's.
+    pub pinned: &'a [&'a str],
 }
 
 /// Each shown chat's shown managers, oldest first. A link on a loop, a chat
@@ -253,14 +299,33 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
         .map(|(i, id)| (*id, i))
         .collect();
     let rank = |id: &str| rank_map.get(id).copied();
-    let order = |a: &usize, b: &usize| match (rank(topics[*a].id), rank(topics[*b].id)) {
-        (Some(ra), Some(rb)) => ra.cmp(&rb),
-        (None, Some(_)) => std::cmp::Ordering::Less,
-        (Some(_), None) => std::cmp::Ordering::Greater,
-        (None, None) => topics[*b]
-            .created_ms
-            .cmp(&topics[*a].created_ms)
-            .then_with(|| topics[*a].id.cmp(topics[*b].id)),
+    let band = |index: usize| {
+        let topic = &topics[index];
+        if query.pinned.contains(&topic.id) {
+            KitBand::Pinned
+        } else if topic.declared {
+            KitBand::Declared
+        } else if state(index) != AgentState::Exited {
+            KitBand::Live
+        } else {
+            KitBand::Exited
+        }
+    };
+    let bands: HashMap<usize, KitBand> = shown.iter().map(|&i| (i, band(i))).collect();
+    // Group first, then the manual order: unordered agents newest first, then
+    // the ordered ones in it. Nothing that changes as agents work moves a row.
+    let order = |a: &usize, b: &usize| {
+        bands[a]
+            .cmp(&bands[b])
+            .then_with(|| match (rank(topics[*a].id), rank(topics[*b].id)) {
+                (Some(ra), Some(rb)) => ra.cmp(&rb),
+                (None, Some(_)) => std::cmp::Ordering::Less,
+                (Some(_), None) => std::cmp::Ordering::Greater,
+                (None, None) => topics[*b]
+                    .created_ms
+                    .cmp(&topics[*a].created_ms)
+                    .then_with(|| topics[*a].id.cmp(topics[*b].id)),
+            })
     };
     let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
     for &index in &shown {
@@ -282,6 +347,7 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
     fn beneath(
         topics: &[TreeTopic],
         members: &HashMap<usize, Vec<usize>>,
+        bands: &HashMap<usize, KitBand>,
         order: &dyn Fn(&usize, &usize) -> std::cmp::Ordering,
         topic: usize,
         depth: u32,
@@ -292,6 +358,7 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
             depth,
             managed_by: None,
             elsewhere: topics[member].group != topics[topic].group,
+            band: bands.get(&member).copied(),
         };
         if depth >= DEEPEST {
             let mut all = Vec::new();
@@ -304,7 +371,7 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
         team.sort_by(order);
         for member in team {
             rows.push(row(member));
-            beneath(topics, members, order, member, depth + 1, rows);
+            beneath(topics, members, bands, order, member, depth + 1, rows);
         }
     }
     let mut by_group: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -334,8 +401,9 @@ pub fn tree(topics: &[TreeTopic], groups: &[(&str, &str)], query: &Query) -> Kit
                     depth: 0,
                     managed_by: away(head).map(|m| m as u32),
                     elsewhere: false,
+                    band: bands.get(&head).copied(),
                 });
-                beneath(topics, &members, &order, head, 1, &mut rows);
+                beneath(topics, &members, &bands, &order, head, 1, &mut rows);
             }
             // Stable section order: never jumps on activity while agents run.
             // Most recently created agent on top by default, honoring manual order on ties.
@@ -430,6 +498,7 @@ pub fn read_covers(
                 starting: &[],
                 project: Some(project),
                 order: &[],
+                pinned: &[],
             },
         );
         for row in shown.sections.iter().flat_map(|s| &s.rows) {
@@ -454,6 +523,7 @@ pub fn read_all(topics: &[TreeTopic], groups: &[(&str, &str)]) -> Vec<usize> {
             starting: &[],
             project: None,
             order: &[],
+            pinned: &[],
         },
     );
     let mut covered: Vec<usize> = Vec::with_capacity(topics.len());
@@ -486,6 +556,27 @@ pub fn blocks(rows: &[KitTreeRow]) -> Vec<&[KitTreeRow]> {
         blocks.push(&rows[start..]);
     }
     blocks
+}
+
+/// The rows a manual reorder may move the row at `at` among, by position in
+/// `rows`, itself included, in order: the rows of its depth beneath the same
+/// manager row (or the section's top rows) in its group. Rows without a group
+/// count as one with each other. Empty when `at` is past the end.
+pub fn siblings(rows: &[KitTreeRow], at: usize) -> Vec<usize> {
+    let Some(row) = rows.get(at) else {
+        return Vec::new();
+    };
+    let start = rows[..at]
+        .iter()
+        .rposition(|r| r.depth < row.depth)
+        .map_or(0, |parent| parent + 1);
+    rows[start..]
+        .iter()
+        .enumerate()
+        .take_while(|(_, r)| r.depth >= row.depth)
+        .filter(|(_, r)| r.depth == row.depth && r.band == row.band)
+        .map(|(i, _)| start + i)
+        .collect()
 }
 
 /// A block's direct members' blocks.
