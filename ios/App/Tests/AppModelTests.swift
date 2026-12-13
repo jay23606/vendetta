@@ -2286,10 +2286,11 @@ final class AppModelTests: XCTestCase {
         // Storefront lead > Checkout lead > Payment retries and Tax rules.
         let shop = try XCTUnwrap(model.state.tree().sections.first { $0.title == "shop" })
         let store = try XCTUnwrap(shop.rows.first { $0.id == "t-store" })
-        XCTAssertEqual(store.team.map(\.id), ["t-checkout", "t-banner"])
-        XCTAssertEqual(Set(store.team[0].team.map(\.id)), ["t-payments", "t-tax"])
-        XCTAssertEqual(store.lines(folded: FoldedTeams(), searching: false).map(\.depth), [0, 1, 2, 2, 1])
-        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout"), searching: false).map(\.id), ["t-store", "t-store/t-checkout", "t-store/t-banner"])
+        // Both live and created together: their IDs order them.
+        XCTAssertEqual(store.team.map(\.id), ["t-banner", "t-checkout"])
+        XCTAssertEqual(Set(store.team[1].team.map(\.id)), ["t-payments", "t-tax"])
+        XCTAssertEqual(store.lines(folded: FoldedTeams(), searching: false).map(\.depth), [0, 1, 1, 2, 2])
+        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout"), searching: false).map(\.id), ["t-store", "t-store/t-banner", "t-store/t-checkout"])
         // A sub-manager released leaves its team and keeps its own.
         let left = await model.release(["t-checkout"])
         XCTAssertTrue(left)
