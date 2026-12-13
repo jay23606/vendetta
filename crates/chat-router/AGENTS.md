@@ -1,179 +1,75 @@
 # Chat router
 
-Rules for `crates/chat-router`: routing agents to one chat platform, its checkpoints, and the `Transport` trait. The Telegram, Discord, and app plugins each run it; its rules below hold for every platform. `src/plugin.rs`: what their binaries share.
+Routing agents to one chat platform, its checkpoints, and the `Transport` trait. Telegram, Discord, and the app plugin each run it; these rules hold on every platform.
 
 ## Files
 
-- `src/transport.rs`: the `Transport` trait, owner input, rendered messages, `StatusDrawing`, and shared settings and limits. Platform differences are `Transport` methods or `Capabilities`, never platform names; checkpoints name their platform.
-- `src/run.rs`: each platform's router thread.
-- `src/router.rs`: the router's state and loop; owner input runs `src/input.rs`'s stages in order, guards before submission; areas in `#[path]` files beside it: `targets.rs` (discovery, Master, exact agent), `asking.rs` (todos, questions, approvals), `running.rs` (progress, replies), `progress.rs` (Progress), `status.rs` (status cards, dashboard), `voice.rs` (voice notes, marked sends), `topics.rs` (adopting, renaming, archiving, history), `reset.rs` (/new, /delete, /stop, deletions).
+- `src/transport.rs`: platform differences are `Transport` methods or `Capabilities`, never platform names; checkpoints name their platform.
+- `src/router.rs`: owner input runs `src/input.rs`'s stages in order, guards before submission; areas are `#[path]` files beside it.
 - `src/effects.rs`: when saves reach disk; read it before adding an effect.
-- `src/router/harness.rs`: scripted worker (`Harness`) and fake transport, also for plugins' `src/router_tests/` (`testing`; internals via `src/testing.rs`). Tests: `src/router/tests/`.
+- `src/router/harness.rs`: scripted worker and fake transport, also for plugins' tests.
 
 ## Behavior to preserve
 
-These rules are the owner's: change them only when asked, and add new ones here, not to the root `AGENTS.md`.
+The owner's rules: change only when asked; add new ones here.
 
 ### Transport and topics
 
-The router beats its 90 s watch before each bounded step; none blocks past 60 s,
-and long work (transcription, read-aloud) runs on its own threads.
+- The router beats its 90 s watch before each bounded step; none blocks past 60 s; long work (transcription, read-aloud) runs on its own threads.
+- Messaging is a worker-supervised plugin reaching agents only through the control socket, never a separate daemon. Route all six providers by exact identity. Master is an optional agent role, not the transport's owner.
+- Preserve topic IDs, cursors, owner pinning, private metadata, uncertain-delivery checkpoints, existing bindings, and process-only provider promotion. Never merge distinct conversations by project/title.
+- A load repairs or drops one inconsistent topic, logged; never reject the whole state.
+- Create OMP/Codex/Claude topics only once a conversation ID is known: no orphan or duplicate topics.
+- Private-chat topic archive/resume is local routing state: never call Telegram's supergroup-only close/reopen.
+- Telegram topic names lead with a status symbol from observed state, not terminal titles; completion changes it with no extra message; archived titles lose the running marker. Discord channel names never change after creation.
+- Discord status: pinned cards and a project-grouped dashboard, every entry kept across bounded pages. Display receipts stay apart from input/reply checkpoints; reconcile by exact bot-message ID; never replay uncertain message creation.
+- Refresh is read-only. Stop binds to the exact card and process, revalidates, and uses the durable interrupt path; never terminates or approves.
 
-Messaging is a plugin the worker supervises, never a separate daemon or an OMP
-Telegram plugin; it reaches agents only through the control socket. Route all six recognized providers with exact identity.
-Master is an optional agent role, not the owner of the transport. Preserve topic
-IDs, cursors, owner pinning, private metadata, and uncertain-delivery checkpoints.
-A load repairs or drops one inconsistent topic, logged; it never rejects the whole state for one.
-Private-chat topic archive/resume is local routing state: preserve the topic
-and never call Telegram's supergroup-only close/reopen methods.
-Create OMP/Codex/Claude topics only once a conversation ID is known; an unidentified
-process creates no orphan or duplicate topic.
-Preserve existing bindings and process-only provider promotion. Never merge
-distinct conversations by project/title.
-Telegram topic status symbols lead the name and use observed agent state, not
-terminal title markers. Completion updates readiness with no extra
-message or idle/input notice; archived Telegram titles lose their running marker. Discord channel names stay stable after creation.
-Discord status lives in pinned native cards and a project-grouped control
-dashboard. Keep display receipts apart from input/reply checkpoints, reconcile
-messages by exact bot-message ID, and never replay uncertain message creation. Preserve all entries across bounded dashboard pages.
-Refresh is read-only, including blocked/approval/exited states. Stop buttons
-bind to the exact card and process, revalidate identity/questions/approvals,
-and use the existing durable interrupt path; never terminate or approve.
+### Prompts and receipts
 
-### Prompts
-
-Text, voice, and photo prompts use normal submission while idle, ready, or
-running, never a separate automatic interrupt. Preserve question, approval,
-identity, and ambiguity guards through final submission.
-An unconfirmed prompt or answer is never resent; its message says it may not
-have arrived, and the next goes to the live agent (owner, 2026-12-02).
-Refusals for an open question show its card; state changes sync at once.
-A refusal before sending is settled; it never stops the router.
-`/usage` (`/cost`, `/stats`, `/context`) is answered from `agent_info`, never sent
-to the agent (owner, 2026-12-04).
-A send's `output` (a command the bridge answered) shows as the reply; a
-`terminal_only` refusal shows the bridge's line.
+- Text, voice, and photo prompts use normal submission while idle, ready, or running, never an automatic interrupt. Keep question, approval, identity, and ambiguity guards through final submission.
+- An unconfirmed prompt or answer is never resent: its message says it may not have arrived; the next goes to the live agent. A dropped receipt is told, never resent; only the owner's Resend sends again.
+- A refusal for an open question shows its card; state changes sync at once. A refusal before sending is settled and never stops the router.
+- `/usage` (`/cost`, `/stats`, `/context`) is answered from `agent_info`, never sent to the agent. A send's `output` shows as the reply; a `terminal_only` refusal shows the bridge's line.
+- Never replay uncertain mutations. Approve a provider dialog only on the owner's press of its exact app buttons, forgotten before the answer goes out. A command lost with its link is asked once more under its `request_id`; the worker runs it once.
+- Test with owned agents and synthetic Bot API credentials; never send test input to user agents.
 
 ### Deletion and stop
 
-Agent/topic deletion is authorized by an owner-confirmed /delete in its bound
-topic, Vendetta deletion confirmed locally with the affected conversations and
-Telegram topics listed, or `delete_agent`: an app's confirmed Delete or a
-manager's of its own member, never a kept agent or one working, asking, or
-awaiting approval; one SIGTERM once idle, confirmed exit, then that same path.
-Enabled `[auto_delete]`
-also authorizes deleting exited conversations' history entries, app chats,
-Telegram topics, and Discord channels, through that same path; it never ends a
-process or touches a file, and authorizes nothing else. Removing a sandbox project, its
-plan listing each of its conversations (one that runs as stopping), authorizes deleting
-them through that same path once its sandbox is gone. Telegram /delete presents Yes/No
-controls bound to the exact owner, destination, conversation, and process.
-Acknowledge the selection and disable resolved controls; a stale confirmation
-never touches a replacement agent. Pin the process with pidfd and revalidate
-identity before its one SIGTERM. Preserve unrelated processes, shells, and conversation files; direct-exec
-panes may end. /stop ends only the exact agent
-process, keeping its saved conversation and topic.
-An exit, crash, or /stop leaves its conversation restorable.
-Never infer termination or topic-deletion authority from Telegram errors,
-native topic deletion, or process disappearance. Keep deletion tombstones and
-uncertain shutdown/delete intents across restarts; never recreate deleted
-topics or replay uncertain operations. A deleted conversation resumed by a new
-process, the deleted one confirmed exited, gets a new topic in its binding's place. Fences and notice intents still
-uncertain after 15 minutes retire without replay, with an audit receipt and
-an owner notice; an uncertain deletion settles as deleted.
-A blocked request whose process is proven gone, history entry deleted, and
-agent unlisted deletes its chats as a ready one does.
-
-### Prompt receipts
-
-An accepted prompt's receipt (waiting, read, dropped) marks the owner's message;
-a dropped one is told, never resent: only the owner's Resend sends it again.
-Never replay uncertain mutations, or approve a provider dialog but on the owner's
-press of its exact app buttons, forgotten before the answer goes out; a command lost with its link is asked once more
-under its `request_id`: the worker runs it once. Test with owned
-agents and synthetic Bot API credentials; never send test inputs to user agents.
+- Deletion is authorized only by: an owner-confirmed /delete in its bound topic; a local Vendetta confirmation listing affected conversations and topics; `delete_agent` (an app's confirmed Delete, or a manager's of its own member, never a kept agent or one working, asking, or awaiting approval: one SIGTERM once idle, confirmed exit, then the same path); enabled `[auto_delete]` for exited conversations' history, chats, topics, and channels (never ends a process, touches a file, or authorizes anything else); removing a sandbox project, whose plan lists its conversations, once the sandbox is gone.
+- Telegram /delete's Yes/No binds to the exact owner, destination, conversation, and process; resolved controls are disabled; a stale one never touches a replacement agent. Pin the process with pidfd and revalidate before its one SIGTERM. Keep unrelated processes, shells, and conversation files (direct-exec panes may end).
+- /stop ends only the exact agent process, keeping conversation and topic. Exit, crash, or /stop leaves it restorable.
+- Never infer termination or deletion authority from Telegram errors, native topic deletion, or a process disappearing.
+- Keep tombstones and uncertain shutdown/delete intents across restarts; never recreate deleted topics or replay uncertain operations. A deleted conversation resumed by a new process (old one confirmed exited) gets a new topic in its binding's place.
+- Fences and notice intents still uncertain after 15 minutes retire without replay, with an audit receipt and owner notice; an uncertain deletion settles as deleted. A blocked request whose process is gone, history entry deleted, and agent unlisted deletes its chats as a ready one does.
 
 ### Voice, replies, and images in
 
-Voice transcription is opt-in, the same on every transport. Download only for an
-authorized exact idle, ready, or running target with no question or approval;
-revalidate after. Spoken commands are literal prompts, never bot
-commands or question answers. Keep audio/transcripts out of checkpoints and
-persistent files, bound bytes/duration/deadlines, and never retry uncertain input.
-Replies to the owner's voice notes in the same chat/topic quote its transcription
-beside the current message. Revalidate after each
-transcription, bound the combined prompt, and never submit a contextless reply
-on failure. Reply context is not a question answer or a Telegram command.
-Replies to owner- or bot-authored text in the same chat/topic quote at most 2,000
-characters of it before the current message, kept in memory only.
-Image replies may reference owner- or configured-bot-authored images in the same
-chat/topic. Preserve the referenced image, quoted caption, and current input.
-Submit native images as one ordered batch (references before their attached
-images, album members in Telegram message order), limited to ten images including
-references, 8 MiB each and 16 MiB total. Validate all before dispatch; never send
-partial batches or use file-path fallback for native providers.
-Once a voice prompt is confirmed, echo its exact transcription as plain text to
-its chat. Never echo a failed or uncertain one as sent, persist the text, or
-replay an uncertain echo or its prompt.
-ChatGPT transcription reuses Codex subscription auth without paid fallback;
-test real transcription only with owned synthetic audio.
+- Voice transcription is opt-in. Download only for an authorized exact idle/ready/running target with no open question or approval; revalidate after transcribing. Spoken text is a literal prompt, never a command or answer. Keep audio and transcripts out of checkpoints and files; bound bytes, duration, deadlines; never retry uncertain input.
+- Once a voice prompt is confirmed, echo its exact transcription as plain text. Never echo a failed or uncertain one as sent, persist it, or replay an uncertain echo.
+- ChatGPT transcription reuses Codex subscription auth with no paid fallback; test it only with owned synthetic audio.
+- Replies to the owner's voice notes quote the transcription; replies to owner or bot text quote at most 2,000 characters, in memory only. Bound the combined prompt; never submit a contextless reply on failure. Reply context is never a question answer or command.
+- Image replies may reference owner- or configured-bot images in the same chat/topic, keeping image, quoted caption, and current input. Native images go as one ordered batch (references first, album order), at most ten including references, 8 MiB each, 16 MiB total; validate all first, never send partial batches or fall back to file paths for native providers.
 
 ### Replies and progress
 
-OMP/Codex/Claude replies use exact transcripts; others use untrusted terminal
-snapshots, never shown as parsed replies. Baseline startup
-and replacement processes without replaying old terminal contents.
-OMP/Codex/Claude progress edits the exact running-message receipt with the configured
-commentary and provider-recorded reasoning; both default on in
-`[messaging.progress]`. The app always receives readable reasoning, each block a
-response marked as thinking, live and in history, each device shows or hides.
-Keep the newest 4,000 rendered UTF-16 units and throttle edits; a held edit
-publishes before the final reply. The app continues a turn past 8,000 units
-in a new message below, never dropping a response it showed.
-OMP/Claude thinking text and readable Codex reasoning summaries are eligible; never
-export encrypted/redacted reasoning, signatures, or tool output. Tool calls appear
-only with opt-in `tool_calls` (off by default; the app always gets them), as one
-shortened `⏺ Tool(summary)` line each.
-Telegram/Discord render reasoning in headingless quote blocks; keep commentary outside them.
-No tool start/finish/failure notices. Final answers stay separate.
-Baseline restarts without replay; recover late transcripts only for observed
-new runs. Across OMP transcript rewrites, resume only after an unchanged,
-unambiguous consumed record within the bounded scan, never a header alone or
-a partially delivered final. Progress text stays in memory; failed
-progress retries with backoff, blocking none.
+- OMP/Codex/Claude replies come from exact transcripts; others from untrusted terminal snapshots, never shown as parsed replies. Baseline startup, restarts, and replacement processes without replaying old content; recover late transcripts only for observed new runs.
+- Across OMP transcript rewrites, resume only after an unchanged, unambiguous consumed record within the bounded scan, never a header alone or a partially delivered final.
+- Progress edits the exact running-message receipt with commentary and reasoning (`[messaging.progress]`, both on by default): newest 4,000 UTF-16 units, throttled, a held edit published before the final reply. The app always gets readable reasoning (marked thinking) and continues a turn past 8,000 units in a new message, never dropping a shown response.
+- Eligible reasoning: OMP/Claude thinking text, readable Codex summaries. Never export encrypted/redacted reasoning, signatures, or tool output. Tool calls only with opt-in `tool_calls` (the app always gets them), one shortened `⏺ Tool(summary)` line each; no tool start/finish/failure notices.
+- Telegram/Discord render reasoning in headingless quote blocks, commentary outside. Final answers stay separate. Progress text stays in memory; failed progress retries with backoff, blocking nothing.
 
 ### Questions, bridges, and interrupts
 
-OMP/Claude/OpenCode ordinary questions use native APIs and retain the local UI; custom
-replies bind to exact question prompts. Stale answers never become ordinary
-input. Provider approvals stay with the owner (see Claude). OMP/OpenCode native image input uses the
-same guarded bridge; other providers get explicit private-file/caption/path delivery.
-OMP/OpenCode text prompts also use the bridge when advertised, so long
-pastes never meet provider paste dialogs; slash commands stay terminal input.
-Interrupts end only a running turn: native abort for Claude/OMP/OpenCode, one
-Ctrl+C in the pinned pane for others; refused while idle or a question or
-approval is open. An uncertain one settles, unrepeated, once its process leaves
-its turn or exits; a new Stop supersedes it. Uncertainty blocks only its chat.
-Track question-menu receipts; remove the buttons once answered, cancelled, or resolved locally. A question still open whose menu the app lost
-to a restart is shown again once. Preserve failed/uncertain answer controls;
-keyboard cleanup must never replay an answer or an uncertain edit.
-After a confirmed Telegram question answer, send a plain-text receipt of the
-question and what was accepted, or the cancellation. Never claim a rejected or
-uncertain answer was accepted, persist receipt text, or replay an uncertain
-receipt or its accepted answer.
+- OMP/Claude/OpenCode questions use native APIs and keep the local UI; custom replies bind to exact prompts; stale answers never become ordinary input. Approvals stay with the owner.
+- OMP/OpenCode native images and text prompts use the guarded bridge when advertised (so long pastes never hit paste dialogs); slash commands stay terminal input. Other providers get explicit private-file/caption/path delivery.
+- Interrupts end only a running turn: native abort for Claude/OMP/OpenCode, one Ctrl+C in the pinned pane for others; refused while idle or with a question/approval open. An uncertain one settles, unrepeated, once its process leaves the turn or exits; a new Stop supersedes it. Uncertainty blocks only its chat.
+- Remove question buttons once resolved; a menu the app lost to a restart is shown again once. Keep failed/uncertain answer controls; cleanup never replays an answer or uncertain edit.
+- After a confirmed Telegram answer, send a plain-text receipt of question and accepted answer (or cancellation). Never claim a rejected or uncertain answer was accepted, persist receipt text, or replay an uncertain receipt.
 
 ### Images out and app media
 
-Export explicit final assistant images/links, OMP/Claude tool-result image blocks, and
-owner-requested `/photo` files. Tool images carry no tool text, arguments, or
-file references and never replace the latest final-answer reference. Never
-export user attachments or scan terminal references. Preserve whole-Markdown
-context across reply chunks, private cache bounds, and uncertain image receipts.
-The app keeps each photo and video it shows as a private copy named by its hash: a
-message always shows what it first showed, and a removed copy is gone, never another
-in its place. A media URL serves one device one copy for an hour, ended when the device
-is revoked. The owner's marks reach the agent only through a send's normal guards,
-checked whole first against media the chat showed; a history copy reads them back from
-the prompt or shows plain text. Spoken notes are transcribed off the router thread, a
-few at a time within one deadline, the agent checked again after; any failure sends
-nothing; voice notes and clips are kept media.
+- Export only final-answer images/links, OMP/Claude tool-result images (no tool text, arguments, or paths; never replacing the final answer's reference), and `/photo` files the owner asks for. Never export user attachments or scan terminal output for references. Keep Markdown context across chunks, private cache bounds, and uncertain image receipts.
+- The app keeps each photo and video it shows as a private copy named by hash: a message always shows what it first showed; a removed copy is gone, never replaced. A media URL serves one device one copy for an hour, ended when the device is revoked.
+- Marks reach the agent only through a send's normal guards, checked whole first against media the chat showed; history reads them back from the prompt or shows plain text.
+- Spoken notes are transcribed off the router thread, a few at a time within one deadline, the agent rechecked after; any failure sends nothing. Voice notes and clips are kept media (the one exception to not persisting messages).
