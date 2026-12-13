@@ -10,6 +10,44 @@ pub(super) fn history_id(entry: &crate::HistoryEntry) -> u64 {
         .saturating_add(500 + entry.key % 500)
 }
 
+/// Whether `text`, an owner prompt read from the transcript, is two or more
+/// of this chat's own sends in a row joined line by line: a harness that runs
+/// prompts queued behind a turn as one (agy) records them so, and the chat
+/// already shows each.
+fn joined_sends<'a>(messages: impl IntoIterator<Item = &'a wire::Message>, text: &str) -> bool {
+    let text = text.trim();
+    if !text.contains('\n') {
+        return false;
+    }
+    let sends: Vec<&str> = messages
+        .into_iter()
+        .filter(|shown| !shown.history && shown.from == Sender::Owner && shown.origin.is_none())
+        .map(|shown| match (shown.kind, &shown.transcript) {
+            (Kind::Voice, Some(transcript)) => transcript.trim(),
+            _ => shown.text.trim(),
+        })
+        .collect();
+    (0..sends.len()).any(|start| {
+        let mut joined = String::new();
+        for (count, send) in sends[start..].iter().enumerate() {
+            if send.is_empty() {
+                return false;
+            }
+            if count > 0 {
+                joined.push('\n');
+            }
+            joined.push_str(send);
+            if joined.len() >= text.len() {
+                return count > 0 && joined == text;
+            }
+            if !text.starts_with(joined.as_str()) {
+                return false;
+            }
+        }
+        false
+    })
+}
+
 impl App {
     pub(super) fn show_spoken(
         &mut self,
@@ -257,7 +295,9 @@ impl App {
             let live = state.messages.get(&topic).is_some_and(|messages| {
                 messages.iter().any(|shown| {
                     !shown.history && shown.same.iter().any(|key| message.same.contains(key))
-                })
+                }) || (entry.owner
+                    && entry.origin.is_none()
+                    && joined_sends(messages.iter(), &message.text))
             });
             if !live {
                 batch.push(message);
@@ -348,5 +388,41 @@ impl App {
         state.emit(wire::frame("agent_progress", &event));
         drop(state);
         self.hub.changed.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod joined_tests {
+    use super::*;
+
+    fn sent(text: &str, history: bool) -> wire::Message {
+        let mut message =
+            wire::Message::new("1".into(), None, Sender::Owner, 0, Kind::Text, text.into());
+        message.history = history;
+        message
+    }
+
+    #[test]
+    fn a_prompt_joining_the_chats_own_sends_is_theirs() {
+        let chat = [
+            sent("earlier", false),
+            sent("are u using the best voice model", false),
+            sent("are u using the best voice model", false),
+            sent("from the transcript", true),
+        ];
+        let doubled = "are u using the best voice model\nare u using the best voice model";
+        assert!(joined_sends(&chat[..], doubled));
+        assert!(joined_sends(
+            &chat[..],
+            "earlier\nare u using the best voice model"
+        ));
+        // One send alone pairs by its key; a line the chat never sent is the terminal's.
+        assert!(!joined_sends(&chat[..], "earlier"));
+        assert!(!joined_sends(&chat[..], "earlier\ntyped in the terminal"));
+        assert!(!joined_sends(&chat[..], "from the transcript\nearlier"));
+        // Multi-line sends join the same.
+        let lines = [sent("one\ntwo", false), sent("three", false)];
+        assert!(joined_sends(&lines[..], "one\ntwo\nthree"));
+        assert!(!joined_sends(&lines[..], "one\ntwo\nthree\nfour"));
     }
 }

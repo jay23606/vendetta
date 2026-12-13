@@ -258,8 +258,9 @@ input, then `read`, or `dropped` when the agent will never read it, as when
 Claude refuses a held prompt after Escape in its terminal or the agent exits
 first, or `cancelled` once the owner withdrew it (`cancel_prompt`). Each change
 publishes `prompts`. Claude's Mod reports it, also for a slash command it holds
-behind a running turn; Codex and omp are read when their transcript shows the
-prompt as user input. Other providers and other slash commands carry no `delivery`.
+behind a running turn; Codex, omp, and agy are read when their transcript shows the
+prompt as user input (agy's prompts queued behind a turn as a run of lines in the one
+it joins them into). Other providers and other slash commands carry no `delivery`.
 From the owner (their terminal, the app, Telegram, Discord), a Claude Code session
 whose terminal a view that only shows holds (`/mcp`, the settings tabs, `/memory`,
 `/hooks`, `/skills`, `/permissions`, `/tasks`, `/help`) has it closed with Esc in its

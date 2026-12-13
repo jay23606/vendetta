@@ -74,8 +74,11 @@ These rules are the owner's: change them only when asked, and add new ones here,
 - An interrupt never types Ctrl+C: agy then waits for a second one to exit, and keeps that until
   the next key. The worker types `interrupt_step`'s keys one at a time, reading the screen after
   each (`agents::screen_input`): Esc ends a turn, then `/tasks`, `k` on each running task, Esc.
-  A typed prompt is confirmed on the screen (`typed`: its newest `>` prompt or a `▸` queued one);
+  A typed prompt is confirmed on the screen (`typed`: its newest `>` prompt, a line of it where
+  agy joined prompts queued behind a turn, or a `▸` queued one, cut short with `...` in a narrow pane);
   still in the prompt it gets Enter once more; else the send is an error, never `submitted`.
+  Prompts queued behind a turn run as one, joined line by line (`joins_queued`): each sent
+  one reads delivered by its run of lines, and the apps show no extra bubble for the joined text.
   A command (`/model`, `/effort`, from `set_agent_choice` too) shows its name alone, agy's answer
   under it: "Invalid …" makes it an error naming agy's words, never `changed`.
 - A `vendetta.toml` a write tool wrote is checked (`check_project_file`, 3 s); its error

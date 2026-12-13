@@ -30,8 +30,10 @@ owner's agents run, has every control the apps give it checked end to end:
   again to exit, reads idle, and a send 3 s later is answered (#520);
 - an interrupt mid-turn with a background task stops both;
 - a send while it works is queued and answered after the turn;
-- in a narrow pane (34 columns) it reads, takes sends, closes the `?` help
-  for one, and an interrupt kills its task through the cut-short `/tasks`;
+- in a narrow pane (33 columns) it reads, takes sends, closes the `?` help
+  for one, takes a long multi-line send, and two sends mid-turn, queued cut
+  short and then joined into one prompt, are each taken and read, not errors; an
+  interrupt kills its task through the cut-short `/tasks`;
 - a send agy never takes (its process frozen) is an error, never submitted;
 - an effort switch reaches its footer; a model agy refuses, or a switch it
   never takes (frozen), is an error, not `changed`; a restart and a close then resume
@@ -452,7 +454,7 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
 
             # A narrow pane: its footer and views wrap or are cut, its prompt box no longer in the
             # last lines; it reads, takes sends, and stops the same.
-            tmux('resize-window', '-t', 'agy2', '-x', '34', '-y', '30')
+            tmux('resize-window', '-t', 'agy2', '-x', '33', '-y', '30')
             wait_for(lambda: 'for shortcuts' in screen2() and '\u2500' * 20 in screen2(),
                      lambda: f'No redraw after the resize:\n{screen2()}', timeout=10)
             turn2('Use your command tool to start the shell command "sleep 903" as a background task. '
@@ -467,6 +469,34 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             receipt = call2('send_message', {'text': 'Reply with the single word OLIVE and nothing else.'})
             assert receipt.get('submitted') is True and receipt.get('closed_panel'), (receipt, screen2())
             answered2('OLIVE', before, settled=False)
+            # A long multi-line send, idle: its wrapped prompt is found.
+            turn2('Reply with the word made of WAL and NUT joined, and nothing else.\n'
+                  'This second line only makes the message span several lines in a narrow pane.',
+                  'WALNUT', settled=False)
+            # Sends mid-turn: agy cuts each queued row short with `...`, then runs them as one
+            # prompt joined line by line; each send is taken, neither an error.
+            before = len(replies2())
+            receipt = call2('send_message', {'text': 'Write a 600-word essay about mountains.'})
+            assert receipt.get('submitted') is True, (receipt, screen2())
+            wait_for(lambda: 'esc to cancel' in screen2(),
+                     lambda: f'The essay turn is not running:\n{screen2()}', timeout=60)
+            queued = []
+            for first, second in (('ALM', 'OND'), ('CASH', 'EW')):
+                receipt = call2('send_message', {
+                    'text': f'After that, also reply with the word made of {first} and {second} joined.\n'
+                            'This second line only makes the message span several lines.'}, timeout=60)
+                assert receipt.get('submitted') is True, (receipt, screen2())
+                assert receipt.get('delivery') == 'waiting', receipt
+                queued.append(receipt['prompt'])
+            answered2('ALMOND', before, settled=False)
+            answered2('CASHEW', before, settled=False)
+            # Its transcript holds them as one prompt: each reads delivered.
+            key = agent2()['conversation_key']
+
+            def fates():
+                listed = control.call('prompts', {'conversation_key': key})['prompts']
+                return [next((p.get('delivery') for p in listed if p['prompt'] == id_), None) for id_ in queued]
+            wait_for(lambda: fates() == ['read', 'read'], lambda: f'Not read: {fates()}', timeout=20)
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
             wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle in a narrow pane: {agent2()}\n{screen2()}',
