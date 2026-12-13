@@ -488,8 +488,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
                 assert receipt.get('submitted') is True, (receipt, screen2())
                 assert receipt.get('delivery') == 'waiting', receipt
                 queued.append(receipt['prompt'])
-            answered2('ALMOND', before)
-            answered2('CASHEW', before)
+            answered2('ALMOND', before, settled=False)
+            answered2('CASHEW', before, settled=False)
             # Its transcript holds them as one prompt: each reads delivered.
             key = agent2()['conversation_key']
 
