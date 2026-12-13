@@ -178,6 +178,10 @@ pub fn confirm(
             _ => unsent_since = None,
         }
         if started.elapsed() >= TYPED_WAIT {
+            // Echoed, its answer slow: it took the command.
+            if typed == Typed::Answering {
+                return Ok(());
+            }
             let what = if command {
                 text.split_whitespace().next().unwrap_or(text)
             } else {

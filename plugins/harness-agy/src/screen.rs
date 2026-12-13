@@ -320,14 +320,13 @@ pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
 }
 
 /// What agy answered a command, from the lines under it: `⎿  Effort set to
-/// medium` takes it, `⎿  Invalid effort "x" (valid: …)` refuses it. No
-/// answer yet is still absent.
+/// medium` takes it, `⎿  Invalid effort "x" (valid: …)` refuses it.
 fn command_result(under: &[&str]) -> Typed {
     let Some(answer) = under
         .first()
         .and_then(|line| line.trim_start().strip_prefix('\u{23bf}'))
     else {
-        return Typed::Absent;
+        return Typed::Answering;
     };
     let said: String = std::iter::once(answer)
         .chain(under[1..].iter().copied().take_while(|line| {
@@ -676,7 +675,7 @@ mod tests {
         );
         assert_eq!(
             typed(&screen("> hi\n> /effort", ">", &[], IDLE), "/effort high"),
-            Some(Typed::Absent)
+            Some(Typed::Answering)
         );
         assert_eq!(
             typed(&screen("> hi", ">", &[], IDLE), "/effort high"),

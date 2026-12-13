@@ -68,6 +68,8 @@ pub enum Typed {
     Submitted,
     /// Nowhere on the screen.
     Absent,
+    /// A command it took, its answer not drawn yet.
+    Answering,
     /// A command it took and refused, as it says why.
     Rejected(String),
 }
