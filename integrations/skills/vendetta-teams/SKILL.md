@@ -1,6 +1,6 @@
 ---
 name: vendetta-teams
-description: Running or joining a team of Vendetta agents, and administering Vendetta for the owner. Covers being a team member (when to end a turn, what reaches your manager), managing one (briefs, team updates, notify, reminders, acknowledging, idle members, deleting members and their worktrees), when to start a Vendetta agent and when a subagent, question and permission lifetimes, finding a conversation the owner names or shows, diagnosing a message the owner says did not arrive, which Claude login an agent uses, people and sharing, sandbox projects, and project files (vendetta.toml). Read when you manage agents, are in a team, or the owner asks about people, sandboxes, logins, or a failed send. The `vendetta` skill covers reaching the owner and the basic `vendetta agent` commands.
+description: Running or joining a team of Vendetta agents and administering Vendetta: member and manager turns, briefs, updates, reminders, idle and deleted members, subagent vs agent, finding a conversation, a send that didn't arrive, Claude logins, people and sharing, sandboxes, project files (vendetta.toml).
 ---
 
 # Vendetta teams

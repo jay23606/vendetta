@@ -1,6 +1,6 @@
 ---
 name: vendetta-pages
-description: Ready apps for the owner's phone (gym log and more, `vendetta apps list`) and small HTML pages. Use an app when the owner will log, track, fill in, compare, judge, or sort things, such as their sets at the gym, three laptops side by side, or headlines to rate, before writing a tool yourself or answering in text; turn a page worth reusing into an app. Answer with a page when a picture or an interactive tool works better than text — comparisons, flows, architecture, plans with decisions, data, timelines, or forms, trackers, checklists, and training logs the owner fills in and sends back. The Vendetta app shows the page inside the chat, where it can send to you and keep its state; terminals get a link to the web client.
+description: Ready apps (`vendetta apps list`, e.g. the gym log) and small HTML pages for the owner. Use an app when they log, track, compare, rate or sort things; use a page when a picture, comparison, plan, timeline or form works better than text.
 ---
 
 # Pages for Vendetta

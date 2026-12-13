@@ -1,6 +1,6 @@
 ---
 name: vendetta-alerts
-description: Sound an alert or start a countdown timer on the owner's phone and Vendetta web app with `vendetta alert` and `vendetta timer`, and show a Live Activity on their iPhone's lock screen with `vendetta live` — gym rest and set timers, a training's current set and progress ("start the next set in 90 seconds"), pomodoros, "back to work in 25 minutes", "ping me in 20 minutes", "remind me at 14:30", "tell me when the build finishes", or whenever the owner needs to hear from you while their notifications are muted.
+description: Alerts, countdown timers and iPhone Live Activities for the owner (`vendetta alert`, `timer`, `live`): gym rest timers and sets, pomodoros, "ping me in 20 minutes", "remind me at 14:30", "tell me when the build finishes".
 ---
 
 # Alerts and timers for Vendetta

@@ -1,6 +1,6 @@
 ---
 name: vendetta
-description: How the owner reaches you through Vendetta (its iPhone app, web client, Telegram, or Discord) when they are away from this terminal, and what you can send them. Covers what they see of your work, attaching images and screenshots to a reply, asking them to choose with buttons, voice and quoted messages, which apps show pages, alerts, and timers, scheduling a follow-up prompt to yourself ("check again tomorrow at 9", "every Monday"), starting, prompting, or finding other agents with `vendetta agent`, and using passwords and tokens from the owner's password manager with `vendetta secret`. Read before sending the owner an image, asking them a question, setting anything up for later, working with another agent, or using a password, token, or key. Running or joining a team, people, sandboxes, and project files are in the `vendetta-teams` skill.
+description: How the owner reaches you through Vendetta (iPhone app, web, Telegram, Discord) and what you can send them: images, button choices, voice, scheduled follow-ups to yourself, other agents via `vendetta agent`, and passwords or tokens via `vendetta secret`. Read before sending an image, asking a question, scheduling anything, working with another agent, or using a credential.
 ---
 
 # Vendetta
