@@ -85,10 +85,12 @@ pub enum Icon {
     Limited,
     /// An agent of a harness this client does not know, or that declares no icon.
     Agent,
+    /// An agent, or a project, the owner pinned.
+    Pinned,
 }
 
 // Nerd Fonts glyphnames.json. Keep the order aligned with Icon above.
-const GLYPHS: [(&str, &str); 39] = [
+const GLYPHS: [(&str, &str); 40] = [
     ("\u{f04b}", "▶"),      // nf-fa-play
     ("\u{f128}", "?"),      // nf-fa-question
     ("\u{f0ecd}", "!"),     // nf-md-shield_alert_outline
@@ -128,6 +130,7 @@ const GLYPHS: [(&str, &str); 39] = [
     ("\u{f04b2}", "☾"),     // nf-md-sleep
     ("\u{f0e4}", "◑"),      // nf-fa-dashboard
     ("\u{f06a9}", "Agent"), // nf-md-robot
+    ("\u{f0403}", "⚲"),     // nf-md-pin
 ];
 
 /// The code point ranges local Nerd Fonts cover, from fontconfig.

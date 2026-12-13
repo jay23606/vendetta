@@ -63,7 +63,7 @@ impl Default for Config {
             large_icons: true,
             refresh_ms: 1000,
             chat_width: 0,
-            sort: Sort::Activity,
+            sort: Sort::Steady,
             preview: Preview::default(),
             layout: crate::chooser_layout::Layout::default(),
             keys: crate::keys::Keys::default(),
@@ -250,6 +250,10 @@ pub enum Focus {
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Sort {
+    /// The apps' order: pinned projects, then the newest; a project's agents
+    /// pinned, declared, live, exited, each in the manual order. Nothing a
+    /// message or activity does moves a row.
+    Steady,
     Name,
     Activity,
     Status,

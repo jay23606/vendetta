@@ -24,7 +24,7 @@ impl App {
         frame.render_widget(block, area);
         let hints = self.jump_hints();
         let now = chrono::Utc::now().timestamp_millis();
-        // Each row's marks: sandbox, shares, muted, kept, ephemeral. They fill one column as wide as
+        // Each row's marks: sandbox, shares, pinned, muted, kept, ephemeral. They fill one column as wide as
         // the most any shown row has, so ages and titles line up.
         let marks = |entry: &vendetta_protocol::history::Entry| {
             let conversation = self.conversation(entry);
@@ -35,6 +35,12 @@ impl App {
                     SANDBOX,
                 ));
                 marks.extend(share_spans([sandbox], &self.icons));
+            }
+            if self.teams.order.agent_pinned(&conversation) {
+                marks.push(Span::styled(
+                    format!("{} ", self.icons.get(Icon::Pinned)),
+                    PINNED,
+                ));
             }
             if self.teams.muted.contains(&conversation) {
                 marks.push(Span::styled(
@@ -717,6 +723,7 @@ impl App {
                 .unwrap_or_else(|| self.agent_filter.label().to_owned())
         };
         let sort = match self.config.sort {
+            Sort::Steady => "steady",
             Sort::Name => "name",
             Sort::Activity => "activity",
             Sort::Status => "status",
@@ -1040,6 +1047,14 @@ impl App {
                         icon(Icon::Untrusted), icon(Icon::Invalid), icon(Icon::Missing),
                     ),
                 );
+                let at = legend.rfind("\n\n").unwrap_or(legend.len());
+                legend.insert_str(
+                    at,
+                    &format!(
+                        "\n{} pinned: listed first in its project, or its project first, on every device",
+                        icon(Icon::Pinned)
+                    ),
+                );
                 let help = self.help_text(frame.area(), &legend);
                 self.overlay(frame, "Keys", help, 140);
             }
@@ -1359,6 +1374,12 @@ impl App {
                     fit(&label, name_width),
                     if live || p.is_some() { BLUE } else { MUTED },
                 )];
+                if self.row_pinned(row) {
+                    spans.push(Span::styled(
+                        format!(" {}", self.icons.get(Icon::Pinned)),
+                        PINNED,
+                    ));
+                }
                 // The project runs its agents in a sandbox.
                 if self.row_has_sandbox(row) {
                     spans.push(Span::styled(
@@ -1451,6 +1472,11 @@ impl App {
             }
             if let Some(archive) = row.archive {
                 let (provider, _) = self.icons.badge(&self.history[archive].provider);
+                let pinned = if self.row_pinned(row) {
+                    format!(" {}", self.icons.get(Icon::Pinned))
+                } else {
+                    String::new()
+                };
                 let muted = if self.row_in(row, &self.teams.muted) {
                     format!(" {}", self.icons.get(Icon::Muted))
                 } else {
@@ -1479,7 +1505,7 @@ impl App {
                         )
                     })
                     .unwrap_or_default();
-                let badges = format!("{provider}{muted}{kept}{declared} ");
+                let badges = format!("{provider}{pinned}{muted}{kept}{declared} ");
                 let mut spans = vec![Span::raw(fit(&badges, available))];
                 spans.extend(self.tagged(
                     (place, name, &format!(" (exited){deletes}")),
@@ -1519,6 +1545,12 @@ impl App {
                         &self.large_icons
                     },
                 );
+                if self.row_pinned(row) {
+                    badges.spans.push(Span::styled(
+                        format!("{} ", self.icons.get(Icon::Pinned)),
+                        PINNED,
+                    ));
+                }
                 if self.row_in(row, &self.teams.muted) {
                     badges.spans.push(Span::styled(
                         format!("{} ", self.icons.get(Icon::Muted)),
@@ -2396,6 +2428,8 @@ impl App {
 const BG: Color = Color::Rgb(24, 24, 37);
 
 const KEPT: Color = Color::Rgb(116, 199, 236);
+/// The pin mark's colour.
+const PINNED: Color = Color::Rgb(250, 179, 135);
 const EPHEMERAL: Color = Color::Rgb(249, 226, 175);
 
 fn deletion_title(deletion: &Deletion) -> String {

@@ -567,6 +567,27 @@ impl App {
                 .unwrap_or_default()
         };
         let mut sessions: Vec<_> = sessions.into_iter().collect();
+        // When a project's newest conversation was created.
+        let newest = |session: &str, members: &[usize]| {
+            let live = members
+                .iter()
+                .flat_map(|i| self.panes[*i].agents.iter())
+                .chain(
+                    hostless
+                        .get(session)
+                        .into_iter()
+                        .flatten()
+                        .map(|i| &self.unplaced[*i]),
+                )
+                .filter_map(|agent| self.teams.key(agent).map(str::to_owned));
+            let exited = archives
+                .get(session)
+                .into_iter()
+                .flatten()
+                .map(|(_, archive)| self.conversation(&self.history[*archive]));
+            let keys: Vec<String> = live.chain(exited).collect();
+            self.newest_created(keys.iter().map(String::as_str))
+        };
         sessions.sort_by(|(sa, a), (sb, b)| {
             let whole = |session: &str, members: &'_ Vec<usize>| match &searched {
                 Some((key, all)) if key == session => all.clone(),
@@ -590,6 +611,11 @@ impl App {
                 return pinned;
             }
             let order = match self.config.sort {
+                Sort::Steady => super::order::steady_projects(
+                    &self.teams.order,
+                    (name_a, newest(sa, a)),
+                    (name_b, newest(sb, b)),
+                ),
                 Sort::Name => name_a.to_lowercase().cmp(&name_b.to_lowercase()),
                 Sort::Activity => {
                     let activity = |members: &[usize]| {
@@ -1065,7 +1091,10 @@ impl App {
                     );
                 }
             }
-            if self.projects_view() {
+            if self.config.sort == Sort::Steady {
+                let project = rows.split_off(first);
+                rows.extend(self.steady(project, &session));
+            } else if self.projects_view() {
                 let project = rows.split_off(first);
                 rows.extend(self.by_recency(project, &session));
             }

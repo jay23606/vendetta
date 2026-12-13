@@ -164,6 +164,8 @@ pub fn run(
                             files: read.raw.files.clone(),
                             projects: read.raw.projects.clone(),
                             sandboxes: read.raw.sandboxes.clone(),
+                            pins: read.raw.pins.clone(),
+                            order: read.raw.order.clone(),
                         });
                         let unplaced = place_agents(&mut panes, &read.listed);
                         Ok((
@@ -461,6 +463,7 @@ pub fn run(
                 *app.marking(mark) = None;
             }
             app.poll_team_change();
+            app.poll_pin();
             while let Some(result) = hub_receiver.as_ref().and_then(|r| r.try_recv().ok()) {
                 app.hub = match result {
                     Ok(None) => crate::tasks_ui::Hub::Off,
@@ -1128,26 +1131,31 @@ struct WorkerRead {
 }
 
 /// The worker's replies as it gave them: agents, history, project files,
-/// projects, and sandboxes.
-#[derive(Default)]
+/// projects, sandboxes, pins, and the manual order.
+#[derive(Clone, Default)]
 struct Replies {
     agents: Vec<serde_json::Value>,
     entries: Vec<serde_json::Value>,
     files: Option<serde_json::Value>,
     projects: Option<serde_json::Value>,
     sandboxes: Option<serde_json::Value>,
+    pins: Option<serde_json::Value>,
+    order: Option<serde_json::Value>,
 }
 
 impl WorkerRead {
     /// The tree's reading of the worker's replies, sandboxes assigned anew.
-    fn new(
-        agents: Vec<serde_json::Value>,
-        entries: Vec<serde_json::Value>,
-        files: Option<serde_json::Value>,
-        projects: Option<serde_json::Value>,
-        sandboxes_listed: Option<serde_json::Value>,
-    ) -> Self {
-        let (mut listed, mut recorded) = (agents.clone(), entries.clone());
+    fn new(raw: Replies) -> Self {
+        let Replies {
+            agents,
+            entries,
+            files,
+            projects,
+            sandboxes: sandboxes_listed,
+            pins,
+            order,
+        } = raw.clone();
+        let (mut listed, mut recorded) = (agents, entries);
         let mut sandboxes = crate::sandboxes_ui::assign(&mut listed);
         sandboxes.extend(crate::sandboxes_ui::assign(&mut recorded));
         let mut teams = Teams::listed(&listed, &recorded);
@@ -1161,6 +1169,12 @@ impl WorkerRead {
             Some(Ok(listed)) => teams.files = listed,
             Some(Err(error)) => teams.files_error = Some(error),
             None => {}
+        }
+        if let Some(reply) = &pins {
+            teams.order.read_pins(reply);
+        }
+        if let Some(reply) = &order {
+            teams.order.read_manual(reply);
         }
         if let Some(listing) = &projects {
             teams.set_projects(
@@ -1181,13 +1195,7 @@ impl WorkerRead {
             history,
             teams,
             history_listed: false,
-            raw: std::sync::Arc::new(Replies {
-                agents,
-                entries,
-                files,
-                projects,
-                sandboxes: sandboxes_listed,
-            }),
+            raw: std::sync::Arc::new(raw),
         }
     }
 }
@@ -1209,6 +1217,11 @@ struct Snapshot {
     /// `list_sandboxes`, for the sandbox projects with no agents.
     #[serde(default)]
     sandboxes: Option<serde_json::Value>,
+    /// `pins` and `agent_order`, so the first draw is in their order.
+    #[serde(default)]
+    pins: Option<serde_json::Value>,
+    #[serde(default)]
+    order: Option<serde_json::Value>,
 }
 
 impl Snapshot {
@@ -1243,13 +1256,15 @@ impl Snapshot {
     }
 
     fn worker_read(&self) -> WorkerRead {
-        WorkerRead::new(
-            self.agents.clone(),
-            self.entries.clone(),
-            self.files.clone(),
-            self.projects.clone(),
-            self.sandboxes.clone(),
-        )
+        WorkerRead::new(Replies {
+            agents: self.agents.clone(),
+            entries: self.entries.clone(),
+            files: self.files.clone(),
+            projects: self.projects.clone(),
+            sandboxes: self.sandboxes.clone(),
+            pins: self.pins.clone(),
+            order: self.order.clone(),
+        })
     }
 }
 
@@ -1266,15 +1281,10 @@ fn read_worker(
 ) {
     let mut watcher: Option<crate::server::Server> = None;
     // The replies as the worker gave them; each read assigns sandboxes anew.
-    let mut agents: Vec<serde_json::Value> = Vec::new();
-    let mut entries: Vec<serde_json::Value> = Vec::new();
-    // The last project files that read back.
-    let mut files: Option<serde_json::Value> = None;
-    // The last `list_projects` that read back.
-    let mut projects: Option<serde_json::Value> = None;
+    // A reply that does not come keeps the last: project files, projects,
+    // sandboxes, pins, and the manual order.
+    let mut raw = Replies::default();
     let mut files_error: Option<String> = None;
-    // The last `list_sandboxes`: the sandbox projects, agents or none.
-    let mut sandboxes: Option<serde_json::Value> = None;
     let mut read_at: Option<Instant> = None;
     // Until the worker lists them, the history and the rest the tree drew from
     // its snapshot stay: the agents go out first, and with nothing else they
@@ -1284,9 +1294,11 @@ fn read_worker(
             .server_key()
             .is_ok_and(|server| server == snapshot.server)
     {
-        entries = snapshot.entries;
-        files = snapshot.files;
-        sandboxes = snapshot.sandboxes;
+        raw.entries = snapshot.entries;
+        raw.files = snapshot.files;
+        raw.sandboxes = snapshot.sandboxes;
+        raw.pins = snapshot.pins;
+        raw.order = snapshot.order;
     }
     // Tests hold the first read back to see what draws before it.
     if let Some(delay) = std::env::var("VENDETTA_TEST_CHOOSER_READ_MS")
@@ -1298,19 +1310,8 @@ fn read_worker(
     let history_listed = std::cell::Cell::new(false);
     // This worker's name in its fleet, which its own agents' places name.
     let own_worker: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-    let publish = |agents: &[serde_json::Value],
-                   entries: &[serde_json::Value],
-                   files: &Option<serde_json::Value>,
-                   files_error: &Option<String>,
-                   projects: &Option<serde_json::Value>,
-                   sandboxes: &Option<serde_json::Value>| {
-        let mut worker = WorkerRead::new(
-            agents.to_vec(),
-            entries.to_vec(),
-            files.clone(),
-            projects.clone(),
-            sandboxes.clone(),
-        );
+    let publish = |raw: &Replies, files_error: &Option<String>| {
+        let mut worker = WorkerRead::new(raw.clone());
         if files_error.is_some() {
             worker.teams.files_error = files_error.clone();
         }
@@ -1331,6 +1332,7 @@ fn read_worker(
                         vendetta_protocol::Topic::Projects,
                         vendetta_protocol::Topic::Sandboxes,
                         vendetta_protocol::Topic::Harnesses,
+                        vendetta_protocol::Topic::Order,
                         vendetta_protocol::Topic::Resync,
                     ],
                 )?);
@@ -1339,7 +1341,7 @@ fn read_worker(
             let connection = watcher.as_ref().context("No worker connection")?;
             let mut changed = false;
             // Records change seldom: reread them when the worker says so.
-            let mut records = projects.is_none();
+            let mut records = raw.projects.is_none();
             let mut seen = |event: vendetta_protocol::Event| {
                 changed = true;
                 records |= matches!(
@@ -1372,60 +1374,47 @@ fn read_worker(
                         .filter(|name| !name.is_empty())
                         .map(str::to_owned);
                 }
+                // Pins and the manual order before the agents, which they
+                // order; a worker that cannot say keeps the last.
+                if let Ok(reply) = connection.call("pins", serde_json::json!({})) {
+                    raw.pins = Some(reply);
+                }
+                if let Ok(reply) = connection.call("agent_order", serde_json::json!({})) {
+                    raw.order = Some(reply);
+                }
                 let listed = connection.call("list_agents", serde_json::json!({}))?;
-                agents = listed["agents"].as_array().cloned().unwrap_or_default();
+                raw.agents = listed["agents"].as_array().cloned().unwrap_or_default();
                 // A worker that cannot list sandboxes keeps the last listing.
                 if let Ok(listing) = connection.call("list_sandboxes", serde_json::json!({})) {
-                    sandboxes = Some(listing);
+                    raw.sandboxes = Some(listing);
                 }
-                publish(
-                    &agents,
-                    &entries,
-                    &files,
-                    &files_error,
-                    &projects,
-                    &sandboxes,
-                );
+                publish(&raw, &files_error);
                 // The headers' names; a worker that cannot say keeps the last.
                 if (records || due)
                     && let Ok(listing) = connection.call("list_projects", serde_json::json!({}))
-                    && projects.as_ref() != Some(&listing)
+                    && raw.projects.as_ref() != Some(&listing)
                 {
-                    projects = Some(listing);
-                    publish(
-                        &agents,
-                        &entries,
-                        &files,
-                        &files_error,
-                        &projects,
-                        &sandboxes,
-                    );
+                    raw.projects = Some(listing);
+                    publish(&raw, &files_error);
                 }
                 let recorded = connection.call(
                     "list_history",
                     serde_json::json!({"limit": history_config.max_entries}),
                 )?;
-                entries = recorded["entries"].as_array().cloned().unwrap_or_default();
+                raw.entries = recorded["entries"].as_array().cloned().unwrap_or_default();
                 history_listed.set(true);
                 // A worker without project files lists none.
                 if let Ok(listing) = connection.call("project_files", serde_json::json!({})) {
                     // One that does not read back keeps the last, and says so.
                     match crate::project_file_ui::parse(listing.clone()) {
                         Ok(_) => {
-                            files = Some(listing);
+                            raw.files = Some(listing);
                             files_error = None;
                         }
                         Err(error) => files_error = Some(error),
                     }
                 }
-                publish(
-                    &agents,
-                    &entries,
-                    &files,
-                    &files_error,
-                    &projects,
-                    &sandboxes,
-                );
+                publish(&raw, &files_error);
                 read_at = Some(Instant::now());
             }
             Ok(())
@@ -1434,14 +1423,7 @@ fn read_worker(
             // Keep the last agents and history; the header names the problem.
             watcher = None;
             if state.lock().unwrap().is_none() {
-                publish(
-                    &agents,
-                    &entries,
-                    &files,
-                    &files_error,
-                    &projects,
-                    &sandboxes,
-                );
+                publish(&raw, &files_error);
             }
             std::thread::sleep(refresh);
         }

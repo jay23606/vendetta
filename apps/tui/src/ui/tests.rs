@@ -5121,9 +5121,10 @@ fn sandbox_projects_with_no_agents_are_listed_and_start_one_in_their_sandbox() {
         "host": {"os": "linux", "tags": []},
     }));
     app.rebuild();
+    // The steady order: none created anything yet, so by name.
     assert_eq!(
         labels(&app, app.project_rows()),
-        ["project", "groceries", "pantry"]
+        ["groceries", "pantry", "project"]
     );
     let sandbox = app.icons.get(Icon::Sandbox).to_owned();
     let screen = rendered(&mut app, 120, 30);
