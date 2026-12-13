@@ -20,6 +20,20 @@ ones), its hooks running the build's `vendetta-harness-agy`. Then:
 - its permission prompt, which no hook tells of either, reads as input;
 - its title is the one agy writes into its index after a turn.
 
+Then a second agy, unattended (`--dangerously-skip-permissions`) as the
+owner's agents run, has every control the apps give it checked end to end:
+- its first prompt, sent as soon as it is listed, is refused while agy draws
+  its sign-in splash and taken once its prompt shows;
+- a background task it leaves running reads running, its detail naming the
+  task; an interrupt kills the task without leaving agy asking for Ctrl+C
+  again to exit, reads idle, and a send 3 s later is answered (#520);
+- an interrupt mid-turn with a background task stops both;
+- a send while it works is queued and answered after the turn;
+- a send agy never takes (its process frozen) is an error, never submitted;
+- an effort switch reaches its footer; a restart and a close then resume
+  keep its conversation and take a send;
+- with a background task running, an interrupt lets `delete_agent` delete it.
+
 Needs `agy` signed in; it uses the account's quota on its cheapest model.
 Its conversation is deleted from agy at the end.
 
@@ -96,6 +110,27 @@ def lay_out_plugin(project):
     (folder / 'hooks.json').write_text(json.dumps({'vendetta': events}))
 
 
+AGY_SETTINGS = Path.home() / '.gemini/antigravity-cli/settings.json'
+
+
+def untrust(temp):
+    """Drops the folders under `temp` a launch trusted in agy's settings."""
+    try:
+        settings = json.loads(AGY_SETTINGS.read_text())
+    except (OSError, ValueError):
+        return
+    trusted = settings.get('trustedWorkspaces')
+    if not isinstance(trusted, list):
+        return
+    kept = [folder for folder in trusted if not str(folder).startswith(str(temp))]
+    if kept != trusted:
+        settings['trustedWorkspaces'] = kept
+        written = AGY_SETTINGS.with_name(f'.settings.json.agy-live-{os.getpid()}')
+        written.write_text(json.dumps(settings, indent=2) + '\n')
+        written.chmod(0o600)
+        written.replace(AGY_SETTINGS)
+
+
 with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
     temp = Path(temporary)
     ENV.update(XDG_STATE_HOME=str(temp / 'state'), XDG_RUNTIME_DIR=str(temp / 'runtime'))
@@ -111,6 +146,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
     config = temp / 'worker.toml'
     config.write_text(f'[plugins.terminal-tmux]\nsocket = "{socket}"\n[plugins.harness-agy]\n')
     conversation = process = None
+    conversations = []
+    processes = []
 
     def screen():
         return tmux('capture-pane', '-p', '-t', 'agy')
@@ -118,11 +155,12 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
     try:
         with owned_worker.worker(BINARY, socket, config, ENV, temp / 'worker.log'):
             control = owned_worker.Control(ENV, 'agy-live-test')
+            first = int(tmux('display-message', '-p', '-t', 'agy', '#{pane_pid}'))
 
             def agent():
                 global conversation, process
                 listed = next((listed for listed in control.call('list_agents')['agents']
-                               if listed['provider'] == 'agy'), None)
+                               if listed['provider'] == 'agy' and listed['pid'] == first), None)
                 if listed:
                     process = listed['pid']
                     conversation = listed['session_id'] or conversation
@@ -249,7 +287,207 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             assert 'Interrupted' in (agent().get('detail') or ''), agent()
             print('PASS an interrupt leaves it idle, read off its transcript or screen')
 
-            # agy titles a conversation in its index some time after a turn.
+
+            # The second agy: unattended, as the owner's agents run.
+            second = temp / 'second'
+            second.mkdir()
+            subprocess.run(['git', 'init', '-q', str(second)], check=True, env=ENV)
+            lay_out_plugin(second)
+            settings = json.dumps({'trustedWorkspaces': [str(second)]})
+            # In a scope of its own, so it can be frozen: tmux resumes a stopped pane process.
+            scope = f'vt-agy-live-{os.getpid()}'
+            slice_ = [f'--slice={os.environ["VENDETTA_TEST_SLICE"]}'] if os.environ.get('VENDETTA_TEST_SLICE') else []
+            # systemd reaches the user's manager through the outer runtime folder; agy keeps the test's.
+            outer = os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+            tmux('new-session', '-d', '-s', 'agy2', '-x', '160', '-y', '45', '-c', str(second),
+                 'env', f'XDG_RUNTIME_DIR={outer}', 'systemd-run', '--user', '--scope', '--quiet', '--collect',
+                 f'--unit={scope}', *slice_, 'env', f'XDG_RUNTIME_DIR={ENV["XDG_RUNTIME_DIR"]}', AGY,
+                 '--settings', settings, '--model', MODEL, '--effort', 'low', '--dangerously-skip-permissions')
+            mine = {'pid': int(tmux('display-message', '-p', '-t', 'agy2', '#{pane_pid}')), 'session': None}
+            processes.append(mine['pid'])
+
+            def agent2():
+                listed = [a for a in control.call('list_agents')['agents'] if a['provider'] == 'agy']
+                found = next((a for a in listed if mine['session'] and a['session_id'] == mine['session']),
+                             None) or next((a for a in listed if a['pid'] == mine['pid']), None)
+                if found:
+                    if found['pid'] != mine['pid']:
+                        mine['pid'] = found['pid']
+                        processes.append(found['pid'])
+                    if found['session_id'] and found['session_id'] != mine['session']:
+                        mine['session'] = found['session_id']
+                        conversations.append(found['session_id'])
+                return found
+
+            def state2():
+                return (agent2() or {}).get('state')
+
+            def screen2():
+                """The pane agy runs in: its own, or a launcher's it runs under."""
+                pid = mine['pid']
+                parent = None
+                try:
+                    parent = int(Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[1])
+                except (OSError, ValueError, IndexError):
+                    pass
+                for line in tmux('list-panes', '-a', '-F', '#{pane_id} #{pane_pid}').splitlines():
+                    pane, pane_pid = line.split()
+                    if int(pane_pid) in (pid, parent):
+                        return tmux('capture-pane', '-p', '-t', pane)
+                return '(no pane)'
+
+            def call2(method, params=None, **options):
+                return control.call(method, {'id': agent2()['id'], **(params or {})}, **options)
+
+            def replies2():
+                found = agent2()
+                if not found or not found['session_id']:
+                    return []
+                read = control.call('read_agent_messages', {'id': found['id'], 'since_start': True})
+                texts = []
+                while True:
+                    read = control.call('read_agent_messages', {'id': found['id'], 'cursor': read['cursor']})
+                    texts += [message['text'] for message in read.get('messages', [])]
+                    if not read.get('has_more'):
+                        return texts
+
+            def answered2(word, before, settled=True):
+                wait_for(lambda: (not settled or state2() not in ('running', None))
+                         and any(word in text for text in replies2()[before:]),
+                         lambda: f'No reply with {word}: {agent2()}\n{screen2()}\n{log()}')
+
+            def turn2(text, word, settled=True):
+                before = len(replies2())
+                receipt = call2('send_message', {'text': text})
+                assert receipt.get('submitted') is True, (receipt, screen2())
+                answered2(word, before, settled)
+
+            def drawn2():
+                """Waits for its prompt: a send before it is refused, `terminal_prompt`."""
+                wait_for(lambda: control.call('read_agent', {'id': agent2()['id'], 'lines': 1,
+                                                             'check_input': True})['input_ready'],
+                         lambda: f'It never took input:\n{screen2()}', timeout=60)
+
+            def tasks_running():
+                return ' task(s)' in screen2()
+
+            # 2: the first prompt is never typed into the splash.
+            wait_for(agent2, 'the second agy is not listed', timeout=30)
+            deadline = time.monotonic() + 60
+            while True:
+                receipt = call2('send_message', {'text': 'Reply with the single word FIRSTPONG and nothing else.'})
+                if receipt.get('submitted'):
+                    break
+                assert receipt.get('reason') == 'terminal_prompt', receipt
+                assert time.monotonic() < deadline, f'never took its first prompt:\n{screen2()}'
+                time.sleep(.2)
+            answered2('FIRSTPONG', 0)
+            print('PASS its first prompt waits for its prompt box and is answered')
+
+            # 4 and #520: a background task, then interrupt, then a send.
+            turn2('Use your command tool to start the shell command "sleep 900" as a background task. '
+                  'Do not wait for it. Then reply with the single word STARTED.', 'STARTED', settled=False)
+            wait_for(lambda: state2() == 'running' and 'sleep 900' in (agent2().get('detail') or ''),
+                     lambda: f'Its background task is not named: {agent2()}\n{screen2()}', timeout=30)
+            print('PASS a background task reads running, its detail naming the task')
+            interrupted = call2('interrupt_agent', {}, timeout=60)
+            assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
+            assert 'press ctrl+c again' not in screen2(), screen2()
+            assert not tasks_running(), screen2()
+            wait_for(lambda: state2() == 'idle', lambda: f'Not idle once its task stopped: {agent2()}\n{screen2()}',
+                     timeout=20)
+            time.sleep(3)  # sleep-ok: the owner's send 3 s after the interrupt (#520)
+            turn2('Reply with the single word KIWI and nothing else.', 'KIWI')
+            print('PASS an interrupt kills its background task, leaves it idle, and a send after it is answered')
+
+            # An interrupt mid-turn, a background task running.
+            receipt = call2('send_message', {'text': 'Use your command tool to start "sleep 901" as a background '
+                                             'task, without waiting for it, then write a 1500-word essay about forests.'})
+            assert receipt.get('submitted') is True, receipt
+            wait_for(lambda: 'sleep 901' in screen2() and state2() == 'running' and 'esc to cancel' in screen2(),
+                     lambda: f'The essay turn did not start with its task:\n{screen2()}', timeout=90)
+            interrupted = call2('interrupt_agent', {}, timeout=60)
+            assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
+            assert not tasks_running() and 'esc to cancel' not in screen2(), screen2()
+            wait_for(lambda: state2() == 'idle', lambda: f'Not idle after the interrupt: {agent2()}\n{screen2()}',
+                     timeout=20)
+            turn2('Reply with the single word PEAR and nothing else.', 'PEAR')
+            print('PASS an interrupt mid-turn stops the turn and its background task')
+
+            # A send while it works waits behind the turn, and is answered.
+            before = len(replies2())
+            receipt = call2('send_message', {'text': 'Write a 600-word essay about lakes.'})
+            assert receipt.get('submitted') is True, receipt
+            wait_for(lambda: state2() == 'running' and 'esc to cancel' in screen2(),
+                     lambda: f'The essay turn is not running:\n{screen2()}', timeout=60)
+            receipt = call2('send_message', {'text': 'After that, reply with the single word MANGO.'})
+            assert receipt.get('submitted') is True, (receipt, screen2())
+            answered2('MANGO', before)
+            print('PASS a send while it works is queued and answered after the turn')
+
+            # A send agy never takes is an error, never reported submitted.
+            systemd = {**ENV, 'XDG_RUNTIME_DIR': outer}
+            subprocess.run(['systemctl', '--user', 'freeze', f'{scope}.scope'], check=True, env=systemd, timeout=10)
+            try:
+                failed = call2('send_message', {'text': 'Reply with the single word LATE.'}, error=True, timeout=60)
+            finally:
+                subprocess.run(['systemctl', '--user', 'thaw', f'{scope}.scope'], env=systemd, timeout=10)
+            assert 'did not take the message' in json.dumps(failed), failed
+            # Once it runs again it reads what was typed: let that turn end.
+            wait_for(lambda: state2() not in ('running', None) and any('LATE' in t for t in replies2()),
+                     lambda: f'agy did not settle after it ran again:\n{screen2()}')
+            print('PASS a send agy never takes is an error, not submitted')
+
+            # An effort switch reaches agy.
+            chosen = call2('set_agent_choice', {'effort': 'medium'}, timeout=60)
+            assert chosen.get('changed') is True, (chosen, screen2())
+            wait_for(lambda: screen2().rstrip().splitlines()[-1].rstrip().endswith('medium'),
+                     lambda: f'The effort did not change:\n{screen2()}', timeout=20)
+            turn2('Reply with the single word PLUM and nothing else.', 'PLUM')
+            print('PASS an effort switch reaches its footer and it still answers')
+
+            # A restart keeps its conversation.
+            session = agent2()['session_id']
+            restarted = call2('restart_agent', {}, timeout=120)
+            assert restarted.get('restarted') is True, (restarted, screen2())
+            old = mine['pid']
+            wait_for(lambda: (agent2() or {}).get('pid') not in (None, old) and state2() == 'idle'
+                     and agent2()['session_id'] == session,
+                     lambda: f'Not restarted into its conversation: {agent2()}\n{screen2()}', timeout=90)
+            drawn2()
+            turn2('Reply with the single word GRAPE and nothing else.', 'GRAPE')
+            print('PASS a restart keeps its conversation and takes a send')
+
+            # A close, then a resume of the exited conversation.
+            closed = call2('close_agent', {}, timeout=60)
+            assert closed.get('terminated') is True or closed.get('stopping') is True, closed
+            wait_for(lambda: agent2() is None, 'it did not exit', timeout=30)
+            entry = wait_for(lambda: next((e for e in control.call('list_history', {'limit': 50})['entries']
+                                           if e['session_id'] == session and e['exited']), None),
+                             'the closed conversation is not in its history', timeout=30)
+            control.call('resume_agent', {'id': entry['id']}, timeout=120)
+            wait_for(lambda: state2() == 'idle' and agent2()['session_id'] == session,
+                     lambda: f'Not resumed: {agent2()}\n{log()}', timeout=90)
+            drawn2()
+            turn2('Reply with the single word LEMON and nothing else.', 'LEMON')
+            print('PASS a resumed conversation takes a send')
+
+            # With a background task running, an interrupt lets delete delete it.
+            turn2('Use your command tool to start the shell command "sleep 902" as a background task. '
+                  'Do not wait for it. Then reply with the single word AGAIN.', 'AGAIN', settled=False)
+            wait_for(lambda: state2() == 'running', 'its background task does not read running', timeout=30)
+            key = agent2()['conversation_key']
+            refused = control.call('delete_agent', {'agent': key}, timeout=60)
+            assert refused.get('deleted') is not True, refused
+            assert call2('interrupt_agent', {}, timeout=60).get('interrupt_sent') is True, screen2()
+            wait_for(lambda: state2() == 'idle', lambda: f'Not idle: {agent2()}\n{screen2()}', timeout=20)
+            deleted = control.call('delete_agent', {'agent': key}, timeout=60)
+            assert deleted.get('deleted') is True, deleted
+            wait_for(lambda: agent2() is None, 'it was not stopped', timeout=30)
+            print('PASS an interrupt stops its background task, and delete then deletes it')
+
+            # agy titles a conversation in its index some time after a turn: the first one,
+            # by now.
             index = Path.home() / '.gemini/antigravity-cli/cache/conversation_metadata.json'
 
             def indexed():
@@ -266,10 +504,14 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
         deadline = time.monotonic() + 15
         while process and Path(f'/proc/{process}').exists() and time.monotonic() < deadline:
             time.sleep(.2)
-        if conversation:
-            cleaned = subprocess.run([AGY, 'conversations', 'clean', '--yes', conversation],
+        for pid in processes:
+            while Path(f'/proc/{pid}').exists() and time.monotonic() < deadline:
+                time.sleep(.2)
+        for kept in {conversation, *conversations} - {None}:
+            cleaned = subprocess.run([AGY, 'conversations', 'clean', '--yes', kept],
                                      capture_output=True, text=True, timeout=60, cwd=temporary)
             if 'Deleted 1' not in cleaned.stdout:
-                print(f'WARN agy kept conversation {conversation}: {cleaned.stdout}{cleaned.stderr}')
+                print(f'WARN agy kept conversation {kept}: {cleaned.stdout}{cleaned.stderr}')
             # `clean` deletes its database; its folder of transcripts stays.
-            shutil.rmtree(Path.home() / '.gemini/antigravity-cli/brain' / conversation, ignore_errors=True)
+            shutil.rmtree(Path.home() / '.gemini/antigravity-cli/brain' / kept, ignore_errors=True)
+        untrust(temp)
