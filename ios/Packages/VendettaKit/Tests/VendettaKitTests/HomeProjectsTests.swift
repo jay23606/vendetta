@@ -61,8 +61,8 @@ final class HomeProjectsTests: XCTestCase {
             "g-chats": ProjectGroup(id: "g-chats", name: chats), "g-shop": ProjectGroup(id: "g-shop", name: "shop"),
         ]
         var pins = Pins()
-        pins.toggle(project: "shop")
-        pins.toggle(project: chats)
+        pins.set(project: "shop", pinned: true)
+        pins.set(project: chats, pinned: true)
         func home(_ topics: [Topic]) -> Tree {
             pins.arrange(Tree(topics: Dictionary(uniqueKeysWithValues: topics.map { ($0.id, $0) }), groups: groups, activity: { $0.createdMs }, filter: "", exited: true, starting: [], project: nil))
                 .withProjects([sandboxProject("garden")], jobs: Jobs(), groups: groups, chatGroups: Set(topics.compactMap(\.group)))
@@ -137,7 +137,7 @@ final class HomeProjectsTests: XCTestCase {
         ]
         let listing = Listing(state)
         var pins = Pins()
-        pins.toggle(project: "pinned")
+        pins.set(project: "pinned", pinned: true)
         let history = [
             HistoryEntry(wire: WireHistoryEntry(
                 id: "h1", title: "notes", provider: "claude", project: "notes", state: .exited, updated_ms: 5, topic: nil,

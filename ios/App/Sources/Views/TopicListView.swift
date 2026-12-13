@@ -285,17 +285,16 @@ struct TopicListView: View {
                         let filtered = !query.trimmingCharacters(in: .whitespaces).isEmpty
                         // A project's chats beneath it, whatever checkout or worktree each runs in.
                         let visibleRows = Array(section.rows.prefix(limit))
-                        ForEach(visibleRows) { row in
-                            // A manager's team beneath it, a sub-manager's beneath that.
-                            ForEach(row.lines(folded: folds, searching: filtered)) { line in
-                                let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
-                                chatRow(line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row)
+                        // Each group's rows move only among themselves: pinned, declared, live, exited.
+                        ForEach(TreeSection.reorderRuns(visibleRows), id: \.first?.id) { run in
+                            ForEach(run) { row in
+                                // A manager's team beneath it, a sub-manager's beneath that.
+                                ForEach(row.lines(folded: folds, searching: filtered)) { line in
+                                    let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
+                                    chatRow(line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row)
+                                }
                             }
-                        }
-                        .onMove { from, to in
-                            var ids = visibleRows.map(\.id)
-                            ids.move(fromOffsets: from, toOffset: to)
-                            Task { await model.reorderAgents(ids) }
+                            .onMove { from, to in reorder(run, from: from, to: to) }
                         }
                         if section.rows.count > limit {
                             RouteLink(route: .project(section.title), button: true) {
@@ -552,7 +551,7 @@ struct TopicListView: View {
         }
         if !model.simple {
             Button {
-                model.updatePins { $0.toggle(project: project) }
+                Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
             } label: {
                 model.pins.pinned(project: project)
                     ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
@@ -583,8 +582,15 @@ struct TopicListView: View {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            managedBy: row?.managedBy, elsewhere: row?.elsewhere == true
+            managedBy: row?.managedBy, elsewhere: row?.elsewhere == true, pinned: row?.pinned == true
         ) { stopping = $0 }
+    }
+
+    /// Moves rows among one group's siblings, as the server keeps the order.
+    private func reorder(_ run: [TreeRow], from: IndexSet, to: Int) {
+        var ids = run.map(\.id)
+        ids.move(fromOffsets: from, toOffset: to)
+        Task { await model.reorderAgents(ids) }
     }
 
     /// The chosen chats still listed, in the order chosen.
@@ -959,15 +965,17 @@ struct ChatListRow: View {
     var managedBy: String? = nil
     /// Beneath a manager in another project: the row shows its own.
     var elsewhere = false
+    /// The owner pinned its agent: the row shows the pin.
+    var pinned = false
     var stop: (Topic) -> Void
 
     var body: some View {
         let row = TopicRow(
             topic: topic, title: title, depth: depth, under: ancestors.last, team: team,
-            managedBy: managedBy, elsewhere: elsewhere)
+            managedBy: managedBy, elsewhere: elsewhere, pinned: pinned)
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
-            content(row).modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last))
+            content(row).modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last, pinned: pinned))
         } else {
             content(row)
         }
@@ -1170,6 +1178,8 @@ extension ChatAction {
         case .interrupt: "Interrupt"
         case .voiceNote: "Send Voice Note"
         case .read: "Mark as Read"
+        case .pin: "Pin"
+        case .unpin: "Unpin"
         case .mute: "Mute"
         case .unmute: "Unmute"
         case .keep: "Keep"
@@ -1208,6 +1218,8 @@ extension ChatAction {
         case .interrupt: "hand.raised"
         case .voiceNote: "mic"
         case .read: "envelope.open"
+        case .pin: "pin"
+        case .unpin: "pin.slash"
         case .mute: "bell.slash"
         case .unmute: "bell"
         case .keep: "bookmark"
@@ -1252,6 +1264,8 @@ struct ChatActions: ViewModifier {
     /// The manager the chat is drawn beneath: Remove from Manager takes it out
     /// of that team alone. Elsewhere it leaves every team.
     var under: String? = nil
+    /// The owner pinned its agent: Unpin in place of Pin.
+    var pinned = false
     /// Its managers, open.
     @State private var choosingManagers = false
     @State private var deleting = false
@@ -1324,7 +1338,7 @@ struct ChatActions: ViewModifier {
                 }
             }
             .swipeActions(edge: .trailing) {
-                // A read-only chat, its worker out of reach, keeps only its pin.
+                // A read-only chat, its worker out of reach, keeps none of these.
                 let away = model.unreachableWorker(topic) != nil
                 if !topic.master && topic.access.manages && !away {
                     Button { deleting = true } label: { Label("Delete", systemImage: "trash") }
@@ -1341,6 +1355,13 @@ struct ChatActions: ViewModifier {
                     }
                     .tint(control.destructive ? .red : .gray)
                     .disabled(control.action == nil)
+                }
+                if !topic.master && topic.access.manages && !model.simple && !away {
+                    Button { perform(pinned ? .unpin : .pin) } label: {
+                        pinned ? Label(ChatAction.unpin.title, systemImage: ChatAction.unpin.symbol)
+                            : Label(ChatAction.pin.title, systemImage: ChatAction.pin.symbol)
+                    }
+                    .tint(.orange)
                 }
                 if topic.access.drives && !topic.starting && !away {
                     Button {
@@ -1363,7 +1384,8 @@ struct ChatActions: ViewModifier {
     @ViewBuilder private var items: some View {
         let sections = ChatAction.menu(
             for: topic, interrupt: interrupt, voice: model.listing.transcription,
-            simple: model.simple, unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil)
+            simple: model.simple, unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil,
+            pinned: pinned)
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
             // The plugins' items, a group of their own before the last (stopping and deleting).
@@ -1399,6 +1421,7 @@ struct ChatActions: ViewModifier {
             Task { await model.interrupt(topic: topic.id) }
         case .voiceNote: recording = true
         case .read: model.markRead(chats: [topic.id])
+        case .pin, .unpin: Task { await model.setPinned(topic: topic.id, action == .pin) }
         case .mute, .unmute: Task { await model.setMuted(topic: topic.id, action == .mute) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
@@ -1799,10 +1822,7 @@ struct ProjectHeader: View {
                     .foregroundStyle(Quiet.faint)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
             }
-            if pinned {
-                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Quiet.faint)
-                    .accessibilityLabel("Pinned")
-            }
+            if pinned { PinnedMark() }
             ProjectBar(color: color)
             title
             if let need { FileNeedTag(need: need) }
@@ -2004,6 +2024,8 @@ struct TopicRow: View {
     var managedBy: String? = nil
     /// Beneath a manager in another project: its own project leads the second line.
     var elsewhere = false
+    /// The owner pinned its agent: a pin before the name, as a pinned project's header has.
+    var pinned = false
     /// The rows pad themselves (`Quiet.Metrics.rowPad`); the list adds the gutter.
     static let insets = EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter)
 
@@ -2040,6 +2062,7 @@ struct TopicRow: View {
                     MutedMark(topic: topic)
                 }
                 HStack(spacing: 6) {
+                    if pinned { PinnedMark() }
                     titleText(unread: unread)
                     KeptMark(kept: topic.kept, ephemeral: topic.ephemeral)
                     ReloadMark(topic: topic)
@@ -2090,6 +2113,7 @@ struct TopicRow: View {
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 HStack(alignment: .center, spacing: 6) {
                     if unread > 0 { UnreadDot(muted: topic.muted) }
+                    if pinned { PinnedMark() }
                     titleText(unread: unread)
                     KeptMark(kept: topic.kept, ephemeral: topic.ephemeral)
                     ReloadMark(topic: topic)
@@ -2639,6 +2663,14 @@ struct ProjectStatusTag: View {
 
 /// The mark of a kept conversation, which auto-delete never removes: a
 /// bookmark, as the pin already means pinned to the top of the list.
+/// A pinned chat's pin before its name, as a pinned project's header draws it.
+struct PinnedMark: View {
+    var body: some View {
+        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Quiet.faint)
+            .accessibilityLabel("Pinned")
+    }
+}
+
 struct KeptMark: View {
     var kept: Bool
     /// An ephemeral chat shows a timer instead: it goes once idle.

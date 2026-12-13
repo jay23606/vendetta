@@ -58,12 +58,17 @@ struct ProjectView: View {
                 // All project chats in one unified list (live and exited together), with manual drag reorder.
                 if !allRows.isEmpty {
                     Section {
-                        ForEach(allRows) { team($0) }
-                            .onMove { from, to in
-                                var ids = allRows.map(\.id)
-                                ids.move(fromOffsets: from, toOffset: to)
-                                Task { await model.reorderAgents(ids) }
-                            }
+                        // Each group's rows move only among themselves: pinned, declared, live, exited.
+                        ForEach(TreeSection.reorderRuns(allRows), id: \.first?.id) { run in
+                            ForEach(run) { team($0) }
+                                .onMove { from, to in
+                                    // A declared agent with no chat yet has no place in the order.
+                                    guard run.allSatisfy({ !$0.topic.isPlaceholder }) else { return }
+                                    var ids = run.map(\.id)
+                                    ids.move(fromOffsets: from, toOffset: to)
+                                    Task { await model.reorderAgents(ids) }
+                                }
+                        }
                     } header: {
                         label("Agents", rows: allRows, counts: true)
                             .accessibilityIdentifier("project-agents")
@@ -134,8 +139,7 @@ struct ProjectView: View {
             if !model.simple {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Haptics.select()
-                    model.updatePins { $0.toggle(project: project) }
+                    Task { await model.setPinned(project: project, !pinned) }
                 } label: {
                     Image(systemName: pinned ? "pin.slash" : "pin")
                 }
@@ -248,7 +252,7 @@ struct ProjectView: View {
             } else {
                 ChatListRow(
                     topic: line.topic, title: line.topic.title, depth: line.depth, ancestors: line.ancestors, team: fold,
-                    managedBy: line.row.managedBy, elsewhere: line.row.elsewhere
+                    managedBy: line.row.managedBy, elsewhere: line.row.elsewhere, pinned: line.row.pinned
                 ) {
                     stopping = $0
                 }

@@ -8,8 +8,6 @@ import UIKit
 extension AppModel {
     // MARK: Agents
 
-    static let pinsKey = "pins"
-
     /// A harness's name as the kit words it. Reading `harnesses` here redraws
     /// a view that asks once the list changes.
     func harnessName(_ id: String) -> String {
@@ -26,11 +24,6 @@ extension AppModel {
     var sandboxOnly: String {
         let names = harnesses.inSandboxes.map(\.name)
         return names.isEmpty ? "No agents" : names.joined(separator: ", ") + " only"
-    }
-
-    func updatePins(_ change: (inout Pins) -> Void) {
-        change(&pins)
-        if let data = try? JSONEncoder().encode(pins) { UserDefaults.standard.set(data, forKey: Self.pinsKey) }
     }
 
     /// Live and exited conversations, as Vendetta's activity history lists them.
@@ -255,9 +248,6 @@ extension AppModel {
 
     /// The project's screen follows its new name.
     func renamedProject(from old: String, to new: String) {
-        if pins.pinned(project: old) {
-            updatePins { $0.projects = $0.projects.map { $0 == old ? new : $0 } }
-        }
         if wide {
             if selection == .project(old) { selection = .project(new) }
         } else if let last = path.indices.last, path[last] == .project(old) {
@@ -622,6 +612,49 @@ extension AppModel {
             Haptics.select()
         case .failed(let message), .uncertain(let message):
             setLocalOrder(previous)
+            Haptics.error()
+            toast = Toast(text: message, isError: true)
+        }
+    }
+
+    /// Pins or unpins a chat's agent for every device: shown at once, put
+    /// back when the server refuses; its `pinned` event brings the rest.
+    func setPinned(topic: String, _ pinned: Bool) async {
+        await pin(change: { $0.set(agent: topic, pinned: pinned) }, "agents", ["topic": .string(topic), "pinned": .bool(pinned)])
+    }
+
+    /// Pins, moves, or unpins a project for every device: `before` the pinned
+    /// project to put it in front of, the project's own name to move it last.
+    func setPinned(project: String, _ pinned: Bool, before: String? = nil) async {
+        var args: [String: JSON] = ["project": .string(project), "pinned": .bool(pinned)]
+        if let before { args["before"] = .string(before) }
+        await pin(change: { $0.set(project: project, pinned: pinned, before: before) }, "projects", args)
+    }
+
+    /// Moves a pinned project as a list's move does: from `from` to before the
+    /// one at `to` in `projects` as they were, or last.
+    func movePinnedProject(_ projects: [String], from: IndexSet, to: Int) async {
+        guard let first = from.first, from.count == 1, projects.indices.contains(first) else { return }
+        let moved = projects[first]
+        guard to != first && to != first + 1 else { return }
+        await setPinned(project: moved, true, before: to < projects.count ? projects[to] : moved)
+    }
+
+    private func pin(change: (inout Pins) -> Void, _ type: String, _ args: [String: JSON]) async {
+        let previous = pins
+        var next = previous
+        change(&next)
+        guard next != previous else { return }
+        Haptics.select()
+        setLocalPins(next)
+        switch await request(type, "pin", .object(args)) {
+        case .done(let value):
+            setLocalPins(
+                Pins(
+                    agents: value["agents"].array?.compactMap(\.string) ?? next.agents,
+                    projects: value["projects"].array?.compactMap(\.string) ?? next.projects))
+        case .failed(let message), .uncertain(let message):
+            if pins == next { setLocalPins(previous) }
             Haptics.error()
             toast = Toast(text: message, isError: true)
         }

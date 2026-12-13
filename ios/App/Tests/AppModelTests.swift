@@ -888,6 +888,48 @@ final class AppModelTests: XCTestCase {
         await model.setMuted(topic: "t-running", true)
     }
 
+    /// Pins are the server's, the same on every device: pinning a chat lifts it
+    /// to the top of its project; a project pins before another; a refusal
+    /// puts back what was shown.
+    func testPinsGoThroughTheServerAndARefusalPutsThemBack() async throws {
+        MockSocket.pinned = Pins(projects: ["shop"])
+        MockSocket.pinRefusal = nil
+        defer {
+            MockSocket.pinned = Pins()
+            MockSocket.pinRefusal = nil
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        XCTAssertEqual(model.pins, Pins(projects: ["shop"]))
+        func vendetta() -> [TreeRow] {
+            model.listing.tree().sections.first { $0.title == "vendetta" }?.rows ?? []
+        }
+        XCTAssertNotEqual(vendetta().first?.id, "t-docs")
+        await model.setPinned(topic: "t-docs", true)
+        XCTAssertEqual(model.pins.agents, ["t-docs"])
+        // Exited, yet pinned: on top.
+        XCTAssertEqual(vendetta().first?.id, "t-docs")
+        XCTAssertEqual(vendetta().first?.pinned, true)
+        XCTAssertEqual(MockSocket.pinned.agents, ["t-docs"])
+        await model.setPinned(project: "vendetta", true, before: "shop")
+        XCTAssertEqual(model.pins.projects, ["vendetta", "shop"])
+        // Dragged last in the pinned projects.
+        await model.movePinnedProject(model.pins.projects, from: [0], to: 2)
+        XCTAssertEqual(model.pins.projects, ["shop", "vendetta"])
+        XCTAssertEqual(MockSocket.pinned.projects, ["shop", "vendetta"])
+        MockSocket.pinRefusal = "Pinning past 256 agents is refused"
+        await model.setPinned(topic: "t-lead", true)
+        XCTAssertEqual(model.pins.agents, ["t-docs"])
+        XCTAssertEqual(model.toast?.text, "Pinning past 256 agents is refused")
+        await model.setPinned(project: "shop", false)
+        XCTAssertEqual(model.pins.projects, ["shop", "vendetta"])
+        MockSocket.pinRefusal = nil
+        await model.setPinned(topic: "t-docs", false)
+        XCTAssertEqual(model.pins.agents, [])
+        XCTAssertNotEqual(vendetta().first?.id, "t-docs")
+    }
+
     func testAPushWhileOpenShowsInTheAppNeverAsTheSystemBanner() async throws {
         let model = model()
         model.start()

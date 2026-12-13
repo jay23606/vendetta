@@ -89,18 +89,27 @@ public struct TreeRow: Equatable, Sendable, Identifiable {
     public var managedBy: String?
     /// Beneath a manager in another project than its own: the row shows its project.
     public var elsewhere: Bool
+    /// The group it sorts in among its siblings (docs/protocol.md, List order):
+    /// a manual reorder moves it only among its group's rows. Rows the kit
+    /// builds carry one; rows the app makes, as a declared agent's before its
+    /// chat, have none.
+    public var band: KitBand?
     public var id: String { topic.id }
 
     /// Everyone beneath it at any depth, each manager followed by its own,
     /// each once though listed beneath several of its managers.
     public var members: [Topic] { team.flatMap { [$0.topic] + $0.members }.once }
 
-    public init(topic: Topic, team: [TreeRow] = [], managedBy: String? = nil, elsewhere: Bool = false) {
+    public init(topic: Topic, team: [TreeRow] = [], managedBy: String? = nil, elsewhere: Bool = false, band: KitBand? = nil) {
         self.topic = topic
         self.team = team
         self.managedBy = managedBy
         self.elsewhere = elsewhere
+        self.band = band
     }
+
+    /// Pinned by the owner: the row draws the pin.
+    public var pinned: Bool { band == .pinned }
 
     /// A team one level deep.
     public init(topic: Topic, members: [Topic]) {
@@ -213,6 +222,8 @@ public struct ChatState: Codable, Equatable, Sendable {
     public internal(set) var awaitingCopies = 0
     /// The owner's manual agent order, as topic IDs.
     public var order: [String] = []
+    /// The owner's pinned agents and projects, the same on every device.
+    public var pins = Pins()
 
     /// The engine this copy reads; shared by copies until one changes.
     var engine = EngineBox()
@@ -226,7 +237,7 @@ public struct ChatState: Codable, Equatable, Sendable {
             && a.voiceMaxSeconds == b.voiceMaxSeconds && a.device == b.device && a.queues == b.queues
             && a.progress == b.progress
             && a.droppedQueues == b.droppedQueues && a.projectFiles == b.projectFiles && a.admin == b.admin
-            && a.awaitingCopies == b.awaitingCopies && a.order == b.order
+            && a.awaitingCopies == b.awaitingCopies && a.order == b.order && a.pins == b.pins
     }
 
     public static func key(_ topic: String?) -> String { topic ?? rootKey }
@@ -480,7 +491,7 @@ public struct ChatState: Codable, Equatable, Sendable {
     public func tree(filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil) -> Tree {
         Tree(
             topics: topics, groups: groups, activity: activity, unread: { !$0.muted && unread($0.id) > 0 },
-            filter: filter, exited: exited, starting: starting, project: project, order: order)
+            filter: filter, exited: exited, starting: starting, project: project, order: order, pinned: pins.agents)
     }
 
     /// The chats Mark as Read covers, each once: each of `chats` with its
@@ -542,7 +553,7 @@ extension Tree {
     init(
         topics: [String: Topic], groups: [String: ProjectGroup], activity: (Topic) -> Int64,
         unread: (Topic) -> Bool = { _ in false }, filter: String, exited: Bool, starting: Set<String>, project: String?,
-        order: [String] = []
+        order: [String] = [], pinned: [String] = []
     ) {
         let list = Array(topics.values)
         let built = treeBuild(
@@ -553,7 +564,7 @@ extension Tree {
                     unread: unread($0), place: $0.place)
             },
             groups: groups.values.map { KitGroup(id: $0.id, title: $0.name) }, filter: filter, exited: exited,
-            starting: Array(starting), project: project, order: order)
+            starting: Array(starting), project: project, order: order, pinned: pinned)
         let shown = list.map { topic in
             guard topic.state == .exited, starting.contains(topic.id) else { return topic }
             var resumed = topic
@@ -574,7 +585,7 @@ extension Tree {
                 rows: section.flat.map { row in
                     topics.append(row.topic)
                     managers.append(row.managedBy)
-                    return KitTreeRow(topic: UInt32(topics.count - 1), depth: UInt32(row.depth), elsewhere: row.elsewhere)
+                    return KitTreeRow(topic: UInt32(topics.count - 1), depth: UInt32(row.depth), elsewhere: row.elsewhere, band: row.band)
                 })
         }
         return (KitTree(master: master == nil ? nil : 0, sections: sections), topics, managers)
@@ -612,7 +623,7 @@ extension TreeSection {
                 let topic = topics[Int(row.topic)]
                 let managedBy = managers.map { $0[Int(row.topic)] } ?? row.managedBy.map { topics[Int($0)].id }
                 index += 1
-                found.append(TreeRow(topic: topic, team: level(depth + 1), managedBy: managedBy, elsewhere: row.elsewhere))
+                found.append(TreeRow(topic: topic, team: level(depth + 1), managedBy: managedBy, elsewhere: row.elsewhere, band: row.band))
             }
             return found
         }
@@ -620,11 +631,35 @@ extension TreeSection {
     }
 
     /// Every row in order with how deep it is and its marks.
-    var flat: [(topic: Topic, depth: Int, managedBy: String?, elsewhere: Bool)] {
-        func walk(_ rows: [TreeRow], _ depth: Int) -> [(topic: Topic, depth: Int, managedBy: String?, elsewhere: Bool)] {
-            rows.flatMap { [($0.topic, depth, $0.managedBy, $0.elsewhere)] + walk($0.team, depth + 1) }
+    var flat: [(topic: Topic, depth: Int, managedBy: String?, elsewhere: Bool, band: KitBand?)] {
+        Self.flat(rows)
+    }
+
+    static func flat(_ rows: [TreeRow], depth: Int = 0) -> [(topic: Topic, depth: Int, managedBy: String?, elsewhere: Bool, band: KitBand?)] {
+        rows.flatMap { [($0.topic, depth, $0.managedBy, $0.elsewhere, $0.band)] + flat($0.team, depth: depth + 1) }
+    }
+
+    /// Top-level `rows` in runs a manual reorder keeps to, in order: each
+    /// run's rows are one group's siblings (the kit's `treeSiblings`), so a
+    /// row moves only among its own run.
+    public static func reorderRuns(_ rows: [TreeRow]) -> [[TreeRow]] {
+        let flat = flat(rows)
+        let kit = flat.enumerated().map {
+            KitTreeRow(topic: UInt32($0.offset), depth: UInt32($0.element.depth), band: $0.element.band)
         }
-        return walk(rows, 0)
+        var runs: [[TreeRow]] = []
+        var at = 0
+        var previous: Int?
+        for row in rows {
+            if let previous, treeSiblings(rows: kit, at: UInt32(at)).contains(UInt32(previous)) {
+                runs[runs.count - 1].append(row)
+            } else {
+                runs.append([row])
+            }
+            previous = at
+            at += 1 + Self.flat(row.team).count
+        }
+        return runs
     }
 
     /// Its rows as the kit reads them, with their topics and, by the same
@@ -632,7 +667,9 @@ extension TreeSection {
     var kit: (rows: [KitTreeRow], topics: [Topic], managers: [String?]) {
         let flat = flat
         return (
-            flat.enumerated().map { KitTreeRow(topic: UInt32($0.offset), depth: UInt32($0.element.depth), elsewhere: $0.element.elsewhere) },
+            flat.enumerated().map {
+                KitTreeRow(topic: UInt32($0.offset), depth: UInt32($0.element.depth), elsewhere: $0.element.elsewhere, band: $0.element.band)
+            },
             flat.map(\.topic), flat.map(\.managedBy)
         )
     }

@@ -23,6 +23,8 @@ public struct Changes: Equatable, Sendable {
     public var progress = false
     /// Manual agent order changed.
     public var order = false
+    /// The owner's pins changed.
+    public var pins = false
     /// Chats, by key, whose messages changed.
     public var chats: Set<String> = []
     /// The server pushed every project file again.
@@ -30,7 +32,7 @@ public struct Changes: Equatable, Sendable {
 
     public init() {}
 
-    public var isEmpty: Bool { topics.isEmpty && !groups && !queues && !dropped && !progress && !order && chats.isEmpty && !projectFiles }
+    public var isEmpty: Bool { topics.isEmpty && !groups && !queues && !dropped && !progress && !order && !pins && chats.isEmpty && !projectFiles }
 
     public mutating func formUnion(_ other: Changes) {
         topics.formUnion(other.topics)
@@ -39,6 +41,7 @@ public struct Changes: Equatable, Sendable {
         dropped = dropped || other.dropped
         progress = progress || other.progress
         order = order || other.order
+        pins = pins || other.pins
         chats.formUnion(other.chats)
         projectFiles = projectFiles || other.projectFiles
     }
@@ -99,6 +102,11 @@ extension ChatState {
         if let order = report.order {
             self.order = order
             changes.order = true
+        }
+        if let pinned = report.pinned {
+            let pins = Pins(agents: pinned.agents, projects: pinned.projects)
+            if self.pins != pins { self.pins = pins }
+            changes.pins = true
         }
         if let queues = report.queues {
             self.queues = Dictionary(queues.map { ($0.topic, MessageQueue(kit: $0)) }, uniquingKeysWith: { $1 })

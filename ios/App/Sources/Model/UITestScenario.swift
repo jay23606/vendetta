@@ -54,7 +54,9 @@ struct UITestScenario {
         // A voice call talks to the mock's ElevenLabs, with no microphone or speaker.
         model.voiceTransports = [ElevenLabsModule(make: { (MockElevenLabsLine(), MockCallAudio()) })]
         // `MUX_PINS=a,b` starts with those projects pinned.
-        if let pins = environment["MUX_PINS"] { model.updatePins { $0.projects = pins.split(separator: ",").map(String.init) } }
+        if let pins = environment["MUX_PINS"] { MockSocket.pinned = Pins(projects: pins.split(separator: ",").map(String.init)) }
+        // `MUX_PINNED=t-a,t-b` starts with those chats pinned.
+        if let pinned = environment["MUX_PINNED"] { MockSocket.pinned.agents = pinned.split(separator: ",").map(String.init) }
         // `MUX_PUSH_TAP=TOPIC[,fleet=KEY]`: launched by tapping a push, before any chat is listed.
         if let tap = environment["MUX_PUSH_TAP"] {
             let parts = tap.split(separator: ",", maxSplits: 1).map(String.init)
@@ -600,6 +602,10 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     nonisolated(unsafe) static var deletedTopics: Set<String> = []
     /// The `read` frames the app sent, for tests.
     nonisolated(unsafe) static var reads: [JSON] = []
+    /// The owner's pinned chats and projects, as the worker keeps them (`MUX_PINS`, `MUX_PINNED`).
+    nonisolated(unsafe) static var pinned = Pins()
+    /// Refuses every pin with this message, changing nothing, as a worker past its limits.
+    nonisolated(unsafe) static var pinRefusal: String?
     /// Pages pinned to each chat, in pin order, as the server keeps them.
     nonisolated(unsafe) static var pins: [String: [JSON]] = [
         "t-running": [page("page-retry")],
@@ -866,9 +872,48 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         ]
     }
 
+    /// As the app plugin: `agents` `pin {topic, pinned}` and `projects` `pin {project, pinned, before?}`
+    /// answer `{agents, projects}`, and every device gets the `pinned` event.
+    private func handlePin(_ frame: JSON) -> Bool {
+        guard let type = frame["type"].string, type == "agents" || type == "projects", frame["action"] == "pin" else { return false }
+        let args = frame["args"]
+        let pinned = args["pinned"].bool == true
+        var reply: [String: JSON] = ["type": .string("\(type)_result"), "request": frame["request"], "action": "pin"]
+        if let refusal = Self.pinRefusal {
+            reply["ok"] = false
+            reply["message"] = .string(refusal)
+            push(.object(reply))
+            return true
+        }
+        if type == "agents", let topic = args["topic"].string {
+            Self.pinned.set(agent: topic, pinned: pinned)
+        } else if type == "projects", let project = args["project"].string, !project.isEmpty {
+            Self.pinned.set(project: project, pinned: pinned, before: args["before"].string)
+        } else {
+            reply["ok"] = false
+            reply["message"] = "pin needs a topic or a project"
+            push(.object(reply))
+            return true
+        }
+        let value = Self.pinnedValue
+        reply["ok"] = true
+        reply["value"] = value
+        push(.object(reply))
+        var event = value.object ?? [:]
+        event["type"] = "pinned"
+        push(.object(event))
+        return true
+    }
+
+    /// The pins as the snapshot and the `pinned` event carry them.
+    static var pinnedValue: JSON {
+        ["agents": .array(pinned.agents.map(JSON.string)), "projects": .array(pinned.projects.map(JSON.string))]
+    }
+
     private func handle(_ frame: JSON) {
         if MockHosts.handle(frame, self) { return }
         if MockFleet.handle(frame, self) { return }
+        if handlePin(frame) { return }
         if MockSharing.shared.handle(frame, self) { return }
         if handleDiffUi(frame) { return }
         if handleForgesUi(frame) { return }

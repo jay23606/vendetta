@@ -380,13 +380,13 @@ final class PlannerTests: XCTestCase {
             TreeSection(id: "g3", title: "gamma", topics: [topic("c1")]),
         ])
         var pins = Pins()
-        pins.toggle(project: "gamma")
-        pins.toggle(project: "beta")
+        pins.set(project: "gamma", pinned: !pins.pinned(project: "gamma"))
+        pins.set(project: "beta", pinned: !pins.pinned(project: "beta"))
         let arranged = pins.arrange(tree)
         XCTAssertEqual(arranged.sections.map(\.title), ["gamma", "beta", "alpha"])
         // A project's chats keep their own order.
         XCTAssertEqual(arranged.sections[2].topics.map(\.id), ["a1", "a2", "a3"])
-        pins.toggle(project: "gamma")
+        pins.set(project: "gamma", pinned: !pins.pinned(project: "gamma"))
         XCTAssertEqual(pins.arrange(tree).sections.map(\.title), ["beta", "alpha", "gamma"])
     }
 }
