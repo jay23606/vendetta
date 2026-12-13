@@ -27,14 +27,14 @@ final class ChatMenuTests: XCTestCase {
 
     func testAnUnreachableWorkersChatIsReadOnly() {
         let running = Topic(id: "t", title: "Fix", state: .running)
-        // Reading it, and the owner's own pin, mute, and read marker: nothing that sends or changes it.
+        // Reading it, and the owner's own mute and read marker: nothing that sends or changes it.
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true),
-            [[.read, .pin, .mute]])
+            [[.read, .mute]])
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, open: true, unreachable: true),
-            [[.open], [.pin, .mute]])
-        XCTAssertEqual(ChatAction.unreachableKept, [.open, .read, .pin, .unpin, .mute, .unmute])
+            [[.open], [.mute]])
+        XCTAssertEqual(ChatAction.unreachableKept, [.open, .read, .mute, .unmute])
     }
 
     func testAnIdleWindowCannotBeInterruptedAndTheMasterIsNeverRenamedOrDeleted() {

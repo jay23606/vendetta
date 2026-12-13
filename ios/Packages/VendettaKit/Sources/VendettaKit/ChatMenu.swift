@@ -49,9 +49,9 @@ public enum ChatAction: String, CaseIterable, Sendable {
     /// Without `voice`, where Vendetta transcribes nothing, there is no voice note.
     /// With `unread`, the chat or its team has something unread: Mark as Read leads the rest.
     /// While its agent starts, it is neither interrupted, stopped, nor sent a voice note.
-    /// With `pinned`, the owner pinned its agent: Unpin in place of Pin. The Master is never pinned.
+    /// With `pinned`, the owner pinned its agent: Unpin in place of Pin. The Master and a shared chat are never pinned.
     /// With `unreachable`, its worker is out of reach (`workerUnreachable`): the chat is read-only,
-    /// and its menu keeps only opening it and the owner's own pin, mute, and read marker.
+    /// and its menu keeps only opening it and the owner's own mute and read marker.
     /// A chat of a project another person shares works as one's own but for
     /// what stays the sharer's (rename, keep, picture, teams, stop, delete);
     /// while the sharer cannot be reached, nothing that sends.
@@ -87,14 +87,14 @@ public enum ChatAction: String, CaseIterable, Sendable {
     public static let startingHidden: Set<ChatAction> = [.interrupt, .voiceNote, .restart, .stop, .pause]
 
     /// What a read-only chat keeps while its worker is out of reach (the kit's `chat_menu`):
-    /// reading it, and the owner's own pin, mute, and read marker.
-    public static let unreachableKept: Set<ChatAction> = [.open, .read, .pin, .unpin, .mute, .unmute]
+    /// reading it, and the owner's own mute and read marker.
+    public static let unreachableKept: Set<ChatAction> = [.open, .read, .mute, .unmute]
 
     static func fullMenu(
         for topic: Topic, interrupt: Bool, open: Bool, voice: Bool, unread: Bool, pinned: Bool = false
     ) -> [[ChatAction]] {
         let access = topic.access
-        let read: [ChatAction] = (unread ? [.read] : []) + (topic.master ? [] : [pinned ? .unpin : .pin])
+        let read: [ChatAction] = unread ? [.read] : []
         if !access.manages {
             let drives = access.drives
             var rest: [ChatAction] = read + [topic.muted ? .unmute : .mute, .terminal]
@@ -102,7 +102,8 @@ public enum ChatAction: String, CaseIterable, Sendable {
             return [open ? (voice && drives ? [.open, .voiceNote] : [.open]) : [], interrupt && drives ? [.interrupt] : [], rest]
                 .filter { !$0.isEmpty }
         }
-        var rest: [ChatAction] = read + [topic.muted ? .unmute : .mute]
+        // Pins are the owner's own agents': never a shared chat's.
+        var rest: [ChatAction] = read + (topic.master ? [] : [pinned ? .unpin : .pin]) + [topic.muted ? .unmute : .mute]
         if !topic.master {
             rest.append(topic.kept ? .unkeep : .keep)
             if topic.declared == nil { rest.append(topic.ephemeral ? .notEphemeral : .ephemeral) }

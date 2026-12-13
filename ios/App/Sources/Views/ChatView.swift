@@ -753,8 +753,8 @@ struct ChatMenu: View {
             }
             if let topic {
                 Divider()
-                // The Master is always first; Simple leaves pins to Advanced.
-                if info?.master != true && !model.simple {
+                // The Master is always first; Simple leaves pins to Advanced; a shared or read-only chat has none.
+                if info?.master != true && !model.simple && access.manages && !away {
                     let action: ChatAction = model.pins.pinned(agent: topic) ? .unpin : .pin
                     Button { Task { await model.setPinned(topic: topic, action == .pin) } } label: {
                         Label(action.title, systemImage: action.symbol)

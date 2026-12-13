@@ -1338,7 +1338,7 @@ struct ChatActions: ViewModifier {
                 }
             }
             .swipeActions(edge: .trailing) {
-                // A read-only chat, its worker out of reach, keeps only its pin.
+                // A read-only chat, its worker out of reach, keeps none of these.
                 let away = model.unreachableWorker(topic) != nil
                 if !topic.master && topic.access.manages && !away {
                     Button { deleting = true } label: { Label("Delete", systemImage: "trash") }
@@ -1356,7 +1356,7 @@ struct ChatActions: ViewModifier {
                     .tint(control.destructive ? .red : .gray)
                     .disabled(control.action == nil)
                 }
-                if !topic.master && !model.simple {
+                if !topic.master && topic.access.manages && !model.simple && !away {
                     Button { perform(pinned ? .unpin : .pin) } label: {
                         pinned ? Label(ChatAction.unpin.title, systemImage: ChatAction.unpin.symbol)
                             : Label(ChatAction.pin.title, systemImage: ChatAction.pin.symbol)
