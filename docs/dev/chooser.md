@@ -1,145 +1,59 @@
 # Chooser
 
-Rules for the chooser, `vendetta tui` (`apps/tui`, binary `vendetta-tui`), and the core pieces it relies on, in `src/chooser/`: navigation, history, the choosers that show, titles, and `vendetta open`. `vendetta` with no command prints its help; the terminals' chooser, history, and overview keys run `vendetta tui`, their navigation keys other `vendetta` commands.
+`vendetta tui` (`apps/tui`, binary `vendetta-tui`) and the core's side in `src/chooser/`. Start, jump dialog, Place: [chooser-start.md](chooser-start.md); Chats: [chooser-chats.md](chooser-chats.md); preview's chat, menus, profiles, People: [chooser-views.md](chooser-views.md); secrets and Settings: [chooser-secrets.md](chooser-secrets.md).
 
 ## Files
 
-- `apps/tui/src/ui.rs` and `apps/tui/src/ui/`: the chooser's state and tree; `event_loop.rs` (background reads, polling, capture, drawing, events), `keys.rs` (what keys, pastes, and clicks do), `rebuild.rs` (rows from what the worker lists), `draw.rs` (rendering), and `screen.rs`, the `Screen` trait the dialogs and the tasks and schedules screens implement.
-- `apps/tui/src/config.rs`: `[tui]`, the chooser's settings, with the shared `icons` and `[master]`; the worker ignores `[tui]`.
-- `apps/tui/src/chooser_layout.rs`: `[tui.layout]`, where the chooser's panels go and how big they are.
-- `apps/tui/src/server.rs`: the chooser's connection to the worker's control socket. The chooser uses only wire types (`vendetta-protocol`, `vendetta-schedule`, `vendetta-app-wire`) and shared crates, never the worker's modules; what it needs from the worker is a method.
-- The shared kit (`crates/kit`) words and orders what the apps also show: search folding, task order and labels (through `ui-common`'s task model), schedule run labels, and cron in words.
-- `apps/tui/src/launch_options.rs`, `harnesses.rs`: the worker's `launch_options` and `harnesses`: provider names.
-- `apps/tui/src/terminal.rs`: `vendetta_terminal::client::Terminals`, the terminals over their sockets: pane tree, preview, typing, navigation; launches with no place to follow go to `[launch] terminal`.
-- `apps/tui/src/dialog.rs`: the shared modal look: frames, fields, menus, and hints.
-- `apps/tui/src/{tasks_ui,scheduling_ui,people_ui}.rs`: the tasks/calendar, schedules, and People screens.
-- `apps/tui/src/pages_ui.rs`: the overview (`w`, `--overview`): the home `nav` page (the dashboard's), other `nav` pages as tabs, through `ui_page` and `ui_call`; its cards open, message, answer, and hand the rest to the tree's flows.
-- `apps/tui/src/pages_ui/forward.rs`: a page's `forward`: the live agents to pick, then the Message prompt with the draft. `apps/tui/src/clipboard.rs`: `{copy}` through OSC 52.
-- `apps/tui/src/plugin_page.rs`: the generic [plugin page](plugin-ui.md) renderer: the kit's kinds, filter, search, and focus; nothing one plugin's. A page without lanes is a document (`plugin_page/document.rs`): rows that scroll, diffs line by line, marks.
-- `src/chooser/navigation.rs`: the CLI's navigation (`master-focus`, `agent-focus`, `last-agent`, `agents-layout`): the worker's `master_location`, `agent_location`, and `previous_agent` name the pane, and the command shows it; the worker's `open_project` opens a project header's session for the chooser.
-- `src/chooser/choosers.rs` and the chooser's `announce` (`event_loop.rs`): it says it shows (`chooser_shown`), on a connection of its own, and the Master key where it shows reaches it as `focus_master`, so its own binding decides what that does.
-- `agents::history`: bounded lifecycle journals, deduplication, server identity, and observed fallback.
-- `agents::titles`: terminal titles and Codex conversation names.
-- `apps/tui/src/graphics.rs`: optional Kitty graphics (glyph fallbacks live in `crates/ui-common`).
-- `apps/tui/src/preview.rs`: terminal emulator and viewport scrolling.
-- `apps/tui/src/keys.rs`, `config.example.toml`: shortcuts, defaults.
-- Chats, the preview's chat, profiles: `chooser-chats.md`, `chooser-views.md`.
+- `apps/tui/src/server.rs`: the worker's control socket. The chooser uses only wire types (`vendetta-protocol`, `vendetta-schedule`, `vendetta-app-wire`) and shared crates, never the worker's modules: what it needs is a worker method.
+- Wording and order the apps also show (search folding, task order and labels, run labels, cron in words) live in `crates/kit`.
+- `[tui]` (`apps/tui/src/config.rs`) is the chooser's alone; the worker ignores it.
+- `apps/tui/src/plugin_page.rs`: the generic [plugin page](plugin-ui.md) renderer; nothing one plugin's goes there.
+- The Master key where a chooser shows reaches it as `focus_master` (announced by `chooser_shown`, `src/chooser/choosers.rs`), so its own binding decides.
 
 ## Behavior to preserve
 
-These rules are the owner's: change them only when asked, and add new ones here, not to the root `AGENTS.md`.
+The owner's rules: change only when asked; add new ones here.
 
-- The default layout is the projects view: the projects on the left with the selected
-  project's agents beneath them, as the tree shows them, history top right, and the
-  preview below it. `[tui.layout]` places and sizes every panel, and lists `tree` instead
-  for every project's agents in one list. A layout that makes no sense falls back to
-  the default, and the chooser says why. In the projects view Enter (or a hint that
-  opens at once) and Right move into a project's agents and Left from their first
-  level back, returning to the agent last selected there, and Esc there goes back too;
-  Enter on a project with nothing beneath it opens its session. Search filters the list
-  it began in: the projects by name, or one project's agents, the other projects whole;
-  Enter keeps the filter and the selection in that list. Tab, hints, Esc among the
-  projects, and `g` act as in the tree. Each project row counts its agents by state and its exited conversations beside
-  its name, each count before its state's icon, only the states it has. The projects view previews only a live agent
-  (in the agents list or history); otherwise history takes the preview's room. Compact
-  mode shows one list at a time: the projects, or the selected project's agents.
-- Defaults show agents and expand sessions to tabs; panes appear on demand.
-  Esc in the tree clears the search and filters and shows every project, the way
-  to reach one with no agent, whatever the configured view.
-- Compact mode defaults to auto below 100 columns or 24 rows. Preserve session
-  names, agent badges/statuses, history, hints, and selection across resizing;
-  hide auxiliary chrome and preview. Keep search/errors and help accessible on
-  phone-sized terminals. Respect compact mode/threshold and history settings.
-- History defaults to the top of the right column, and in compact mode to the lower
-  half of the list's area. `g` changes focus; hints and
-  preview follow configurable initial `focus` and the `--focus` override. If history
-  is disabled, start on the tree. Popup launchers must pass the override through.
-  Show the latest tracked event per live agent, matching the HUD's states, titles,
-  and recency, then recorded exited conversations; muted ones below a Muted line,
-  and last in the jump dialog. Start live agents running-first as the HUD does,
-  exited newest-first, then keep that order while the chooser runs. Refresh entries
-  in place and append new agents; reopening picks up the current ranking. The HUD
-  remains live-only and continues reordering. Mark archives as exited and never
-  preview or navigate their surviving shell. Enter restores the exact recorded
-  conversation into a fresh managed terminal on the same socket, retaining its
-  logical project and immutable launch profile. Preserve original project tabs,
-  dead/idle shells, layouts, and foreground/background jobs; never reuse a pane
-  or old live tmux ID for managed restoration.
-  Require usable provider/session/cwd metadata; never guess a session.
-  Project headers open normally even when every conversation is archived: keep
-  the existing session and active tab, or create an ordinary shell in the recorded
-  project directory. Do not resume conversations or require provider resume IDs
-  when opening the project header.
-  `x` confirms deletion of exited history, keeping conversation files and processes,
-  and asks to clean up its chats; another worker's agent is deleted there
-  (`delete_agent`).
-  Live tree targets and tagged selections enumerate all affected conversations and
-  topics before close confirmation. Offline cleanup stays pending in the existing
-  worker's lifecycle journal; uncertain dispatch is never replayed. Persist deletion
-  across refresh and reopen. A restored conversation replaces its archived process. Keep live
-  idle/waiting agents. Dedupe across linked sessions
-  before limits and filters. Identify agents by server, provider, PID, and process start time. Keep selection on the
-  same agent when its event is replaced, and reject closed targets. Use icons for
-  activity states, without redundant text
-  labels. Retain archives across server/boot lifetimes on the same socket; never
-  reuse old live tmux IDs. Include boot identity in live matching. Place gray
-  archives at recorded project/window indices when empty or shell-only; a new
-  non-shell process takes precedence, with the archive retained in history. The
-  projects view lists a project's vendetta.toml row, then its schedules, then its
-  live agents most recently active first, then its other tabs in order, then its
-  archives most recently active first; each row keeps the rows beneath it.
-  Enter restores and `x` deletes archives in either view, including with the history
-  panel hidden. Immediate jump hints use the same opening path; preserve
-  `confirm_jumps` and use the configured confirm key, not a separate restore action.
-  Recover a missing cwd only from exact validated session metadata;
-  never guess unrecorded project/window locations.
-- Tab and Shift+Tab select the next and previous project headers, wrapping among
-  filtered sessions and skipping their tabs and panes. Enter opens the
-  selection, an agent per `[tui] enter`, or `picker_enter` under `--picker`.
-- Provider badges and status icons accompany titles. Session rows in the tree show one
-  status icon per agent in tab/pane order, without provider labels or counts.
-- Every displayed jump hint works directly. Reserve command keys from hint
-  prefixes; subsequent hint letters must not trigger ordinary commands. Hints
-  select by default and Enter opens; `confirm_jumps = false` opens immediately.
-- Relative hints default on: selection is 0, following visible rows are 1, 2, 3,
-  wrapping through rows above. Freeze the hint mapping while a hint is being typed.
-- Route keyboard actions through `apps/tui/src/keys.rs`. Derive help and footer keys from
-  configuration and exclude bound characters from hint prefixes. Keep text input
-  separate from ordinary commands.
-- Nerd Font glyphs and Kitty graphics are optional. Preserve per-icon fallbacks
-  and release graphics when the chooser closes.
-- Preview is read-only until explicitly entered with the configured shortcut.
-  Then forward keys and bracketed paste only to the pinned pane/process; Ctrl+C
-  belongs to that terminal. The configured entry key toggles back to navigation;
-  it and the additional return key stay local. Preserve list
-  selection, reject closed/restarted targets, clean up temp paste buffers,
-  and fit only an owned Agents window not sized by hand, zoomed on the agent; one
-  its client shows is restored (owner, 12-06) before any open. Compact interaction uses the full content area.
-  Keep its configurable frame rate independent of agent scanning; don't add input
-  polling or capture time to the frame interval. Pause capture when hidden or in help.
-  Keep prompt/footer rows beneath the cursor visible when following near the bottom.
-- Navigate with exact tmux IDs and the originating client, including linked windows.
-  Pass popup commands as an argument vector to bypass shell startup; pass ordinary
-  tmux arguments directly too.
+### Layout and navigation
+
+- Default is the projects view: projects left with the selected project's agents beneath, history top right, preview below. `[tui.layout]` places and sizes panels; `tree` lists every project's agents in one list. A nonsensical layout falls back to the default and says why.
+- Projects view: Enter (or an immediate hint) and Right enter a project's agents; Left from their first level and Esc go back, reselecting the agent last selected there. Enter on a project with nothing beneath opens its session. Search filters the list it began in (projects by name, or one project's agents, other projects whole); Enter keeps filter and selection. Tab, hints, Esc among projects, and `g` act as in the tree.
+- A project row counts its agents per state, then exited conversations, each count before its state icon, only states present. The projects view previews only a live agent; otherwise history takes the preview's room. Compact mode shows one list at a time.
+- Agents shown and sessions expanded to tabs by default; panes on demand. Esc in the tree clears search and filters and shows every project, whatever the view.
+- Compact mode: auto below 100 columns or 24 rows (configurable). Across resizes keep names, badges, statuses, history, hints, selection; hide chrome and preview; keep search, errors, and help reachable.
+- Tab/Shift+Tab move between project headers, wrapping among filtered sessions, skipping tabs and panes. Enter opens; an agent per `[tui] enter`, or `picker_enter` under `--picker`.
+- Session rows: one status icon per agent in tab/pane order, no provider labels or counts. Titles carry provider badges and state icons, no redundant text.
+- Navigate with exact tmux IDs and the originating client, linked windows included. Pass popup commands and ordinary tmux arguments as argv, never through a shell.
+
+### Hints and keys
+
+- Every shown hint works. Command keys (all bound characters) are excluded from hint prefixes; later hint letters never trigger commands. Hints select, Enter opens; `confirm_jumps = false` opens at once.
+- Relative hints default on: selection 0, following rows 1, 2, 3, wrapping through rows above. Freeze the mapping while a hint is typed.
+- Route keys through `apps/tui/src/keys.rs`; help and footer come from configuration. Text input stays separate from commands.
+- Nerd Font glyphs and Kitty graphics are optional: keep per-icon fallbacks; release graphics on close.
+
+### History
+
+- Top of the right column by default; in compact mode the lower half of the list's area. `g` moves focus; initial `focus` and `--focus` set it (popup launchers pass the override). History disabled: start on the tree.
+- Show each live agent's latest tracked event, matching the HUD's states, titles, and recency, then exited conversations; muted below a Muted line, and last in the jump dialog. Order live running-first, exited newest-first, then keep that order while open (refresh in place, append new); reopening re-ranks. The HUD stays live-only and reorders.
+- Dedupe across linked sessions before limits and filters. Identify agents by server, provider, PID, process start time, and boot. Keep selection on an agent whose event is replaced; reject closed targets.
+- Archives are exited: never preview or navigate their surviving shell. Keep them across server/boot lifetimes on the same socket; never reuse old live tmux IDs. Place gray archives at recorded project/window indices when empty or shell-only; a new non-shell process takes precedence, the archive stays in history.
+- A project's rows: vendetta.toml, schedules, live agents (most recent first), other tabs in order, archives (most recent first).
+- Enter on an archive restores the exact recorded conversation into a fresh managed terminal on the same socket, keeping its logical project and launch profile; never reuse a pane or old tmux ID. Keep original tabs, dead/idle shells, layouts, and jobs. Needs usable provider/session/cwd metadata: never guess a session, project, or window; recover a missing cwd only from exact validated session metadata. A restored conversation replaces its archive. Hints restore through the same path, honoring `confirm_jumps` and the confirm key.
+- Project headers open normally even when all conversations are archived: existing session and active tab, else a plain shell in the recorded directory; never resume or require resume IDs.
+- `x` confirms deleting exited history (keeps conversation files and processes) and asks to clean up its chats; another worker's agent goes through `delete_agent`. Enter and `x` work on archives in either view, history panel hidden or not.
+- Closing live targets or tagged selections lists every affected conversation and topic before confirming. Offline cleanup stays pending in the worker's lifecycle journal; uncertain dispatch is never replayed. Deletion persists across refresh and reopen. Keep live idle/waiting agents.
+
+### Preview
+
+- Read-only until entered with the configured key. Then keys and bracketed paste go only to the pinned pane/process; Ctrl+C belongs to it. The entry key toggles back; it and the extra return key stay local. Keep list selection, reject closed/restarted targets, clean up temp paste buffers.
+- Resize only an owned Agents window not sized by hand, zoomed on the agent; one a client shows is restored before any open. Compact interaction uses the full content area.
+- Frame rate is configurable and independent of agent scanning; never add input polling or capture time to the frame interval. Pause capture when hidden or in help. Keep prompt/footer rows under the cursor visible when following near the bottom.
 
 ## Validation
 
 Integration tests here run at Deploy, not in the gate; run one by hand when you change it.
 
-Flows are tested in process: `App` drawn into `TestBackend`, keys through `keys::event`,
-and a scripted worker (`server::fake::Worker`, the real wire) whose recorded calls the
-tests assert; flows ending in a worker call go in `ui/flow_tests.rs`. Of the tmux tests,
-`tests/tmux_smoke.py` and most tmux tests run at Deploy, others nightly.
+Flows are tested in process against `server::fake::Worker` (the real wire); flows ending in a worker call go in `ui/flow_tests.rs`.
 
-For navigation, input, or rendering, build with `cargo build --profile itest --locked`
-and run `python3 tests/tmux_smoke.py`; preview changes `tests/tmux_preview.py`
-(`--socket` animates an owned session on the live server, `--fps` checks overrides);
-input changes `tests/tmux_input.py`, also with `--socket` after installing its
-extended-key settings. Never type into user panes.
-
-tmux tests run an owned worker (`tests/owned_worker.py`) on isolated state, its config's
-`[plugins.terminal-tmux] socket` naming the test's server; tests of tmux alone start
-`owned_worker.tmux_host` (`tests/tmux_control.py`'s `Worker` does). `owned_worker.Control`
-is a control-socket client. For a live check, install the binary and run
-`python3 tests/tmux_live.py` (`--kitty` for graphics); its popup binding launches the
-installed binary whatever `--binary` says.
+tmux tests need `cargo build --profile itest --locked` first and run an owned worker (`tests/owned_worker.py`); never type into user panes. `tests/tmux_preview.py` and `tests/tmux_input.py` take `--socket` to use an owned session on the live server (input after installing its extended-key settings). `tests/tmux_live.py` (`--kitty` for graphics) checks the installed binary: its popup binding ignores `--binary`.
