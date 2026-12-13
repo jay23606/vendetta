@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROOT_LIMIT = 6 * 1024
 AREA_LIMIT = 12 * 1024
 # Lower this whenever the docs shrink; never raise it.
-TOTAL_LIMIT = 463 * 1024
+TOTAL_LIMIT = 232 * 1024
 
 
 def main():

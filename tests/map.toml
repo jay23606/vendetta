@@ -10,7 +10,7 @@
 # stops it as failed past that (by default three times its usual time, at least 30 minutes); `rerun` is
 # what Deploy runs again alone when it fails: its failed tests, not the whole suite; `dirs = "real"`
 # keeps the real XDG folders, for a check that runs rootless Podman (every other gets its own). A test with no
-# paths is run by hand. `test_code = true` also takes Rust test-only files. Each Validation paragraph in the area files says the same in prose.
+# paths is run by hand. `test_code = true` also takes Rust test-only files.
 # `tier` is when it runs: "gate" (the default) for every change that needs it, light checks only
 # (formatting, clippy and unit tests of the changed packages and their direct dependents, web types
 # and related unit tests, doc caps), about a minute; "deploy" (every integration test, the web e2e,
