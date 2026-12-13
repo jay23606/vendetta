@@ -78,7 +78,7 @@ enum Bench {
             "features": ["personal_hub": true, "narration": false, "narration_rewrite": false, "voice_max_seconds": 900],
             "groups": .array((0..<20).map { ["id": .string("g\($0)"), "name": .string("project-\($0)")] }),
             "topics": .array((0..<chats).map { topic($0, state: $0 % 7 == 0 ? "running" : "idle", tools: $0 % 7 == 0 ? 2 : 0) }),
-            "messages": .array(list), "root_read": "0", "queues": [],
+            "messages": .array(list), "root_read": "0", "queues": [], "list": KitChatList.spread(chats: chats, master: "t0").json,
         ]
         return frame.serialized()
     }

@@ -895,6 +895,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
             push(.object(reply))
             return true
         }
+        // As the server: the list the pin changed comes before the reply.
+        pushList()
         let value = Self.pinnedValue
         reply["ok"] = true
         reply["value"] = value
@@ -927,9 +929,10 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
             {
                 seq = max(seq, cursor)
                 Self.welcomes += 1
+                let now = snapshot()
                 push([
                     "type": "welcome", "epoch": "mock", "seq": .number(Double(seq)), "device": "mock-device",
-                    "features": snapshot()["features"], "harnesses": Self.harnesses,
+                    "features": now["features"], "harnesses": Self.harnesses, "list": now["list"],
                 ])
                 push(uiFrame())
                 push(lanesFrame())
@@ -1617,9 +1620,10 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 value = ["conversation_key": .string("conv-\(topic)"), "muted": .bool(muted)]
                 renamed = snapshot()["topics"].array?.first { $0["id"].string == topic }
             case "reorder":
-                let list = frame["args"]["topics"].array?.compactMap(\.string) ?? []
-                value = ["order": .array(list.map { .string($0) })]
-                push(["type": "order", "order": .array(list.map { .string($0) })])
+                // As the server: the new list comes before the reply, `{}`.
+                MockList.reorder(frame["args"]["topics"].array?.compactMap(\.string) ?? [])
+                pushList()
+                value = [:]
             case "keep":
                 // As the server: by chat or by conversation key; a chat's topic event follows the answer.
                 let topic = frame["args"]["topic"].string
@@ -2254,6 +2258,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         seq += 1
         object["seq"] = .number(Double(seq))
         push(.object(object))
+        // As the server: a chat made, changed, or gone may move the list.
+        if ["topic", "topic_deleted", "group"].contains(object["type"]?.string ?? "") { pushList() }
         // The dashboard plugin rereads as the worker's events reach it.
         refreshUiSoon()
     }
@@ -2265,6 +2271,8 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
 
     func push(_ frame: JSON) {
         let frame = MockFleet.fields(frame, self)
+        // The list a snapshot or welcome carries is the last sent: a `list` event follows only a change.
+        if ["snapshot", "welcome"].contains(frame["type"].string ?? "") { MockList.sent = frame["list"] }
         if frame["type"] == "agents_result", ["stop", "interrupt"].contains(frame["action"].string ?? ""),
             let request = frame["request"].string, Self.answered[request] == nil
         {

@@ -75,11 +75,18 @@ final class TeamTagTests: XCTestCase {
             }
             return tags
         }
-        let all = Tree(topics: topics, groups: groups, activity: { _ in 0 }, filter: "", exited: true, starting: [], project: nil)
-        XCTAssertEqual(tags(all), [:])
+        // As the server lists them: `far` beneath its manager in vendetta, and atop shop.
+        let list = KitChatList.written(
+            master: "m", [("g2", "shop", ["far", "lost", "solo"]), ("g1", "vendetta", ["lead", " near", " far"])],
+            away: ["far": "lead"], elsewhere: ["far"])
+        func tree(_ project: String?) -> Tree {
+            Tree(list: list, topics: topics, groups: groups, filter: "", exited: true, starting: [], project: project)
+        }
+        XCTAssertEqual(tags(tree(nil)), [:])
         // The shop alone: its member's manager runs in vendetta, so it heads its row.
-        let shop = Tree(topics: topics, groups: groups, activity: { _ in 0 }, filter: "", exited: true, starting: [], project: "shop")
-        XCTAssertEqual(shop.sections.flatMap(\.rows).map(\.topic.id).sorted(), ["far", "lost", "solo"])
+        let shop = tree("shop")
+        XCTAssertEqual(shop.sections.flatMap(\.rows).map(\.topic.id), ["far", "lost", "solo"])
+        XCTAssertEqual(shop.sections[0].rows[0].managedBy, "lead")
         XCTAssertEqual(tags(shop), ["far": .member(["Review team agents"])])
     }
 
@@ -96,7 +103,8 @@ final class TeamTagTests: XCTestCase {
         XCTAssertEqual(TeamTag.member(["A", "B", "C"]).text, "↳ A, B +1")
         XCTAssertEqual(TeamTag.member(["A", "B", "C"]).spoken, "Managed by A, B and C")
         XCTAssertEqual(TeamTag.member(["A"], also: true).spoken, "Also managed by A")
-        let tree = Tree(topics: topics, groups: groups, activity: { _ in 0 }, filter: "", exited: true, starting: [], project: "vendetta")
+        let list = KitChatList.written([("g1", "vendetta", ["lead", " near", " far", "docs", " near"])], elsewhere: ["far"])
+        let tree = Tree(list: list, topics: topics, groups: groups, filter: "", exited: true, starting: [], project: "vendetta")
         let lines = tree.sections.flatMap(\.rows).flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
         let near = lines.filter { $0.topic.id == "near" }
         XCTAssertEqual(Set(near.map(\.parent)), ["lead", "docs"])

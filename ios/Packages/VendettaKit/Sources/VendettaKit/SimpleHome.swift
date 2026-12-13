@@ -78,8 +78,8 @@ public enum SimpleHome {
     public static let limit = 6
 
     /// Each of the tree's sections, flattened: no team nesting, every chat
-    /// newest first by `activity`. Projects with no chats (sandbox projects,
-    /// shared ones) stay, empty, as `withProjects` adds them.
+    /// newest first by `activity`. Projects with no chats stay, empty, as the
+    /// server lists them.
     public static func sections(_ tree: Tree, activity: (Topic) -> Int64) -> [SimpleSection] {
         tree.sections.map { section in
             // Each chat by one index, though listed beneath several managers, so it shows once.

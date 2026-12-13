@@ -25,8 +25,14 @@ final class ProjectSummaryTests: XCTestCase {
                 conversation_key: "conv-\(id)", muted: false, kept: false, ephemeral: false, deletes_ms: nil, sandbox: nil, declared: nil, shared: nil, avatar: nil))
     }
 
-    func tree() -> Tree {
-        Tree(topics: topics, groups: groups, activity: { $0.createdMs }, filter: "", exited: true, starting: [], project: nil)
+    /// Home's projects as the server lists them, history's and a file's alone among them.
+    let list = KitChatList.written(master: "m", [
+        ("g1", "vendetta", ["a", "b", "c", "d"]), ("g2", "shop", ["e", "f"]), ("g3", "legacy", ["g"]),
+        ("project:notes", "notes", []), ("project:Shopfront", "Shopfront", []), ("project:blog", "blog", []),
+    ])
+
+    func tree(_ list: KitChatList? = nil, topics: [String: Topic]? = nil) -> Tree {
+        Tree(list: list ?? self.list, topics: topics ?? self.topics, groups: groups, filter: "", exited: true, starting: [], project: nil)
     }
 
     /// Each project counts its agents by state, what needs the owner first,
@@ -62,17 +68,14 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(legacy.spoken, "1 exited")
     }
 
-    /// The tree's order, then projects history alone knows, newest first.
-    func testProjectsKeepTheTreesOrderThenHistorys() {
-        let history = [
-            entry("h1", project: "xdealer", state: .exited, ms: 10),
-            entry("h2", project: "notes", state: .exited, ms: 20),
-            entry("h3", project: "notes", state: .exited, ms: 5),
-        ]
+    /// The projects are the tree's, the server's, in its order: one only
+    /// history or a file knows counts its exited conversations.
+    func testProjectsAreTheTreesInItsOrder() {
+        let history = [entry("h2", project: "notes", state: .exited, ms: 20), entry("h3", project: "notes", state: .exited, ms: 5)]
         let names = ProjectSummary.list(tree: tree(), history: history).map(\.name)
-        XCTAssertEqual(names, tree().sections.map(\.title) + ["notes", "xdealer"])
-        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history).last?.exited, 1)
+        XCTAssertEqual(names, ["vendetta", "shop", "legacy", "notes", "Shopfront", "blog"])
         XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history).first { $0.name == "notes" }?.exited, 2)
+        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history).last?.counts, [])
     }
 
     /// Search finds projects by name, whatever the case.
@@ -99,35 +102,18 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertTrue(TreeSection.matches("Docs pass", "pass"))
     }
 
-    /// The projects view counts what entering a project shows: a member that
-    /// runs here under a manager elsewhere counts here, and with its manager.
+    /// The projects view counts what entering a project shows, its section: a
+    /// member that runs here under a manager elsewhere counts here, and with
+    /// its manager.
     func testAMemberCountsWhereItRunsAndWithItsManager() {
         var topics = topics
         topics["lead"] = Topic(id: "lead", title: "Lead", state: .idle, group: "g1", manager: true)
         topics["e"]?.managers = ["lead"]
-        let tree = Tree(topics: topics, groups: groups, activity: { $0.createdMs }, filter: "", exited: true, starting: [], project: nil)
-        func shown(_ project: String) -> [Topic] {
-            Tree(topics: topics, groups: groups, activity: { $0.createdMs }, filter: "", exited: true, starting: [], project: project)
-                .sections.first { $0.title == project }?.topics ?? []
-        }
-        let byTree = ProjectSummary.list(tree: tree, history: [])
-        XCTAssertEqual(byTree.first { $0.name == "shop" }?.attention, .approval, "the member heads its own project too")
-        let entered = ProjectSummary.list(tree: tree, history: [], topics: shown)
-        XCTAssertEqual(entered.first { $0.name == "shop" }?.attention, .approval)
-        XCTAssertEqual(entered.first { $0.name == "vendetta" }?.attention, .approval)
-    }
-
-    /// A project only its vendetta.toml names comes last, once.
-    func testProjectsOnlyAFileNamesComeLast() {
-        let files = ProjectFiles(json: ["files": [
-            ["folder": "/src/blog", "project": "blog", "state": "untrusted", "trusted": false],
-            ["folder": "/src/blog/docs", "project": "blog", "state": "untrusted", "trusted": false],
-            ["folder": "/src/shop", "project": "shop", "state": "trusted", "trusted": true],
-        ]])
-        let list = ProjectSummary.list(tree: tree(), history: [], files: files)
-        XCTAssertEqual(list.map(\.name), ProjectSummary.list(tree: tree(), history: []).map(\.name) + ["blog"])
-        XCTAssertEqual(list.last?.counts, [])
-        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: [], query: "blo", files: files).map(\.name), ["blog"])
+        let list = KitChatList.written(
+            master: "m", [("g1", "vendetta", ["lead", " e", "a"]), ("g2", "shop", ["e", "f"])], away: ["e": "lead"], elsewhere: ["e"])
+        let summaries = ProjectSummary.list(tree: tree(list, topics: topics), history: [])
+        XCTAssertEqual(summaries.first { $0.name == "shop" }?.attention, .approval, "the member heads its own project too")
+        XCTAssertEqual(summaries.first { $0.name == "vendetta" }?.attention, .approval)
     }
 }
 

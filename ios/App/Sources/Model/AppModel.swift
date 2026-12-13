@@ -295,11 +295,24 @@ final class AppModel {
     /// The state itself, changed only in place through `change`, so it never
     /// shares its engine with a copy and each change is the engine's alone.
     @ObservationIgnored private var chat = ChatState()
-    /// What the chat lists show, set only when it changes: not as an agent's
-    /// reply streams or its tool calls change.
-    /// Updates the local copy of manual agent order and refreshes `listing` immediately.
-    func setLocalOrder(_ order: [String]) {
-        chat.order = order
+    /// The list as this device's manual reorders moved it, shown in place of
+    /// the server's until the last one's reply; the server's `list` event
+    /// comes before each reply, so the row never jumps back.
+    @ObservationIgnored private var heldList: KitChatList?
+    @ObservationIgnored private var holding = 0
+
+    /// Shows `list` until its `releaseList`, whatever lists the server sends meanwhile.
+    func holdList(_ list: KitChatList) {
+        holding += 1
+        heldList = list
+        listing = Listing(chat, list: list)
+    }
+
+    /// Shows the server's newest list again once no reorder is out.
+    func releaseList() {
+        holding -= 1
+        guard holding == 0 else { return }
+        heldList = nil
         listing = Listing(chat)
     }
 
@@ -307,9 +320,11 @@ final class AppModel {
     /// a refusal putting the last back, follows.
     func setLocalPins(_ pins: Pins) {
         chat.pins = pins
-        listing = Listing(chat)
+        listing = Listing(chat, list: heldList)
     }
 
+    /// What the chat lists show, set only when it changes: not as an agent's
+    /// reply streams or its tool calls change.
     private(set) var listing = Listing()
     /// The first full state has arrived from Vendetta, now or on an earlier launch.
     private(set) var synced = false
@@ -822,8 +837,8 @@ final class AppModel {
             || chat.admin != listing.admin
         // A working agent's tool calls change its chat every few seconds; the
         // listing leaves them out, so it stays unless something else changed.
-        let stays = !changes.groups && !changes.order && !changes.pins && changes.chats.isEmpty && !settings && listing.holds(changes.topics, of: chat)
-        project(changes, listing: !changes.topics.isEmpty || changes.groups || changes.order || changes.pins || !changes.chats.isEmpty || settings, stays: stays)
+        let stays = !changes.groups && !changes.list && !changes.pins && changes.chats.isEmpty && !settings && listing.holds(changes.topics, of: chat)
+        project(changes, listing: !changes.topics.isEmpty || changes.groups || changes.list || changes.pins || !changes.chats.isEmpty || settings, stays: stays)
         return changes
     }
 
@@ -852,9 +867,9 @@ final class AppModel {
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
             feed.update(chat, messages: changes.chats.contains(key))
         }
-        if !changes.topics.isEmpty || changes.groups { covers = [:] }
+        if !changes.topics.isEmpty || changes.groups || changes.list { covers = [:] }
         if changed {
-            let next = stays ? listing : Listing(chat)
+            let next = stays ? listing : Listing(chat, list: heldList)
             if next != listing {
                 if !history.isEmpty && next.historyMoved(since: listing) { historySoon() }
                 listing = next

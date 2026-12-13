@@ -20,6 +20,7 @@ final class AppModelTests: XCTestCase {
         // Xcode runs every test in one process (isim one each): the mock's projects are
         // made from this test's settings, never kept from an earlier test's.
         MockSocket.resetRecords()
+        MockList.reset()
     }
 
     override func tearDown() {
@@ -161,7 +162,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(online)
         let tree = model.state.tree()
         XCTAssertEqual(tree.master?.id, "t-master")
-        XCTAssertEqual(Set(tree.sections.map(\.title)), ["vendetta", "shop", "peak-coach", "groceries", "legacy"])
+        // Every project home shows, as the server lists them: those only history or a project file knows too.
+        XCTAssertEqual(
+            Set(tree.sections.map(\.title)),
+            ["Chats", "vendetta", "shop", "peak-coach", "groceries", "legacy", "notes", "blog", "xdealer"])
         // An agent in a sandbox names it; local agents have none.
         XCTAssertEqual(model.state.topics["t-grocery"]?.sandbox, WireAgentSandbox(name: "groceries", state: .running))
         XCTAssertNil(model.state.topics["t-running"]?.sandbox)
@@ -928,6 +932,64 @@ final class AppModelTests: XCTestCase {
         await model.setPinned(topic: "t-docs", false)
         XCTAssertEqual(model.pins.agents, [])
         XCTAssertNotEqual(vendetta().first?.id, "t-docs")
+    }
+
+    /// The app shows the server's list as it comes, in an order no sort of
+    /// its own would make: Chats last, a project of only an exited chat
+    /// first, an exited chat above a running one, a member at the top; the
+    /// project's page shows that section the same, and a `list` event's
+    /// order replaces it whole.
+    func testTheListShowsInTheServersOrderVerbatim() async throws {
+        func row(_ topic: String, _ band: String, depth: Int = 0) -> JSON {
+            ["topic": .string(topic), "depth": .number(Double(depth)), "band": .string(band)]
+        }
+        MockList.fixed = [
+            "master": "t-master",
+            "sections": [
+                ["id": "g-legacy", "title": "legacy", "rows": [row("t-legacy", "exited")]],
+                ["id": "g-mux", "title": "vendetta", "rows": [
+                    row("t-docs", "live"), row("t-checklist", "live"), row("t-audit", "live", depth: 1), row("t-running", "live"),
+                ]],
+                ["id": "g-master", "title": "Chats", "rows": []],
+            ],
+        ]
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let order = ["# legacy", "t-legacy", "# vendetta", "t-docs", "t-checklist", " t-audit", "t-running", "# Chats"]
+        XCTAssertEqual(model.listing.tree().written, order)
+        XCTAssertEqual(model.listing.tree().master?.id, "t-master")
+        XCTAssertEqual(model.listing.home(sandboxes: [], jobs: Jobs()).written, order)
+        XCTAssertEqual(
+            model.listing.tree(project: "vendetta").written, ["# vendetta", "t-docs", "t-checklist", " t-audit", "t-running"])
+        // Hiding exited chats drops their rows in place, but one with unread
+        // replies, as Docs pass has; every section stays.
+        XCTAssertEqual(
+            model.listing.tree(exited: false).written, ["# legacy", "# vendetta", "t-docs", "t-checklist", " t-audit", "t-running", "# Chats"])
+        MockList.fixed = ["master": "t-master", "sections": [["id": "g-mux", "title": "vendetta", "rows": [row("t-running", "live"), row("t-docs", "exited")]]]]
+        MockSocket.live?.pushList()
+        let moved = await wait { model.listing.tree().written == ["# vendetta", "t-running", "t-docs"] }
+        XCTAssertTrue(moved, "\(model.listing.tree().written)")
+    }
+
+    /// A manual reorder shows at once and stays: the server's list, sent
+    /// before its reply, has the rows where the owner put them.
+    func testAReorderShowsAtOnceAndTheServersListKeepsIt() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        func vendetta() -> [String] {
+            model.listing.tree().sections.first { $0.title == "vendetta" }?.rows.map(\.id) ?? []
+        }
+        let rows = try XCTUnwrap(model.listing.tree().sections.first { $0.title == "vendetta" }?.rows)
+        let run = try XCTUnwrap(TreeSection.reorderRuns(rows).first { $0.count > 2 }).map(\.id)
+        let moved = Array(run.reversed())
+        let others = vendetta().filter { !run.contains($0) }
+        await model.reorderAgents(moved)
+        XCTAssertEqual(vendetta().filter(run.contains), moved)
+        XCTAssertEqual(vendetta().filter { !run.contains($0) }, others, "nothing else moved")
+        XCTAssertNil(model.toast)
+        XCTAssertEqual(Listing(model.state).list, model.listing.list, "the server's own list, nothing held")
     }
 
     func testAPushWhileOpenShowsInTheAppNeverAsTheSystemBanner() async throws {
@@ -2286,11 +2348,11 @@ final class AppModelTests: XCTestCase {
         // Storefront lead > Checkout lead > Payment retries and Tax rules.
         let shop = try XCTUnwrap(model.state.tree().sections.first { $0.title == "shop" })
         let store = try XCTUnwrap(shop.rows.first { $0.id == "t-store" })
-        // Both live and created together: their IDs order them.
-        XCTAssertEqual(store.team.map(\.id), ["t-banner", "t-checkout"])
-        XCTAssertEqual(Set(store.team[1].team.map(\.id)), ["t-payments", "t-tax"])
-        XCTAssertEqual(store.lines(folded: FoldedTeams(), searching: false).map(\.depth), [0, 1, 1, 2, 2])
-        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout"), searching: false).map(\.id), ["t-store", "t-store/t-banner", "t-store/t-checkout"])
+        // In the server's order: Checkout lead, then Holiday banner.
+        XCTAssertEqual(store.team.map(\.id), ["t-checkout", "t-banner"])
+        XCTAssertEqual(Set(store.team[0].team.map(\.id)), ["t-payments", "t-tax"])
+        XCTAssertEqual(store.lines(folded: FoldedTeams(), searching: false).map(\.depth), [0, 1, 2, 2, 1])
+        XCTAssertEqual(store.lines(folded: FoldedTeams("t-checkout"), searching: false).map(\.id), ["t-store", "t-store/t-checkout", "t-store/t-banner"])
         // A sub-manager released leaves its team and keeps its own.
         let left = await model.release(["t-checkout"])
         XCTAssertTrue(left)
@@ -3328,3 +3390,13 @@ extension AppModelTests {
     }
 }
 
+
+extension Tree {
+    /// Each section's title, then its rows at any depth by chat ID, each indented a space per level.
+    fileprivate var written: [String] {
+        func lines(_ rows: [TreeRow], _ depth: Int) -> [String] {
+            rows.flatMap { [String(repeating: " ", count: depth) + $0.id] + lines($0.team, depth + 1) }
+        }
+        return sections.flatMap { ["# \($0.title)"] + lines($0.rows, 0) }
+    }
+}

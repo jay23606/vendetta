@@ -22,7 +22,7 @@ struct ProjectView: View {
     @State private var allChats = false
 
     var body: some View {
-        let listed = model.pins.arrange(model.listing.tree(starting: model.resumingTopics, project: project)).sections
+        let listed = model.listing.tree(starting: model.resumingTopics, project: project).sections
             .first { $0.title == project }
         // Declared agents with no chat yet show from the project's file, in their teams.
         let section = model.projectFiles.placing(listed, project: project, history: model.history)

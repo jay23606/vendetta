@@ -652,18 +652,6 @@ public struct Pins: Equatable, Sendable {
         let at = before.flatMap { name in projects.firstIndex(of: name) } ?? projects.count
         projects.insert(project, at: at)
     }
-
-    /// Chats first, then pinned projects in pin order, then the rest in their
-    /// own order; each project's chats as they are.
-    public func arrange(_ tree: Tree) -> Tree {
-        let (kit, topics, managers) = tree.kit()
-        var arranged = Tree(
-            kit: treeArrange(tree: kit, projects: projects), topics: topics, managers: managers)
-        // A sandbox project with no agents keeps how its sandbox is.
-        let status = Dictionary(tree.sections.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
-        for index in arranged.sections.indices { arranged.sections[index].status = status[arranged.sections[index].id] ?? nil }
-        return arranged
-    }
 }
 
 /// What an agent's own records say about it: its model, how much of its

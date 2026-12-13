@@ -44,6 +44,8 @@ final class StartTests: XCTestCase {
         var state = ChatState()
         for frame in failed["frames"].array ?? [] { _ = state.apply(frame) }
         XCTAssertEqual(state.topics["t7"]?.state, .exited)
+        // As the server lists it: an exited start keeps its row.
+        state.list = .written([("g1", "vendetta", ["t7"])], bands: ["t7": .exited])
         let tree = state.tree(exited: false)
         XCTAssertEqual(tree.sections.flatMap { $0.rows.map(\.id) }, ["t7"], "its Retry stays in reach")
         let section = try XCTUnwrap(state.tree(project: "vendetta").sections.first)

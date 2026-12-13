@@ -61,20 +61,12 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
             exited: ended, chats: topics.map(\.id))
     }
 
-    /// Every project, in the tree's order (Chats, pinned ones, then most recent
-    /// activity), then projects only history knows, newest first, then those
-    /// only a vendetta.toml in `files` names, such as one waiting for trust;
-    /// with a `query`, only those whose name holds it. `tree` should list exited
-    /// chats, so they count. Each counts the chats `topics` gives for it, by
-    /// default its tree section's; the projects view gives what entering the
-    /// project shows, its members away from their manager included.
-    public static func list(
-        tree: Tree, history: [HistoryEntry], query: String = "", topics: ((String) -> [Topic])? = nil,
-        files: ProjectFiles = ProjectFiles()
-    ) -> [ProjectSummary] {
-        let summaries = tree.withKnown(history: history, files: files).sections.map {
-            ProjectSummary(name: $0.title, topics: topics?($0.title) ?? $0.topics, history: history)
-        }
+    /// Every project, in the tree's order, the server's; with a `query`, only
+    /// those whose name holds it. `tree` should list exited chats, so they
+    /// count. Each counts its section's chats: what entering it shows, its
+    /// members away from their manager included.
+    public static func list(tree: Tree, history: [HistoryEntry], query: String = "") -> [ProjectSummary] {
+        let summaries = tree.sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !needle.isEmpty else { return summaries }
         return summaries.filter { $0.name.lowercased().contains(needle) }

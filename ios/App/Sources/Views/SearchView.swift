@@ -45,9 +45,6 @@ struct SearchSheet: View {
         guard titles else { return [] }
         let listing = model.listing
         let tree = listing.tree(filter: "", exited: true, starting: model.resumingTopics)
-            .withProjects(
-                model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups,
-                received: Set((model.shares?.received ?? []).compactMap(\.group)), filter: "", chatGroups: listing.chatGroups)
         return Switcher.ranked(
             Switcher.choices(tree, listing: listing), query: query, visits: model.visits, current: model.currentVisit)
     }

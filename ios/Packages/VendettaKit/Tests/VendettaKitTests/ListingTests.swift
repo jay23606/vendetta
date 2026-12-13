@@ -22,6 +22,10 @@ final class ListingTests: XCTestCase {
             Message(id: "3", topic: "c", from: .agent, ts: 200, text: "three"),
             Message(id: "4", topic: "m", from: .agent, ts: 50, text: "four"),
         ])
+        // As the server lists them: Quiet, the newest created, on top.
+        state.list = .written(
+            master: "m", [("g1", "vendetta", ["e", "a", " b"]), ("g2", "shop", ["c", "b", "d"])], bands: ["d": .exited],
+            away: ["b": "a"], elsewhere: ["b"])
         return state
     }
 

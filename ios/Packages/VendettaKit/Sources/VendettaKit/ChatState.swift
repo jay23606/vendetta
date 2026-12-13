@@ -220,8 +220,8 @@ public struct ChatState: Codable, Equatable, Sendable {
     public var admin = false
     /// How many messages' copies asked for with `get_message` are still on their way.
     public internal(set) var awaitingCopies = 0
-    /// The owner's manual agent order, as topic IDs.
-    public var order: [String] = []
+    /// The chat list in the server's order (docs/app-protocol.md, Chat list).
+    public var list = KitChatList.empty
     /// The owner's pinned agents and projects, the same on every device.
     public var pins = Pins()
 
@@ -237,7 +237,7 @@ public struct ChatState: Codable, Equatable, Sendable {
             && a.voiceMaxSeconds == b.voiceMaxSeconds && a.device == b.device && a.queues == b.queues
             && a.progress == b.progress
             && a.droppedQueues == b.droppedQueues && a.projectFiles == b.projectFiles && a.admin == b.admin
-            && a.awaitingCopies == b.awaitingCopies && a.order == b.order && a.pins == b.pins
+            && a.awaitingCopies == b.awaitingCopies && a.list == b.list && a.pins == b.pins
     }
 
     public static func key(_ topic: String?) -> String { topic ?? rootKey }
@@ -479,43 +479,26 @@ public struct ChatState: Codable, Equatable, Sendable {
         }
     }
 
-    /// Chats by project. Without `exited`, chats of exited agents are left out,
-    /// and so are projects that only have those, but for one with unread
-    /// messages the badge counts, listed until they are read.
-    /// Chats in `starting` the server still lists as exited, as one this
-    /// device has just resumed, show as starting.
-    /// A team's members are shown beneath their manager, wherever they run,
-    /// and not again in their own project; with their manager not shown,
-    /// they are where they would be without a team. With `project`, only that
-    /// project's chats and the members of its managers.
+    /// The chats by project, in the server's order (`list`), as
+    /// `Tree.init(list:)` derives a view of it.
     public func tree(filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil) -> Tree {
         Tree(
-            topics: topics, groups: groups, activity: activity, unread: { !$0.muted && unread($0.id) > 0 },
-            filter: filter, exited: exited, starting: starting, project: project, order: order, pinned: pins.agents)
+            list: list, topics: topics, groups: groups, unread: { !$0.muted && unread($0.id) > 0 },
+            filter: filter, exited: exited, starting: starting, project: project)
     }
 
-    /// The chats Mark as Read covers, each once: each of `chats` with its
-    /// team at any depth, wherever its members run, and each of `projects`
-    /// as entering it shows it, exited and muted chats included.
+    /// The chats Mark as Read covers, each once, over the list's nesting:
+    /// each of `chats` with every row beneath each of its rows, and every
+    /// row of each of `projects`' sections, exited and muted chats included.
     public func readCovers(chats: [String] = [], projects: [String] = []) -> [String] {
-        treeReadCovers(topics: kitTopics(), groups: kitGroups(), chats: chats, projects: projects)
+        list.covers(chats: chats, projects: projects).filter { topics[$0] != nil }
     }
 
-    /// What Mark all as read covers, each once, as the shared kit says: every
-    /// chat, the Master first, then as home lists them with exited chats shown.
+    /// What Mark all as read covers, each once: the Master, then every row
+    /// in the list's order, then any chat in no row.
     public func readAll() -> [String] {
-        treeReadAll(topics: kitTopics(), groups: kitGroups())
+        list.all(topics.keys.sorted()).filter { topics[$0] != nil }
     }
-
-    private func kitTopics() -> [KitTreeTopic] {
-        topics.values.sorted { $0.id < $1.id }.map {
-            KitTreeTopic(
-                id: $0.id, title: $0.title, state: $0.state.rawValue, group: $0.group, master: $0.master,
-                managers: $0.managers, activity: activity($0), createdMs: $0.createdMs, declared: $0.declared != nil, start: $0.start != nil)
-        }
-    }
-
-    private func kitGroups() -> [KitGroup] { groups.values.map { KitGroup(id: $0.id, title: $0.name) } }
 
     /// The project a chat runs in, as its section is titled.
     public func projectName(_ topic: Topic) -> String {
@@ -548,53 +531,49 @@ extension Tree {
 }
 
 extension Tree {
-    /// The chats of `topics` by project, as `ChatState.tree` describes,
-    /// ordered by `activity`.
+    /// The server's list as a list shows it, never reordered
+    /// (docs/app-protocol.md, Chat list): without `exited`, rows of exited
+    /// chats not in `starting`, no new agent's start, and without `unread`
+    /// messages go, the rows beneath them moving up (`KitChatList.hiding`);
+    /// with `filter`, the rows home's search keeps (`KitChatList.matching`),
+    /// and the sections with a row left or whose name holds it; with
+    /// `project`, that project's section, searched by title alone. Chats in
+    /// `starting` the server still lists as exited show as starting.
     init(
-        topics: [String: Topic], groups: [String: ProjectGroup], activity: (Topic) -> Int64,
-        unread: (Topic) -> Bool = { _ in false }, filter: String, exited: Bool, starting: Set<String>, project: String?,
-        order: [String] = [], pinned: [String] = []
+        list: KitChatList, topics: [String: Topic], groups: [String: ProjectGroup], unread: (Topic) -> Bool = { _ in false },
+        filter: String, exited: Bool, starting: Set<String>, project: String?
     ) {
-        let list = Array(topics.values)
-        let built = treeBuild(
-            topics: list.map {
-                KitTreeTopic(
-                    id: $0.id, title: $0.title, state: $0.state.rawValue, group: $0.group, master: $0.master,
-                    managers: $0.managers, activity: activity($0), createdMs: $0.createdMs, declared: $0.declared != nil, start: $0.start != nil,
-                    unread: unread($0), place: $0.place)
-            },
-            groups: groups.values.map { KitGroup(id: $0.id, title: $0.name) }, filter: filter, exited: exited,
-            starting: Array(starting), project: project, order: order, pinned: pinned)
-        let shown = list.map { topic in
-            guard topic.state == .exited, starting.contains(topic.id) else { return topic }
-            var resumed = topic
-            resumed.state = .starting
-            return resumed
+        func shown(_ id: String) -> Topic? {
+            guard var topic = topics[id] else { return nil }
+            if topic.state == .exited, starting.contains(id) { topic.state = .starting }
+            return topic
         }
-        self.init(master: built.master.map { shown[Int($0)] }, sections: built.sections.map { TreeSection(kit: $0, topics: shown) })
-    }
-
-    /// The tree as the kit reads it: rows by index into `topics`, which come
-    /// back with it, and each row's `managedBy` by the same index.
-    func kit() -> (tree: KitTree, topics: [Topic], managers: [String?]) {
-        var topics: [Topic] = master.map { [$0] } ?? []
-        var managers: [String?] = master.map { _ in [nil] } ?? []
-        let sections = sections.map { section in
-            KitTreeSection(
-                id: section.id, title: section.title,
-                rows: section.flat.map { row in
-                    topics.append(row.topic)
-                    managers.append(row.managedBy)
-                    return KitTreeRow(topic: UInt32(topics.count - 1), depth: UInt32(row.depth), elsewhere: row.elsewhere, band: row.band)
-                })
+        let hidden: (String) -> Bool = { id in
+            guard let topic = topics[id] else { return true }
+            return !exited && topic.state == .exited && !starting.contains(id) && topic.start == nil && !unread(topic)
         }
-        return (KitTree(master: master == nil ? nil : 0, sections: sections), topics, managers)
-    }
-
-    init(kit tree: KitTree, topics: [Topic], managers: [String?]? = nil) {
+        let projectOf = { (id: String) in topics[id].map { Tree.projectName($0, groups: groups) } }
+        var list = list.hiding(hidden, project: projectOf)
+        if let project { list.sections = list.sections.filter { $0.title == project } }
+        let needle = filter.trimmingCharacters(in: .whitespaces)
+        var master = list.master.flatMap(shown)
+        if !needle.isEmpty {
+            let matches: (String) -> Bool = { id in
+                guard let topic = topics[id] else { return false }
+                if TreeSection.matches(topic.title, needle) { return true }
+                return project == nil
+                    && (TreeSection.matches(topic.place ?? "", needle) || TreeSection.matches(Tree.projectName(topic, groups: groups), needle))
+            }
+            if let found = master, !matches(found.id) { master = nil }
+            list.sections = list.sections.compactMap { section in
+                var section = section
+                section.rows = KitChatList.matching(section.rows, matches)
+                return project != nil || !section.rows.isEmpty || TreeSection.matches(section.title, needle) ? section : nil
+            }
+        }
         self.init(
-            master: tree.master.map { topics[Int($0)] },
-            sections: tree.sections.map { TreeSection(kit: $0, topics: topics, managers: managers) })
+            master: master,
+            sections: list.sections.map { TreeSection(id: $0.id, title: $0.title, rows: TreeSection.nested($0.rows, topic: shown)) })
     }
 
     /// The project a chat runs in, as its section is titled.
@@ -607,11 +586,6 @@ extension Tree {
 }
 
 extension TreeSection {
-    /// Rows nested from the kit's, each with how deep it is listed.
-    init(kit section: KitTreeSection, topics: [Topic], managers: [String?]? = nil) {
-        self.init(id: section.id, title: section.title, rows: Self.nested(section.rows, topics: topics, managers: managers))
-    }
-
     /// `managers`, by the rows' topic indexes, gives back the `managedBy` of
     /// rows that went to the kit and back; without, the kit's own index names it.
     static func nested(_ rows: [KitTreeRow], topics: [Topic], managers: [String?]? = nil) -> [TreeRow] {

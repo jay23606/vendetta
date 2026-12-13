@@ -24,6 +24,7 @@ func largeState(chats: Int = 200, messages: Int = 500, accented: Int = 50) -> Ch
     }
     var state = ChatState()
     for g in 0..<20 { state.groups["g\(g)"] = ProjectGroup(id: "g\(g)", name: "project-\(g)") }
+    state.list = .spread(chats: chats)
     var ts: Int64 = 1
     for c in 0..<chats {
         let id = "t\(c)"
@@ -231,6 +232,7 @@ final class SwitcherTests: XCTestCase {
             "t2": Topic(id: "t2", title: "Deploy web", state: .running, group: "g-ops", createdMs: 9, muted: true),
             "t3": Topic(id: "t3", title: "Old web notes", state: .exited, group: "g-web", createdMs: 1),
         ]
+        state.list = .written([("g-ops", "ops", ["t2"]), ("g-web", "web", ["t1", "t3"])], bands: ["t3": .exited])
         let listing = Listing(state)
         return (listing.tree(filter: "", exited: true), listing)
     }
@@ -266,6 +268,7 @@ final class SwitcherTests: XCTestCase {
         var boxed = Topic(id: "t2", title: "Notes", state: .idle, group: "g-web", createdMs: 4)
         boxed.sandbox = WireAgentSandbox(name: "home", state: .running)
         state.topics = ["t1": onVm, "t2": boxed]
+        state.list = .written([("g-web", "web", ["t1", "t2"])])
         let listing = Listing(state)
         XCTAssertEqual(onVm.place, "vm")
         XCTAssertEqual(boxed.place, "sandbox home")

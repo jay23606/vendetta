@@ -371,22 +371,4 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(AgentDeletion.outcome(deleted: [chat], of: 2, error: refused), "Deleted 1 of 2; \(refused)")
         XCTAssertEqual(AgentDeletion.outcome(deleted: [], of: 2, error: refused), refused)
     }
-
-    func testPinsPutPinnedProjectsFirstInPinOrder() {
-        let topic = { (id: String) in Topic(id: id, title: id) }
-        let tree = Tree(master: nil, sections: [
-            TreeSection(id: "g1", title: "alpha", topics: [topic("a1"), topic("a2"), topic("a3")]),
-            TreeSection(id: "g2", title: "beta", topics: [topic("b1")]),
-            TreeSection(id: "g3", title: "gamma", topics: [topic("c1")]),
-        ])
-        var pins = Pins()
-        pins.set(project: "gamma", pinned: !pins.pinned(project: "gamma"))
-        pins.set(project: "beta", pinned: !pins.pinned(project: "beta"))
-        let arranged = pins.arrange(tree)
-        XCTAssertEqual(arranged.sections.map(\.title), ["gamma", "beta", "alpha"])
-        // A project's chats keep their own order.
-        XCTAssertEqual(arranged.sections[2].topics.map(\.id), ["a1", "a2", "a3"])
-        pins.set(project: "gamma", pinned: !pins.pinned(project: "gamma"))
-        XCTAssertEqual(pins.arrange(tree).sections.map(\.title), ["beta", "alpha", "gamma"])
-    }
 }

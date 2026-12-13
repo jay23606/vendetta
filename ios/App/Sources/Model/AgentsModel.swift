@@ -597,21 +597,19 @@ extension AppModel {
         }
     }
 
-    /// Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps.
+    /// Reorders one row's siblings, `topics` in their new order, for every
+    /// app: shown moved at once and held until the reply, before which the
+    /// server sends its new list (docs/app-protocol.md, Chat list); then the
+    /// server's newest list shows, the old order again when it refused.
     func reorderAgents(_ topics: [String]) async {
         guard !topics.isEmpty else { return }
-        let previous = state.order
-        let set = Set(topics)
-        let first = previous.firstIndex { set.contains($0) }
-        var rest = previous.filter { !set.contains($0) }
-        let at = min(first ?? rest.count, rest.count)
-        rest.insert(contentsOf: topics, at: at)
-        setLocalOrder(rest)
-        switch await request("agents", "reorder", ["topics": .array(topics.map { .string($0) })]) {
+        holdList(listing.list.reordered(topics))
+        let result = await request("agents", "reorder", ["topics": .array(topics.map { .string($0) })])
+        releaseList()
+        switch result {
         case .done:
             Haptics.select()
         case .failed(let message), .uncertain(let message):
-            setLocalOrder(previous)
             Haptics.error()
             toast = Toast(text: message, isError: true)
         }
