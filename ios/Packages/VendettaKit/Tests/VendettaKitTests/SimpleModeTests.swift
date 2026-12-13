@@ -70,8 +70,8 @@ final class SimpleModeTests: XCTestCase {
     func testMarkAsReadLeadsTheMenuOnlyWithSomethingUnread() {
         let chat = Topic(id: "lead", title: "Lead", state: .idle, manager: true)
         for simple in [false, true] {
-            XCTAssertFalse(ChatAction.menu(for: chat, interrupt: true, pinned: false, simple: simple).joined().contains(.read))
-            let menu = ChatAction.menu(for: chat, interrupt: true, pinned: false, simple: simple, unread: true)
+            XCTAssertFalse(ChatAction.menu(for: chat, interrupt: true, simple: simple).joined().contains(.read))
+            let menu = ChatAction.menu(for: chat, interrupt: true, simple: simple, unread: true)
             // Right after the voice note.
             XCTAssertEqual(Array(menu.last?.prefix(2) ?? []), [.voiceNote, .read], "\(simple): \(menu)")
         }
@@ -85,30 +85,28 @@ final class SimpleModeTests: XCTestCase {
             Topic(id: "master", title: "Master", state: .idle, master: true),
         ]
         for chat in chats {
-            for pinned in [false, true] {
-                let menu = ChatAction.menu(for: chat, interrupt: true, pinned: pinned, simple: true).joined()
-                XCTAssertTrue(ChatAction.simpleHidden.isDisjoint(with: menu), "\(chat.id): \(menu)")
-                XCTAssertTrue(menu.contains(chat.muted ? .unmute : .mute), chat.id)
-            }
+            let menu = ChatAction.menu(for: chat, interrupt: true, simple: true).joined()
+            XCTAssertTrue(ChatAction.simpleHidden.isDisjoint(with: menu), "\(chat.id): \(menu)")
+            XCTAssertTrue(menu.contains(chat.muted ? .unmute : .mute), chat.id)
         }
         // Advanced keeps them.
-        let full = ChatAction.menu(for: chats[1], interrupt: true, pinned: false).joined()
+        let full = ChatAction.menu(for: chats[1], interrupt: true).joined()
         XCTAssertTrue(full.contains(.interrupt) && full.contains(.teamChoices) && full.contains(.terminal))
         // Simple keeps what a person needs: voice note, rename, ephemeral, stop while working, delete.
-        let simple = ChatAction.menu(for: chats[0], interrupt: true, pinned: false, simple: true).joined()
+        let simple = ChatAction.menu(for: chats[0], interrupt: true, simple: true).joined()
         XCTAssertEqual(Set(simple), [.voiceNote, .mute, .rename, .ephemeral, .stop, .delete])
         for state in [AgentState.idle, .exited, .question, .approval] {
             let quiet = Topic(id: "q", title: "Q", state: state)
-            let menu = ChatAction.menu(for: quiet, interrupt: true, pinned: false, simple: true).joined()
+            let menu = ChatAction.menu(for: quiet, interrupt: true, simple: true).joined()
             XCTAssertFalse(menu.contains(.stop), "\(state)")
             XCTAssertTrue(menu.contains(.delete), "\(state)")
         }
         let starting = Topic(id: "s", title: "S", state: .starting)
-        XCTAssertTrue(ChatAction.menu(for: starting, interrupt: false, pinned: false, simple: true).joined().contains(.stop))
+        XCTAssertTrue(ChatAction.menu(for: starting, interrupt: false, simple: true).joined().contains(.stop))
         // No Start for a declared agent in Simple.
         var declared = Topic(id: "d", title: "D", state: .exited)
         declared.declared = WireDeclared(folder: "/p", id: "d", paused: true, idle_stopped: false, failed: nil)
-        XCTAssertFalse(ChatAction.menu(for: declared, interrupt: false, pinned: false, simple: true).joined().contains(.start))
+        XCTAssertFalse(ChatAction.menu(for: declared, interrupt: false, simple: true).joined().contains(.start))
     }
 
     func testSandboxProjectsAlwaysWearTheirMarkAndSayTheirStateOnlyWhenNotRunning() {

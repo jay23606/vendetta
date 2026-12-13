@@ -852,32 +852,10 @@ pub fn tree_read_covers(
         .collect()
 }
 
-/// Pinned projects and chats first; `ids` are the chats' IDs by the rows' indexes.
+/// Pinned projects first.
 #[uniffi::export]
-pub fn tree_arrange(
-    tree: KitTree,
-    ids: Vec<String>,
-    projects: Vec<String>,
-    chats: Vec<String>,
-) -> KitTree {
-    let topics: Vec<crate::tree::TreeTopic> = ids
-        .iter()
-        .map(|id| crate::tree::TreeTopic {
-            id,
-            title: "",
-            state: crate::models::AgentState::Unknown,
-            group: None,
-            master: false,
-            managers: Vec::new(),
-            activity: 0,
-            created_ms: 0,
-            declared: false,
-            start: false,
-            unread: false,
-            place: "",
-        })
-        .collect();
-    crate::tree::arrange(&tree, &topics, &strs(&projects), &strs(&chats))
+pub fn tree_arrange(tree: KitTree, projects: Vec<String>) -> KitTree {
+    crate::tree::arrange(&tree, &strs(&projects))
 }
 
 fn titled(titles: &[String]) -> Vec<crate::tree::TreeTopic<'_>> {

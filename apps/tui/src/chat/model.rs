@@ -117,9 +117,6 @@ pub(crate) struct Model {
     pub tasks: Vec<(String, String, String)>,
     /// The plugins' contributions, as the last `ui` frame listed them.
     pub contributions: Vec<Value>,
-    /// Chats pinned first in the list, in pin order, as the apps keep them
-    /// per device.
-    pub pins: Vec<String>,
     /// Usage & context by chat: the last reply read and when, and why the
     /// last read failed.
     pub infos: HashMap<String, Info>,
@@ -195,7 +192,6 @@ impl Model {
             notes_sent: Vec::new(),
             tasks: Vec::new(),
             contributions: Vec::new(),
-            pins: Vec::new(),
             infos: HashMap::new(),
             follow: None,
             force_restart: None,

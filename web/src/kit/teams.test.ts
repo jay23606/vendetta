@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import { RULE, chatMenu } from "./chatMenu";
-import { arrange } from "./support";
 import { MEMBER_TAG_LENGTH, above, between, clip, foldTeams, inTeams, isManager, managerChoices, memberTags, teamSize, toggleFold } from "./teams";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
@@ -71,7 +70,7 @@ describe("teams in the tree", () => {
     expect(rows(sectionOf(tree, "shop"))).toEqual(["x", "cart"]);
     expect(sectionOf(tree, "shop")?.rows.map((r) => r.managedBy ?? null)).toEqual(["lead", null]);
     // The marks last through pins and a project page's split.
-    const pinned = chat.arrangeTree(tree, { projects: ["vendetta"], chats: ["x"] });
+    const pinned = chat.arrangeTree(tree, { projects: ["vendetta"] });
     expect(sectionOf(pinned, "shop")?.rows[0]).toMatchObject({ managedBy: "lead" });
     expect(sectionOf(pinned, "vendetta")?.rows.find((r) => r.topic.id === "x")).toMatchObject({ elsewhere: true });
     expect(chat.liveAndEnded(sectionOf(tree, "shop")!.rows).live[0]).toMatchObject({ managedBy: "lead" });
@@ -142,11 +141,9 @@ describe("teams in the tree", () => {
     expect(chat.keepRows(section.rows, (t) => t.id !== "lead").map((r) => `${"  ".repeat(r.depth)}${r.topic.id}`)).toEqual(["boss", "x", "b", "a", "  w", "c"]);
   });
 
-  it("puts manually ordered members and chats in their chosen order, and ignores legacy local chat pins", () => {
+  it("puts manually ordered members and chats in their chosen order", () => {
     expect(rows(sectionOf(chat.tree(chat.withLists(world(), { order: ["a", "x", "b"] })), "vendetta"))).toEqual(["lead", "  a", "  x", "  b", "c"]);
     expect(rows(sectionOf(chat.tree(chat.withLists(world(), { order: ["c", "lead", "b", "a", "x"] })), "vendetta"))).toEqual(["c", "lead", "  b", "  a", "  x"]);
-    const tree = chat.tree(world());
-    expect(rows(sectionOf(arrange(tree, { projects: [], chats: ["a"] }), "vendetta"))).toEqual(rows(sectionOf(tree, "vendetta")));
   });
 
   it("keeps only some rows, a member without its manager among them at the top level", () => {

@@ -112,7 +112,7 @@ describe("home's one order", () => {
     root_read: "0",
     queues: [],
   });
-  const pins = { projects: ["pinned"], chats: [] };
+  const pins = { projects: ["pinned"] };
   const history: HistoryEntry[] = [{ id: "h1", title: "notes", provider: "claude", project: "notes", state: "exited", exited: true, updatedMs: 5, conversationKey: "c1", muted: false, kept: false, ephemeral: false }];
   const sandboxes = [sandbox("garden")];
   const home = homeTree(state, sandboxes, pins, history);

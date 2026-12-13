@@ -962,8 +962,8 @@ export function liveAndEnded(rows: readonly TreeRow[]): { live: TreeRow[]; ended
   return { live: fromKitRows(split.live, topics, rows), ended: fromKitRows(split.ended, topics, rows) };
 }
 
-/** Pinned projects first in pin order, then the rest; inside each, pinned chats first in pin order, and so in each team. */
-export function arrangeTree(tree: Tree, pins: { projects: string[]; chats: string[] }): Tree {
+/** Chats first, then pinned projects in pin order, then the rest; each project's chats as they are. */
+export function arrangeTree(tree: Tree, pins: { projects: string[] }): Tree {
   const topics: Topic[] = [];
   const source: TreeRow[] = [];
   const sections = tree.sections.map((section) => ({
@@ -974,7 +974,7 @@ export function arrangeTree(tree: Tree, pins: { projects: string[]; chats: strin
       return [topics.push(row.topic) - 1, row.depth];
     }),
   }));
-  const arranged = JSON.parse(kit.treeArrange(JSON.stringify({ sections, ids: topics.map((t) => t.id), projects: pins.projects, chats: [] }))) as { id: string; rows: [number, number][] }[];
+  const arranged = JSON.parse(kit.treeArrange(JSON.stringify({ sections, projects: pins.projects }))) as { id: string; rows: [number, number][] }[];
   const byId = new Map(tree.sections.map((section) => [section.id, section]));
   return { master: tree.master, sections: arranged.map((section) => withRows(byId.get(section.id)!, fromKitRows(section.rows, topics, source))) };
 }

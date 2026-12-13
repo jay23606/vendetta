@@ -622,27 +622,21 @@ public struct TeamChoiceEditor: Equatable, Sendable {
 /// Pinned projects and chats, in the owner's order.
 public struct Pins: Codable, Equatable, Sendable {
     public var projects: [String] = []
-    public var chats: [String] = []
 
     public init() {}
 
     public func pinned(project: String) -> Bool { projects.contains(project) }
-    public func pinned(chat: String) -> Bool { chats.contains(chat) }
 
     public mutating func toggle(project: String) {
         if let index = projects.firstIndex(of: project) { projects.remove(at: index) } else { projects.append(project) }
     }
 
-    public mutating func toggle(chat: String) {
-        if let index = chats.firstIndex(of: chat) { chats.remove(at: index) } else { chats.append(chat) }
-    }
-
-    /// Pinned projects first in pin order, then the rest in their own order;
-    /// inside each, pinned chats first in pin order, and so in each team at any depth.
+    /// Chats first, then pinned projects in pin order, then the rest in their
+    /// own order; each project's chats as they are.
     public func arrange(_ tree: Tree) -> Tree {
         let (kit, topics, managers) = tree.kit()
         var arranged = Tree(
-            kit: treeArrange(tree: kit, ids: topics.map(\.id), projects: projects, chats: []), topics: topics, managers: managers)
+            kit: treeArrange(tree: kit, projects: projects), topics: topics, managers: managers)
         // A sandbox project with no agents keeps how its sandbox is.
         let status = Dictionary(tree.sections.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
         for index in arranged.sections.indices { arranged.sections[index].status = status[arranged.sections[index].id] ?? nil }

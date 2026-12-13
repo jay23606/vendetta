@@ -11,7 +11,6 @@ use vendetta_kit::models::Topic;
 pub(crate) enum Act {
     Interrupt,
     /// Pinned first in the list, or not.
-    Pin(bool),
     Mute(bool),
     Keep(bool),
     Ephemeral(bool),
@@ -52,8 +51,6 @@ pub(crate) struct Menu {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct About {
     pub unread: bool,
-    /// Pinned first in the list.
-    pub pinned: bool,
     /// Its worker is out of reach.
     pub unreachable: bool,
     /// It is in a manager's team.
@@ -93,8 +90,6 @@ pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> V
         let (label, act) = match action {
             // Interrupt ends a turn only while there is one.
             "interrupt" if working => ("Interrupt", Act::Interrupt),
-            "pin" if about.pinned => ("Unpin", Act::Pin(false)),
-            "pin" => ("Pin", Act::Pin(true)),
             "mute" if topic.muted => ("Unmute", Act::Mute(false)),
             "mute" => ("Mute", Act::Mute(true)),
             "keep" if topic.kept => ("Don't keep", Act::Keep(false)),
@@ -177,7 +172,6 @@ impl ChatView {
         };
         let about = About {
             unread: self.model.unread(&topic.id) > 0,
-            pinned: self.model.pins.contains(&topic.id),
             unreachable: self.model.unreachable(&topic).is_some(),
             member: !topic.managers.is_empty(),
         };
@@ -353,24 +347,6 @@ impl ChatView {
                 };
             }
             Act::Plugin(plugin, node) => self.model.plugin_action(topic, &plugin, &node),
-            Act::Pin(pinned) => {
-                self.model.pins.retain(|t| t != topic);
-                if pinned {
-                    self.model.pins.push(topic.to_owned());
-                }
-                if self.is_live() {
-                    crate::ui::remember_value("chat_pins", json!(self.model.pins));
-                }
-                self.rebuild();
-                self.model.toast = Some((
-                    if pinned {
-                        format!("Pinned {name}")
-                    } else {
-                        format!("Unpinned {name}")
-                    },
-                    false,
-                ));
-            }
             Act::Usage => {
                 self.dialog = Some(Dialog::Usage(super::usage::UsageDialog::new(topic)));
                 self.model.read_info(topic);

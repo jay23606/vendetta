@@ -633,11 +633,9 @@ struct ListQuery {
     #[serde(default)]
     starting: Vec<String>,
     project: Option<String>,
-    /// Pinned projects and chats, arranged first.
+    /// Pinned projects, arranged first.
     #[serde(default)]
     projects: Vec<String>,
-    #[serde(default)]
-    chats: Vec<String>,
     /// Manual agent order (topic IDs).
     #[serde(default)]
     order: Vec<String>,
@@ -700,7 +698,7 @@ fn list_topics(topics: &[ListTopic]) -> Vec<crate::tree::TreeTopic<'_>> {
         .collect()
 }
 
-/// The chats by project, pinned ones first: `ListQuery` in, and out
+/// The chats by project, pinned projects first: `ListQuery` in, and out
 /// `{master, sections: [{id, title, rows: [[topic, depth, {managedBy, elsewhere}?], …]}]}`, topics by
 /// their index in the query.
 #[wasm_bindgen(js_name = treeBuild)]
@@ -727,7 +725,7 @@ pub fn tree_build(json: &str) -> String {
             order: &order,
         },
     );
-    let tree = crate::tree::arrange(&built, &topics, &strs(&query.projects), &strs(&query.chats));
+    let tree = crate::tree::arrange(&built, &strs(&query.projects));
     serde_json::json!({
         "master": tree.master,
         "sections": tree.sections.iter().map(|s| serde_json::json!({"id": s.id, "title": s.title, "rows": rows_json(&s.rows)})).collect::<Vec<_>>(),
@@ -897,9 +895,8 @@ pub fn page_reply(json: &str) -> String {
     serde_json::json!({"kind": kind, "index": index, "line": line}).to_string()
 }
 
-/// Pinned projects and chats first: `{sections: [{id, title, rows}], ids,
-/// projects, chats}` in, with rows as `[[topic, depth], …]` and `ids` the
-/// chats' IDs by topic index; the sections arranged out, in the same shape.
+/// Pinned projects first: `{sections: [{id, title, rows}], projects}` in,
+/// with rows as `[[topic, depth], …]`; the sections arranged out, in the same shape.
 #[wasm_bindgen(js_name = treeArrange)]
 pub fn tree_arrange(json: &str) -> String {
     #[derive(serde::Deserialize)]
@@ -911,31 +908,11 @@ pub fn tree_arrange(json: &str) -> String {
     #[derive(serde::Deserialize)]
     struct Input {
         sections: Vec<Section>,
-        ids: Vec<String>,
         projects: Vec<String>,
-        chats: Vec<String>,
     }
     let Ok(input) = serde_json::from_str::<Input>(json) else {
         return "[]".to_owned();
     };
-    let topics: Vec<crate::tree::TreeTopic> = input
-        .ids
-        .iter()
-        .map(|id| crate::tree::TreeTopic {
-            id,
-            title: "",
-            state: crate::models::AgentState::Unknown,
-            group: None,
-            master: false,
-            managers: Vec::new(),
-            activity: 0,
-            created_ms: 0,
-            declared: false,
-            start: false,
-            unread: false,
-            place: "",
-        })
-        .collect();
     let tree = crate::tree::KitTree {
         master: None,
         sections: input
@@ -956,8 +933,7 @@ pub fn tree_arrange(json: &str) -> String {
             })
             .collect(),
     };
-    let arranged =
-        crate::tree::arrange(&tree, &topics, &strs(&input.projects), &strs(&input.chats));
+    let arranged = crate::tree::arrange(&tree, &strs(&input.projects));
     serde_json::Value::from(
         arranged
             .sections

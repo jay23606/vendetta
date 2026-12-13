@@ -122,7 +122,7 @@ final class ProjectFilesTests: XCTestCase {
     func testDeclaredAgentsMenusOfferOnlyWhatTheWorkerTakes() {
         var topic = Topic(id: "a", title: "API", state: .idle, manager: true, managers: ["lead"])
         topic.declared = WireDeclared(folder: "/src/shop", id: "api", paused: false, idle_stopped: false, failed: nil)
-        var actions = ChatAction.menu(for: topic, interrupt: false, pinned: false).flatMap { $0 }
+        var actions = ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }
         XCTAssertFalse(actions.contains(.rename))
         XCTAssertFalse(actions.contains(.removeFromManager))
         XCTAssertFalse(actions.contains(.stopManaging))
@@ -133,14 +133,14 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertTrue(actions.contains(.delete))
         topic.state = .exited
         topic.declared = WireDeclared(folder: "/src/shop", id: "api", paused: false, idle_stopped: false, failed: "start_uncertain")
-        actions = ChatAction.menu(for: topic, interrupt: false, pinned: false).flatMap { $0 }
+        actions = ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }
         XCTAssertTrue(actions.contains(.start))
         XCTAssertFalse(actions.contains(.pause))
         XCTAssertEqual(topic.declared?.stateLabel, "Failed · start uncertain")
         XCTAssertEqual(StopWording(topic).verb, "Pause")
         topic.declared = nil
         XCTAssertEqual(StopWording(topic).button, "Stop Agent")
-        XCTAssertTrue(ChatAction.menu(for: topic, interrupt: false, pinned: false).flatMap { $0 }.contains(.rename))
+        XCTAssertTrue(ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }.contains(.rename))
     }
 
     /// The topic's declaration comes from the wire and survives saving.

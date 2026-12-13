@@ -67,7 +67,7 @@ export interface ChatMenuOptions {
 }
 
 /** What a chat offers none of while its agent starts, as iOS's `ChatMenu.startingHidden`. */
-/** What a read-only chat keeps while its worker is out of reach: reading it, and the owner's own pin, mute, and read marker. */
+/** What a read-only chat keeps while its worker is out of reach: reading it, and the owner's own mute and read marker. */
 export const UNREACHABLE_KEPT: ReadonlySet<ChatAction> = new Set<ChatAction>(["open", "mute", "read", "usage"]);
 
 export const STARTING_HIDDEN: ReadonlySet<ChatAction> = new Set<ChatAction>(["interrupt", "voice", "restart", "stop"]);
@@ -83,7 +83,7 @@ const tidy = (actions: (ChatAction | typeof RULE)[]) => {
   return kept;
 };
 
-/** What a shared chat's menu keeps: reading it, this person's own pin and mute, and what a Collaborator may do. */
+/** What a shared chat's menu keeps: reading it, this person's own mute, and what a Collaborator may do. */
 const SHARED: Record<ChatAction, ChatActionOfShare | "always" | "never"> = {
   open: "always",
   voice: "send",

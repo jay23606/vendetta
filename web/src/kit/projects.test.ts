@@ -71,7 +71,7 @@ describe("the projects view", () => {
     const state = world();
     const tree = chat.tree(state);
     expect(projectSummaries(state, tree, history).map((p) => p.name)).toEqual([...tree.sections.map((s) => s.title), "attic", "garden"]);
-    const pinned = arrange(tree, { projects: ["shop"], chats: [] });
+    const pinned = arrange(tree, { projects: ["shop"] });
     expect(projectSummaries(state, pinned, history)[0].name).toBe("shop");
     const garden = projectSummaries(state, tree, history).find((p) => p.name === "garden")!;
     expect(garden).toMatchObject({ counts: {}, exited: 1, attention: 0 });
@@ -202,10 +202,10 @@ describe("Chats", () => {
 
   it("stays above a pinned project, pinned or not, and with chats of its own", () => {
     const home = chat.withProjects(chat.tree(state), state, [sandbox("pinebox")]);
-    expect(titles(arrange(home, { projects: ["pinebox", "shop"], chats: [] }))).toEqual(["Chats", "pinebox", "shop"]);
-    expect(titles(arrange(home, { projects: ["shop", "Chats"], chats: [] }))).toEqual(["Chats", "shop", "pinebox"]);
+    expect(titles(arrange(home, { projects: ["pinebox", "shop"] }))).toEqual(["Chats", "pinebox", "shop"]);
+    expect(titles(arrange(home, { projects: ["shop", "Chats"] }))).toEqual(["Chats", "shop", "pinebox"]);
     const [chatting] = chat.apply(state, { type: "topic", seq: 2, topic: topic("weather", "idle", "g-chats", { created_ms: 2 }) });
-    const listed = arrange(chat.withProjects(chat.tree(chatting), chatting, []), { projects: ["shop"], chats: [] });
+    const listed = arrange(chat.withProjects(chat.tree(chatting), chatting, []), { projects: ["shop"] });
     expect(titles(listed)).toEqual(["Chats", "shop"]);
     expect(listed.sections[0].topics.map((t) => t.id)).toEqual(["weather"]);
   });

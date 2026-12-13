@@ -319,12 +319,8 @@ export interface Pins {
   chats: string[];
 }
 
-/**
- * Pinned projects first in pin order, then the rest; inside each, pinned chats first
- * in pin order. A team moves as one, as early as its first pinned chat, with its
- * pinned members first beneath its manager.
- */
-export function arrange(tree: Tree, pins: Pins): Tree {
+/** Chats first, then pinned projects in pin order, then the rest; each project's chats as they are. */
+export function arrange(tree: Tree, pins: Pick<Pins, "projects">): Tree {
   return arrangeTree(tree, pins);
 }
 

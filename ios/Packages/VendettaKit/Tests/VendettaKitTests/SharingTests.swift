@@ -93,13 +93,13 @@ final class SharingTests: XCTestCase {
     func testASharedChatsMenuLeavesOutTheSharersActions() {
         let running = chat(["sandbox": groceries, "state": "running", "shared": shared()])
         XCTAssertEqual(
-            ChatAction.menu(for: running, interrupt: true, pinned: false),
+            ChatAction.menu(for: running, interrupt: true),
             [[.interrupt], [.voiceNote, .mute, .terminal]])
         XCTAssertEqual(
-            ChatAction.menu(for: running, interrupt: false, pinned: true, open: true),
+            ChatAction.menu(for: running, interrupt: false, open: true),
             [[.open, .voiceNote], [.mute, .terminal]])
         let down = chat(["sandbox": groceries, "state": "running", "shared": shared("unreachable")])
-        XCTAssertEqual(ChatAction.menu(for: down, interrupt: true, pinned: false), [[.mute, .terminal]])
+        XCTAssertEqual(ChatAction.menu(for: down, interrupt: true), [[.mute, .terminal]])
     }
 
     func testARemovedSharedChatSaysSoAndAnOwnOneDoesNot() {

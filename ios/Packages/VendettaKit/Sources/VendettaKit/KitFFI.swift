@@ -11959,15 +11959,13 @@ public func toolKind(name: String) -> ToolKind  {
 })
 }
 /**
- * Pinned projects and chats first; `ids` are the chats' IDs by the rows' indexes.
+ * Pinned projects first.
  */
-public func treeArrange(tree: KitTree, ids: [String], projects: [String], chats: [String]) -> KitTree  {
+public func treeArrange(tree: KitTree, projects: [String]) -> KitTree  {
     return try!  FfiConverterTypeKitTree_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_tree_arrange(
         FfiConverterTypeKitTree_lower(tree),
-        FfiConverterSequenceString.lower(ids),
-        FfiConverterSequenceString.lower(projects),
-        FfiConverterSequenceString.lower(chats),$0
+        FfiConverterSequenceString.lower(projects),$0
     )
 })
 }
@@ -12811,7 +12809,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_tool_kind() != 7582) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_tree_arrange() != 57311) {
+    if (uniffi_vendetta_kit_checksum_func_tree_arrange() != 27438) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_build() != 43400) {

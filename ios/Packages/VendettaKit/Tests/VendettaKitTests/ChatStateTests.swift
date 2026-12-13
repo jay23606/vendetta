@@ -305,10 +305,8 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(saved.topics["t1"]?.managers, ["lead"])
     }
 
-    func testPinsOrderTeamsAndKeepMembersUnderTheirManager() {
-        var pins = Pins()
-        pins.toggle(chat: "t1")
-        pins.toggle(chat: "lead")
+    func testArrangingKeepsMembersUnderTheirManager() {
+        let pins = Pins()
         let tree = pins.arrange(team().tree())
         let vendetta = tree.sections.first { $0.title == "vendetta" }!
         XCTAssertEqual(vendetta.rows.map(\.id), ["lead", "t2"])
@@ -321,8 +319,6 @@ final class ChatStateTests: XCTestCase {
         state.topics["t2"]?.state = .idle
         state.topics["t1"]?.managers = ["t2"]
         state.topics["t3"]?.managers = ["t2"]
-        pins = Pins()
-        pins.toggle(chat: "t1")
         let nested = pins.arrange(state.tree())
         XCTAssertEqual(nested.sections.first { $0.title == "vendetta" }!.rows[0].team[0].team.map(\.id), ["t1", "t3"])
     }
@@ -330,7 +326,7 @@ final class ChatStateTests: XCTestCase {
     func testTeamActionsInAChatsMenu() {
         let state = team()
         func actions(_ id: String) -> [ChatAction] {
-            ChatAction.menu(for: state.topics[id]!, interrupt: false, pinned: false).flatMap { $0 }
+            ChatAction.menu(for: state.topics[id]!, interrupt: false).flatMap { $0 }
         }
         XCTAssertTrue(actions("t1").contains(.removeFromManager))
         XCTAssertFalse(actions("t1").contains(.stopManaging))
@@ -351,7 +347,7 @@ final class ChatStateTests: XCTestCase {
         var state = team()
         state.topics["t2"]?.manager = true
         state.topics["lead"]?.managers = ["t2"]
-        let actions = ChatAction.menu(for: state.topics["lead"]!, interrupt: false, pinned: false).flatMap { $0 }
+        let actions = ChatAction.menu(for: state.topics["lead"]!, interrupt: false).flatMap { $0 }
         XCTAssertTrue(actions.contains(.removeFromManager))
         XCTAssertTrue(actions.contains(.teamChoices))
         XCTAssertFalse(actions.contains(.stopManaging))

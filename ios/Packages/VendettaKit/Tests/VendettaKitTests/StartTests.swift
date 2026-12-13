@@ -76,16 +76,16 @@ final class StartTests: XCTestCase {
         let start = WireStart(phase: .launching, reason: nil, since_ms: 0, retry: nil, manager: nil)
         let starting = Topic(id: "t", title: "Claude", state: .starting, start: start)
         XCTAssertEqual(
-            ChatAction.menu(for: starting, interrupt: true, pinned: false),
+            ChatAction.menu(for: starting, interrupt: true),
             [[.mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .delete]])
         let failed = Topic(
             id: "t", title: "Claude", state: .exited,
             start: WireStart(phase: .failed, reason: "It exited.", since_ms: 0, retry: true, manager: nil))
         XCTAssertEqual(
-            ChatAction.menu(for: failed, interrupt: false, pinned: false, open: true),
+            ChatAction.menu(for: failed, interrupt: false, open: true),
             [[.open], [.mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .retry, .delete]])
         // Simple mode keeps Delete too.
-        XCTAssertTrue(ChatAction.menu(for: starting, interrupt: false, pinned: false, simple: true).joined().contains(.delete))
-        XCTAssertFalse(ChatAction.menu(for: starting, interrupt: false, pinned: false, simple: true).joined().contains(.stop))
+        XCTAssertTrue(ChatAction.menu(for: starting, interrupt: false, simple: true).joined().contains(.delete))
+        XCTAssertFalse(ChatAction.menu(for: starting, interrupt: false, simple: true).joined().contains(.stop))
     }
 }

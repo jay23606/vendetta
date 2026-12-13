@@ -447,8 +447,6 @@ impl ChatView {
                 self.own_worker.clone_from(&settings.own_worker);
                 let session = Session::start(settings, self.wake.clone());
                 self.model = Model::new(Some(session.resume.clone()));
-                self.model.pins = serde_json::from_value(crate::ui::remembered_value("chat_pins"))
-                    .unwrap_or_default();
                 self.start = Start::Live(session);
                 changed.link = true;
             }
@@ -1066,11 +1064,6 @@ impl ChatView {
             .clone();
         let choices = usage::choices(&provider, self.model.topic(topic)?)?;
         Some((choices, provider))
-    }
-
-    /// Whether Chats runs against a real worker, whose choices it keeps.
-    pub(crate) fn is_live(&self) -> bool {
-        matches!(self.start, Start::Live(_))
     }
 
     /// The plugins' pages by letter, as the worker gives them.

@@ -85,10 +85,10 @@ final class KeepTests: XCTestCase {
         XCTAssertNil(plain.deletesMs)
         XCTAssertEqual(listed.following(idle).deletesMs, nowMs + hour)
         // The menu offers it beside keeping, never on the Master.
-        let menu = ChatAction.menu(for: chat(["state": "idle"]), interrupt: false, pinned: false).flatMap { $0 }
+        let menu = ChatAction.menu(for: chat(["state": "idle"]), interrupt: false).flatMap { $0 }
         XCTAssertTrue(menu.contains(.ephemeral))
-        XCTAssertTrue(ChatAction.menu(for: idle, interrupt: false, pinned: false).flatMap { $0 }.contains(.notEphemeral))
-        XCTAssertFalse(ChatAction.menu(for: chat(["master": true]), interrupt: false, pinned: false).flatMap { $0 }.contains(.ephemeral))
+        XCTAssertTrue(ChatAction.menu(for: idle, interrupt: false).flatMap { $0 }.contains(.notEphemeral))
+        XCTAssertFalse(ChatAction.menu(for: chat(["master": true]), interrupt: false).flatMap { $0 }.contains(.ephemeral))
     }
 
     func testAStaleStatusShowsWhileLiveAndIsNeverSaved() throws {
@@ -165,15 +165,15 @@ final class KeepTests: XCTestCase {
     }
 
     func testKeepIsInEveryChatsMenuButTheMasters() {
-        XCTAssertTrue(ChatAction.menu(for: chat(), interrupt: false, pinned: false).joined().contains(.keep))
-        let kept = ChatAction.menu(for: chat(["kept": true, "ephemeral": false]), interrupt: false, pinned: false).joined()
+        XCTAssertTrue(ChatAction.menu(for: chat(), interrupt: false).joined().contains(.keep))
+        let kept = ChatAction.menu(for: chat(["kept": true, "ephemeral": false]), interrupt: false).joined()
         XCTAssertTrue(kept.contains(.unkeep))
         XCTAssertFalse(kept.contains(.keep))
         let master = Topic(id: "m", title: "Master", state: .idle, master: true)
-        let actions = ChatAction.menu(for: master, interrupt: true, pinned: false).joined()
+        let actions = ChatAction.menu(for: master, interrupt: true).joined()
         XCTAssertFalse(actions.contains(.keep) || actions.contains(.unkeep))
         // Right after Mute, as on the web.
-        let rest = ChatAction.menu(for: chat(), interrupt: false, pinned: false).last!
+        let rest = ChatAction.menu(for: chat(), interrupt: false).last!
         XCTAssertEqual(rest.firstIndex(of: .keep), rest.firstIndex(of: .mute)! + 1)
     }
 }

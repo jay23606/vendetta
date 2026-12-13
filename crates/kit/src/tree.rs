@@ -1,7 +1,7 @@
 //! The chat list as both apps show it, as the iOS kit built it: chats by
 //! project, each team beneath its managers wherever its members run, a member
 //! none of whose managers share its project also at the top of its own, a
-//! project's page with its teams together, pinned projects and chats first,
+//! project's page with its teams together, pinned projects first,
 //! a project's search, and Simple mode's flat lists.
 pub use crate::constants::CHATS;
 use crate::models::AgentState;
@@ -494,43 +494,10 @@ fn sub_blocks(block: &[KitTreeRow]) -> Vec<&[KitTreeRow]> {
 }
 
 /// Chats first, then pinned projects in pin order, then the rest in their own
-/// order; inside each, pinned chats first in pin order, and so in each team at
-/// any depth.
-pub fn arrange(tree: &KitTree, topics: &[TreeTopic], projects: &[&str], chats: &[&str]) -> KitTree {
+/// order; each section's rows as they are.
+pub fn arrange(tree: &KitTree, projects: &[&str]) -> KitTree {
     let rank = |id: &str, order: &[&str]| order.iter().position(|p| *p == id);
-    fn arranged(
-        rows: &[KitTreeRow],
-        topics: &[TreeTopic],
-        chats: &[&str],
-        out: &mut Vec<KitTreeRow>,
-    ) {
-        let mut list = blocks(rows);
-        let pinned =
-            |block: &&[KitTreeRow]| chats.iter().position(|c| *c == topics[block[0].index()].id);
-        let mut first: Vec<&[KitTreeRow]> = list
-            .iter()
-            .copied()
-            .filter(|b| pinned(b).is_some())
-            .collect();
-        first.sort_by_key(|b| pinned(b));
-        list.retain(|b| pinned(b).is_none());
-        for block in first.into_iter().chain(list) {
-            out.push(block[0]);
-            arranged(&block[1..], topics, chats, out);
-        }
-    }
-    let mut sections: Vec<KitTreeSection> = tree
-        .sections
-        .iter()
-        .map(|section| {
-            let mut rows = Vec::with_capacity(section.rows.len());
-            arranged(&section.rows, topics, chats, &mut rows);
-            KitTreeSection {
-                rows,
-                ..section.clone()
-            }
-        })
-        .collect();
+    let mut sections = tree.sections.clone();
     let mut top: Vec<KitTreeSection> = Vec::new();
     sections.retain(|s| {
         if s.title != CHATS && rank(&s.title, projects).is_some() {

@@ -372,7 +372,7 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(AgentDeletion.outcome(deleted: [], of: 2, error: refused), refused)
     }
 
-    func testPinsPutPinnedProjectsAndChatsFirstInPinOrder() {
+    func testPinsPutPinnedProjectsFirstInPinOrder() {
         let topic = { (id: String) in Topic(id: id, title: id) }
         let tree = Tree(master: nil, sections: [
             TreeSection(id: "g1", title: "alpha", topics: [topic("a1"), topic("a2"), topic("a3")]),
@@ -382,11 +382,9 @@ final class PlannerTests: XCTestCase {
         var pins = Pins()
         pins.toggle(project: "gamma")
         pins.toggle(project: "beta")
-        pins.toggle(chat: "a3")
-        pins.toggle(chat: "a2")
         let arranged = pins.arrange(tree)
         XCTAssertEqual(arranged.sections.map(\.title), ["gamma", "beta", "alpha"])
-        // P1: project pins order projects; synced manual order replaces local chat pins.
+        // A project's chats keep their own order.
         XCTAssertEqual(arranged.sections[2].topics.map(\.id), ["a1", "a2", "a3"])
         pins.toggle(project: "gamma")
         XCTAssertEqual(pins.arrange(tree).sections.map(\.title), ["beta", "alpha", "gamma"])

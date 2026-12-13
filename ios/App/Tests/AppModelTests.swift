@@ -466,8 +466,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(deletesIn(docs.deletesMs), "Deletes in 1d")
         XCTAssertNil(model.state.topics["t-running"]?.deletesMs)
         XCTAssertNil(model.state.topics["t-master"]?.deletesMs)
-        XCTAssertTrue(ChatAction.menu(for: docs, interrupt: false, pinned: false).joined().contains(.keep))
-        XCTAssertFalse(ChatAction.menu(for: model.state.topics["t-master"]!, interrupt: false, pinned: false).joined().contains(.keep))
+        XCTAssertTrue(ChatAction.menu(for: docs, interrupt: false).joined().contains(.keep))
+        XCTAssertFalse(ChatAction.menu(for: model.state.topics["t-master"]!, interrupt: false).joined().contains(.keep))
 
         await model.setKept(topic: "t-docs", true)
         let kept = await wait { model.state.topics["t-docs"]?.kept == true }
@@ -1611,7 +1611,7 @@ final class AppModelTests: XCTestCase {
         _ = await model.startAgent(in: project, provider: nil, prompt: "Fix the failing test")
         guard case .topic(let id?) = model.path.last else { return XCTFail("the chat did not open") }
         XCTAssertTrue(model.state.topics[id]?.starting == true)
-        let menu = ChatAction.menu(for: try XCTUnwrap(model.state.topics[id]), interrupt: true, pinned: false)
+        let menu = ChatAction.menu(for: try XCTUnwrap(model.state.topics[id]), interrupt: true)
         XCTAssertTrue(menu.joined().contains(.delete))
         XCTAssertFalse(menu.joined().contains(.stop))
         let deleted = await model.delete([.chat(id, title: "New agent")])
@@ -2086,7 +2086,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(stopControl(model.state.topics[id]).phase, "stop")
         // Exited, its menu offers Delete, and auto-delete counts down.
         let gone = try XCTUnwrap(model.state.topics[id])
-        XCTAssertTrue(ChatAction.menu(for: gone, interrupt: false, pinned: false).joined().contains(.delete))
+        XCTAssertTrue(ChatAction.menu(for: gone, interrupt: false).joined().contains(.delete))
         XCTAssertTrue(deletesIn(gone.deletesMs)?.hasPrefix("Deletes in") == true)
         // Another chat's Stop ends it at once, as before.
         await model.stop(topic: "t-running")
@@ -2145,9 +2145,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.updateLine(stale), "Claude 2.1.330 · update available")
         XCTAssertNil(model.updateLine(model.state.topics["t-running"]))
         // A live chat's menu offers Restart before Stop; an exited one neither.
-        let menu = ChatAction.menu(for: stale, interrupt: false, pinned: false).joined()
+        let menu = ChatAction.menu(for: stale, interrupt: false).joined()
         XCTAssertEqual(Array(menu.suffix(3)), [.restart, .stop, .delete])
-        XCTAssertFalse(ChatAction.menu(for: try XCTUnwrap(model.state.topics["t-docs"]), interrupt: false, pinned: false)
+        XCTAssertFalse(ChatAction.menu(for: try XCTUnwrap(model.state.topics["t-docs"]), interrupt: false)
             .joined().contains(.restart))
         // Idle, it restarts at once; the older build's line goes with the chat's next topic.
         let asks = await model.restart(topic: "t-checklist")
@@ -2798,7 +2798,7 @@ extension AppModelTests {
         XCTAssertEqual(model.place(of: thinking)?.short, "desk")
         XCTAssertNil(model.unreachableWorker(running))
         let menu = { (topic: Topic) in
-            ChatAction.menu(for: topic, interrupt: false, pinned: false, unreachable: model.unreachableWorker(topic) != nil).joined()
+            ChatAction.menu(for: topic, interrupt: false, unreachable: model.unreachableWorker(topic) != nil).joined()
         }
         XCTAssertTrue(menu(running).contains(.stop))
         MockFleet.setDown(true)

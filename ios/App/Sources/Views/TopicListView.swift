@@ -963,7 +963,7 @@ struct ChatListRow: View {
 
     var body: some View {
         let row = TopicRow(
-            topic: topic, title: title, pinned: model.pins.pinned(chat: topic.id), depth: depth, under: ancestors.last, team: team,
+            topic: topic, title: title, depth: depth, under: ancestors.last, team: team,
             managedBy: managedBy, elsewhere: elsewhere)
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
@@ -1170,8 +1170,6 @@ extension ChatAction {
         case .interrupt: "Interrupt"
         case .voiceNote: "Send Voice Note"
         case .read: "Mark as Read"
-        case .pin: "Pin"
-        case .unpin: "Unpin"
         case .mute: "Mute"
         case .unmute: "Unmute"
         case .keep: "Keep"
@@ -1210,8 +1208,6 @@ extension ChatAction {
         case .interrupt: "hand.raised"
         case .voiceNote: "mic"
         case .read: "envelope.open"
-        case .pin: "pin"
-        case .unpin: "pin.slash"
         case .mute: "bell.slash"
         case .unmute: "bell"
         case .keep: "bookmark"
@@ -1366,7 +1362,7 @@ struct ChatActions: ViewModifier {
     /// The shared list: Interrupt first where the terminal shows, so it never moves.
     @ViewBuilder private var items: some View {
         let sections = ChatAction.menu(
-            for: topic, interrupt: interrupt, pinned: model.pins.pinned(chat: topic.id), voice: model.listing.transcription,
+            for: topic, interrupt: interrupt, voice: model.listing.transcription,
             simple: model.simple, unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil)
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
@@ -1403,7 +1399,6 @@ struct ChatActions: ViewModifier {
             Task { await model.interrupt(topic: topic.id) }
         case .voiceNote: recording = true
         case .read: model.markRead(chats: [topic.id])
-        case .pin, .unpin: model.updatePins { $0.toggle(chat: topic.id) }
         case .mute, .unmute: Task { await model.setMuted(topic: topic.id, action == .mute) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
@@ -1996,7 +1991,6 @@ struct TopicRow: View {
     var title: String
     var icon: String?
     var colors: (Color, Color)? = nil
-    var pinned = false
     /// How deep beneath a top-level chat: a member is indented under its
     /// manager, with a smaller mark, and a sub-manager's members further.
     var depth = 0

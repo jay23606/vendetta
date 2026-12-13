@@ -43,8 +43,8 @@ pub struct Options {
     pub unreachable: bool,
 }
 
-/// What a shared chat's menu keeps: reading it, this person's own pin and
-/// mute, and what a Collaborator may do.
+/// What a shared chat's menu keeps: reading it, this person's own mute, and
+/// what a Collaborator may do.
 fn shared_need(action: &str) -> Option<&'static str> {
     match action {
         "open" | "mute" | "read" | "usage" | "terminal" => Some("always"),
@@ -59,7 +59,7 @@ const SIMPLE: &[&str] = &[
 ];
 const STARTING_HIDDEN: &[&str] = &["interrupt", "voice", "restart", "stop"];
 /// What a read-only chat's menu keeps (docs/app-protocol.md, "Workers"):
-/// reading it, and the owner's own pin, mute, and read marker.
+/// reading it, and the owner's own mute and read marker.
 const UNREACHABLE_KEPT: &[&str] = &["open", "mute", "read", "usage"];
 
 /// Rules only between what is left, none first or last or twice.

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import VendettaKit
 
-/// Replays fixtures/kit/tree.json: the chat list, project pages, pins,
+/// Replays fixtures/kit/tree.json: the chat list, project pages, project pins,
 /// searches, and Simple mode's lists as this kit built them, through the shared Rust kit.
 final class TreeFixturesTests: XCTestCase {
     func flat(_ rows: [TreeRow], _ depth: Int = 0) -> [JSON] {
@@ -38,7 +38,6 @@ final class TreeFixturesTests: XCTestCase {
                 for p in input["pins"].array! {
                     var pins = Pins()
                     pins.projects = p["projects"].array!.map { $0.string! }
-                    pins.chats = p["chats"].array!.map { $0.string! }
                     pinned.append(.array(pins.arrange(tree).sections.map(section)))
                 }
                 var searched: [JSON] = []

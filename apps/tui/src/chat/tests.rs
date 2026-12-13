@@ -1845,7 +1845,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
             .find(|t| *t != "t0")
             .map(str::to_owned)
     };
-    // P1: synced manual reorder (Shift+Up) replaces local chat pins.
+    // Shift+Up moves the chat up, in the order the worker keeps.
     view.focus = Focus::List;
     view.selected = view
         .rows
@@ -2125,10 +2125,8 @@ fn another_workers_chat_on_a_worker_is_read_only() {
         .collect();
     use chat_actions::Act;
     assert!(
-        acts.iter().all(|act| matches!(
-            act,
-            Act::Find | Act::Pin(_) | Act::Mute(_) | Act::Read | Act::Usage
-        )),
+        acts.iter()
+            .all(|act| matches!(act, Act::Find | Act::Mute(_) | Act::Read | Act::Usage)),
         "{acts:?}"
     );
     // Ctrl+X says why, and nothing goes.

@@ -105,12 +105,7 @@ fn the_list_is_built_as_on_ios() {
                 let pinned: Vec<Value> = pins_list
                     .iter()
                     .map(|pins| {
-                        let arranged = tree::arrange(
-                            &built,
-                            &topics,
-                            &strs(&pins["projects"]),
-                            &[],
-                        );
+                        let arranged = tree::arrange(&built, &strs(&pins["projects"]));
                         Value::from(
                             arranged
                                 .sections
@@ -146,7 +141,7 @@ fn the_list_is_built_as_on_ios() {
                 "{q}"
             );
             for (pins, want) in pins_list.iter().zip(result["pinned"].as_array().unwrap()) {
-                let arranged = tree::arrange(&built, &topics, &strs(&pins["projects"]), &[]);
+                let arranged = tree::arrange(&built, &strs(&pins["projects"]));
                 let sections: Vec<Value> = arranged
                     .sections
                     .iter()
@@ -362,7 +357,7 @@ fn chats_is_the_first_section_below_the_master_ahead_of_pins() {
         json!([{"id": "weather", "depth": 0}])
     );
     // Pinned projects come next, never above Chats, even when Chats is pinned too.
-    let pinned = tree::arrange(&built, &topics, &["site", "Chats"], &[]);
+    let pinned = tree::arrange(&built, &["site", "Chats"]);
     assert_eq!(titles(&pinned), ["Chats", "site", "web"]);
 }
 

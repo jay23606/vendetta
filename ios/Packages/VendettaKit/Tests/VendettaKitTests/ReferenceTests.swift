@@ -47,10 +47,10 @@ final class MuteTests: XCTestCase {
 
     func testAChatsMenuMutesOrUnmutesIt() {
         let state = state()
-        XCTAssertTrue(ChatAction.menu(for: state.topics["t1"]!, interrupt: false, pinned: false).joined().contains(.unmute))
-        XCTAssertFalse(ChatAction.menu(for: state.topics["t1"]!, interrupt: false, pinned: false).joined().contains(.mute))
-        XCTAssertTrue(ChatAction.menu(for: state.topics["lead"]!, interrupt: false, pinned: false).joined().contains(.mute))
-        XCTAssertTrue(ChatAction.menu(for: state.topics["tm"]!, interrupt: false, pinned: false).joined().contains(.mute))
+        XCTAssertTrue(ChatAction.menu(for: state.topics["t1"]!, interrupt: false).joined().contains(.unmute))
+        XCTAssertFalse(ChatAction.menu(for: state.topics["t1"]!, interrupt: false).joined().contains(.mute))
+        XCTAssertTrue(ChatAction.menu(for: state.topics["lead"]!, interrupt: false).joined().contains(.mute))
+        XCTAssertTrue(ChatAction.menu(for: state.topics["tm"]!, interrupt: false).joined().contains(.mute))
     }
 }
 
