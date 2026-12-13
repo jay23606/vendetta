@@ -266,6 +266,7 @@ mod tests {
             quiet: false,
             declared: None,
             stopping_ms: None,
+            created_ms: None,
             background: None,
             turn_started_ms: None,
         }

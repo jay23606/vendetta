@@ -309,6 +309,13 @@ sessions lists the agent once; `sessions` has one `{tmux_session_id, project,
 window_index, window_name}` entry per session that shows the pane, ordered by
 session ID. `vendetta-protocol` exposes the presentation subset as `AgentInfo`.
 
+`list_agents` and `list_history` entries carry `created_ms`, when their conversation was
+created: the first time the worker saw it, its transcript's creation where it has one, else
+its process's start, kept by conversation in the state directory's `created.json` (4096
+at most, the earliest created dropped past it) and the same across restarts and resumes;
+deleting the conversation forgets it. Absent when unknown, as for a conversation of an
+earlier boot without a transcript. The app takes it as a new chat's `created_ms`.
+
 `list_agents` and `list_history` entries carry `annotations: {PLUGIN: {key: value}}` while a
 supervised plugin's [annotations](#annotations-and-notes) name their conversation; absent
 when none do.

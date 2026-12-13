@@ -221,6 +221,11 @@ pub struct AgentInfo {
     /// after [`FORCE_STOP_AFTER_MS`], surfaces offer Force stop (`kill_agent`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopping_ms: Option<i64>,
+    /// When its conversation was created: the first time its worker saw it,
+    /// its transcript's creation where it has one, else its process's start;
+    /// the same across restarts and resumes. Absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_ms: Option<i64>,
     /// When its native bridge last reported, while it reports no more: its
     /// state reads unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
