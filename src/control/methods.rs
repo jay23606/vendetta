@@ -2565,34 +2565,10 @@ impl Control {
                 conversations.push(resolved);
             }
         }
-        // Collect existing conversation keys when both live and history listings succeeded,
-        // so stale entries for removed/expired topics are pruned on write.
-        let existing: Option<HashSet<String>> = match (&live, &history) {
-            (Some(l), Some(h)) => {
-                let mut set: HashSet<String> = conversations.iter().cloned().collect();
-                for list in [l["agents"].as_array(), h["entries"].as_array()]
-                    .into_iter()
-                    .flatten()
-                {
-                    for item in list {
-                        for field in ["conversation_key", "key"] {
-                            if let Some(k) = item[field].as_str().filter(|s| !s.is_empty()) {
-                                set.insert(k.to_owned());
-                            }
-                        }
-                    }
-                }
-                Some(set)
-            }
-            _ => None,
-        };
+        // Other saved keys stay: a worker that does not answer now, or a chat
+        // past the history window, keeps its place. Deletion forgets the gone.
         vendetta_agents::agents::order::update(|order| {
-            let mut changed = false;
-            if let Some(keep) = &existing {
-                changed |= vendetta_agents::agents::order::prune(order, |k| keep.contains(k));
-            }
-            changed |= vendetta_agents::agents::order::set(order, &conversations)?;
-            Ok(changed)
+            vendetta_agents::agents::order::set(order, &conversations)
         })?;
         let order = (*vendetta_agents::agents::order::current()).clone();
         Ok(serde_json::to_value(

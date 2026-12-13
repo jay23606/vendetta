@@ -83,13 +83,6 @@ pub fn forget(order: &mut Order, drop: impl Fn(&str) -> bool) -> bool {
     order.len() != before
 }
 
-/// Keeps only keys for which `keep` returns true. Returns whether anything changed.
-pub fn prune(order: &mut Order, keep: impl Fn(&str) -> bool) -> bool {
-    let before = order.len();
-    order.retain(|k| keep(k));
-    order.len() != before
-}
-
 vendetta_instance::instance_local! {
     static ORDER: Store<Order> = Store::new("order.json", "order.lock", "order");
 }
@@ -151,15 +144,12 @@ mod tests {
     }
 
     #[test]
-    fn prune_and_limit_never_fail_reorder() {
+    fn the_limit_never_fails_a_reorder() {
         let mut order: Order = (0..LIMIT).map(|i| format!("old-{i}")).collect();
         // Reordering at the limit trims stale trailing entries instead of failing.
         assert!(set(&mut order, &keys(&["new-a", "new-b"])).unwrap());
         assert_eq!(order.len(), LIMIT);
         assert!(order.contains(&"new-a".to_owned()));
         assert!(order.contains(&"new-b".to_owned()));
-        // Pruning drops keys for topics that no longer exist.
-        assert!(prune(&mut order, |k| k.starts_with("new-")));
-        assert_eq!(order, keys(&["new-a", "new-b"]));
     }
 }

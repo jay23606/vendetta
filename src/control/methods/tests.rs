@@ -921,3 +921,23 @@ fn an_agent_whose_status_reads_unknown_is_still_known_by_its_conversation() {
     let listed = known(&keys(&["restarted"]), &live, &history);
     assert_eq!(listed[0].state, "unknown");
 }
+
+#[test]
+fn a_reorder_keeps_saved_keys_no_listing_names() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    // An unreachable worker's agent and a chat past the history window are
+    // in no listing now; reordering others keeps their places.
+    vendetta_agents::agents::order::update(|order| {
+        *order = vec!["far-worker-agent".to_owned(), "old-chat".to_owned()];
+        Ok(())
+    })
+    .unwrap();
+    let reply = control
+        .call("set_agent_order", json!({"agents": ["new-b", "new-a"]}))
+        .unwrap();
+    assert_eq!(
+        reply["order"],
+        json!(["far-worker-agent", "old-chat", "new-b", "new-a"])
+    );
+}
