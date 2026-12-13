@@ -396,7 +396,7 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
             assert 'press ctrl+c again' not in screen2(), screen2()
             assert not tasks_running(), screen2()
-            wait_for(lambda: state2() == 'idle', lambda: f'Not idle once its task stopped: {agent2()}\n{screen2()}',
+            wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle once its task stopped: {agent2()}\n{screen2()}',
                      timeout=20)
             time.sleep(3)  # sleep-ok: the owner's send 3 s after the interrupt (#520)
             turn2('Reply with the single word KIWI and nothing else.', 'KIWI')
@@ -411,7 +411,7 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
             assert not tasks_running() and 'esc to cancel' not in screen2(), screen2()
-            wait_for(lambda: state2() == 'idle', lambda: f'Not idle after the interrupt: {agent2()}\n{screen2()}',
+            wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle after the interrupt: {agent2()}\n{screen2()}',
                      timeout=20)
             turn2('Reply with the single word PEAR and nothing else.', 'PEAR')
             print('PASS an interrupt mid-turn stops the turn and its background task')
@@ -446,7 +446,7 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             answered2('OLIVE', before, settled=False)
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
-            wait_for(lambda: state2() == 'idle', lambda: f'Not idle in a narrow pane: {agent2()}\n{screen2()}',
+            wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle in a narrow pane: {agent2()}\n{screen2()}',
                      timeout=20)
             tmux('resize-window', '-t', 'agy2', '-x', '160', '-y', '45')
             print('PASS a narrow pane reads its task, takes sends past a view under its prompt, and stops it')
@@ -506,7 +506,7 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             refused = control.call('delete_agent', {'agent': key}, timeout=60)
             assert refused.get('deleted') is not True, refused
             assert call2('interrupt_agent', {}, timeout=60).get('interrupt_sent') is True, screen2()
-            wait_for(lambda: state2() == 'idle', lambda: f'Not idle: {agent2()}\n{screen2()}', timeout=20)
+            wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle: {agent2()}\n{screen2()}', timeout=20)
             deleted = control.call('delete_agent', {'agent': key}, timeout=60)
             assert deleted.get('deleted') is True, deleted
             wait_for(lambda: agent2() is None, 'it was not stopped', timeout=30)

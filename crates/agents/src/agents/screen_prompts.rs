@@ -5,7 +5,8 @@
 //! (`read_agent_dialog`); its prompt waiting with nothing running, as after
 //! an interrupt it has no event for, makes it idle, as its harness says why,
 //! and what still runs (its background tasks) names its detail
-//! (`screen_status`). Reading types nothing.
+//! (`screen_status`). An idle one quiet for a second is read every 10 s: a
+//! background task its screen shows makes it running. Reading types nothing.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Pane, Terminal};
@@ -19,8 +20,11 @@ use vendetta_protocol::State;
 
 /// How long a running agent's status stays unchanged before its pane is read.
 const QUIET_MS: i64 = 1000;
-/// How often one agent's pane is read.
+/// How often one running agent's pane is read.
 const EVERY: Duration = Duration::from_secs(1);
+/// How often an idle one's is: a turn agy ends fully idle can leave a
+/// background task running, which only its screen shows.
+const EVERY_IDLE: Duration = Duration::from_secs(10);
 /// How long a reading is kept for an agent no longer asked about.
 const KEPT: Duration = Duration::from_secs(60);
 
@@ -49,29 +53,33 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal) {
     let now = chrono::Utc::now().timestamp_millis();
     for index in 0..pane.agents.len() {
         let agent = &pane.agents[index];
-        if !candidate(agent, now)
-            || !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts
-        {
+        if !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts {
             continue;
         }
-        match shown(pane, agent, host) {
-            Shown::Prompt => prompted(&mut pane.agents[index]),
-            Shown::Idle(detail) => idled(&mut pane.agents[index], detail),
-            Shown::Running(detail) => pane.agents[index].detail = detail,
-            Shown::Neither => {}
+        if candidate(agent, now) {
+            match shown(pane, agent, host, EVERY) {
+                Shown::Prompt => prompted(&mut pane.agents[index]),
+                Shown::Idle(detail) => idled(&mut pane.agents[index], detail),
+                Shown::Running(detail) => pane.agents[index].detail = detail,
+                Shown::Neither => {}
+            }
+        } else if waiting(agent, now)
+            && let Shown::Running(detail) = shown(pane, agent, host, EVERY_IDLE)
+        {
+            working(&mut pane.agents[index], detail);
         }
     }
 }
 
 /// What `agent`'s pane shows, read at most once a second.
-fn shown(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Shown {
+fn shown(pane: &Pane, agent: &Agent, host: &dyn Terminal, every: Duration) -> Shown {
     let key = (agent.pid, pane.id.clone(), agent.updated_ms);
     let cached = {
         let mut read = READ.lock().unwrap_or_else(|poison| poison.into_inner());
         let read = read.get_or_insert_with(HashMap::new);
         read.retain(|_, (at, _)| at.elapsed() < KEPT);
         read.get(&key)
-            .filter(|(at, _)| at.elapsed() < EVERY)
+            .filter(|(at, _)| at.elapsed() < every)
             .map(|(_, shown)| shown.clone())
     };
     cached.unwrap_or_else(|| {
@@ -112,6 +120,20 @@ fn candidate(agent: &Agent, now_ms: i64) -> bool {
     agent.state == State::Running && now_ms - agent.updated_ms >= QUIET_MS
 }
 
+/// An idle agent, or one waiting for the owner, whose status has not changed
+/// for a second.
+fn waiting(agent: &Agent, now_ms: i64) -> bool {
+    matches!(agent.state, State::Idle | State::Input)
+        && !agent.question_pending
+        && now_ms - agent.updated_ms >= QUIET_MS
+}
+
+/// Its screen shows work its status does not: background tasks.
+fn working(agent: &mut Agent, detail: String) {
+    agent.state = State::Running;
+    agent.detail = detail;
+}
+
 fn idled(agent: &mut Agent, detail: String) {
     agent.state = State::Idle;
     agent.question_pending = false;
@@ -142,6 +164,10 @@ mod tests {
         assert_eq!((agent.state, agent.detail.as_str()), (State::Input, DETAIL));
         assert!(!agent.question_pending);
         assert!(!candidate(&agent, 20_000));
+        assert!(waiting(&agent, 20_000));
+        working(&mut agent, "Background task: sleep 9".into());
+        assert_eq!(agent.state, State::Running);
+        assert!(!waiting(&agent, 20_000));
         idled(&mut agent, "Interrupted".into());
         assert_eq!(
             (agent.state, agent.detail.as_str()),
