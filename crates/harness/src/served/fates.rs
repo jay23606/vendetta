@@ -44,12 +44,45 @@ pub(super) fn user_input_since(kit: &Kit, watch: &InputWatch) -> Result<InputSee
         };
         if kit
             .user_text(&record)
-            .is_some_and(|text| input_digest(&text) == watch.digest)
+            .is_some_and(|text| holds(&text, watch.digest, kit.joins_queued()))
         {
             return Ok(InputSeen {
                 found: true,
                 offset: at,
             });
         }
+    }
+}
+
+/// Lines of a joined record looked through for a prompt.
+const MAX_JOINED_LINES: usize = 64;
+
+/// Whether `text` is the prompt with `digest`, or, `joined` (prompts queued
+/// behind a turn recorded as one, line by line), holds it as a run of its lines.
+fn holds(text: &str, digest: u64, joined: bool) -> bool {
+    if input_digest(text) == digest {
+        return true;
+    }
+    if !joined {
+        return false;
+    }
+    let lines: Vec<&str> = text.lines().take(MAX_JOINED_LINES).collect();
+    (0..lines.len()).any(|start| {
+        (start + 1..=lines.len()).any(|end| input_digest(&lines[start..end].join("\n")) == digest)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_joined_record_holds_each_prompt_it_joined() {
+        let joined = "are u using it\nare u using it\nline one\nline two";
+        assert!(holds(joined, input_digest("are u using it"), true));
+        assert!(holds(joined, input_digest("line one\nline two"), true));
+        assert!(holds(joined, input_digest(joined), false));
+        assert!(!holds(joined, input_digest("are u using it"), false));
+        assert!(!holds(joined, input_digest("never sent"), true));
     }
 }
