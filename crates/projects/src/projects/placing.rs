@@ -309,6 +309,19 @@ pub fn decide(record: &ProjectRecord, place: &str, known: &Known) -> Result<Deci
     })
 }
 
+/// Where a launch of `record` with no place runs: its `default_place`, or
+/// `host` when that is a sandbox here that runs another project, which
+/// would refuse it (a default left from before a sandbox's clone was a
+/// project of its own).
+pub fn default_place(record: &ProjectRecord, known: &Known) -> String {
+    let place = record.default_place.as_str();
+    let refuses = place != HOST
+        && known.sandboxes.iter().any(|name| name == place)
+        && present(record, place).is_none()
+        && !sandbox_own(record, place);
+    if refuses { HOST } else { place }.to_owned()
+}
+
 /// Every place `record` could start on, as `list_projects` offers them.
 pub fn places(record: &ProjectRecord, known: &Known) -> Vec<PlaceChoice> {
     let sandboxes = &known.sandboxes;
@@ -482,8 +495,8 @@ pub fn place_launch(mut args: Value) -> Result<Placed> {
             extra: json!({"place": HOST}),
         });
     }
-    let place = place.unwrap_or_else(|| record.default_place.clone());
     let known = Known::read();
+    let place = place.unwrap_or_else(|| default_place(&record, &known));
     let decision = decide(&record, &place, &known).and_then(|decision| {
         let Some(on_host) = &on_host else {
             return Ok(decision);
@@ -774,6 +787,29 @@ mod tests {
         assert!(error.starts_with(refusals::NO_CHECKOUT), "{error}");
         let listed: Vec<String> = places(&lab, &known).into_iter().map(|c| c.place).collect();
         assert_eq!(listed, [HOST, "lab"]);
+    }
+
+    /// Owner, 2026-12-13: a default left on the sandbox that
+    /// now runs its clone as a project of its own starts on the host, where
+    /// its checkout is; the sandbox's own project and a project the sandbox
+    /// holds keep theirs.
+    #[test]
+    fn a_default_on_a_sandbox_running_another_project_starts_on_the_host() {
+        let known = Known::of(&["lab"]);
+        let mut company = record("git:h.dev/o/company", &[(HOST, "/p/company")]);
+        company.default_place = "lab".into();
+        let place = default_place(&company, &known);
+        assert_eq!(place, HOST);
+        assert!(matches!(
+            decide(&company, &place, &known).unwrap(),
+            Decision::Run { path, .. } if path == "/p/company"
+        ));
+        let mut own = record("local:lab:00ff", &[("lab", "/s/lab/lab")]);
+        own.default_place = "lab".into();
+        assert_eq!(default_place(&own, &known), "lab");
+        let mut held = record("git:h.dev/o/offers", &[("lab", "/s/lab/offers")]);
+        held.default_place = "lab".into();
+        assert_eq!(default_place(&held, &known), "lab");
     }
 
     #[test]

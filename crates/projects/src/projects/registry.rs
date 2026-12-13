@@ -842,17 +842,6 @@ fn merge_from(
                 known.origin.clone_from(&record.origin);
                 changed = true;
             }
-            // A sandbox holds only its own project's clone: once it first
-            // reports one, the project is a sandbox project, which runs
-            // on its sandbox unless the owner picked another place since.
-            let new_here = !known
-                .checkouts
-                .iter()
-                .any(|checkout| checkout.place == place && checkout.worker.is_empty());
-            if new_here && known.default_place == HOST {
-                known.default_place = place.into();
-                changed = true;
-            }
             let mut mine: Vec<Checkout> = known
                 .checkouts
                 .iter()
@@ -876,13 +865,20 @@ fn merge_from(
             known
                 .checkouts
                 .retain(|checkout| checkout.place != place || !checkout.worker.is_empty());
-            if known.checkouts.len() != before {
+            changed |= known.checkouts.len() != before;
+        }
+        // A sandbox runs only its own project and what it holds: a default
+        // on it of any other project runs here again.
+        for known in &mut saved.projects {
+            if known.default_place == place
+                && !sandbox_own(&known.id, place)
+                && !known
+                    .checkouts
+                    .iter()
+                    .any(|checkout| checkout.place == place && checkout.worker.is_empty())
+            {
+                known.default_place = HOST.into();
                 changed = true;
-                // A sandbox runs only its own project: one it no longer
-                // holds runs here again.
-                if known.default_place == place {
-                    known.default_place = HOST.into();
-                }
             }
         }
         changed
@@ -1551,21 +1547,23 @@ mod tests {
         let api = records.iter().find(|r| r.id == host.id).unwrap();
         let places: Vec<&str> = api.checkouts.iter().map(|c| c.place.as_str()).collect();
         assert_eq!(places, ["host", "lab"]);
-        assert_eq!(api.default_place, "lab");
-        // The owner's pick after that stays, as the sandbox reports again.
+        // A sandbox's clone never moves the host's project there.
+        assert_eq!(api.default_place, HOST);
+        // The owner's pick of a place that holds it stays, as the sandbox
+        // reports again.
         set_in(
             &state,
             &host.id,
             &Change {
                 name: None,
-                default_place: Some(HOST),
+                default_place: Some("lab"),
             },
         )
         .unwrap();
         merge_in(&state, "lab", &reports, 7).unwrap();
         let records = records_in(&state, 8, None, false, None, no_temp()).unwrap();
         let api = records.iter().find(|r| r.id == host.id).unwrap();
-        assert_eq!(api.default_place, HOST);
+        assert_eq!(api.default_place, "lab");
         let other = records
             .iter()
             .find(|r| r.id == "git:https://other.dev/o/api")
@@ -1718,7 +1716,19 @@ mod tests {
         merge_in(&state, "lab", &[before], 2).unwrap();
         let records = records_in(&state, 3, None, false, None, no_temp()).unwrap();
         let company = records.iter().find(|r| r.id == host.id).unwrap();
-        assert_eq!(company.default_place, "lab");
+        assert_eq!(company.default_place, HOST);
+        // A default left on the sandbox from before (owner, 2026-12-13)
+        // goes back to the host once the sandbox reports
+        // its own project, though no checkout of it there went just then.
+        set_in(
+            &state,
+            &host.id,
+            &Change {
+                name: None,
+                default_place: Some("lab"),
+            },
+        )
+        .unwrap();
         // Now it reports its own project: the two list apart.
         let own = ProjectRecord {
             id: "local:lab:00ff".into(),
@@ -1727,11 +1737,25 @@ mod tests {
             origin: Some("https://git.example.dev/o/company".into()),
             ..ProjectRecord::default()
         };
-        assert!(merge_in(&state, "lab", &[own], 4).unwrap());
+        assert!(merge_in(&state, "lab", &[own.clone()], 4).unwrap());
         let records = records_in(&state, 5, None, false, None, no_temp()).unwrap();
         let company = records.iter().find(|r| r.id == host.id).unwrap();
         let places: Vec<&str> = company.checkouts.iter().map(|c| c.place.as_str()).collect();
         assert_eq!(places, [HOST]);
+        assert_eq!(company.default_place, HOST);
+        // One set there with no checkout of it goes back at the next report.
+        set_in(
+            &state,
+            &host.id,
+            &Change {
+                name: None,
+                default_place: Some("lab"),
+            },
+        )
+        .unwrap();
+        assert!(merge_in(&state, "lab", &[own.clone()], 5).unwrap());
+        let records = records_in(&state, 5, None, false, None, no_temp()).unwrap();
+        let company = records.iter().find(|r| r.id == host.id).unwrap();
         assert_eq!(company.default_place, HOST);
         let lab = records.iter().find(|r| r.id == "local:lab:00ff").unwrap();
         assert_eq!(

@@ -105,11 +105,12 @@ These rules are the owner's (2026-11-28): change them only when asked.
   sandboxes were their own projects. Another person's shared project is keyed by its name: only
   their sandbox's chats move, from another of that person's groups, as its name follows its own
   project; their other shared chats and Chats stay. Discord moves none.
-- A launch with no place runs on the project's `default_place`, `host` unless set. When a
-  sandbox's clone of a project is first filed (here, or by its worker at the coordinator), a
-  default still on that worker's `host` moves to the sandbox: it is a sandbox project now.
-  A place the owner sets after stays. A default on a sandbox that stops holding the project
-  goes back to `host`.
+- A launch with no place runs on the project's `default_place`, `host` unless set. A
+  sandbox's clone is a project of its own, so filing one never moves another project's
+  default (owner, 2026-12-13: it stays on the host beside the sandbox's own project). A
+  default on a sandbox that does not hold the project, and is not its own, goes back to
+  `host` at that sandbox's next report (here, and at the coordinator for its worker's);
+  until then `list_projects` shows, and a launch runs on, `host` (`placing::default_place`).
 - The project file is read from the pushed `origin/<default branch>` through git objects,
   fetched periodically, never the working tree: a branch or uncommitted edit changes no
   declared agent. Trust is per project id; a new id waits for the owner.
