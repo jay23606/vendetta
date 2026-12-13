@@ -343,6 +343,10 @@ impl Plugin for Agy {
         self.user_text(value)
     }
 
+    fn joins_queued(&self) -> bool {
+        true
+    }
+
     fn is_user_input(&self, value: &Value) -> bool {
         value["type"] == "USER_INPUT" && value["source"] == "USER_EXPLICIT"
     }

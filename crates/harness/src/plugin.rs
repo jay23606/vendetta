@@ -469,6 +469,12 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// Prompts queued behind a turn are recorded as one, their texts joined
+    /// line by line (agy): a prompt then lands as a run of its lines.
+    fn joins_queued(&self) -> bool {
+        false
+    }
+
     /// The owner's prompt a record holds, for a harness that wraps it in
     /// text of its own; others are read from `reminder_content`.
     fn history_text(&self, _value: &Value) -> Option<String> {
