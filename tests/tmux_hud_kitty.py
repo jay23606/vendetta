@@ -401,10 +401,14 @@ while True:
             return [(icon, f'alpha:{tab} {title.strip()}') for icon, tab, title in matches]
 
         def matches_hud():
+            # History lists newest activity first whatever the state; the HUD running first.
             icons = {'running': '▶', 'input': '?', 'approval': '!', 'idle': '○', 'unknown': '·'}
-            return history_rows() == [(icons[row['state']], row['label']) for row in summary()]
+            hud = [(icons[row['state']], row['label']) for row in summary()]
+            newest = ['Newest waiting', 'Recent running', 'Older running']
+            return (history_rows() == sorted(hud, key=lambda row: newest.index(row[1].split(' ', 1)[1])) and
+                    [label.split(' ', 1)[1] for _, label in hud] == ['Recent running', 'Older running', 'Newest waiting'])
 
-        wait_for(matches_hud, 'history and HUD disagree on running-first order, states, or titles')
+        wait_for(matches_hud, lambda: f'history is not newest first, the HUD not running first, or their states or titles disagree: {history_rows()} {summary()}')
         initial_order = [label for _, label in history_rows()]
 
         def fixed_history():
