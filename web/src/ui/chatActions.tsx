@@ -1,5 +1,5 @@
 // What an agent's chat offers wherever it shows (row, chat, overview, canvas): its menu's actions and the confirmations they ask.
-import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil,  Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
+import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil, Pin, PinOff, Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ChatAction, RULE, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
@@ -226,6 +226,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const control = useStopControl(topic.stoppingMs);
   const interrupting = useApp((s) => s.interrupting.has(topic.id));
   const muting = useApp((s) => s.muting.has(topic.id));
+  const pinned = useApp((s) => s.state.pinned.agents.includes(topic.id));
   const deleting = useApp((s) => s.deleting.has(topic.id));
   const keeping = useApp((s) => s.keeping.has(topic.id));
   const ephemeraling = useApp((s) => s.ephemeraling.has(topic.id));
@@ -262,6 +263,8 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
       // Where the agent's terminal shows; it works only mid-turn.
       case "interrupt":
         return { label: "Interrupt", icon: <Hand size={15} />, disabled: topic.state !== "running" || interrupting, onSelect: () => void store.interruptAgent(topic.id) };
+      case "pin":
+        return { label: pinned ? "Unpin" : "Pin", icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: () => void store.pinAgent(topic.id, !pinned) };
       case "mute":
         return { label: topic.muted ? "Unmute" : "Mute", icon: topic.muted ? <Bell size={15} /> : <BellOff size={15} />, disabled: muting, onSelect: () => void store.muteAgent(topic.id, !topic.muted) };
       case "keep":

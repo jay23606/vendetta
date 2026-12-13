@@ -233,7 +233,7 @@ test("opens a new manager's chat at once", async () => {
   await screen.findByRole("main", { name: "New manager" });
 });
 
-test("pins projects, never chats, and lists the pins", async () => {
+test("pins projects and chats for every device, and lists the pins", async () => {
   const { user } = await openApp();
   const project = all(".project").find((el) => el.textContent?.includes("acme-art.shop"))!;
   await user.click(within(project).getByRole("button", { name: "Actions for acme-art.shop" }));
@@ -243,16 +243,26 @@ test("pins projects, never chats, and lists the pins", async () => {
   await waitFor(() => expect(names().slice(0, 2)).toEqual(["Chats", "acme-art.shop"]));
   const master = row("Master");
   expect(master.compareDocumentPosition(all(".project__name")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  // A chat has no Pin: its place in the list is the owner's manual order.
-  await rightClick(user, row("Fix the HUD resize"));
-  expect(await screen.findByRole("menuitem", { name: "Mute" })).toBeInTheDocument();
-  expect(screen.queryByRole("menuitem", { name: "Pin" })).toBeNull();
-  await user.keyboard("{Escape}");
+  // A pinned chat leads its project's rows, an exited one too.
+  const tops = () => all(".row:not([data-depth]) .row__title", screen.getByRole("region", { name: "vendetta" })).map((el) => el.textContent);
+  await waitFor(() => expect(tops().at(-1)).toBe("Health check"));
+  await rightClick(user, row("Health check"));
+  await user.click(await screen.findByRole("menuitem", { name: "Pin" }));
+  await waitFor(() => expect(tops()[0]).toBe("Health check"));
+  expect(row("Health check").querySelector(".row__pin")).not.toBeNull();
+  // The worker keeps them: another load shows them as they were.
   const again = await reloadApp();
   await waitFor(() => expect(names().slice(0, 2)).toEqual(["Chats", "acme-art.shop"]));
+  await waitFor(() => expect(tops()[0]).toBe("Health check"));
+  await rightClick(again.user, row("Health check"));
+  expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeInTheDocument();
+  await again.user.keyboard("{Escape}");
   await again.user.click(screen.getAllByRole("button", { name: "More" })[0]);
   await again.user.click(await screen.findByRole("menuitem", { name: "Edit pins" }));
-  await waitFor(() => expect(all(".pins__item", screen.getByRole("dialog"))).toHaveLength(1));
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() => expect(all(".pins__item", dialog)).toHaveLength(2));
+  await again.user.click(within(dialog).getByRole("button", { name: "Unpin Health check" }));
+  await waitFor(() => expect(tops().at(-1)).toBe("Health check"));
 });
 
 test("collapses a project and remembers it", async () => {

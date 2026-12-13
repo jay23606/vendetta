@@ -121,7 +121,7 @@ export class AgentsSlice {
   /**
    * Sets a project record's name, colour, and default place, each given one
    * that differs (`project_set`), then reads the projects and colours again; a
-   * renamed project's page and pin follow its name. False, with a toast, when refused.
+   * renamed project's page follows its name (the worker moves its pin). False, with a toast, when refused.
    */
   async setProject(this: AppStore, project: ProjectSession, change: { name?: string; color?: number; defaultPlace?: string }): Promise<boolean> {
     if (!project.id) return false;
@@ -136,10 +136,6 @@ export class AgentsSlice {
     await Promise.all([this.refreshProjects(), this.refreshColors()]);
     if (outcome.kind !== "done") return false;
     if (typeof args.name === "string") {
-      if (this.pins.projects.includes(project.name)) {
-        this.pinProject(project.name, false);
-        this.pinProject(args.name, true);
-      }
       if (this.route.kind === "project" && this.route.project === project.name) this.show({ kind: "project", project: args.name }, true);
     }
     return true;

@@ -3,7 +3,7 @@ import { type AgentSandbox, type AgentState, type Avatar, parseSandbox } from ".
 import * as kit from "./rust";
 import type * as Wire from "./wire";
 import { type SharedFrom, groupTitle, parseShared } from "./sharing";
-import { type ChatState, type Tree, arrangeTree } from "./chatState";
+import { type ChatState, type Pinned, type Tree, arrangeTree } from "./chatState";
 
 export interface PairingLink {
   url: string;
@@ -316,6 +316,42 @@ export function historyMatches(entry: HistoryEntry, query: string): boolean {
 /** Pinned projects, in the owner's order. */
 export interface Pins {
   projects: string[];
+}
+
+/** A change to the owner's pins: one agent by its chat, or one project by name, `before` a pinned project (its own name: the end). */
+export type PinChange = { agent: string; pinned: boolean } | { project: string; pinned: boolean; before?: string };
+
+/**
+ * The pins after `change`, as the worker makes them (docs/protocol.md, `set_pin`): an agent
+ * pins at the end; a project before the pinned project `before` names, else at the end, and a
+ * pinned one named again moves only when given `before`. Unpinning drops it.
+ */
+export function withPin(pins: Pinned, change: PinChange): Pinned {
+  if ("agent" in change) {
+    const agents = pins.agents.filter((id) => id !== change.agent);
+    if (!change.pinned) return agents.length === pins.agents.length ? pins : { ...pins, agents };
+    return pins.agents.includes(change.agent) ? pins : { ...pins, agents: [...agents, change.agent] };
+  }
+  const listed = pins.projects.includes(change.project);
+  if (!change.pinned) return listed ? { ...pins, projects: pins.projects.filter((p) => p !== change.project) } : pins;
+  if (listed && change.before === undefined) return pins;
+  const projects = pins.projects.filter((p) => p !== change.project);
+  const at = change.before === undefined ? -1 : projects.indexOf(change.before);
+  projects.splice(at < 0 ? projects.length : at, 0, change.project);
+  return { ...pins, projects };
+}
+
+/** The `projects` `pin` that moves one project from where `from` lists it to where `to` does: before the one after it there, or its own name for the end. */
+export function projectMove(from: readonly string[], to: readonly string[]): { project: string; before: string } | undefined {
+  const at = to.findIndex((p, i) => p !== from[i]);
+  if (at < 0) return undefined;
+  // Moved up, it is the first that differs in `to`; moved down, in `from`.
+  for (const project of [to[at], from[at]]) {
+    const before = to[to.indexOf(project) + 1] ?? project;
+    const moved = withPin({ agents: [], projects: [...from] }, { project, pinned: true, before }).projects;
+    if (moved.length === to.length && moved.every((p, i) => p === to[i])) return { project, before };
+  }
+  return undefined;
 }
 
 /** Chats first, then pinned projects in pin order, then the rest; each project's chats as they are. */

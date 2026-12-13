@@ -29,7 +29,7 @@ import { NewAgentDialog } from "./NewAgentDialog";
 import { MarkAllRead } from "./MarkAllRead";
 import { NewChat } from "./NewChat";
 import { PinsDialog } from "./PinsDialog";
-import { highlight, teamProps, TopicRow } from "./TopicRow";
+import { highlight, siblingsOf, teamProps, TopicRow } from "./TopicRow";
 import { chatTarget, deleteConfirmation, removeFromManager, resumeConfirmation } from "./chatActions";
 import { ActionHint, HintChip, Hinted, revealList, useHint, useShortcut } from "./shortcuts";
 import { NavStatus, SidebarNav } from "./SidebarNav";
@@ -268,7 +268,7 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
 /** Every project's agents counted by state, exited chats and history's exited conversations included. */
 function useSummaries() {
   const state = useApp((s) => s.view);
-  const pins = useApp((s) => s.pins);
+  const pins = useApp((s) => s.state.pinned);
   const history = useApp((s) => s.history);
   const online = useApp((s) => s.link.kind === "online");
   useEffect(() => {
@@ -295,8 +295,8 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
   const selected = route.kind === "topic" ? route.topic : undefined;
   const sandboxes = s.sandboxes[""];
   const tree = useMemo(
-    () => arrange(chat.withProjects(chat.tree(state, query, true), state, sandboxes ?? [], query), s.pins),
-    [state, query, sandboxes, s.pins],
+    () => arrange(chat.withProjects(chat.tree(state, query, true), state, sandboxes ?? [], query), s.state.pinned),
+    [state, query, sandboxes, s.state.pinned],
   );
   /** Projects whose every chat shows. */
   const [more, setMore] = useState<ReadonlySet<string>>(new Set());
@@ -355,8 +355,8 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   const titles = !searching || findsTitles(scope);
   // All agents (live and exited) stay in one unified list; status dot distinguishes them.
   const tree = useMemo(
-    () => inHomeOrder(arrange(chat.withProjects(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? [], titles ? query : ""), s.pins), home, titles ? query : ""),
-    [state, titles, query, s.pins, s.sandboxes, home],
+    () => inHomeOrder(arrange(chat.withProjects(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? [], titles ? query : ""), s.state.pinned), home, titles ? query : ""),
+    [state, titles, query, s.state.pinned, s.sandboxes, home],
   );
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
@@ -430,18 +430,15 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
           const limit = limitOf(section);
           return (
             <section key={section.id} className="group" aria-label={section.title} data-flip={`group:${section.id}`}>
-              <ProjectHeader section={section} summary={summaryOf.get(section.id)} collapsed={hidden} pinned={s.pins.projects.includes(section.title)} onNewAgent={onNewAgent} />
+              <ProjectHeader section={section} summary={summaryOf.get(section.id)} collapsed={hidden} pinned={s.state.pinned.projects.includes(section.title)} onNewAgent={onNewAgent} />
               {!hidden &&
                 (() => {
                   const visible = rowsOf(section).slice(0, limit);
                   return visible
                     .map((r) => ({ ...r, key: chat.rowKey(r) }))
-                    .map((r) => {
+                    .map((r, at) => {
                       const { topic, depth, above, managedBy, elsewhere, key } = r;
-                      const parent = depth > 0 ? above?.at(-1) : undefined;
-                      const siblings = !filtering
-                        ? visible.filter((x) => x.depth === depth && (depth === 0 || x.above?.at(-1) === parent)).map((x) => x.topic.id)
-                        : undefined;
+                      const siblings = !filtering ? siblingsOf(visible, at) : undefined;
                       return (
                         <TopicRow
                           key={key}
@@ -528,7 +525,7 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
       <div className="list" aria-label="Projects">
         {master && !query.trim() && <TopicRow topic={master} title="Master" selected={selected === master.id} onConfirm={onConfirm} query="" />}
         {shown.map((p) => (
-          <ProjectRow key={p.section?.id ?? p.name} summary={p} pinned={s.pins.projects.includes(p.name)} onEnter={onEnter} onNewAgent={onNewAgent} />
+          <ProjectRow key={p.section?.id ?? p.name} summary={p} pinned={s.state.pinned.projects.includes(p.name)} onEnter={onEnter} onNewAgent={onNewAgent} />
         ))}
         {(query.trim() ? !shown.length : !master && shown.every((p) => !p.section?.topics.length && !p.exited && p.name === CHATS)) &&
           (query.trim() ? (
@@ -559,10 +556,7 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
     (teams: typeof allShown.teams, list: readonly chat.TreeRow[]) =>
     (r: chat.TreeRow) => {
       const { topic, depth, above, managedBy, elsewhere } = r;
-      const parent = depth > 0 ? above?.at(-1) : undefined;
-      const siblings = !filtering
-        ? list.filter((x) => x.depth === depth && (depth === 0 || x.above?.at(-1) === parent)).map((x) => x.topic.id)
-        : undefined;
+      const siblings = !filtering ? siblingsOf(list, list.indexOf(r)) : undefined;
       return (
         <TopicRow
           key={chat.rowKey({ topic, depth, above })}
@@ -581,7 +575,7 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
         />
       );
     };
-  const pinned = s.pins.projects.includes(summary.name);
+  const pinned = s.state.pinned.projects.includes(summary.name);
   return (
     <section className="list project-agents" aria-label={summary.name}>
       <div className="project project--entered">

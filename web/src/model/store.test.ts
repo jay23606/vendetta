@@ -1366,3 +1366,59 @@ describe("a chat whose history could not be read", () => {
     expect(store.state.topics.t.history).toBeUndefined();
   });
 });
+
+describe("the owner's pins", () => {
+  const topic = (id: string) => ({ id, title: id, state: "idle", group: "g1", master: false, manager: false, read: "0", created_ms: 0, muted: false, kept: false, ephemeral: false, reload_pending: false });
+  const snapshot = (pinned: { agents: string[]; projects: string[] }) => ({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [{ id: "g1", name: "shop" }], topics: [topic("t1"), topic("t2")], messages: [], root_read: "0", queues: [], pinned });
+
+  it("reads them from the snapshot and each pinned event, the same on every device", () => {
+    const { store, receive } = connected();
+    receive(snapshot({ agents: ["t2"], projects: ["shop"] }));
+    expect(store.state.pinned).toEqual({ agents: ["t2"], projects: ["shop"] });
+    receive({ type: "pinned", seq: 2, agents: [], projects: ["web", "shop"] });
+    expect(store.state.pinned).toEqual({ agents: [], projects: ["web", "shop"] });
+  });
+
+  it("pins a chat at once and asks the worker; a refusal puts it back and says why", async () => {
+    const { store, sent, receive } = connected();
+    receive(snapshot({ agents: [], projects: [] }));
+    const pinning = store.pinAgent("t1", true);
+    expect(store.state.pinned.agents).toEqual(["t1"]);
+    expect(sent.at(-1)).toMatchObject({ type: "agents", action: "pin", args: { topic: "t1", pinned: true } });
+    receive({ type: "agents_result", request: sent.at(-1)!.request, action: "pin", ok: false, uncertain: false, message: "At most 256 agents are pinned; unpin one first" });
+    expect(await pinning).toBe(false);
+    expect(store.state.pinned.agents).toEqual([]);
+    expect(store.toast).toMatchObject({ text: "At most 256 agents are pinned; unpin one first", error: true });
+  });
+
+  it("pins, moves, and unpins projects by name, before another or at the end", async () => {
+    const { store, sent, receive } = connected();
+    receive(snapshot({ agents: [], projects: ["api", "web"] }));
+    const answer = () => receive({ type: "projects_result", request: sent.at(-1)!.request, action: "pin", ok: true, value: store.state.pinned });
+    const pinned = store.pinProject("shop", true, "web");
+    expect(store.state.pinned.projects).toEqual(["api", "shop", "web"]);
+    expect(sent.at(-1)).toMatchObject({ type: "projects", action: "pin", args: { project: "shop", pinned: true, before: "web" } });
+    answer();
+    expect(await pinned).toBe(true);
+    // Its own name moves it to the end.
+    const moved = store.pinProject("api", true, "api");
+    expect(store.state.pinned.projects).toEqual(["shop", "web", "api"]);
+    answer();
+    await moved;
+    const unpinned = store.pinProject("web", false);
+    expect(store.state.pinned.projects).toEqual(["shop", "api"]);
+    expect(sent.at(-1)).toMatchObject({ type: "projects", action: "pin", args: { project: "web", pinned: false } });
+    answer();
+    await unpinned;
+  });
+
+  it("keeps the pins another device changed meanwhile when its own change is refused", async () => {
+    const { store, sent, receive } = connected();
+    receive(snapshot({ agents: [], projects: [] }));
+    const pinning = store.pinProject("shop", true);
+    receive({ type: "pinned", seq: 2, agents: ["t2"], projects: ["web"] });
+    receive({ type: "projects_result", request: sent.at(-1)!.request, action: "pin", ok: false, uncertain: false, message: "Refused" });
+    expect(await pinning).toBe(false);
+    expect(store.state.pinned).toEqual({ agents: ["t2"], projects: ["web"] });
+  });
+});

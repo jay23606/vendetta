@@ -1,5 +1,5 @@
 // An agent's row in the chat lists, with its team's rails, and a starting agent's row.
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Pin } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentPlace, type AgentState, type Topic, sandboxDown, needsAttention, simpleSandbox, topicPlace, unreachableWorker, simpleState, stateLabel, toolText } from "../kit/models";
@@ -39,6 +39,11 @@ export interface TeamProps {
   attention?: number;
   /** Folding is off while a search shows every match. */
   foldable?: boolean;
+}
+
+/** The chats a drag may move `list[at]` among, itself included: its siblings in its group (docs/protocol.md, List order). */
+export function siblingsOf(list: readonly chat.TreeRow[], at: number): string[] | undefined {
+  return at < 0 ? undefined : chat.siblings(list, at).map((i) => list[i].topic.id);
 }
 
 /** A manager row's team props from its fold; none for other rows. */
@@ -182,6 +187,7 @@ export const TopicRow = memo(function TopicRow({
   // Simple mode: no teams, keeping, pins, or declared agents' marks.
   const simple = useApp((s) => s.simple);
   const preview = useApp((s) => chat.rowPreview(s.state, topic.id, topic.state));
+  const pinned = useApp((s) => s.state.pinned.agents.includes(topic.id)) && !simple && !topic.master;
   // At its usage limit, the row says so and when it resets, over its last words.
   // For a manager whose team is working, its avatar's green team badge says so, so the preview stays readable.
   const limited = !away && topic.state === "limited";
@@ -212,6 +218,7 @@ export const TopicRow = memo(function TopicRow({
             {awayOn && <WorkerMark workers={[awayOn]} unreachable symbol={false} className="row__sandbox" />}
             <SharedMark shared={topic.shared} className="row__shared" />
             <SharesMark shares={topic.shares} className="row__shared" />
+            {pinned && <Pin size={11} className="row__pin" aria-label="Pinned" />}
             {topic.kept && !simple && <KeptMark className="row__kept" />}
             {topic.ephemeral && <EphemeralMark className="row__kept" />}
             {topic.reloadPending && !simple && <ReloadMark className="row__reload" />}

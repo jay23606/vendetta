@@ -14,7 +14,7 @@ import { store, useApp } from "../model/store";
 import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, ProjectTile, SkeletonRows, colorItems, projectColorItem, useColorTarget, useDark, useMenu, useProjectColor } from "./common";
 import { HistoryRow } from "./HistoryRow";
 import { NewChat } from "./NewChat";
-import { TopicRow, teamProps } from "./TopicRow";
+import { TopicRow, siblingsOf, teamProps } from "./TopicRow";
 import { resumeConfirmation } from "./chatActions";
 import { DeclaredRow, ProjectFileCard } from "./ProjectFiles";
 import { ProjectSharing, useProjectSharing, useSharedStart } from "./Sharing";
@@ -24,7 +24,7 @@ import { ProjectSettings } from "./Places";
 
 export function Project({ project }: { project: string }) {
   const state = useApp((s) => s.view);
-  const pins = useApp((s) => s.pins);
+  const pins = useApp((s) => s.state.pinned);
   const history = useApp((s) => s.history);
   const historyError = useApp((s) => s.historyError);
   const resuming = useApp((s) => s.resuming);
@@ -99,10 +99,6 @@ export function Project({ project }: { project: string }) {
   const placed = simple
     ? shownAll.rows.map((row) => ({ kind: "chat" as const, row }))
     : placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query));
-  const siblingsFor = (list: readonly chat.TreeRow[], target: chat.TreeRow): string[] => {
-    const parent = target.depth > 0 ? target.above?.at(-1) : undefined;
-    return list.filter((r) => r.depth === target.depth && (target.depth === 0 || r.above?.at(-1) === parent)).map((r) => r.topic.id);
-  };
   const row =
     (teams: typeof shownAll.teams, list: readonly chat.TreeRow[]) =>
     (r: chat.TreeRow) => {
@@ -122,7 +118,7 @@ export function Project({ project }: { project: string }) {
           depth={depth}
           managedBy={managedBy}
           elsewhere={elsewhere}
-          siblings={!searching ? siblingsFor(list, r) : undefined}
+          siblings={!searching ? siblingsOf(list, list.indexOf(r)) : undefined}
           {...teamProps(teams.get(topic.id), true)}
         />
       );

@@ -6,6 +6,7 @@ export type ChatAction =
   | "open"
   | "voice"
   | "interrupt"
+  | "pin"
   | "mute"
   | "keep"
   | "ephemeral"
@@ -87,6 +88,7 @@ const SHARED: Record<ChatAction, ChatActionOfShare | "always" | "never"> = {
   open: "always",
   voice: "send",
   interrupt: "interrupt",
+  pin: "never",
   mute: "always",
   keep: "never",
   ephemeral: "never",
@@ -137,6 +139,8 @@ function menuActions({ window = false, interrupt = false, unread = false, master
     ...(window ? (["open", "voice", RULE] as const) : []),
     ...(interrupt ? (["interrupt", RULE] as const) : []),
     ...(window ? [] : (["voice"] as const)),
+    // Pinned first in its project, on every device; the Master is always first.
+    ...(master ? [] : (["pin"] as const)),
     "mute",
     // Auto-delete never removes the Master, so it is never kept.
     ...(master ? [] : (["keep"] as const)),

@@ -139,7 +139,7 @@ export function ActionHint({ action, className }: { action: BindingId; className
 
 /** Chats in the list's order, exited ones too as the list shows them, members beneath their managers unless their team is folded. */
 export function orderedTopics(): string[] {
-  const tree = arrange(chat.tree(store.view, "", true), store.pins);
+  const tree = arrange(chat.tree(store.view, "", true), store.state.pinned);
   const ids = [...(tree.master ? [tree.master.id] : []), ...tree.sections.flatMap((s) => (store.collapsedProjects.includes(s.id) ? [] : foldTeams(s.rows, store.foldedTeams).rows.map((r) => r.topic.id)))];
   return [...new Set(ids)];
 }

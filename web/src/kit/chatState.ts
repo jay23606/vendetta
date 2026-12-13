@@ -427,7 +427,7 @@ function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, 
 }
 
 /** The state with the lists the app reads itself (people, shares, jobs) changed. */
-export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs" | "order">>): ChatState {
+export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs" | "order" | "pinned">>): ChatState {
   return own(engineOf(state), { ...state, ...lists });
 }
 

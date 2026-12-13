@@ -135,6 +135,10 @@ fn menu_actions(o: &Options) -> Vec<&'static str> {
     if !o.window {
         out.push("voice");
     }
+    // Pinned first in its project, on every device; the Master is always first.
+    if !o.master {
+        out.push("pin");
+    }
     out.push("mute");
     // Auto-delete never removes the Master, so it is never kept.
     if !o.master {
@@ -246,6 +250,7 @@ mod tests {
                 "interrupt",
                 RULE,
                 "voice",
+                "pin",
                 "mute",
                 "keep",
                 "ephemeral",
@@ -323,7 +328,7 @@ mod tests {
             ..live()
         });
         assert!(!starting.iter().any(|a| STARTING_HIDDEN.contains(a)));
-        assert_eq!(starting.first(), Some(&"mute"));
+        assert_eq!(starting.first(), Some(&"pin"));
         // A read-only chat: reading it, mute, and nothing that changes it.
         let away = actions(&Options {
             unreachable: true,
