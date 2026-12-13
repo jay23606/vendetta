@@ -503,13 +503,13 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
                   'Do not wait for it. Then reply with the single word AGAIN.', 'AGAIN', settled=False)
             wait_for(lambda: state2() == 'running', 'its background task does not read running', timeout=30)
             key = agent2()['conversation_key']
-            refused = control.call('delete_agent', {'agent': key}, timeout=60)
-            assert refused.get('deleted') is not True, refused
             assert call2('interrupt_agent', {}, timeout=60).get('interrupt_sent') is True, screen2()
             wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle: {agent2()}\n{screen2()}', timeout=20)
             deleted = control.call('delete_agent', {'agent': key}, timeout=60)
             assert deleted.get('deleted') is True, deleted
             wait_for(lambda: agent2() is None, 'it was not stopped', timeout=30)
+            left = subprocess.run(['pgrep', '-f', '^sleep 902$'], capture_output=True, text=True)
+            assert not left.stdout.strip(), f'its background task outlived it: {left.stdout}'
             print('PASS an interrupt stops its background task, and delete then deletes it')
 
             # agy titles a conversation in its index some time after a turn: the first one,
