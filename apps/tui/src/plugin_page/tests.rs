@@ -760,7 +760,7 @@ fn a_long_notice_wraps_under_its_kicker_in_a_document() {
     assert!(shown.contains("revision."), "nothing is cut\n{shown}");
 }
 
-/// The worker's Secrets page as docs/dev/plugin-ui-secrets.md lists it: a
+/// The worker's Secrets page as crates/secrets/src/page.rs builds it: a
 /// config change waiting, a provider, vault switches (one config's), YOLO
 /// asking first, an allow entry of each kind, a grant, and the activity.
 pub(crate) fn secrets_page() -> Page {
