@@ -16,8 +16,8 @@ pub type Order = Vec<String>;
 /// preserving all other agents' positions. If any of `agents` are already
 /// present in `order`, the reordered slice is inserted at their earliest
 /// existing position; otherwise it is appended at the end. Never fails for
-/// store size: if the list exceeds `LIMIT`, trailing entries outside `agents`
-/// are trimmed. Returns whether `order` changed.
+/// store size: past `LIMIT`, the oldest entries outside `agents`, first in
+/// the list, are trimmed. Returns whether `order` changed.
 pub fn set(order: &mut Order, agents: &[String]) -> Result<bool> {
     let mut seen = HashSet::with_capacity(agents.len());
     for key in agents {
@@ -32,17 +32,14 @@ pub fn set(order: &mut Order, agents: &[String]) -> Result<bool> {
     order.retain(|k| !seen.contains(k.as_str()));
     let insert_at = first_existing.unwrap_or(order.len()).min(order.len());
     order.splice(insert_at..insert_at, agents.iter().cloned());
-    if order.len() > LIMIT {
-        let mut drop = order.len() - LIMIT;
-        let mut i = order.len();
-        while i > 0 && drop > 0 {
-            i -= 1;
-            if !seen.contains(order[i].as_str()) {
-                order.remove(i);
-                drop -= 1;
-            }
+    let mut drop = order.len().saturating_sub(LIMIT);
+    order.retain(|k| {
+        if drop > 0 && !seen.contains(k.as_str()) {
+            drop -= 1;
+            return false;
         }
-    }
+        true
+    });
     Ok(*order != before)
 }
 
@@ -144,12 +141,16 @@ mod tests {
     }
 
     #[test]
-    fn the_limit_never_fails_a_reorder() {
+    fn the_limit_trims_the_oldest_untouched_entries() {
         let mut order: Order = (0..LIMIT).map(|i| format!("old-{i}")).collect();
-        // Reordering at the limit trims stale trailing entries instead of failing.
-        assert!(set(&mut order, &keys(&["new-a", "new-b"])).unwrap());
+        // Reordering the first entry at the limit keeps it and trims the
+        // oldest others, never the newest or the reordered ones.
+        assert!(set(&mut order, &keys(&["old-0", "new-a", "new-b"])).unwrap());
         assert_eq!(order.len(), LIMIT);
-        assert!(order.contains(&"new-a".to_owned()));
-        assert!(order.contains(&"new-b".to_owned()));
+        assert_eq!(&order[..3], &keys(&["old-0", "new-a", "new-b"])[..]);
+        assert!(!order.contains(&"old-1".to_owned()));
+        assert!(!order.contains(&"old-2".to_owned()));
+        assert_eq!(order[3], "old-3");
+        assert_eq!(order.last().unwrap(), &format!("old-{}", LIMIT - 1));
     }
 }
