@@ -753,6 +753,14 @@ struct ChatMenu: View {
             }
             if let topic {
                 Divider()
+                // The Master is always first; Simple leaves pins to Advanced.
+                if info?.master != true && !model.simple {
+                    let action: ChatAction = model.pins.pinned(agent: topic) ? .unpin : .pin
+                    Button { Task { await model.setPinned(topic: topic, action == .pin) } } label: {
+                        Label(action.title, systemImage: action.symbol)
+                    }
+                    .accessibilityIdentifier(action == .pin ? "chat-pin" : "chat-unpin")
+                }
                 let muted = info?.muted == true
                 Button { Task { await model.setMuted(topic: topic, !muted) } } label: {
                     Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")

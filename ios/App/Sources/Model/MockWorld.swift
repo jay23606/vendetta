@@ -590,6 +590,7 @@ extension MockSocket {
         snapshot["messages"] = .array(all)
         snapshot["older"] = .array(Self.olderHeld.filter { !$0.value.isEmpty }.keys.sorted().map(JSON.string))
         snapshot["root_read"] = "0"
+        snapshot["pinned"] = Self.pinnedValue
         if !MockApps.home.isEmpty {
             MockApps.seed()
             snapshot["home"] = MockApps.homeList

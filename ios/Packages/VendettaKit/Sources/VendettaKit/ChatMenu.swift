@@ -6,6 +6,9 @@ public enum ChatAction: String, CaseIterable, Sendable {
     case open, interrupt, voiceNote
     /// Marks the chat read, and a manager's team at any depth with it.
     case read
+    /// Pins the chat's agent to the top of its project's list for every
+    /// device, or no longer.
+    case pin, unpin
     case mute, unmute
     /// Keeps the conversation from auto-delete, or no longer.
     case keep, unkeep
@@ -46,16 +49,17 @@ public enum ChatAction: String, CaseIterable, Sendable {
     /// Without `voice`, where Vendetta transcribes nothing, there is no voice note.
     /// With `unread`, the chat or its team has something unread: Mark as Read leads the rest.
     /// While its agent starts, it is neither interrupted, stopped, nor sent a voice note.
+    /// With `pinned`, the owner pinned its agent: Unpin in place of Pin. The Master is never pinned.
     /// With `unreachable`, its worker is out of reach (`workerUnreachable`): the chat is read-only,
-    /// and its menu keeps only opening it and the owner's own mute and read marker.
+    /// and its menu keeps only opening it and the owner's own pin, mute, and read marker.
     /// A chat of a project another person shares works as one's own but for
     /// what stays the sharer's (rename, keep, picture, teams, stop, delete);
     /// while the sharer cannot be reached, nothing that sends.
     public static func menu(
         for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true, simple: Bool = false,
-        unread: Bool = false, unreachable: Bool = false
+        unread: Bool = false, unreachable: Bool = false, pinned: Bool = false
     ) -> [[ChatAction]] {
-        var sections = fullMenu(for: topic, interrupt: interrupt, open: open, voice: voice, unread: unread)
+        var sections = fullMenu(for: topic, interrupt: interrupt, open: open, voice: voice, unread: unread, pinned: pinned)
         // A starting agent takes nothing yet and cannot be stopped; it can be deleted.
         if topic.starting {
             sections = sections.map { $0.filter { !startingHidden.contains($0) } }.filter { !$0.isEmpty }
@@ -70,12 +74,12 @@ public enum ChatAction: String, CaseIterable, Sendable {
             .filter { !$0.isEmpty }
     }
 
-    /// What Simple mode leaves to Advanced: keeping, an agent's
+    /// What Simple mode leaves to Advanced: pins and keeping, an agent's
     /// terminal, its picture, interrupting from a menu (Stop sits in the
     /// composer), anything about teams, and Restart (a chat whose agent runs
     /// an older build offers it beside that line).
     public static let simpleHidden: Set<ChatAction> = [
-        .interrupt, .keep, .unkeep, .terminal, .picture,
+        .interrupt, .pin, .unpin, .keep, .unkeep, .terminal, .picture,
         .removeFromManager, .managers, .teamChoices, .stopManaging, .start, .restart,
     ]
 
@@ -83,14 +87,14 @@ public enum ChatAction: String, CaseIterable, Sendable {
     public static let startingHidden: Set<ChatAction> = [.interrupt, .voiceNote, .restart, .stop, .pause]
 
     /// What a read-only chat keeps while its worker is out of reach (the kit's `chat_menu`):
-    /// reading it, and the owner's own mute and read marker.
-    public static let unreachableKept: Set<ChatAction> = [.open, .read, .mute, .unmute]
+    /// reading it, and the owner's own pin, mute, and read marker.
+    public static let unreachableKept: Set<ChatAction> = [.open, .read, .pin, .unpin, .mute, .unmute]
 
     static func fullMenu(
-        for topic: Topic, interrupt: Bool, open: Bool, voice: Bool, unread: Bool
+        for topic: Topic, interrupt: Bool, open: Bool, voice: Bool, unread: Bool, pinned: Bool = false
     ) -> [[ChatAction]] {
         let access = topic.access
-        let read: [ChatAction] = unread ? [.read] : []
+        let read: [ChatAction] = (unread ? [.read] : []) + (topic.master ? [] : [pinned ? .unpin : .pin])
         if !access.manages {
             let drives = access.drives
             var rest: [ChatAction] = read + [topic.muted ? .unmute : .mute, .terminal]

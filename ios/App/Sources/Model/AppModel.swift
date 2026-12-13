@@ -303,6 +303,13 @@ final class AppModel {
         listing = Listing(chat)
     }
 
+    /// Shows `pins` at once, before the server answers; its `pinned` event, or
+    /// a refusal putting the last back, follows.
+    func setLocalPins(_ pins: Pins) {
+        chat.pins = pins
+        listing = Listing(chat)
+    }
+
     private(set) var listing = Listing()
     /// The first full state has arrived from Vendetta, now or on an earlier launch.
     private(set) var synced = false
@@ -561,13 +568,8 @@ final class AppModel {
     var harnesses: [WireHarness] = []
     /// What a new agent can run with; nil until the server lists it.
     var launchOptions: LaunchOptions?
-    /// Pinned projects and chats, kept on this device.
-    var pins: Pins = {
-        guard let data = UserDefaults.standard.object(forKey: AppModel.pinsKey) as? Data,
-            let pins = try? JSONDecoder().decode(Pins.self, from: data)
-        else { return Pins() }
-        return pins
-    }()
+    /// The owner's pinned chats and projects, as the server keeps them for every device.
+    var pins: Pins { listing.pins }
     var schedules: SchedulerStatus?
     var schedulesError: String?
     var schedulesLoading = false
@@ -820,8 +822,8 @@ final class AppModel {
             || chat.admin != listing.admin
         // A working agent's tool calls change its chat every few seconds; the
         // listing leaves them out, so it stays unless something else changed.
-        let stays = !changes.groups && !changes.order && changes.chats.isEmpty && !settings && listing.holds(changes.topics, of: chat)
-        project(changes, listing: !changes.topics.isEmpty || changes.groups || changes.order || !changes.chats.isEmpty || settings, stays: stays)
+        let stays = !changes.groups && !changes.order && !changes.pins && changes.chats.isEmpty && !settings && listing.holds(changes.topics, of: chat)
+        project(changes, listing: !changes.topics.isEmpty || changes.groups || changes.order || changes.pins || !changes.chats.isEmpty || settings, stays: stays)
         return changes
     }
 

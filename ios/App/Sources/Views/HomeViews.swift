@@ -1489,7 +1489,7 @@ struct ManagerPicker: View {
     }
 }
 
-/// Pinned projects: drag to reorder, swipe to unpin (chat ordering is synced via manual drag reorder).
+/// Pinned projects, the same on every device: drag to reorder, swipe to unpin.
 struct PinsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -1501,8 +1501,10 @@ struct PinsSheet: View {
                 Section("Projects") {
                     if pins.projects.isEmpty { Text("Pin a project from its header.").foregroundStyle(.secondary) }
                     ForEach(pins.projects, id: \.self) { Label($0, systemImage: "folder") }
-                        .onMove { from, to in model.updatePins { $0.projects.move(fromOffsets: from, toOffset: to) } }
-                        .onDelete { offsets in model.updatePins { $0.projects.remove(atOffsets: offsets) } }
+                        .onMove { from, to in Task { await model.movePinnedProject(pins.projects, from: from, to: to) } }
+                        .onDelete { offsets in
+                            for project in offsets.map({ pins.projects[$0] }) { Task { await model.setPinned(project: project, false) } }
+                        }
                 }
             }
             .environment(\.editMode, .constant(.active))

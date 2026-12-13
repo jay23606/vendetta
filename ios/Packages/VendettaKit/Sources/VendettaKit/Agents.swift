@@ -619,16 +619,36 @@ public struct TeamChoiceEditor: Equatable, Sendable {
     }
 }
 
-/// Pinned projects and chats, in the owner's order.
-public struct Pins: Codable, Equatable, Sendable {
+/// The owner's pins (docs/app-protocol.md, `pinned`): agents by topic ID in
+/// the order pinned and projects by name in pin order, kept by the server and
+/// the same on every device.
+public struct Pins: Equatable, Sendable {
+    public var agents: [String] = []
     public var projects: [String] = []
 
-    public init() {}
+    public init(agents: [String] = [], projects: [String] = []) {
+        self.agents = agents
+        self.projects = projects
+    }
 
     public func pinned(project: String) -> Bool { projects.contains(project) }
+    public func pinned(agent topic: String) -> Bool { agents.contains(topic) }
 
-    public mutating func toggle(project: String) {
-        if let index = projects.firstIndex(of: project) { projects.remove(at: index) } else { projects.append(project) }
+    /// Pins or unpins a chat's agent, as the server does: a new pin goes last.
+    public mutating func set(agent topic: String, pinned: Bool) {
+        agents.removeAll { $0 == topic }
+        if pinned { agents.append(topic) }
+    }
+
+    /// Pins or unpins a project, as the server does: before the pinned
+    /// project `before`, else last; a pinned one named again with `before`
+    /// moves there, to the end when `before` names no other pinned project.
+    public mutating func set(project: String, pinned: Bool, before: String? = nil) {
+        guard pinned else { return projects.removeAll { $0 == project } }
+        if projects.contains(project) && before == nil { return }
+        projects.removeAll { $0 == project }
+        let at = before.flatMap { name in projects.firstIndex(of: name) } ?? projects.count
+        projects.insert(project, at: at)
     }
 
     /// Chats first, then pinned projects in pin order, then the rest in their
