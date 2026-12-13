@@ -14,6 +14,14 @@ These rules are the owner's: change them only when asked, and add new ones here.
   session, and deleting Chats spares the Master. The new-agent dialog started from Chats,
   or with nothing selected, sends neither project nor folder, so the worker starts a chat.
   Chats across surfaces: [chats.md](chats.md).
+- The default `sort = "steady"` (owner, 2026-12-13; `apps/tui/src/ui/order.rs`) is the
+  contract's List order (`docs/protocol.md`): projects after the Master and Chats pinned,
+  then newest created; in both views a project's vendetta.toml row, its schedules, then
+  agents pinned, declared, live, tabs with no agent, exited (the kit's `KitBand`), each by
+  the manual order, a manager's members so beneath it, a tab's panes in tmux order. Nothing
+  an agent does moves a row. `pins`, `agent_order`, and `created_ms` are read beside
+  `list_agents` and kept in the snapshot. Under activity, name, or status the projects view
+  lists live agents most recently active first, other tabs, then archives newest first.
 - The chooser shows at once (owner, 2026-11-22: under 150 ms): it draws before any
   reply, from what the last chooser saw on the same tmux server
   (`chooser-snapshot.json` beside `chooser.json`, saved after it navigates), then

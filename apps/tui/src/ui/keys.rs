@@ -688,9 +688,10 @@ fn handle(
         }
         Some(Action::Sort) => {
             app.config.sort = match app.config.sort {
+                Sort::Steady => Sort::Activity,
                 Sort::Activity => Sort::Name,
                 Sort::Name => Sort::Status,
-                Sort::Status => Sort::Activity,
+                Sort::Status => Sort::Steady,
             };
             app.rebuild();
         }
@@ -744,6 +745,7 @@ fn handle(
         Some(Action::Restart) => app.restart_mode(),
         Some(Action::Absorb) => app.absorb_mode(),
         Some(Action::Mute) => app.toggle_mark(Mark::Mute, terminals.socket(), true),
+        Some(Action::Pin) => app.toggle_pin(terminals.socket()),
         Some(Action::Keep) => app.toggle_mark(Mark::Keep, terminals.socket(), true),
         Some(Action::Release) => app.release_mode(),
         Some(Action::TeamChoice) => app.team_choice_dialog(terminals),

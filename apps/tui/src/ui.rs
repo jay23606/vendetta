@@ -199,6 +199,8 @@ struct Teams {
     /// This worker's name in its coordinator's fleet (`coordinator_status`);
     /// none off a coordinator, where a host's own agents name no place.
     own_worker: Option<String>,
+    /// The owner's pins and manual order, and when each conversation was created.
+    order: order::Order,
 }
 
 impl Teams {
@@ -366,6 +368,9 @@ impl Teams {
             }
             if let Some(at) = value["deletes_ms"].as_i64() {
                 teams.deletes.insert(key.to_owned(), at);
+            }
+            if let Some(at) = value["created_ms"].as_i64() {
+                teams.order.created.insert(key.to_owned(), at);
             }
             if let Some(at) = value["bridge_stale_ms"].as_i64() {
                 teams.stale.insert(key.to_owned(), at);
@@ -876,6 +881,8 @@ struct App {
     muting: Option<mpsc::Receiver<MarkOutcome>>,
     /// A keep's outcome arrives here.
     keeping: Option<mpsc::Receiver<MarkOutcome>>,
+    /// A pin's outcome arrives here.
+    pinning: Option<mpsc::Receiver<order::PinOutcome>>,
     /// A completed action's outcome, shown in the footer until the next key.
     notice: String,
     /// A completed action's caveat, such as a manager that was not told.
@@ -1330,6 +1337,7 @@ impl App {
             team_change: None,
             muting: None,
             keeping: None,
+            pinning: None,
             notice: String::new(),
             warning: String::new(),
             worker_error: None,
@@ -3667,6 +3675,7 @@ mod chats;
 mod draw;
 mod event_loop;
 mod keys;
+mod order;
 mod rebuild;
 mod screen;
 mod switcher;
@@ -3677,5 +3686,7 @@ pub(crate) use screen::{Keyed, Screen, ScreenContext};
 
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 mod tests;

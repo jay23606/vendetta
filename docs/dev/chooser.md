@@ -6,6 +6,7 @@ Rules for the chooser, `vendetta tui` (`apps/tui`, binary `vendetta-tui`), and t
 
 - `apps/tui/src/ui.rs` and `apps/tui/src/ui/`: the chooser's state and tree; `event_loop.rs` (background reads, polling, capture, drawing, events), `keys.rs` (what keys, pastes, and clicks do), `rebuild.rs` (rows from what the worker lists), `draw.rs` (rendering), and `screen.rs`, the `Screen` trait the dialogs and the tasks and schedules screens implement.
 - `apps/tui/src/config.rs`: `[tui]`, the chooser's settings, with the shared `icons` and `[master]`; the worker ignores `[tui]`.
+- `apps/tui/src/ui/order.rs`: pins and the steady order; `*` pins (`set_pin`).
 - `apps/tui/src/chooser_layout.rs`: `[tui.layout]`, where the chooser's panels go and how big they are.
 - `apps/tui/src/server.rs`: the chooser's connection to the worker's control socket. The chooser uses only wire types (`vendetta-protocol`, `vendetta-schedule`, `vendetta-app-wire`) and shared crates, never the worker's modules; what it needs from the worker is a method.
 - The shared kit (`crates/kit`) words and orders what the apps also show: search folding, task order and labels (through `ui-common`'s task model), schedule run labels, and cron in words.
@@ -84,10 +85,8 @@ These rules are the owner's: change them only when asked, and add new ones here,
   labels. Retain archives across server/boot lifetimes on the same socket; never
   reuse old live tmux IDs. Include boot identity in live matching. Place gray
   archives at recorded project/window indices when empty or shell-only; a new
-  non-shell process takes precedence, with the archive retained in history. The
-  projects view lists a project's vendetta.toml row, then its schedules, then its
-  live agents most recently active first, then its other tabs in order, then its
-  archives most recently active first; each row keeps the rows beneath it.
+  non-shell process takes precedence, with the archive retained in history. A project's
+  rows follow its sort ([chooser-start.md](chooser-start.md)); each keeps the rows beneath it.
   Enter restores and `x` deletes archives in either view, including with the history
   panel hidden. Immediate jump hints use the same opening path; preserve
   `confirm_jumps` and use the configured confirm key, not a separate restore action.
