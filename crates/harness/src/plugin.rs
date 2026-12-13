@@ -151,10 +151,10 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// The file apart from its transcripts that `conversation_title` reads,
-    /// if any: its change asks for the title again.
-    fn title_file(&self) -> Option<PathBuf> {
-        None
+    /// The files apart from its transcripts that `conversation_title` reads:
+    /// a change to any asks for the title again.
+    fn title_files(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
 
     // Sessions.

@@ -256,10 +256,13 @@ impl Plugin for Agy {
         index::entry(&index::data_dir(None)?, id)?.title
     }
 
-    /// agy writes a title into its index some time after the turn that
-    /// earned it, when the transcript may not change again.
-    fn title_file(&self) -> Option<PathBuf> {
-        Some(index::data_dir(None)?.join(index::INDEX))
+    /// agy writes a title into its index as the turn that earned it ends,
+    /// when the transcript may not change again: into its log, the database
+    /// itself at a checkpoint.
+    fn title_files(&self) -> Vec<PathBuf> {
+        index::data_dir(None)
+            .map(|data| index::files(&data))
+            .unwrap_or_default()
     }
 
     // Launch and resume.

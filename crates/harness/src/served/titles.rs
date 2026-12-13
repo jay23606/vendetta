@@ -81,12 +81,16 @@ pub(super) fn titles(
         let Some(path) = kit.open_transcript(&query.path) else {
             continue;
         };
-        let (title, index) = title(kit, &mut indexes, &path, &query.session_id);
+        let (title, mut watch) = title(kit, &mut indexes, &path, &query.session_id);
         // A transcript other than the open file names its title elsewhere:
         // its change asks again.
-        let index = index.or_else(|| (path != query.path).then(|| path.clone()));
-        if let Some(index) = index.filter(|index| !found.watch.contains(index)) {
-            found.watch.push(index);
+        if watch.is_empty() && path != query.path {
+            watch.push(path.clone());
+        }
+        for file in watch {
+            if !found.watch.contains(&file) {
+                found.watch.push(file);
+            }
         }
         if let Some(title) = title {
             found.titles.insert(query.session_id.clone(), title);
@@ -96,24 +100,24 @@ pub(super) fn titles(
 }
 
 /// Read only title metadata, after verifying the exact conversation on the
-/// same open file, and the index it came from, if any.
+/// same open file, and the files it came from besides the transcript.
 fn title(
     kit: &Kit,
     indexes: &mut HashMap<PathBuf, TitleIndex>,
     path: &Path,
     id: &str,
-) -> (Option<String>, Option<PathBuf>) {
+) -> (Option<String>, Vec<PathBuf>) {
     if !crate::safe_session_id(id) {
-        return (None, None);
+        return (None, Vec::new());
     }
     let Some(mut file) = File::open(path)
         .ok()
         .filter(|file| file.metadata().is_ok_and(|metadata| metadata.is_file()))
     else {
-        return (None, None);
+        return (None, Vec::new());
     };
     if kit.session_metadata_file(&mut file, id).is_none() {
-        return (None, None);
+        return (None, Vec::new());
     }
     let (title, index) = match kit.title_index(Some(path)) {
         Some(index) => {
@@ -123,9 +127,9 @@ fn title(
                 .ok()
                 .and_then(|()| read.get(id))
                 .map(|title| title.trim().to_owned());
-            (title, Some(index))
+            (title, vec![index])
         }
-        None => (kit.conversation_title(&mut file, id), kit.title_file()),
+        None => (kit.conversation_title(&mut file, id), kit.title_files()),
     };
     let title = title.filter(|title| {
         !title.is_empty() && title.len() <= 4096 && !title.chars().any(char::is_control)
