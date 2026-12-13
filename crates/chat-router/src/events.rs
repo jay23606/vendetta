@@ -186,6 +186,7 @@ impl Router {
                 | Event::Teams
                 | Event::Order
                 | Event::Pins
+                | Event::ListOrder
                 | Event::Actions
                 | Event::Sandboxes
                 | Event::ProjectFiles

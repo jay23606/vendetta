@@ -118,6 +118,7 @@ pub fn typed_methods() -> Vec<Typed> {
         typed::<rpc::teams::MuteAgents>(),
         typed::<rpc::teams::GetAgentOrder>(),
         typed::<rpc::teams::SetAgentOrder>(),
+        typed::<rpc::teams::GetListOrder>(),
         typed::<rpc::teams::GetPins>(),
         typed::<rpc::teams::SetPin>(),
         typed::<rpc::desktop::OpenProject>(),

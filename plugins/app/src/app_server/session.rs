@@ -48,6 +48,7 @@ pub(super) fn session(
                     harnesses: state.harnesses.clone(),
                     workers: state.workers.clone(),
                     self_worker: state.worker_id.clone(),
+                    list: wire::ChatList::default(),
                 };
                 let copies = state.copies(&events, true);
                 (

@@ -1818,6 +1818,57 @@ export interface WorkerAddress {
 	state: WorkerState;
 }
 
+/**
+ * The groups a project's agents, and each team's members, are listed in,
+ * top to bottom (docs/protocol.md, List order); a chat is in the first that matches.
+ */
+export type ListBand = "pinned" | "declared" | "live" | "exited";
+
+/** One row of a section: a chat, and where it sits. */
+export interface ListRow {
+	/** The chat's topic ID. A chat with several managers has a row beneath each. */
+	topic: string;
+	/**
+	 * How many managers above it the row is listed beneath, 0 to 8; its
+	 * manager is the nearest row above it one level up.
+	 */
+	depth: number;
+	/** The group it sorts in among its siblings; a reorder moves it only within it. */
+	band: ListBand;
+	/**
+	 * On a top-level row of a member none of whose managers share its
+	 * project: its oldest manager's chat, which the row reads "Managed by".
+	 */
+	managed_by?: string;
+	/**
+	 * On a nested row whose chat's project differs from its manager's: the
+	 * row shows the chat's project.
+	 */
+	elsewhere?: boolean;
+}
+
+/** One project's chats in the list. */
+export interface ListSection {
+	/** The group's ID; `ungrouped` for chats in none. */
+	id: string;
+	/** The group's name; `Other` for chats in none. */
+	title: string;
+	/** Its rows in display order, each manager followed by its team at any depth. */
+	rows: ListRow[];
+}
+
+/**
+ * The `list` event: every chat in the order every client shows it
+ * (docs/app-protocol.md, Chat list), whole, replacing the last. The server
+ * computes it; clients never sort it.
+ */
+export interface ChatList {
+	/** The Master's chat, above every section; absent when there is none. */
+	master?: string;
+	/** The projects in order: Chats, pinned projects in pin order, then the rest. */
+	sections?: ListSection[];
+}
+
 /** The `pinned` event: the owner's pins, both lists whole, replacing the last. */
 export interface Pinned {
 	/** Pinned agents' chats, as topic IDs, in the order pinned. */
@@ -1862,8 +1913,8 @@ export interface Snapshot {
 	self_worker?: string;
 	/** The owner's Home Screen pins, as the `home` event carries them. */
 	home?: HomePin[];
-	/** The owner's manual agent order, as topic IDs (`order` event). */
-	order?: string[];
+	/** The chat list in the order every client shows it (`list` event). */
+	list?: ChatList;
 	/** The owner's pins (`pinned` event). */
 	pinned?: Pinned;
 }
@@ -1910,6 +1961,8 @@ export interface Welcome {
 	workers?: WorkerAddress[];
 	/** As the snapshot's. */
 	self_worker?: string;
+	/** The chat list now, as the snapshot's; the missed events follow it. */
+	list?: ChatList;
 }
 
 /** A conversation from Vendetta's activity history. */

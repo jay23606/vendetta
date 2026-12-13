@@ -71,6 +71,8 @@ pub enum Event {
     Order,
     /// The owner's pins changed; reread `pins`.
     Pins,
+    /// The list order the worker computes changed; reread `list_order`.
+    ListOrder,
     /// The actions the worker and plugins offer for keys changed; read them through `actions`.
     Actions,
     /// A submitted prompt was read or dropped; reread `prompts`.
@@ -194,6 +196,7 @@ impl Event {
             Self::Teams => Topic::Teams,
             Self::Order => Topic::Order,
             Self::Pins => Topic::Pins,
+            Self::ListOrder => Topic::ListOrder,
             Self::Actions => Topic::Actions,
             Self::Prompts => Topic::Prompts,
             Self::Schedules => Topic::Schedules,
@@ -240,6 +243,7 @@ pub enum Topic {
     Teams,
     Order,
     Pins,
+    ListOrder,
     Actions,
     Prompts,
     Schedules,

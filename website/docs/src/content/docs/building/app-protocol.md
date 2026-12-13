@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-13
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -73,8 +73,8 @@ together; clients stop recording there and send; `web_push_key`, while
 manage [people](#people); `deflate_stream`: later frames continue one deflate stream (above); `voice_conversation`: a [voice call](#voice-conversation) can start; `worker_outdated`: the admin's devices only, while the worker still runs a binary an install has since replaced, checked every 10 s: clients show a banner on every screen asking to restart it), `harnesses` (below), `groups`, `topics`, each chat's
 20 newest `messages`, `older`, `root_read`, `queues`, `progress` (each chat's [Progress](#progress),
 absent when none has one), `workers` and `self_worker` ([Workers](#workers)), and `home` (the [Home Screen pins](#home-screen-pins),
-absent when there are none), `order` (the manual agent order) and `pinned` (as the event); `welcome` carries the same `epoch`,
-`seq`, `device`, `features`, `harnesses`, `workers`, and `self_worker`. Every later change is an event with a strictly increasing `seq`;
+absent when there are none), `list` (the [chat list](#chat-list)) and `pinned` (as the event); `welcome` carries the same `epoch`,
+`seq`, `device`, `features`, `harnesses`, `workers`, `self_worker`, and `list`. Every later change is an event with a strictly increasing `seq`;
 a `features {features}` event replaces the features while connected, as when a person's
 voice comes from the admin once their link is up, or goes when the admin stops giving it.
 Reconnect with the last `epoch` and `seq`: the server replays missed events, or
@@ -122,10 +122,11 @@ Events (`type`):
 - `workers` `{workers}`: the coordinator's workers changed, or an icon; see [Workers](#workers).
 - `home` `{pins}`: the owner's [Home Screen pins](#home-screen-pins), the whole list, replacing
   the last.
-- `order` `{order}`: the owner's manual agent order as topic IDs, replacing the last.
+- `list` `{master?, sections}`: the [chat list](#chat-list), whole, replacing the last; sent
+  only when it changed.
 - `pinned` `{agents, projects}`: the owner's pins, both lists whole, replacing the last:
-  `agents` topic IDs in the order pinned, `projects` names in pin order. Clients sort by
-  them as [List order](/building/protocol/#teams) says.
+  `agents` topic IDs in the order pinned, `projects` names in pin order. Clients read them
+  for Pin or Unpin and for moving a pinned project, never to sort: the `list` is in order.
 - `projects` `{}`: a project record changed (its name, colour, default place, or checkouts):
   read `agents projects` again.
 - `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?}}`:
@@ -414,6 +415,60 @@ copies it shares a key with. `fixtures/app/` holds generated frame sequences
 with the state clients must reach, and for some, `progress` (the `rev` and
 `responses` chosen messages end with) and `requests` (the `get_message` requests
 the client sends).
+
+### Chat list
+
+The server orders the chat list, so every device and the chooser show the same order
+([List order](/building/protocol/#list-order)); clients show it as given and never sort it. The
+snapshot and `welcome` carry it as `list`, and a `list` event carries it whole again when it
+changed: pinning or unpinning, a manual reorder, an agent starting or exiting, a chat made or
+removed, a team or a project changing. A message, activity, unread messages, or a state
+change that keeps a chat on the same side of exited never sends one.
+
+`list` is `{master?, sections}`. `master` is the Master's chat, above every section: of the
+Master's chats, one not exited first, then the newest created; the others are in no section.
+`sections` are the projects in order (Chats, pinned projects in pin order, then the rest),
+each `{id, title, rows}`: `id` the group's ID, `ungrouped` for chats in none, titled `Other`;
+`title` the group's name. `rows` lists every chat of the section in display order, exited ones
+too, each `{topic, depth, band, managed_by?, elsewhere?}`:
+
+- `depth`, 0 to 8: how many managers above it the row is listed beneath. Its manager is the
+  nearest row above it one level up. A chat with several managers has a row beneath each;
+  members past the eighth level show at the eighth.
+- `band`: `pinned`, `declared`, `live`, or `exited`, the group it sorts in among its
+  siblings: the rows of its depth beneath the same manager row, or the section's top rows.
+- `managed_by`: on a top-level row of a member none of whose managers share its project,
+  its oldest manager's chat. The row reads "Managed by" it, which opens that chat. Such a
+  member also has a row beneath each of its managers, in their sections.
+- `elsewhere`: on a nested row whose chat's project differs from its manager's; the row
+  shows the chat's project.
+
+Clients derive their views from the list, each keeping its order:
+
+- **Hiding exited chats** (the show-exited switch off): a row is hidden when its chat is
+  `exited`, this device is not resuming it, it is no new agent's `start`, and it holds no
+  unread messages. Hidden rows go. A shown row beneath hidden ones moves up to the level
+  beneath its nearest shown manager row, depth 0 when none, and its `elsewhere` is read
+  again: whether its chat's project differs from that row's chat's, or at depth 0 from the
+  section's. A chat shows once among moved rows: a moved row goes, with the rows beneath it,
+  when the same chat has another shown row with no hidden row above it, or an earlier
+  moved row. A section left
+  with no rows goes; the Master always shows.
+- **Search**, over the rows left shown: home matches a chat's title, place, or project name,
+  a project's page its title, ignoring case. A matching row keeps the rows beneath it; a row
+  that does not match stays while a row beneath it matches.
+- **A project's page**: its section's rows, its teams beneath their managers wherever they
+  run. The page splits them into live and ended teams by blocks, each block (a top-level row
+  and the rows beneath it) kept whole.
+- **Resuming**: a chat this device resumes shows Starting in its row; the server's next
+  `list` moves it once its agent runs.
+- Simple mode and History keep their own order: newest activity first.
+
+A manual reorder is `agents` `reorder {topics}`: one row's siblings by topic ID, in their new
+order (the worker's `set_agent_order`); it replies `{}`. A reorder and a pin (`pin`, below)
+change the list on every device; the requesting connection gets the `list` event, when the
+list changed, before the reply. A client keeps its own move until that reply, then shows its
+`list`, so the row never jumps back.
 
 ### Workers
 
@@ -1683,7 +1738,8 @@ event. Typing `/mute` or `/unmute` in the chat does the same.
 `pin {topic, pinned}` (`set_pin`'s `agent`) pins or unpins the agent behind a chat, and
 `projects` `pin {project, pinned, before?}` (`set_pin`'s `project`) a project by its name,
 `before` a pinned project to move or pin it in front of; both reply `{agents, projects}`, and
-every device gets the `pinned` event. Pins are the owner's, kept by the worker (the
+every device gets the `pinned` event and, when the [chat list](#chat-list) changed, the `list`
+event, which reaches the requesting connection before the reply. Pins are the owner's, kept by the worker (the
 coordinator when joined) and the same on every device and the chooser.
 
 `keep {topic, kept}` or `{conversation_key, kept}` (`keep_agents`) keeps a

@@ -330,7 +330,7 @@ impl State {
             workers: self.workers.clone(),
             self_worker: self.worker_id.clone(),
             home: self.home_pins(),
-            order: self.topic_order(),
+            list: wire::ChatList::default(),
             pinned: self.topic_pins(),
         }
     }
@@ -367,8 +367,8 @@ impl State {
             self_worker: Option<&'a str>,
             #[serde(skip_serializing_if = "Vec::is_empty")]
             home: Vec<wire::HomePin>,
-            #[serde(skip_serializing_if = "Vec::is_empty")]
-            order: Vec<String>,
+            #[serde(skip_serializing_if = "wire::ChatList::is_empty")]
+            list: wire::ChatList,
             #[serde(skip_serializing_if = "wire::Pinned::is_empty")]
             pinned: wire::Pinned,
         }
@@ -405,7 +405,7 @@ impl State {
             workers: &self.workers,
             self_worker: self.worker_id.as_deref(),
             home: self.home_pins(),
-            order: self.topic_order(),
+            list: wire::ChatList::default(),
             pinned: self.topic_pins(),
         };
         serde_json::to_string(&frame).expect("wire types serialize")

@@ -2930,6 +2930,74 @@ public struct WireWorkerAddress: Codable, Equatable, Sendable {
 	}
 }
 
+/// The groups a project's agents, and each team's members, are listed in,
+/// top to bottom (docs/protocol.md, List order); a chat is in the first that matches.
+public enum WireListBand: String, Codable, Equatable, Sendable {
+	/// In the owner's pins.
+	case pinned
+	/// A project file declares it.
+	case declared
+	/// Any other not exited.
+	case live
+	case exited
+}
+
+/// One row of a section: a chat, and where it sits.
+public struct WireListRow: Codable, Equatable, Sendable {
+	/// The chat's topic ID. A chat with several managers has a row beneath each.
+	public let topic: String
+	/// How many managers above it the row is listed beneath, 0 to 8; its
+	/// manager is the nearest row above it one level up.
+	public let depth: UInt32
+	/// The group it sorts in among its siblings; a reorder moves it only within it.
+	public let band: WireListBand
+	/// On a top-level row of a member none of whose managers share its
+	/// project: its oldest manager's chat, which the row reads "Managed by".
+	public let managed_by: String?
+	/// On a nested row whose chat's project differs from its manager's: the
+	/// row shows the chat's project.
+	public let elsewhere: Bool?
+
+	public init(topic: String, depth: UInt32, band: WireListBand, managed_by: String?, elsewhere: Bool?) {
+		self.topic = topic
+		self.depth = depth
+		self.band = band
+		self.managed_by = managed_by
+		self.elsewhere = elsewhere
+	}
+}
+
+/// One project's chats in the list.
+public struct WireListSection: Codable, Equatable, Sendable {
+	/// The group's ID; `ungrouped` for chats in none.
+	public let id: String
+	/// The group's name; `Other` for chats in none.
+	public let title: String
+	/// Its rows in display order, each manager followed by its team at any depth.
+	public let rows: [WireListRow]
+
+	public init(id: String, title: String, rows: [WireListRow]) {
+		self.id = id
+		self.title = title
+		self.rows = rows
+	}
+}
+
+/// The `list` event: every chat in the order every client shows it
+/// (docs/app-protocol.md, Chat list), whole, replacing the last. The server
+/// computes it; clients never sort it.
+public struct WireChatList: Codable, Equatable, Sendable {
+	/// The Master's chat, above every section; absent when there is none.
+	public let master: String?
+	/// The projects in order: Chats, pinned projects in pin order, then the rest.
+	public let sections: [WireListSection]?
+
+	public init(master: String?, sections: [WireListSection]?) {
+		self.master = master
+		self.sections = sections
+	}
+}
+
 /// The `pinned` event: the owner's pins, both lists whole, replacing the last.
 public struct WirePinned: Codable, Equatable, Sendable {
 	/// Pinned agents' chats, as topic IDs, in the order pinned.
@@ -2973,12 +3041,12 @@ public struct WireSnapshot: Codable, Equatable, Sendable {
 	public let self_worker: String?
 	/// The owner's Home Screen pins, as the `home` event carries them.
 	public let home: [WireHomePin]?
-	/// The owner's manual agent order, as topic IDs (`order` event).
-	public let order: [String]?
+	/// The chat list in the order every client shows it (`list` event).
+	public let list: WireChatList?
 	/// The owner's pins (`pinned` event).
 	public let pinned: WirePinned?
 
-	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, groups: [WireGroup], topics: [WireTopic], messages: [WireMessage], root_read: String, queues: [WireQueue], progress: [WireAgentProgress]?, older: [String]?, workers: [WireWorkerAddress]?, self_worker: String?, home: [WireHomePin]?, order: [String]?, pinned: WirePinned?) {
+	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, groups: [WireGroup], topics: [WireTopic], messages: [WireMessage], root_read: String, queues: [WireQueue], progress: [WireAgentProgress]?, older: [String]?, workers: [WireWorkerAddress]?, self_worker: String?, home: [WireHomePin]?, list: WireChatList?, pinned: WirePinned?) {
 		self.epoch = epoch
 		self.seq = seq
 		self.device = device
@@ -2994,7 +3062,7 @@ public struct WireSnapshot: Codable, Equatable, Sendable {
 		self.workers = workers
 		self.self_worker = self_worker
 		self.home = home
-		self.order = order
+		self.list = list
 		self.pinned = pinned
 	}
 }
@@ -3050,8 +3118,10 @@ public struct WireWelcome: Codable, Equatable, Sendable {
 	public let workers: [WireWorkerAddress]?
 	/// As the snapshot's.
 	public let self_worker: String?
+	/// The chat list now, as the snapshot's; the missed events follow it.
+	public let list: WireChatList?
 
-	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, workers: [WireWorkerAddress]?, self_worker: String?) {
+	public init(epoch: String, seq: UInt64, device: String, features: WireFeatures, harnesses: [WireHarness]?, workers: [WireWorkerAddress]?, self_worker: String?, list: WireChatList?) {
 		self.epoch = epoch
 		self.seq = seq
 		self.device = device
@@ -3059,6 +3129,7 @@ public struct WireWelcome: Codable, Equatable, Sendable {
 		self.harnesses = harnesses
 		self.workers = workers
 		self.self_worker = self_worker
+		self.list = list
 	}
 }
 

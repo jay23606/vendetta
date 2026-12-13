@@ -226,6 +226,56 @@ pub struct Pins {
     pub projects: Vec<String>,
 }
 
+/// Reads the agents in the list order every client shows (docs/protocol.md,
+/// List order), as the worker computes it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetListOrder {}
+
+request!(GetListOrder = "list_order" => ListOrder);
+
+/// Every agent `list_agents` lists and every conversation `list_history` lists
+/// that no live agent holds, in display order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct ListOrder {
+    /// The Master's key, above every section; absent when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master: Option<String>,
+    /// The projects in order: Chats, pinned projects in pin order, then the rest.
+    #[serde(deserialize_with = "super::lenient")]
+    pub sections: Vec<ListOrderSection>,
+}
+
+/// One project's agents in the list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ListOrderSection {
+    /// The project's name, as `list_agents` gives it; empty for agents in none.
+    pub project: String,
+    /// Its rows in display order, each manager followed by its team at any depth.
+    pub rows: Vec<ListOrderRow>,
+}
+
+/// One row of a section: an agent, and where it sits.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ListOrderRow {
+    /// Its conversation key, else its process key. An agent with several
+    /// managers has a row beneath each.
+    pub key: String,
+    /// How many managers above it the row is listed beneath, 0 to 8; its
+    /// manager is the nearest row above it one level up.
+    pub depth: u32,
+    /// The group it sorts in among its siblings; a reorder moves it only within it.
+    pub band: vendetta_app_wire::ListBand,
+    /// On a top-level row of a member none of whose managers share its
+    /// project: its oldest manager's key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_by: Option<String>,
+    /// On a nested row whose agent's project differs from its manager's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
+}
+
 /// The conversations muted or unmuted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
