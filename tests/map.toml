@@ -1867,7 +1867,7 @@ tier = "deploy"
 paths = ["plugins/harness-agy/**", "crates/harness/src/served/**", "crates/harness/src/plugin.rs", "crates/harness/src/rpc.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/screen_prompts.rs", "crates/agents/src/agents/screen_input.rs", "tests/agy_live.py"]
 before = ["itest"]
 needs = "agy"
-note = "The real agy (signed in; skipped when absent) under an owned worker with Vendetta's plugin in its own workspace: listed idle from its hooks with the owner note given, a turn's reply read, its question and a permission prompt answered from the dialog, a broken vendetta:// link sent back once, an interrupt read idle off its transcript, its title read from agy's index while it runs; a second, unattended agy: first prompt after its splash, interrupts that kill background tasks (#520), queued and lost sends, a 34-column pane with a view under its prompt, effort switch, restart, resume with its title, delete."
+note = "The real agy (signed in; skipped when absent) under an owned worker with Vendetta's plugin in its own workspace: listed idle from its hooks with the owner note given, a turn's reply read, its question and a permission prompt answered from the dialog, a broken vendetta:// link sent back once, an interrupt read idle off its transcript, its title read from agy's index while it runs; a second, unattended agy: first prompt after its splash, interrupts that kill background tasks (#520), queued and lost sends, a 33-column pane with a view under its prompt, a long multi-line send, and two sends mid-turn queued cut short then joined into one prompt, each taken and read, effort switch, restart, resume with its title, delete."
 
 [[test]]
 run = "python3 tests/omp_approval.py"
