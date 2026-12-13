@@ -447,7 +447,7 @@ id no harness has as the id itself with their generic agent icon.
   idle one's is read every 10 s, and reads running while it shows work); its
   `interrupt_agent` types the keys the harness reads off the screen one at a time until nothing
   runs, and a `send_message` it cannot find on the screen after typing is an error, not
-  `submitted`),
+  `submitted`, as is a `set_agent_choice` command it refuses or never takes, not `changed`),
   `idle_until_recorded` (its first status record comes with its first prompt: until one, its
   process reads idle, "Ready for a prompt"), `system_instructions` (its extension
   or Mod adds the owner's workflows to each root session's system prompt; otherwise the worker

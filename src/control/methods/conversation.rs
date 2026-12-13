@@ -875,7 +875,7 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
             Ok(target) => target,
             Err(reason) => return reject(reason),
         };
-        let (_, current) = control.resolve(&id)?;
+        let (pane, current) = control.resolve(&id)?;
         let start = control
             .agents
             .get(&id)
@@ -883,7 +883,25 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
             .start
             .clone();
         match target {
-            Some(target) => target.submit(command)?,
+            // A harness that shows where typed text went confirms the command
+            // was taken, and not refused.
+            Some(target) => {
+                let before = vendetta_agents::agents::screen_input::before(
+                    &current,
+                    pane.as_ref(),
+                    &*control.terminals,
+                    command,
+                );
+                target.submit(command)?;
+                vendetta_agents::agents::screen_input::confirm(
+                    &current,
+                    pane.as_ref(),
+                    &*control.terminals,
+                    &*target,
+                    command,
+                    before,
+                )?;
+            }
             None => {
                 match vendetta_agents::agents::interactive::send_text(
                     &current, &start, command, false, None,

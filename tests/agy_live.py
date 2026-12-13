@@ -32,7 +32,8 @@ owner's agents run, has every control the apps give it checked end to end:
 - in a narrow pane (34 columns) it reads, takes sends, closes the `?` help
   for one, and an interrupt kills its task through the cut-short `/tasks`;
 - a send agy never takes (its process frozen) is an error, never submitted;
-- an effort switch reaches its footer; a restart and a close then resume
+- an effort switch reaches its footer; a model agy refuses, or a switch it
+  never takes (frozen), is an error, not `changed`; a restart and a close then resume
   keep its conversation and take a send;
 - with a background task running, an interrupt lets `delete_agent` delete it.
 
@@ -471,6 +472,20 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
                      lambda: f'The effort did not change:\n{screen2()}', timeout=20)
             turn2('Reply with the single word PLUM and nothing else.', 'PLUM')
             print('PASS an effort switch reaches its footer and it still answers')
+
+            # A switch agy refuses, or never takes, is an error, never `changed` (#521).
+            refused = call2('set_agent_choice', {'model': 'no-such-model'}, error=True, timeout=60)
+            assert 'Invalid model' in json.dumps(refused), (refused, screen2())
+            subprocess.run(['systemctl', '--user', 'freeze', f'{scope}.scope'], check=True, env=systemd, timeout=10)
+            try:
+                lost = call2('set_agent_choice', {'effort': 'high'}, error=True, timeout=60)
+            finally:
+                subprocess.run(['systemctl', '--user', 'thaw', f'{scope}.scope'], env=systemd, timeout=10)
+            assert 'did not take /effort' in json.dumps(lost), lost
+            # Once it runs again it reads what was typed.
+            wait_for(lambda: screen2().rstrip().splitlines()[-1].rstrip().endswith('high'),
+                     lambda: f'The typed effort never applied:\n{screen2()}', timeout=20)
+            print('PASS a model agy refuses and a switch it never takes are errors, not changed')
 
             # A restart keeps its conversation.
             session = agent2()['session_id']

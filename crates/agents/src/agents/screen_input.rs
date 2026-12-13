@@ -19,6 +19,9 @@ const TYPED_WAIT: Duration = Duration::from_secs(8);
 /// How long a prompt may sit unsent in the prompt box before Enter again.
 const UNSENT_GRACE: Duration = Duration::from_millis(1500);
 const POLL: Duration = Duration::from_millis(100);
+/// How long a typed command's changed screen shows no answer before it counts
+/// as taken.
+const COMMAND_SETTLE: Duration = Duration::from_secs(2);
 
 fn harness(agent: &Agent) -> Option<crate::agents::harness_link::HarnessLink> {
     crate::agents::harness::capabilities(agent.provider.as_str())
@@ -136,8 +139,10 @@ pub fn confirm(
     let (Some((earlier, was)), Some(pane), Some(link)) = (before, pane, harness(agent)) else {
         return Ok(());
     };
+    let command = text.trim_start().starts_with('/');
     let started = Instant::now();
     let mut unsent_since: Option<Instant> = None;
+    let mut unshown_since: Option<Instant> = None;
     let mut entered = false;
     loop {
         let screen = host.capture(pane, 0)?;
@@ -145,10 +150,22 @@ pub fn confirm(
             // Its screen no longer tells (a picker the prompt opened).
             return Ok(());
         };
-        match typed {
+        let new = typed != was || screen != earlier;
+        match &typed {
             // An identical earlier prompt shows the same: a new screen is this one.
-            Typed::Queued | Typed::Submitted if typed != was || screen != earlier => {
+            Typed::Queued | Typed::Submitted if new => {
                 return Ok(());
+            }
+            Typed::Rejected(why) if new => {
+                let name = text.split_whitespace().next().unwrap_or(text);
+                bail!("The agent refused {name}: {why}");
+            }
+            // A command that redraws its screen (`/clear`) leaves no line of
+            // its own: a changed screen that shows none for a while took it.
+            Typed::Absent if command && screen != earlier => {
+                if unshown_since.get_or_insert_with(Instant::now).elapsed() >= COMMAND_SETTLE {
+                    return Ok(());
+                }
             }
             Typed::InPrompt => {
                 let since = *unsent_since.get_or_insert_with(Instant::now);
@@ -161,11 +178,19 @@ pub fn confirm(
             _ => unsent_since = None,
         }
         if started.elapsed() >= TYPED_WAIT {
-            bail!(if typed == Typed::InPrompt {
-                "The agent did not take the message: it sits unsent in its prompt"
+            let what = if command {
+                text.split_whitespace().next().unwrap_or(text)
             } else {
-                "The agent did not take the message: its screen shows no sign of it"
-            });
+                "the message"
+            };
+            bail!(
+                "The agent did not take {what}: {}",
+                if typed == Typed::InPrompt {
+                    "it sits unsent in its prompt"
+                } else {
+                    "its screen shows no sign of it"
+                }
+            );
         }
         std::thread::sleep(POLL);
     }

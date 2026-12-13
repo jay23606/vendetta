@@ -57,7 +57,7 @@ pub enum InterruptStep {
 }
 
 /// Where text typed into an agent's prompt is, read off its screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Typed {
     /// Still in its prompt, unsent.
@@ -68,6 +68,8 @@ pub enum Typed {
     Submitted,
     /// Nowhere on the screen.
     Absent,
+    /// A command it took and refused, as it says why.
+    Rejected(String),
 }
 /// The account's rate-limit windows as Claude's responses reported them, each
 /// as of when its value last changed, and what the session has cost so far.

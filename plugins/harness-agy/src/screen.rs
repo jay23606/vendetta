@@ -301,10 +301,49 @@ pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
     let newest = (0..above.len())
         .rev()
         .find(|&at| above[at].starts_with("> "));
+    // A command shows its name alone (`> /effort`), its result under it.
+    if let Some(name) = text
+        .split_whitespace()
+        .next()
+        .filter(|name| name.starts_with('/'))
+    {
+        let Some(at) = newest.filter(|&at| above[at][2..].trim() == name || starts(at, "> "))
+        else {
+            return Some(Typed::Absent);
+        };
+        return Some(command_result(&above[at + 1..]));
+    }
     if newest.is_some_and(|at| starts(at, "> ")) {
         return Some(Typed::Submitted);
     }
     Some(Typed::Absent)
+}
+
+/// What agy answered a command, from the lines under it: `⎿  Effort set to
+/// medium` takes it, `⎿  Invalid effort "x" (valid: …)` refuses it. No
+/// answer yet is still absent.
+fn command_result(under: &[&str]) -> Typed {
+    let Some(answer) = under
+        .first()
+        .and_then(|line| line.trim_start().strip_prefix('\u{23bf}'))
+    else {
+        return Typed::Absent;
+    };
+    let said: String = std::iter::once(answer)
+        .chain(under[1..].iter().copied().take_while(|line| {
+            line.starts_with("  ") && !line.trim_start().starts_with('\u{23bf}')
+        }))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if ["Invalid", "Unknown", "Error", "Failed", "Usage"]
+        .iter()
+        .any(|refusal| said.starts_with(refusal))
+    {
+        Typed::Rejected(said.chars().take(300).collect())
+    } else {
+        Typed::Submitted
+    }
 }
 
 /// Text without its whitespace, which agy's wrapping moves.
@@ -615,5 +654,33 @@ mod tests {
             Some(Typed::Submitted)
         );
         assert_eq!(typed("Signing in...", text), None);
+        // A command shows its name alone, and agy's answer under it.
+        let set = screen(
+            "> hi\n> /effort\n  \u{23bf}  Effort set to medium",
+            ">",
+            &[],
+            IDLE,
+        );
+        assert_eq!(typed(&set, "/effort medium"), Some(Typed::Submitted));
+        let refused = screen(
+            "> hi\n> /model\n  \u{23bf}  Invalid model \"x\" (available: gemini-4-neon-high,\n     gemini-4-neon-low)",
+            ">",
+            &[],
+            IDLE,
+        );
+        assert_eq!(
+            typed(&refused, "/model x"),
+            Some(Typed::Rejected(
+                "Invalid model \"x\" (available: gemini-4-neon-high, gemini-4-neon-low)".into()
+            ))
+        );
+        assert_eq!(
+            typed(&screen("> hi\n> /effort", ">", &[], IDLE), "/effort high"),
+            Some(Typed::Absent)
+        );
+        assert_eq!(
+            typed(&screen("> hi", ">", &[], IDLE), "/effort high"),
+            Some(Typed::Absent)
+        );
     }
 }
