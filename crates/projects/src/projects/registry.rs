@@ -1737,7 +1737,7 @@ mod tests {
             origin: Some("https://git.example.dev/o/company".into()),
             ..ProjectRecord::default()
         };
-        assert!(merge_in(&state, "lab", &[own.clone()], 4).unwrap());
+        assert!(merge_in(&state, "lab", std::slice::from_ref(&own), 4).unwrap());
         let records = records_in(&state, 5, None, false, None, no_temp()).unwrap();
         let company = records.iter().find(|r| r.id == host.id).unwrap();
         let places: Vec<&str> = company.checkouts.iter().map(|c| c.place.as_str()).collect();
@@ -1753,7 +1753,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(merge_in(&state, "lab", &[own.clone()], 5).unwrap());
+        assert!(merge_in(&state, "lab", std::slice::from_ref(&own), 5).unwrap());
         let records = records_in(&state, 5, None, false, None, no_temp()).unwrap();
         let company = records.iter().find(|r| r.id == host.id).unwrap();
         assert_eq!(company.default_place, HOST);
