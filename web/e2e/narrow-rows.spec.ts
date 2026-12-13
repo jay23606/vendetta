@@ -1,4 +1,4 @@
-// Chat rows in a narrow sidebar: each title stays whole (on two lines if it must) before any mark,
+// Chat rows in a narrow sidebar: each title keeps one line, cut with an ellipsis only after the marks give way,
 // the project's sandbox is left to its header, and nothing on a row is cut at its right edge.
 import { type Page, expect } from "@playwright/test";
 import { MOCK, open, test } from "./helpers";
@@ -13,7 +13,7 @@ async function crowded(page: Page, width: number) {
   await expect(page.locator(".sidebar .row", { hasText: "Checkout form" })).toBeVisible({ timeout: 20_000 });
 }
 
-/** Every row titled one of `titles`: its title whole and at least 12 characters wide, and nothing past its edges. */
+/** Every row titled one of `titles`: its title on one line and at least 12 characters wide, and nothing past its edges. */
 async function checkRows(page: Page, titles: string[]) {
   const rows = await page.evaluate((titles) => {
     const found = [...document.querySelectorAll<HTMLElement>(".sidebar .row")].filter((row) => titles.includes(row.querySelector(".row__title")?.textContent ?? ""));
@@ -31,7 +31,7 @@ async function checkRows(page: Page, titles: string[]) {
       const cut = [...row.querySelectorAll<HTMLElement>(".row__marks, .row__end, .row__bottom, .row__time, .badge:not([data-count=\"1\"])")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className.toString());
       return {
         title: title.textContent,
-        clamped: title.scrollHeight > title.clientHeight + 1 || title.scrollWidth > title.clientWidth + 1,
+        wrapped: title.getBoundingClientRect().height > parseFloat(getComputedStyle(title).lineHeight) * 1.5,
         narrow: title.getBoundingClientRect().width + 1 < Math.min(12 * ch, title.scrollWidth),
         outside,
         cut,
@@ -39,14 +39,14 @@ async function checkRows(page: Page, titles: string[]) {
     });
   }, titles);
   expect(rows.map((r) => r.title).sort()).toEqual([...titles].sort());
-  for (const row of rows) expect(row, row.title ?? "").toMatchObject({ clamped: false, narrow: false, outside: [], cut: [] });
+  for (const row of rows) expect(row, row.title ?? "").toMatchObject({ wrapped: false, narrow: false, outside: [], cut: [] });
   // No sideways scroll anywhere in the list.
   expect(await page.locator(".sidebar .list").first().evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 }
 
 // The narrowest sidebar (280px), a middle one, its widest at this size, a wide screen's, and a phone's.
 for (const width of [1280, 1650, 1900, 2400, 390]) {
-  test(`at ${width}px, every row keeps its whole title and nothing past its edge, in the tree and a project`, async ({ page }) => {
+  test(`at ${width}px, every row keeps its title on one line and nothing past its edge, in the tree and a project`, async ({ page }) => {
     test.slow();
     await crowded(page, width);
     await checkRows(page, TITLES);

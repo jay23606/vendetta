@@ -390,7 +390,7 @@
   min-width: 0;
 }
 /*
- * The title line: the title takes its room first and wraps to a second line rather than cut short;
+ * The title line: the title takes its room first, on one line cut with an ellipsis;
  * the marks after it give way first, then the pin and unread count at its end, which never clip.
  * Everything beside the title sits on its first line.
  */
@@ -398,14 +398,13 @@
   --row-line: calc(var(--q-row-title) * 1.35);
   align-items: flex-start;
 }
+/* One line, cut with an ellipsis, as iOS keeps it. */
 .row__title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 500;
   font-size: var(--q-row-title);
   line-height: 1.35;
