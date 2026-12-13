@@ -427,6 +427,7 @@ so is 1–9.
 | `talkToMaster` | Talk to Master | v |
 | `markAllRead`, `markRead` | Mark every chat / this chat as read | R, Alt+r |
 | `nextChat`, `previousChat` | The next / previous chat | Alt+Down and J, Alt+Up and K |
+| `moveUp`, `moveDown` | Move the chat up / down in its list | Shift+Up and Alt+k, Shift+Down and Alt+j |
 | `nextWaiting`, `previousWaiting` | The next / previous chat needing you | Alt+Shift+Down and Tab, Alt+Shift+Up and Shift+Tab |
 | `focusComposer` | The message box | Enter |
 | `sendDraft` | Send the draft from outside the box | Shift+Enter, Ctrl+s |

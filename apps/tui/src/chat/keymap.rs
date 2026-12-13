@@ -747,6 +747,24 @@ mod tests {
     }
 
     #[test]
+    fn docs_list_every_terminal_key() {
+        let docs = include_str!("../../../../docs/chooser.md");
+        for (id, _, _, keys) in TERMINAL {
+            let named = format!("`{id}`");
+            let row = docs
+                .lines()
+                .find(|line| {
+                    let first = line.split('|').nth(1).unwrap_or_default();
+                    first.split(',').any(|name| name.trim() == named)
+                })
+                .unwrap_or_else(|| panic!("docs/chooser.md lacks {id}"));
+            for key in *keys {
+                assert!(row.contains(key), "docs/chooser.md's {id} row lacks {key}");
+            }
+        }
+    }
+
+    #[test]
     fn defaults_follow_the_kits_table() {
         let keys = ChatKeys::default();
         // Every kit action but voice's command has its keys.
