@@ -70,7 +70,9 @@ fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
         .events_after(&epoch, seq)
         .unwrap()
         .iter()
-        .map(|event| serde_json::from_str::<Value>(event).unwrap()["topic"].clone())
+        .map(|event| serde_json::from_str::<Value>(event).unwrap())
+        .filter(|event| event["type"] == "topic")
+        .map(|event| event["topic"].clone())
         .collect();
     assert_eq!(shown.len(), 2, "{shown:?}");
     let by_id = |id: &str| {
@@ -106,7 +108,9 @@ fn a_chats_team_place_shows_on_its_topic_and_changes_reemit_it() {
         .events_after(&epoch, seq)
         .unwrap()
         .iter()
-        .map(|event| serde_json::from_str::<Value>(event).unwrap()["topic"].clone())
+        .map(|event| serde_json::from_str::<Value>(event).unwrap())
+        .filter(|event| event["type"] == "topic")
+        .map(|event| event["topic"].clone())
         .collect();
     assert_eq!(released.len(), 1);
     assert_eq!(released[0]["id"], member.as_str());

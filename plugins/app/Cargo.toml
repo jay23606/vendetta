@@ -36,6 +36,7 @@ vendetta-app-wire = { path = "../../crates/app-wire" }
 vendetta-chat-router = { path = "../../crates/chat-router" }
 vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-kit = { path = "../../crates/kit" }
+vendetta-list-order = { path = "../../crates/list-order" }
 vendetta-media = { path = "../../crates/media" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-transcription = { path = "../../crates/transcription" }

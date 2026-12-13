@@ -164,6 +164,8 @@ fn jobs_and_the_people_overview_reach_devices_as_the_worker_changes_them() {
         f["type"] == "people_overview" && f["value"]["everyone"]["line"] == "writing-plans"
     });
     assert_eq!(pushed["value"]["me"]["name"], "georgi");
+    // Overviews sent before it, as the one a slow worker's first read gave, are past.
+    seen.retain(|f| f["type"] != "people_overview");
     worker.emit("sharing");
     jobs.lock().unwrap().line = "reviewing".into();
     worker.emit("sharing");

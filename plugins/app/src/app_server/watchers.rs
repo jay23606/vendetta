@@ -543,3 +543,87 @@ pub(super) fn feed_notice(shared: &Shared) -> Option<String> {
         }
     }
 }
+
+/// The list's projects without chats are read at most this often.
+const KNOWN_PROJECTS_EVERY: Duration = Duration::from_secs(2);
+
+/// Gives the hub the projects home lists with no chats (`list.rs`): this
+/// person's sandbox projects, the history's, and the project files', read
+/// again when the worker announces any changed.
+pub(super) fn watch_known_projects(shared: Arc<Shared>) -> Result<()> {
+    use vendetta_protocol::Topic;
+    thread::Builder::new()
+        .name("app-list-projects".into())
+        .spawn(move || {
+            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut read: Option<Instant> = None;
+            while !shared.stop.load(Ordering::Acquire) {
+                let Some(fresh) = resubscribe(
+                    &shared,
+                    &mut events,
+                    &[Topic::Sandboxes, Topic::History, Topic::ProjectFiles],
+                ) else {
+                    continue;
+                };
+                let client = events.as_ref().expect("connected");
+                if !fresh {
+                    match client.next_event(Duration::from_secs(1)) {
+                        Ok(Some(_)) => {}
+                        Ok(None) => continue,
+                        Err(_) => {
+                            events = None;
+                            continue;
+                        }
+                    }
+                    // A burst of changes is read once.
+                    if let Some(at) = read {
+                        thread::sleep(KNOWN_PROJECTS_EVERY.saturating_sub(at.elapsed()));
+                    }
+                    if client.drain_events().is_err() {
+                        events = None;
+                        continue;
+                    }
+                }
+                read = Some(Instant::now());
+                // A part the worker does not answer keeps what was read last.
+                let mut known = shared.hub.lock().known_projects();
+                known_projects(client, &mut known);
+                shared.hub.lock().set_known_projects(known);
+                shared.hub.changed.notify_all();
+            }
+        })?;
+    Ok(())
+}
+
+/// The projects home lists with no chats, as the worker knows them: each
+/// part it answers replaces `known`'s.
+fn known_projects(client: &vendetta_protocol::Client, known: &mut crate::app::list::KnownProjects) {
+    if let Ok(listed) = client.request_timeout(
+        &vendetta_protocol::rpc::people::SandboxProjects::default(),
+        CALL_TIMEOUT,
+    ) {
+        known.sandboxes = listed.projects.into_iter().map(|p| p.name).collect();
+    }
+    if let Ok(listed) = client.call_timeout("list_history", json!({}), CALL_TIMEOUT) {
+        let mut entries = super::projections::history_entries(&listed["entries"]);
+        entries
+            .retain(|entry| entry.state == wire::TopicState::Exited && !entry.project.is_empty());
+        entries.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+        known.history.clear();
+        for entry in entries {
+            if !known.history.contains(&entry.project) {
+                known.history.push(entry.project);
+            }
+        }
+    }
+    if let Ok(files) = client.call_timeout("project_files", json!({}), CALL_TIMEOUT) {
+        known.files.clear();
+        for file in files["files"].as_array().into_iter().flatten() {
+            if let Some(project) = file["project"].as_str().filter(|p| !p.is_empty())
+                && !known.files.iter().any(|p| p == project)
+            {
+                known.files.push(project.to_owned());
+            }
+        }
+    }
+}

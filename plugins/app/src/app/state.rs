@@ -163,6 +163,7 @@ pub(super) fn subject(event: &Value) -> Option<String> {
         "tasks" => return Some("tasks".into()),
         "project_files" => return Some("project_files".into()),
         "home" => return Some("home".into()),
+        "list" => return Some("list".into()),
         _ => return None,
     };
     Some(format!("{family} {id}"))
@@ -231,6 +232,14 @@ impl State {
     }
 
     pub(crate) fn emit(&mut self, event: Value) {
+        let moves = Self::moves_the_list(&event);
+        self.emit_event(event);
+        if moves {
+            self.list_moved();
+        }
+    }
+
+    fn emit_event(&mut self, event: Value) {
         self.seq += 1;
         let mut event = event;
         event["seq"] = json!(self.seq);
@@ -330,7 +339,7 @@ impl State {
             workers: self.workers.clone(),
             self_worker: self.worker_id.clone(),
             home: self.home_pins(),
-            list: wire::ChatList::default(),
+            list: self.list.clone(),
             pinned: self.topic_pins(),
         }
     }
@@ -405,7 +414,7 @@ impl State {
             workers: &self.workers,
             self_worker: self.worker_id.as_deref(),
             home: self.home_pins(),
-            list: wire::ChatList::default(),
+            list: self.list.clone(),
             pinned: self.topic_pins(),
         };
         serde_json::to_string(&frame).expect("wire types serialize")

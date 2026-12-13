@@ -4,32 +4,8 @@ use super::*;
 
 impl State {
     pub(crate) fn wire_topic(&self, topic: &TopicMeta) -> wire::Topic {
-        let (state, name) = parse_name(&topic.name);
-        // A starting chat is starting until its agent is ready, or exited once its start failed.
-        let state = match &topic.start {
-            Some(start) if start.phase == wire::StartPhase::Failed => TopicState::Exited,
-            Some(_) => TopicState::Starting,
-            // Ready, and the router has not bound it yet: working on its
-            // first message, or waiting for the owner's.
-            // Its agent exited before the router bound it.
-            None if topic.launch.as_ref().is_some_and(|launch| launch.exited) => TopicState::Exited,
-            None if topic.launch.is_some() => {
-                if self
-                    .starts
-                    .get(&topic.id)
-                    .is_some_and(|run| run.message.is_some())
-                {
-                    TopicState::Running
-                } else {
-                    TopicState::Idle
-                }
-            }
-            // The worker's newest state, before the router's name shows it.
-            None => self
-                .live_states
-                .get(&topic.id)
-                .map_or(state, |live| live.state),
-        };
+        let (_, name) = parse_name(&topic.name);
+        let state = self.topic_state(topic);
         // The router names a chat `PROJECT / TITLE` by its project's name.
         let project = topic
             .group
@@ -126,11 +102,43 @@ impl State {
         }
     }
 
+    /// A chat's state as devices see it: a starting chat is starting until
+    /// its agent is ready, then the worker's newest state before the router's
+    /// name shows it.
+    pub(crate) fn topic_state(&self, topic: &TopicMeta) -> TopicState {
+        let (state, _) = parse_name(&topic.name);
+        // A starting chat is starting until its agent is ready, or exited once its start failed.
+        match &topic.start {
+            Some(start) if start.phase == wire::StartPhase::Failed => TopicState::Exited,
+            Some(_) => TopicState::Starting,
+            // Ready, and the router has not bound it yet: working on its
+            // first message, or waiting for the owner's.
+            // Its agent exited before the router bound it.
+            None if topic.launch.as_ref().is_some_and(|launch| launch.exited) => TopicState::Exited,
+            None if topic.launch.is_some() => {
+                if self
+                    .starts
+                    .get(&topic.id)
+                    .is_some_and(|run| run.message.is_some())
+                {
+                    TopicState::Running
+                } else {
+                    TopicState::Idle
+                }
+            }
+            // The worker's newest state, before the router's name shows it.
+            None => self
+                .live_states
+                .get(&topic.id)
+                .map_or(state, |live| live.state),
+        }
+    }
+
     /// A chat's managers' chats, oldest first: the core's teams, else, for a
     /// chat they do not place yet, its agent's listing, else, for a new
     /// agent's chat not bound yet, the manager whose team it joins. A new
     /// member shows under its manager from its first `topic` event.
-    fn topic_managers(&self, topic: &TopicMeta) -> Vec<String> {
+    pub(super) fn topic_managers(&self, topic: &TopicMeta) -> Vec<String> {
         let shown = |manager: &String| self.persisted.topics.contains_key(manager);
         if let Some(place) = self.teams.get(&topic.id)
             && !place.managers.is_empty()
@@ -441,6 +449,12 @@ impl State {
     /// device gets the `topic` event of each chat whose muted or kept flag,
     /// or auto-delete time, changed.
     pub(crate) fn set_chats(&mut self, chats: Vec<BoundChat>) {
+        self.hold_list();
+        self.set_chats_held(chats);
+        self.release_list();
+    }
+
+    fn set_chats_held(&mut self, chats: Vec<BoundChat>) {
         self.chats.clear();
         let mut muted = HashSet::new();
         let mut kept = HashSet::new();
@@ -736,8 +750,8 @@ impl State {
         self.sync_pins();
     }
 
-    /// Replaces the canonical conversation-key order from the worker and emits
-    /// an `order` event if the mapped topic-ID order changed.
+    /// Replaces the canonical conversation-key order from the worker; the
+    /// list follows when the mapped topic-ID order changed.
     pub(crate) fn set_order(&mut self, keys: Vec<String>) {
         self.order_keys = keys;
         self.sync_order();
@@ -797,11 +811,13 @@ impl State {
         }
     }
 
+    /// The manual order moves rows only through the list: devices get no
+    /// order of their own.
     fn sync_order(&mut self) {
         let next = self.topic_order();
         if next != self.shown_order {
-            self.shown_order.clone_from(&next);
-            self.emit(json!({"type": "order", "order": next}));
+            self.shown_order = next;
+            self.list_moved();
         }
     }
 
@@ -1057,6 +1073,12 @@ impl State {
     /// conversation key: chats whose shown state changes go to devices at
     /// once, ahead of the router's saved rename.
     pub(crate) fn set_live_states(&mut self, states: &HashMap<String, Live>) {
+        self.hold_list();
+        self.set_live_states_held(states);
+        self.release_list();
+    }
+
+    fn set_live_states_held(&mut self, states: &HashMap<String, Live>) {
         let live: HashMap<String, Live> = self
             .conversation_keys
             .iter()
@@ -1094,6 +1116,12 @@ impl State {
     }
 
     pub(crate) fn set_teams(&mut self, teams: HashMap<String, Placement>) {
+        self.hold_list();
+        self.set_teams_held(teams);
+        self.release_list();
+    }
+
+    fn set_teams_held(&mut self, teams: HashMap<String, Placement>) {
         let changed: Vec<String> = self
             .teams
             .keys()

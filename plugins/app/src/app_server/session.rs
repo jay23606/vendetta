@@ -37,7 +37,8 @@ pub(super) fn session(
     let waker = shared.hub.lock().wakers.register(connection)?;
     let _registered = Registered(shared, connection);
     let (first, missed, copies, mut cursor) = {
-        let state = shared.hub.lock();
+        let mut state = shared.hub.lock();
+        state.flush_list();
         match state.events_after(epoch, cursor) {
             Some(events) => {
                 let welcome = wire::Welcome {
@@ -48,7 +49,7 @@ pub(super) fn session(
                     harnesses: state.harnesses.clone(),
                     workers: state.workers.clone(),
                     self_worker: state.worker_id.clone(),
-                    list: wire::ChatList::default(),
+                    list: state.chat_list().clone(),
                 };
                 let copies = state.copies(&events, true);
                 (
@@ -150,6 +151,7 @@ pub(super) fn session(
         }
         let (events, copies, direct, resync) = {
             let mut state = shared.hub.lock();
+            state.flush_list();
             if state.epoch != epoch {
                 epoch = state.epoch.clone();
             }

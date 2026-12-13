@@ -1250,3 +1250,89 @@ fn pin_names_a_chats_conversation_or_a_project_to_the_worker() {
         ]
     );
 }
+
+/// A reorder and a pin move the list on every device; the connection that
+/// asked gets the moved list before the reply, so its own move never jumps back.
+#[test]
+fn the_moved_list_comes_before_the_reorder_and_pin_replies() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let _calls = fake_control(socket_path.clone(), |method, params| match method {
+        "set_agent_order" => Some(Ok(json!({"order": params["agents"]}))),
+        "set_pin" => Some(Ok(json!({"agents": [params["agent"]], "projects": []}))),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let first = app.create("✓ omp / First", None).unwrap().thread.unwrap();
+    let second = app.create("✓ omp / Second", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-native-owner.json"),
+        json!({"topics":[
+            {"conversation_key":"conv-first","destination":{"channel":"app","thread":first}},
+            {"conversation_key":"conv-second","destination":{"channel":"app","thread":second}},
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    fixture.hub.lock().set_chats(vec![
+        crate::app::BoundChat {
+            topic: first.clone(),
+            conversation_key: "conv-first".into(),
+            ..Default::default()
+        },
+        crate::app::BoundChat {
+            topic: second.clone(),
+            conversation_key: "conv-second".into(),
+            ..Default::default()
+        },
+    ]);
+    let (mut socket, _, snapshot) = pair(&fixture);
+    // Frames up to `reply`'s, and the last list among them.
+    let until_reply = |socket: &mut Client, reply: &str| -> (Option<Value>, Value) {
+        let mut list = None;
+        for _ in 0..50 {
+            let frame = next(socket);
+            if frame["type"] == "list" {
+                list = Some(frame);
+            } else if frame["type"] == reply {
+                return (list, frame);
+            } else {
+                assert_ne!(frame["type"], "error", "{frame}");
+            }
+        }
+        panic!("no {reply}");
+    };
+    let order = |list: &Value| -> Vec<String> {
+        list["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|s| s["rows"].as_array().unwrap().clone())
+            .map(|row| row["topic"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // Each reorder moves them from where the snapshot shows them.
+    let shown = order(&snapshot["list"]);
+    let (top, next_one) = (&shown[0], &shown[1]);
+    for (request, topics) in [("r1", [next_one, top]), ("r2", [top, next_one])] {
+        write(
+            &mut socket,
+            json!({"type":"agents","request":request,"action":"reorder","args":{"topics":topics}}),
+        );
+        let (list, reply) = until_reply(&mut socket, "agents_result");
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["value"], json!({}));
+        let list = list.expect("the moved list before the reply");
+        assert_eq!(order(&list), [topics[0].as_str(), topics[1].as_str()]);
+    }
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"p","action":"pin","args":{"topic":first,"pinned":true}}),
+    );
+    let (list, reply) = until_reply(&mut socket, "agents_result");
+    assert_eq!(reply["ok"], true, "{reply}");
+    let list = list.expect("the moved list before the reply");
+    assert_eq!(list["sections"][1]["rows"][0]["band"], "pinned");
+    assert_eq!(order(&list)[0], first);
+}

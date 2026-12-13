@@ -216,19 +216,17 @@ pub(super) fn reorder_args(
     Ok(vendetta_protocol::rpc::teams::SetAgentOrder { agents })
 }
 
-/// Updates the shared manual agent order on the worker/coordinator and syncs the hub.
+/// Updates the shared manual agent order on the worker or coordinator; every
+/// device's `list` event, when the list moved, precedes the reply.
 pub(super) fn reorder(
     shared: &Shared,
     arguments: vendetta_protocol::rpc::teams::SetAgentOrder,
 ) -> Result<Value> {
     let reply = client(shared)?.request_timeout(&arguments, CALL_TIMEOUT)?;
-    let order = {
-        let mut state = shared.hub.lock();
-        state.set_order(reply.order);
-        state.topic_order()
-    };
+    // The list it moves is emitted here, before the reply goes.
+    shared.hub.lock().set_order(reply.order);
     shared.hub.changed.notify_all();
-    Ok(json!({"order": order}))
+    Ok(json!({}))
 }
 
 /// The worker's `keep_agents` for the conversation behind a chat, or one

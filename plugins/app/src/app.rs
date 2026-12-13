@@ -294,6 +294,17 @@ pub(crate) struct State {
     owner_pins: vendetta_protocol::rpc::teams::Pins,
     /// The mapped pins last emitted in a `pinned` event.
     shown_owner_pins: wire::Pinned,
+    /// The chat list last sent (`list.rs`).
+    list: wire::ChatList,
+    /// A hash of what the list was computed from: computed again only when
+    /// that changes.
+    list_inputs: u64,
+    /// The list's inputs may have changed since it was computed.
+    list_dirty: bool,
+    /// Calls changing many chats at once, during which the list waits.
+    list_hold: u32,
+    /// Projects home lists with no chats that the worker knows of.
+    known_projects: list::KnownProjects,
     /// The picture drawn for each chat's conversation, a `gen-` blob.
     pictures: HashMap<String, String>,
     /// Why each chat whose exited conversation can't continue can't.
@@ -533,6 +544,11 @@ impl Hub {
                 shown_order: Vec::new(),
                 owner_pins: Default::default(),
                 shown_owner_pins: wire::Pinned::default(),
+                list: wire::ChatList::default(),
+                list_inputs: 0,
+                list_dirty: true,
+                list_hold: 0,
+                known_projects: Default::default(),
                 pictures: HashMap::new(),
                 ended: HashMap::new(),
                 history: HashMap::new(),
@@ -728,6 +744,7 @@ pub(crate) use command::{is_hash, without_alert, without_marker};
 mod firsts;
 mod home;
 pub(crate) mod ledger;
+pub(crate) mod list;
 pub(crate) mod live;
 mod media;
 mod pins_pages;
