@@ -620,12 +620,15 @@
   flex: none;
   margin-left: auto;
 }
+/* Its last words, on two lines as iOS shows them; the time stays beside the first. */
 .row__subtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--q-row-secondary);
   color: var(--q-faint);
   line-height: 1.4;
@@ -929,16 +932,25 @@ a.team-tag--member:hover {
 .pins__name {
   flex: 0 1 auto;
 }
-/* A member sits one level in per manager above it, on a hairline down from each of their folds. */
-.row--member {
-  --team-step: 22px;
-  margin-left: calc(var(--space-2xs) + var(--team-step) * var(--depth, 1));
+/*
+ * Teams as iOS draws them: a member sits 44px in beneath its manager, 20px more per level
+ * down to the fourth, with a smaller mark; each manager's rail, 2px in its colour, runs
+ * down through the centre of that manager's mark. `--depth` is the row's level, `--level` a rail's.
+ */
+.row {
+  --row-indent: calc(min(var(--depth, 0), 1) * 24px + min(var(--depth, 0), 4) * 20px);
 }
-/* Each manager's rail, 2px in its colour, down the gutter its fold sits in; grey while its colour is unknown. */
+.row--member {
+  margin-left: calc(var(--space-2xs) + var(--row-indent));
+}
+.row--member .q-mark {
+  --q-mark: var(--q-mark-nested);
+}
 .team-rail {
-  --team-step: 22px;
+  --rail-indent: calc(min(var(--level, 0), 1) * 24px + min(var(--level, 0), 4) * 20px);
+  --rail-mark: calc(var(--q-mark) - (var(--q-mark) - var(--q-mark-nested)) * min(var(--level, 0), 1));
   position: absolute;
-  left: calc(var(--team-step) / 2 - 1px - var(--team-step) * (var(--depth, 1) - var(--level, 0)));
+  left: calc(var(--rail-indent) - var(--row-indent) + var(--space-xs) + var(--rail-mark) / 2 - 1px);
   top: 0;
   bottom: 0;
   width: 2px;
@@ -948,20 +960,36 @@ a.team-tag--member:hover {
 .team-rail.has-pc {
   background: var(--pc);
 }
-/* An open manager's rail starts under its fold. */
+/* An open manager's rail starts under its mark. */
 .team-rail.is-start {
-  left: calc(var(--team-step) / 2 - 1px);
-  top: calc(50% + 16px);
+  top: calc(var(--q-row-pad) + var(--rail-mark) + 4px);
 }
-/* A manager's fold, in the gutter its members are indented by, so its avatar lines up with theirs. */
+/* A manager's team control at its row's end: members, a waiting member's glyph while folded, and the chevron. */
 .row__fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   flex: none;
-  width: 22px;
-  height: 32px;
-  color: var(--color-muted);
+  align-self: center;
+  min-width: 58px;
+  height: 26px;
+  margin-right: var(--space-xs);
+  padding: 0 8px;
+  border: var(--rule-hair) solid var(--q-rule-2);
+  border-radius: var(--q-chip-radius);
+  background: transparent;
+  color: var(--q-ink-2);
+  font: 500 var(--q-count) / 1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.row__fold.is-folded {
+  border-color: transparent;
+  background: var(--q-paper-3);
 }
 .row__fold:hover:not(:disabled) {
-  color: var(--color-ink);
+  color: var(--q-ink);
 }
 .row__fold:disabled {
   cursor: default;
@@ -973,16 +1001,12 @@ a.team-tag--member:hover {
 .fold-chevron.is-folded {
   transform: rotate(-90deg);
 }
-/* What a folded team hides: a count, and the most urgent glyph of members needing the owner. */
-.row__folded {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  margin-left: auto;
-  color: var(--color-muted);
-  font: 400 var(--text-2xs) / 1 var(--font-mono);
-  white-space: nowrap;
+/* A team row's hover actions sit before its team control. */
+.row--team > .row__more {
+  right: calc(58px + var(--space-xs) + 6px);
+}
+.row--team > .row__voice {
+  right: calc(58px + var(--space-xs) + 32px);
 }
 .row.is-checked {
   background: var(--color-selected);

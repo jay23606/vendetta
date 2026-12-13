@@ -69,6 +69,8 @@
   --q-row-pad: 8px;
   --q-line-gap: 2px;
   --q-mark: 36px;
+  /* A member's mark, beneath its manager: smaller, as iOS draws it. */
+  --q-mark-nested: 30px;
   --q-mark-gap: 12px;
   --q-row-2: 52px;
   --q-task-row: 36px;

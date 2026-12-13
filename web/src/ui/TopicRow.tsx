@@ -1,5 +1,5 @@
 // An agent's row in the chat lists, with its team's rails, and a starting agent's row.
-import { Check, ChevronDown, Pin } from "lucide-react";
+import { Check, ChevronDown, Pin, Users } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentPlace, type AgentState, type Topic, sandboxDown, needsAttention, simpleSandbox, topicPlace, unreachableWorker, simpleState, stateLabel, toolText } from "../kit/models";
@@ -55,7 +55,7 @@ export function teamProps(fold: TeamFold | undefined, foldable: boolean): TeamPr
  * A team's rails, in its managers' colours: on a member, one for each manager it is listed
  * beneath, down the gutter its fold sits in; on an open manager, the start of its own.
  */
-function TeamRails({ topic, chain, open }: { topic: string; chain: string; open: boolean }) {
+function TeamRails({ topic, chain, open, depth }: { topic: string; chain: string; open: boolean; depth: number }) {
   return (
     <>
       {chain
@@ -64,7 +64,7 @@ function TeamRails({ topic, chain, open }: { topic: string; chain: string; open:
         .map((manager, level) => (
           <TeamRail key={manager} manager={manager} level={level} />
         ))}
-      {open && <TeamRail manager={topic} start />}
+      {open && <TeamRail manager={topic} level={depth} start />}
     </>
   );
 }
@@ -74,14 +74,27 @@ function TeamRail({ manager, level = 0, start = false }: { manager: string; leve
   return <span className={cx("team-rail", start && "is-start", ...colored(color))} style={{ ...colorStyle(color), "--level": level } as React.CSSProperties} aria-hidden />;
 }
 
-/** A folded team's summary: how many members it hides, and the most urgent of them needing the owner. */
-function FoldedTeam({ team, urgent, attention }: { team: number; urgent?: AgentState; attention: number }) {
-  const label = `${count(team, "member")} hidden${attention ? `, ${attention} need${attention === 1 ? "s" : ""} you` : ""}`;
+/**
+ * A manager's team control at its row's end, as iOS draws it: how many members, and while folded,
+ * the state of the most urgent one waiting on the owner. Bordered while open, filled while folded.
+ */
+function TeamPill({ topic, title, team, folded, urgent, attention, foldable }: { topic: string; title: string; team: number; folded: boolean; urgent?: AgentState; attention: number; foldable: boolean }) {
+  const summary = folded ? `${count(team, "member")} hidden${attention ? `, ${attention} need${attention === 1 ? "s" : ""} you` : ""}` : count(team, "member");
   return (
-    <span className="row__folded" title={label}>
-      {urgent && <StateDot state={urgent} size={7} />}
-      <span className="num">{team} hidden</span>
-    </span>
+    <button
+      type="button"
+      className={cx("row__fold", folded && "is-folded")}
+      aria-expanded={!folded}
+      aria-label={folded ? `Show ${title}’s team` : `Hide ${title}’s team`}
+      title={foldable ? summary : "A search shows every match"}
+      disabled={!foldable}
+      onClick={() => store.toggleTeam(topic)}
+    >
+      <Users size={13} aria-hidden />
+      <span className="num">{team}</span>
+      {folded && urgent && <StateDot state={urgent} size={7} />}
+      <ChevronDown size={13} className={cx("fold-chevron", folded && "is-folded")} aria-hidden />
+    </button>
   );
 }
 
@@ -259,7 +272,6 @@ export const TopicRow = memo(function TopicRow({
           ) : (
             <span className="row__subtitle">{subtitle}</span>
           )}
-          {folded && team !== undefined && <FoldedTeam team={team} urgent={urgent} attention={attention} />}
           {!topic.start && <DeletesIn deletesMs={topic.deletesMs} className="row__deletes" />}
           <StaleFor staleMs={topic.staleMs} className="row__stale" />
           {/* Simple says it in words, where the countdown would be. */}
@@ -302,20 +314,7 @@ export const TopicRow = memo(function TopicRow({
       }}
     >
       {swipe.layer}
-      {(depth > 0 || (team !== undefined && !folded)) && <TeamRails topic={topic.id} chain={above} open={team !== undefined && !folded} />}
-      {team !== undefined && (
-        <button
-          type="button"
-          className="icon-button row__fold"
-          aria-expanded={!folded}
-          aria-label={folded ? `Show ${title}’s team` : `Hide ${title}’s team`}
-          title={foldable ? (folded ? `Show ${count(team, "member")}` : `Hide ${count(team, "member")}`) : "A search shows every match"}
-          disabled={!foldable}
-          onClick={() => store.toggleTeam(topic.id)}
-        >
-          <ChevronDown size={14} className={cx("fold-chevron", folded && "is-folded")} aria-hidden />
-        </button>
-      )}
+      {(depth > 0 || (team !== undefined && !folded)) && <TeamRails topic={topic.id} chain={above} open={team !== undefined && !folded} depth={depth} />}
       {selecting ? (
         <button
           type="button"
@@ -345,6 +344,7 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
+      {team !== undefined && <TeamPill topic={topic.id} title={title} team={team} folded={folded} urgent={urgent} attention={attention} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}
       {actions.layers}
