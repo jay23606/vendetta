@@ -19,7 +19,9 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
 - `src/index.rs`: agy's conversation index (`antigravity-cli/conversation_summaries.db`, SQLite in
   WAL mode, written as each turn ends), each conversation's workspace and title: its transcripts
   name neither. Opened read-only, waiting at most 200 ms on agy's lock; a missing, locked, or
-  unreadable index reads as no entry. The database and its `-wal` are the title's watched files.
+  unreadable index reads as no entry. The database and its `-wal` are the title's watched files;
+  it declares `index_titles`, since a title lands there after the turn's last transcript write.
+  `open_transcript` takes a transcript itself too: history asks for an exited one's title by it.
 - `src/blocker.rs`: a picker over agy's `↑/↓ Navigate` footer, read off its screen: numbered
   options (a question, a permission prompt) as a choice, any other as its text; a screen without
   its prompt box (blank, or its "Signing in" splash) as "Starting", so nothing is typed before agy

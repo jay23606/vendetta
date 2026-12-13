@@ -230,13 +230,16 @@ refused.
 | `open_project {entry}` | The owner's: a project header's session for a `list_history` entry: `{location}`, the existing session named for its project, else a new shell session in the directory it recorded. It never resumes a conversation. |
 
 `list_history {limit?, conversation_key?, conversation_keys?}` lists the newest
-conversations of the last seven days; with `conversation_key`, only that conversation,
+conversations of the last seven days, newest first: by `updated_ms`, each one's last
+activity, the time its row shows, whatever its state, whether it is live, muted, or
+another worker's or sandbox's (ties in no set order); with `conversation_key`, only that conversation,
 found in every record of any age, so one that newer agents pushed out of a listing, or
 older than the week, can still be resumed; past the week, only while its transcript
 exists. `conversation_keys` (at most 256) does the same for several in one read: one it
 leaves out can't resume. A key of a running sandbox's or another worker's conversation is
 asked of that sandbox or worker; one that cannot be asked fails the call
-(`sandbox_unreachable`, `worker_unreachable`), never reads as gone.
+(`sandbox_unreachable`, `worker_unreachable`), never reads as gone. An exited process of
+a harness declaring `idle_until_recorded` that never named a conversation is none.
 
 `rename_agent {id | conversation_key, name}` keeps an owner's name for a live or
 recorded conversation in the state directory's `names.json`; `list_agents`,
@@ -2213,7 +2216,7 @@ such sandbox carries `worker: {id, name}`, and each such agent or history entry
 its keys are wrapped as that worker's (`vendetta:worker:v1/…`), and its `id` is a handle
 of the caller's connection, as for its own. Nothing in it reads as this worker's own
 process or pane: `pid`, `pane_index`, and `window_index` are 0, `pane`, `window`,
-`window_name`, and `tmux_session_id` empty, `sessions` `[]`, and a sandbox's
+`window_name`, `tmux_session_id`, and a history entry's `tmux_session` empty, `sessions` `[]`, and a sandbox's
 `sandbox.host_pane` null, as for a sandbox's and a person's entries; the other worker's
 own values are `worker.pid`, `worker.pane`, `worker.window`, and `worker.session`, for
 showing only. Attaching to or focusing such an agent is refused "runs on WORKER". A worker unreachable or slow to answer is left out; its own entries

@@ -1546,6 +1546,7 @@ fn list_history(control: &mut dyn Handle, links: &Arc<Links>, args: &Value) -> R
     }
     marked(&mut added);
     crate::people::remote::extend(&mut listing, "entries", added);
+    crate::people::remote::sort_history(&mut listing);
     Ok(listing)
 }
 

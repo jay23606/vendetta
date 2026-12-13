@@ -1022,7 +1022,9 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
         .into_iter()
         .map(serde_json::from_value)
         .collect::<Result<Vec<HistoryListing>, _>>()?;
-    Ok(serde_json::to_value(HistoryList { entries })?)
+    let mut listing = serde_json::to_value(HistoryList { entries })?;
+    vendetta_people::people::remote::sort_history(&mut listing);
+    Ok(listing)
 }
 
 #[cfg(test)]

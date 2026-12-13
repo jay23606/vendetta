@@ -182,6 +182,7 @@ fn its_presence_lock_stands_for_the_transcript() {
         .unwrap();
     assert_eq!(transcript, super::transcript(data, ID));
     assert_eq!(Agy.transcript_session(&transcript).as_deref(), Some(ID));
+    assert_eq!(Agy.open_transcript(&transcript), Some(transcript.clone()));
     assert!(
         Agy.open_transcript(&data.join(format!("conversations/{ID}.db")))
             .is_none()
@@ -341,4 +342,42 @@ fn a_title_agy_indexes_later_is_read_from_its_presence_lock() {
         titled.titles.get(ID).map(String::as_str),
         Some("Fix the release notes")
     );
+}
+
+/// History asks for an exited conversation's title by its transcript, not by
+/// the presence lock a running agy holds: the index's title answers.
+#[test]
+fn an_exited_conversations_title_comes_from_the_index() {
+    const EXITED: &str = "3f0c2a9e-5b1d-4e7a-9c62-0d8e4f1a7b35";
+    let data = index::data_dir(None).unwrap();
+    let logs = data.join(format!("brain/{EXITED}/.system_generated/logs"));
+    std::fs::create_dir_all(&logs).unwrap();
+    let input = json!({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+        "created_at": "2026-12-13T18:28:30Z", "content": "<USER_REQUEST>\nhi\n</USER_REQUEST>"});
+    std::fs::write(logs.join(TRANSCRIPT), format!("{input}\n")).unwrap();
+    let writer = index::fixture(&data);
+    index::write(
+        &writer,
+        EXITED,
+        "Fix the release notes",
+        r#"["file:///home/u/projects/shop"]"#,
+    );
+    let served = vendetta_harness::served::Served::new(&Agy);
+    let titles = vendetta_harness::Harness::titles(
+        &served,
+        &[vendetta_harness::wire::TitleQuery {
+            session_id: EXITED.into(),
+            path: super::transcript(&data, EXITED),
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        titles.titles.get(EXITED).map(String::as_str),
+        Some("Fix the release notes")
+    );
+    assert!(titles.watch.contains(&data.join(index::INDEX)));
+    let found = vendetta_harness::served::find_session(&Agy, &Agy.session_roots(None), EXITED)
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.1, "/home/u/projects/shop");
 }

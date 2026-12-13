@@ -70,7 +70,7 @@ public struct HistoryEntry: Equatable, Sendable, Identifiable {
         return entry
     }
 
-    /// History in the server's order: live first, running leading, then by activity.
+    /// History in the server's order: newest first by last activity (`updatedMs`).
     public static func list(_ value: JSON) -> [HistoryEntry] {
         ((try? value["entries"].decode([WireHistoryEntry].self)) ?? []).map(HistoryEntry.init(wire:))
     }
