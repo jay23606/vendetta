@@ -239,6 +239,17 @@ pub fn extend(listing: &mut Value, list: &str, added: Vec<Value>) {
     }
 }
 
+/// Sorts a history listing's `entries` newest first by `updated_ms`, the
+/// last activity each row shows, whatever their state or where they run;
+/// ties keep their order.
+pub fn sort_history(listing: &mut Value) {
+    if let Some(entries) = listing["entries"].as_array_mut() {
+        entries.sort_by_key(|entry| {
+            std::cmp::Reverse(entry["updated_ms"].as_i64().unwrap_or_default())
+        });
+    }
+}
+
 /// The overview's sections of entries.
 pub const SECTIONS: [&str; 4] = ["attention", "running", "ready", "ended"];
 
@@ -303,5 +314,50 @@ mod tests {
     fn keys_are_found_in_strings_and_lists() {
         let args = json!({"manager": "a", "members": ["b", 1, "c"], "other": "d"});
         assert_eq!(keys_in(&args, &["manager", "members"]), ["a", "b", "c"]);
+    }
+
+    /// The History tab's rows, newest first by the time each shows: a
+    /// running agent active hours ago goes below an idle one active now,
+    /// and another worker's or sandbox's entries take their place by time.
+    #[test]
+    fn history_lists_newest_first_whatever_the_state() {
+        let row = |title: &str, state: &str, exited: bool, muted: bool, updated_ms: i64| json!({"title": title, "state": state, "exited": exited, "muted": muted, "updated_ms": updated_ms});
+        let mut listing = json!({"entries": [
+            row("Tesla ads", "running", false, false, 1_000),
+            row("HELIX", "running", false, false, 9_000),
+            row("Add support", "running", false, false, 500),
+            row("Agy", "idle", false, false, 8_000),
+            row("Checking photos", "input", false, false, 6_000),
+            row("Old", "stopped", true, false, 700),
+            row("Recent exit", "stopped", true, false, 7_000),
+            row("Muted", "running", false, true, 7_500),
+        ]});
+        // A sandbox's entry, added after this worker's own.
+        extend(
+            &mut listing,
+            "entries",
+            vec![row("CEO", "idle", false, false, 8_500)],
+        );
+        sort_history(&mut listing);
+        let titles: Vec<&str> = listing["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "HELIX",
+                "CEO",
+                "Agy",
+                "Muted",
+                "Recent exit",
+                "Checking photos",
+                "Tesla ads",
+                "Old",
+                "Add support"
+            ]
+        );
     }
 }

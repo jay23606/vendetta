@@ -19,7 +19,9 @@ use std::{
     time::Duration,
 };
 use vendetta_base::link::{Link, SCHEDULE_TIME, ask, link};
-use vendetta_people::people::remote::{SECTIONS, extend, restore_id, sort_overview, text};
+use vendetta_people::people::remote::{
+    SECTIONS, extend, restore_id, sort_history, sort_overview, text,
+};
 use vendetta_protocol::{Event, worker_identity};
 
 /// What the coordinator's link needs of the control server.
@@ -504,6 +506,7 @@ fn named_history(control: &mut Control, link: &Arc<Link>, args: &Value) -> Resul
         }
     }
     extend(&mut listing, "entries", added);
+    sort_history(&mut listing);
     Ok(listing)
 }
 
@@ -542,6 +545,9 @@ fn listing(
         vendetta_agents::agents::pictures::prune_workers(&answered, &listed);
     }
     extend(&mut listing, list, added);
+    if history {
+        sort_history(&mut listing);
+    }
     Ok(listing)
 }
 

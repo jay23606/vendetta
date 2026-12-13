@@ -235,7 +235,9 @@ refused.
 | `open_project {entry}` | The owner's: a project header's session for a `list_history` entry: `{location}`, the existing session named for its project, else a new shell session in the directory it recorded. It never resumes a conversation. |
 
 `list_history {limit?, conversation_key?, conversation_keys?}` lists the newest
-conversations of the last seven days; with `conversation_key`, only that conversation,
+conversations of the last seven days, newest first: by `updated_ms`, each one's last
+activity, the time its row shows, whatever its state, whether it is live, muted, or
+another worker's or sandbox's (ties in no set order); with `conversation_key`, only that conversation,
 found in every record of any age, so one that newer agents pushed out of a listing, or
 older than the week, can still be resumed; past the week, only while its transcript
 exists. `conversation_keys` (at most 256) does the same for several in one read: one it
