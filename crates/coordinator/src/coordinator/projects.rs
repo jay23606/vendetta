@@ -340,21 +340,6 @@ fn file_sync(file: &mut File, view: &View, sync: ProjectsSync) {
         }
         reported.insert(record.id.clone());
         if let Some(known) = file.projects.iter_mut().find(|known| known.id == record.id) {
-            // A sandbox's clone first filed: the project is that sandbox's
-            // sandbox project, and runs there unless the owner picked
-            // another place since (`registry::merge_in` alike).
-            let sandbox =
-                own.iter()
-                    .map(|checkout| checkout.place.as_str())
-                    .find(|place| {
-                        *place != HOST
-                            && !known.checkouts.iter().any(|checkout| {
-                                checkout.worker == caller && checkout.place == *place
-                            })
-                    });
-            if let Some(sandbox) = sandbox.filter(|_| held && known.default_place == caller) {
-                known.default_place = vendetta_projects::places::join(caller, sandbox);
-            }
             if record.origin.is_some() {
                 known.origin.clone_from(&record.origin);
             }
@@ -372,6 +357,27 @@ fn file_sync(file: &mut File, view: &View, sync: ProjectsSync) {
     for known in &mut file.projects {
         if !reported.contains(&known.id) {
             known.checkouts.retain(|checkout| checkout.worker != caller);
+        }
+    }
+    // A sandbox runs only its own project and what it holds: a default on
+    // one of the caller's sandboxes of any other project runs on the caller
+    // (`registry::merge_from` alike).
+    for known in &mut file.projects {
+        let (worker, sandbox) = vendetta_projects::places::split(&known.default_place);
+        if worker != caller || sandbox == HOST || sandbox.is_empty() {
+            continue;
+        }
+        let own = known
+            .id
+            .strip_prefix("local:")
+            .and_then(|rest| rest.strip_prefix(sandbox))
+            .is_some_and(|rest| rest.starts_with(':'));
+        let holds = known
+            .checkouts
+            .iter()
+            .any(|checkout| checkout.worker == caller && checkout.place == sandbox);
+        if !own && !holds {
+            known.default_place = caller.to_owned();
         }
     }
     let places: Vec<WorkerPlace> = sync
@@ -552,20 +558,30 @@ mod tests {
         assert_eq!(view.shown("aaaa").as_deref(), Some("host"));
     }
 
+    /// A sandbox's clone never moves the host's project into it (owner,
+    /// 2026-12-13: it stays on the host beside the sandbox's own project);
+    /// a default on a sandbox that does not hold the project goes back to
+    /// that sandbox's worker.
     #[test]
-    fn a_record_its_workers_sandbox_first_clones_runs_there_by_default() {
+    fn a_workers_sandbox_cloning_a_record_leaves_its_default_on_the_host() {
         let temp = tempfile::tempdir().unwrap();
         let projects = Projects::open(temp.path().join("projects.json")).unwrap();
         let workers = [worker("aaaa", "alpha"), worker("bbbb", "beta")];
-        projects
-            .serve(
-                &workers,
-                &BTreeSet::new(),
-                "bbbb",
+        let serve = |caller: &str, method: &str, args: Value| {
+            let (answer, _) = projects
+                .serve(&workers, &BTreeSet::new(), caller, method, args)
+                .unwrap();
+            answer
+        };
+        let default_seen_by_alpha = || {
+            let answer = serve(
+                "aaaa",
                 "projects_sync",
-                sync("/b/api"),
-            )
-            .unwrap();
+                json!({"records": [], "places": []}),
+            );
+            let reply: ProjectsSyncReply = serde_json::from_value(answer).unwrap();
+            reply.records[0].default_place.clone()
+        };
         let mut cloned = sync("/b/api");
         cloned["records"][0]["checkouts"]
             .as_array_mut()
@@ -575,41 +591,25 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(json!({"place": "lab", "os": "linux", "tags": []}));
-        projects
-            .serve(
-                &workers,
-                &BTreeSet::new(),
-                "bbbb",
-                "projects_sync",
-                cloned.clone(),
-            )
-            .unwrap();
-        let (answer, _) = projects
-            .serve(
-                &workers,
-                &BTreeSet::new(),
-                "aaaa",
-                "projects_sync",
-                json!({"records": [], "places": []}),
-            )
-            .unwrap();
-        let reply: ProjectsSyncReply = serde_json::from_value(answer).unwrap();
-        assert_eq!(reply.records[0].default_place, "beta/lab");
-        // The owner's pick after that stays.
-        projects
-            .serve(
-                &workers,
-                &BTreeSet::new(),
-                "aaaa",
-                "projects_set",
-                json!({"id": "git:git.example.dev/o/api", "default_place": "beta"}),
-            )
-            .unwrap();
-        let (answer, _) = projects
-            .serve(&workers, &BTreeSet::new(), "bbbb", "projects_sync", cloned)
-            .unwrap();
-        let reply: ProjectsSyncReply = serde_json::from_value(answer).unwrap();
-        assert_eq!(reply.records[0].default_place, "host");
+        serve("bbbb", "projects_sync", sync("/b/api"));
+        serve("bbbb", "projects_sync", cloned.clone());
+        assert_eq!(default_seen_by_alpha(), "beta");
+        // The owner's pick of the sandbox holding it stays.
+        serve(
+            "aaaa",
+            "projects_set",
+            json!({"id": "git:git.example.dev/o/api", "default_place": "beta/lab"}),
+        );
+        serve("bbbb", "projects_sync", cloned);
+        assert_eq!(default_seen_by_alpha(), "beta/lab");
+        // Once the sandbox holds it no more, it runs on beta's host again.
+        let mut gone = sync("/b/api");
+        gone["places"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"place": "lab", "os": "linux", "tags": []}));
+        serve("bbbb", "projects_sync", gone);
+        assert_eq!(default_seen_by_alpha(), "beta");
     }
 
     #[test]

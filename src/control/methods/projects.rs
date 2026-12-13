@@ -114,6 +114,8 @@ fn listing(control: &mut Control) -> Result<Value> {
         .into_iter()
         .map(|mut record| {
             record.color = color_of(&record.name);
+            record.default_place =
+                vendetta_projects::projects::placing::default_place(&record, &known);
             ListedProject {
                 agents: agents.get(&record.id).copied().unwrap_or(0),
                 places: vendetta_projects::projects::placing::places(&record, &known),
