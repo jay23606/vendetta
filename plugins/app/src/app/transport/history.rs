@@ -48,42 +48,6 @@ fn joined_sends<'a>(messages: impl IntoIterator<Item = &'a wire::Message>, text:
     })
 }
 
-#[cfg(test)]
-mod joined_tests {
-    use super::*;
-
-    fn sent(text: &str, history: bool) -> wire::Message {
-        let mut message =
-            wire::Message::new("1".into(), None, Sender::Owner, 0, Kind::Text, text.into());
-        message.history = history;
-        message
-    }
-
-    #[test]
-    fn a_prompt_joining_the_chats_own_sends_is_theirs() {
-        let chat = [
-            sent("earlier", false),
-            sent("are u using the best voice model", false),
-            sent("are u using the best voice model", false),
-            sent("from the transcript", true),
-        ];
-        let doubled = "are u using the best voice model\nare u using the best voice model";
-        assert!(joined_sends(&chat[..], doubled));
-        assert!(joined_sends(
-            &chat[..],
-            "earlier\nare u using the best voice model"
-        ));
-        // One send alone pairs by its key; a line the chat never sent is the terminal's.
-        assert!(!joined_sends(&chat[..], "earlier"));
-        assert!(!joined_sends(&chat[..], "earlier\ntyped in the terminal"));
-        assert!(!joined_sends(&chat[..], "from the transcript\nearlier"));
-        // Multi-line sends join the same.
-        let lines = [sent("one\ntwo", false), sent("three", false)];
-        assert!(joined_sends(&lines[..], "one\ntwo\nthree"));
-        assert!(!joined_sends(&lines[..], "one\ntwo\nthree\nfour"));
-    }
-}
-
 impl App {
     pub(super) fn show_spoken(
         &mut self,
@@ -424,5 +388,41 @@ impl App {
         state.emit(wire::frame("agent_progress", &event));
         drop(state);
         self.hub.changed.notify_all();
+    }
+}
+
+#[cfg(test)]
+mod joined_tests {
+    use super::*;
+
+    fn sent(text: &str, history: bool) -> wire::Message {
+        let mut message =
+            wire::Message::new("1".into(), None, Sender::Owner, 0, Kind::Text, text.into());
+        message.history = history;
+        message
+    }
+
+    #[test]
+    fn a_prompt_joining_the_chats_own_sends_is_theirs() {
+        let chat = [
+            sent("earlier", false),
+            sent("are u using the best voice model", false),
+            sent("are u using the best voice model", false),
+            sent("from the transcript", true),
+        ];
+        let doubled = "are u using the best voice model\nare u using the best voice model";
+        assert!(joined_sends(&chat[..], doubled));
+        assert!(joined_sends(
+            &chat[..],
+            "earlier\nare u using the best voice model"
+        ));
+        // One send alone pairs by its key; a line the chat never sent is the terminal's.
+        assert!(!joined_sends(&chat[..], "earlier"));
+        assert!(!joined_sends(&chat[..], "earlier\ntyped in the terminal"));
+        assert!(!joined_sends(&chat[..], "from the transcript\nearlier"));
+        // Multi-line sends join the same.
+        let lines = [sent("one\ntwo", false), sent("three", false)];
+        assert!(joined_sends(&lines[..], "one\ntwo\nthree"));
+        assert!(!joined_sends(&lines[..], "one\ntwo\nthree\nfour"));
     }
 }
