@@ -1,174 +1,78 @@
 # Forges
 
-Issues and pull requests from GitHub, GitLab, and Forgejo as a [plugin page](plugin-ui.md)
-beside the Overview, open pulls with their CI and review: filtered by project, kind, state,
-label, and whether they are the owner's;
-copied, sent to an agent, or made into a new agent's first message.
+Issues and pull requests from GitHub, GitLab, and Forgejo as a [plugin page](plugin-ui.md),
+with open pulls' CI and review. Config: [plugins](../plugins.md#forges),
+[keys](../configuration-keys.md).
 
-## Pieces
+- `crates/forge`: `Item`, `PullStatus`, the `Forge` trait, `parse_remote`, the refresh
+  policy (`poll`), `fake`. No HTTP.
+- `plugins/forges`: one module per forge (`github.rs`, `gitlab.rs`, `forgejo.rs`), made in
+  `main.rs`'s `make`; shared HTTP in `http.rs`; `projects.rs`, `cache.rs`, `page.rs`.
+- `plugins/github` keeps the github.com login and serves `github.token`
+  (`{token, host, account}`) to plugin `forges` only.
 
-| Where | What |
-|---|---|
-| `crates/forge` (`vendetta-forge`) | `Item` and its words (`key`, `reference`, `kind_word`, `mine`, `draft`), `PullStatus`, the `Forge` trait, `parse_remote`, the refresh policy (`poll`), and `fake::Fake`. No HTTP. |
-| `plugins/forges` (`vendetta-forges`) | Config, projects ↔ repos (`projects.rs`), the fetch thread, the cache on disk (`cache.rs`), the pages (`page.rs`), Refresh, item pages on request. One provider module per forge: `github.rs`, `gitlab.rs`, `forgejo.rs`, each `impl Forge`, made in `main.rs`'s `make`. |
-| `plugins/github` | Keeps the github.com connection (device flow, `github/account.json`). Serves service `github`, method `token` (callers `plugin`; it refuses any caller but plugin `forges`): `{token, host, account}`. |
+## Tokens
 
-Who holds which token: GitLab and Forgejo tokens are loaded by `vendetta-forges` from
-`token` (`{command}` or `{env}`, a `vendetta_credentials::TokenSource`; or `{secret}`, read
-with `secret_config {path: ["hosts", "N", "token"]}`, N the host's index; the worker does not
-serve `secret_config` yet, so such a host shows "Couldn't read it" until it does) and kept in its
-memory: on first use, and again after a `401`. A host without `token` is not read, except
-GitHub: it asks the github plugin's `token` service, on a connection of its own, on first use
-and after a `401` (each minute while it fails, as any login), and never stores it. The
-plugin must serve the same host; its own `api` setting is not followed (set the forges
-host's `api` for a stand-in). No token, header, or response body reaches a log, the page, or
-state. Each person's worker runs its own copy with their own connections.
+- GitLab and Forgejo tokens come from the host's `token` (`{command}`, `{env}`, or
+  `{secret}` read with `secret_config` at `["hosts", N, "token"]`) and live in memory only:
+  loaded on first use and again after a `401`. A host without `token` is not read.
+- GitHub without `token` asks the github plugin's `token` service on its own connection,
+  on first use and after a `401` (each minute while failing), and never stores it. That
+  plugin must serve the same host; its `api` is not followed (set the forges host's `api`
+  for a stand-in).
+- No token, header, or response body reaches a log, the page, the cache, or state.
+- Each person's worker runs its own copy with their own connections.
 
-## Config
+## HTTP
 
-```toml
-[plugins.forges]
-# fake = true                  # sample items on git.example.dev, one repo per project
+- `https` only (`http` on loopback for tests). No redirects. 20 s timeout per request.
+- GraphQL (CI and review for GitHub and GitLab) goes only to the REST base's origin;
+  `errors` with no `data` fail.
+- Rate limit: 429, or 403 with `Retry-After` or remaining `0`. Other 403, 404, 410 →
+  `NotFound`; 401 → `Unauthorized`.
+- GitLab and Forgejo can't sort closed after open, so each kind is two lists (open, then
+  closed in the 30-day window). Each list's first page is asked with its own ETag; the
+  listing is `NotModified` only when all answer `304`. The joined ETag is kept only when
+  every list fit one page (`read_chains`).
+- Forgejo's `since` is the window's first day, so the URL (and its ETag) holds all day.
+- CI and review don't move a pull's `updated_at`, so `pulls` runs after every successful
+  listing (a `304` too) of a repo with open pulls, ≤ 50 newest. A failure keeps the last
+  statuses and never fails the listing. Forgejo keeps a finished commit's status and
+  rereads reviews only when the pull's `updated_at` moved.
 
-[[plugins.forges.hosts]]
-kind = "github"                # github.com through the github plugin's connection
+## Refresh (`poll`)
 
-[[plugins.forges.hosts]]
-kind = "forgejo"               # or "gitlab" (host defaults to gitlab.com)
-host = "git.example.com"
-token = { command = ["/home/you/bin/forge-token"] }   # or { env = "NAME" }
-# api = "https://git.example.com/api/v1"           # default by kind, below
-# repos = ["me/notes"]         # besides those the projects' remotes name
-```
-
-API defaults: GitHub `https://api.github.com` (`https://HOST/api/v3` for another host),
-GitLab `https://HOST/api/v4`, Forgejo `https://HOST/api/v1`. Only `https` (`http` on
-loopback, for tests).
-
-## Items
-
-`Item {forge, repo {host, path}, number, kind (issue|pull), state (open|closed|merged), title,
-author, assignees, labels, url, updated_ms, draft, status?}`. Its key is `HOST/PATH:KIND:NUMBER`.
-`status` (open pulls only) is `PullStatus {checks? (pending|passed|failed), review? (approved|
-changes_requested|required), reviewers}`, `reviewers` those asked who have not yet answered.
-`mine(account)` is `assigned`, `authored`, and/or `review` (in `reviewers`), logins compared
-without case.
-
-`Forge`: `kind()`, `host()`, `account()` (the token's login), `detail(item)` (below),
-`list(repo, query, etag)` → `Listing::Items {items, etag}` or `NotModified`, or a `ForgeError`
-(`Unauthorized`, `RateLimited {retry_at_ms}`, `NotFound`, `Other`), and `pulls(repo, numbers)` →
-each open pull's `PullStatus` by number. A list returns every open item and those
-closed or merged since `query.closed_since_ms` (30 days), newest first, at most
-`query.limit` (100) of each kind, following pages until then. Per forge:
-
-- GitHub: `GET /repos/P/issues?sort=updated&direction=desc&per_page=100` with
-  `state=open`, and `state=closed&since` (the window's first day; issues and pulls together; pulls carry
-  `pull_request`, `pull_request.merged_at` makes `merged`, `draft`); `limit` of each kind
-  from the two.
-- GitLab: `GET /projects/URLENCODED_P/issues` (`state=opened`; `state=closed&updated_after`)
-  and `/merge_requests` (`state=opened`; `state=all&updated_after`, the open ones dropped),
-  `order_by=updated_at&sort=desc&per_page=100`; MR `state` `merged`; `draft`.
-- Forgejo: `GET /repos/P/issues?type=issues|pulls&limit=50` (its page cap), `state=open` and
-  `state=closed&since` (the window's first day, so the URL keeps its ETag all day); `pull_request.merged`; `pull_request.draft` or a `WIP:` title.
-
-### CI and review (`pulls`)
-
-CI and reviews move without moving a pull's `updated_at`, so after every successful listing
-(a `304` too) of a repo with open pulls, at most `MAX_PULL_STATUSES` (50, newest first), the
-fetch thread asks `pulls`; a repo with none costs nothing. A failure keeps the last statuses
-(a rate limit delays the repo's next read), never fails the listing, and is logged.
-
-| Forge | Requests per repo read | Cost |
-|---|---|---|
-| GitHub | One GraphQL `POST /graphql` (`/api/graphql` on Enterprise): open `pullRequests(first: 50)` with `reviewDecision`, `reviewRequests` (users), and the last commit's `statusCheckRollup` (check runs and statuses together). | About 2 points of the 5,000/h GraphQL budget, apart from REST's: 64 repos every 5 min is at most ~1,500/h. GraphQL has no `304`. |
-| GitLab | One GraphQL `POST /api/graphql`: `mergeRequests(iids)` with `headPipeline.status`, `approved`, `approvedBy`, `detailedMergeStatus` (`REQUESTED_CHANGES`, `NOT_APPROVED`), `reviewers`. | One request; GitLab 15.6 or later. |
-| Forgejo | `GET /repos/P/pulls?state=open&sort=recentupdate&limit=50` with its ETag (`requested_reviewers`, `head.sha`); per pull `GET /commits/SHA/status` until it finishes (a finished commit is kept), and `GET /pulls/N/reviews?limit=50` when the pull's `updated_at` moved. | 1 request (`304` when unchanged) plus one per pull with CI running or new. |
-
-Words: GitHub's rollup `SUCCESS` passed, `FAILURE`/`ERROR` failed, `PENDING`/`EXPECTED` pending;
-`reviewDecision` as is. GitLab's pipeline `SUCCESS` passed, `FAILED`/`CANCELED` failed,
-`SKIPPED` none, others pending; approved only with an approver (with no rules `approved` is
-always true); approvers drop out of `reviewers`. Forgejo's combined state `success`/`warning`
-passed, `failure`/`error` failed, else pending, none with no statuses; each reviewer's last
-undismissed `REQUEST_CHANGES` or `APPROVED` decides (any change request wins), else
-`required` while someone is asked.
-
-GraphQL goes only to the REST base's own origin. Its `errors` with no `data` fail
-(`RATE_LIMITED` → `RateLimited`).
-
-### Lists
-
-GitLab and Forgejo have no sort that puts closed items after open ones, so each kind is two
-lists: every open one, then those closed in the window. Each list pages up to `limit`. Every
-list's first page is asked with its own ETag; when all answer `304` the listing is
-`NotModified`, else a `304`'d list is read again in full. The listing's `etag` is the lists'
-ETags joined by newlines, kept only when every list fit in one page (`http.rs`,
-`read_chains`). After `account()` fails it answers the same error for a minute.
-
-Each request has a 20 s timeout, `Authorization: Bearer TOKEN`, and a `User-Agent:
-vendetta-forges`, and follows no redirect. 429, or 403 with `Retry-After` or a remaining count
-of `0`, → `RateLimited` (until `Retry-After` seconds, else `X-RateLimit-Reset`/`RateLimit-Reset`:
-epoch seconds, or seconds from now when small). Another 403, 404, 410 → `NotFound`; 401 →
-`Unauthorized`.
-
-## Refresh and rate limits (`poll`)
-
-- One fetch thread reads repos one at a time, each every 5 min, conditional on its last
-  ETag, so an unchanged repo costs a `304` (free on GitHub's limit).
-- A host's login (`account`) is asked for first; while it fails, its repos wait and it is
-  asked again each minute; once it answers, its repos are read at once.
-- An item whose `url` is not an https link (`web_link`) is dropped.
-- A failure backs off from 1 min, doubling to 1 h; a rate limit waits for its reset.
-  `Unauthorized` asks for the account (and GitHub's token) again. `NotFound` empties it.
-- Refresh (the page's button) reads every repo not read in the last 30 s and not backing
-  off, and reads the projects' remotes again (else every 10 min, every 15 s while no project
-  has a repo). `list_tmux_sessions` is asked on a connection of its own: one opened before the
-  tmux terminal plugin started never lists its sessions.
-- At most 64 repos, and 1,500 rows or 1.5 MiB of them on the page (open items first).
-
-## Cache on disk (`cache.rs`)
-
-`forges/cache.json` in the person's state folder (0600, written whole to a `.tmp` and
-renamed, by its own thread, at most every 30 s after a change, and on exit): `version`, each
-host's login, and each repo's items, ETag, and last read. No token, body, or comment; at most
-8 MiB, else not written. On start it is loaded and published before the first read; each repo
-is read again 5 min after its cached read, with its ETag, so a `304` keeps the cached items.
-A file of another version, larger than the limit, a link, or bad is ignored; items whose
-link is not https or whose repo differs are dropped. Cached repos no project names are
-dropped once the terminal plugin has listed its sessions.
+- One fetch thread, one repo at a time, each every 5 min, conditional on its ETag.
+- A host's `account` is asked first; its repos wait while it fails (retried each minute).
+- Backoff from 1 min doubling to 1 h; a rate limit waits for its reset. `Unauthorized`
+  re-asks the account (and GitHub's token); `NotFound` empties the repo.
+- Refresh reads repos not read in the last 30 s and not backing off, and rereads the
+  projects' remotes (else every 10 min; every 15 s while no project has a repo).
+- Items whose `url` isn't https are dropped.
+- Limits: 64 repos; 1,500 rows or 1.5 MiB on the page, open items first.
 
 ## Projects and repos
 
-Projects are `list_tmux_sessions`' `{tmux_session_name, cwd}`, asked on a new connection each
-time (and every 15 s while none has a repo), the list New agent offers, so the item's
-project is a name `new_agent` takes. Each folder's remotes (`git config --get-regexp
-'^remote\..*\.url$'`, 5 s, `origin` first) go through `parse_remote` (https, `ssh://`,
-`git@HOST:PATH`, ports and credentials dropped, GitLab subgroups kept). A repo two
-projects name goes to the first by name. Only repos on a configured host are read;
-`repos` adds more, with no project.
+Projects are `list_tmux_sessions`' `{tmux_session_name, cwd}`, asked on a new connection
+each time: a connection opened before the tmux terminal plugin started never lists its
+sessions. A repo two projects name goes to the first by name. Only repos on a configured
+host are read; `repos` adds more with no project.
+
+## Cache
+
+`forges/cache.json` (0600, written whole via `.tmp` and rename, on its own thread, ≤ every
+30 s and on exit, ≤ 8 MiB): logins and each repo's items, ETag, and last read. Never a
+token, body, or comment. Loaded and published before the first read; cached repos are
+reread 5 min after their cached read with the ETag. A file of another version, too large,
+a link, or bad is ignored. Repos no project names are dropped once the terminal plugin
+has listed its sessions.
 
 ## Pages
 
-The page, item pages, and how each client draws them: [Forges: pages](forges-pages.md).
+[Forges: pages](forges-pages.md).
 
-## Validation
+## Tests
 
-Integration tests here run at Deploy, not in the gate; run one by hand when you change it.
-
-`cargo test -p vendetta-forge -p vendetta-forges` (in the workspace run). `tests/forges.py`:
-an owned worker, the real plugin, and a loopback stand-in per forge's API (`FORGES`, one
-`StandIn` subclass each): items on the page with their project, the token and User-Agent
-sent, item pages' drafts and links, each forge's item detail (GitLab's system notes left out),
-open pulls' CI and review spans and `review` in `mine`
-(GraphQL stand-ins for GitHub and GitLab, Forgejo's statuses and reviews), the Label facet,
-`304` reuse on Refresh (Forgejo's finished CI and unmoved reviews not asked again), a `429`
-noticed and backed off, no token in the log, and a restart with the stand-ins down and the
-plugin killed showing every item, CI and review included, from the cache (no token,
-description, or comment in it). It shortens Refresh's 30 s and the cache's 30 s with
-`VENDETTA_TEST_FORGE_MIN_REFRESH_MS` and `VENDETTA_TEST_FORGE_SAVE_EVERY_MS`. Mapped to `plugins/forges/**`, `crates/forge/**`, `plugins/github/**`;
-the surfaces' own: `tests/tmux_pages.py`, web `bun run test`/`e2e`, `ios/scripts/kit-test.sh`
-and `isim`.
-
-## Follow-ups
-
-Webhooks in place of polling (CI and reviews especially); team review requests in `mine`; review comments and Markdown
-drawn as such on the item page; a default filter (open only); repos of people's shared projects.
+`tests/forges.py` runs the real plugin against a loopback stand-in per forge (`FORGES`,
+one `StandIn` subclass each). Timers: `VENDETTA_TEST_FORGE_MIN_REFRESH_MS`,
+`VENDETTA_TEST_FORGE_SAVE_EVERY_MS`. Runs at Deploy; run it by hand when you change it.
