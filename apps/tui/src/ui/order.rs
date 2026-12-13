@@ -194,7 +194,7 @@ impl App {
                 let beneath = unit.split_off(1);
                 if !beneath.is_empty() {
                     let head = &unit[0];
-                    let beneath = if head.members.len() > 1 {
+                    let beneath = if head.members.len() > 1 && self.is_expanded(&head.key) {
                         // A tab's panes stay in order; those beneath them sort.
                         self.steady_each(beneath, &head.key)
                     } else {

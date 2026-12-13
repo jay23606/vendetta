@@ -1461,14 +1461,15 @@ fn master_fixture(sort: Sort, reverse: bool) -> App {
 
 #[test]
 fn the_master_then_chats_first_in_every_sort_preserves_navigation() {
-    for sort in [Sort::Name, Sort::Activity, Sort::Status] {
+    for sort in [Sort::Steady, Sort::Name, Sort::Activity, Sort::Status] {
         for reverse in [false, true] {
             let mut app = master_fixture(sort, reverse);
             let headers: Vec<_> = app.rows.iter().map(|row| row.label.clone()).collect();
             assert_eq!(headers[..2], [MASTER_LABEL, vendetta_protocol::CHATS]);
             let mut ordinary = vec!["alpha", "beta"];
-            // Activity puts beta (1) ahead of alpha (0); Status the one needing you.
-            if (sort != Sort::Name) != reverse {
+            // Activity puts beta (1) ahead of alpha (0); Status the one needing
+            // you; Steady, with nothing created, the name.
+            if !matches!(sort, Sort::Name | Sort::Steady) != reverse {
                 ordinary.reverse();
             }
             assert_eq!(headers[2..], ordinary, "reverse {reverse}");

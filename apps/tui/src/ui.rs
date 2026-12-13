@@ -3687,4 +3687,6 @@ pub(crate) use screen::{Keyed, Screen, ScreenContext};
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod tests;

@@ -2139,3 +2139,50 @@ fn another_workers_chat_on_a_worker_is_read_only() {
     assert!(view.dialog.is_none());
     assert!(view.model.outbox.is_empty());
 }
+
+#[test]
+fn a_pinned_chat_lists_first_with_its_mark_and_reorders_only_among_its_group() {
+    let mut view = view(&fixture("sync.json")[..1]);
+    let chats = |view: &ChatView| -> Vec<String> {
+        view.rows
+            .iter()
+            .filter_map(list::Row::topic)
+            .filter(|t| *t != "t0")
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(chats(&view), ["t1", "t2", "t3"]);
+    view.model.chat.state.pinned.agents = vec!["t3".into()];
+    view.rebuild();
+    assert_eq!(chats(&view), ["t3", "t1", "t2"]);
+    let pin = IconSet::detect(vendetta_protocol::Icons::Text)
+        .get(Icon::Pinned)
+        .to_owned();
+    let lines = drawn(&mut view, 120, 30);
+    let line = |title: &str| lines.iter().find(|line| line.contains(title)).unwrap();
+    assert!(line("Resumed").contains(&pin), "{lines:?}");
+    assert!(!line("Fix it").contains(&pin), "{lines:?}");
+    // The first live chat goes no higher: the pinned one is another group.
+    view.focus = Focus::List;
+    let select = |view: &mut ChatView, topic: &str| {
+        view.selected = view
+            .rows
+            .iter()
+            .position(|r| r.topic() == Some(topic))
+            .unwrap();
+    };
+    select(&mut view, "t1");
+    view.model.outbox.clear();
+    view.key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert!(view.model.outbox.is_empty(), "{:?}", view.model.outbox);
+    assert_eq!(chats(&view), ["t3", "t1", "t2"]);
+    // Among the live ones it moves, and sends only them.
+    select(&mut view, "t2");
+    view.key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert_eq!(view.model.outbox[0]["action"], "reorder");
+    assert_eq!(
+        view.model.outbox[0]["args"],
+        json!({"topics": ["t2", "t1"]})
+    );
+    assert_eq!(chats(&view), ["t3", "t2", "t1"]);
+}
