@@ -1,7 +1,7 @@
 ---
 title: "iOS and web apps"
 description: "The iPhone app and the web client show the Master and each project's agents as chats: live state, replies as they stream, questions and approvals as cards, voice notes, photos, videos, audio…"
-lastUpdated: 2026-12-13
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -37,8 +37,8 @@ created, or deleted move one. Pin or unpin a project or a chat from its menu; pi
 same on every device and in the chooser. On the web, Edit pins in the More menu reorders
 pinned projects, and a dragged chat moves only among its group's rows. A project stays
 listed once all its chats are gone; open it to see its history and start a New Agent
-there. A manager's team folds under it (its team button on the iPhone, its chevron on the
-web), remembered on the device; folded, it marks any member waiting on a question or
+there. A manager's team folds under it (the team button at the end of its row),
+remembered on the device; folded, it marks any member waiting on a question or
 approval. A member of several managers shows beneath each, marked with the others' names
 ("also Docs lead"); tapping the mark opens that manager's chat.
 

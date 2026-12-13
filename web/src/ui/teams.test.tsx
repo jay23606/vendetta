@@ -169,12 +169,12 @@ test("a member's tag clips a long manager name, and none shows once its manager 
   await waitFor(() => expect(header().querySelector(".team-tag")).toBeNull());
 });
 
-test("folds a manager's team beneath it, says what it hides, remembers it, and a search still finds its members", async () => {
+test("folds a manager's team from the control at its row's end, says what it hides, remembers it, and a search still finds its members", async () => {
   let { user } = await openApp();
   const manager = () => byTitle("Fix the HUD resize");
   const fold = () => within(manager()).getByRole("button", { name: "Hide Fix the HUD resize’s team" });
   const unfold = () => within(manager()).getByRole("button", { name: "Show Fix the HUD resize’s team" });
-  const folded = () => manager().querySelector(".row__folded");
+  const folded = () => manager().querySelector(".row__fold");
   const parityGone = () => expect(mentioning("Web client parity")).toHaveLength(0);
   await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
   // Only a manager with members beneath it folds.
@@ -183,7 +183,10 @@ test("folds a manager's team beneath it, says what it hides, remembers it, and a
   await waitFor(() => expect(unfold()).toHaveAttribute("aria-expanded", "false"));
   expect(memberRows(group("vendetta"))).toHaveLength(0);
   parityGone();
-  expect(folded()).toHaveTextContent(/^2 hidden$/);
+  // The team control at the row's end, as iOS draws it: its members, filled while folded.
+  expect(folded()).toHaveTextContent(/^2$/);
+  expect(folded()).toHaveClass("is-folded");
+  expect(folded()).toHaveAttribute("title", "2 members hidden");
   expect(folded()!.querySelector(".state-dot")).toBeNull();
   // A hidden member asking shows on its manager.
   await mock("/ask?topic=t1&question=release");
@@ -191,7 +194,7 @@ test("folds a manager's team beneath it, says what it hides, remembers it, and a
   expect(folded()).toHaveAttribute("title", "2 members hidden, 1 needs you");
   // This device remembers it.
   ({ user } = await reloadApp());
-  await waitFor(() => expect(folded()).toHaveTextContent(/^2 hidden$/));
+  await waitFor(() => expect(folded()).toHaveClass("is-folded"));
   parityGone();
   expect(localStorage.getItem("vendetta.foldedTeams")).toBe(JSON.stringify(["t2"]));
   // The search finds hidden members anyway, and the list keeps them hidden.
@@ -211,7 +214,7 @@ test("folds a manager's team beneath it, says what it hides, remembers it, and a
   await user.keyboard("{Enter}");
   await waitFor(() => expect(fold()).toHaveAttribute("aria-expanded", "true"));
   expect(memberRows(group("vendetta"))).toHaveLength(2);
-  expect(folded()).toBeNull();
+  expect(folded()).not.toHaveClass("is-folded");
   await reloadApp();
   await waitFor(() => expect(memberRows(group("vendetta"))).toHaveLength(2));
 });
@@ -264,11 +267,11 @@ test("folding a manager hides its whole subtree, folding a sub-manager only its 
   await waitFor(() => expect(titled(docs(), "Endpoint examples")).toHaveLength(0));
   expect(titled(docs(), "Error codes table")).toHaveLength(0);
   expect(one(docs(), "Changelog sweep")).toHaveClass("row--member");
-  expect(sub().querySelector(".row__folded")).toHaveTextContent(/^2 hidden$/);
+  expect(sub().querySelector(".row__fold")).toHaveAttribute("title", "2 members hidden");
   // The manager above hides everything beneath it, and counts it all.
   await user.click(within(lead()).getByRole("button", { name: "Hide Docs lead’s team" }));
   await waitFor(() => expect(memberRows(docs())).toHaveLength(0));
-  expect(lead().querySelector(".row__folded")).toHaveTextContent(/^4 hidden$/);
+  expect(lead().querySelector(".row__fold")).toHaveAttribute("title", "4 members hidden");
   // Unfolded again, the sub-manager's own fold still holds.
   await user.click(within(lead()).getByRole("button", { name: "Show Docs lead’s team" }));
   await waitFor(() => expect(one(docs(), "API reference lead")).toHaveClass("row--member"));

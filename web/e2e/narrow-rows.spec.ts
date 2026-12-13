@@ -49,7 +49,6 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
   test(`at ${width}px, every row keeps its whole title and nothing past its edge, in the tree and a project`, async ({ page }) => {
     test.slow();
     await crowded(page, width);
-    await page.locator(".exited-toggle", { hasText: "Show" }).click();
     await checkRows(page, TITLES);
     const group = page.locator(".sidebar section.group", { has: page.locator(".project", { hasText: "acme-web-company" }) });
     // The header marks the sandbox; its rows leave it out.
@@ -72,7 +71,8 @@ test("a narrow row shows its marks as icons, and names them again when wide", as
   const row = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
   await expect(row.locator(".row__marks .shared-mark")).toBeVisible();
   await expect(row.locator(".row__marks .shared-mark__by")).toBeHidden();
-  await expect(row.locator(".row__marks .muted-mark")).toBeVisible();
+  // The muted bell stays pinned at the title line's end.
+  await expect(row.locator(".row__end .muted-mark")).toBeVisible();
   await page.setViewportSize({ width: 2400, height: 1400 });
   await expect(row.locator(".row__marks .shared-mark__by")).toHaveText("1");
 });

@@ -1002,11 +1002,32 @@ a.team-tag--member:hover {
   transform: rotate(-90deg);
 }
 /* A team row's hover actions sit before its team control. */
+.row--team {
+  --fold-w: 58px;
+  container: team-row / inline-size;
+}
 .row--team > .row__more {
-  right: calc(58px + var(--space-xs) + 6px);
+  right: calc(var(--fold-w) + var(--space-xs) + 6px);
 }
 .row--team > .row__voice {
-  right: calc(58px + var(--space-xs) + 32px);
+  right: calc(var(--fold-w) + var(--space-xs) + 32px);
+}
+/* A narrow sidebar's team control keeps the count and chevron, so the title keeps its room. */
+@container team-row (max-width: 320px) {
+  .row__fold {
+    min-width: 40px;
+    padding: 0 5px;
+    gap: 2px;
+  }
+  .row__fold > svg:first-child {
+    display: none;
+  }
+  .row__more {
+    right: calc(40px + var(--space-xs) + 6px);
+  }
+  .row__voice {
+    right: calc(40px + var(--space-xs) + 32px);
+  }
 }
 .row.is-checked {
   background: var(--color-selected);
