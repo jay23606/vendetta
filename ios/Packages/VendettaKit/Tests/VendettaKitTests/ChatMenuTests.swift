@@ -7,7 +7,7 @@ final class ChatMenuTests: XCTestCase {
         let running = Topic(id: "t", title: "Fix", state: .running)
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true),
-            [[.interrupt], [.voiceNote, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
+            [[.interrupt], [.voiceNote, .pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
         XCTAssertTrue(ChatAction.enabled(.interrupt, topic: running, interrupting: false))
         // Only once until the server answers.
         XCTAssertFalse(ChatAction.enabled(.interrupt, topic: running, interrupting: true))
@@ -17,7 +17,7 @@ final class ChatMenuTests: XCTestCase {
         // the rest in their order, each once.
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, open: true),
-            [[.open, .voiceNote], [.interrupt], [.mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
+            [[.open, .voiceNote], [.interrupt], [.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
         XCTAssertEqual(
             ChatAction.menu(for: Topic(id: "m", title: "Master", state: .idle, master: true), interrupt: true, open: true),
             [[.open, .voiceNote], [.interrupt], [.mute, .terminal, .picture, .restart, .stop]])
@@ -27,14 +27,14 @@ final class ChatMenuTests: XCTestCase {
 
     func testAnUnreachableWorkersChatIsReadOnly() {
         let running = Topic(id: "t", title: "Fix", state: .running)
-        // Reading it, and the owner's own mute and read marker: nothing that sends or changes it.
+        // Reading it, and the owner's own pin, mute, and read marker: nothing that sends or changes it.
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true),
-            [[.read, .mute]])
+            [[.read, .pin, .mute]])
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, open: true, unreachable: true),
-            [[.open], [.mute]])
-        XCTAssertEqual(ChatAction.unreachableKept, [.open, .read, .mute, .unmute])
+            [[.open], [.pin, .mute]])
+        XCTAssertEqual(ChatAction.unreachableKept, [.open, .read, .pin, .unpin, .mute, .unmute])
     }
 
     func testAnIdleWindowCannotBeInterruptedAndTheMasterIsNeverRenamedOrDeleted() {

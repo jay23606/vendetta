@@ -84,7 +84,7 @@ final class ListingTests: XCTestCase {
                 return topic
             }
             func stripped(_ row: TreeRow) -> TreeRow {
-                TreeRow(topic: strip(row.topic), team: row.team.map(stripped), managedBy: row.managedBy, elsewhere: row.elsewhere)
+                TreeRow(topic: strip(row.topic), team: row.team.map(stripped), managedBy: row.managedBy, elsewhere: row.elsewhere, band: row.band)
             }
             return Tree(
                 master: tree.master.map(strip),
