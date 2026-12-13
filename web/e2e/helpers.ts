@@ -91,7 +91,9 @@ export async function chatAtRest(page: Page) {
   }, null, { polling: 100 });
 }
 
-export const row = (page: Page, title: string) => page.locator(".sidebar .row", { hasText: title });
+/** A sidebar row by its title, never by a preview that names another chat. */
+export const row = (page: Page, title: string) =>
+  page.locator(".sidebar .row", { has: page.locator(".row__title", { hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) });
 
 /** The running agent's tool calls in flight, as the server's next topic event lists them. */
 export async function inFlight(topic: string, tools: { name: string; detail?: string; done?: boolean }[]) {

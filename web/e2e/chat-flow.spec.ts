@@ -56,11 +56,11 @@ test("an entry that is no pairing code says so", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("That isn’t a Vendetta pairing code.");
 });
 
-test("orders Master first, attention before running, and badges unread", async ({ page }) => {
+test("orders Master first, then live agents newest first with each team beneath its manager, whatever they wait on, and badges unread", async ({ page }) => {
   await open(page);
   const titles = await page.locator(".sidebar .row__title").allTextContents();
-  expect(titles[0]).toBe("Master");
-  expect(titles.indexOf("Release notes")).toBeLessThan(titles.indexOf("Web client parity"));
+  expect(titles.slice(0, 5)).toEqual(["Master", "Fix the HUD resize", "Resumed audit", "Web client parity", "Release notes"]);
+  expect(titles.indexOf("Health check")).toBeGreaterThan(titles.indexOf("Release notes"));
   await expect(row(page, "Release notes").getByText("Approval required")).toBeVisible();
   await expect(row(page, "Fix the HUD resize").getByText("Question waiting")).toBeVisible();
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveText("2");
