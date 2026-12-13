@@ -140,7 +140,7 @@ impl Request {
             Self::Blocker { .. } => limits(256 * KIB, 16 * KIB, 2),
             Self::ScreenStatus { .. } => limits(256 * KIB, KIB, 2),
             Self::InterruptStep { .. } => limits(256 * KIB, KIB, 2),
-            Self::Typed { .. } => limits(320 * KIB, 64, 2),
+            Self::Typed { .. } => limits(320 * KIB, KIB, 2),
             Self::Watch { .. } => limits(256 * KIB, 64, 2),
             Self::Launch(_)
             | Self::VerifyResume { .. }

@@ -146,8 +146,9 @@ pub fn confirm(
     let mut entered = false;
     loop {
         let screen = host.capture(pane, 0)?;
-        let Some(typed) = link.get().typed(&screen, text).ok().flatten() else {
-            // Its screen no longer tells (a picker the prompt opened).
+        // A screen it no longer reads (a picker the prompt opened) took it; a
+        // failed reading is no answer.
+        let Some(typed) = link.get().typed(&screen, text)? else {
             return Ok(());
         };
         let new = typed != was || screen != earlier;

@@ -587,6 +587,16 @@ mod tests {
         );
     }
 
+    /// agy 1.5.30's answer to `/model` naming no model: a long list.
+    #[test]
+    fn an_unknown_model_is_refused() {
+        let screen = include_str!("screens/model-invalid.txt");
+        let Some(Typed::Rejected(why)) = typed(screen, "/model no-such-model") else {
+            panic!("{:?}", typed(screen, "/model no-such-model"));
+        };
+        assert!(why.starts_with("Invalid model \"no-such-model\""), "{why}");
+    }
+
     #[test]
     fn a_typed_prompt_is_found_where_it_went() {
         let text = "Reply with the word BANANA";
