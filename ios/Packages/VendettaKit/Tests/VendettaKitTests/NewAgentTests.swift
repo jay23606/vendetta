@@ -465,13 +465,19 @@ final class NewAgentTests: XCTestCase {
 
     /// Chats names nothing; a record its id, and its place away from the
     /// default; a sandbox project the records do not list its folder.
-    func testCreateNamesTheRecordAndPlace() {
+    func testCreateNamesTheRecordAndPlace() throws {
         let list = ProjectSession.list(Self.records)
         XCTAssertEqual(list[0].createArgs(place: "host"), [:])
         XCTAssertEqual(list[1].createArgs(place: nil), ["project_id": "git:https://forge.test/me/shop"])
         XCTAssertEqual(list[1].createArgs(place: "gpu"), ["project_id": "git:https://forge.test/me/shop"])
         XCTAssertEqual(list[1].createArgs(place: "host"), ["project_id": "git:https://forge.test/me/shop", "place": "host"])
         XCTAssertEqual(list[1].createArgs(place: "nowhere"), ["project_id": "git:https://forge.test/me/shop"])
+        // A default its places do not list (a sandbox running another
+        // project) never runs: the place shown does.
+        var stale = list[1]
+        stale.defaultPlace = "company"
+        let shown = try XCTUnwrap(stale.place(nil)?.place)
+        XCTAssertEqual(stale.createArgs(place: nil), ["project_id": "git:https://forge.test/me/shop", "place": .string(shown)])
         XCTAssertEqual(ProjectSession(name: "soup", cwd: "/p/soup").createArgs(place: nil), ["project": "soup", "cwd": "/p/soup"])
     }
 

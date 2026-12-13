@@ -547,13 +547,15 @@ impl Dialog {
     /// The place it starts on, and what that place offers.
     fn place(&self) -> Option<(&ListedProject, &PlaceChoice)> {
         let record = self.record()?;
-        // A place picked for another project gives way to this one's default.
+        // A place picked for another project gives way to this one's default,
+        // and a default its places do not list to the first, as the apps.
         let find = |place: &str| record.places.iter().find(|choice| choice.place == place);
         let choice = self
             .place
             .as_deref()
             .and_then(find)
-            .or_else(|| find(&record.record.default_place))?;
+            .or_else(|| find(&record.record.default_place))
+            .or_else(|| record.places.first())?;
         Some((record, choice))
     }
 
