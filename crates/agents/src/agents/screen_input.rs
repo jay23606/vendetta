@@ -86,6 +86,26 @@ pub fn interrupt(
     }
 }
 
+/// Whether `agent`'s screen shows something an interrupt stops, though its
+/// status says it is not running: a background task its last turn left.
+pub fn runs_on_screen(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> bool {
+    let Some(pane) = pane.filter(|pane| crate::agents::dialogs::in_tmux(Some(pane))) else {
+        return false;
+    };
+    let Some(link) = harness(agent) else {
+        return false;
+    };
+    host.capture(pane, 0)
+        .ok()
+        .and_then(|screen| link.get().interrupt_step(&screen).ok().flatten())
+        .is_some_and(|step| {
+            matches!(
+                step,
+                InterruptStep::Key { .. } | InterruptStep::Submit { .. }
+            )
+        })
+}
+
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell
 /// an identical earlier one from it.
 pub fn before(

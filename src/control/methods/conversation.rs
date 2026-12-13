@@ -967,7 +967,14 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
         Ok(target) => target,
         Err(error) => return reject(InputBlockReason::from_error(error)),
     };
-    if agent.state != State::Running {
+    // A harness that reads its screen may show work its status does not.
+    if agent.state != State::Running
+        && !vendetta_agents::agents::screen_input::runs_on_screen(
+            &agent,
+            pane.as_ref(),
+            &*control.terminals,
+        )
+    {
         return reject(InputBlockReason::NotRunning);
     }
     if agent.question_pending {
