@@ -1,0 +1,30 @@
+    ▀▀▀▀▀▀▀▀
+   ▄▀▀    ▀▀▄
+  ▄▀▀      ▀▀▄
+
+  Antigravity CLI 1.5.30
+  user@example.com (Google
+  Gemini 4 Hydrogen (Low)
+  /tmp/project
+
+───────────────────────────────
+> Use your command tool to start
+  the shell command "sleep 600"
+  as a background task. Do not
+  wait for it. Then reply with
+  the single word STARTED.
+
+○ Running (ctrl+o to expand)
+
+  STARTED
+
+──────────────────────────────────
+>
+──────────────────────────────────
+Tasks
+Agent Backgrounded
+> ● [02:04:48] sleep 600   running
+
+Keyboard: ↑/↓ Navigate  ←/→ Page
+
+    auto · Gemini 4 Hydrogen · low

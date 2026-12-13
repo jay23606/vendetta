@@ -1,0 +1,30 @@
+  ⎿  Exited /tasks command
+
+────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────
+Antigravity CLI   general    commands    shortcuts
+Keyboard Shortcuts
+  /keybindings to customize
+
+> /                               Open slash commands
+  \ + enter                       Insert newline fa...
+  alt+enter, ctrl+j, shift+enter  Insert newline
+  alt+j                           Manage subagent
+  alt+m                           Send with opposit...
+  alt+v, ctrl+v                   Paste image/video
+  ctrl+_, ctrl+shift+-            Undo
+  ctrl+c, esc                     Go back / dismiss
+  ctrl+d                          Exit
+  ctrl+end                        Go to bottom
+  ctrl+g                          Open prompt in $E...
+  ctrl+home                       Go to top
+  ctrl+k                          Approve subagent ...
+  ctrl+l                          Clear CLI screen
+  ctrl+o                          Toggle trajectory...
+  ctrl+r                          Review artifact
+  ctrl+shift+z                    Redo
+  ctrl+y                          Yank (paste from ...
+  [1-18 of 27 items]
+
+Keyboard: ↑/↓ Navigate  ←/→ Switch View  esc Close

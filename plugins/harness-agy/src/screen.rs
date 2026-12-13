@@ -10,12 +10,15 @@
 //! and whether a prompt typed into it was taken.
 use vendetta_harness::native::{InterruptStep, ScreenStatus, Typed};
 
-/// The lines under the prompt box at most: the task panel, a rule, the footer.
-const BELOW: usize = 16;
+/// The lines under the prompt box at most: panels, rules, a footer narrow
+/// panes wrap.
+const BELOW: usize = 32;
 /// What agy draws under a turn it cut short: Esc or Ctrl+C, which runs no hook.
 const INTERRUPTED: &str = "Interrupted \u{b7} What should";
-/// The `/tasks` list's keys line.
-const TASKS_KEYS: &str = "k Kill Task";
+/// The keys line of a view agy draws under its prompt box (`/tasks`, `?`).
+const VIEW_KEYS: &str = "Keyboard:";
+/// The `/tasks` list's title.
+const TASKS_TITLE: &str = "Tasks";
 /// How much of a prompt's start is matched on the screen.
 const MATCHED: usize = 40;
 
@@ -24,10 +27,11 @@ pub(crate) struct Shown<'a> {
     above: &'a [&'a str],
     prompt: &'a [&'a str],
     /// Its background tasks still running, as the panel names them.
-    running: Vec<&'a str>,
+    running: Vec<String>,
     /// The footer names tasks the panel does not show.
     footer_tasks: bool,
-    footer: &'a str,
+    /// Its footer, its wrapped lines joined.
+    footer: String,
 }
 
 /// The screen's lines with text, each without trailing blanks.
@@ -39,54 +43,106 @@ pub(crate) fn lines(screen: &str) -> Vec<&str> {
         .collect()
 }
 
-/// agy's prompt layout on `lines`; `None` when its prompt box is not at the
-/// bottom (starting, a picker, the `/tasks` list).
-pub(crate) fn parse<'a>(lines: &'a [&'a str]) -> Option<Shown<'a>> {
+/// The prompt box: the lowest two rules around a `>` line with nothing under
+/// them but panels, rules, and a footer (however narrow the pane wraps them),
+/// as the bottom rule and the top one; `None` without one.
+fn prompt_box(lines: &[&str]) -> Option<(usize, usize)> {
     let rules: Vec<usize> = (0..lines.len()).filter(|&i| is_rule(lines[i])).collect();
-    let last = *rules.last()?;
-    // The footer: one line under the last rule.
-    if lines.len() - last > 2 {
-        return None;
-    }
-    let footer = lines.get(last + 1).copied().unwrap_or_default();
-    // The prompt box ends at the last rule, or at the one above the task panel.
-    for bottom in rules.iter().rev().take(2).copied() {
-        let Some(top) = rules.iter().rev().copied().find(|&rule| rule < bottom) else {
-            continue;
-        };
-        if top + 1 >= bottom || !lines[top + 1].trim_start().starts_with('>') {
-            continue;
+    for pair in rules.windows(2).rev() {
+        let (top, bottom) = (pair[0], pair[1]);
+        if lines.len() - bottom > BELOW {
+            return None;
         }
-        let panel = lines.get(bottom + 1..last).unwrap_or_default();
-        if lines.len() - bottom > BELOW || !panel.iter().all(|line| is_task(line)) {
-            continue;
+        if top + 1 < bottom && lines[top + 1].trim_start().starts_with('>') {
+            return Some((top, bottom));
         }
-        return Some(Shown {
-            above: &lines[..top],
-            prompt: &lines[top + 1..bottom],
-            running: panel
-                .iter()
-                .filter(|line| line.trim_end().ends_with(" running"))
-                .map(|line| task_name(line))
-                .collect(),
-            footer_tasks: panel.is_empty() && footer.contains(" task(s)"),
-            footer,
-        });
     }
     None
+}
+
+/// The view agy draws under its prompt box instead of its footer (`/tasks`,
+/// the `?` help), by its first line; it takes keys, not text, and Esc closes it.
+pub(crate) fn view(lines: &[&str]) -> Option<String> {
+    let (_, bottom) = prompt_box(lines)?;
+    let below = &lines[bottom + 1..];
+    below
+        .iter()
+        .any(|line| line.trim_start().starts_with(VIEW_KEYS))
+        .then(|| {
+            below
+                .first()
+                .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|title| !title.starts_with(VIEW_KEYS))
+                .unwrap_or_else(|| "keys".into())
+                .chars()
+                .take(80)
+                .collect()
+        })
+}
+
+/// agy's prompt layout on `lines`; `None` when its prompt box is not at the
+/// bottom (starting, a picker, a view drawn under it).
+pub(crate) fn parse<'a>(lines: &'a [&'a str]) -> Option<Shown<'a>> {
+    let (top, bottom) = prompt_box(lines)?;
+    let below = &lines[bottom + 1..];
+    // A view takes the keys; a `>` line under the box is the conversation's,
+    // the box gone (a picker in its place).
+    if below
+        .iter()
+        .any(|line| line.trim_start().starts_with(VIEW_KEYS) || line.trim_start().starts_with('>'))
+    {
+        return None;
+    }
+    let last = below.iter().rposition(|line| is_rule(line));
+    let (panel, footer) = match last {
+        Some(last) => (&below[..last], &below[last + 1..]),
+        None => (&below[..0], below),
+    };
+    let footer = footer
+        .iter()
+        .map(|line| line.trim())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let running: Vec<String> = task_blocks(panel)
+        .into_iter()
+        .filter(|task| task.ends_with(" running"))
+        .map(|task| task_name(&task).to_owned())
+        .collect();
+    Some(Shown {
+        above: &lines[..top],
+        prompt: &lines[top + 1..bottom],
+        running,
+        footer_tasks: panel.is_empty() && compact(&footer).contains("task(s)"),
+        footer,
+    })
+}
+
+/// The task rows among `lines`, each with the lines it wraps onto, joined.
+fn task_blocks(lines: &[&str]) -> Vec<String> {
+    let mut blocks: Vec<String> = Vec::new();
+    for line in lines {
+        let row = line.trim_start().strip_prefix('>').unwrap_or(line);
+        if is_task(row) {
+            blocks.push(line.trim().to_owned());
+        } else if let Some(block) = blocks.last_mut().filter(|_| !is_rule(line)) {
+            block.push(' ');
+            block.push_str(line.trim());
+        }
+    }
+    blocks
 }
 
 impl Shown<'_> {
     /// A turn runs: its footer says Esc cancels it, or prompts wait behind
     /// it, or its spinner shows above the prompt.
     fn working(&self) -> bool {
-        self.footer.trim_start().starts_with("esc to cancel")
-            || self.footer.contains("edit queued messages")
+        self.footer.starts_with("esc to cancel")
+            || compact(&self.footer).contains("editqueuedmessages")
             || self.above.iter().rev().take(4).any(|line| is_spinner(line))
     }
 
     fn exit_confirm(&self) -> bool {
-        self.footer.trim_start().starts_with("press ctrl+c again")
+        compact(&self.footer).starts_with("pressctrl+cagain")
     }
 
     fn tasks_running(&self) -> bool {
@@ -177,21 +233,22 @@ pub(crate) fn interrupt_step(screen: &str) -> InterruptStep {
 }
 
 /// In the `/tasks` list: `k` on a running task, else the arrow to the next
-/// one, else Esc to close it.
+/// one, else Esc to close it. Any other view under the prompt box closes.
 fn tasks_list_step(lines: &[&str]) -> Option<InterruptStep> {
-    let bottom = &lines[lines.len().saturating_sub(BELOW + 4)..];
-    let keys = bottom.iter().rposition(|line| line.contains(TASKS_KEYS))?;
-    let rows: Vec<&str> = bottom[..keys]
-        .iter()
-        .copied()
-        .filter(|line| is_task(line.trim_start().strip_prefix('>').unwrap_or(line)))
-        .collect();
-    let running = |line: &&str| line.trim_end().ends_with(" running");
+    let title = view(lines)?;
     let key = |key: &str| Some(InterruptStep::Key { key: key.into() });
-    let Some(cursor) = rows
+    if title != TASKS_TITLE {
+        return key("escape");
+    }
+    let (_, bottom) = prompt_box(lines)?;
+    let below = &lines[bottom + 1..];
+    let keys = below
         .iter()
-        .position(|line| line.trim_start().starts_with('>'))
-    else {
+        .position(|line| line.trim_start().starts_with(VIEW_KEYS))
+        .unwrap_or(below.len());
+    let rows = task_blocks(&below[..keys]);
+    let running = |row: &String| row.ends_with(" running");
+    let Some(cursor) = rows.iter().position(|row| row.starts_with('>')) else {
         return key("escape");
     };
     if running(&rows[cursor]) {
@@ -425,6 +482,71 @@ mod tests {
             interrupt_step("Signing in..."),
             InterruptStep::Stuck { .. }
         ));
+    }
+
+    /// agy 1.5.30 in narrow panes, as tmux captured it (56 and 34 columns).
+    #[test]
+    fn a_narrow_pane_reads_the_same() {
+        for screen in [
+            include_str!("screens/n-tasks.txt"),
+            include_str!("screens/n34-tasks.txt"),
+        ] {
+            let status = screen_status(screen).expect("its prompt");
+            assert_eq!(
+                (status.idle, status.detail.as_str()),
+                (false, "Background task: [02:04:48] sleep 600")
+            );
+            assert_eq!(
+                interrupt_step(screen),
+                InterruptStep::Submit {
+                    text: "/tasks".into()
+                }
+            );
+            assert_eq!(crate::blocker::blocker(screen), None);
+        }
+        // The `/tasks` list, its keys line cut short.
+        let list = include_str!("screens/n34-list.txt");
+        assert_eq!(interrupt_step(list), InterruptStep::Key { key: "k".into() });
+        assert_eq!(
+            crate::blocker::blocker(list),
+            Some(vendetta_harness::native::Blocker::Panel {
+                name: "Tasks".into()
+            })
+        );
+        // The `?` help drawn under the box takes keys: a panel Esc closes.
+        let help = include_str!("screens/n-help.txt");
+        assert!(matches!(
+            crate::blocker::blocker(help),
+            Some(vendetta_harness::native::Blocker::Panel { .. })
+        ));
+        assert_eq!(
+            interrupt_step(help),
+            InterruptStep::Key {
+                key: "escape".into()
+            }
+        );
+        assert_eq!(screen_status(help), None);
+        // A footer wrapped onto lines of its own still reads.
+        let wrapped = screen(
+            "> hi",
+            ">",
+            &["sleep 300 running"],
+            "press ctrl+c again to exit\n      auto · Gemini 4 Hydrogen\n      · low · 1 task(s) · /tasks",
+        );
+        assert_eq!(
+            interrupt_step(&wrapped),
+            InterruptStep::Key {
+                key: "escape".into()
+            }
+        );
+        // A wrapped task row.
+        let row = format!(
+            "> hi\n{RULE}\n>\n{RULE}\n  \u{25cf} [01:38:10] node scripts/a-very-long-name.js\n    --flag running\n{RULE}\n? for shortcuts\n"
+        );
+        assert_eq!(
+            screen_status(&row).unwrap().detail,
+            "Background task: [01:38:10] node scripts/a-very-long-name.js --flag"
+        );
     }
 
     #[test]

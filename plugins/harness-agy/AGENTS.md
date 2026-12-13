@@ -26,7 +26,10 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
 - `src/screen.rs`: agy's layout at its prompt (conversation, `▸` queued prompts, prompt box, task
   panel, footer), read for what its hooks never say: idle once no turn and no background task
   runs, else the tasks it runs (`screen_status`); the next key of an interrupt
-  (`interrupt_step`); where a typed prompt went (`typed`).
+  (`interrupt_step`); where a typed prompt went (`typed`). Its prompt box is the lowest pair of
+  rules around a `>` line, whatever is drawn under it: a narrow pane wraps the footer and cuts
+  views short. A view under it with a `Keyboard:` line (`/tasks`, the `?` help) takes keys, not
+  text: a panel Esc closes. `screens/`: real captures the tests read.
 - `src/usage.rs`, `src/cached.rs`, `src/commands.rs`: tokens from model responses, the quota
   from `agy usage --json` and models from `agy models` (each run in the background, at most
   every 5 and 10 minutes, 20 s each), and the built-ins a message may run. While agy's token

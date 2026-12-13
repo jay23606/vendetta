@@ -29,6 +29,8 @@ owner's agents run, has every control the apps give it checked end to end:
   again to exit, reads idle, and a send 3 s later is answered (#520);
 - an interrupt mid-turn with a background task stops both;
 - a send while it works is queued and answered after the turn;
+- in a narrow pane (34 columns) it reads, takes sends, closes the `?` help
+  for one, and an interrupt kills its task through the cut-short `/tasks`;
 - a send agy never takes (its process frozen) is an error, never submitted;
 - an effort switch reaches its footer; a restart and a close then resume
   keep its conversation and take a send;
@@ -424,6 +426,28 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             assert receipt.get('submitted') is True, (receipt, screen2())
             answered2('MANGO', before)
             print('PASS a send while it works is queued and answered after the turn')
+
+            # A narrow pane: its footer and views wrap or are cut, its prompt box no longer in the
+            # last lines; it reads, takes sends, and stops the same.
+            tmux('resize-window', '-t', 'agy2', '-x', '34', '-y', '30')
+            turn2('Use your command tool to start the shell command "sleep 903" as a background task. '
+                  'Do not wait for it. Then reply with the single word NARROW.', 'NARROW', settled=False)
+            wait_for(lambda: state2() == 'running' and 'sleep 903' in (agent2().get('detail') or ''),
+                     lambda: f'Its background task is not named: {agent2()}\n{screen2()}', timeout=30)
+            turn2('Reply with the single word FIG and nothing else.', 'FIG', settled=False)
+            # The `?` help under its prompt box takes keys: a send closes it, then goes.
+            tmux('send-keys', '-t', 'agy2', '?')
+            wait_for(lambda: 'Keyboard:' in screen2(), lambda: f'No help drawn:\n{screen2()}', timeout=10)
+            before = len(replies2())
+            receipt = call2('send_message', {'text': 'Reply with the single word OLIVE and nothing else.'})
+            assert receipt.get('submitted') is True and receipt.get('closed_panel'), (receipt, screen2())
+            answered2('OLIVE', before, settled=False)
+            interrupted = call2('interrupt_agent', {}, timeout=60)
+            assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
+            wait_for(lambda: state2() == 'idle', lambda: f'Not idle in a narrow pane: {agent2()}\n{screen2()}',
+                     timeout=20)
+            tmux('resize-window', '-t', 'agy2', '-x', '160', '-y', '45')
+            print('PASS a narrow pane reads its task, takes sends past a view under its prompt, and stops it')
 
             # A send agy never takes is an error, never reported submitted.
             systemd = {**ENV, 'XDG_RUNTIME_DIR': outer}

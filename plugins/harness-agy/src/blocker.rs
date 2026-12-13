@@ -31,12 +31,16 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
         .map(str::trim_end)
         .filter(|line| !line.trim().is_empty())
         .collect();
-    let bottom = lines.len().saturating_sub(4);
+    // Its status line under the footer wraps in a narrow pane.
+    let bottom = lines.len().saturating_sub(6);
     let Some(footer) = lines[bottom..]
         .iter()
         .rposition(|line| line.trim_start().starts_with(FOOTER))
         .map(|footer| bottom + footer)
     else {
+        if let Some(name) = crate::screen::view(&lines) {
+            return Some(Blocker::Panel { name });
+        }
         return crate::screen::parse(&lines)
             .is_none()
             .then(|| Blocker::Unknown {
