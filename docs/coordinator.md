@@ -397,7 +397,8 @@ host can lead members on another: a member it starts there (`vendetta agent crea
 WORKER`, or `WORKER/SANDBOX`; `vendetta agent options` lists the places) joins its team,
 muted, as that worker starts it, and runs with the team's model and effort;
 `vendetta agent team` lists them all; and their finished turns, questions, and approvals
-reach it as team updates. A mute made on any worker counts on every worker.
+reach it as team updates. A mute made on any worker counts on every worker, as do the
+owner's manual agent order and pins.
 
 Each worker keeps the coordinator's copy, so teams and mutes still show while the
 coordinator is down. Changes wait for it: muting, assigning, or releasing then fails with

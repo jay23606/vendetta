@@ -1052,7 +1052,7 @@ fn session_loop(
     let (link, lines) = super::link::Link::new(vendetta_link::Side::Listener, accept, on_event);
     let mut told = 0;
     // The shared stores' versions this link last heard: none yet.
-    let mut shared_told: [Option<u64>; 3] = [None, None, None];
+    let mut shared_told: [Option<u64>; 4] = [None; 4];
     let mut settings_told: Option<u64> = None;
     let mut installs_told: Option<u64> = None;
     let mut schedules_told = 0;
@@ -1154,7 +1154,7 @@ fn session_loop(
                     link.send(&Line::Other(own))?;
                 }
             }
-            // Teams and mutes, whole, at first and whenever one changes.
+            // Teams, mutes, order, and pins, whole, at first and whenever one changes.
             for (index, version) in coordinator.shared.versions().into_iter().enumerate() {
                 if shared_told[index] != Some(version) {
                     let (store, version, value) = coordinator.shared.whole(index);

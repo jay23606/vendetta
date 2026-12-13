@@ -140,6 +140,8 @@ makes it stale at once, and a changed status record as the worker publishes its
 | `canvas` | A project's color changed; reread `project_colors`. |
 | `projects` | A [project](#projects)'s record changed: its name, colour, default place, or checkouts; reread `list_projects`. |
 | `teams` | `{teams: [{manager, members: [key], choices}], managers: {key: [key]}}`, members in the order they joined, and each member's managers oldest first. A member with several managers is in each of their `members`; a sub-manager is one team's `manager` and others' member. |
+| `order` | The owner's manual agent order changed; reread `agent_order`. |
+| `pins` | The owner's pins changed; reread `pins`. |
 | `actions` | The actions the worker and plugins offer for keys changed; reread `actions`. |
 | `prompts` | A prompt `send_message` accepted was read or dropped; reread `prompts`. |
 | `schedules` | A schedule's record or run changed, or the scheduler started; reread `schedule_snapshot`. |

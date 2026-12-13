@@ -69,6 +69,8 @@ pub enum Event {
     Teams,
     /// Manual agent order changed; reread `agent_order`.
     Order,
+    /// The owner's pins changed; reread `pins`.
+    Pins,
     /// The actions the worker and plugins offer for keys changed; read them through `actions`.
     Actions,
     /// A submitted prompt was read or dropped; reread `prompts`.
@@ -191,6 +193,7 @@ impl Event {
             Self::Projects => Topic::Projects,
             Self::Teams => Topic::Teams,
             Self::Order => Topic::Order,
+            Self::Pins => Topic::Pins,
             Self::Actions => Topic::Actions,
             Self::Prompts => Topic::Prompts,
             Self::Schedules => Topic::Schedules,
@@ -236,6 +239,7 @@ pub enum Topic {
     Projects,
     Teams,
     Order,
+    Pins,
     Actions,
     Prompts,
     Schedules,

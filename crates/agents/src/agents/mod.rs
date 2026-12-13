@@ -41,6 +41,7 @@ pub mod overview;
 pub mod owner;
 pub mod pages;
 pub mod pictures;
+pub mod pins;
 pub mod plans;
 pub mod programs;
 pub mod prompts;

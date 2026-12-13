@@ -506,6 +506,26 @@ fn known(
 
 /// The conversation key of the one entry whose conversation or process key
 /// is `key`: `None` when none is, an error when several conversations are.
+/// The owner's pins as `pins` and `set_pin` answer them.
+fn pins_view(pins: &vendetta_agents::agents::pins::Pins) -> vendetta_protocol::rpc::teams::Pins {
+    vendetta_protocol::rpc::teams::Pins {
+        agents: pins.agents.clone(),
+        projects: pins.projects.clone(),
+    }
+}
+
+/// The conversation an agent key to pin names: a live agent's, else a
+/// recorded conversation's; none when neither listing has it.
+fn pinned_conversation(
+    key: &str,
+    live: Option<&Value>,
+    history: Option<&Value>,
+) -> Result<Option<String>> {
+    live.and_then(|live| conversation_of(key, &live["agents"]))
+        .or_else(|| history.and_then(|history| conversation_of(key, &history["entries"])))
+        .transpose()
+}
+
 fn conversation_of(key: &str, entries: &Value) -> Option<Result<String>> {
     let mut found: Vec<&str> = entries
         .as_array()
@@ -2574,6 +2594,51 @@ impl Control {
         Ok(serde_json::to_value(
             vendetta_protocol::rpc::teams::AgentOrder { order },
         )?)
+    }
+
+    /// Pins or unpins one agent or one project for the owner
+    /// (docs/protocol.md, `set_pin`): the owner's and supervised plugins'
+    /// alone. An agent is pinned by its conversation, found among the live
+    /// agents and recorded conversations of every worker this one reaches.
+    fn set_pin(&mut self, args: &vendetta_protocol::rpc::teams::SetPin) -> Result<Value> {
+        self.require_owner_or_worker("set_pin")?;
+        ensure!(
+            self.peer.is_none() || self.supervised_caller() || self.launcher().is_none(),
+            "owner_only: only the owner pins; an agent may not"
+        );
+        match (&args.agent, &args.project) {
+            (Some(key), None) => {
+                ensure!(!key.is_empty(), "An agent to pin needs a key");
+                let stored = vendetta_agents::agents::pins::current();
+                let conversation = if !args.pinned && stored.agents.contains(key) {
+                    key.clone()
+                } else {
+                    let live = self.listed_with_fleet("list_agents", json!({})).ok();
+                    let history = self
+                        .listed_with_fleet("list_history", json!({"limit": 2000}))
+                        .ok();
+                    match pinned_conversation(key, live.as_ref(), history.as_ref())? {
+                        Some(conversation) => conversation,
+                        None if !args.pinned => {
+                            return Ok(serde_json::to_value(pins_view(&stored))?);
+                        }
+                        None => bail!("Unknown agent {key}"),
+                    }
+                };
+                vendetta_agents::agents::pins::update(|pins| {
+                    pins.agent(&conversation, args.pinned)
+                })?;
+            }
+            (None, Some(project)) => {
+                vendetta_agents::agents::pins::update(|pins| {
+                    pins.project(project, args.pinned, args.before.as_deref())
+                })?;
+            }
+            _ => bail!("Name one agent or one project to pin"),
+        }
+        Ok(serde_json::to_value(pins_view(
+            &vendetta_agents::agents::pins::current(),
+        ))?)
     }
 
     /// Deletes an agent: the owner any but the Master, a manager a member of

@@ -482,6 +482,8 @@ fn linked(
                     vendetta_agents::agents::shared::received(&store, version, &value);
                     if store == vendetta_agents::agents::shared::ORDER {
                         publish(&Event::Order);
+                    } else if store == vendetta_agents::agents::shared::PINS {
+                        publish(&Event::Pins);
                     } else {
                         // Teams and mutes show in every listing.
                         for event in [Event::Teams, Event::Agents] {

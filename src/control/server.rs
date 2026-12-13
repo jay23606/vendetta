@@ -3083,6 +3083,7 @@ struct Observed {
     teams: Option<u64>,
     mutes: Option<u64>,
     order: Option<u64>,
+    pins: Option<u64>,
     kept: Option<u64>,
     projects: Option<u64>,
     config: Option<u64>,
@@ -3417,6 +3418,13 @@ fn scan(control: &mut Control, host: &Terminals, observed: &mut Observed) -> Vec
     );
     if order {
         events.push(Event::Order);
+    }
+    // And the owner's pins.
+    if changed(
+        &mut observed.pins,
+        fingerprint(&vendetta_agents::agents::pins::stamp()),
+    ) {
+        events.push(Event::Pins);
     }
     // And keeping, or making ephemeral.
     let kept = changed(
