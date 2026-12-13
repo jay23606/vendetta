@@ -27,9 +27,16 @@ vendetta tui check             # check [tui] and every profile
 ## The list
 
 The projects are on the left, each with how many of its agents are waiting, working,
-ready, and exited (`4 ▶  3 ○  5 ×`), and the selected project's agents beneath them: the
-live ones most recently active first, then other tabs, then exited conversations. The
-Master is always first, then **Chats**, which holds every chat outside a project.
+ready, and exited (`4 ▶  3 ○  5 ×`), and the selected project's agents beneath them:
+pinned, then declared in its [`vendetta.toml`](/running/project-file/), then live, then other
+tabs, then exited conversations, each group in the order the apps keep (newest first until
+you move one). The Master is always first, then **Chats**, which holds every chat outside a
+project, then pinned projects, then the rest, the one with the newest agent first. A new
+message or a change of state never moves a row; **O** cycles to sorting by activity, name,
+or status instead.
+
+**\*** pins the selected agent or project, or unpins it, on every device, and `⚲` marks it.
+A pinned member stays beneath its manager, first among its team.
 **Enter** or **→** moves into a project's agents and **←** back to the projects. Activity
 history is top right, and a live preview of the selected agent below it.
 
@@ -61,6 +68,7 @@ Beside the status:
 
 | Icon | Fallback | Meaning |
 | --- | --- | --- |
+| `nf-md-pin` | ⚲ | Pinned (**\***) |
 | `nf-fa-bell_slash` | ⊘ | [Muted](/using/notifications/#muted-agents) (**d**) |
 | `nf-md-bookmark` | ※ | [Kept](/using/agents/#auto-delete) (**P**) |
 | `nf-fa-hourglass_end` | ⧖ | [Ephemeral](/using/agents/#ephemeral-chats) |
@@ -135,7 +143,8 @@ actions, as the apps' People and Sharing do.
 | Alt+v | The selected agent's chat or its terminal, in the preview |
 | Alt+arrows, V | Scroll the preview / follow its cursor again |
 | +, = / - / Space | Expand all / collapse all / toggle a branch, or a manager's team |
-| O / r | Cycle sort / reverse |
+| O / r | Cycle sort: steady, activity, name, status / reverse |
+| \* | Pin or unpin the selected agent or project |
 | t / T / Ctrl+t | Tag a row / tag every visible row / clear tags |
 | x / X | Close the selected / tagged after a confirmation listing everything affected; on an exited row, [delete](/using/agents/#keeping-and-deleting) it |
 | S | Stop the selected or tagged agents; conversations stay restorable. One that does not exit reads "stopping 0:07"; 10 s after, S force stops it |
@@ -279,7 +288,7 @@ picker_enter = "pane"  # the same as a picker (--picker, as the popup binding ru
 view = "agents"        # all, agents, or a provider's id: codex, omp, claude, ...
 focus = "tree"         # tree or history; --focus overrides
 expand = "tabs"        # sessions, tabs, panes
-sort = "activity"      # activity, name, status
+sort = "steady"        # steady (pinned, declared, live, exited; never moves on activity), activity, name, status
 confirm_jumps = true   # hints select; Enter opens
 relative_jumps = true  # hints count from the selection
 large_icons = true     # two-column provider badges where the terminal draws images
@@ -413,7 +422,7 @@ native = []
 | `preview` | v | `go_to_page` | g |
 | `preview_enter` | Shift+Enter | `next_file` | ] |
 | `preview_exit` | Alt+q | `previous_file` | [ |
-| `preview_up` | Alt+Up | | |
+| `preview_up` | Alt+Up | `pin` | * |
 
 The Chats view's keys go under `[tui.keys.chat]`, by the action names its `?` lists. A
 letter's case is its Shift, and Mod is Ctrl. Moving through a chat acts only outside the
@@ -434,7 +443,7 @@ so is 1–9.
 | `talkToMaster` | Talk to Master | v |
 | `markAllRead`, `markRead` | Mark every chat / this chat as read | R, Alt+r |
 | `nextChat`, `previousChat` | The next / previous chat | Alt+Down and J, Alt+Up and K |
-| `moveUp`, `moveDown` | Move the chat up / down in its list | Shift+Up and Alt+k, Shift+Down and Alt+j |
+| `moveUp`, `moveDown` | Move the chat up / down among its siblings: same manager, same group (pinned, declared, live, exited) | Shift+Up and Alt+k, Shift+Down and Alt+j |
 | `nextWaiting`, `previousWaiting` | The next / previous chat needing you | Alt+Shift+Down and Tab, Alt+Shift+Up and Shift+Tab |
 | `focusComposer` | The message box | Enter |
 | `sendDraft` | Send the draft from outside the box | Shift+Enter, Ctrl+s |
