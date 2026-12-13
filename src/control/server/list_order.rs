@@ -6,7 +6,10 @@ use serde_json::json;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How long after a failed read the list is read again.
+const RETRY: Duration = Duration::from_secs(2);
 use vendetta_protocol::Event;
 use vendetta_protocol::rpc::teams::ListOrder;
 
@@ -68,9 +71,15 @@ pub(super) fn list_loop(tmux_socket: &std::path::Path, hub: &Mutex<Hub>, stop: &
     let heartbeat = vendetta_protocol::Heartbeat::new("List order", Duration::from_secs(120));
     let mut control = None;
     let (mut agents, mut history) = (Vec::new(), Vec::new());
+    // After a failed read, when to read again.
+    let mut retry: Option<Instant> = None;
     while !stop.load(Ordering::Acquire) {
         heartbeat.beat();
         thread::sleep(FILE_TICK);
+        if retry.is_some_and(|at| Instant::now() < at) {
+            continue;
+        }
+        retry = None;
         let changed = {
             let mut hub = hub.lock().unwrap();
             if !hub.active() {
@@ -113,13 +122,13 @@ pub(super) fn list_loop(tmux_socket: &std::path::Path, hub: &Mutex<Hub>, stop: &
                 &mut history,
             );
         if !(read_agents && read_history) {
-            // Read again, a while later.
+            // Read again a while later.
             {
                 let mut hub = hub.lock().unwrap();
                 hub.list.agents |= !read_agents;
                 hub.list.history |= !read_history;
             }
-            thread::sleep(Duration::from_secs(2));
+            retry = Some(Instant::now() + RETRY);
             continue;
         }
         let list = crate::control::methods::list_order_of(&agents, &history);

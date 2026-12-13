@@ -637,13 +637,14 @@ impl Server {
                 .name("harness-fates".into())
                 .spawn(move || fates_loop(&hub, &stop))?
         };
-        // Fleet listings it may read never hold up the scan.
-        let list = {
+        // Fleet listings it may read never hold up the scan, nor stopping:
+        // it ends after the read under way, unwaited.
+        {
             let (stop, hub, tmux_socket) = (stop.clone(), hub.clone(), tmux_socket.clone());
             vendetta_instance::Builder::new()
                 .name("list-order".into())
-                .spawn(move || list_order::list_loop(&tmux_socket, &hub, &stop))?
-        };
+                .spawn(move || list_order::list_loop(&tmux_socket, &hub, &stop))?;
+        }
         let acceptor = {
             let (stop, connections, hub) = (stop.clone(), connections.clone(), hub.clone());
             let (tmux_socket, supervision) = (tmux_socket.clone(), supervision.clone());
@@ -667,7 +668,7 @@ impl Server {
             hub,
             stop,
             connections,
-            threads: vec![publisher, fates, list, acceptor],
+            threads: vec![publisher, fates, acceptor],
             _lock: lock,
         })
     }
