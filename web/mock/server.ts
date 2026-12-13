@@ -30,6 +30,7 @@ import { clearColors } from "./colors";
 import { handleFetch, handleGetMessage, handleNarrate, handleOlder, handleRetryHistory, historyRetry, olderDelay, olderRequests, handlePress, handleQueue, handleRead, handleSend, receipt, releaseTurns, resetTurns, turnHold } from "./chat";
 import { handlePage, handleTimer, pageStateRoute, watches } from "./pages";
 import { pinFile, resetHome } from "./home";
+import { handlePins, pinnedField, resetPins, setPins } from "./pins";
 import { commandApproval, commandFeed, commandLog, handleCommand, handleTranscribe, resetCommand, transcribed, transcripts } from "./command";
 import { handleUi, resetUi, sendUi, uiRoute } from "./ui";
 import { secretCardRoute } from "./secrets";
@@ -91,6 +92,7 @@ function reset() {
   for (const k of Object.keys(pageStates)) delete pageStates[k];
   watches.length = 0;
   resetHome();
+  resetPins();
   setTasks(structuredClone(initial.tasks));
   setSchedules(structuredClone(initial.schedules));
   projectFiles.splice(0, projectFiles.length, ...structuredClone(INITIAL_PROJECT_FILES));
@@ -131,6 +133,7 @@ function reset() {
 
 function handle(ws: any, frame: J) {
   if (handlePush(frame, (text) => out(ws, text))) return;
+  if (handlePins(ws, frame)) return;
   if (sharing.handle(ws, frame)) return;
   if (handleUi(ws, frame)) return;
   if (handleVoice(ws, frame)) return;
@@ -192,6 +195,8 @@ resetProjects(PROJECTS);
 // The demo's projects are its groups.
 if (process.env.MOCK_DEMO) {
   demoWorld();
+  // The release lead stays first in atlas-api, whatever its agents do.
+  setPins({ agents: ["t8"] });
   resetProjects(groups.filter((g) => g.name !== "Chats").map((g) => ({ name: g.name, cwd: `/home/me/projects/${g.name}` })));
 }
 if (process.env.MOCK_WORLD) {
@@ -220,6 +225,12 @@ const served = Bun.serve({
       emptyWorld();
       resetLink();
       return new Response("empty");
+    }
+    if (url.pathname === "/pinned") {
+      // The owner's pins as the worker keeps them; a POST changes them elsewhere: `{agents?, projects?}`,
+      // each list whole, and every device gets the `pinned` event.
+      if (request.method !== "POST") return Response.json(pinnedField().pinned);
+      return request.json().then((next: { agents?: string[]; projects?: string[] }) => (setPins(next), new Response("pinned")));
     }
     if (url.pathname === "/group") {
       // A project the server still lists whose chats are all gone, as auto-delete leaves one.

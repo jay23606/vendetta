@@ -8,7 +8,8 @@ import { type Blob as WireBlob, type Choice, type Message, type MessageKind, fro
 import { type SchedulerStatus } from "../kit/schedules";
 import {
   type HistoryEntry,
-  type Pins,
+  type PinChange,
+  withPin,
   type ProjectSession,
   type Resuming,
   conversationHash,
@@ -516,7 +517,6 @@ export class AppStore {
   progressReply?: ProgressReply;
   /** Chats a project lists before "See all"; 0 lists them all. */
   projectLimit: number = readLocal("projectLimit", 5);
-  pins: Pins = readLocal("pins", { projects: [] });
   notificationsEnabled: boolean = readLocal("notifications", false);
   /** Web Push is on for this browser: pushes reach it with no tab open. */
   pushEnabled: boolean = readLocal("webPush", false);
@@ -2257,15 +2257,32 @@ export class AppStore {
     this.changed();
   }
 
-  setPins(pins: Pins) {
-    this.pins = pins;
-    writeLocal("pins", pins);
-    this.changed();
+  /** Pins or unpins the agent behind a chat, for every device: the list shows it at once, and goes back with a toast when refused. */
+  pinAgent(topic: string, pinned: boolean): Promise<boolean> {
+    return this.changePin("agents", { topic, pinned }, { agent: topic, pinned });
   }
 
-  pinProject(name: string, pinned: boolean) {
-    const projects = this.pins.projects.filter((p) => p !== name);
-    this.setPins({ ...this.pins, projects: pinned ? [...projects, name] : projects });
+  /** Pins or unpins a project by name, for every device; `before` a pinned project to pin or move it in front of (its own name: the end). */
+  pinProject(project: string, pinned: boolean, before?: string): Promise<boolean> {
+    return this.changePin("projects", { project, pinned, ...(before !== undefined ? { before } : {}) }, { project, pinned, before });
+  }
+
+  private async changePin(kind: "agents" | "projects", args: Record<string, unknown>, change: PinChange): Promise<boolean> {
+    const prev = this.state.pinned;
+    const next = withPin(prev, change);
+    if (next !== prev) {
+      this.state = chat.withLists(this.state, { pinned: next });
+      this.changed();
+    }
+    const outcome = await this.call(kind, "pin", args, 20);
+    if (outcome.kind === "done") return true;
+    // The `pinned` event brings what the worker kept; until then, what was there before.
+    if (this.state.pinned === next) {
+      this.state = chat.withLists(this.state, { pinned: prev });
+      this.changed();
+    }
+    this.showToast(outcome.message, true);
+    return false;
   }
 
   /** Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps. */

@@ -9,6 +9,7 @@ import { timing } from "./schedules";
 import { custom } from "./custom";
 import { colorList, setColor } from "./colors";
 import { drainQueue, turns } from "./chat";
+import { forgetPin, renamePinned } from "./pins";
 import { keptUpload, uploadRefusal } from "./uploads";
 import { endStart, firstMessage, playStart, retryStart } from "./start";
 
@@ -402,6 +403,7 @@ export function handleAgents(ws: any, frame: J) {
         if (entry.topic && topics[entry.topic]) {
           delete topics[entry.topic];
           emit({ type: "topic_deleted", topic: entry.topic });
+          forgetPin(entry.topic);
         }
         out(ws, JSON.stringify({ type: "agents_result", request: frame.request, action: frame.action, ok: true, value: { conversation_key: entry.conversation_key } }));
       }, live ? 1500 : 400);
@@ -415,6 +417,7 @@ export function handleAgents(ws: any, frame: J) {
       ok({});
       emit({ type: "projects" });
       if (set.renamed) {
+        renamePinned(set.renamed.from, set.renamed.to);
         const group = groups.find((g) => g.name === set.renamed!.from && !g.shared_by);
         if (group) {
           group.name = set.renamed.to;
