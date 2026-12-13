@@ -182,6 +182,7 @@ final class AppModelTests: XCTestCase {
         defer {
             MockSocket.drawsPictures = false
             MockSocket.picturesWithheld = false
+            MockSocket.resumes = false
         }
         let model = model()
         model.start()
@@ -197,8 +198,10 @@ final class AppModelTests: XCTestCase {
         let removed = await model.setPicture(topic: "t-coach")
         XCTAssertTrue(removed)
         XCTAssertNil(model.fetchRounds[id])
-        // Reconnect (a fresh welcome) offers the failed picture again.
-        model.reconnect()
+        // Reconnect (a fresh welcome) offers the failed picture again: a new network replaces the link.
+        model.pathChanged(NetworkPath(satisfied: true, interfaces: ["en0"]))
+        MockSocket.resumes = true
+        model.pathChanged(NetworkPath(satisfied: true, interfaces: ["pdp_ip0"]))
         let offered = await wait { model.fetchRounds[id] == 1 }
         XCTAssertTrue(offered)
         let url = await model.blobURL(id)
