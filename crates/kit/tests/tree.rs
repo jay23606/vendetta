@@ -92,6 +92,7 @@ fn the_list_is_built_as_on_ios() {
                 starting: &starting,
                 project: q["project"].as_str(),
                 order: &[],
+                pinned: &[],
             };
             let built = tree::tree(&topics, &groups, &query);
             let sections: Vec<Value> = built
@@ -239,6 +240,7 @@ fn a_member_of_several_managers_shows_beneath_each() {
         starting: &[],
         project: None,
         order: &[],
+        pinned: &[],
     };
     let built = tree::tree(&topics, &[("g", "G")], &query);
     assert_eq!(
@@ -303,6 +305,7 @@ fn a_starting_chat_stays_listed_whatever_its_state_so_retry_is_reachable() {
         starting: &[],
         project: None,
         order: &[],
+        pinned: &[],
     };
     let built = tree::tree(&topics, &[("g", "G")], &query);
     let mut listed: Vec<&str> = built.sections[0]
@@ -344,6 +347,7 @@ fn chats_is_the_first_section_below_the_master_ahead_of_pins() {
         starting: &[],
         project: None,
         order: &[],
+        pinned: &[],
     };
     let built = tree::tree(&topics, &groups, &query);
     assert_eq!(built.master, Some(0));
@@ -387,6 +391,7 @@ fn an_exited_chat_with_unread_stays_listed_until_read() {
             starting: &[],
             project: None,
             order: &[],
+            pinned: &[],
         };
         let built = tree::tree(topics, &groups, &query);
         built
@@ -440,6 +445,7 @@ fn the_list_filter_finds_a_chat_by_where_it_runs() {
             starting: &[],
             project: None,
             order: &[],
+            pinned: &[],
         };
         let built = tree::tree(&topics, &[("g", "G")], &query);
         let mut ids: Vec<&str> = built
@@ -456,7 +462,7 @@ fn the_list_filter_finds_a_chat_by_where_it_runs() {
 }
 
 #[test]
-fn agents_stay_in_created_desc_order_regardless_of_state_and_honor_manual_order() {
+fn live_agents_stay_in_created_desc_order_regardless_of_state_and_honor_manual_order() {
     let mk = |id: &'static str, state: AgentState, created_ms: i64, activity: i64| TreeTopic {
         id,
         title: id,
@@ -471,12 +477,12 @@ fn agents_stay_in_created_desc_order_regardless_of_state_and_honor_manual_order(
         unread: false,
         place: "",
     };
-    // Oldest is Approval with huge activity; newest is Exited with tiny activity.
+    // Oldest is Approval with huge activity; newest is Idle with tiny activity.
     // O1: newest created_ms stays on top, no jumping on state or activity.
     let topics = vec![
         mk("old", AgentState::Approval, 100, 9999),
         mk("mid", AgentState::Running, 200, 5000),
-        mk("new", AgentState::Exited, 300, 1),
+        mk("new", AgentState::Idle, 300, 1),
     ];
     let ids = |order: &[&str]| -> Vec<&str> {
         let built = tree::tree(
@@ -488,6 +494,7 @@ fn agents_stay_in_created_desc_order_regardless_of_state_and_honor_manual_order(
                 starting: &[],
                 project: None,
                 order,
+                pinned: &[],
             },
         );
         built.sections[0]
@@ -531,6 +538,7 @@ fn project_sections_stay_stable_while_agents_run() {
             starting: &[],
             project: None,
             order: &[],
+            pinned: &[],
         },
     );
     let titles: Vec<&str> = built.sections.iter().map(|s| s.title.as_str()).collect();
@@ -546,6 +554,7 @@ fn project_sections_stay_stable_while_agents_run() {
             starting: &[],
             project: None,
             order: &["b1", "a1"],
+            pinned: &[],
         },
     );
     let ordered_titles: Vec<&str> = ordered.sections.iter().map(|s| s.title.as_str()).collect();

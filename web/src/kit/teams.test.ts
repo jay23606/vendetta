@@ -91,9 +91,9 @@ describe("teams in the tree", () => {
     expect(rows(sectionOf(found, "vendetta"))).toEqual(["b"]);
   });
 
-  it("still nests beneath an exited manager while exited chats show", () => {
+  it("still nests beneath an exited manager while exited chats show, below the live rows", () => {
     const exited = world((topics) => topics.map((t) => (t.id === "lead" ? { ...t, state: "exited" } : t)));
-    expect(rows(sectionOf(chat.tree(exited), "vendetta"))).toEqual(["lead", "  x", "  b", "  a", "c"]);
+    expect(rows(sectionOf(chat.tree(exited), "vendetta"))).toEqual(["c", "lead", "  x", "  b", "  a"]);
   });
 
   it("nests a sub-manager's team beneath it, at any depth, never the Master, and never in a loop", () => {

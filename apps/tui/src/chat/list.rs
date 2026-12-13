@@ -103,6 +103,8 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
         Layout::Tree => None,
     };
     let order: Vec<&str> = state.order.iter().map(String::as_str).collect();
+    let pinned: Vec<&str> = state.pinned.agents.iter().map(String::as_str).collect();
+    let projects: Vec<&str> = state.pinned.projects.iter().map(String::as_str).collect();
     let built = tree::tree(
         &input,
         &groups,
@@ -112,10 +114,10 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
             starting: &[],
             project,
             order: &order,
+            pinned: &pinned,
         },
     );
-    // P1: synced manual order replaces local chat pins.
-    let built = tree::arrange(&built, &[]);
+    let built = tree::arrange(&built, &projects);
     let mut rows = Vec::new();
     if let Some(master) = built.master.filter(|_| project.is_none()) {
         rows.push(Row::Chat {

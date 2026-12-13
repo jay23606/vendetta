@@ -93,6 +93,30 @@ pub struct State {
     /// The owner's manual agent order, as topic IDs.
     #[serde(default)]
     pub order: Vec<String>,
+    /// The owner's pins, from the snapshot and the `pinned` event.
+    #[serde(default)]
+    pub pinned: Pinned,
+}
+
+/// The owner's pins (docs/app-protocol.md, `pinned`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Pinned {
+    /// Topic IDs, in the order pinned.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// Project names, in pin order.
+    #[serde(default)]
+    pub projects: Vec<String>,
+}
+
+impl Pinned {
+    /// Reads a `pinned` value, `{agents, projects}`; none is no pins.
+    pub fn read(value: Option<&Value>) -> Self {
+        Pinned {
+            agents: each::<String>(value.and_then(|v| v.get("agents"))),
+            projects: each::<String>(value.and_then(|v| v.get("projects"))),
+        }
+    }
 }
 
 /// What one chat's list did.
@@ -162,6 +186,7 @@ pub struct Changes {
     pub dropped: bool,
     pub progress: bool,
     pub order: bool,
+    pub pinned: bool,
     pub messages: BTreeMap<String, ChatChange>,
 }
 
@@ -177,6 +202,7 @@ impl Changes {
             && !self.dropped
             && !self.progress
             && !self.order
+            && !self.pinned
             && self.messages.is_empty()
     }
 }
@@ -714,6 +740,8 @@ impl Chat {
         self.state.older = older;
         self.state.order = each::<String>(frame.get("order"));
         self.changes.order = true;
+        self.state.pinned = Pinned::read(frame.get("pinned"));
+        self.changes.pinned = true;
         // Read whole, revisions included.
         self.upsert_all(messages);
         let gaps: Vec<(String, u64)> = self
@@ -907,6 +935,10 @@ impl Chat {
             "order" => {
                 self.state.order = each::<String>(frame.get("order"));
                 self.changes.order = true;
+            }
+            "pinned" => {
+                self.state.pinned = Pinned::read(Some(frame));
+                self.changes.pinned = true;
             }
             "topic_deleted" => {
                 let Some(id) = text(frame, "topic") else {

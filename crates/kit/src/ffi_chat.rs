@@ -573,8 +573,19 @@ pub struct KitReport {
     /// Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
     pub progress: Option<String>,
     pub order: Option<Vec<String>>,
+    /// The owner's pins, when they changed.
+    pub pinned: Option<KitPinned>,
     pub dropped: Option<Vec<KitQueue>>,
     pub chats: Vec<KitChatChange>,
+}
+
+/// The owner's pins (docs/app-protocol.md, `pinned`).
+#[derive(uniffi::Record)]
+pub struct KitPinned {
+    /// Topic IDs, in the order pinned.
+    pub agents: Vec<String>,
+    /// Project names, in pin order.
+    pub projects: Vec<String>,
 }
 
 fn chat_change(state: &chat::State, k: String, change: ChatChange) -> KitChatChange {
@@ -622,6 +633,7 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
         changes.queues = true;
         changes.progress = true;
         changes.order = true;
+        changes.pinned = true;
         changes.dropped = true;
         changes.messages = state
             .messages
@@ -686,6 +698,10 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
             .progress
             .then(|| serde_json::to_string(&state.progress).unwrap_or_default()),
         order: changes.order.then(|| state.order.clone()),
+        pinned: changes.pinned.then(|| KitPinned {
+            agents: state.pinned.agents.clone(),
+            projects: state.pinned.projects.clone(),
+        }),
         dropped: changes.dropped.then(|| {
             state
                 .dropped

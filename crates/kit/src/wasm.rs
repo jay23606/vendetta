@@ -639,14 +639,17 @@ struct ListQuery {
     /// Manual agent order (topic IDs).
     #[serde(default)]
     order: Vec<String>,
+    /// Pinned agents (topic IDs), each the first group of its project's rows or its team's.
+    #[serde(default)]
+    pinned: Vec<String>,
 }
 
 fn yes() -> bool {
     true
 }
 
-/// Each row `[topic, depth]`, with a third element `{managedBy, elsewhere}`
-/// holding whichever it has.
+/// Each row `[topic, depth]`, with a third element `{managedBy, elsewhere, band}`
+/// holding whichever it has: `band` `pinned`, `declared`, or `exited`, absent for live.
 fn rows_json(rows: &[crate::tree::KitTreeRow]) -> serde_json::Value {
     rows.iter()
         .map(|r| {
@@ -656,6 +659,9 @@ fn rows_json(rows: &[crate::tree::KitTreeRow]) -> serde_json::Value {
             }
             if r.elsewhere {
                 marks.insert("elsewhere".into(), true.into());
+            }
+            if let Some(band) = r.band.filter(|b| *b != crate::tree::KitBand::Live) {
+                marks.insert("band".into(), band.name().into());
             }
             if marks.is_empty() {
                 serde_json::json!([r.topic, r.depth])
@@ -714,6 +720,7 @@ pub fn tree_build(json: &str) -> String {
         .collect();
     let starting = strs(&query.starting);
     let order = strs(&query.order);
+    let pinned = strs(&query.pinned);
     let built = crate::tree::tree(
         &topics,
         &groups,
@@ -723,6 +730,7 @@ pub fn tree_build(json: &str) -> String {
             starting: &starting,
             project: query.project.as_deref(),
             order: &order,
+            pinned: &pinned,
         },
     );
     let tree = crate::tree::arrange(&built, &strs(&query.projects));
@@ -893,6 +901,34 @@ pub fn page_reply(json: &str) -> String {
         crate::pages::PageReply::Reply(index) => ("reply", Some(index), None),
     };
     serde_json::json!({"kind": kind, "index": index, "line": line}).to_string()
+}
+
+/// The rows a manual reorder may move the row at `at` among, by position,
+/// itself included: its depth's rows beneath the same manager row, or the
+/// section's top rows, in its group. `depths` and `bands` run in parallel,
+/// one per row of a section; a band is `pinned`, `declared`, `live`, or
+/// `exited`, anything else read as live.
+#[wasm_bindgen(js_name = treeSiblings)]
+pub fn tree_siblings(depths: Vec<u32>, bands: Vec<String>, at: u32) -> Vec<u32> {
+    let rows: Vec<crate::tree::KitTreeRow> = depths
+        .iter()
+        .enumerate()
+        .map(|(i, &depth)| crate::tree::KitTreeRow {
+            topic: i as u32,
+            depth,
+            band: Some(
+                bands
+                    .get(i)
+                    .and_then(|b| crate::tree::KitBand::parse(b))
+                    .unwrap_or_default(),
+            ),
+            ..Default::default()
+        })
+        .collect();
+    crate::tree::siblings(&rows, at as usize)
+        .into_iter()
+        .map(|i| i as u32)
+        .collect()
 }
 
 /// Pinned projects first: `{sections: [{id, title, rows}], projects}` in,

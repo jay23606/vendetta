@@ -1206,7 +1206,7 @@ RustBuffer uniffi_vendetta_kit_fn_func_tree_arrange(RustBuffer tree, RustBuffer 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_BUILD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_BUILD
-RustBuffer uniffi_vendetta_kit_fn_func_tree_build(RustBuffer topics, RustBuffer groups, RustBuffer filter, int8_t exited, RustBuffer starting, RustBuffer project, RustBuffer order, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_func_tree_build(RustBuffer topics, RustBuffer groups, RustBuffer filter, int8_t exited, RustBuffer starting, RustBuffer project, RustBuffer order, RustBuffer pinned, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_LIVE_AND_ENDED
@@ -1227,6 +1227,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_tree_read_all(RustBuffer topics, RustBuff
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_READ_COVERS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_READ_COVERS
 RustBuffer uniffi_vendetta_kit_fn_func_tree_read_covers(RustBuffer topics, RustBuffer groups, RustBuffer chats, RustBuffer projects, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_SIBLINGS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_SIBLINGS
+RustBuffer uniffi_vendetta_kit_fn_func_tree_siblings(RustBuffer rows, uint32_t at, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_SIMPLE
@@ -2539,6 +2544,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_tree_read_all(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_READ_COVERS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_READ_COVERS
 uint16_t uniffi_vendetta_kit_checksum_func_tree_read_covers(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_SIBLINGS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_SIBLINGS
+uint16_t uniffi_vendetta_kit_checksum_func_tree_siblings(void
     
 );
 #endif
