@@ -174,6 +174,7 @@ fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
             topics: [Topic::History, Topic::Resync].into(),
             queue,
             overflowed: overflowed.clone(),
+            written: None,
         },
     );
     hub.publish(&Event::Agents);
@@ -185,7 +186,7 @@ fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
     let (left, right) = UnixStream::pair().unwrap();
     let writer = Arc::new(Mutex::new(left));
     drop(hub);
-    write_events(&events, &writer, &overflowed);
+    write_events(&events, &writer, &overflowed, &Written::default());
     drop(writer);
     let mut reader = BufReader::new(right);
     let mut frames = Vec::new();
@@ -211,6 +212,7 @@ fn lifecycle_events_tell_of_this_sandboxes_agents_starting_and_exiting() {
             topics: [Topic::AgentLifecycle].into(),
             queue,
             overflowed: Arc::new(AtomicBool::new(false)),
+            written: None,
         },
     );
     let boot = vendetta_protocol::process::boot_id();
@@ -1236,4 +1238,64 @@ fn a_missing_transcript_is_looked_up_again_when_its_turn_starts() {
         &looked("running", RESOLVE_RUNNING),
         "running"
     ));
+}
+
+#[test]
+fn the_list_order_event_is_written_before_the_answer_waits_and_only_on_change() {
+    let mut hub = Hub::default();
+    let (queue, events) = mpsc::sync_channel(16);
+    let overflowed = Arc::new(AtomicBool::new(false));
+    let written = Arc::new(Written::default());
+    hub.subscribers.insert(
+        1,
+        Subscriber {
+            topics: [Topic::ListOrder].into(),
+            queue,
+            overflowed: overflowed.clone(),
+            written: Some(written.clone()),
+        },
+    );
+    let (left, right) = UnixStream::pair().unwrap();
+    let writer = Arc::new(Mutex::new(left));
+    let thread = {
+        let (writer, written) = (writer.clone(), written.clone());
+        thread::spawn(move || write_events(&events, &writer, &overflowed, &written))
+    };
+    let list = |key: &str| vendetta_protocol::rpc::teams::ListOrder {
+        master: Some(key.to_owned()),
+        sections: Vec::new(),
+    };
+    hub.list_order(list("a"));
+    // The same list again tells nobody.
+    hub.list_order(list("a"));
+    hub.list_order(list("b"));
+    written.wait(Duration::from_secs(5));
+    assert_eq!(*written.done.lock().unwrap(), 2);
+    drop(hub);
+    thread.join().unwrap();
+    drop(writer);
+    let mut reader = BufReader::new(right);
+    let mut frames = Vec::new();
+    while let Some(frame) = vendetta_protocol::read_frame(&mut reader).unwrap() {
+        frames.push(frame);
+    }
+    assert_eq!(
+        frames,
+        [1, 2].map(|seq| Frame::Event {
+            seq,
+            event: Event::ListOrder
+        })
+    );
+}
+
+#[test]
+fn list_order_answers_any_client() {
+    vendetta_layers_testing::serve();
+    let (_directory, server) = server();
+    let client = Client::connect(server.path(), "messaging").unwrap();
+    client.subscribe(&[Topic::ListOrder]).unwrap();
+    assert_eq!(
+        client.call("list_order", json!({})).unwrap(),
+        json!({"sections": []})
+    );
 }

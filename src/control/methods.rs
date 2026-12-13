@@ -5060,6 +5060,7 @@ mod resources;
 mod restart;
 mod schedules;
 mod teams;
+pub(crate) use teams::list_order_of;
 mod uploads;
 mod workflows;
 

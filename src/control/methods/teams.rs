@@ -20,6 +20,7 @@ pub(super) const METHODS: &[Method] = &[
     ("set_agent_order", set_agent_order),
     ("pins", pins),
     ("set_pin", set_pin),
+    ("list_order", list_order),
     ("delete_agent", delete_agent),
     ("keep_agents", keep_agents),
     ("ephemeral_agents", ephemeral_agents),
@@ -190,6 +191,126 @@ fn pins(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
 fn set_pin(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let args: SetPin = serde_json::from_value(arguments)?;
     control.set_pin(&args)
+}
+
+fn list_order(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+    let _: vendetta_protocol::rpc::teams::GetListOrder = serde_json::from_value(arguments)?;
+    let agents = control.listed_with_fleet("list_agents", json!({}))?;
+    let history = control.listed_with_fleet("list_history", json!({"limit": 2000}))?;
+    Ok(serde_json::to_value(list_order_of(
+        agents["agents"].as_array().map_or(&[], Vec::as_slice),
+        history["entries"].as_array().map_or(&[], Vec::as_slice),
+    ))?)
+}
+
+/// The list order (docs/protocol.md, `list_order`) of `agents`, as
+/// `list_agents` lists them, and the conversations of `history`, as
+/// `list_history` does, that none of them holds, with the owner's saved
+/// order and pins.
+pub(crate) fn list_order_of(
+    agents: &[Value],
+    history: &[Value],
+) -> vendetta_protocol::rpc::teams::ListOrder {
+    use vendetta_list_order as order;
+    use vendetta_protocol::rpc::teams::{ListOrder, ListOrderRow, ListOrderSection};
+    let key = |entry: &Value| -> Option<String> {
+        ["conversation_key", "process_key"]
+            .iter()
+            .filter_map(|field| entry[*field].as_str())
+            .find(|key| !key.is_empty())
+            .map(str::to_owned)
+    };
+    let live: HashSet<String> = agents.iter().filter_map(key).collect();
+    let mut seen = HashSet::new();
+    let entries: Vec<(String, &Value, bool)> = agents
+        .iter()
+        .map(|agent| (agent, false))
+        .chain(history.iter().map(|entry| (entry, true)))
+        .filter_map(|(entry, exited)| {
+            let key = key(entry)?;
+            (!(exited && live.contains(&key)) && seen.insert(key.clone()))
+                .then_some((key, entry, exited))
+        })
+        .collect();
+    let text = |entry: &Value, field: &str| entry[field].as_str().unwrap_or_default().to_owned();
+    let projects: Vec<String> = entries
+        .iter()
+        .map(|(_, entry, _)| text(entry, "project"))
+        .collect();
+    let managers: Vec<Vec<String>> = entries
+        .iter()
+        .map(|(_, entry, _)| serde_json::from_value(entry["managers"].clone()).unwrap_or_default())
+        .collect();
+    let chats: Vec<order::Chat> = entries
+        .iter()
+        .enumerate()
+        .map(|(at, (key, entry, exited))| order::Chat {
+            id: key,
+            group: Some(projects[at].as_str()).filter(|project| !project.is_empty()),
+            master: entry["master"] == true,
+            managers: managers[at].iter().map(String::as_str).collect(),
+            created_ms: entry["created_ms"].as_i64().unwrap_or_default(),
+            declared: entry
+                .get("declared")
+                .is_some_and(|declared| !declared.is_null()),
+            exited: *exited,
+        })
+        .collect();
+    let mut names: Vec<&str> = projects
+        .iter()
+        .map(String::as_str)
+        .filter(|project| !project.is_empty())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    let groups: Vec<(&str, &str)> = names.iter().map(|name| (*name, *name)).collect();
+    let saved = vendetta_agents::agents::order::current();
+    let pins = vendetta_agents::agents::pins::current();
+    fn strs(list: &[String]) -> Vec<&str> {
+        list.iter().map(String::as_str).collect()
+    }
+    let built = order::list(
+        &chats,
+        &order::Inputs {
+            groups: &groups,
+            order: &strs(&saved),
+            pinned: &strs(&pins.agents),
+            projects: &strs(&pins.projects),
+            empty: &[],
+        },
+    );
+    let band = |band: order::Band| match band {
+        order::Band::Pinned => vendetta_app_wire::ListBand::Pinned,
+        order::Band::Declared => vendetta_app_wire::ListBand::Declared,
+        order::Band::Live => vendetta_app_wire::ListBand::Live,
+        order::Band::Exited => vendetta_app_wire::ListBand::Exited,
+    };
+    ListOrder {
+        master: built.master.map(|master| chats[master].id.to_owned()),
+        sections: built
+            .sections
+            .iter()
+            .filter(|section| !section.rows.is_empty())
+            .map(|section| ListOrderSection {
+                project: if section.id == order::UNGROUPED {
+                    String::new()
+                } else {
+                    section.id.clone()
+                },
+                rows: section
+                    .rows
+                    .iter()
+                    .map(|row| ListOrderRow {
+                        key: chats[row.chat].id.to_owned(),
+                        depth: row.depth,
+                        band: band(row.band),
+                        managed_by: row.managed_by.map(|manager| chats[manager].id.to_owned()),
+                        elsewhere: row.elsewhere,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
 }
 
 fn delete_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {

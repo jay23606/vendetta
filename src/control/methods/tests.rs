@@ -1079,3 +1079,62 @@ fn listings_carry_the_first_sight_of_each_conversation() {
     super::agents::mark_created(&mut fresh, |_| Some(999));
     assert_eq!(fresh[0]["created_ms"], 999);
 }
+
+#[test]
+fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order() {
+    vendetta_layers_testing::serve();
+    vendetta_agents::agents::pins::update(|pins| pins.project("web", true, None)).unwrap();
+    vendetta_agents::agents::order::update(|order| {
+        *order = vec!["b".to_owned(), "a".to_owned()];
+        Ok(())
+    })
+    .unwrap();
+    let agents = [
+        json!({"conversation_key": "master", "project": "home", "master": true, "created_ms": 1}),
+        json!({"conversation_key": "a", "project": "kit", "created_ms": 10, "manager": true}),
+        json!({"conversation_key": "b", "project": "kit", "created_ms": 20}),
+        json!({"conversation_key": "member", "project": "kit", "created_ms": 30, "managers": ["a"]}),
+        json!({"conversation_key": "", "process_key": "loose", "project": "", "created_ms": 5}),
+    ];
+    let history = [
+        // Held by a live agent: listed once, live.
+        json!({"conversation_key": "a", "project": "kit", "exited": true}),
+        json!({"conversation_key": "old", "project": "web", "exited": true, "created_ms": 2}),
+    ];
+    let list = list_order_of(&agents, &history);
+    let shown = serde_json::to_value(&list).unwrap();
+    assert_eq!(shown["master"], "master");
+    let sections: Vec<(&str, Vec<(&str, u64, &str)>)> = shown["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| {
+            let rows = section["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| {
+                    (
+                        row["key"].as_str().unwrap(),
+                        row["depth"].as_u64().unwrap(),
+                        row["band"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            (section["project"].as_str().unwrap(), rows)
+        })
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            // A pinned project first; then by newest chat.
+            ("web", vec![("old", 0, "exited")]),
+            (
+                "kit",
+                vec![("b", 0, "live"), ("a", 0, "live"), ("member", 1, "live")]
+            ),
+            ("", vec![("loose", 0, "live")]),
+        ],
+        "{shown}"
+    );
+}

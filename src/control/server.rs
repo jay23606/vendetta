@@ -46,6 +46,8 @@ vendetta_instance::instance_local! {
 /// and a heartbeat alone goes no further. Agent discovery queries tmux and
 /// walks /proc, so it runs on a slower cadence, or at once when what a status
 /// record says changes.
+/// The longest an answer waits for the events its call caused to be written first.
+const EVENTS_BEFORE_ANSWER: Duration = Duration::from_secs(2);
 const FILE_TICK: Duration = Duration::from_millis(250);
 /// The shortest pass a write wakes: writes within it are seen together.
 const WAKE_GAP: Duration = Duration::from_millis(50);
@@ -75,6 +77,34 @@ struct Subscriber {
     topics: HashSet<Topic>,
     queue: SyncSender<Event>,
     overflowed: Arc<AtomicBool>,
+    /// A connection's own: how many of its events are written, for an
+    /// answer that must follow the events its call caused.
+    written: Option<Arc<Written>>,
+}
+
+/// How many events were queued for a connection, and how many its writer
+/// has taken from the queue and written or dropped.
+#[derive(Default)]
+struct Written {
+    queued: AtomicU64,
+    done: Mutex<u64>,
+    advanced: std::sync::Condvar,
+}
+
+impl Written {
+    /// Waits, up to `limit`, until every event queued so far is written.
+    fn wait(&self, limit: Duration) {
+        let queued = self.queued.load(Ordering::Acquire);
+        let done = self.done.lock().unwrap();
+        let _ = self
+            .advanced
+            .wait_timeout_while(done, limit, |done| *done < queued);
+    }
+
+    fn took(&self, events: u64) {
+        *self.done.lock().unwrap() += events;
+        self.advanced.notify_all();
+    }
 }
 
 use vendetta_agents::agents::handle::Listing;
@@ -114,6 +144,8 @@ struct Hub {
     /// The agent processes running here as the last listing found them, by
     /// process key: what `agent_started` and `agent_exited` tell of.
     running: std::collections::BTreeMap<String, vendetta_protocol::AgentLifecycle>,
+    /// The list order last published, and what changed since.
+    list: list_order::ListState,
 }
 
 /// The connections of plugins that show agents' replies, holding alerts until
@@ -174,13 +206,19 @@ impl Hub {
         if matches!(event, Event::Tasks) {
             TASKS_PUBLISHED.fetch_add(1, Ordering::AcqRel);
         }
+        self.list.heard(event);
         let topic = event.topic();
         self.subscribers.retain(|_, subscriber| {
             if !subscriber.topics.contains(&topic) {
                 return true;
             }
             match subscriber.queue.try_send(event.clone()) {
-                Ok(()) => true,
+                Ok(()) => {
+                    if let Some(written) = &subscriber.written {
+                        written.queued.fetch_add(1, Ordering::AcqRel);
+                    }
+                    true
+                }
                 Err(TrySendError::Full(_)) => {
                     subscriber.overflowed.store(true, Ordering::Release);
                     true
@@ -432,6 +470,7 @@ impl Server {
                         topics: topics.into_iter().chain([Topic::Resync]).collect(),
                         queue,
                         overflowed: overflowed.clone(),
+                        written: None,
                     },
                 );
                 (events, overflowed)
@@ -598,6 +637,13 @@ impl Server {
                 .name("harness-fates".into())
                 .spawn(move || fates_loop(&hub, &stop))?
         };
+        // Fleet listings it may read never hold up the scan.
+        let list = {
+            let (stop, hub, tmux_socket) = (stop.clone(), hub.clone(), tmux_socket.clone());
+            vendetta_instance::Builder::new()
+                .name("list-order".into())
+                .spawn(move || list_order::list_loop(&tmux_socket, &hub, &stop))?
+        };
         let acceptor = {
             let (stop, connections, hub) = (stop.clone(), connections.clone(), hub.clone());
             let (tmux_socket, supervision) = (tmux_socket.clone(), supervision.clone());
@@ -621,7 +667,7 @@ impl Server {
             hub,
             stop,
             connections,
-            threads: vec![publisher, fates, acceptor],
+            threads: vec![publisher, fates, list, acceptor],
             _lock: lock,
         })
     }
@@ -1001,7 +1047,7 @@ fn serve_connection(
         );
         Ok::<_, anyhow::Error>(plugin)
     };
-    let mut subscription: Option<(u64, JoinHandle<()>)> = None;
+    let mut subscription: Option<(u64, JoinHandle<()>, Arc<Written>)> = None;
     let connection = CONNECTIONS.fetch_add(1, Ordering::Relaxed);
     let mut proxy_reported = false;
     let mut git_reported = false;
@@ -2252,6 +2298,23 @@ fn serve_connection(
                     }
                     Ok(json!({"forwarded": chooser.is_some()}))
                 })(),
+                // The list order event it caused goes before the answer.
+                "set_pin" | "set_agent_order" => {
+                    let result = control.call(&method, params);
+                    if result.is_ok() {
+                        match control
+                            .call("list_order", json!({}))
+                            .and_then(|list| Ok(serde_json::from_value(list)?))
+                        {
+                            Ok(list) => hub.lock().unwrap().list_order(list),
+                            Err(error) => eprintln!("List order after {method}: {error:#}"),
+                        }
+                        if let Some((_, _, written)) = &subscription {
+                            written.wait(EVENTS_BEFORE_ANSWER);
+                        }
+                    }
+                    result
+                }
                 "canvas_color" => {
                     let result = control.call(&method, params);
                     if result.is_ok() {
@@ -2276,7 +2339,7 @@ fn serve_connection(
         }
         Ok(())
     })();
-    if let Some((key, thread)) = subscription {
+    if let Some((key, thread, _)) = subscription {
         // Dropping the queue sender ends the event writer.
         hub.lock().unwrap().subscribers.remove(&key);
         let _ = thread.join();
@@ -3006,9 +3069,10 @@ fn subscribe_events(
     hub: &Arc<Mutex<Hub>>,
     writer: &Writer,
     subscribe: Subscribe,
-) -> Result<(u64, JoinHandle<()>)> {
+) -> Result<(u64, JoinHandle<()>, Arc<Written>)> {
     let (queue, events) = mpsc::sync_channel(QUEUE);
     let overflowed = Arc::new(AtomicBool::new(false));
+    let written = Arc::new(Written::default());
     let key = {
         let mut hub = hub.lock().unwrap();
         hub.next += 1;
@@ -3031,27 +3095,41 @@ fn subscribe_events(
                     .collect(),
                 queue,
                 overflowed: overflowed.clone(),
+                written: Some(written.clone()),
             },
         );
         key
     };
     let writer = writer.clone();
-    let thread = vendetta_instance::Builder::new()
-        .name("control-subscriber".into())
-        .spawn(move || write_events(&events, &writer, &overflowed))?;
-    Ok((key, thread))
+    let thread = {
+        let written = written.clone();
+        vendetta_instance::Builder::new()
+            .name("control-subscriber".into())
+            .spawn(move || write_events(&events, &writer, &overflowed, &written))?
+    };
+    Ok((key, thread, written))
 }
 
-fn write_events(events: &Receiver<Event>, writer: &Writer, overflowed: &AtomicBool) {
+fn write_events(
+    events: &Receiver<Event>,
+    writer: &Writer,
+    overflowed: &AtomicBool,
+    written: &Written,
+) {
     let mut seq = 0;
     while let Ok(mut event) = events.recv() {
+        let mut took = 1;
         if overflowed.swap(false, Ordering::AcqRel) {
-            while events.try_recv().is_ok() {}
+            while events.try_recv().is_ok() {
+                took += 1;
+            }
             event = Event::Resync;
         }
         seq += 1;
         let frame = Frame::Event { seq, event };
-        if vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame).is_err() {
+        let failed = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame).is_err();
+        written.took(took);
+        if failed {
             break;
         }
     }
@@ -3816,6 +3894,7 @@ fn transcript_path(process_key: &str, provider: &str, session_id: &str) -> Optio
     recorded
 }
 
+mod list_order;
 #[cfg(test)]
 mod plugin_prompt_tests;
 #[cfg(test)]

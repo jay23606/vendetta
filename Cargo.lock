@@ -4185,6 +4185,7 @@ dependencies = [
  "vendetta-kit",
  "vendetta-layers-testing",
  "vendetta-link",
+ "vendetta-list-order",
  "vendetta-media",
  "vendetta-people",
  "vendetta-plugins",
