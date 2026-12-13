@@ -90,9 +90,10 @@ pub struct State {
     /// names no chat by that key: the first chat it names by it takes them.
     #[serde(skip)]
     pub unclaimed: HashMap<String, Vec<Message>>,
-    /// The owner's manual agent order, as topic IDs.
+    /// The chat list in the server's order (docs/app-protocol.md, Chat list),
+    /// from the snapshot, `welcome`, and the `list` event.
     #[serde(default)]
-    pub order: Vec<String>,
+    pub list: wire::ChatList,
     /// The owner's pins, from the snapshot and the `pinned` event.
     #[serde(default)]
     pub pinned: Pinned,
@@ -107,6 +108,14 @@ pub struct Pinned {
     /// Project names, in pin order.
     #[serde(default)]
     pub projects: Vec<String>,
+}
+
+/// Reads a `list` value, `{master?, sections}`; none, or one that does not
+/// read, is the empty list.
+pub fn read_list(value: Option<&Value>) -> wire::ChatList {
+    value
+        .and_then(|v| wire::ChatList::deserialize(v).ok())
+        .unwrap_or_default()
 }
 
 impl Pinned {
@@ -185,7 +194,7 @@ pub struct Changes {
     pub queues: bool,
     pub dropped: bool,
     pub progress: bool,
-    pub order: bool,
+    pub list: bool,
     pub pinned: bool,
     pub messages: BTreeMap<String, ChatChange>,
 }
@@ -201,7 +210,7 @@ impl Changes {
             && !self.queues
             && !self.dropped
             && !self.progress
-            && !self.order
+            && !self.list
             && !self.pinned
             && self.messages.is_empty()
     }
@@ -510,6 +519,12 @@ impl Chat {
                     self.state.device = Some(welcome.device);
                     self.state.features.apply(welcome.features);
                 }
+                // The list now; the missed events follow it.
+                let list = read_list(frame.get("list"));
+                if list != self.state.list {
+                    self.state.list = list;
+                    self.changes.list = true;
+                }
                 let mut effects = vec![Effect::Connected];
                 // A gap the last connection was filling goes on from where it got.
                 let gaps: Vec<(String, u64)> = self
@@ -738,8 +753,8 @@ impl Chat {
         // Chats the server holds nothing more of have no gap left to fill.
         self.state.gaps.retain(|k, _| older.contains(k));
         self.state.older = older;
-        self.state.order = each::<String>(frame.get("order"));
-        self.changes.order = true;
+        self.state.list = read_list(frame.get("list"));
+        self.changes.list = true;
         self.state.pinned = Pinned::read(frame.get("pinned"));
         self.changes.pinned = true;
         // Read whole, revisions included.
@@ -932,9 +947,9 @@ impl Chat {
                 }
             }
             "project_files" => return vec![Effect::ProjectFiles(index)],
-            "order" => {
-                self.state.order = each::<String>(frame.get("order"));
-                self.changes.order = true;
+            "list" => {
+                self.state.list = read_list(Some(frame));
+                self.changes.list = true;
             }
             "pinned" => {
                 self.state.pinned = Pinned::read(Some(frame));

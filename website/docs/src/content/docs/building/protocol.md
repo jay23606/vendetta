@@ -624,7 +624,9 @@ group's rows beneath the same manager row (or the project's top rows).
 The Master is listed first, apart from every project: of its conversations, a live one
 first, then the newest created. Then Chats, then pinned projects in pin order, then the rest,
 the one whose newest listed agent was created last first (manual order breaking ties, then
-the name). Unpinning a project returns it to that place.
+the name). Unpinning a project returns it to that place. `list_order` holds the projects with
+listed agents; the app's `list` also holds every project home shows without chats, after
+these ([Chat list](/building/app-protocol/#chat-list)).
 
 A client that hides exited agents, searches, or shows one project derives that view from
 the list without reordering it, as [Chat list](/building/app-protocol/#chat-list) says.

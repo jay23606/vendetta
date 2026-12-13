@@ -515,3 +515,38 @@ fn known_keys_list_the_newest_messages_first_up_to_the_limit() {
     assert_eq!(chat.find_local("c1").map(|m| m.text.as_str()), Some("hi"));
     assert!(chat.find_local("c2").is_none());
 }
+
+/// The server's chat list, as the snapshot, a `list` event, and `welcome`
+/// carry it, is the engine's as given, reported only when it changed.
+#[test]
+fn the_engine_holds_the_servers_list_as_given() {
+    let mut chat = Chat::new();
+    let list = json!({"master": "t0", "sections": [{"id": "g", "title": "shop", "rows": [
+        {"topic": "t2", "depth": 0, "band": "pinned"},
+        {"topic": "t1", "depth": 1, "band": "exited", "elsewhere": true},
+        {"topic": "t3", "depth": 0, "band": "live", "managed_by": "t9"},
+    ]}]});
+    let mut frame = snapshot("e1", 0..1, false);
+    frame["list"] = list.clone();
+    chat.apply(&frame);
+    assert!(chat.take_changes().list);
+    assert_eq!(serde_json::to_value(&chat.state.list).unwrap(), list);
+
+    let moved = json!({"sections": [{"id": "g", "title": "shop", "rows": [
+        {"topic": "t3", "depth": 0, "band": "live"},
+    ]}]});
+    let mut event = moved.clone();
+    event["type"] = json!("list");
+    event["seq"] = json!(2);
+    chat.apply(&event);
+    assert!(chat.take_changes().list);
+    assert_eq!(serde_json::to_value(&chat.state.list).unwrap(), moved);
+
+    // A welcome with the same list reports nothing; one with another replaces it.
+    let welcome = |list: &Value| json!({"type": "welcome", "epoch": "e1", "seq": 2, "device": "d1", "features": {}, "list": list});
+    chat.apply(&welcome(&moved));
+    assert!(!chat.take_changes().list);
+    chat.apply(&welcome(&list));
+    assert!(chat.take_changes().list);
+    assert_eq!(chat.state.list.master.as_deref(), Some("t0"));
+}

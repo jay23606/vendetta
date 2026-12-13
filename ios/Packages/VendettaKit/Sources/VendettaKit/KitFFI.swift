@@ -2241,6 +2241,85 @@ public func FfiConverterTypeKitChatChange_lower(_ value: KitChatChange) -> RustB
 
 
 /**
+ * The chat list in the server's order (docs/app-protocol.md, Chat list).
+ */
+public struct KitChatList {
+    /**
+     * The Master's chat, above every section.
+     */
+    public var master: String?
+    public var sections: [KitListSection]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The Master's chat, above every section.
+         */master: String?, sections: [KitListSection]) {
+        self.master = master
+        self.sections = sections
+    }
+}
+
+#if compiler(>=6)
+extension KitChatList: Sendable {}
+#endif
+
+
+extension KitChatList: Equatable, Hashable {
+    public static func ==(lhs: KitChatList, rhs: KitChatList) -> Bool {
+        if lhs.master != rhs.master {
+            return false
+        }
+        if lhs.sections != rhs.sections {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(master)
+        hasher.combine(sections)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitChatList: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitChatList {
+        return
+            try KitChatList(
+                master: FfiConverterOptionString.read(from: &buf), 
+                sections: FfiConverterSequenceTypeKitListSection.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitChatList, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.master, into: &buf)
+        FfiConverterSequenceTypeKitListSection.write(value.sections, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitChatList_lift(_ buf: RustBuffer) throws -> KitChatList {
+    return try FfiConverterTypeKitChatList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitChatList_lower(_ value: KitChatList) -> RustBuffer {
+    return FfiConverterTypeKitChatList.lower(value)
+}
+
+
+/**
  * What a chat draws (`rows::ChatRows`); messages packed.
  */
 public struct KitChatRows {
@@ -3796,6 +3875,190 @@ public func FfiConverterTypeKitJobStep_lift(_ buf: RustBuffer) throws -> KitJobS
 #endif
 public func FfiConverterTypeKitJobStep_lower(_ value: KitJobStep) -> RustBuffer {
     return FfiConverterTypeKitJobStep.lower(value)
+}
+
+
+/**
+ * One row: a chat by topic ID, and where it sits.
+ */
+public struct KitListRow {
+    public var topic: String
+    public var depth: UInt32
+    public var band: KitBand
+    public var managedBy: String?
+    public var elsewhere: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(topic: String, depth: UInt32, band: KitBand, managedBy: String?, elsewhere: Bool) {
+        self.topic = topic
+        self.depth = depth
+        self.band = band
+        self.managedBy = managedBy
+        self.elsewhere = elsewhere
+    }
+}
+
+#if compiler(>=6)
+extension KitListRow: Sendable {}
+#endif
+
+
+extension KitListRow: Equatable, Hashable {
+    public static func ==(lhs: KitListRow, rhs: KitListRow) -> Bool {
+        if lhs.topic != rhs.topic {
+            return false
+        }
+        if lhs.depth != rhs.depth {
+            return false
+        }
+        if lhs.band != rhs.band {
+            return false
+        }
+        if lhs.managedBy != rhs.managedBy {
+            return false
+        }
+        if lhs.elsewhere != rhs.elsewhere {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(topic)
+        hasher.combine(depth)
+        hasher.combine(band)
+        hasher.combine(managedBy)
+        hasher.combine(elsewhere)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitListRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitListRow {
+        return
+            try KitListRow(
+                topic: FfiConverterString.read(from: &buf), 
+                depth: FfiConverterUInt32.read(from: &buf), 
+                band: FfiConverterTypeKitBand.read(from: &buf), 
+                managedBy: FfiConverterOptionString.read(from: &buf), 
+                elsewhere: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitListRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.topic, into: &buf)
+        FfiConverterUInt32.write(value.depth, into: &buf)
+        FfiConverterTypeKitBand.write(value.band, into: &buf)
+        FfiConverterOptionString.write(value.managedBy, into: &buf)
+        FfiConverterBool.write(value.elsewhere, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitListRow_lift(_ buf: RustBuffer) throws -> KitListRow {
+    return try FfiConverterTypeKitListRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitListRow_lower(_ value: KitListRow) -> RustBuffer {
+    return FfiConverterTypeKitListRow.lower(value)
+}
+
+
+/**
+ * One project's chats in the list.
+ */
+public struct KitListSection {
+    /**
+     * The group's ID, else as docs/app-protocol.md, Chat list, names it.
+     */
+    public var id: String
+    public var title: String
+    public var rows: [KitListRow]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The group's ID, else as docs/app-protocol.md, Chat list, names it.
+         */id: String, title: String, rows: [KitListRow]) {
+        self.id = id
+        self.title = title
+        self.rows = rows
+    }
+}
+
+#if compiler(>=6)
+extension KitListSection: Sendable {}
+#endif
+
+
+extension KitListSection: Equatable, Hashable {
+    public static func ==(lhs: KitListSection, rhs: KitListSection) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.rows != rhs.rows {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(title)
+        hasher.combine(rows)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitListSection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitListSection {
+        return
+            try KitListSection(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeKitListRow.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitListSection, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterSequenceTypeKitListRow.write(value.rows, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitListSection_lift(_ buf: RustBuffer) throws -> KitListSection {
+    return try FfiConverterTypeKitListSection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitListSection_lower(_ value: KitListSection) -> RustBuffer {
+    return FfiConverterTypeKitListSection.lower(value)
 }
 
 
@@ -5970,7 +6233,10 @@ public struct KitReport {
      * Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
      */
     public var progress: String?
-    public var order: [String]?
+    /**
+     * The chat list in the server's order, when it changed.
+     */
+    public var list: KitChatList?
     /**
      * The owner's pins, when they changed.
      */
@@ -5983,7 +6249,10 @@ public struct KitReport {
     public init(effects: [KitEffect], scalars: KitScalars, topics: [KitTopic], removedTopics: [String], groups: [KitProjectGroup]?, queues: [KitQueue]?, 
         /**
          * Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
-         */progress: String?, order: [String]?, 
+         */progress: String?, 
+        /**
+         * The chat list in the server's order, when it changed.
+         */list: KitChatList?, 
         /**
          * The owner's pins, when they changed.
          */pinned: KitPinned?, dropped: [KitQueue]?, chats: [KitChatChange]) {
@@ -5994,7 +6263,7 @@ public struct KitReport {
         self.groups = groups
         self.queues = queues
         self.progress = progress
-        self.order = order
+        self.list = list
         self.pinned = pinned
         self.dropped = dropped
         self.chats = chats
@@ -6029,7 +6298,7 @@ extension KitReport: Equatable, Hashable {
         if lhs.progress != rhs.progress {
             return false
         }
-        if lhs.order != rhs.order {
+        if lhs.list != rhs.list {
             return false
         }
         if lhs.pinned != rhs.pinned {
@@ -6052,7 +6321,7 @@ extension KitReport: Equatable, Hashable {
         hasher.combine(groups)
         hasher.combine(queues)
         hasher.combine(progress)
-        hasher.combine(order)
+        hasher.combine(list)
         hasher.combine(pinned)
         hasher.combine(dropped)
         hasher.combine(chats)
@@ -6075,7 +6344,7 @@ public struct FfiConverterTypeKitReport: FfiConverterRustBuffer {
                 groups: FfiConverterOptionSequenceTypeKitProjectGroup.read(from: &buf), 
                 queues: FfiConverterOptionSequenceTypeKitQueue.read(from: &buf), 
                 progress: FfiConverterOptionString.read(from: &buf), 
-                order: FfiConverterOptionSequenceString.read(from: &buf), 
+                list: FfiConverterOptionTypeKitChatList.read(from: &buf), 
                 pinned: FfiConverterOptionTypeKitPinned.read(from: &buf), 
                 dropped: FfiConverterOptionSequenceTypeKitQueue.read(from: &buf), 
                 chats: FfiConverterSequenceTypeKitChatChange.read(from: &buf)
@@ -6090,7 +6359,7 @@ public struct FfiConverterTypeKitReport: FfiConverterRustBuffer {
         FfiConverterOptionSequenceTypeKitProjectGroup.write(value.groups, into: &buf)
         FfiConverterOptionSequenceTypeKitQueue.write(value.queues, into: &buf)
         FfiConverterOptionString.write(value.progress, into: &buf)
-        FfiConverterOptionSequenceString.write(value.order, into: &buf)
+        FfiConverterOptionTypeKitChatList.write(value.list, into: &buf)
         FfiConverterOptionTypeKitPinned.write(value.pinned, into: &buf)
         FfiConverterOptionSequenceTypeKitQueue.write(value.dropped, into: &buf)
         FfiConverterSequenceTypeKitChatChange.write(value.chats, into: &buf)
@@ -9275,6 +9544,30 @@ fileprivate struct FfiConverterOptionTypeApprovalCard: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeKitChatList: FfiConverterRustBuffer {
+    typealias SwiftType = KitChatList?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeKitChatList.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeKitChatList.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeKitCueChange: FfiConverterRustBuffer {
     typealias SwiftType = KitCueChange?
 
@@ -10148,6 +10441,56 @@ fileprivate struct FfiConverterSequenceTypeKitJobStep: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitJobStep.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitListRow: FfiConverterRustBuffer {
+    typealias SwiftType = [KitListRow]
+
+    public static func write(_ value: [KitListRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitListRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitListRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitListRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitListRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitListSection: FfiConverterRustBuffer {
+    typealias SwiftType = [KitListSection]
+
+    public static func write(_ value: [KitListSection], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitListSection.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitListSection] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitListSection]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitListSection.read(from: &buf))
         }
         return seq
     }

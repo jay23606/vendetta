@@ -378,7 +378,7 @@ fn report(
         changes.groups = true;
         changes.queues = true;
         changes.progress = true;
-        changes.order = true;
+        changes.list = true;
         changes.pinned = true;
         changes.dropped = true;
         changes.messages = state
@@ -441,8 +441,8 @@ fn report(
     if changes.progress {
         out.insert("progress".into(), json!(state.progress));
     }
-    if changes.order {
-        out.insert("order".into(), json!(state.order));
+    if changes.list {
+        out.insert("list".into(), json!(state.list));
     }
     if changes.pinned {
         out.insert("pinned".into(), json!(state.pinned));

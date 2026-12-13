@@ -572,11 +572,71 @@ pub struct KitReport {
     pub queues: Option<Vec<KitQueue>>,
     /// Every chat's Progress, as the JSON of `{topic: Progress}`, when it changed.
     pub progress: Option<String>,
-    pub order: Option<Vec<String>>,
+    /// The chat list in the server's order, when it changed.
+    pub list: Option<KitChatList>,
     /// The owner's pins, when they changed.
     pub pinned: Option<KitPinned>,
     pub dropped: Option<Vec<KitQueue>>,
     pub chats: Vec<KitChatChange>,
+}
+
+/// The chat list in the server's order (docs/app-protocol.md, Chat list).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct KitChatList {
+    /// The Master's chat, above every section.
+    pub master: Option<String>,
+    pub sections: Vec<KitListSection>,
+}
+
+/// One project's chats in the list.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct KitListSection {
+    /// The group's ID, else as docs/app-protocol.md, Chat list, names it.
+    pub id: String,
+    pub title: String,
+    pub rows: Vec<KitListRow>,
+}
+
+/// One row: a chat by topic ID, and where it sits.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct KitListRow {
+    pub topic: String,
+    pub depth: u32,
+    pub band: crate::tree::KitBand,
+    pub managed_by: Option<String>,
+    pub elsewhere: bool,
+}
+
+impl From<&wire::ChatList> for KitChatList {
+    fn from(list: &wire::ChatList) -> Self {
+        KitChatList {
+            master: list.master.clone(),
+            sections: list
+                .sections
+                .iter()
+                .map(|section| KitListSection {
+                    id: section.id.clone(),
+                    title: section.title.clone(),
+                    rows: section
+                        .rows
+                        .iter()
+                        .map(|row| KitListRow {
+                            topic: row.topic.clone(),
+                            depth: row.depth,
+                            band: match row.band {
+                                wire::ListBand::Pinned => crate::tree::KitBand::Pinned,
+                                wire::ListBand::Declared => crate::tree::KitBand::Declared,
+                                wire::ListBand::Live => crate::tree::KitBand::Live,
+                                wire::ListBand::Exited => crate::tree::KitBand::Exited,
+                            },
+                            managed_by: row.managed_by.clone(),
+                            elsewhere: row.elsewhere,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// The owner's pins (docs/app-protocol.md, `pinned`).
@@ -632,7 +692,7 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
         changes.groups = true;
         changes.queues = true;
         changes.progress = true;
-        changes.order = true;
+        changes.list = true;
         changes.pinned = true;
         changes.dropped = true;
         changes.messages = state
@@ -697,7 +757,7 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
         progress: changes
             .progress
             .then(|| serde_json::to_string(&state.progress).unwrap_or_default()),
-        order: changes.order.then(|| state.order.clone()),
+        list: changes.list.then(|| KitChatList::from(&state.list)),
         pinned: changes.pinned.then(|| KitPinned {
             agents: state.pinned.agents.clone(),
             projects: state.pinned.projects.clone(),

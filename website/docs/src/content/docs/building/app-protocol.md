@@ -427,10 +427,26 @@ change that keeps a chat on the same side of exited never sends one.
 
 `list` is `{master?, sections}`. `master` is the Master's chat, above every section: of the
 Master's chats, one not exited first, then the newest created; the others are in no section.
-`sections` are the projects in order (Chats, pinned projects in pin order, then the rest),
-each `{id, title, rows}`: `id` the group's ID, `ungrouped` for chats in none, titled `Other`;
-`title` the group's name. `rows` lists every chat of the section in display order, exited ones
-too, each `{topic, depth, band, managed_by?, elsewhere?}`:
+`sections` are every project home lists, each once, chats or not, so clients add none,
+each `{id, title, rows}`: `id` the group's ID (`ungrouped` for chats in none, titled `Other`),
+else `project:NAME` for a project no group names; `title` the group's or project's name.
+In this order:
+
+- Chats, always, with no rows when it has no chats (`id` its group's, else `chats`).
+- Pinned projects, in pin order, rows or not.
+- Projects with chats: the one whose newest listed chat was created last first, manual
+  order then the name breaking ties.
+- Projects with none: those shared with this person while the share is received, by name;
+  this person's sandbox projects, in the sandbox list's order (`sandbox projects`); every
+  other group of their own with no chats, by name; projects only the history knows (its
+  exited conversations), the newest updated first; then projects only a `vendetta.toml`
+  names, in `project_files` order.
+
+How a sandbox project's sandbox is (building, stopped, …) stays the clients' to show, from
+its group's `sandbox`, else the sandbox list and jobs, by the section's title.
+
+`rows` lists every chat of the section in display order, exited ones too, each
+`{topic, depth, band, managed_by?, elsewhere?}`:
 
 - `depth`, 0 to 8: how many managers above it the row is listed beneath. Its manager is the
   nearest row above it one level up. A chat with several managers has a row beneath each;
@@ -452,23 +468,29 @@ Clients derive their views from the list, each keeping its order:
   again: whether its chat's project differs from that row's chat's, or at depth 0 from the
   section's. A chat shows once among moved rows: a moved row goes, with the rows beneath it,
   when the same chat has another shown row with no hidden row above it, or an earlier
-  moved row. A section left
-  with no rows goes; the Master always shows.
+  moved row. Sections stay, those left with no rows too; the Master always shows.
 - **Search**, over the rows left shown: home matches a chat's title, place, or project name,
   a project's page its title, ignoring case. A matching row keeps the rows beneath it; a row
-  that does not match stays while a row beneath it matches.
+  that does not match stays while a row beneath it matches. On home a section with no
+  matching row stays only when its name holds the query.
 - **A project's page**: its section's rows, its teams beneath their managers wherever they
   run. The page splits them into live and ended teams by blocks, each block (a top-level row
   and the rows beneath it) kept whole.
 - **Resuming**: a chat this device resumes shows Starting in its row; the server's next
   `list` moves it once its agent runs.
+- **Mark as Read** covers the list's nesting, over the whole list whatever a view hides: on
+  a chat, each of its rows with every row beneath it, wherever they are; on a project, every
+  row of its section; Mark all as read, the Master, then every row in list order, then any
+  chat in no row. Each chat once.
 - Simple mode and History keep their own order: newest activity first.
 
 A manual reorder is `agents` `reorder {topics}`: one row's siblings by topic ID, in their new
-order (the worker's `set_agent_order`); it replies `{}`. A reorder and a pin (`pin`, below)
-change the list on every device; the requesting connection gets the `list` event, when the
-list changed, before the reply. A client keeps its own move until that reply, then shows its
-`list`, so the row never jumps back.
+order (the worker's `set_agent_order`); it replies `{}`. A reorder and a pin (an agent's
+`agents` `pin` or a project's `projects` `pin`, below) change the list on every device. On the
+connection that sent the request, the `list` event the change caused always comes before
+the request's reply; when the list did not change, only the reply comes. Every server keeps
+this, a client's test mock included. A client keeps its own move until that reply, then
+shows its newest `list`, so the row never jumps back.
 
 ### Workers
 
