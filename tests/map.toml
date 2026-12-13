@@ -841,6 +841,13 @@ needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Home Screen pins in isim, one case at a time under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. isim draws no widgets: their data is HomePinsTests."
 
 [[test]]
+run = "ios/scripts/isim-pins.sh --build"
+tier = "nightly"
+paths = ["ios/App/Sources/Views/ProjectView.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Model/AgentsModel.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatMenu.swift", "ios/scripts/isim-pins.sh"]
+needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
+note = "Pinned chats and projects in isim, under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. How rows sort is PinsTests and AppModelTests."
+
+[[test]]
 run = "ios/scripts/isim-resources.sh --build"
 tier = "nightly"
 paths = ["ios/App/Sources/Views/PluginFigureViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/DiffViews.swift", "ios/App/Sources/Views/Quiet.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Model/MockResources.swift", "ios/App/Sources/Model/MockResourcesFixture.swift", "ios/App/Sources/Model/MockPluginUI.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginFigures.swift", "ios/scripts/isim-resources.sh"]
