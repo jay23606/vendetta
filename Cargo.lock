@@ -4768,6 +4768,7 @@ dependencies = [
  "sha2",
  "uniffi",
  "vendetta-app-wire",
+ "vendetta-list-order",
  "wasm-bindgen",
 ]
 
@@ -4797,6 +4798,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-instance",
+]
+
+[[package]]
+name = "vendetta-list-order"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

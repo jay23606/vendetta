@@ -1,0 +1,86 @@
+{
+  "about": "Views clients derive from the server's list without reordering it (docs/app-protocol.md, Chat list). `shown`: sections, each `{group, rows}`, a row `id` indented two spaces a level, ` *` when elsewhere; `hidden` the chats that hide, `groups` each chat's project; `want` the rows left shown. `matching`: rows the same way, `matched` the chats a search matched, `want` the rows kept. `covers`: Mark as Read of `chats` and the sections at `projects`, and Mark all as read with `everyone`.",
+  "shown": [
+    {
+      "name": "nothing hidden leaves every row in place",
+      "groups": {"a": "g1", "m": "g1"},
+      "hidden": [],
+      "sections": [{"group": "g1", "rows": ["a", "  m"]}],
+      "want": [["a", "  m"]]
+    },
+    {
+      "name": "a member beneath a hidden manager moves up beneath the nearest shown one",
+      "groups": {"a": "g1", "x": "g1", "m": "g1", "n": "g1"},
+      "hidden": ["x"],
+      "sections": [{"group": "g1", "rows": ["a", "  x", "    m", "      n", "  b"]}],
+      "want": [["a", "  m", "    n", "  b"]]
+    },
+    {
+      "name": "a member shown beneath a live manager drops its row under a hidden one",
+      "groups": {"a": "g1", "b": "g1", "m": "g1", "n": "g1"},
+      "hidden": ["b"],
+      "sections": [{"group": "g1", "rows": ["b", "  m", "    n", "a", "  m", "    n"]}],
+      "want": [["a", "  m", "    n"]]
+    },
+    {
+      "name": "a member heading its own project drops its row beneath a hidden manager elsewhere",
+      "groups": {"x": "g2", "m": "g1"},
+      "hidden": ["x"],
+      "sections": [{"group": "g2", "rows": ["x", "  m *"]}, {"group": "g1", "rows": ["m"]}],
+      "want": [[], ["m"]]
+    },
+    {
+      "name": "a chat moved up twice shows once, the first time",
+      "groups": {"h1": "g1", "h2": "g1", "m": "g1", "n": "g1"},
+      "hidden": ["h1", "h2"],
+      "sections": [{"group": "g1", "rows": ["h1", "  m", "    n", "h2", "  m", "    n"]}],
+      "want": [["m", "  n"]]
+    },
+    {
+      "name": "a moved row is marked against its new manager's project, at the top against the section's",
+      "groups": {"a": "g1", "h": "g1", "y": "g2", "m": "g2", "k": "g2"},
+      "hidden": ["y", "h"],
+      "sections": [{"group": "g1", "rows": ["a", "  y *", "    m", "h", "  y *", "    k"]}],
+      "want": [["a", "  m *", "k *"]]
+    },
+    {
+      "name": "a hidden row's hidden members go with it",
+      "groups": {"a": "g1", "b": "g1"},
+      "hidden": ["a", "b"],
+      "sections": [{"group": "g1", "rows": ["a", "  b"]}],
+      "want": [[]]
+    }
+  ],
+  "matching": [
+    {
+      "name": "a matching manager keeps its team; one that does not stays above its members that do",
+      "rows": ["a", "  b", "    c", "  d", "e", "  f"],
+      "matched": ["a", "c"],
+      "want": ["a", "  b", "    c", "  d"]
+    },
+    {
+      "name": "a member matching deep keeps every row above it",
+      "rows": ["a", "  b", "    c", "  d", "e", "  f"],
+      "matched": ["c", "f"],
+      "want": ["a", "  b", "    c", "e", "  f"]
+    },
+    {
+      "name": "nothing matched keeps nothing",
+      "rows": ["a", "  b"],
+      "matched": [],
+      "want": []
+    }
+  ],
+  "covers": [
+    {
+      "name": "a chat covers each of its rows with the rows beneath it; a project its section; all, the Master first",
+      "master": "boss",
+      "sections": [["a", "  m", "    n", "b"], ["c", "  m", "    n", "  o"], ["d"]],
+      "chats": ["m", "b"],
+      "projects": [2],
+      "want": ["m", "n", "b", "d"],
+      "everyone": ["z", "a"],
+      "all": ["boss", "a", "m", "n", "b", "c", "o", "d", "z"]
+    }
+  ]
+}

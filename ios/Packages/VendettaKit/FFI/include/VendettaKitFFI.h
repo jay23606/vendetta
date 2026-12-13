@@ -636,6 +636,26 @@ RustBuffer uniffi_vendetta_kit_fn_func_kit_version(RustCallStatus *_Nonnull out_
 RustBuffer uniffi_vendetta_kit_fn_func_latest_line(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_READ_ALL
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_READ_ALL
+RustBuffer uniffi_vendetta_kit_fn_func_list_read_all(RustBuffer list, RustBuffer everyone, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_READ_COVERS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_READ_COVERS
+RustBuffer uniffi_vendetta_kit_fn_func_list_read_covers(RustBuffer list, RustBuffer chats, RustBuffer projects, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SEARCH
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SEARCH
+RustBuffer uniffi_vendetta_kit_fn_func_list_search(RustBuffer list, RustBuffer chats, RustBuffer query, int8_t home, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SHOWN
+RustBuffer uniffi_vendetta_kit_fn_func_list_shown(RustBuffer list, RustBuffer hidden, RustBuffer groups, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_MODELS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_MODELS
 RustBuffer uniffi_vendetta_kit_fn_func_logins_models(RustBuffer options, RustBuffer provider, RustBuffer login, RustBuffer source, RustCallStatus *_Nonnull out_status
@@ -1836,6 +1856,30 @@ uint16_t uniffi_vendetta_kit_checksum_func_kit_version(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LATEST_LINE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LATEST_LINE
 uint16_t uniffi_vendetta_kit_checksum_func_latest_line(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_READ_ALL
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_READ_ALL
+uint16_t uniffi_vendetta_kit_checksum_func_list_read_all(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_READ_COVERS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_READ_COVERS
+uint16_t uniffi_vendetta_kit_checksum_func_list_read_covers(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SEARCH
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SEARCH
+uint16_t uniffi_vendetta_kit_checksum_func_list_search(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SHOWN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SHOWN
+uint16_t uniffi_vendetta_kit_checksum_func_list_shown(void
     
 );
 #endif

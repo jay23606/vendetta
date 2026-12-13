@@ -1241,3 +1241,111 @@ pub fn logins_models(options: &str, provider: &str, login: &str, source: &str) -
         .map(|options| crate::logins::models(&options, provider, login, source))
         .unwrap_or_default()
 }
+
+/// The list with chats hidden (docs/app-protocol.md, Chat list):
+/// `{list, hidden: [topic], groups: {topic: group}}` in, the wire `list` out.
+#[wasm_bindgen(js_name = listShown)]
+pub fn list_shown(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        hidden: Vec<String>,
+        #[serde(default)]
+        groups: std::collections::HashMap<String, Option<String>>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    let hidden: Vec<&str> = input.hidden.iter().map(String::as_str).collect();
+    let groups: Vec<(&str, Option<&str>)> = input
+        .groups
+        .iter()
+        .map(|(t, g)| (t.as_str(), g.as_deref()))
+        .collect();
+    serde_json::to_string(&crate::chat_list::shown(&input.list, &hidden, &groups))
+        .unwrap_or_default()
+}
+
+/// The list as a search shows it: `{list, chats: [{topic, title, place,
+/// project}], query, home}` in, the wire `list` out.
+#[wasm_bindgen(js_name = listSearch)]
+pub fn list_search(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Chat {
+        topic: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        place: String,
+        #[serde(default)]
+        project: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Input {
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        chats: Vec<Chat>,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        home: bool,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    let chats: Vec<crate::chat_list::SearchChat> = input
+        .chats
+        .iter()
+        .map(|c| crate::chat_list::SearchChat {
+            topic: &c.topic,
+            title: &c.title,
+            place: &c.place,
+            project: &c.project,
+        })
+        .collect();
+    serde_json::to_string(&crate::chat_list::search(
+        &input.list,
+        &chats,
+        &input.query,
+        input.home,
+    ))
+    .unwrap_or_default()
+}
+
+/// What Mark as Read covers: `{list, chats: [topic], projects: [section id]}`
+/// in, topic IDs out, each once.
+#[wasm_bindgen(js_name = listReadCovers)]
+pub fn list_read_covers(json: &str) -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        chats: Vec<String>,
+        #[serde(default)]
+        projects: Vec<String>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return Vec::new();
+    };
+    let chats: Vec<&str> = input.chats.iter().map(String::as_str).collect();
+    let projects: Vec<&str> = input.projects.iter().map(String::as_str).collect();
+    crate::chat_list::read_covers(&input.list, &chats, &projects)
+}
+
+/// What Mark all as read covers: `{list, everyone: [topic]}` in, topic IDs
+/// out: the Master, every row, then the rest.
+#[wasm_bindgen(js_name = listReadAll)]
+pub fn list_read_all(json: &str) -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        everyone: Vec<String>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return Vec::new();
+    };
+    let everyone: Vec<&str> = input.everyone.iter().map(String::as_str).collect();
+    crate::chat_list::read_all(&input.list, &everyone)
+}

@@ -1,5 +1,5 @@
 {
-  "about": "The list order of docs/protocol.md (List order): groups pinned, declared, live, exited, then the manual order (unordered newest first). Each row is `id` indented two spaces a level, with `[band]` unless live. `same` lists changes to topics that must leave every section unchanged; `siblings` names a row by position in a section and the ids a reorder may move it among.",
+  "about": "The list order of docs/protocol.md (List order), as the server computes it: groups pinned, declared, live, exited, then the manual order (unordered newest first). Each row is `id` indented two spaces a level, with `[band]` unless live. `same` lists changes to topics that must leave every section unchanged; `siblings` names a row by position in a section and the ids a reorder may move it among. A case's `empty` lists projects without chats, `[id, title]`, in the order they follow the rest.",
   "groups": [
     [
       "g1",
@@ -171,7 +171,7 @@
       ]
     },
     {
-      "name": "an agent exiting or this device resuming it crosses between live and exited",
+      "name": "an agent exiting or resuming crosses between live and exited",
       "topics": [
         {
           "id": "a",
@@ -187,13 +187,10 @@
         },
         {
           "id": "c",
-          "state": "exited",
+          "state": "starting",
           "group": "g1",
           "created": 300
         }
-      ],
-      "starting": [
-        "c"
       ],
       "sections": [
         {
@@ -419,6 +416,58 @@
           "rows": [
             "c"
           ]
+        }
+      ]
+    },
+    {
+      "name": "projects without chats: Chats first, a pinned one in its pin's place, the rest after those with chats, each once",
+      "topics": [
+        {
+          "id": "a",
+          "state": "idle",
+          "group": "g1",
+          "created": 100
+        }
+      ],
+      "projects": [
+        "delta"
+      ],
+      "empty": [
+        [
+          "g2",
+          "beta"
+        ],
+        [
+          "project:delta",
+          "delta"
+        ],
+        [
+          "chats",
+          "Chats"
+        ],
+        [
+          "g1",
+          "alpha"
+        ]
+      ],
+      "sections": [
+        {
+          "title": "Chats",
+          "rows": []
+        },
+        {
+          "title": "delta",
+          "rows": []
+        },
+        {
+          "title": "alpha",
+          "rows": [
+            "a"
+          ]
+        },
+        {
+          "title": "beta",
+          "rows": []
         }
       ]
     }

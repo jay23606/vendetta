@@ -639,6 +639,123 @@ impl From<&wire::ChatList> for KitChatList {
     }
 }
 
+impl From<&KitChatList> for wire::ChatList {
+    fn from(list: &KitChatList) -> Self {
+        wire::ChatList {
+            master: list.master.clone(),
+            sections: list
+                .sections
+                .iter()
+                .map(|section| wire::ListSection {
+                    id: section.id.clone(),
+                    title: section.title.clone(),
+                    rows: section
+                        .rows
+                        .iter()
+                        .map(|row| wire::ListRow {
+                            topic: row.topic.clone(),
+                            depth: row.depth,
+                            band: match row.band {
+                                crate::tree::KitBand::Pinned => wire::ListBand::Pinned,
+                                crate::tree::KitBand::Declared => wire::ListBand::Declared,
+                                crate::tree::KitBand::Live => wire::ListBand::Live,
+                                crate::tree::KitBand::Exited => wire::ListBand::Exited,
+                            },
+                            managed_by: row.managed_by.clone(),
+                            elsewhere: row.elsewhere,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A chat's project group, for [`list_shown`].
+#[derive(uniffi::Record)]
+pub struct KitTopicGroup {
+    pub topic: String,
+    pub group: Option<String>,
+}
+
+/// The list with `hidden` chats hidden (docs/app-protocol.md, Chat list):
+/// rows beneath them move up, a chat shows once among moved rows, and every
+/// section stays.
+#[uniffi::export]
+pub fn list_shown(
+    list: KitChatList,
+    hidden: Vec<String>,
+    groups: Vec<KitTopicGroup>,
+) -> KitChatList {
+    let hidden: Vec<&str> = hidden.iter().map(String::as_str).collect();
+    let groups: Vec<(&str, Option<&str>)> = groups
+        .iter()
+        .map(|g| (g.topic.as_str(), g.group.as_deref()))
+        .collect();
+    KitChatList::from(&crate::chat_list::shown(
+        &wire::ChatList::from(&list),
+        &hidden,
+        &groups,
+    ))
+}
+
+/// What a search reads of a chat, for [`list_search`].
+#[derive(uniffi::Record)]
+pub struct KitSearchChat {
+    pub topic: String,
+    pub title: String,
+    /// Where it runs (`place::full`), empty when unnamed.
+    pub place: String,
+    /// Its project's name.
+    pub project: String,
+}
+
+/// The list as a search shows it: on home by title, place, or project name,
+/// on a project's page (`home` false) by title; each row's managers and a
+/// matching row's team kept.
+#[uniffi::export]
+pub fn list_search(
+    list: KitChatList,
+    chats: Vec<KitSearchChat>,
+    query: String,
+    home: bool,
+) -> KitChatList {
+    let chats: Vec<crate::chat_list::SearchChat> = chats
+        .iter()
+        .map(|c| crate::chat_list::SearchChat {
+            topic: &c.topic,
+            title: &c.title,
+            place: &c.place,
+            project: &c.project,
+        })
+        .collect();
+    KitChatList::from(&crate::chat_list::search(
+        &wire::ChatList::from(&list),
+        &chats,
+        &query,
+        home,
+    ))
+}
+
+/// What Mark as Read covers of `chats` and the sections `projects` names by ID.
+#[uniffi::export]
+pub fn list_read_covers(
+    list: KitChatList,
+    chats: Vec<String>,
+    projects: Vec<String>,
+) -> Vec<String> {
+    let chats: Vec<&str> = chats.iter().map(String::as_str).collect();
+    let projects: Vec<&str> = projects.iter().map(String::as_str).collect();
+    crate::chat_list::read_covers(&wire::ChatList::from(&list), &chats, &projects)
+}
+
+/// What Mark all as read covers: the Master, every row, then `everyone` else.
+#[uniffi::export]
+pub fn list_read_all(list: KitChatList, everyone: Vec<String>) -> Vec<String> {
+    let everyone: Vec<&str> = everyone.iter().map(String::as_str).collect();
+    crate::chat_list::read_all(&wire::ChatList::from(&list), &everyone)
+}
+
 /// The owner's pins (docs/app-protocol.md, `pinned`).
 #[derive(uniffi::Record)]
 pub struct KitPinned {
