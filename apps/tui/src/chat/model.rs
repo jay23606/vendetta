@@ -819,12 +819,18 @@ impl Model {
         if topics.is_empty() || !self.online() {
             return;
         }
+        // Shown moved at once; the server's moved list follows before the reply.
         let set: std::collections::HashSet<&str> = topics.iter().map(String::as_str).collect();
-        let prev = &mut self.chat.state.order;
-        let first = prev.iter().position(|id| set.contains(id.as_str()));
-        prev.retain(|id| !set.contains(id.as_str()));
-        let at = first.unwrap_or(prev.len()).min(prev.len());
-        prev.splice(at..at, topics.iter().cloned());
+        let mut moved = topics.iter();
+        for section in &mut self.chat.state.list.sections {
+            for row in &mut section.rows {
+                if set.contains(row.topic.as_str())
+                    && let Some(topic) = moved.next()
+                {
+                    row.topic.clone_from(topic);
+                }
+            }
+        }
         let id = self.next_id("req");
         self.outbox.push(json!({
             "type": "agents",

@@ -1857,7 +1857,12 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
             .find(|t| *t != "t0")
             .map(str::to_owned)
     };
-    // Shift+Up moves the chat up, in the order the worker keeps.
+    // Shift+Up moves the chat up, in the server's list.
+    let rows = ["t1", "t2", "t3"].map(|topic| json!({"topic": topic, "depth": 0, "band": "live"}));
+    view.model.chat.state.list =
+        serde_json::from_value(json!({"sections": [{"id": "g", "title": "g", "rows": rows}]}))
+            .unwrap();
+    view.rebuild();
     view.focus = Focus::List;
     view.selected = view
         .rows
@@ -2165,6 +2170,11 @@ fn a_pinned_chat_lists_first_with_its_mark_and_reorders_only_among_its_group() {
     };
     assert_eq!(chats(&view), ["t1", "t2", "t3"]);
     view.model.chat.state.pinned.agents = vec!["t3".into()];
+    // The server's list, which a reorder moves at once.
+    let rows = ["t3", "t1", "t2"].map(|topic| json!({"topic": topic, "depth": 0, "band": "live"}));
+    view.model.chat.state.list =
+        serde_json::from_value(json!({"sections": [{"id": "g", "title": "g", "rows": rows}]}))
+            .unwrap();
     view.rebuild();
     assert_eq!(chats(&view), ["t3", "t1", "t2"]);
     let pin = IconSet::detect(vendetta_protocol::Icons::Text)

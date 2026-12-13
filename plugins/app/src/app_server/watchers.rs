@@ -608,7 +608,7 @@ fn known_projects(client: &vendetta_protocol::Client, known: &mut crate::app::li
         let mut entries = super::projections::history_entries(&listed["entries"]);
         entries
             .retain(|entry| entry.state == wire::TopicState::Exited && !entry.project.is_empty());
-        entries.sort_by(|a, b| b.updated_ms.cmp(&a.updated_ms));
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_ms));
         known.history.clear();
         for entry in entries {
             if !known.history.contains(&entry.project) {

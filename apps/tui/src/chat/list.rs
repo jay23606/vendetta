@@ -106,7 +106,14 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
         Layout::Projects => filter.project.as_deref(),
         Layout::Tree => None,
     };
-    let order: Vec<&str> = state.order.iter().map(String::as_str).collect();
+    // The server's list, as an order, until the chooser shows it as given.
+    let order: Vec<&str> = state
+        .list
+        .sections
+        .iter()
+        .flat_map(|section| &section.rows)
+        .map(|row| row.topic.as_str())
+        .collect();
     let pinned: Vec<&str> = state.pinned.agents.iter().map(String::as_str).collect();
     let projects: Vec<&str> = state.pinned.projects.iter().map(String::as_str).collect();
     let built = tree::tree(

@@ -1104,7 +1104,8 @@ fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order()
     let list = list_order_of(&agents, &history);
     let shown = serde_json::to_value(&list).unwrap();
     assert_eq!(shown["master"], "master");
-    let sections: Vec<(&str, Vec<(&str, u64, &str)>)> = shown["sections"]
+    type Rows<'a> = Vec<(&'a str, u64, &'a str)>;
+    let sections: Vec<(&str, Rows)> = shown["sections"]
         .as_array()
         .unwrap()
         .iter()
