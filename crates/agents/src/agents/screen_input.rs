@@ -1,0 +1,152 @@
+//! Typed control of a harness that tells of its input only on its screen
+//! (agy): an interrupt typed step by step as its harness reads the screen
+//! after each key, and a typed prompt confirmed on the screen, so neither is
+//! reported done when the agent never took it.
+
+use crate::agents::discovery::Agent;
+use crate::terminals::terminal::{Input, Pane, Terminal};
+use anyhow::{Result, bail};
+use std::time::{Duration, Instant};
+use vendetta_harness::native::{InterruptStep, Typed};
+use vendetta_terminal::KeyPress;
+
+/// How long an interrupt may take in all: a turn's end, then each task killed.
+const INTERRUPT_WAIT: Duration = Duration::from_secs(20);
+/// How long one key's effect may take to show.
+const STEP_WAIT: Duration = Duration::from_secs(3);
+/// How long a typed prompt may take to show where it went.
+const TYPED_WAIT: Duration = Duration::from_secs(8);
+/// How long a prompt may sit unsent in the prompt box before Enter again.
+const UNSENT_GRACE: Duration = Duration::from_millis(1500);
+const POLL: Duration = Duration::from_millis(100);
+
+fn harness(agent: &Agent) -> Option<crate::agents::harness_link::HarnessLink> {
+    crate::agents::harness::capabilities(agent.provider.as_str())
+        .screen_prompts
+        .then(|| crate::agents::harness_link::link(agent.provider.as_str()).ok())
+        .flatten()
+}
+
+fn press(key: &str) -> KeyPress {
+    KeyPress {
+        key: key.into(),
+        ctrl: false,
+        alt: false,
+        shift: false,
+    }
+}
+
+/// Interrupts `agent` as its harness reads its screen, step by step; false
+/// for a harness that leaves it to Ctrl+C. Done once its harness reads
+/// nothing running; an error says what is left running and why.
+pub fn interrupt(
+    agent: &Agent,
+    pane: &Pane,
+    host: &dyn Terminal,
+    input: &dyn Input,
+) -> Result<bool> {
+    let Some(link) = harness(agent).filter(|_| crate::agents::dialogs::in_tmux(Some(pane))) else {
+        return Ok(false);
+    };
+    let step_of = |screen: &str| link.get().interrupt_step(screen).ok().flatten();
+    let mut screen = host.capture(pane, 0)?;
+    let Some(mut step) = step_of(&screen) else {
+        return Ok(false);
+    };
+    let deadline = Instant::now() + INTERRUPT_WAIT;
+    let mut unanswered = 0;
+    loop {
+        match &step {
+            InterruptStep::Done => return Ok(true),
+            InterruptStep::Stuck { reason } => bail!("The interrupt could not finish: {reason}"),
+            InterruptStep::Key { key } => input.key(press(key))?,
+            InterruptStep::Submit { text } => input.submit(text)?,
+        }
+        // Its effect shows as a new screen.
+        let typed_at = Instant::now();
+        let mut next = host.capture(pane, 0)?;
+        while next == screen && typed_at.elapsed() < STEP_WAIT {
+            std::thread::sleep(POLL);
+            next = host.capture(pane, 0)?;
+        }
+        // Each key gets the screen a moment to settle.
+        std::thread::sleep(POLL * 3);
+        next = host.capture(pane, 0)?;
+        unanswered = if next == screen { unanswered + 1 } else { 0 };
+        let Some(following) = step_of(&next) else {
+            bail!("The interrupt could not finish: its harness no longer reads the screen");
+        };
+        if unanswered >= 2 {
+            bail!("The interrupt could not finish: the agent did not answer {step:?}");
+        }
+        if Instant::now() >= deadline {
+            bail!("The interrupt could not finish in time: {following:?} was next");
+        }
+        (screen, step) = (next, following);
+    }
+}
+
+/// Where a typed prompt was before it was typed, for [`confirm`] to tell
+/// an identical earlier one from it.
+pub fn before(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+    text: &str,
+) -> Option<(String, Typed)> {
+    let pane = pane.filter(|pane| crate::agents::dialogs::in_tmux(Some(pane)))?;
+    let link = harness(agent)?;
+    let screen = host.capture(pane, 0).ok()?;
+    let typed = link.get().typed(&screen, text).ok().flatten()?;
+    Some((screen, typed))
+}
+
+/// Confirms `text`, just typed into `agent`'s prompt and submitted, was
+/// taken: its screen shows it queued or as its newest prompt. Still in its
+/// prompt, it is submitted once more; still there, or nowhere, the error
+/// says so. `before` is [`before`]'s reading; without one nothing is checked.
+pub fn confirm(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+    input: &dyn Input,
+    text: &str,
+    before: Option<(String, Typed)>,
+) -> Result<()> {
+    let (Some((earlier, was)), Some(pane), Some(link)) = (before, pane, harness(agent)) else {
+        return Ok(());
+    };
+    let started = Instant::now();
+    let mut unsent_since: Option<Instant> = None;
+    let mut entered = false;
+    loop {
+        let screen = host.capture(pane, 0)?;
+        let Some(typed) = link.get().typed(&screen, text).ok().flatten() else {
+            // Its screen no longer tells (a picker the prompt opened).
+            return Ok(());
+        };
+        match typed {
+            // An identical earlier prompt shows the same: a new screen is this one.
+            Typed::Queued | Typed::Submitted if typed != was || screen != earlier => {
+                return Ok(());
+            }
+            Typed::InPrompt => {
+                let since = *unsent_since.get_or_insert_with(Instant::now);
+                if !entered && since.elapsed() >= UNSENT_GRACE {
+                    input.key(press("enter"))?;
+                    entered = true;
+                    unsent_since = None;
+                }
+            }
+            _ => unsent_since = None,
+        }
+        if started.elapsed() >= TYPED_WAIT {
+            bail!(if typed == Typed::InPrompt {
+                "The agent did not take the message: it sits unsent in its prompt"
+            } else {
+                "The agent did not take the message: its screen shows no sign of it"
+            });
+        }
+        std::thread::sleep(POLL);
+    }
+}

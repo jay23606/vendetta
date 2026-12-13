@@ -46,6 +46,7 @@ pub mod programs;
 pub mod prompts;
 pub mod relay;
 pub mod restarts;
+pub mod screen_input;
 pub mod screen_prompts;
 pub mod session_profiles;
 pub mod shared;

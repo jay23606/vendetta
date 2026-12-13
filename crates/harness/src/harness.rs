@@ -81,11 +81,20 @@ pub trait Harness: Send + Sync {
     fn blocker(&self, _screen: &str) -> Result<Option<crate::native::Blocker>> {
         unsupported("blocker")
     }
-    /// Why `screen` (plain text) shows the agent waiting at its prompt with
-    /// nothing running, as after an interrupt it has no event for; `None`
-    /// when it shows anything else or it cannot tell.
-    fn screen_idle(&self, _screen: &str) -> Result<Option<String>> {
-        unsupported("screen_idle")
+    /// What `screen` (plain text) says of the agent that no event does: idle
+    /// at its prompt, or what still runs; `None` when it cannot tell.
+    fn screen_status(&self, _screen: &str) -> Result<Option<crate::native::ScreenStatus>> {
+        unsupported("screen_status")
+    }
+    /// The next thing an interrupt types into a terminal showing `screen`;
+    /// `None` for a harness Ctrl+C interrupts.
+    fn interrupt_step(&self, _screen: &str) -> Result<Option<crate::native::InterruptStep>> {
+        unsupported("interrupt_step")
+    }
+    /// Where `text`, just submitted into the agent's prompt, is on `screen`;
+    /// `None` when the harness cannot tell.
+    fn typed(&self, _screen: &str, _text: &str) -> Result<Option<crate::native::Typed>> {
+        unsupported("typed")
     }
     /// The whole set of live agents whose status the harness derives from
     /// their transcripts. A newly watched path's status comes from its tail.

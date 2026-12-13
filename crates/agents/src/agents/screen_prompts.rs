@@ -3,8 +3,9 @@
 //! second. A picker of numbered options, its permission prompt, makes it
 //! input, "Permission needed", so the apps put its dialog to the owner
 //! (`read_agent_dialog`); its prompt waiting with nothing running, as after
-//! an interrupt it has no event for, makes it idle, as its harness says why
-//! (`screen_idle`). Reading types nothing.
+//! an interrupt it has no event for, makes it idle, as its harness says why,
+//! and what still runs (its background tasks) names its detail
+//! (`screen_status`). Reading types nothing.
 
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Pane, Terminal};
@@ -30,6 +31,7 @@ pub(crate) const DETAIL: &str = "Permission needed";
 enum Shown {
     Prompt,
     Idle(String),
+    Running(String),
     Neither,
 }
 
@@ -55,6 +57,7 @@ pub fn apply(pane: &mut Pane, host: &dyn Terminal) {
         match shown(pane, agent, host) {
             Shown::Prompt => prompted(&mut pane.agents[index]),
             Shown::Idle(detail) => idled(&mut pane.agents[index], detail),
+            Shown::Running(detail) => pane.agents[index].detail = detail,
             Shown::Neither => {}
         }
     }
@@ -94,8 +97,14 @@ fn read(pane: &Pane, agent: &Agent, host: &dyn Terminal) -> Shown {
     }
     crate::agents::harness_link::link(provider)
         .ok()
-        .and_then(|link| link.get().screen_idle(&screen).ok().flatten())
-        .map_or(Shown::Neither, Shown::Idle)
+        .and_then(|link| link.get().screen_status(&screen).ok().flatten())
+        .map_or(Shown::Neither, |status| {
+            if status.idle {
+                Shown::Idle(status.detail)
+            } else {
+                Shown::Running(status.detail)
+            }
+        })
 }
 
 /// A running agent whose status has not changed for a second.

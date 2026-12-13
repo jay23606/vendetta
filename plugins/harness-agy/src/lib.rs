@@ -11,6 +11,7 @@ mod commands;
 pub mod hook;
 pub mod index;
 mod install;
+mod screen;
 mod status;
 mod usage;
 
@@ -190,8 +191,16 @@ impl Plugin for Agy {
         blocker::blocker(screen)
     }
 
-    fn screen_idle(&self, screen: &str) -> Option<String> {
-        blocker::screen_idle(screen)
+    fn screen_status(&self, screen: &str) -> Option<vendetta_harness::native::ScreenStatus> {
+        screen::screen_status(screen)
+    }
+
+    fn interrupt_step(&self, screen: &str) -> Option<vendetta_harness::native::InterruptStep> {
+        Some(screen::interrupt_step(screen))
+    }
+
+    fn typed(&self, screen: &str, text: &str) -> Option<vendetta_harness::native::Typed> {
+        screen::typed(screen, text)
     }
 
     // Sessions.

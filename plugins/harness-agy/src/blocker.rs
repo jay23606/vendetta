@@ -37,9 +37,11 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
         .rposition(|line| line.trim_start().starts_with(FOOTER))
         .map(|footer| bottom + footer)
     else {
-        return (!has_prompt(&lines)).then(|| Blocker::Unknown {
-            text: STARTING.to_owned(),
-        });
+        return crate::screen::parse(&lines)
+            .is_none()
+            .then(|| Blocker::Unknown {
+                text: STARTING.to_owned(),
+            });
     };
     if lines[footer].contains(COMPLETION) {
         return None;
@@ -72,46 +74,7 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     })
 }
 
-/// What agy draws under a turn it cut short: Esc or Ctrl+C, which runs no hook.
-const INTERRUPTED: &str = "Interrupted \u{b7} What should";
-
-/// Why the screen shows agy at its prompt with nothing running: the last
-/// thing above its empty prompt box says its turn was interrupted.
-pub(crate) fn screen_idle(screen: &str) -> Option<String> {
-    let lines: Vec<&str> = screen
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    // The prompt box: a rule, the prompt's lines, a rule, then its footer.
-    let bottom = lines.iter().rposition(|line| is_rule(line))?;
-    let top = lines[..bottom].iter().rposition(|line| is_rule(line))?;
-    let empty = lines[top + 1..bottom].iter().all(|line| line.trim() == ">");
-    let above = lines[..top].last()?;
-    (empty && top + 1 < bottom && above.contains(INTERRUPTED)).then(|| "Interrupted".to_owned())
-}
-
-/// Whether agy's prompt box is at the bottom of the screen: a rule, the
-/// prompt's `>` line and any more it wraps to, a rule, then its footer. agy
-/// draws it once it takes input, and keeps it while it works.
-fn has_prompt(lines: &[&str]) -> bool {
-    let from = lines.len().saturating_sub(4);
-    let Some(bottom) = lines[from..].iter().rposition(|line| is_rule(line)) else {
-        return false;
-    };
-    let bottom = from + bottom;
-    lines[..bottom]
-        .iter()
-        .rposition(|line| is_rule(line))
-        .and_then(|top| lines.get(top + 1))
-        .is_some_and(|line| line.trim_start().starts_with('>'))
-}
-
-/// A rule across the screen: box-drawing dashes only.
-fn is_rule(line: &str) -> bool {
-    let line = line.trim();
-    line.chars().count() >= 8 && line.chars().all(|c| c == '\u{2500}')
-}
+use crate::screen::is_rule;
 
 /// A numbered option: `> 1. Label`, its cursor optional.
 fn option(line: &str) -> Option<(usize, DialogOption)> {
@@ -155,22 +118,6 @@ fn text(lines: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_interrupt_above_an_empty_prompt_is_idle() {
-        let interrupted = format!(
-            "> Write an essay\n  \u{23bf}  Interrupted \u{b7} What should Antigravity CLI do instead?\n{RULE}\n>\n{RULE}\n? for shortcuts      Gemini 4 Hydrogen \u{b7} low\n"
-        );
-        assert_eq!(screen_idle(&interrupted).as_deref(), Some("Interrupted"));
-        // Text typed into the prompt: still at it, but no longer only waiting.
-        let typed = interrupted.replace(&format!("{RULE}\n>\n"), &format!("{RULE}\n> next\n"));
-        assert!(screen_idle(&typed).is_none());
-        let again = format!(
-            "  \u{23bf}  Interrupted \u{b7} What should Antigravity CLI do instead?\n{RULE}\n> Write more\n  \u{280b} Working\n{RULE}\n>\n{RULE}\n? for shortcuts\n"
-        );
-        assert!(screen_idle(&again).is_none());
-        assert!(screen_idle("plain text").is_none());
-    }
 
     const RULE: &str = "────────────────────────────────────────";
     const STATUS: &str = "esc to cancel                         Gemini 4 Hydrogen · high";
@@ -259,6 +206,5 @@ mod tests {
             "      \u{2584}\u{2580}\u{2580}\u{2584}        Antigravity CLI 1.5.28\n     \u{2580}\u{2580}\u{2580}\u{2580}\u{2580}\u{2580}       Gemini 4 Hydrogen (Low)\n \u{2503} Auto is now the default agent mode\n \u{2503} Press Shift+Tab to switch agent modes, or change Agent Mode in /config.\n \u{2503} esc to dismiss\n{RULE}\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n{RULE}\n? for shortcuts      auto \u{b7} Gemini 4 Hydrogen \u{b7} low\n"
         );
         assert_eq!(blocker(&screen), None);
-        assert!(screen_idle(&screen).is_none());
     }
 }

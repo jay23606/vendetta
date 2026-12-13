@@ -54,7 +54,9 @@ pub enum Request {
     LiveLimits(LiveLimits),
     Composer { screen: String },
     Blocker { screen: String },
-    ScreenIdle { screen: String },
+    ScreenStatus { screen: String },
+    InterruptStep { screen: String },
+    Typed { screen: String, text: String },
     Watch { agents: Vec<Watched> },
     Launch(LaunchRequest),
     VerifyResume { target: ResumeTarget },
@@ -95,7 +97,9 @@ impl Request {
             Self::LiveLimits(_) => "live_limits",
             Self::Composer { .. } => "composer",
             Self::Blocker { .. } => "blocker",
-            Self::ScreenIdle { .. } => "screen_idle",
+            Self::ScreenStatus { .. } => "screen_status",
+            Self::InterruptStep { .. } => "interrupt_step",
+            Self::Typed { .. } => "typed",
             Self::Watch { .. } => "watch",
             Self::Launch(_) => "launch",
             Self::VerifyResume { .. } => "verify_resume",
@@ -134,7 +138,9 @@ impl Request {
             Self::LiveLimits(_) => limits(256 * KIB, 64 * KIB, 2),
             Self::Composer { .. } => limits(256 * KIB, 64, 2),
             Self::Blocker { .. } => limits(256 * KIB, 16 * KIB, 2),
-            Self::ScreenIdle { .. } => limits(256 * KIB, KIB, 2),
+            Self::ScreenStatus { .. } => limits(256 * KIB, KIB, 2),
+            Self::InterruptStep { .. } => limits(256 * KIB, KIB, 2),
+            Self::Typed { .. } => limits(320 * KIB, 64, 2),
             Self::Watch { .. } => limits(256 * KIB, 64, 2),
             Self::Launch(_)
             | Self::VerifyResume { .. }
@@ -347,7 +353,9 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::LiveLimits(live) => json(harness.live_limits(&live)?),
         Request::Composer { screen } => json(harness.composer(&screen)?),
         Request::Blocker { screen } => json(harness.blocker(&screen)?),
-        Request::ScreenIdle { screen } => json(harness.screen_idle(&screen)?),
+        Request::ScreenStatus { screen } => json(harness.screen_status(&screen)?),
+        Request::InterruptStep { screen } => json(harness.interrupt_step(&screen)?),
+        Request::Typed { screen, text } => json(harness.typed(&screen, &text)?),
         Request::Watch { agents } => json(harness.watch(&agents)?),
         Request::Launch(launch) => json(harness.launch(&launch)?),
         Request::VerifyResume { target } => json(harness.verify_resume(&target)?),
@@ -594,9 +602,20 @@ macro_rules! by_requests {
                 screen: screen.to_owned(),
             })
         }
-        fn screen_idle(&self, screen: &str) -> Result<Option<String>> {
-            self.call(&Request::ScreenIdle {
+        fn screen_status(&self, screen: &str) -> Result<Option<crate::native::ScreenStatus>> {
+            self.call(&Request::ScreenStatus {
                 screen: screen.to_owned(),
+            })
+        }
+        fn interrupt_step(&self, screen: &str) -> Result<Option<crate::native::InterruptStep>> {
+            self.call(&Request::InterruptStep {
+                screen: screen.to_owned(),
+            })
+        }
+        fn typed(&self, screen: &str, text: &str) -> Result<Option<crate::native::Typed>> {
+            self.call(&Request::Typed {
+                screen: screen.to_owned(),
+                text: text.to_owned(),
             })
         }
         fn commands(&self, request: &CommandsRequest) -> Result<CommandList> {

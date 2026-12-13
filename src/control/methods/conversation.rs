@@ -666,7 +666,7 @@ fn send_once(control: &mut Control, _name: &str, arguments: Value) -> Result<Val
             })?);
         }
     };
-    let (_, agent) = control.resolve(&args.id)?;
+    let (pane, agent) = control.resolve(&args.id)?;
     let slash = args.text.trim_start().starts_with('/');
     let named = (!slash)
         .then(|| control.naming_for(&args.id, &args.text))
@@ -765,7 +765,22 @@ fn send_once(control: &mut Control, _name: &str, arguments: Value) -> Result<Val
             Err(error) => Err(error),
         };
     };
+    // A harness that shows where typed text went confirms it was taken.
+    let before = vendetta_agents::agents::screen_input::before(
+        &agent,
+        pane.as_ref(),
+        &*control.terminals,
+        &args.text,
+    );
     target.submit(&args.text)?;
+    vendetta_agents::agents::screen_input::confirm(
+        &agent,
+        pane.as_ref(),
+        &*control.terminals,
+        &*target,
+        &args.text,
+        before,
+    )?;
     control.prompted(&args.id);
     control.named(named, &agent.provider);
     let mut receipt = Sent::submitted(&args.id);
@@ -986,10 +1001,17 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
         let Some(pane) = pane else {
             return reject(InputBlockReason::NoTerminal);
         };
-        control
-            .terminals
-            .pin(&pane)?
-            .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+        let input = control.terminals.pin(&pane)?;
+        // A harness that reads its screen types its own stop, key by key
+        // (agy: Esc, then its background tasks killed); others take Ctrl+C.
+        if !vendetta_agents::agents::screen_input::interrupt(
+            &agent,
+            &pane,
+            &*control.terminals,
+            &*input,
+        )? {
+            input.key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+        }
     }
     Ok(serde_json::to_value(Interrupted {
         id: args.id,

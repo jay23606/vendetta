@@ -1864,10 +1864,10 @@ note = "Codex and agy in an owned sandbox, the in-container part only: the image
 [[test]]
 run = "python3 tests/agy_live.py"
 tier = "deploy"
-paths = ["plugins/harness-agy/**", "crates/harness/src/served/**", "crates/harness/src/plugin.rs", "crates/harness/src/rpc.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/screen_prompts.rs", "tests/agy_live.py"]
+paths = ["plugins/harness-agy/**", "crates/harness/src/served/**", "crates/harness/src/plugin.rs", "crates/harness/src/rpc.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/screen_prompts.rs", "crates/agents/src/agents/screen_input.rs", "tests/agy_live.py"]
 before = ["itest"]
 needs = "agy"
-note = "The real agy (signed in; skipped when absent) under an owned worker with Vendetta's plugin in its own workspace: listed idle from its hooks with the owner note given, a turn's reply read, its question and a permission prompt answered from the dialog, a broken vendetta:// link sent back once, an interrupt read idle off its transcript."
+note = "The real agy (signed in; skipped when absent) under an owned worker with Vendetta's plugin in its own workspace: listed idle from its hooks with the owner note given, a turn's reply read, its question and a permission prompt answered from the dialog, a broken vendetta:// link sent back once, an interrupt read idle off its transcript; a second, unattended agy: first prompt after its splash, interrupts that kill background tasks (#520), queued and lost sends, effort switch, restart, resume, delete."
 
 [[test]]
 run = "python3 tests/omp_approval.py"

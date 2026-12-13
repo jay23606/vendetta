@@ -23,6 +23,10 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
   its prompt box (blank, or its "Signing in" splash) as "Starting", so nothing is typed before agy
   draws its prompt (input then is lost). Its Auto-mode
   banner ("esc to dismiss") above the prompt holds nothing.
+- `src/screen.rs`: agy's layout at its prompt (conversation, `▸` queued prompts, prompt box, task
+  panel, footer), read for what its hooks never say: idle once no turn and no background task
+  runs, else the tasks it runs (`screen_status`); the next key of an interrupt
+  (`interrupt_step`); where a typed prompt went (`typed`).
 - `src/usage.rs`, `src/cached.rs`, `src/commands.rs`: tokens from model responses, the quota
   from `agy usage --json` and models from `agy models` (each run in the background, at most
   every 5 and 10 minutes, 20 s each), and the built-ins a message may run. While agy's token
@@ -54,10 +58,15 @@ These rules are the owner's: change them only when asked, and add new ones here,
   worker reads the dialog. agy has no event for its permission prompt, so it declares
   `screen_prompts`: a running agent quiet for a second has its tmux pane read, at most once a
   second (`agents::screen_prompts`), and reads as input, "Permission needed", while a
-  numbered picker shows. An interrupt (Esc, Ctrl+C) runs no hook either: one cut short mid-step
-  leaves a `CANCELED` record (`src/status.rs`); one before agy's first step leaves nothing, so the
-  same pane reading makes it idle while "Interrupted · What should…" sits right above an empty
-  prompt box (`blocker::screen_idle`).
+  numbered picker shows. An interrupt runs no hook either: one cut short mid-step
+  leaves a `CANCELED` record (`src/status.rs`); otherwise the same pane reading makes it idle once
+  its footer shows no turn and no task (`screen_status`), and names its background tasks while
+  they run.
+- An interrupt never types Ctrl+C: agy then waits for a second one to exit, and keeps that until
+  the next key. The worker types `interrupt_step`'s keys one at a time, reading the screen after
+  each (`agents::screen_input`): Esc ends a turn, then `/tasks`, `k` on each running task, Esc.
+  A typed prompt is confirmed on the screen (`typed`: its newest `>` prompt or a `▸` queued one);
+  still in the prompt it gets Enter once more; else the send is an error, never `submitted`.
 - A `vendetta.toml` a write tool wrote is checked (`check_project_file`, 3 s); its error
   replaces the tool's result (agy gives hooks no result to add to).
 

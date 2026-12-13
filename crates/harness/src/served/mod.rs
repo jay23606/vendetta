@@ -273,8 +273,16 @@ impl Harness for Served {
         Ok(self.kit.blocker(screen))
     }
 
-    fn screen_idle(&self, screen: &str) -> Result<Option<String>> {
-        Ok(self.kit.screen_idle(screen))
+    fn screen_status(&self, screen: &str) -> Result<Option<crate::native::ScreenStatus>> {
+        Ok(self.kit.screen_status(screen))
+    }
+
+    fn interrupt_step(&self, screen: &str) -> Result<Option<crate::native::InterruptStep>> {
+        Ok(self.kit.interrupt_step(screen))
+    }
+
+    fn typed(&self, screen: &str, text: &str) -> Result<Option<crate::native::Typed>> {
+        Ok(self.kit.typed(screen, text))
     }
 
     fn launch(&self, launch: &LaunchRequest) -> Result<Arguments> {

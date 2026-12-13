@@ -267,11 +267,24 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// Why `screen` (plain text) shows the agent waiting at its prompt with
-    /// nothing running, for a harness that declares `screen_prompts`: the
-    /// worker reads a quiet running agent's screen, and this makes it idle.
-    /// `None` when it shows anything else or it cannot tell.
-    fn screen_idle(&self, _screen: &str) -> Option<String> {
+    /// What `screen` (plain text) says of the agent, for a harness that
+    /// declares `screen_prompts`: the worker reads a quiet running agent's
+    /// screen, and this makes it idle, or names what still runs. `None` when
+    /// it cannot tell.
+    fn screen_status(&self, _screen: &str) -> Option<crate::native::ScreenStatus> {
+        None
+    }
+
+    /// The next thing an interrupt types into a terminal showing `screen`
+    /// (plain text); `None` for a harness Ctrl+C interrupts.
+    fn interrupt_step(&self, _screen: &str) -> Option<crate::native::InterruptStep> {
+        None
+    }
+
+    /// Where `text`, just typed into the agent's prompt and submitted, is on
+    /// `screen` (plain text); `None` when the harness cannot tell, and the
+    /// worker trusts the keys took.
+    fn typed(&self, _screen: &str, _text: &str) -> Option<crate::native::Typed> {
         None
     }
 

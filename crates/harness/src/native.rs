@@ -32,6 +32,43 @@ pub fn detail(id: &str, state: &str) -> String {
 
 pub use vendetta_protocol::relayed::{Approval, Delivery, Subagent, SubagentStatus};
 pub use vendetta_protocol::{Blocker, Dialog, DialogAnswer, DialogChoice, DialogKey, DialogOption};
+
+/// What an agent's screen says of it that no event does (`screen_prompts`):
+/// idle at its prompt with nothing running, or still running and what.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenStatus {
+    pub idle: bool,
+    pub detail: String,
+}
+
+/// The next thing an interrupt types, read off the agent's screen.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "step", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InterruptStep {
+    /// A key by its name: `escape`, `down`, `k`.
+    Key { key: String },
+    /// A command typed into its prompt and submitted.
+    Submit { text: String },
+    /// Nothing runs any more.
+    Done,
+    /// It cannot be stopped from here, and why.
+    Stuck { reason: String },
+}
+
+/// Where text typed into an agent's prompt is, read off its screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Typed {
+    /// Still in its prompt, unsent.
+    InPrompt,
+    /// Taken, waiting behind the running turn.
+    Queued,
+    /// Taken as the newest prompt.
+    Submitted,
+    /// Nowhere on the screen.
+    Absent,
+}
 /// The account's rate-limit windows as Claude's responses reported them, each
 /// as of when its value last changed, and what the session has cost so far.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
