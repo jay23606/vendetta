@@ -295,12 +295,13 @@ pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
         }
         text.starts_with(&wanted)
     };
-    if (0..above.len()).any(|at| starts(at, "\u{25b8} ")) {
+    if (0..above.len()).any(|at| queued(above, at, &wanted)) {
         return Some(Typed::Queued);
     }
     let newest = (0..above.len())
         .rev()
         .find(|&at| above[at].starts_with("> "));
+    let is_command = text.trim_start().starts_with('/');
     // A command shows its name alone (`> /effort`), its result under it.
     if let Some(name) = text
         .split_whitespace()
@@ -313,10 +314,61 @@ pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
         };
         return Some(command_result(&above[at + 1..]));
     }
-    if newest.is_some_and(|at| starts(at, "> ")) {
+    // Prompts queued behind a turn run as one, joined line by line: this one
+    // may follow another in the newest prompt.
+    if newest.is_some_and(|at| starts(at, "> ") || (!is_command && joined(above, at, &wanted))) {
         return Some(Typed::Submitted);
     }
     Some(Typed::Absent)
+}
+
+/// Whether the `▸` row at `at` is the prompt starting `wanted`: its text,
+/// with the lines it wraps onto, starts with it, or, cut short with `...` to
+/// fit a narrow pane, is the start of it.
+fn queued(above: &[&str], at: usize, wanted: &str) -> bool {
+    let Some(first) = above[at].strip_prefix("\u{25b8} ") else {
+        return false;
+    };
+    let mut row = compact(first);
+    for line in above[at + 1..]
+        .iter()
+        .take_while(|line| line.starts_with("  "))
+    {
+        if row.len() >= wanted.len() + 32 {
+            break;
+        }
+        row.push_str(&compact(line));
+    }
+    if row.starts_with(wanted) {
+        return true;
+    }
+    let shown = row
+        .strip_suffix("...")
+        .or_else(|| row.strip_suffix('\u{2026}'));
+    // Too little shown to tell prompts apart reads as not this one.
+    shown.is_some_and(|shown| {
+        shown.chars().count() >= wanted.chars().count().min(12) && wanted.starts_with(shown)
+    })
+}
+
+/// Whether one of the lines the newest prompt (`> ` at `at`) wraps onto
+/// starts `wanted`, as a prompt joined after another starts there.
+fn joined(above: &[&str], at: usize, wanted: &str) -> bool {
+    let block: Vec<&str> = above[at + 1..]
+        .iter()
+        .copied()
+        .take_while(|line| line.starts_with("  "))
+        .collect();
+    (0..block.len()).any(|start| {
+        let mut text = String::new();
+        for line in &block[start..] {
+            if text.len() >= wanted.len() {
+                break;
+            }
+            text.push_str(&compact(line));
+        }
+        text.starts_with(wanted)
+    })
 }
 
 /// What agy answered a command, from the lines under it: `⎿  Effort set to
@@ -585,6 +637,52 @@ mod tests {
             screen_status(&row).unwrap().detail,
             "Background task: [01:38:10] node scripts/a-very-long-name.js --flag"
         );
+    }
+
+    /// agy 1.5.30 at 33 columns: prompts queued mid-turn cut short with
+    /// `...`, and, as the turn ends, run as one prompt joined line by line.
+    #[test]
+    fn a_narrow_pane_finds_queued_and_joined_prompts() {
+        let one = include_str!("screens/n33-queued-one.txt");
+        let two = include_str!("screens/n33-queued-two.txt");
+        let first = "first queued question about the weather today";
+        let second = "second queued question about voices";
+        assert_eq!(typed(one, first), Some(Typed::Queued));
+        assert_eq!(typed(one, second), Some(Typed::Absent));
+        assert_eq!(typed(two, first), Some(Typed::Queued));
+        assert_eq!(typed(two, second), Some(Typed::Queued));
+        // A prompt the shown start does not begin is not this one.
+        assert_eq!(
+            typed(two, "first queued remark about the weather today"),
+            Some(Typed::Absent)
+        );
+        let joined = include_str!("screens/n33-joined.txt");
+        assert_eq!(
+            typed(joined, "are u using the best voice model number 1"),
+            Some(Typed::Submitted)
+        );
+        assert_eq!(
+            typed(joined, "are u using the best voice model number 2"),
+            Some(Typed::Submitted)
+        );
+        assert_eq!(typed(joined, "something never sent"), Some(Typed::Absent));
+        // Too little shown to tell.
+        let short = screen(
+            "> essay\n\u{28bf}  Generating...\n\u{25b8} are...",
+            ">",
+            &[],
+            "  Press up to edit queued messages",
+        );
+        assert_eq!(typed(&short, "are u using it"), Some(Typed::Absent));
+        // A long multi-line prompt, queued in a wide pane, wrapped.
+        let long = "Please look at the voice model we use for the ad and compare it with the others\nsecond line";
+        let wide = screen(
+            "> essay\n\u{28bf}  Generating...\n\u{25b8} Please look at the voice model we use for the ad and\n  compare it with the others second line (alt+m to send immediately)",
+            ">",
+            &[],
+            "  Press up to edit queued messages",
+        );
+        assert_eq!(typed(&wide, long), Some(Typed::Queued));
     }
 
     /// agy 1.5.30's answer to `/model` naming no model: a long list.
