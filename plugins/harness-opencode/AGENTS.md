@@ -1,26 +1,26 @@
 # OpenCode harness
 
-Rules for `plugins/harness-opencode`.
-
-## Files
-
-- `src/lib.rs`: OpenCode as a harness: its declaration (launched, native questions and images, status from its plugin), its logo (`logo/`), resume by session, the unattended permission, and `install`, which writes the plugin and its interactive helper into OpenCode's plugins folder. `src/main.rs` is `run`.
-- `src/blocker.rs`: a dialog OpenCode draws over the session, known by its header row (`Title …… esc`), read off its screen as its text.
-- `integrations/opencode.ts`: the plugin OpenCode loads. It imports the interactive helper `install` writes beside it, `./.vendetta/interactive.ts`: the harness SDK's `install::interactive_helper`, shared with omp, whose `processIdentity` it reads its boot and process starts through (`/proc`, or `vendetta process-identity` on macOS). The bun tests resolve that import to the SDK's copy (`tests/interactive-helper.ts`).
+Rules for `plugins/harness-opencode`. `integrations/opencode.ts` is the plugin; it imports
+`./.vendetta/interactive.ts`, which `install` writes beside it (shared with omp,
+`plugins/harness-omp/AGENTS.md`).
 
 ## Behavior to preserve
 
-These rules are the owner's: change them only when asked, and add new ones here, not to the root `AGENTS.md`.
+The owner's rules: change them only when asked; add new ones here.
 
-- Questions need OpenCode's v2 SDK APIs; with `opencode attach` the plugin runs in the
+- Questions need OpenCode's v2 SDK APIs; under `opencode attach` the plugin runs in the
   server, so that pane is process-only. Only the owner makes approval decisions.
-- A dialog open in OpenCode's terminal never holds a message, which goes natively; a slash command, which is typed, is refused while one shows and the chat shows its text with Dismiss. `blocker` names only a dialog's header row; any other screen holds nothing.
-- A root session's system prompt gets the owner's workflows (`vendetta workflow mine`, read at most every 30 s) through `experimental.chat.system.transform`; a subagent's gets none. The plugin file exports only the plugin: OpenCode calls each export as one.
-- The first start after a plugin appears in a config folder waits while OpenCode installs its plugin package there from npm (about a minute, any plugin); later starts draw at once.
+- A dialog in OpenCode's terminal never holds a message (it goes natively); a slash command
+  (typed) is refused while one shows. `blocker` names only a dialog's header row
+  (`Title …… esc`).
+- A root session's system prompt gets the owner's workflows (`vendetta workflow mine`, at
+  most every 30 s) through `experimental.chat.system.transform`; a subagent's gets none.
+- The plugin file exports only the plugin: OpenCode calls each export as one.
+- The first start after a plugin appears in a config folder waits about a minute while
+  OpenCode installs it from npm.
 
 ## Validation
 
-Integration tests here run at Deploy, not in the gate; run one by hand when you change it.
-
-`bun test tests/opencode.test.ts` (after `bun install --frozen-lockfile --ignore-scripts`)
-for the plugin; `cargo test -p vendetta-harness-opencode` for conformance, resume, `install`, and `blocker`; live, `tests/opencode_unblock.py`.
+`bun install --frozen-lockfile --ignore-scripts`, then `bun test tests/opencode.test.ts`;
+`cargo test -p vendetta-harness-opencode`. Integration tests (`tests/opencode_unblock.py`)
+run at Deploy, not in the gate: run them by hand when you change this.

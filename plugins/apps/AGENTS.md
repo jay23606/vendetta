@@ -1,22 +1,9 @@
 # Apps and the marketplace
 
-Rules for `plugins/apps` (`vendetta-apps`) and `marketplace/`. The design and its
-decisions: `docs/dev/plans/marketplace.md`; the pages it publishes are plugin pages
-(`docs/dev/plugin-ui.md`). The owner's guide: `docs/marketplace.md`.
-
-## Files
-
-- `src/main.rs`: the plugin's loop, service, and page actions. `src/cli.rs`: `vendetta apps`.
-- `src/manifest.rs`: `app.json` and a source's index, their bounds, and `index`.
-- `src/store.rs`: sources, their review and what the owner allowed, files by hash, the owner's
-  own apps. `src/fetch.rs`: https indexes.
-- `src/assemble.rs`: an app's files into one page. `src/instances.rs`: apps in use by chats.
-- `src/pages.rs`: the Apps page and each app's page (`app-SOURCE_ID`).
-- `src/previews.rs`: each app's preview page (`preview-SOURCE-ID` in the pages folder),
-  kept current by every publish; never an instance, so never in use or `active`.
-- `marketplace/ID/`: each official app; `marketplace/index.json` is written by
-  `vendetta apps index marketplace` (without a worker, `vendetta-apps cli index
-  marketplace`) and a test keeps it current.
+Rules for `plugins/apps` (`vendetta-apps`) and `marketplace/`. Design:
+`docs/dev/plans/marketplace.md`; its pages are plugin pages (`docs/dev/plugin-ui.md`); the
+owner's guide: `docs/marketplace.md`. `marketplace/index.json` is written by
+`vendetta apps index marketplace` (without a worker, `vendetta-apps cli index marketplace`).
 
 ## Behavior to preserve
 
@@ -24,17 +11,14 @@ decisions: `docs/dev/plans/marketplace.md`; the pages it publishes are plugin pa
   and checked by hash at `use`. A source set to review holds each app until the owner's Allow,
   pinned to the whole entry shown; a changed one waits while `use` keeps the allowed version.
   Only the owner adds, removes, or changes a source.
-- An instance's page name is stable across updates; an update replaces the page and
-  keeps the state. The page writes only its own keys of the state, the agent the rest.
-- Pages use generic plugin-UI kinds only. A kind the Apps pages need is added to the
-  kit and every app's renderer, never an apps-only kind.
+- An instance's page name is stable across updates; an update replaces the page and keeps
+  the state. The page writes only its own keys of the state, the agent the rest.
+- Preview pages are never instances, so never in use or `active`.
+- Pages use generic plugin-UI kinds only. A kind the Apps pages need goes into the kit and
+  every renderer, never an apps-only kind.
 - `web/mock/apps.ts` publishes what `src/pages.rs` publishes: change both together.
 
 ## Validation
 
-Integration tests here run at Deploy, not in the gate; run one by hand when you change it.
-
-`cargo nextest run -p vendetta-apps`: `src/plugin_tests.rs` runs the plugin against a
-stand-in worker (commands, pages, sources, review). Page changes also the web's `e2e/apps.spec.ts`, and
-`python3 tests/apps_device.py` (real OMP, Deploy): the pages and an app in use through messaging,
-as a paired device sees them.
+`cargo nextest run -p vendetta-apps`. Page changes also run the web's `e2e/apps.spec.ts`;
+`tests/apps_device.py` runs at Deploy, not in the gate.
