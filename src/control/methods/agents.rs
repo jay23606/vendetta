@@ -297,7 +297,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         let (boot, _, _, start) =
             vendetta_protocol::process_identity(agent["process_key"].as_str()?)?;
         (boot == vendetta_ui_common::process::boot_id())
-            .then(|| vendetta_protocol::process::started_ms(&start))
+            .then(|| vendetta_protocol::process::started_ms(start))
             .flatten()
     });
     let working: std::collections::HashSet<String> = agents

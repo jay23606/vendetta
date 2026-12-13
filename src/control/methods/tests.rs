@@ -1029,8 +1029,13 @@ fn listings_carry_the_first_sight_of_each_conversation() {
     let mut again = vec![json!({"conversation_key": "conv-a"})];
     super::agents::mark_created(&mut again, |_| Some(999));
     assert_eq!(again[0]["created_ms"], 100);
-    // Deleting the conversation forgets it.
-    vendetta_agents::agents::deletion::forget(&["conv-a".to_owned()], &[]);
+    // Forgotten, as deleting the conversation does, it is seen anew.
+    vendetta_agents::agents::created::update(|created| {
+        Ok(vendetta_agents::agents::created::forget(created, |key| {
+            key == "conv-a"
+        }))
+    })
+    .unwrap();
     let mut fresh = vec![json!({"conversation_key": "conv-a"})];
     super::agents::mark_created(&mut fresh, |_| Some(999));
     assert_eq!(fresh[0]["created_ms"], 999);
