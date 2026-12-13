@@ -3069,6 +3069,27 @@ pub struct Snapshot {
     /// The owner's manual agent order, as topic IDs (`order` event).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
+    /// The owner's pins (`pinned` event).
+    #[serde(default, skip_serializing_if = "Pinned::is_empty")]
+    pub pinned: Pinned,
+}
+
+/// The `pinned` event: the owner's pins, both lists whole, replacing the last.
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Pinned {
+    /// Pinned agents' chats, as topic IDs, in the order pinned.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// Pinned projects by name, in pin order.
+    #[serde(default)]
+    pub projects: Vec<String>,
+}
+
+impl Pinned {
+    pub fn is_empty(&self) -> bool {
+        self.agents.is_empty() && self.projects.is_empty()
+    }
 }
 
 /// A worker of the coordinator, and where its app endpoint answers.

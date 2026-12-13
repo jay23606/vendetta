@@ -211,7 +211,8 @@ pub(super) fn watch_teams(shared: Arc<Shared>) -> Result<()> {
 /// Shows each chat's state as soon as the worker announces it changed: the
 /// router renames the chat too, but only after its saves, each an fsync,
 /// which a busy disk holds for seconds. Lists the agents on each `agents`
-/// event and gives the hub their states (`set_live_states`); persists nothing.
+/// event and gives the hub their states (`set_live_states`), and the owner's
+/// manual order and pins on theirs; persists nothing.
 pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
     thread::Builder::new()
         .name("app-states".into())
@@ -224,12 +225,14 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
                     &[
                         vendetta_protocol::Topic::Agents,
                         vendetta_protocol::Topic::Order,
+                        vendetta_protocol::Topic::Pins,
                     ],
                 ) else {
                     continue;
                 };
                 let mut read_agents = fresh;
                 let mut read_order = fresh;
+                let mut read_pins = fresh;
                 if !fresh {
                     match events
                         .as_ref()
@@ -238,9 +241,13 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
                         Some(Ok(Some(vendetta_protocol::Event::Order))) => {
                             read_order = true;
                         }
+                        Some(Ok(Some(vendetta_protocol::Event::Pins))) => {
+                            read_pins = true;
+                        }
                         Some(Ok(Some(vendetta_protocol::Event::Resync))) => {
                             read_agents = true;
                             read_order = true;
+                            read_pins = true;
                         }
                         Some(Ok(Some(_))) => {
                             read_agents = true;
@@ -272,6 +279,17 @@ pub(super) fn watch_states(shared: Arc<Shared>) -> Result<()> {
                         serde_json::from_value::<vendetta_protocol::rpc::teams::AgentOrder>(reply)
                 {
                     shared.hub.lock().set_order(parsed.order);
+                    shared.hub.changed.notify_all();
+                }
+                if read_pins
+                    && let Some(Ok(pins)) = events.as_ref().map(|client| {
+                        client.request_timeout(
+                            &vendetta_protocol::rpc::teams::GetPins {},
+                            CALL_TIMEOUT,
+                        )
+                    })
+                {
+                    shared.hub.lock().set_owner_pins(pins);
                     shared.hub.changed.notify_all();
                 }
             }

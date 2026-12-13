@@ -815,7 +815,7 @@ fn each_method_has_one_handler() {
     for (name, _) in METHODS.iter().flat_map(|methods| methods.iter()) {
         assert!(seen.insert(*name), "{name} is served twice");
     }
-    assert_eq!(seen.len(), 146);
+    assert_eq!(seen.len(), 148);
 }
 
 #[test]
@@ -940,4 +940,74 @@ fn a_reorder_keeps_saved_keys_no_listing_names() {
         reply["order"],
         json!(["far-worker-agent", "old-chat", "new-b", "new-a"])
     );
+}
+
+#[test]
+fn pins_are_the_owners_and_refuse_an_unknown_agent() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    let pinned = control
+        .call("set_pin", json!({"project": "web", "pinned": true}))
+        .unwrap();
+    assert_eq!(pinned, json!({"agents": [], "projects": ["web"]}));
+    let pinned = control
+        .call(
+            "set_pin",
+            json!({"project": "ios", "pinned": true, "before": "web"}),
+        )
+        .unwrap();
+    assert_eq!(pinned["projects"], json!(["ios", "web"]));
+    // No live agent or recorded conversation has it: refused, nothing changes.
+    let refused = control
+        .call("set_pin", json!({"agent": "nowhere", "pinned": true}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("Unknown agent"), "{refused}");
+    // Unpinning an unknown one changes nothing; a pinned one unpins.
+    vendetta_agents::agents::pins::update(|pins| pins.agent("gone-chat", true)).unwrap();
+    let same = control
+        .call("set_pin", json!({"agent": "nowhere", "pinned": false}))
+        .unwrap();
+    assert_eq!(same["agents"], json!(["gone-chat"]));
+    let unpinned = control
+        .call("set_pin", json!({"agent": "gone-chat", "pinned": false}))
+        .unwrap();
+    assert_eq!(unpinned["agents"], json!([]));
+    for both in [
+        json!({"pinned": true}),
+        json!({"agent": "a", "project": "web", "pinned": true}),
+        json!({"project": "", "pinned": true}),
+    ] {
+        assert!(control.call("set_pin", both.clone()).is_err(), "{both}");
+    }
+    assert_eq!(
+        control.call("pins", json!({})).unwrap(),
+        json!({"agents": [], "projects": ["ios", "web"]})
+    );
+    // A caller that is not the owner, as an agent is not, is refused.
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut stranger = Control::new(host)
+        .peer(std::process::id())
+        .supervised(|| false);
+    let refused = stranger
+        .call("set_pin", json!({"project": "kit", "pinned": true}))
+        .unwrap_err();
+    assert!(refused.to_string().contains("owner_only"), "{refused}");
+    assert_eq!(
+        vendetta_agents::agents::pins::current().projects,
+        ["ios", "web"]
+    );
+}
+
+#[test]
+fn an_agent_pins_by_its_conversation() {
+    let live = json!({"agents": [{"process_key": "proc", "conversation_key": "conv"}]});
+    let history = json!({"entries": [{"conversation_key": "past"}]});
+    let found = |key: &str| pinned_conversation(key, Some(&live), Some(&history)).unwrap();
+    assert_eq!(found("proc").as_deref(), Some("conv"));
+    assert_eq!(found("conv").as_deref(), Some("conv"));
+    assert_eq!(found("past").as_deref(), Some("past"));
+    assert_eq!(found("nowhere"), None);
+    assert_eq!(pinned_conversation("proc", None, None).unwrap(), None);
 }

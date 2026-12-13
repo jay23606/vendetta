@@ -14,8 +14,8 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use vendetta_agents::agents::shared::{MUTES, ORDER, Shared, TEAMS};
-use vendetta_agents::agents::{mutes::Mutes, order::Order, teams::Teams};
+use vendetta_agents::agents::shared::{MUTES, ORDER, PINS, Shared, TEAMS};
+use vendetta_agents::agents::{mutes::Mutes, order::Order, pins::Pins, teams::Teams};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +114,7 @@ pub struct Stores {
     teams: One<Teams>,
     mutes: One<Mutes>,
     order: One<Order>,
+    pins: One<Pins>,
 }
 
 fn parse<T: DeserializeOwned>(params: &Value) -> Result<T> {
@@ -126,15 +127,17 @@ impl Stores {
             teams: One::open(state.join("teams.json"))?,
             mutes: One::open(state.join("mutes.json"))?,
             order: One::open(state.join("order.json"))?,
+            pins: One::open(state.join("pins.json"))?,
         })
     }
 
     /// Each store's version, for a link to tell when it changed.
-    pub fn versions(&self) -> [u64; 3] {
+    pub fn versions(&self) -> [u64; 4] {
         [
             self.teams.version(),
             self.mutes.version(),
             self.order.version(),
+            self.pins.version(),
         ]
     }
 
@@ -143,7 +146,8 @@ impl Stores {
         let (name, (version, value)) = match index {
             0 => (TEAMS, self.teams.current()),
             1 => (MUTES, self.mutes.current()),
-            _ => (ORDER, self.order.current()),
+            2 => (ORDER, self.order.current()),
+            _ => (PINS, self.pins.current()),
         };
         (name, version, value)
     }
@@ -160,12 +164,14 @@ impl Stores {
                     TEAMS => self.teams.set(base, parse(params)?, by, name),
                     MUTES => self.mutes.set(base, parse(params)?, by, name),
                     ORDER => self.order.set(base, parse(params)?, by, name),
+                    PINS => self.pins.set(base, parse(params)?, by, name),
                     _ => bail!("No store {store}"),
                 }
             }
             ("shared_merge", TEAMS) => self.teams.merge(parse(params)?),
             ("shared_merge", MUTES) => self.mutes.merge(parse(params)?),
             ("shared_merge", ORDER) => self.order.merge(parse(params)?),
+            ("shared_merge", PINS) => self.pins.merge(parse(params)?),
             _ => bail!("No store {store}"),
         }
     }
@@ -232,6 +238,37 @@ mod tests {
     }
 
     #[test]
+    fn pins_are_one_more_store_set_and_merged_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let stores = Stores::open(dir.path()).unwrap();
+        let agent = key(A, "pinned");
+        let pins = json!({"agents": [agent], "projects": ["web"]});
+        let set = stores
+            .serve(
+                A,
+                "a",
+                "shared_set",
+                &json!({"store": "pins", "base": 0, "value": pins}),
+            )
+            .unwrap();
+        assert_eq!(set, json!({"version": 1}));
+        let merged = stores
+            .serve(
+                B,
+                "b",
+                "shared_merge",
+                &json!({"store": "pins", "value": {"agents": [key(B, "theirs")], "projects": ["web", "ios"]}}),
+            )
+            .unwrap();
+        assert_eq!(merged, json!({"version": 2}));
+        let (name, version, value) = stores.whole(3);
+        assert_eq!((name, version), ("pins", 2));
+        assert_eq!(value["agents"], json!([agent, key(B, "theirs")]));
+        assert_eq!(value["projects"], json!(["web", "ios"]));
+        assert_eq!(Stores::open(dir.path()).unwrap().versions(), [0, 0, 0, 2]);
+    }
+
+    #[test]
     fn a_change_from_an_older_copy_gets_the_newer_and_versions_rise() {
         let dir = tempfile::tempdir().unwrap();
         let stores = Stores::open(dir.path()).unwrap();
@@ -263,7 +300,7 @@ mod tests {
         assert_eq!(stores.whole(1), ("mutes", 3, json!(["a", "b", "c"])));
         // Kept across a restart.
         let again = Stores::open(dir.path()).unwrap();
-        assert_eq!(again.versions(), [0, 3, 0]);
+        assert_eq!(again.versions(), [0, 3, 0, 0]);
         assert!(
             stores
                 .serve(

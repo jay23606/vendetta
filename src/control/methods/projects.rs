@@ -153,6 +153,19 @@ fn project_set(control: &mut Control, name: &str, arguments: Value) -> Result<Va
         if let Some(color) = kept {
             vendetta_projects::projects::colors::recolor(&record.name, color, now)?;
         }
+        // Its pin moves with it.
+        if vendetta_agents::agents::pins::current()
+            .projects
+            .contains(&before.name)
+            && let Err(error) = vendetta_agents::agents::pins::update(|pins| {
+                Ok(pins.rename_project(&before.name, &record.name))
+            })
+        {
+            eprintln!(
+                "Projects: {} keeps its pin under its old name {}: {error:#}",
+                record.name, before.name
+            );
+        }
     }
     if let Some(color) = args.color {
         vendetta_projects::projects::colors::recolor(&record.name, color, now)?;

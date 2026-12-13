@@ -1,4 +1,4 @@
-//! People, sharing, sandbox projects, hosts, and shares from the app
+//! People, sharing, sandbox projects and project pins, hosts, and shares from the app
 //! (docs/app-protocol.md, "People" through "Shares"): each request is one worker
 //! method, carried out by this person's own worker. The admin's devices alone
 //! manage people and what they get; every device reads the overview and lists
@@ -177,6 +177,13 @@ fn call(kind: &str, action: &str, args: &Value, admin: bool) -> Result<(&'static
                 )),
                 // A create a restart cut off, or that failed: finished from its record.
                 "finish" => Ok(("sandbox_project_finish", picked(&["person", "name"]))),
+                // The owner's pin of a project, by its name.
+                "pin" => Ok((
+                    "set_pin",
+                    json!({"project": text("project")?,
+                           "pinned": args["pinned"].as_bool().context("Missing pinned")?,
+                           "before": args["before"].as_str().filter(|before| !before.is_empty())}),
+                )),
                 _ => bail!("Unsupported projects action"),
             }
         }
@@ -271,6 +278,9 @@ fn result(shared: &Shared, kind: &str, action: &str, value: Value) -> Value {
         }
         ("shares", "list") => shares(shared, &value),
         ("projects", "list") => projects(shared, value),
+        ("projects", "pin") => {
+            super::pinned(shared, serde_json::from_value(value).unwrap_or_default())
+        }
         ("jobs", "list") => jobs(&value),
         _ => value,
     }

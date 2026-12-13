@@ -15,6 +15,7 @@ use crate::agents::{
     kept::Store,
     mutes::Mutes,
     order::Order,
+    pins::Pins,
     teams::{Team, Teams},
 };
 use anyhow::{Result, bail};
@@ -27,6 +28,7 @@ use vendetta_protocol::{rpc::coordinator::COORDINATOR_UNREACHABLE, worker_identi
 pub const TEAMS: &str = "teams";
 pub const MUTES: &str = "mutes";
 pub const ORDER: &str = "order";
+pub const PINS: &str = "pins";
 
 /// How often a change made from a stale copy is made again.
 const TRIES: usize = 5;
@@ -64,6 +66,44 @@ impl Shared for Order {
             .filter(|key| !after.contains(key))
             .map(|key| format!("unorders {key}"))
             .collect()
+    }
+}
+
+impl Shared for Pins {
+    /// Agents are a worker's keys; project names are the same on every worker.
+    fn mapped(&self, key: &dyn Fn(&str) -> String) -> Self {
+        Self {
+            agents: self.agents.iter().map(|value| key(value)).collect(),
+            projects: self.projects.clone(),
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        for key in other.agents {
+            if self.agents.len() < crate::agents::pins::AGENTS && !self.agents.contains(&key) {
+                self.agents.push(key);
+            }
+        }
+        for name in other.projects {
+            if self.projects.len() < crate::agents::pins::PROJECTS && !self.projects.contains(&name)
+            {
+                self.projects.push(name);
+            }
+        }
+    }
+
+    fn dropped(&self, after: &Self) -> Vec<String> {
+        let agents = self
+            .agents
+            .iter()
+            .filter(|key| !after.agents.contains(key))
+            .map(|key| format!("unpins {key}"));
+        let projects = self
+            .projects
+            .iter()
+            .filter(|name| !after.projects.contains(name))
+            .map(|name| format!("unpins project {name}"));
+        agents.chain(projects).collect()
     }
 }
 
@@ -253,6 +293,8 @@ pub fn received(name: &str, version: u64, value: &Value) {
             .map(|mutes| received_as(crate::agents::mutes::store(), MUTES, &id, version, &mutes)),
         ORDER => serde_json::from_value::<Order>(value.clone())
             .map(|order| received_as(crate::agents::order::store(), ORDER, &id, version, &order)),
+        PINS => serde_json::from_value::<Pins>(value.clone())
+            .map(|pins| received_as(crate::agents::pins::store(), PINS, &id, version, &pins)),
         _ => return,
     };
     if let Err(error) = parsed {
@@ -313,6 +355,7 @@ pub fn first_upload() -> Option<Vec<(&'static str, Value)>> {
     let teams = crate::agents::teams::store().read(&dir).unwrap_or_default();
     let mutes = crate::agents::mutes::store().read(&dir).unwrap_or_default();
     let order = crate::agents::order::store().read(&dir).unwrap_or_default();
+    let pins = crate::agents::pins::store().read(&dir).unwrap_or_default();
     Some(vec![
         (
             TEAMS,
@@ -325,6 +368,10 @@ pub fn first_upload() -> Option<Vec<(&'static str, Value)>> {
         (
             ORDER,
             serde_json::to_value(order.mapped(&|key| up(&id, key))).ok()?,
+        ),
+        (
+            PINS,
+            serde_json::to_value(pins.mapped(&|key| up(&id, key))).ok()?,
         ),
     ])
 }
@@ -384,6 +431,21 @@ mod tests {
         assert_eq!(teams.members("m"), ["a", "b", "c"]);
         assert_eq!(teams.members("n"), ["d"]);
         assert_eq!(teams.managers_of("c"), ["m"]);
+        let mut pins = Pins {
+            agents: vec!["a".into()],
+            projects: vec!["web".into()],
+        };
+        let up = pins.mapped(&|key| format!("x{key}"));
+        assert_eq!(
+            (up.agents, up.projects),
+            (vec!["xa".into()], vec!["web".into()])
+        );
+        pins.merge(Pins {
+            agents: vec!["b".into(), "a".into()],
+            projects: vec!["ios".into(), "web".into()],
+        });
+        assert_eq!(pins.agents, ["a", "b"]);
+        assert_eq!(pins.projects, ["web", "ios"]);
         let mut mutes = Mutes::from(["a".to_owned()]);
         mutes.merge(Mutes::from(["b".to_owned()]));
         assert_eq!(mutes.len(), 2);

@@ -290,6 +290,10 @@ pub(crate) struct State {
     order_keys: Vec<String>,
     /// The mapped topic-ID order last emitted in an `order` event.
     shown_order: Vec<String>,
+    /// The owner's pins, agents as canonical conversation keys.
+    owner_pins: vendetta_protocol::rpc::teams::Pins,
+    /// The mapped pins last emitted in a `pinned` event.
+    shown_owner_pins: wire::Pinned,
     /// The picture drawn for each chat's conversation, a `gen-` blob.
     pictures: HashMap<String, String>,
     /// Why each chat whose exited conversation can't continue can't.
@@ -527,6 +531,8 @@ impl Hub {
                 providers: HashMap::new(),
                 order_keys: Vec::new(),
                 shown_order: Vec::new(),
+                owner_pins: Default::default(),
+                shown_owner_pins: wire::Pinned::default(),
                 pictures: HashMap::new(),
                 ended: HashMap::new(),
                 history: HashMap::new(),

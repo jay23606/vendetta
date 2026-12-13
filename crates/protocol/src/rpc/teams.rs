@@ -192,6 +192,40 @@ pub struct AgentOrder {
     pub order: Vec<String>,
 }
 
+/// The owner's pins.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GetPins {}
+
+request!(GetPins = "pins" => Pins);
+
+/// Pins or unpins one agent (a conversation or process key) or one project
+/// (its name); a project pins before the pinned project `before` names.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetPin {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+}
+
+request!(SetPin = "set_pin" => Pins);
+
+/// The owner's pins: agents by conversation key in the order pinned,
+/// projects by name in pin order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct Pins {
+    #[serde(deserialize_with = "super::lenient")]
+    pub agents: Vec<String>,
+    #[serde(deserialize_with = "super::lenient")]
+    pub projects: Vec<String>,
+}
+
 /// The conversations muted or unmuted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]

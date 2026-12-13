@@ -771,6 +771,18 @@ fn place_in_teams(agents: &mut [Value]) {
             Ok(())
         });
     }
+    let pins = vendetta_agents::agents::pins::current();
+    if named
+        .iter()
+        .any(|(process, _)| pins.agents.contains(process))
+        || pins.agents.iter().any(|key| ended(key))
+    {
+        let _ = vendetta_agents::agents::pins::update(|pins| {
+            pins.rename(&named);
+            pins.forget(ended);
+            Ok(())
+        });
+    }
     // A kept process key follows its conversation, but an ended one stays:
     // it still keeps that exited conversation.
     if named

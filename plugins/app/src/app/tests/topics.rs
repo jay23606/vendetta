@@ -652,3 +652,63 @@ fn a_router_opened_chat_shows_under_its_listed_manager_from_its_first_frame() {
             .is_empty()
     );
 }
+
+/// The owner's pins reach devices as chats: a pinned conversation shows once
+/// its chat is bound, in the order pinned, and the snapshot carries them.
+#[test]
+fn pins_map_conversations_to_chats_and_emit_only_on_change() {
+    let (_directory, hub, mut app) = hub();
+    let first = topic(&mut app).thread.unwrap();
+    let second = topic(&mut app).thread.unwrap();
+    let mut state = hub.lock();
+    let pinned_events = |state: &State, from: u64| -> Vec<Value> {
+        state
+            .events_after(&state.epoch, from)
+            .unwrap()
+            .iter()
+            .map(|event| serde_json::from_str::<Value>(event).unwrap())
+            .filter(|event| event["type"] == "pinned")
+            .map(|mut event| {
+                event.as_object_mut().unwrap().remove("seq");
+                event
+            })
+            .collect()
+    };
+    let start = state.seq;
+    let pins = |agents: &[&str], projects: &[&str]| vendetta_protocol::rpc::teams::Pins {
+        agents: agents.iter().map(|key| (*key).to_owned()).collect(),
+        projects: projects.iter().map(|name| (*name).to_owned()).collect(),
+    };
+    state.set_owner_pins(pins(&["conv-b", "conv-a", "conv-elsewhere"], &["web"]));
+    // No chat is bound yet: only the project shows.
+    assert_eq!(
+        pinned_events(&state, start),
+        [json!({"type": "pinned", "agents": [], "projects": ["web"]})]
+    );
+    state.set_chats(vec![
+        crate::app::BoundChat {
+            topic: first.clone(),
+            conversation_key: "conv-a".into(),
+            ..Default::default()
+        },
+        crate::app::BoundChat {
+            topic: second.clone(),
+            conversation_key: "conv-b".into(),
+            ..Default::default()
+        },
+    ]);
+    let expected = json!({"type": "pinned", "agents": [second, first], "projects": ["web"]});
+    assert_eq!(pinned_events(&state, start).last().unwrap(), &expected);
+    let count = pinned_events(&state, start).len();
+    state.set_owner_pins(pins(&["conv-b", "conv-a", "conv-elsewhere"], &["web"]));
+    assert_eq!(pinned_events(&state, start).len(), count, "nothing changed");
+    let snapshot = state.snapshot_json();
+    assert_eq!(snapshot["pinned"]["agents"], expected["agents"]);
+    assert_eq!(snapshot["pinned"]["projects"], json!(["web"]));
+    state.set_owner_pins(pins(&[], &[]));
+    assert_eq!(
+        pinned_events(&state, start).last().unwrap(),
+        &json!({"type": "pinned", "agents": [], "projects": []})
+    );
+    assert!(state.snapshot_json().get("pinned").is_none());
+}
