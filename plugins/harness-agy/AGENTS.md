@@ -64,7 +64,9 @@ These rules are the owner's: change them only when asked, and add new ones here,
   numbered picker shows. An interrupt runs no hook either: one cut short mid-step
   leaves a `CANCELED` record (`src/status.rs`); otherwise the same pane reading makes it idle once
   its footer shows no turn and no task (`screen_status`), and names its background tasks while
-  they run.
+  they run. agy may end a turn fully idle with a task still running: a quiet idle or waiting
+  agent's pane is read every 10 s too, a task on it making it running, and an interrupt goes
+  whenever its screen shows one, whatever its status.
 - An interrupt never types Ctrl+C: agy then waits for a second one to exit, and keeps that until
   the next key. The worker types `interrupt_step`'s keys one at a time, reading the screen after
   each (`agents::screen_input`): Esc ends a turn, then `/tasks`, `k` on each running task, Esc.

@@ -443,7 +443,8 @@ id no harness has as the id itself with their generic agent icon.
   (its agents' status is the transcript each holds open), `screen_prompts` (its permission
   prompts and interrupts show only on its screen: a running agent quiet for a second has its tmux
   pane read, at most once a second, and reads as input while a numbered picker shows, or idle, with
-  the harness's reason, while the harness reads its prompt waiting with nothing running; its
+  the harness's reason, while the harness reads its prompt waiting with nothing running (a quiet
+  idle one's is read every 10 s, and reads running while it shows work); its
   `interrupt_agent` types the keys the harness reads off the screen one at a time until nothing
   runs, and a `send_message` it cannot find on the screen after typing is an error, not
   `submitted`),
