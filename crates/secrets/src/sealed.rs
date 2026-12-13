@@ -1,5 +1,5 @@
 //! Credentials synced through a coordinator, sealed end to end
-//! (docs/dev/coordinator.md, "Sealed credentials"). The coordinator stores
+//! (docs/dev/coordinator-credentials.md, "Sealed credentials"). The coordinator stores
 //! only [`Sealed`] records: the value under a random data key `K`
 //! (ChaCha20-Poly1305), and `K` sealed to each holding worker's X25519 key
 //! (`seal.key`, made at enrollment) as a sealed box: a fresh ephemeral

@@ -1,5 +1,5 @@
 //! A worker's synced credentials (docs/coordinator.md, "Synced credentials";
-//! docs/dev/coordinator.md, "Sealed credentials"). A credential stays on its
+//! docs/dev/coordinator-credentials.md, "Sealed credentials"). A credential stays on its
 //! worker unless the owner syncs it: then it goes to the coordinator sealed
 //! (`vendetta_secrets::sealed`), and every worker it is sealed to keeps the
 //! latest sealed copy in `coordinator/credentials/`, opened with its own
