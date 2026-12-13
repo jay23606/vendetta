@@ -129,7 +129,9 @@ Events (`type`):
   the 32-hex hash of the chat's conversation, as `vendetta://conversation/HASH` and
   `command {looking_at}` name it, absent while the chat has no conversation bound;
   `fleet_key`, absent then too, names it alike on every endpoint of a coordinator's fleet
-  ([Workers](#workers)). A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
+  ([Workers](#workers)). `created_ms` is when the chat's conversation was created, as the
+  worker's listings give it ([`created_ms`](protocol.md#methods)), else when the chat was made.
+  A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
   agent, never its name; Chats holds it beside the other chats. `title` is the agent's
   name without status symbols, icons, or the project. `state` is `running`, `idle`,
   `question`, `approval`, `starting`, `team_working`, `limited`, `unknown`, or `exited`; `limited`

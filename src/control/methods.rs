@@ -3125,6 +3125,7 @@ impl Control {
             pid: agent.pid,
             session_id: agent.session_id.clone(),
             stopping_ms: vendetta_agents::agents::stopping::since(&process_key),
+            created_ms: None,
             conversation_key,
             process_key,
             project,

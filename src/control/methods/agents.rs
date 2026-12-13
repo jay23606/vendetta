@@ -293,6 +293,13 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         .flatten();
     mark_master(&mut agents, control.master_project(), moved);
     place_in_teams(&mut agents);
+    mark_created(&mut agents, |agent| {
+        let (boot, _, _, start) =
+            vendetta_protocol::process_identity(agent["process_key"].as_str()?)?;
+        (boot == vendetta_ui_common::process::boot_id())
+            .then(|| vendetta_protocol::process::started_ms(&start))
+            .flatten()
+    });
     let working: std::collections::HashSet<String> = agents
         .iter()
         .filter(|agent| vendetta_agents::agents::teams::works(agent))
@@ -771,6 +778,14 @@ fn place_in_teams(agents: &mut [Value]) {
             Ok(())
         });
     }
+    if named
+        .iter()
+        .any(|(process, _)| vendetta_agents::agents::created::current().contains_key(process))
+    {
+        let _ = vendetta_agents::agents::created::update(|created| {
+            Ok(vendetta_agents::agents::created::rename(created, &named))
+        });
+    }
     let pins = vendetta_agents::agents::pins::current();
     if named
         .iter()
@@ -810,6 +825,29 @@ fn place_in_teams(agents: &mut [Value]) {
     vendetta_people::secrets::worker().renamed(&named);
     for agent in agents {
         place(&teams, &mutes, &kept, agent);
+    }
+}
+
+/// Each row's `created_ms`, by its conversation: the time kept for it, else
+/// `first`, what this sight makes it, saved for the next. Unknown, absent.
+pub(super) fn mark_created(rows: &mut [Value], first: impl Fn(&Value) -> Option<i64>) {
+    let saved = vendetta_agents::agents::created::current();
+    let seen: Vec<(String, Option<i64>)> = rows
+        .iter()
+        .filter_map(|row| {
+            let key = row["conversation_key"].as_str()?;
+            let kept = saved.contains_key(key);
+            Some((key.to_owned(), if kept { None } else { first(row) }))
+        })
+        .collect();
+    let created = vendetta_agents::agents::created::of(&seen);
+    for row in rows {
+        if let Some(at) = row["conversation_key"]
+            .as_str()
+            .and_then(|key| created.get(key))
+        {
+            row["created_ms"] = json!(at);
+        }
     }
 }
 
@@ -939,6 +977,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
             team_working: false,
             ephemeral: false,
             deletes_ms: None,
+            created_ms: None,
             declared: None,
             annotations: Default::default(),
             picture: None,
@@ -950,6 +989,20 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
         control.archives.insert(id, entry);
         entries.push(value);
     }
+    mark_created(&mut entries, |entry| {
+        vendetta_agents::agents::created::transcript_created(
+            entry["session_file"].as_str().unwrap_or_default(),
+        )
+        .or_else(|| {
+            (entry["boot"] == vendetta_ui_common::process::boot_id())
+                .then(|| {
+                    vendetta_protocol::process::started_ms(
+                        entry["process_start"].as_str().unwrap_or_default(),
+                    )
+                })
+                .flatten()
+        })
+    });
     let teams = vendetta_agents::agents::teams::current();
     let mutes = vendetta_agents::agents::mutes::current();
     let kept = vendetta_agents::agents::kept::current();

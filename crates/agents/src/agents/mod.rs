@@ -10,6 +10,7 @@ pub mod bindings;
 pub mod builds;
 pub mod chats;
 pub mod command_feed;
+pub mod created;
 pub mod declared;
 pub mod deletion;
 pub mod dialogs;

@@ -113,7 +113,11 @@ impl App {
             id: id.clone(),
             name: name.into(),
             group: group.map(str::to_owned),
-            created_ms: crate::app_devices::now_ms(),
+            // Its conversation's creation, as the worker lists it, so every
+            // surface orders it alike; else now.
+            created_ms: agent
+                .and_then(|agent| agent.created_ms)
+                .unwrap_or_else(crate::app_devices::now_ms),
             deleted: false,
             read: 0,
             avatar: None,

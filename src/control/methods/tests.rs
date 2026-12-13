@@ -1011,3 +1011,27 @@ fn an_agent_pins_by_its_conversation() {
     assert_eq!(found("nowhere"), None);
     assert_eq!(pinned_conversation("proc", None, None).unwrap(), None);
 }
+
+#[test]
+fn listings_carry_the_first_sight_of_each_conversation() {
+    vendetta_layers_testing::serve();
+    let mut rows = vec![
+        json!({"conversation_key": "conv-a"}),
+        json!({"conversation_key": "conv-b"}),
+        json!({"process_key": "no-conversation"}),
+    ];
+    super::agents::mark_created(&mut rows, |row| {
+        (row["conversation_key"] == "conv-a").then_some(100)
+    });
+    assert_eq!(rows[0]["created_ms"], 100);
+    assert!(rows[1].get("created_ms").is_none(), "unknown is absent");
+    // A later sight, a resume's, keeps the first.
+    let mut again = vec![json!({"conversation_key": "conv-a"})];
+    super::agents::mark_created(&mut again, |_| Some(999));
+    assert_eq!(again[0]["created_ms"], 100);
+    // Deleting the conversation forgets it.
+    vendetta_agents::agents::deletion::forget(&["conv-a".to_owned()], &[]);
+    let mut fresh = vec![json!({"conversation_key": "conv-a"})];
+    super::agents::mark_created(&mut fresh, |_| Some(999));
+    assert_eq!(fresh[0]["created_ms"], 999);
+}

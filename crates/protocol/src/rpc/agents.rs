@@ -646,6 +646,11 @@ pub struct Described {
     pub turn_started_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopping_ms: Option<i64>,
+    /// When its conversation was created: the first time its worker saw it,
+    /// its transcript's creation where it has one, else its process's start;
+    /// the same across restarts and resumes. Absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_ms: Option<i64>,
 }
 
 /// The history's conversations, newest first.
@@ -705,6 +710,11 @@ pub struct HistoryListing {
     pub ephemeral: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deletes_ms: Option<i64>,
+    /// When its conversation was created: the first time its worker saw it,
+    /// its transcript's creation where it has one, else its process's start;
+    /// the same across restarts and resumes. Absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declared: Option<crate::Declared>,
     /// Supervised plugins' annotations, by plugin, then key.

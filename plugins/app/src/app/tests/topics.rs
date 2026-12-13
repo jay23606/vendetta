@@ -712,3 +712,33 @@ fn pins_map_conversations_to_chats_and_emit_only_on_change() {
     );
     assert!(state.snapshot_json().get("pinned").is_none());
 }
+
+/// A chat the router opens for an agent is created when its conversation was,
+/// as the worker lists it, so the app and the chooser order it alike; one
+/// whose listing has no time is created now.
+#[test]
+fn a_router_opened_chat_takes_its_conversations_creation_time() {
+    let (_directory, hub, mut app) = hub();
+    let group = app.create_group("vendetta", "vendetta").unwrap();
+    let agent = |created: Option<i64>| -> crate::router::Agent {
+        let mut listed = json!({
+            "id":"a","provider":"omp","conversation_key":"conv-a","process_key":"proc-a",
+            "session_id":"s","project":"p","title":"A","state":"idle"});
+        if let Some(created) = created {
+            listed["created_ms"] = json!(created);
+        }
+        serde_json::from_value(listed).unwrap()
+    };
+    let before = crate::app_devices::now_ms();
+    let dated = crate::Transport::create_for(&mut app, "a", Some(&group), &agent(Some(1234)))
+        .unwrap()
+        .thread
+        .unwrap();
+    let undated = crate::Transport::create_for(&mut app, "b", Some(&group), &agent(None))
+        .unwrap()
+        .thread
+        .unwrap();
+    let state = hub.lock();
+    assert_eq!(state.topic(&dated).unwrap().created_ms, 1234);
+    assert!(state.topic(&undated).unwrap().created_ms >= before);
+}
