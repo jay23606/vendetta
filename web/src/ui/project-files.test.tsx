@@ -48,11 +48,11 @@ test("places a declared agent no chat shows among the project's agents, in its d
   const agents = () => within(main()).getByRole("region", { name: "Agents" });
   await waitFor(() =>
     expect(all(".row", agents()).map((r) => `${r.dataset.depth ?? 0}${r.dataset.declared ?? ($(".row__title", r)?.textContent ?? "")}`)).toEqual([
-      "0Invoice export",
       "0Billing lead",
       "1Ledger tests",
       "1Invoice API",
       "1docs",
+      "0Invoice export",
     ]),
   );
   expect(within(main()).queryByRole("region", { name: "Exited" })).toBeNull();
