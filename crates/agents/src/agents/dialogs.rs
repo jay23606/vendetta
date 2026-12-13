@@ -78,6 +78,21 @@ pub fn pane_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> 
     blocker(agent.provider.as_str(), &screen)
 }
 
+/// What holds the agent's terminal once its screen has settled: a screen read
+/// mid-redraw (agy repaints whole after a resize) can lack its prompt for a
+/// moment, so a blocker counts only once it stays across a second of reads.
+pub fn settled_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Option<Blocker> {
+    let mut blocker = pane_blocker(agent, pane, host)?;
+    for _ in 0..4 {
+        std::thread::sleep(SETTLE);
+        blocker = pane_blocker(agent, pane, host)?;
+    }
+    Some(blocker)
+}
+
+/// How long apart a blocker is read again before it counts.
+const SETTLE: Duration = Duration::from_millis(250);
+
 /// Whether the agent's harness has a Mod that tells of its dialogs; one
 /// without is read off its screen alone (Codex).
 fn bridged(agent: &Agent) -> bool {

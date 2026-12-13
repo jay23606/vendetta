@@ -3634,7 +3634,7 @@ impl Control {
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree); native input goes.
         if !native
-            && vendetta_agents::agents::dialogs::pane_blocker(
+            && vendetta_agents::agents::dialogs::settled_blocker(
                 &agent,
                 pane.as_ref(),
                 &*self.terminals,

@@ -430,6 +430,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             # A narrow pane: its footer and views wrap or are cut, its prompt box no longer in the
             # last lines; it reads, takes sends, and stops the same.
             tmux('resize-window', '-t', 'agy2', '-x', '34', '-y', '30')
+            wait_for(lambda: 'for shortcuts' in screen2() and '\u2500' * 20 in screen2(),
+                     lambda: f'No redraw after the resize:\n{screen2()}', timeout=10)
             turn2('Use your command tool to start the shell command "sleep 903" as a background task. '
                   'Do not wait for it. Then reply with the single word NARROW.', 'NARROW', settled=False)
             wait_for(lambda: state2() == 'running' and 'sleep 903' in (agent2().get('detail') or ''),
