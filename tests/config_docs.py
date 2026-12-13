@@ -883,6 +883,9 @@ def staged():
         subprocess.run(['git', 'checkout-index', '-f', '-z', '--stdin', f'--prefix={tree}/'], cwd=ROOT,
                        input=names, check=True)
         env = {**os.environ, 'GIT_DIR': git_dir, 'GIT_WORK_TREE': tree}
+        if index := env.get('GIT_INDEX_FILE'):
+            # A hook gets it relative to the checkout; the check runs in `tree`.
+            env['GIT_INDEX_FILE'] = str((ROOT / index).resolve())
         return subprocess.run([sys.executable, str(Path(tree, 'tests/config_docs.py'))], cwd=tree,
                               env=env).returncode
 

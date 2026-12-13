@@ -47,7 +47,7 @@ Each file in `src/` starts with a `//!` line that says what it holds.
 
 ## Read before you change an area
 
-Every area has a file with its rules, notes on its files, and its tests. The table in `AGENTS.md` names the file for each area; these are the ones most changes meet:
+Every area has a file with its rules, notes on its files, and its tests. A folder's `AGENTS.md`, or the `docs/dev/` file the root `AGENTS.md` names, holds them; these are the ones most changes meet:
 
 | Touching | Read first |
 | --- | --- |
@@ -65,7 +65,7 @@ Every area has a file with its rules, notes on its files, and its tests. The tab
 | These sites | `website/AGENTS.md` |
 | People, sharing, sandboxes, providers | `docs/dev/people.md` |
 
-A new rule goes in its area's file, never in the root `AGENTS.md`. A new area gets a file of its own and a row in the table. `tests/agents_docs.py` caps the root `AGENTS.md` below 10 KiB and each area file below 12 KiB.
+A new rule goes in its area's file, never in the root `AGENTS.md`. `tests/agents_docs.py` caps the root `AGENTS.md` below 6 KiB, each area file below 12 KiB, and all area files together; splitting a file never makes room.
 
 ## What every change keeps
 
