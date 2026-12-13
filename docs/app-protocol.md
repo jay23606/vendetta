@@ -66,7 +66,7 @@ together; clients stop recording there and send; `web_push_key`, while
 manage [people](#people); `deflate_stream`: later frames continue one deflate stream (above); `voice_conversation`: a [voice call](#voice-conversation) can start; `worker_outdated`: the admin's devices only, while the worker still runs a binary an install has since replaced, checked every 10 s: clients show a banner on every screen asking to restart it), `harnesses` (below), `groups`, `topics`, each chat's
 20 newest `messages`, `older`, `root_read`, `queues`, `progress` (each chat's [Progress](#progress),
 absent when none has one), `workers` and `self_worker` ([Workers](#workers)), and `home` (the [Home Screen pins](#home-screen-pins),
-absent when there are none); `welcome` carries the same `epoch`,
+absent when there are none), `order` (the manual agent order) and `pinned` (as the event); `welcome` carries the same `epoch`,
 `seq`, `device`, `features`, `harnesses`, `workers`, and `self_worker`. Every later change is an event with a strictly increasing `seq`;
 a `features {features}` event replaces the features while connected, as when a person's
 voice comes from the admin once their link is up, or goes when the admin stops giving it.
@@ -116,6 +116,9 @@ Events (`type`):
 - `home` `{pins}`: the owner's [Home Screen pins](#home-screen-pins), the whole list, replacing
   the last.
 - `order` `{order}`: the owner's manual agent order as topic IDs, replacing the last.
+- `pinned` `{agents, projects}`: the owner's pins, both lists whole, replacing the last:
+  `agents` topic IDs in the order pinned, `projects` names in pin order. Clients sort by
+  them as [List order](protocol.md#teams) says.
 - `projects` `{}`: a project record changed (its name, colour, default place, or checkouts):
   read `agents projects` again.
 - `topic` `{topic:{id,title,state,group,master,manager,managers?,read,created_ms,avatar?,tools?,pins?,muted,kept,ephemeral,reload_pending,stale_ms?,stopping_ms?,stale_build?,history?,ended?,deletes_ms?,sandbox?,worker?,checkout?,start?,conversation?,fleet_key?,provider?}}`:
@@ -1667,6 +1670,12 @@ them; nothing starts then.
 `mute {topic, muted}` (`mute_agents`) mutes or unmutes the agent behind a chat
 and replies `{conversation_key, muted}`; every device gets the chat's `topic`
 event. Typing `/mute` or `/unmute` in the chat does the same.
+
+`pin {topic, pinned}` (`set_pin`'s `agent`) pins or unpins the agent behind a chat, and
+`projects` `pin {project, pinned, before?}` (`set_pin`'s `project`) a project by its name,
+`before` a pinned project to move or pin it in front of; both reply `{agents, projects}`, and
+every device gets the `pinned` event. Pins are the owner's, kept by the worker (the
+coordinator when joined) and the same on every device and the chooser.
 
 `keep {topic, kept}` or `{conversation_key, kept}` (`keep_agents`) keeps a
 conversation from auto-delete, or no longer, by its chat or, for a `history`

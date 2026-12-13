@@ -567,6 +567,26 @@ managers flags it.
 | `mute_agents {agents, muted}` | Mutes or unmutes agents named by conversation or process key: `{agents: [conversation_key], muted}`, then `agents` and `history`. The chooser, supervised plugins, and callers no agent runs may name any agent; an agent only members of its own team (any of a member's managers may). Refuses, changing nothing, unknown keys. |
 | `agent_order {}` | Returns the owner's manual agent order: `{order: [conversation_key]}`. |
 | `set_agent_order {agents}` | Splices `agents` (sibling conversation or process keys) into the shared manual order in their given relative order: `{order: [conversation_key]}`, then emits `order`. Stored on the coordinator when joined (cached on each worker), else on the worker. |
+| `pins {}` | The owner's pins: `{agents: [conversation_key], projects: [name]}`, agents in the order pinned, projects in the owner's pin order. |
+| `set_pin {agent?, project?, pinned, before?}` | The owner's and supervised plugins' alone; an agent is refused. Names one `agent` (a conversation or process key) or one `project` (its name, as `list_projects` names it). `pinned: true` pins it: an agent at the end of `agents`; a project before the pinned project `before` names, else at the end, and a pinned project named again with `before` moves there. `pinned: false` unpins it. `{agents, projects}`, then emits `pins` when anything changed. Refuses, changing nothing, an agent key no live agent or recorded conversation has, an empty project name, and pinning past 256 agents or 64 projects; unpinning an unknown one changes nothing. Kept and synced as `set_agent_order` is: by conversation key across restarts and resumes, a process key replaced by its conversation's once named; deleting a conversation unpins it, and renaming a project moves its pin to the new name. |
+
+**List order.** Every client (iOS, web, the chooser) lists a project's agents in four groups,
+top to bottom: **pinned** (in `pins`), **declared** (a [project file](project-file.md)
+declares it, `list_agents`' `declared`), **live** (any other not exited, or one this device
+is resuming), and **exited**. Each agent is in the first group that matches, so a pinned
+agent stays pinned when it exits and a declared one stays above live ones while paused.
+Within a group, agents follow the manual order (`agent_order`): those it does not hold first,
+newest created first, then those it holds, in its order. A new agent is unordered, so it shows
+at the top of its group. A team keeps its manager's place: the rules order a project's top
+rows, and each manager's members beneath it, pinning lifting a member only among its
+team's. Nothing else moves a row: a message, a state change, unread, or activity never does;
+only pinning and unpinning, a manual reorder, an agent starting or exiting (crossing
+between live and exited), and creating or deleting one. A manual reorder orders siblings
+within one group: clients offer moving a row only among its group's rows.
+
+Projects: the Master, then Chats, then pinned projects in pin order, then the rest, the one
+whose newest agent was created last first (manual order breaking ties, then the name).
+Unpinning a project returns it to that place.
 
 Deleting a conversation from the history takes it out of every team, unmutes it, and
 stops keeping it.

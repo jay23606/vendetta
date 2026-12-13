@@ -29,7 +29,12 @@ Elsewhere: [voice notes, Listen, voice mode, and calls](https://docs.vendetta.sh
 
 ## Chats
 
-The list shows the Master first, then Chats, then each project's chats. A project stays
+The list shows the Master first, then Chats, then pinned projects, then the rest. Within a
+project: pinned agents, then those its `vendetta.toml` declares, then other live agents,
+then exited ones; a new agent shows at the top of its group. Rows stay put as messages
+arrive and states change: only pinning, reordering, and an agent starting, exiting, being
+created, or deleted move one. Pin or unpin a project or a chat from its menu; pins are the
+same on every device and in the chooser. A project stays
 listed once all its chats are gone; open it to see its history and start a New Agent
 there. A manager's team folds under it (its team button on the iPhone, its chevron on the
 web), remembered on the device; folded, it marks any member waiting on a question or
