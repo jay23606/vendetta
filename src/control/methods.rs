@@ -504,8 +504,6 @@ fn known(
         .collect()
 }
 
-/// The conversation key of the one entry whose conversation or process key
-/// is `key`: `None` when none is, an error when several conversations are.
 /// The owner's pins as `pins` and `set_pin` answer them.
 fn pins_view(pins: &vendetta_agents::agents::pins::Pins) -> vendetta_protocol::rpc::teams::Pins {
     vendetta_protocol::rpc::teams::Pins {
@@ -526,6 +524,8 @@ fn pinned_conversation(
         .transpose()
 }
 
+/// The conversation key of the one entry whose conversation or process key
+/// is `key`: `None` when none is, an error when several conversations are.
 fn conversation_of(key: &str, entries: &Value) -> Option<Result<String>> {
     let mut found: Vec<&str> = entries
         .as_array()
