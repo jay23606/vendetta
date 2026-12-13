@@ -57,13 +57,13 @@ These rules are the owner's: change them only when asked, and add new ones here,
   a turn settles only once it has run);
   one run idle still running 4.5 s with no dialog (`/compact`) is accepted, and what
   comes until it has run is held, in order, then goes (owner, 2026-12-02);
-  a turn Vendetta interrupts keeps them out of its refused tools' results, so they run
-  as the next turn (Send now: only while one is held). An interrupt holds until its turn ends: a call
+  a turn Vendetta interrupts keeps them out of its refused tools' results; they run
+  next (Send now: only while one is held and none joined). An interrupt holds until its turn ends: a call
   queued behind the refused ones, or streamed after them, is refused before it starts;
   until then a band above Claude's prompt shows them, marked sent from Vendetta.
   The Mod reports each accepted prompt read once it joins or enters Claude's input, and
   dropped when Claude refuses it (after Escape), by its command id; never sent again.
-  The owner withdraws a held prompt or command (`withdraw`) only while it is still held,
+  The owner withdraws a held prompt or command (`withdraw`) only while held,
   by the same versioned write a join or flush races with; it reads cancelled, never runs.
   A helper restart or a stale Mod is never activity: an unknown record keeps the
   last known state's time, the next helper carries it, and an upgraded

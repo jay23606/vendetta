@@ -538,6 +538,8 @@ export class NativeBridge {
     this.keepHeld = null;
     // A held prompt's join into a tool result, while its write is in flight.
     this.joining = null;
+    // The turn a held prompt last joined: Send now never stops it.
+    this.joinedTurn = null;
   }
   cleared(id) {
     if (this.named === id) this.namedNext = true;
@@ -1191,10 +1193,10 @@ export class NativeBridge {
     if (turnId === null || this.state !== 'running' || blocking || this.asking() || this.cancellation) return this.settle(api, command, 'rejected', socket);
     this.pending = command;
     this.keepHeld = turnId;
-    // Send now stops the turn only for prompts still held. One that joined a
-    // tool result meanwhile is this turn's already: stopping it would leave
-    // the prompt unanswered, so the turn goes on with it.
-    if (command.held === true && !await this.stillHeld(api)) {
+    // Send now stops the turn only for prompts still held, and never a turn
+    // that took one: stopping it would leave that prompt unanswered, so the
+    // turn goes on with it, and a command still held runs once it ends.
+    if (command.held === true && !await this.stillHeld(api, turnId)) {
       if (this.keepHeld === turnId) this.keepHeld = null;
       if (this.pending === command) this.pending = null;
       return this.settle(api, command, 'taken', socket);
@@ -1225,9 +1227,11 @@ export class NativeBridge {
     await this.settle(api, command, status, socket);
     void this.publish(api);
   }
-  // Whether a prompt is still held, once a join already taking some has written.
-  async stillHeld(api) {
+  // Whether a prompt is still held and `turnId` took none, once a join
+  // already taking some has written.
+  async stillHeld(api, turnId) {
     await this.joining;
+    if (this.joinedTurn === turnId) return false;
     try {
       const { value = [] } = await api.held.get();
       return value.some(heldPrompt);
@@ -1481,7 +1485,9 @@ export class NativeBridge {
   async deliverHeld(api, e, next) {
     if (e.agentId !== undefined || (this.keepHeld !== null && this.keepHeld === this.currentTurn)) return next(e);
     // A held command never joins as text: it runs once the turn ends.
-    const joining = this.takeHeld(api, prompt => !slashCommand(prompt.text)).catch(() => []);
+    const turnId = this.currentTurn;
+    const joining = this.takeHeld(api, prompt => !slashCommand(prompt.text)).catch(() => [])
+      .then(held => { if (held.length) this.joinedTurn = turnId; return held; });
     this.joining = joining;
     const held = await joining;
     if (this.joining === joining) this.joining = null;

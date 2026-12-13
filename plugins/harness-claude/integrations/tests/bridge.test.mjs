@@ -1676,6 +1676,23 @@ test('Send now interrupts only while a prompt is still held: one that joined the
     assert.equal(bridge.refusesCall({ tool_use_id: 'next' }), null);
   }
 
+  // The turn took the owner's text and a command still waits: the turn goes
+  // on with the text, and the command stays held for its end.
+  {
+    const { bridge, $, calls } = fixture();
+    const held = storeOf([heldOf(3, 'answer this'), heldOf(4, '/compact')]);
+    $.held = held.held;
+    $.turn = { abort: async () => { throw new Error('nothing is aborted'); } };
+    running(bridge, $);
+    const joined = await bridge.deliverHeld($, row, async e => e);
+    assert.equal(joined.message.content.length, 2, 'the text joined the turn');
+    assert.deepEqual(held.value().map(({ text }) => text), ['/compact']);
+    await bridge.dispatch($, sendNow, bridge.socket);
+    assert.deepEqual(settled(calls), ['taken']);
+    assert.equal(bridge.refusesCall({ tool_use_id: 'next' }), null, 'the turn goes on');
+    assert.deepEqual(held.value().map(({ text }) => text), ['/compact']);
+  }
+
   // Still held: the turn stops, and the prompt runs as the next one.
   {
     const { bridge, $, calls } = fixture();
