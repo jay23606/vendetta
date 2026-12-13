@@ -120,6 +120,7 @@ impl Plugin for Agy {
                 UsageLimits,
                 Sandboxes,
                 ConversationTitles,
+                IndexTitles,
                 ReadsSinceStart,
                 ChangesModelLive,
                 SystemInstructions,
@@ -175,8 +176,12 @@ impl Plugin for Agy {
     }
 
     /// `antigravity-cli/presence/ID.lock` stands for that conversation's
-    /// transcript under `brain`.
+    /// transcript under `brain`; a transcript, as history names one, for
+    /// itself.
     fn open_transcript(&self, open: &Path) -> Option<PathBuf> {
+        if self.transcript_session(open).is_some() {
+            return Some(open.to_owned());
+        }
         let id = open.file_name()?.to_str()?.strip_suffix(".lock")?;
         let data = open.parent()?.parent()?;
         valid_id(id).then(|| transcript(data, id))

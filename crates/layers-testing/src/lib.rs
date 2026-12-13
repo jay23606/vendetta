@@ -20,13 +20,22 @@ pub const BRIDGED: &str = "bridged";
 /// the fixture's transcripts, declared `transcript_cwd`; it takes a name at launch.
 pub const STRICT: &str = "strict";
 
+/// The harness the tests of what the worker does for a harness that names a
+/// conversation only once it records one (`idle_until_recorded`, as agy) reach.
+pub const RECORDED: &str = "recorded";
+
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
 /// harness, tmux, or the plugins calls it first; later calls do nothing.
 pub fn serve() {
     static SERVED: Once = Once::new();
     SERVED.call_once(|| {
-        vendetta_base::harnesses::serve_in_process(vec![&fixture::Fixture, &Bridged, &Strict])
+        vendetta_base::harnesses::serve_in_process(vec![
+            &fixture::Fixture,
+            &Bridged,
+            &Strict,
+            &Recorded,
+        ])
     });
 }
 
@@ -91,6 +100,24 @@ impl Plugin for Strict {
     }
     fn name_arguments(&self, name: &str) -> Vec<String> {
         vec!["--name".into(), name.into()]
+    }
+}
+
+struct Recorded;
+
+impl Plugin for Recorded {
+    fn id(&self) -> &'static str {
+        RECORDED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": RECORDED,
+            "name": "Recorded",
+            "icon": {"glyph": "R", "fallback": "Recorded", "color": "#345678"},
+            "capabilities": ["transcripts", "idle_until_recorded"],
+            "detect": {"names": ["recorded-agent"]},
+        }))
+        .unwrap()
     }
 }
 

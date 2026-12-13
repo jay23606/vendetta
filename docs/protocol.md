@@ -234,7 +234,8 @@ older than the week, can still be resumed; past the week, only while its transcr
 exists. `conversation_keys` (at most 256) does the same for several in one read: one it
 leaves out can't resume. A key of a running sandbox's or another worker's conversation is
 asked of that sandbox or worker; one that cannot be asked fails the call
-(`sandbox_unreachable`, `worker_unreachable`), never reads as gone.
+(`sandbox_unreachable`, `worker_unreachable`), never reads as gone. An exited process of
+a harness declaring `idle_until_recorded` that never named a conversation is none.
 
 `rename_agent {id | conversation_key, name}` keeps an owner's name for a live or
 recorded conversation in the state directory's `names.json`; `list_agents`,

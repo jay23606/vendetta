@@ -455,6 +455,24 @@ fn a_recovered_title_is_read_again_once_its_transcript_changes() {
     assert_eq!(recovered(&entry), "Second name");
 }
 
+/// agy names a conversation only once it records one: its process that
+/// exited unnamed had none, and history lists nothing to resume for it.
+#[test]
+fn an_exited_process_that_never_recorded_a_conversation_is_none() {
+    vendetta_layers_testing::serve();
+    let mut unnamed = entry();
+    unnamed.provider = vendetta_layers_testing::RECORDED.into();
+    unnamed.session_id = String::new();
+    assert!(!unnamed.recover_title());
+    let mut named = unnamed.clone();
+    named.session_id = "8450c25d-669c-4a04-9749-d85544c1b90c".into();
+    assert!(named.recover_title());
+    // Another harness's unnamed process stays, under its process key.
+    let mut other = unnamed.clone();
+    other.provider = vendetta_layers_testing::STRICT.into();
+    assert!(other.recover_title());
+}
+
 #[test]
 fn a_transcript_hint_comes_from_the_journal_named_for_its_process() {
     let dir = vendetta_layers_testing::tempdir().unwrap();

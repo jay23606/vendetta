@@ -57,13 +57,15 @@ impl Recorded for Entry {
         else {
             return true;
         };
+        let capabilities = crate::agents::harness::capabilities(provider);
         if !crate::agents::harness::safe_session_id(&self.session_id) {
-            return true;
+            // A harness that names its conversation only once it records
+            // one (agy) had none in a process that exited unnamed.
+            return !(self.session_id.is_empty() && capabilities.idle_until_recorded);
         }
         let hint = (!self.session_file.is_empty()).then(|| Path::new(&self.session_file));
         // A title from a title index changes apart from the transcript;
         // the others' only from the transcript itself.
-        let capabilities = crate::agents::harness::capabilities(provider);
         let cached = (!capabilities.index_titles)
             .then(|| hint.and_then(|hint| Recovered::key(provider, &self.session_id, hint)))
             .flatten();
