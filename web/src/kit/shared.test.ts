@@ -217,7 +217,7 @@ describe("the shared kit's cases", () => {
         const tree = chat.tree(state, q.filter, q.exited, { starting: q.starting, project: q.project ?? undefined });
         expect(sections(tree), JSON.stringify(q)).toEqual(result.sections);
         expect(tree.master?.id ?? null).toBe(result.master);
-        pins.forEach((p: { projects: string[]; chats: string[] }, i: number) => expect(sections(arrange(tree, p))).toEqual(result.pinned[i]));
+        pins.forEach((p: { projects: string[] }, i: number) => expect(sections(arrange(tree, p))).toEqual(result.pinned[i]));
         const searched = [...result.searched];
         tree.sections.forEach((section, i) => {
           for (const query of searches) expect(flat(chat.matchingRows(section.rows, query)), query).toEqual(searched.shift());

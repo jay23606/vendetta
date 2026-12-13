@@ -313,14 +313,13 @@ export function historyMatches(entry: HistoryEntry, query: string): boolean {
   return !q || entry.title.toLowerCase().includes(q) || entry.project.toLowerCase().includes(q);
 }
 
-/** Pinned projects and chats, in the owner's order. */
+/** Pinned projects, in the owner's order. */
 export interface Pins {
   projects: string[];
-  chats: string[];
 }
 
 /** Chats first, then pinned projects in pin order, then the rest; each project's chats as they are. */
-export function arrange(tree: Tree, pins: Pick<Pins, "projects">): Tree {
+export function arrange(tree: Tree, pins: Pins): Tree {
   return arrangeTree(tree, pins);
 }
 

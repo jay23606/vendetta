@@ -303,7 +303,7 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
   const empty = !tree.master && !tree.sections.length;
   return (
     <div className="list" aria-label="Chats">
-      {tree.master && !query && <TopicRow topic={tree.master} title="Master" pinned={false} selected={selected === tree.master.id} onConfirm={onConfirm} query="" />}
+      {tree.master && !query && <TopicRow topic={tree.master} title="Master" selected={selected === tree.master.id} onConfirm={onConfirm} query="" />}
       {tree.sections.map((section) => {
         const hidden = !query && s.collapsedProjects.includes(section.id);
         const { shown, hidden: more_ } = chat.simpleChats(state, section);
@@ -313,7 +313,7 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
         return (
           <section key={section.id} className="group" aria-label={section.title} data-flip={`group:${section.id}`}>
             <ProjectHeader section={section} collapsed={hidden} pinned={false} onNewAgent={onNewAgent} />
-            {!hidden && listed.map((topic) => <TopicRow key={topic.id} topic={topic} title={topic.title} pinned={false} selected={selected === topic.id} onConfirm={onConfirm} query={query} />)}
+            {!hidden && listed.map((topic) => <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} />)}
             {!hidden && !all && more_.length > 0 && (
               <button type="button" className="see-all" onClick={() => setMore(new Set(more).add(section.id))}>
                 <ChevronDown size={15} aria-hidden /> Show {more_.length} more
@@ -422,7 +422,7 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
         </>
       )}
       {titles && tree.master && (
-        <TopicRow topic={tree.master} title="Master" pinned={false} selected={selected === tree.master.id} onConfirm={onConfirm} query={query} />
+        <TopicRow topic={tree.master} title="Master" selected={selected === tree.master.id} onConfirm={onConfirm} query={query} />
       )}
       {titles &&
         tree.sections.map((section) => {
@@ -448,7 +448,6 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
                           above={above?.join("\n")}
                           topic={topic}
                           title={topic.title}
-                          pinned={false}
                           selected={selected === topic.id}
                           onConfirm={onConfirm}
                           query={query}
@@ -527,7 +526,7 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
     const master = all.master;
     return (
       <div className="list" aria-label="Projects">
-        {master && !query.trim() && <TopicRow topic={master} title="Master" pinned={false} selected={selected === master.id} onConfirm={onConfirm} query="" />}
+        {master && !query.trim() && <TopicRow topic={master} title="Master" selected={selected === master.id} onConfirm={onConfirm} query="" />}
         {shown.map((p) => (
           <ProjectRow key={p.section?.id ?? p.name} summary={p} pinned={s.pins.projects.includes(p.name)} onEnter={onEnter} onNewAgent={onNewAgent} />
         ))}
@@ -570,7 +569,6 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
           above={above?.join("\n")}
           topic={topic}
           title={topic.title}
-          pinned={false}
           selected={selected === topic.id}
           onConfirm={onConfirm}
           query={query}

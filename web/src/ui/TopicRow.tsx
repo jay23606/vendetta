@@ -123,7 +123,6 @@ function useAsking(topic: Topic): string | undefined {
 export const TopicRow = memo(function TopicRow({
   topic: given,
   title,
-  pinned: _pinned,
   selected,
   onConfirm,
   query,
@@ -152,7 +151,6 @@ export const TopicRow = memo(function TopicRow({
   onOpen?: () => void;
   topic: Topic;
   title: string;
-  pinned: boolean;
   selected: boolean;
   onConfirm: (c: Confirmation) => void;
   query: string;

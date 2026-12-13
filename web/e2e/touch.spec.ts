@@ -87,7 +87,7 @@ test("a message swiped right stays put; a press held on it offers Reply", async 
 const row = (page: Page, title: string) => page.locator(".sidebar .row", { hasText: title });
 const actionsOf = (target: Locator) => target.locator(".swipe__action");
 
-test("a chat row swiped right shows Read, and left Delete, Stop, Pin, and Voice Note, as on iOS", async ({ page }) => {
+test("a chat row swiped right shows Read, and left Delete, Stop, and Voice Note, as on iOS", async ({ page }) => {
   await open(page);
   const checkout = row(page, "Checkout copy");
   await expect(checkout.locator(".badge")).toHaveText("2");
@@ -97,16 +97,11 @@ test("a chat row swiped right shows Read, and left Delete, Stop, Pin, and Voice 
   await page.touchscreen.tap(200, 20);
   await expect(actionsOf(checkout)).toHaveCount(0);
   await swipeOn(page, checkout, -160);
-  await expect(actionsOf(checkout)).toHaveText(["Delete", "Stop", "Pin", "Voice Note"]);
+  await expect(actionsOf(checkout)).toHaveText(["Delete", "Stop", "Voice Note"]);
   // The first is at the screen's edge.
   const boxes = await actionsOf(checkout).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
   expect(boxes[0]).toBeGreaterThan(boxes[1]);
-  await actionsOf(checkout).filter({ hasText: "Pin" }).click();
-  await expect(checkout.locator(".row__pin")).toBeVisible();
-  await expect(actionsOf(checkout)).toHaveCount(0);
   // A tap on the open row closes it, and opens nothing.
-  await swipeOn(page, checkout, -160);
-  await expect(actionsOf(checkout).filter({ hasText: "Unpin" })).toBeVisible();
   const title = middle((await checkout.locator(".row__title").boundingBox())!);
   await page.touchscreen.tap(title.x, title.y);
   await expect(actionsOf(checkout)).toHaveCount(0);
@@ -226,11 +221,11 @@ test("swiping the calendar left shows the next day, right the one before; a vert
 });
 
 test("a finger drags a pin by its grip to a new place", async ({ page }) => {
-  await open(page, "#/", { pins: JSON.stringify({ projects: [], chats: ["t4", "t5", "t7"] }) });
+  await open(page, "#/", { pins: JSON.stringify({ projects: ["alpha", "beta", "gamma"] }) });
   await page.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Edit pins" }).click();
   const names = page.getByRole("dialog").locator(".pins__name");
-  await expect(names).toHaveText(["Checkout copy", "Product photos", "Training coach"]);
+  await expect(names).toHaveText(["alpha", "beta", "gamma"]);
   const grip = page.getByRole("dialog").locator(".reorder-grip").first();
   await expect(grip).toBeVisible();
   // On a phone the pins come up as a sheet: it has risen before a finger takes a grip.
@@ -238,8 +233,8 @@ test("a finger drags a pin by its grip to a new place", async ({ page }) => {
   const from = middle((await grip.boundingBox())!);
   const height = (await page.getByRole("dialog").locator(".pins__item").first().boundingBox())!.height;
   await swipe(page, from, 0, Math.round(height * 2.2));
-  await expect(names).toHaveText(["Product photos", "Training coach", "Checkout copy"]);
-  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("vendetta.pins")))!).chats).toEqual(["t5", "t7", "t4"]);
+  await expect(names).toHaveText(["beta", "gamma", "alpha"]);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("vendetta.pins")))!).projects).toEqual(["beta", "gamma", "alpha"]);
 });
 
 test("on a phone the Overview's lanes are pages a finger swipes between, the tab's underline following", async ({ page }) => {

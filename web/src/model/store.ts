@@ -516,7 +516,7 @@ export class AppStore {
   progressReply?: ProgressReply;
   /** Chats a project lists before "See all"; 0 lists them all. */
   projectLimit: number = readLocal("projectLimit", 5);
-  pins: Pins = readLocal("pins", { projects: [], chats: [] });
+  pins: Pins = readLocal("pins", { projects: [] });
   notificationsEnabled: boolean = readLocal("notifications", false);
   /** Web Push is on for this browser: pushes reach it with no tab open. */
   pushEnabled: boolean = readLocal("webPush", false);
@@ -2266,11 +2266,6 @@ export class AppStore {
   pinProject(name: string, pinned: boolean) {
     const projects = this.pins.projects.filter((p) => p !== name);
     this.setPins({ ...this.pins, projects: pinned ? [...projects, name] : projects });
-  }
-
-  pinChat(topic: string, pinned: boolean) {
-    const chats = this.pins.chats.filter((t) => t !== topic);
-    this.setPins({ ...this.pins, chats: pinned ? [...chats, topic] : chats });
   }
 
   /** Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps. */

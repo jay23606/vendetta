@@ -6,7 +6,6 @@ export type ChatAction =
   | "open"
   | "voice"
   | "interrupt"
-  | "pin"
   | "mute"
   | "keep"
   | "ephemeral"
@@ -56,7 +55,7 @@ export interface ChatMenuOptions {
   startable?: boolean;
   /** Another person shares it: only what the role allows, and nothing of the sharer's own. */
   shared?: SharedFrom;
-  /** Simple mode: what a chat needs, without pins, keeping, status, usage, terminals, pictures, voice mode, or teams. */
+  /** Simple mode: what a chat needs, without keeping, status, usage, terminals, pictures, voice mode, or teams. */
   simple?: boolean;
   /** The agent works on a turn (running or starting): in Simple, only then can it be stopped. */
   working?: boolean;
@@ -88,7 +87,6 @@ const SHARED: Record<ChatAction, ChatActionOfShare | "always" | "never"> = {
   open: "always",
   voice: "send",
   interrupt: "interrupt",
-  pin: "always",
   mute: "always",
   keep: "never",
   ephemeral: "never",

@@ -67,7 +67,7 @@ describe("a chat's menu", () => {
 });
 
 describe("Simple mode's menus", () => {
-  const advanced = ["restart", "pin", "keep", "ephemeral", "usage", "terminal", "voiceMode", "picture", "interrupt", "removeFromManager", "teamChoices", "stopManaging"];
+  const advanced = ["restart", "keep", "ephemeral", "usage", "terminal", "voiceMode", "picture", "interrupt", "removeFromManager", "teamChoices", "stopManaging"];
   it("never offer an advanced action, for any chat", () => {
     for (const options of [
       { unread: true },

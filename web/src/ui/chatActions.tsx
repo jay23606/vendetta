@@ -1,5 +1,5 @@
 // What an agent's chat offers wherever it shows (row, chat, overview, canvas): its menu's actions and the confirmations they ask.
-import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil, Pin, PinOff, Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
+import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil,  Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ChatAction, RULE, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
@@ -219,7 +219,6 @@ export const resumeConfirmation = (entry: HistoryEntry): Confirmation => ({
  * the board: Open chat and a voice note first, then Interrupt and the rest.
  */
 export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confirmation) => void, { interrupt = false, open, under }: { interrupt?: boolean; open?: () => void; under?: string } = {}) {
-  const pinned = useApp((s) => s.pins.chats.includes(topic.id));
   const unreadCount = useApp((s) => chat.unread(s.state, topic.id));
   const stopping = useApp((s) => s.stopping.has(topic.id));
   const forcing = useApp((s) => s.forceStopping.has(topic.id));
@@ -263,8 +262,6 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
       // Where the agent's terminal shows; it works only mid-turn.
       case "interrupt":
         return { label: "Interrupt", icon: <Hand size={15} />, disabled: topic.state !== "running" || interrupting, onSelect: () => void store.interruptAgent(topic.id) };
-      case "pin":
-        return { label: pinned ? "Unpin" : "Pin", icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: () => store.pinChat(topic.id, !pinned) };
       case "mute":
         return { label: topic.muted ? "Unmute" : "Mute", icon: topic.muted ? <Bell size={15} /> : <BellOff size={15} />, disabled: muting, onSelect: () => void store.muteAgent(topic.id, !topic.muted) };
       case "keep":
@@ -310,7 +307,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   // Simple offers Stop only while the agent works, as the composer does.
   const working = topic.state === "running" || topic.state === "starting";
   const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
-  // A finger's swipe on its row, as the iOS chat list: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
+  // A finger's swipe on its row, as the iOS chat list: Read to the right; Delete, Stop, and Voice Note to the left.
   const swipes: { leading: SwipeAction[]; trailing: SwipeAction[] } = {
     leading: unreadCount > 0 ? [{ label: "Read", icon: <MailOpen size={18} />, onSelect: () => store.markRead(topic.id) }] : [],
     trailing: [

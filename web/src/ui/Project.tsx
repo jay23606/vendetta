@@ -109,14 +109,13 @@ export function Project({ project }: { project: string }) {
       const { topic, depth, above, managedBy, elsewhere } = r;
       return simple ? (
         // Simple: every chat on its own, an ended one resuming on a tap.
-        <TopicRow key={topic.id} topic={topic} title={topic.title} pinned={false} selected={selected === topic.id} onConfirm={setConfirm} query={query} />
+        <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={setConfirm} query={query} />
       ) : (
         <TopicRow
           key={chat.rowKey({ topic, depth, above })}
           above={above?.join("\n")}
           topic={topic}
           title={topic.title}
-          pinned={false}
           selected={selected === topic.id}
           onConfirm={setConfirm}
           query={query}
