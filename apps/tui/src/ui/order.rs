@@ -2,6 +2,7 @@
 //! List order), and pinning from the tree.
 
 use super::*;
+use vendetta_kit::tree::KitBand;
 
 /// The owner's pins and manual agent order, as `pins` and `agent_order` read,
 /// and when each conversation was created.
@@ -97,12 +98,14 @@ pub(super) fn steady_projects(
 }
 
 /// A row's place among its siblings in the steady order: the project file's
-/// row, then schedules, then agents pinned, declared, live, other tabs, then
-/// exited, each group in the manual order.
+/// row, then schedules, then agents in the kit's groups (pinned, declared,
+/// live, exited), a tab with no agent after the live ones, each group in the
+/// manual order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Place {
     class: u8,
-    group: u8,
+    band: KitBand,
+    agentless: bool,
     held: bool,
     at: i64,
 }
@@ -147,7 +150,8 @@ impl App {
         if class < 2 {
             return Place {
                 class,
-                group: 0,
+                band: KitBand::default(),
+                agentless: false,
                 held: false,
                 at: 0,
             };
@@ -155,23 +159,30 @@ impl App {
         let keys = self.row_keys(row);
         let order = &self.teams.order;
         let placeholder = self.placeholder(row).is_some();
-        let group = if keys.iter().any(|key| order.agent_pinned(key)) {
-            0
-        } else if placeholder || keys.iter().any(|key| self.teams.declared.contains_key(key)) {
-            1
-        } else if row.archive.is_some() {
-            4
-        } else if keys.is_empty() {
-            3
-        } else {
-            2
-        };
+        let band = self.row_band(row, &keys);
+        let agentless = keys.is_empty() && !placeholder && row.archive.is_none();
         let (held, at) = order.within(&keys);
         Place {
             class,
-            group,
+            band,
+            agentless,
             held,
             at,
+        }
+    }
+
+    /// The group a row's agent is listed in: the first that matches.
+    fn row_band(&self, row: &Row, keys: &[String]) -> KitBand {
+        if keys.iter().any(|key| self.teams.order.agent_pinned(key)) {
+            KitBand::Pinned
+        } else if self.placeholder(row).is_some()
+            || keys.iter().any(|key| self.teams.declared.contains_key(key))
+        {
+            KitBand::Declared
+        } else if row.archive.is_some() {
+            KitBand::Exited
+        } else {
+            KitBand::Live
         }
     }
 

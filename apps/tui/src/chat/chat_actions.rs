@@ -13,6 +13,8 @@ pub(crate) enum Act {
     /// Pinned first in the list, or not.
     Mute(bool),
     Keep(bool),
+    /// Listed first in its project, or its team, on every device; or not.
+    Pin(bool),
     Ephemeral(bool),
     Read,
     Find,
@@ -55,6 +57,8 @@ pub(crate) struct About {
     pub unreachable: bool,
     /// It is in a manager's team.
     pub member: bool,
+    /// The owner pinned it.
+    pub pinned: bool,
 }
 
 /// The chat's entries, in the apps' order.
@@ -94,6 +98,8 @@ pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> V
             "mute" => ("Mute", Act::Mute(true)),
             "keep" if topic.kept => ("Don't keep", Act::Keep(false)),
             "keep" => ("Keep", Act::Keep(true)),
+            "pin" if about.pinned => ("Unpin", Act::Pin(false)),
+            "pin" => ("Pin", Act::Pin(true)),
             "ephemeral" if topic.ephemeral => ("Not Ephemeral", Act::Ephemeral(false)),
             "ephemeral" => ("Make Ephemeral", Act::Ephemeral(true)),
             "read" => ("Mark as read", Act::Read),
@@ -174,6 +180,7 @@ impl ChatView {
             unread: self.model.unread(&topic.id) > 0,
             unreachable: self.model.unreachable(&topic).is_some(),
             member: !topic.managers.is_empty(),
+            pinned: self.model.pinned(&topic.id),
         };
         self.chat_menu = Some(Menu {
             entries: entries(&topic, about, &self.model.contributions),
@@ -264,6 +271,11 @@ impl ChatView {
                 } else {
                     format!("No longer keeping {name}")
                 },
+            ),
+            Act::Pin(pinned) => agent(
+                "pin",
+                json!({"topic": topic, "pinned": pinned}),
+                format!("{} {name}", if pinned { "Pinned" } else { "Unpinned" }),
             ),
             Act::Ephemeral(ephemeral) => agent(
                 "ephemeral",

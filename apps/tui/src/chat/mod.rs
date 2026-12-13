@@ -566,9 +566,10 @@ impl ChatView {
     }
 
     /// Moves the selected chat one slot up (`delta < 0`) or down (`delta > 0`)
-    /// among its siblings in the same section and nesting level, synced to all apps.
+    /// among its siblings, synced to all apps: the kit's, those of its depth
+    /// beneath the same manager in its group (pinned, declared, live, exited).
     fn reorder_selected(&mut self, delta: isize) {
-        let Some(list::Row::Chat { topic, depth }) = self.rows.get(self.selected).cloned() else {
+        let Some(list::Row::Chat { topic, .. }) = self.rows.get(self.selected).cloned() else {
             return;
         };
         if self
@@ -589,12 +590,25 @@ impl ChatView {
         let sec_end = ((self.selected + 1)..self.rows.len())
             .find(|&i| matches!(self.rows[i], list::Row::Section { .. }))
             .unwrap_or(self.rows.len());
-        let siblings: Vec<String> = (sec_start..sec_end)
+        let section: Vec<(String, vendetta_kit::tree::KitTreeRow)> = (sec_start..sec_end)
             .filter_map(|i| match &self.rows[i] {
-                list::Row::Chat { topic: t, depth: d } if *d == depth => Some(t.clone()),
-                _ => None,
+                list::Row::Chat { topic, depth, band } => Some((
+                    topic.clone(),
+                    vendetta_kit::tree::KitTreeRow {
+                        depth: *depth,
+                        band: *band,
+                        ..Default::default()
+                    },
+                )),
+                list::Row::Section { .. } => None,
             })
             .collect();
+        let kit_rows: Vec<_> = section.iter().map(|(_, row)| *row).collect();
+        let siblings: Vec<String> =
+            vendetta_kit::tree::siblings(&kit_rows, self.selected - sec_start)
+                .into_iter()
+                .map(|at| section[at].0.clone())
+                .collect();
         let Some(pos) = siblings.iter().position(|t| t == &topic) else {
             return;
         };

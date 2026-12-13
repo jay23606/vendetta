@@ -49,7 +49,7 @@ fn the_list_shows_the_master_then_each_project_with_its_chats() {
         .iter()
         .map(|row| match row {
             list::Row::Section { title, .. } => format!("# {title}"),
-            list::Row::Chat { topic, depth } => format!("{depth} {topic}"),
+            list::Row::Chat { topic, depth, .. } => format!("{depth} {topic}"),
         })
         .collect();
     assert_eq!(rows[0], "0 t0");

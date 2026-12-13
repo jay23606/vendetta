@@ -26,8 +26,12 @@ pub(crate) enum Layout {
 pub(crate) enum Row {
     /// A project's header, by its title.
     Section { id: String, title: String },
-    /// A chat, beneath `depth` managers.
-    Chat { topic: String, depth: u32 },
+    /// A chat, beneath `depth` managers, in its siblings' group `band`.
+    Chat {
+        topic: String,
+        depth: u32,
+        band: Option<tree::KitBand>,
+    },
 }
 
 impl Row {
@@ -123,6 +127,7 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
         rows.push(Row::Chat {
             topic: topics[master as usize].id.clone(),
             depth: 0,
+            band: None,
         });
     }
     let projects_only = filter.layout == Layout::Projects && project.is_none();
@@ -137,6 +142,7 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
         rows.extend(section.rows.iter().map(|row| Row::Chat {
             topic: topics[row.index()].id.clone(),
             depth: row.depth,
+            band: row.band,
         }));
     }
     rows
@@ -215,11 +221,15 @@ pub(crate) fn doing(topic: &Topic, unreachable: bool, now_ms: i64) -> Option<Str
     }
 }
 
-/// A chat's marks, glyph by glyph: muted, kept, ephemeral, sandbox, shared.
-fn marks(topic: &Topic, icons: &IconSet) -> String {
+/// A chat's marks, glyph by glyph: manager, pinned, muted, kept, ephemeral,
+/// sandbox, shared.
+fn marks(topic: &Topic, pinned: bool, icons: &IconSet) -> String {
     let mut marks = Vec::new();
     if topic.manager {
         marks.push(icons.get(Icon::Manager));
+    }
+    if pinned {
+        marks.push(icons.get(Icon::Pinned));
     }
     if topic.muted {
         marks.push(icons.get(Icon::Muted));
@@ -307,7 +317,7 @@ pub(crate) fn chat_line(
             Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
     }
-    let marks = marks(topic, icons);
+    let marks = marks(topic, model.pinned(&topic.id), icons);
     if !marks.is_empty() {
         spans.push(Span::styled(
             format!("  {marks}"),
@@ -474,7 +484,7 @@ pub(crate) fn draw(
                 title.clone(),
                 Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
             ))),
-            Row::Chat { topic, depth } => {
+            Row::Chat { topic, depth, .. } => {
                 let key = row_key(chat_index)
                     .filter(|key| pending_page.is_none_or(|page| key.starts_with(page)));
                 chat_index += 1;

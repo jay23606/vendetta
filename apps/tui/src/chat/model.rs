@@ -809,6 +809,11 @@ impl Model {
         self.queue_naming(topic, text, &[]);
     }
 
+    /// Whether the owner pinned the chat's agent.
+    pub(crate) fn pinned(&self, topic: &str) -> bool {
+        self.chat.state.pinned.agents.iter().any(|id| id == topic)
+    }
+
     /// Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps.
     pub(crate) fn reorder_agents(&mut self, topics: Vec<String>) {
         if topics.is_empty() || !self.online() {
