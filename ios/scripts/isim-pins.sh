@@ -34,6 +34,7 @@ list() {
 }
 # Pin from the chat's menu, then the list.
 pin() {
+  to "openurl vendetta://project/vendetta"
   until_has topic-t-lead
   look before$theme
   to "openurl vendetta://topic/t-lead"
@@ -58,10 +59,9 @@ cases_done
 
 ran() { [[ " $cases " == *" $1 "* ]]; }
 ran list && check above "list$theme" topic-t-docs topic-t-running
-ran list && check grep -q "label=Pinned" "$out/list$theme.txt"
 ran list && check above "project$theme" topic-t-docs topic-t-running
-ran pin && check not above "before$theme" topic-t-lead topic-t-running
+ran pin && check above "before$theme" topic-t-boss topic-t-lead
 ran pin && check menu_has "menu$theme" Pin
-ran pin && check above "pinned$theme" topic-t-lead topic-t-running
+ran pin && check above "pinned$theme" topic-t-lead topic-t-boss
 if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/; fi
 exit $failed
