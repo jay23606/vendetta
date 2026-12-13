@@ -1333,6 +1333,7 @@ fn read_worker(
                         vendetta_protocol::Topic::Sandboxes,
                         vendetta_protocol::Topic::Harnesses,
                         vendetta_protocol::Topic::Order,
+                        vendetta_protocol::Topic::Pins,
                         vendetta_protocol::Topic::Resync,
                     ],
                 )?);

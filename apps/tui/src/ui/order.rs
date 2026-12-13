@@ -3,6 +3,7 @@
 
 use super::*;
 use vendetta_kit::tree::KitBand;
+use vendetta_protocol::rpc::teams::{AgentOrder, Pins, SetPin};
 
 /// The owner's pins and manual agent order, as `pins` and `agent_order` read,
 /// and when each conversation was created.
@@ -21,30 +22,20 @@ pub(super) struct Order {
 impl Order {
     /// Takes `pins`'s reply; one that does not read changes nothing.
     pub(super) fn read_pins(&mut self, reply: &serde_json::Value) {
-        let names = |field: &str| -> Option<Vec<String>> {
-            Some(
-                reply[field]
-                    .as_array()?
-                    .iter()
-                    .filter_map(|name| name.as_str().filter(|name| !name.is_empty()))
-                    .map(str::to_owned)
-                    .collect(),
-            )
-        };
-        if let (Some(agents), Some(projects)) = (names("agents"), names("projects")) {
-            self.agents = agents;
-            self.projects = projects;
+        if let Ok(pins) = serde_json::from_value::<Pins>(reply.clone()) {
+            self.set_pins(pins);
         }
     }
 
-    /// Takes `agent_order`'s reply.
+    pub(super) fn set_pins(&mut self, pins: Pins) {
+        self.agents = pins.agents;
+        self.projects = pins.projects;
+    }
+
+    /// Takes `agent_order`'s reply; one that does not read changes nothing.
     pub(super) fn read_manual(&mut self, reply: &serde_json::Value) {
-        if let Some(order) = reply["order"].as_array() {
-            self.manual = order
-                .iter()
-                .filter_map(|key| key.as_str())
-                .map(str::to_owned)
-                .collect();
+        if let Ok(order) = serde_json::from_value::<AgentOrder>(reply.clone()) {
+            self.manual = order.order;
         }
     }
 
@@ -79,7 +70,7 @@ impl Order {
 }
 
 /// A pin in flight: the worker's pins after it, or why it failed.
-pub(super) type PinOutcome = std::result::Result<(serde_json::Value, String), String>;
+pub(super) type PinOutcome = std::result::Result<(Pins, String), String>;
 
 /// A project's place among its peers in the steady order, after the Master
 /// and Chats: pinned ones in pin order, then the rest, the one whose newest
@@ -277,7 +268,11 @@ impl App {
             let name = row.label.clone();
             self.send_pin(
                 socket,
-                serde_json::json!({"project": name, "pinned": !pinned}),
+                SetPin {
+                    project: Some(name.clone()),
+                    pinned: !pinned,
+                    ..SetPin::default()
+                },
                 &name,
             );
             return;
@@ -303,13 +298,17 @@ impl App {
             .unwrap_or_else(|| "the agent".into());
         self.send_pin(
             socket,
-            serde_json::json!({"agent": key, "pinned": !pinned}),
+            SetPin {
+                agent: Some(key),
+                pinned: !pinned,
+                ..SetPin::default()
+            },
             &name,
         );
     }
 
-    fn send_pin(&mut self, socket: &std::path::Path, params: serde_json::Value, name: &str) {
-        let on = params["pinned"] == true;
+    fn send_pin(&mut self, socket: &std::path::Path, pin: SetPin, name: &str) {
+        let on = pin.pinned;
         self.notice = if on { "Pinning…" } else { "Unpinning…" }.into();
         let socket = socket.to_path_buf();
         let said = format!(
@@ -319,7 +318,7 @@ impl App {
         );
         self.pinning = Some(crate::background(move || {
             crate::server::shared(&socket)
-                .and_then(|server| server.call("set_pin", params))
+                .and_then(|server| server.request(&pin))
                 .map(|reply| (reply, said))
                 .map_err(|error| format!("Pin failed: {error:#}"))
         }));
@@ -335,7 +334,7 @@ impl App {
             Ok((reply, said)) => {
                 self.notice = said;
                 // The worker's `pins` event confirms it; show it now.
-                self.teams.order.read_pins(&reply);
+                self.teams.order.set_pins(reply);
                 self.rebuild();
             }
             Err(error) => self.error = error,
