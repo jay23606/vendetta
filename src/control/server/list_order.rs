@@ -7,11 +7,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+use vendetta_protocol::Event;
+use vendetta_protocol::rpc::teams::ListOrder;
 
 /// How long after a failed read the list is read again.
 const RETRY: Duration = Duration::from_secs(2);
-use vendetta_protocol::Event;
-use vendetta_protocol::rpc::teams::ListOrder;
 
 /// The list last published, and which of its readings changed since.
 pub(super) struct ListState {
