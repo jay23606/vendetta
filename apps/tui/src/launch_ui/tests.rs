@@ -664,6 +664,20 @@ fn placed_projects() -> Vec<ListedProject> {
     .unwrap()
 }
 
+/// A default its places do not list (a sandbox running another project, as
+/// the owner's had on 2026-12-13) never runs: the first place listed does.
+#[test]
+fn a_default_the_places_do_not_list_starts_on_the_first() {
+    let mut projects = placed_projects();
+    projects[1].record.default_place = "company".into();
+    let dialog = Dialog::new("repo".into(), "/tmp".into(), vec![]).with_projects(projects);
+    assert_eq!(
+        dialog.arguments().unwrap(),
+        serde_json::json!({"provider": "claude", "project_id": "git:https://git.example.dev/u/repo",
+            "place": "host"})
+    );
+}
+
 #[test]
 fn the_place_defaults_to_the_projects_and_says_what_each_offers() {
     let mut dialog =

@@ -239,8 +239,10 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         }
         guard let record else { return ["project": .string(name), "cwd": .string(cwd)] }
         var args: [String: JSON] = ["project_id": .string(record)]
-        if let chosen, chosen != defaultPlace, places.contains(where: { $0.place == chosen }) {
-            args["place"] = .string(chosen)
+        // The place shown, named unless it is the default: a default the
+        // places do not list never runs.
+        if let shown = place(chosen)?.place, shown != defaultPlace {
+            args["place"] = .string(shown)
         }
         return args
     }
