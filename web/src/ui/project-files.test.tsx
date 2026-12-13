@@ -231,7 +231,7 @@ test("marks a project whose vendetta.toml needs the owner beside its name in the
   expect(must(".file-need", projectRow("recipes"))).toHaveClass("is-alarm");
   expect(must(".row__link", projectRow("shop")).getAttribute("aria-label")).toMatch(/waits for you to trust the project/);
   expect(norm(must(".file-need", projectRow("api")))).toBe("approve?");
-  await waitFor(() => expect(texts(".sidebar .project-row .row__title")).toEqual(["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "docs-site", "billing", "recipes", "shop", "api"]));
+  await waitFor(() => expect(texts(".sidebar .project-row .row__title")).toEqual(["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "billing", "docs-site", "recipes", "shop", "api"]));
 });
 
 test("folds a project's vendetta.toml to one line, remembered for its folder, open by default only while it needs the owner", async () => {

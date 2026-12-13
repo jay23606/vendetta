@@ -40,7 +40,7 @@ export function AddToManagerDialog({ members, onClose }: { members: string[]; on
           const size = teamSize(state, topic.id);
           return (
             <button type="button" role="listitem" key={topic.id} className="project-option" disabled={adding !== null} onClick={() => void add(topic.id)}>
-              <Avatar name={topic.title} state={topic.state} avatar={topic.avatar} team={isManager(topic)} size={28} />
+              <Avatar name={topic.title} state={topic.state} avatar={topic.avatar} team={isManager(topic)} topic={topic.id} size={28} />
               <span className="project-option__text">
                 <span className="project-option__title">{topic.title}</span>
                 <span className="mono muted">

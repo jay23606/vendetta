@@ -37,8 +37,8 @@ test("lists projects with their agents by state, remembered, and opens one to it
   const { user } = await openApp();
   await waitFor(() => expect(layout().getByRole("radio", { name: "Tree" })).toHaveAttribute("aria-checked", "true"));
   await user.click(layout().getByRole("radio", { name: "Projects" }));
-  // Chats, then the tree's order, then projects only history knows, then those only a vendetta.toml names.
-  const every = ["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "docs-site", "billing", "recipes", "shop", "api"];
+  // Chats, then the tree's order (newest created first), then projects only history knows, then those only a vendetta.toml names.
+  const every = ["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "billing", "docs-site", "recipes", "shop", "api"];
   await waitFor(() => expect(names()).toEqual(every), { timeout: 20_000 });
   expect(counts(projectRow("vendetta"))).toHaveAttribute("aria-label", "1 approval required, 1 question waiting, 1 running, 1 starting, 2 exited");
   // Only exited conversations: a chat, or history alone.

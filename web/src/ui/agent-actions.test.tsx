@@ -97,14 +97,17 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   const restarts = sentFrames(["agents"]);
   const { user } = await openApp("#/topic/t9");
   const label = "Claude 2.1.330 · update available";
-  const head = () => document.querySelector(".chat__head");
-  const restart = () => within(document.querySelector<HTMLElement>(".chat__actions")!).queryByRole("button", { name: "Restart" });
-  await waitFor(() => expect(head()).toHaveTextContent(label));
-  expect(row("Pantry sync")).toHaveTextContent(label);
-  await user.click(restart()!);
+  const head = () => document.querySelector<HTMLElement>(".chat__head")!;
+  // The More button carries a "1" badge, as iOS's: the build line is its hover, Restart its menu's item.
+  const moreButton = () => within(head()).queryByRole("button", { name: "More (1 update available)" });
+  await waitFor(() => expect(moreButton()).not.toBeNull());
+  expect(head().querySelector(".more-badge")).toHaveAttribute("title", label);
+  expect(row("Pantry sync")).not.toHaveTextContent("update available");
+  await user.click(moreButton()!);
+  await pick(user, "Restart · update available");
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted$/));
-  await waitFor(() => expect(head()).not.toHaveTextContent("update available"));
-  expect(restart()).toBeNull();
+  await waitFor(() => expect(moreButton()).toBeNull());
+  expect(head().querySelector(".more-badge")).toBeNull();
   expect(restarts.filter((f) => f.action === "restart").map((f) => f.args)).toEqual([{ topic: "t9" }]);
   // Working, it asks first, then restarts it anyway.
   const again = await openApp("#/topic/t14");

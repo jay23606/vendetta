@@ -315,7 +315,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
                   const where = topic?.group ? live.groups[topic.group]?.name : undefined;
                   return (
                     <li key={id} className="team-list__item">
-                      <Avatar name={name} state={topic?.state} avatar={topic?.avatar} team={isManager(topic)} size={22} />
+                      <Avatar name={name} state={topic?.state} avatar={topic?.avatar} team={isManager(topic)} topic={topic?.id} size={22} />
                       <span className="team-list__who">
                         <span className="team-list__name">{name}</span>
                         <TeamTags topic={id} />

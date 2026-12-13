@@ -70,14 +70,24 @@ afterEach(() => {
 /** Records, from now, the text of each element matching `selector` as it appears: a highlight or toast that lasts a moment. */
 function recordShown(selector: string): string[] {
   const shown: string[] = [];
+  // An element counts again only for new words while it keeps matching: its insertion and its class
+  // change can come in one batch, and a class change that keeps it matching is the same showing.
+  const counted = new WeakMap<Element, string>();
   const look = (n: Node) => {
     if (!(n instanceof Element)) return;
-    for (const el of [n, ...n.querySelectorAll(selector)]) if (el.matches(selector)) shown.push(el.textContent ?? "");
+    for (const el of [n, ...n.querySelectorAll(selector)]) {
+      const text = el.textContent ?? "";
+      if (!el.matches(selector) || counted.get(el) === text) continue;
+      counted.set(el, text);
+      shown.push(text);
+    }
   };
   new MutationObserver((changes) => {
     for (const change of changes) {
-      if (change.type === "attributes") look(change.target);
-      else if (change.type === "characterData") look(change.target.parentElement?.closest(selector) ?? change.target);
+      if (change.type === "attributes") {
+        if (change.target instanceof Element && !change.target.matches(selector)) counted.delete(change.target);
+        else look(change.target);
+      } else if (change.type === "characterData") look(change.target.parentElement?.closest(selector) ?? change.target);
       else {
         change.addedNodes.forEach(look);
         const owner = change.target instanceof Element ? change.target.closest(selector) : null;
@@ -150,21 +160,21 @@ test("keeps and stops keeping a chat from its row and its chat, and /keep does t
   await pick(user, "Keep");
   await toasted("Keeping Training coach");
   await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
-  // The chat's header shows it, and its menu stops keeping it.
+  // Its chat's menu stops keeping it; the mark stays on the row alone, as iOS's header has none.
   await openRow(user, "Training coach");
-  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Kept")).toBe(true));
+  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
   await user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t keep");
   await toasted("No longer keeping Training coach");
-  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Kept")).toBe(false));
+  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(false));
   expect(hasImg(row("Training coach"), "Kept")).toBe(false);
   // /keep typed in the chat does the same, through Vendetta, and /unkeep undoes it.
   const said = (text: string) => all(".message--agent", screen.getByRole("main", { name: "Training coach" })).some((el) => el.textContent?.includes(text));
   await send(user, "/keep");
-  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Kept")).toBe(true));
+  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
   await waitFor(() => expect(said("Kept. Auto-delete never removes this conversation.")).toBe(true));
   await send(user, "/unkeep");
-  await waitFor(() => expect(hasImg(chatHead("Training coach"), "Kept")).toBe(false));
+  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(false));
   await waitFor(() => expect(said("No longer kept.")).toBe(true));
 });
 
@@ -180,24 +190,23 @@ test("makes a chat ephemeral from its row and its chat: a flame beside it, and k
   await toasted("Training coach deletes after 30 min idle");
   await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(true));
   await openRow(user, "Training coach");
-  const head = () => chatHead("Training coach");
-  await waitFor(() => expect(hasImg(head(), "Ephemeral")).toBe(true));
+  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(true));
   const more = () => user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
   // Keeping it ends ephemeral, as Vendetta does.
   await more();
   expect(await screen.findByRole("menuitem", { name: "Not Ephemeral" })).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Keep" }));
-  await waitFor(() => expect(hasImg(head(), "Kept")).toBe(true));
-  expect(hasImg(head(), "Ephemeral")).toBe(false);
+  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
+  expect(hasImg(row("Training coach"), "Ephemeral")).toBe(false);
   expect(hasImg(row("Training coach"), "Ephemeral")).toBe(false);
   // And ephemeral again ends keeping.
   await more();
   await pick(user, "Make Ephemeral");
-  await waitFor(() => expect(hasImg(head(), "Ephemeral")).toBe(true));
-  expect(hasImg(head(), "Kept")).toBe(false);
+  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(true));
+  expect(hasImg(row("Training coach"), "Kept")).toBe(false);
   await more();
   await pick(user, "Not Ephemeral");
-  await waitFor(() => expect(hasImg(head(), "Ephemeral")).toBe(false));
+  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(false));
   await toasted("Training coach is no longer ephemeral");
 });
 
@@ -226,14 +235,14 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   await toasted("No longer keeping Flaky test triage");
   await waitFor(() => expect(hasImg(history("Flaky test triage"), "Kept")).toBe(false));
   await waitFor(() => expect(deletesIn("Flaky test triage")).toHaveTextContent(/^Deletes in 10h$/));
-  // An entry with a chat keeps the chat: its header shows it, without a countdown.
+  // An entry with a chat keeps the chat: its row shows it, and its header no countdown.
   await rightClick(user, history("Health check"));
   await pick(user, "Keep");
   await waitFor(() => expect(hasImg(history("Health check"), "Kept")).toBe(true));
   expect(deletesIn("Health check")).toBeNull();
   go("#/topic/t8");
   await screen.findByRole("main", { name: "Health check" });
-  await waitFor(() => expect(hasImg(chatHead("Health check"), "Kept")).toBe(true));
+  await waitFor(() => expect(hasImg(row("Health check"), "Kept")).toBe(true));
   expect(chatHead("Health check").querySelector(".deletes-in")).toBeNull();
   await user.click(within(screen.getByRole("main", { name: "Health check" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t keep");

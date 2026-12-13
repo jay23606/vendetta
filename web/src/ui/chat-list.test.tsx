@@ -233,7 +233,7 @@ test("opens a new manager's chat at once", async () => {
   await screen.findByRole("main", { name: "New manager" });
 });
 
-test("pins projects and chats, and reorders pins", async () => {
+test("pins projects, never chats, and lists the pins", async () => {
   const { user } = await openApp();
   const project = all(".project").find((el) => el.textContent?.includes("acme-art.shop"))!;
   await user.click(within(project).getByRole("button", { name: "Actions for acme-art.shop" }));
@@ -243,15 +243,16 @@ test("pins projects and chats, and reorders pins", async () => {
   await waitFor(() => expect(names().slice(0, 2)).toEqual(["Chats", "acme-art.shop"]));
   const master = row("Master");
   expect(master.compareDocumentPosition(all(".project__name")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // A chat has no Pin: its place in the list is the owner's manual order.
   await rightClick(user, row("Fix the HUD resize"));
-  await user.click(await screen.findByRole("menuitem", { name: "Pin" }));
-  const mux = () => all(".group").find((el) => el.textContent?.includes("vendetta"))!;
-  await waitFor(() => expect(mux().querySelector(".row__title")).toHaveTextContent("Fix the HUD resize"));
+  expect(await screen.findByRole("menuitem", { name: "Mute" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Pin" })).toBeNull();
+  await user.keyboard("{Escape}");
   const again = await reloadApp();
   await waitFor(() => expect(names().slice(0, 2)).toEqual(["Chats", "acme-art.shop"]));
   await again.user.click(screen.getAllByRole("button", { name: "More" })[0]);
   await again.user.click(await screen.findByRole("menuitem", { name: "Edit pins" }));
-  await waitFor(() => expect(all(".pins__item", screen.getByRole("dialog"))).toHaveLength(2));
+  await waitFor(() => expect(all(".pins__item", screen.getByRole("dialog"))).toHaveLength(1));
 });
 
 test("collapses a project and remembers it", async () => {

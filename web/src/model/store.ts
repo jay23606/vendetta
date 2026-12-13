@@ -500,8 +500,6 @@ export class AppStore {
   visits: Record<string, number> = readVisits(readLocal("visits", {}));
   /** Project files' sections the owner folded (true) or unfolded (false), by folder, on this device. */
   foldedFiles: Record<string, boolean> = readLocal("foldedFiles", {});
-  /** Chats of exited agents show in the list too; searching always finds them. */
-  showExited: boolean = readLocal("showExited", false);
   /** What agents write between a prompt and the final reply folds into one row, in every chat. */
   foldResponses: boolean = readLocal("foldResponses", false);
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
@@ -2151,12 +2149,6 @@ export class AppStore {
     else delete media[k];
     this.draftMedia = media;
     writeLocal("draftMedia", media);
-    this.changed();
-  }
-
-  setShowExited(value: boolean) {
-    this.showExited = value;
-    writeLocal("showExited", value);
     this.changed();
   }
 

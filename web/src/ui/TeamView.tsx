@@ -1,11 +1,11 @@
 // A chat's place in its teams, in the inspector: every manager above it, to the
 // top, and for a manager its members beneath, team by team, each opening its chat.
-import { ChevronUp } from "lucide-react";
+import { ChevronUp, Users } from "lucide-react";
 import { displayName } from "../kit/chatState";
 import { type ChatState } from "../kit/chatState";
 import { isManager, managersOf } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { ManagerTag, StateGlyph, cx } from "./common";
+import { StateGlyph, cx } from "./common";
 
 /** How deep the view follows teams, up or down: past it, a loop the worker never makes. */
 const DEEPEST = 8;
@@ -37,7 +37,7 @@ function downward(state: Pick<ChatState, "topics">, id: string, seen: string[] =
     .map((t) => ({ id: t.id, members: downward(state, t.id, [...seen, id]) }));
 }
 
-/** One chat in the view: its state, name, and Manager, opening it. */
+/** One chat in the view: its state, name, and a manager's team glyph, opening it. */
 function Member({ id, current = false }: { id: string; current?: boolean }) {
   const topic = useApp((s) => s.state.topics[id]);
   const name = useApp((s) => displayName(s.state, id));
@@ -46,7 +46,12 @@ function Member({ id, current = false }: { id: string; current?: boolean }) {
     <>
       <StateGlyph state={topic.state} size={8} />
       <span className="team-view__name">{name}</span>
-      {isManager(topic) && <ManagerTag className="team-view__tag" />}
+      {/* A manager by the team glyph, as its avatar's badge: never the word. */}
+      {isManager(topic) && (
+        <span className="team-view__tag" role="img" aria-label="Manager" title="Manager">
+          <Users size={12} fill="currentColor" strokeWidth={1.5} aria-hidden />
+        </span>
+      )}
     </>
   );
   return current ? (

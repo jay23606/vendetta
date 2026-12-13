@@ -105,9 +105,11 @@ function TeamGlyph({ size }: { size: number }) {
  * The chat's picture, or else its initials on a neutral tile (Master's crown),
  * with the state in a corner.
  */
-export function Avatar({ name, state, master, size = 40, dim, avatar, team }: { name: string; state?: AgentState; master?: boolean; size?: number; dim?: boolean; avatar?: ChatAvatar; team?: boolean }) {
+export function Avatar({ name, state, master, size = 40, dim, avatar, team, topic }: { name: string; state?: AgentState; master?: boolean; size?: number; dim?: boolean; avatar?: ChatAvatar; team?: boolean; topic?: string }) {
   const simple = useApp((s) => s.simple);
   const badge = team && !simple;
+  // A manager's badge in its colour, its hover its team's size, as `ChatMark`'s.
+  const color = useManagerColor(badge ? topic : undefined);
   const emoji = avatar && "emoji" in avatar ? avatar.emoji : undefined;
   const fallback = master ? <Crown size={size * 0.44} strokeWidth={1.75} /> : <span style={{ fontSize: size * 0.36 }}>{initials(name)}</span>;
   return (
@@ -122,7 +124,7 @@ export function Avatar({ name, state, master, size = 40, dim, avatar, team }: { 
         fallback
       )}
       {state && !(badge && state === "team_working") && <StateDot state={state} size={Math.max(11, size * 0.38)} />}
-      {badge && <TeamBadge working={state === "team_working"} />}
+      {badge && <TeamBadge working={state === "team_working"} color={color} topic={topic} />}
     </span>
   );
 }
@@ -195,16 +197,6 @@ export function ReloadMark({ words = false, className }: { words?: boolean; clas
   return (
     <span className={cx("reload-mark", className)} role="img" aria-label={label} title={title}>
       <RefreshCw size={12} aria-hidden />
-    </span>
-  );
-}
-
-/** The Manager tag after a manager's name, wherever it shows. */
-export function ManagerTag({ className, title = "Manager: it has a team", color }: { className?: string; title?: string; color?: number }) {
-  return (
-    <span className={cx("team-tag", "team-tag--manager", className, ...colored(color))} style={colorStyle(color)} title={title}>
-      <Users size={11} className="team-tag__glyph" fill="currentColor" strokeWidth={1.5} aria-hidden />
-      <span className="team-tag__word">Manager</span>
     </span>
   );
 }
@@ -1211,7 +1203,7 @@ export function age(at: number, now = Date.now()): string {
 export function RowMark({ state, icon, dim, children, className, plain = false, style, team }: { state?: AgentState; icon?: ReactNode; dim?: boolean; children?: ReactNode; className?: string; plain?: boolean; style?: React.CSSProperties; team?: ReactNode }) {
   const inner = children ?? icon;
   return (
-    <span className={cx("q-mark", dim && "is-dim", plain && !inner && !team && "is-plain", className)} style={style} aria-hidden={team ? undefined : true}>
+    <span className={cx("q-mark", dim && "is-dim", plain && !inner && !team && "is-plain", className)} style={style} aria-hidden>
       {inner ?? (state && <StateGlyph state={state} size={13} />)}
       {/* A manager's team badge takes the bottom corner, the state the top one. */}
       {inner && state && (

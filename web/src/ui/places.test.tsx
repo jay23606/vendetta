@@ -91,28 +91,27 @@ test("a project's settings set its record's name, colour, and default place", as
   await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Project settings" })).getByRole("option", { name: /gpu-rig/ })).toHaveTextContent("Default"));
 });
 
-test("a project in several checkouts lists all its chats beneath it, each row with its folder and branch", async () => {
+test("a project in several checkouts lists all its chats beneath it, each row with its branch, its folder on hover", async () => {
   // The first snapshot has them.
   await openApp("#/", { ...PHONE, before: () => mock("/checkouts") });
   // Home: the project's chats beneath it, with no heading per checkout or worktree.
   const home = document.querySelector<HTMLElement>(".sidebar")!;
-  const where = (text: string) => all(".row__where", home).filter((el) => el.textContent?.includes(text));
-  await waitFor(() => expect(where("places · places").length).toBeGreaterThan(0));
+  const where = (scope: HTMLElement, title: string) => all(".row__where", scope).filter((el) => el.getAttribute("title")?.includes(title));
+  await waitFor(() => expect(where(home, "~/projects/vendetta-wt/places · places").length).toBeGreaterThan(0));
   expect(within(home).queryByRole("heading", { name: "places" })).toBeNull();
-  // Each row: its folder and branch.
-  const first = where("places · places")[0];
-  expect(first).toHaveAttribute("title", "~/projects/vendetta-wt/places · places");
-  expect(first.querySelector(".row__where-last")).toHaveTextContent(/^places$/);
+  // Each row: a branch other than the default, as iOS's; the folder is the line's hover.
+  const first = where(home, "~/projects/vendetta-wt/places · places")[0];
   expect(first.querySelector(".row__where-branch")).toHaveTextContent(/^places$/);
-  expect(where("vendetta · main")[0]).toHaveAttribute("title", "~/projects/vendetta · main");
+  const onMain = where(home, "~/projects/vendetta · main")[0];
+  expect(onMain).toBeDefined();
+  expect(onMain.querySelector(".row__where-branch")).toBeNull();
   // Its page: one section of agents, those in the worktree among those on main.
   go("#/project/vendetta");
   const agents = await screen.findByRole("region", { name: "Agents" });
   expect(screen.queryByRole("region", { name: "places" })).toBeNull();
   expect(screen.queryByRole("region", { name: "main" })).toBeNull();
-  const inAgents = (text: string) => all(".row__where", agents).filter((el) => el.textContent?.includes(text));
-  await waitFor(() => expect(inAgents("vendetta · main").length).toBeGreaterThan(0));
-  expect(inAgents("places · places").length).toBeGreaterThan(0);
+  await waitFor(() => expect(where(agents, "~/projects/vendetta · main").length).toBeGreaterThan(0));
+  expect(where(agents, "~/projects/vendetta-wt/places · places").length).toBeGreaterThan(0);
 });
 
 test("a new manager for chosen chats offers its project's places, its refusing default holding Start", async () => {

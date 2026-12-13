@@ -50,7 +50,7 @@ export function ManagersDialog({ topic, onClose }: { topic: string; onClose: () 
         <span className={cx("check", on && "is-on")} aria-hidden>
           {on && <Check size={12} strokeWidth={2.5} />}
         </span>
-        <Avatar name={t.title} state={t.state} avatar={t.avatar} team={isManager(t)} size={28} />
+        <Avatar name={t.title} state={t.state} avatar={t.avatar} team={isManager(t)} topic={t.id} size={28} />
         <span className="project-option__text">
           <span className="project-option__title">{chat.displayName(state, t.id)}</span>
           <span className="mono muted">

@@ -16,7 +16,6 @@ const historyRow = (text: string) => {
   if (!found) throw new Error(`no history row ${text}`);
   return found;
 };
-const rowGone = (title: string) => () => expect(() => row(title)).toThrow();
 const toast = () => document.querySelector(".toast");
 type User = Awaited<ReturnType<typeof openApp>>["user"];
 const showHistory = (user: User) => user.click(screen.getByRole("radio", { name: "History" }));
@@ -116,10 +115,10 @@ test("shows loaders, never empty states, until history, the overview, schedules,
 test("shows a resumed conversation starting in history and its chat before Vendetta answers", async () => {
   const { user } = await openApp("#/", { delays: { "agents.resume": 1500 } });
   await mock("/exit?topic=t5");
-  // It has unread replies, so it stays listed until read.
+  // Exited and read, it stays in the one list with the live agents.
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => row("Product photos")) });
   await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
-  await waitFor(rowGone("Product photos"));
+  await waitFor(() => expect(row("Product photos").querySelector(".badge")).toBeNull());
   await showHistory(user);
   await waitFor(() => expect(historyRow("Product photos").querySelector(".row__resume")).not.toBeNull());
   await user.click(history("Product photos")!.querySelector<HTMLElement>(".row__link")!);

@@ -169,30 +169,21 @@ test("shows project task counts at once and follows task changes from elsewhere"
   await waitFor(() => expect(messages(".task", "Answer the supplier").length).toBeGreaterThan(0));
 });
 
-test("hides exited agents once read until asked, and search still finds them", async () => {
+test("lists exited agents with the live ones, read or not, and search finds them", async () => {
   const { user } = await openApp();
   const photos = () => all(".sidebar .row").filter((el) => el.textContent?.includes("Product photos"));
   expect(photos()).toHaveLength(1);
-  // Health check has ended already, the stopped sandbox's Watering plan, and billing's paused and failed declared agents.
-  expect(screen.getByRole("button", { name: "Show 4 exited agents" })).toBeInTheDocument();
-  // Product photos has unread replies: exited, it stays listed, and the toggle counts only hidden agents.
+  // One list: Health check has ended already and stays listed; no toggle hides exited agents.
+  await waitFor(() => expect(all(".sidebar .row").some((el) => el.textContent?.includes("Health check"))).toBe(true));
+  expect(screen.queryByRole("button", { name: /exited agents/ })).toBeNull();
+  // Product photos exits with unread replies, and stays once they are read.
   await mock("/exit?topic=t5");
   await waitFor(() => expect(photos()[0]?.querySelector(".badge")).not.toBeNull());
-  expect(photos()).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Show 4 exited agents" })).toBeInTheDocument();
-  // Once read, it leaves.
   await rightClick(user, photos()[0]);
   await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
-  await waitFor(() => expect(photos()).toHaveLength(0));
-  await user.click(await screen.findByRole("button", { name: "Show 5 exited agents" }));
-  await waitFor(() => expect(photos()).toHaveLength(1));
-  await user.click(screen.getByRole("button", { name: "Hide exited agents" }));
-  await waitFor(() => expect(photos()).toHaveLength(0));
-  await user.click(screen.getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Show exited agents" }));
-  await waitFor(() => expect(photos()).toHaveLength(1));
-  await user.click(screen.getByRole("button", { name: "Hide exited agents" }));
-  // The search finds them anyway.
+  await waitFor(() => expect(photos()[0]?.querySelector(".badge")).toBeNull());
+  expect(photos()).toHaveLength(1);
+  // The search finds it too.
   await user.click(screen.getByLabelText("Search chats"));
   const search = within(await screen.findByRole("dialog", { name: "Search" }));
   await user.type(search.getByRole("combobox"), "product");
@@ -316,10 +307,16 @@ test("switches between light and dark", async () => {
   expect(document.documentElement.dataset.mode).toBeUndefined();
 });
 
-test("steps between chats from the keyboard", async () => {
+test("steps between chats from the keyboard, in the list's order", async () => {
   const { user } = await openApp("#/topic/master");
+  // Newest created first: below the Master, the HUD's manager, then its team, then Release notes.
   await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
-  await waitFor(() => expect(location.hash).toBe("#/topic/t3"));
+  await waitFor(() => expect(location.hash).toBe("#/topic/t2"));
+  // An exited agent the list shows is a step too: Health check follows Release notes.
+  go("#/topic/t3");
+  await screen.findByRole("main", { name: "Release notes" });
+  await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+  await waitFor(() => expect(location.hash).toBe("#/topic/t8"));
 });
 
 /** The composer's photo library input, which the Photos button opens. */

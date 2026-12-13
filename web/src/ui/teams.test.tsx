@@ -200,11 +200,11 @@ test("folds a manager's team beneath it, says what it hides, remembers it, and a
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull());
   parityGone();
-  // Alt+Down steps over the hidden members.
+  // Alt+Down steps over the hidden members, to the next chat in the project: Release notes.
   await openTitled(user, "Fix the HUD resize");
   await screen.findByRole("main", { name: "Fix the HUD resize" });
   await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
-  await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t7$/));
+  await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t3$/));
   // From the keyboard.
   unfold().focus();
   expect(unfold()).toHaveFocus();
@@ -225,19 +225,20 @@ test("nests a sub-manager's team beneath it, three levels deep, in the chat list
   const docs = () => group("docs-site");
   await waitFor(() => expect(titled(docs(), "Docs lead")).toHaveLength(1));
   const titles = listedRows("docs-site").map((r) => `${"  ".repeat(r.depth)}${r.title}`);
-  // Docs lead manages API reference lead and Changelog sweep; API reference lead manages two of its own.
+  // Docs lead manages API reference lead and Changelog sweep; API reference lead manages two of its own. Newest created first at each level.
   const lead = titles.indexOf("Docs lead");
-  expect(titles.slice(lead, lead + 5)).toEqual(["Docs lead", "  API reference lead", "    Endpoint examples", "    Error codes table", "  Changelog sweep"]);
-  // The sub-manager wears Manager and folds; nested beneath its manager, no member tag.
+  expect(titles.slice(lead, lead + 5)).toEqual(["Docs lead", "  API reference lead", "    Error codes table", "    Endpoint examples", "  Changelog sweep"]);
+  // The sub-manager wears its team badge and folds; nested beneath its manager, no member tag.
   const sub = one(docs(), "API reference lead");
-  expect(managerTag(sub)).toHaveAttribute("title", "Manager of 2 agents");
+  // Endpoint examples runs, so its team works: the badge's hover says that too.
+  expect(managerTag(sub)).toHaveAttribute("title", "Manager of 2 agents, team working");
   expect(sub.querySelector(".team-tag--member")).toBeNull();
   expect(within(sub).getByRole("button", { name: "Hide API reference lead’s team" })).toBeInTheDocument();
-  expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", "Manager of 2 agents");
+  expect(managerTag(byTitle("Docs lead"))).toHaveAttribute("title", expect.stringMatching(/^Manager of 2 agents/));
   // The search tags a member with its direct manager.
   await searchFor(user, "error codes");
   await waitFor(() => expect(found("Error codes table")[0]?.querySelector(".team-tag--member")).toHaveTextContent("API reference lead"));
-  // The sub-manager wears both tags.
+  // The sub-manager wears its badge and its member tag.
   const box = within(screen.getByRole("dialog", { name: "Search" })).getByRole("combobox");
   await user.clear(box);
   await user.type(box, "API reference");
@@ -428,9 +429,10 @@ test("selects a range with Shift, and Escape stops selecting", async () => {
   await user.keyboard("{Shift>}");
   await check(user, "Fix the HUD resize");
   await user.keyboard("{/Shift}");
-  await waitFor(() => expect(bar()).toHaveTextContent("2 selected"));
+  // Every row between them: the manager listed above Release notes, and its two members beneath it.
+  await waitFor(() => expect(bar()).toHaveTextContent("4 selected"));
   await check(user, "Fix the HUD resize");
-  await waitFor(() => expect(bar()).toHaveTextContent("1 selected"));
+  await waitFor(() => expect(bar()).toHaveTextContent("3 selected"));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(bar()).toBeNull());
   expect(within(sidebar()).queryAllByRole("checkbox")).toHaveLength(0);
@@ -714,7 +716,8 @@ test("a sandbox refusal shows the worker's sentence where it was asked, never as
   // A menu action refused the same way says why, with nothing about it maybe having happened.
   const sentence = "The sandbox groceries is out of reach; nothing was sent.";
   await mock(`/fail?request=agents.keep&reason=sandbox_unreachable&message=${encodeURIComponent(sentence)}`);
-  await user.click(within(chat()).getByRole("button", { name: "More" }));
+  // Its harness has an update waiting, which More's badge says.
+  await user.click(within(chat()).getByRole("button", { name: /^More/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Keep" }));
   await waitFor(() => expect(toast()).toHaveTextContent(new RegExp(`^${sentence.replace(/[.;]/g, "\\$&")}$`)));
 });

@@ -56,9 +56,14 @@ for (const size of [
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "New chat" })).toBeNull());
       // happy-dom has no bold editing command: whether Ctrl+B made it bold is the browser's (e2e/rich-composer).
       await poll(launched, (l) => expect(l).toEqual([expect.objectContaining({ project_id: recordId("dot"), ephemeral: true, prompt: expect.stringMatching(/^Summarize the (\*\*open\*\*|open) issues$/) })]));
-      // Its chat opens with the timer mark.
+      // Its chat opens ephemeral: its menu offers to end that (the header carries no mark, as iOS's).
       const main = await screen.findByRole("main", { name: /New / }, { timeout: 10_000 });
-      await waitFor(() => expect(within(main.querySelector<HTMLElement>(".chat__head")!).getByRole("img", { name: "Ephemeral" })).toBeInTheDocument(), { timeout: 10_000 });
+      await waitFor(() => expect(main.querySelector(".chat__head")).not.toBeNull(), { timeout: 10_000 });
+      await waitFor(async () => {
+        await user.click(within(main).getByRole("button", { name: "More" }));
+        expect(await screen.findByRole("menuitem", { name: "Not Ephemeral" }, { timeout: 500 })).toBeInTheDocument();
+      }, { timeout: 10_000 });
+      await user.keyboard("{Escape}");
     });
 
     test(`To Master sends the text to the Master's chat and opens it (${size.name})`, async () => {

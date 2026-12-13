@@ -292,5 +292,7 @@
   white-space: nowrap;
 }
 .team-view__tag {
+  display: inline-flex;
   margin-left: auto;
+  color: var(--q-muted);
 }

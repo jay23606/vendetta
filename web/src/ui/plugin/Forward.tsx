@@ -68,7 +68,7 @@ export function ForwardDialog({ draft, onClose }: { draft: string; onClose: () =
           const title = topic.master ? "Master" : topic.title;
           return (
             <button type="button" role="listitem" key={topic.id} className="project-option" onClick={() => pick(topic.id)}>
-              <Avatar name={title} state={topic.state} master={topic.master} avatar={topic.avatar} team={isManager(topic)} size={28} />
+              <Avatar name={title} state={topic.state} master={topic.master} avatar={topic.avatar} team={isManager(topic)} topic={topic.id} size={28} />
               <span className="project-option__text">
                 <span className="project-option__title">{title}</span>
                 {project && (

@@ -96,9 +96,14 @@ for (const size of [
       await send.click();
       await expect(screen(page)).toHaveCount(0);
       await expect.poll(launches).toEqual([expect.objectContaining({ project_id: recordId("dot"), ephemeral: true, prompt: "Summarize the **open** issues" })]);
-      // Its chat opens with the timer mark.
+      // Its chat opens ephemeral: its menu offers to end that (the header carries no mark, as iOS's).
       const chat = page.getByRole("main", { name: /New / });
-      await expect(chat.locator(".chat__head").getByRole("img", { name: "Ephemeral" })).toBeVisible({ timeout: 10_000 });
+      await expect(chat.locator(".chat__head")).toBeVisible({ timeout: 10_000 });
+      await expect(async () => {
+        await chat.locator(".chat__head").getByRole("button", { name: /^More/ }).click();
+        await expect(page.getByRole("menuitem", { name: "Not Ephemeral" })).toBeVisible({ timeout: 1000 });
+      }).toPass({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
     });
   });
 }
