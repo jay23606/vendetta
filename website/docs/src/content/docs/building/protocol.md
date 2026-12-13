@@ -2409,7 +2409,7 @@ and `credential_forget {name}`; a push is refused unless it is the next version 
 holders that are enrolled, and a stale lease epoch `lease_stale`. The coordinator tells
 each link `{"credentials": {versions: [[name, version]]}}` when any changed. A
 `credential` is `{name, version, data, keys: {worker_id: sealed key}}`
-(docs/dev/coordinator.md, "Sealed credentials").
+(docs/dev/coordinator-credentials.md, "Sealed credentials").
 
 ### Leases
 

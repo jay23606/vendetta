@@ -1,4 +1,4 @@
-//! Synced credentials on the coordinator (docs/dev/coordinator.md, "Sealed
+//! Synced credentials on the coordinator (docs/dev/coordinator-credentials.md, "Sealed
 //! credentials"): `credentials/NAME.json`, each a [`Sealed`] record a worker
 //! pushed. The coordinator reads only names, versions, and which workers
 //! hold a key; it has no data key and no private key, and nothing it keeps

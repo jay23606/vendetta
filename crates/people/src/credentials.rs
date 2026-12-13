@@ -1,5 +1,5 @@
 //! The synced credentials kept sealed to this worker
-//! (docs/dev/coordinator.md, "Sealed credentials"), in `coordinator/credentials/`.
+//! (docs/dev/coordinator-credentials.md, "Sealed credentials"), in `coordinator/credentials/`.
 
 use anyhow::{Context, Result};
 use vendetta_secrets::sealed::{Kept, Sealed};
