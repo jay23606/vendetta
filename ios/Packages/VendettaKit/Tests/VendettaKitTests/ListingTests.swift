@@ -3,8 +3,8 @@ import XCTest
 @testable import VendettaKit
 
 final class ListingTests: XCTestCase {
-    /// A state with teams, an exited chat, a master, and chats whose order
-    /// depends on their newest message.
+    /// A state with teams, an exited chat, a master, and chats with
+    /// messages and creation times.
     func state() -> ChatState {
         var state = ChatState()
         state.groups = ["g1": ProjectGroup(id: "g1", name: "vendetta"), "g2": ProjectGroup(id: "g2", name: "shop")]
@@ -103,8 +103,8 @@ final class ListingTests: XCTestCase {
                 stripped(state.tree(filter: filter, exited: exited, starting: starting, project: project)),
                 "\(filter) \(exited) \(starting) \(project ?? "-")")
         }
-        // Member runs in shop under Lead in vendetta: it heads shop too, whose newest chat it is.
-        XCTAssertEqual(listing.tree().sections.map(\.title), ["shop", "vendetta"])
+        // Projects go newest created first (Quiet, in vendetta), never by their newest message.
+        XCTAssertEqual(listing.tree().sections.map(\.title), ["vendetta", "shop"])
         XCTAssertEqual(listing.projectName(state.topics["c"]!), "shop")
         XCTAssertEqual(listing.displayName("c"), "Cart totals")
         XCTAssertEqual(listing.displayName(nil), "Vendetta")
@@ -128,8 +128,8 @@ final class ListingTests: XCTestCase {
         XCTAssertNotEqual(Listing(stateChanged), listing)
         state.upsert(Message(id: "5", topic: "c", from: .agent, ts: 400, text: "five"))
         XCTAssertNotEqual(Listing(state), listing)
-        // Activity updates listing without jumping agent rows (O1: stable createdMs order).
-        XCTAssertEqual(Listing(state).tree().sections.first?.rows.first?.id, "d")
+        // A new message moves no row: the newest created chat stays on top.
+        XCTAssertEqual(Listing(state).tree().sections.first?.rows.first?.id, "e")
     }
 
     func testAChatsSummaryIsWhatItsRowAndBarsShow() {
