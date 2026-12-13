@@ -16,8 +16,10 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
   `~/.gemini/config/plugins/vendetta/{plugin.json,hooks.json}` with links (`skills`,
   `mcp_config.json`) into the tools plugin's `tools/host/shared/plugin`, and the trust a launch gives its
   folder and git root in agy's `settings.json` (`trustedWorkspaces`).
-- `src/index.rs`: agy's conversation index (`antigravity-cli/cache/conversation_metadata.json`),
-  each conversation's workspace and title: its transcripts name neither.
+- `src/index.rs`: agy's conversation index (`antigravity-cli/conversation_summaries.db`, SQLite in
+  WAL mode, written as each turn ends), each conversation's workspace and title: its transcripts
+  name neither. Opened read-only, waiting at most 200 ms on agy's lock; a missing, locked, or
+  unreadable index reads as no entry. The database and its `-wal` are the title's watched files.
 - `src/blocker.rs`: a picker over agy's `↑/↓ Navigate` footer, read off its screen: numbered
   options (a question, a permission prompt) as a choice, any other as its text; a screen without
   its prompt box (blank, or its "Signing in" splash) as "Starting", so nothing is typed before agy

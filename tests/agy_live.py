@@ -18,7 +18,8 @@ ones), its hooks running the build's `vendetta-harness-agy`. Then:
   only the fixed reply is read;
 - an interrupt (Ctrl+C) leaves it idle, `Interrupted`, though agy runs no hook.
 - its permission prompt, which no hook tells of either, reads as input;
-- its title is the one agy writes into its index after a turn.
+- its title is the one agy writes into its index as its first turn ends, shown
+  while it runs.
 
 Then a second agy, unattended (`--dangerously-skip-permissions`) as the
 owner's agents run, has every control the apps give it checked end to end:
@@ -34,7 +35,7 @@ owner's agents run, has every control the apps give it checked end to end:
 - a send agy never takes (its process frozen) is an error, never submitted;
 - an effort switch reaches its footer; a model agy refuses, or a switch it
   never takes (frozen), is an error, not `changed`; a restart and a close then resume
-  keep its conversation and take a send;
+  keep its conversation and take a send, the resumed one showing its title;
 - with a background task running, an interrupt lets `delete_agent` delete it.
 
 Needs `agy` signed in; it uses the account's quota on its cheapest model.
@@ -43,10 +44,12 @@ Its conversation is deleted from agy at the end.
 After cargo build --profile itest --locked:
     python3 tests/agy_live.py
 """
+import contextlib
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -89,6 +92,18 @@ NOTE = 'The owner may follow and answer this session away from this terminal'
 
 def tmux(*args):
     return subprocess.check_output(['tmux', '-L', SERVER, *args], env=ENV, text=True, timeout=10).rstrip('\n')
+
+
+def indexed_title(conversation):
+    """The title agy's index holds for `conversation`, read as the plugin reads it."""
+    index = Path.home() / '.gemini/antigravity-cli/conversation_summaries.db'
+    try:
+        with contextlib.closing(sqlite3.connect(f'file:{index}?mode=ro', uri=True, timeout=.2)) as db:
+            row = db.execute('SELECT title FROM conversation_summaries WHERE conversation_id = ?',
+                             (conversation,)).fetchone()
+    except sqlite3.Error:
+        return None
+    return (row[0] or '').strip() if row else None
 
 
 def wait_for(fn, message, timeout=TURN, every=.2):
@@ -229,6 +244,13 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             assert any(record.get('type') == 'SYSTEM_MESSAGE' and NOTE in record.get('content', '')
                        for record in records), 'the owner note was not given'
             print('PASS a turn runs and its reply is read; the conversation has the owner note')
+
+            # agy titles a conversation in its index as its first turn ends; the running agent
+            # shows that title within seconds.
+            title = wait_for(lambda: indexed_title(conversation), 'agy never titled the conversation')
+            wait_for(lambda: (agent() or {}).get('title') == title,
+                     lambda: f'Not titled {title!r} while it runs: {agent()}', timeout=15)
+            print("PASS its title is agy's own, read from its index while it runs")
 
             receipt = send('Use your ask_question tool to ask me whether I prefer red or blue, '
                            'with exactly those two options. Then reply with the color I picked.')
@@ -511,7 +533,10 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
                      lambda: f'Not resumed: {agent2()}\n{log()}', timeout=90)
             drawn2()
             turn2('Reply with the single word LEMON and nothing else.', 'LEMON')
-            print('PASS a resumed conversation takes a send')
+            title = wait_for(lambda: indexed_title(session), 'agy never titled the second conversation')
+            wait_for(lambda: (agent2() or {}).get('title') == title,
+                     lambda: f'Resumed, not titled {title!r}: {agent2()}', timeout=15)
+            print('PASS a resumed conversation takes a send and shows its title')
 
             # With a background task running, an interrupt lets delete delete it.
             turn2('Use your command tool to start the shell command "sleep 902" as a background task. '
@@ -527,17 +552,6 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             assert not left.stdout.strip(), f'its background task outlived it: {left.stdout}'
             print('PASS an interrupt stops its background task, and delete then deletes it')
 
-            # agy titles a conversation in its index some time after a turn: the first one,
-            # by now.
-            index = Path.home() / '.gemini/antigravity-cli/cache/conversation_metadata.json'
-
-            def indexed():
-                summary = json.loads(index.read_text())['conversations'].get(conversation, {})
-                return (summary.get('summary') or {}).get('Title', '').strip()
-            title = wait_for(indexed, 'agy never titled the conversation')
-            wait_for(lambda: (agent() or {}).get('title') == title,
-                     lambda: f'Not titled {title!r}: {agent()}', timeout=20)
-            print("PASS its title is agy's own, in tmux, once agy indexes it")
             control.close()
     finally:
         subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)

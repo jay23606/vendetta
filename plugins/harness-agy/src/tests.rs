@@ -303,8 +303,8 @@ fn transcript_entries_carry_the_time_agy_wrote_them() {
     assert_eq!(times, [(true, 1796760184000), (false, 1796760189000)]);
 }
 
-/// A title agy writes into its index after the turn that earned it, while
-/// the agent holds only its presence lock open: the answer names the index,
+/// A title agy writes into its index as a turn ends, while the agent holds
+/// only its presence lock open: the answer names the index and its log,
 /// whose change asks again, and the next ask has the title.
 #[test]
 fn a_title_agy_indexes_later_is_read_from_its_presence_lock() {
@@ -323,14 +323,9 @@ fn a_title_agy_indexes_later_is_read_from_its_presence_lock() {
     let lock = data.join(format!("presence/{ID}.lock"));
     std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
     std::fs::write(&lock, "").unwrap();
-    let index_file = data.join(index::INDEX);
-    std::fs::create_dir_all(index_file.parent().unwrap()).unwrap();
-    let write_index = |title: &str| {
-        let index = json!({"conversations": {ID: {"summary": {
-            "WorkspaceURIs": ["file:///tmp/project"], "Title": title}}}});
-        std::fs::write(&index_file, index.to_string()).unwrap();
-    };
-    write_index("");
+    let writer = index::fixture(&data);
+    let workspaces = r#"["file:///tmp/project"]"#;
+    index::write(&writer, ID, "", workspaces);
     let served = Served::new(&Agy);
     let query = [TitleQuery {
         session_id: ID.into(),
@@ -338,9 +333,9 @@ fn a_title_agy_indexes_later_is_read_from_its_presence_lock() {
     }];
     let untitled = served.titles(&query).unwrap();
     assert!(untitled.titles.is_empty());
-    assert_eq!(untitled.watch, vec![index_file.clone()]);
+    assert_eq!(untitled.watch, index::files(&data));
 
-    write_index("Fix the release notes");
+    index::write(&writer, ID, "Fix the release notes", workspaces);
     let titled = served.titles(&query).unwrap();
     assert_eq!(
         titled.titles.get(ID).map(String::as_str),

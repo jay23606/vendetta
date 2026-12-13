@@ -101,13 +101,24 @@ impl Known {
     }
 
     /// The harness's `answer` about `session_id`, asked of the transcripts
-    /// `asked` as they were stamped before it read them.
-    fn answered(&mut self, mut answer: Titles, session_id: &str, asked: Vec<(PathBuf, Stamp)>) {
+    /// `asked` as they were stamped before it read them; a file it named
+    /// last time keeps its stamp from before the read too, so a write while
+    /// it read asks again.
+    fn answered(
+        &mut self,
+        mut answer: Titles,
+        session_id: &str,
+        asked: Vec<(PathBuf, Stamp)>,
+        named: Vec<(PathBuf, Stamp)>,
+    ) {
         self.title = answer.titles.remove(session_id);
         self.watch = asked;
         for path in answer.watch {
             if !self.watch.iter().any(|(watched, _)| *watched == path) {
-                let stamp = stamp(&path);
+                let stamp = match named.iter().find(|(named, _)| *named == path) {
+                    Some((_, before)) => *before,
+                    None => stamp(&path),
+                };
                 self.watch.push((path, stamp));
             }
         }
@@ -146,6 +157,12 @@ pub(super) fn title(
             return known.title.clone();
         }
         known.asking = true;
+        let named: Vec<PathBuf> = known
+            .watch
+            .iter()
+            .map(|(path, _)| path.clone())
+            .filter(|path| !paths.contains(path))
+            .collect();
         let queries: Vec<TitleQuery> = paths
             .iter()
             .map(|path| TitleQuery {
@@ -159,6 +176,13 @@ pub(super) fn title(
                 .iter()
                 .map(|path| (path.clone(), stamp(path)))
                 .collect();
+            let named: Vec<(PathBuf, Stamp)> = named
+                .into_iter()
+                .map(|path| {
+                    let stamp = stamp(&path);
+                    (path, stamp)
+                })
+                .collect();
             let answer = harness_link::link(&key.0).and_then(|link| link.get().titles(&queries));
             let mut titles = TITLES.lock().unwrap();
             let Some(known) = titles.get_or_insert_with(HashMap::new).get_mut(&key) else {
@@ -166,7 +190,7 @@ pub(super) fn title(
             };
             known.asking = false;
             match answer {
-                Ok(answer) => known.answered(answer, &key.1, before),
+                Ok(answer) => known.answered(answer, &key.1, before, named),
                 // Asked again on a later pass.
                 Err(_) => known.asked = None,
             }
@@ -211,7 +235,7 @@ mod tests {
         assert!(!known.due(asked), "one ask at a time");
         let before = vec![(transcript.clone(), stamp(&transcript))];
         known.asking = false;
-        known.answered(Titles::default(), "first", before);
+        known.answered(Titles::default(), "first", before, Vec::new());
         assert_eq!(known.title, None);
         let later = asked + RECHECK;
         assert!(!known.due(later), "nothing changed");
@@ -235,9 +259,33 @@ mod tests {
             answer,
             "first",
             vec![(transcript.clone(), stamp(&transcript))],
+            Vec::new(),
         );
         assert_eq!(known.title.as_deref(), Some("Fix titles"));
         assert_eq!(known.watch.len(), 2, "the transcript and the index");
         assert!(!known.due(later + RECHECK));
+    }
+
+    /// A title index written while the harness read it: stamped before the
+    /// read, the write asks again.
+    #[test]
+    fn an_index_written_during_the_read_asks_again() {
+        let directory = vendetta_layers_testing::tempdir().unwrap();
+        let lock = directory.path().join("presence.lock");
+        let index = directory.path().join("index.db");
+        std::fs::write(&lock, "").unwrap();
+        std::fs::write(&index, "a").unwrap();
+        let mut known = Known::default();
+        let asked = Instant::now();
+        known.asked = Some(asked);
+        let named = vec![(index.clone(), stamp(&index))];
+        // Written after the read, before the answer arrived.
+        std::fs::write(&index, "ab").unwrap();
+        let answer = Titles {
+            titles: Default::default(),
+            watch: vec![index.clone()],
+        };
+        known.answered(answer, "first", vec![(lock.clone(), stamp(&lock))], named);
+        assert!(known.due(asked + RECHECK), "the write asks again");
     }
 }
