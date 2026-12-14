@@ -1056,6 +1056,19 @@ impl Transport for Telegram {
         self.check_sent(&result, &payload)
     }
 
+    fn max_file_bytes(&self) -> Option<u64> {
+        Some(self.files.limit())
+    }
+
+    fn media_decision(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        path: &std::path::Path,
+    ) -> Option<std::result::Result<crate::app_wire::BlobRef, vendetta_media::video::Refusal>> {
+        self.files.decided(anchor, path)
+    }
+
     fn pin_media(
         &mut self,
         _destination: &Destination,
@@ -1064,6 +1077,27 @@ impl Transport for Telegram {
         path: &std::path::Path,
     ) -> std::result::Result<crate::app_wire::BlobRef, vendetta_media::video::Refusal> {
         self.files.pin(anchor, kind, path)
+    }
+
+    fn pin_staged_media(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &std::path::Path,
+        source: crate::StagedTemp,
+    ) -> std::result::Result<crate::app_wire::BlobRef, vendetta_media::video::Refusal> {
+        self.files.pin_staged(anchor, kind, path, source)
+    }
+
+    fn record_media_refusal(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        path: &std::path::Path,
+        refusal: vendetta_media::video::Refusal,
+    ) {
+        self.files.record_refusal(anchor, path, refusal);
     }
 
     fn send_media(

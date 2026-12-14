@@ -3428,22 +3428,36 @@ impl Router {
         }
         let mut attached = Vec::new();
         let mut notes = Vec::new();
-        let mut references: Vec<_> = vendetta_media::video::media_references(text)
-            .into_iter()
-            .filter_map(|reference| {
-                let (kind, path) = vendetta_media::video::media_reference_path(&reference.target)?;
-                Some((kind, path, reference.label))
-            })
-            // A chat service takes a reply's documents, never its videos.
-            .filter(|(kind, ..)| {
-                if *kind == Linked::File {
-                    capabilities.takes_files
-                } else {
-                    capabilities.takes_media
-                }
-            })
-            .collect();
-        let count = |kind: Linked, references: &[(Linked, PathBuf, String)]| {
+        let mut seen = HashSet::new();
+        let mut references: Vec<(Linked, bool, PathBuf, String)> =
+            vendetta_media::video::media_references(text)
+                .into_iter()
+                .filter_map(|reference| {
+                    let (kind, path) =
+                        vendetta_media::video::media_reference_path(&reference.target)?;
+                    // A chat service takes a reply's documents, never its videos.
+                    let wanted = if kind == Linked::File {
+                        capabilities.takes_files
+                    } else {
+                        capabilities.takes_media
+                    };
+                    if !wanted {
+                        return None;
+                    }
+                    let (resolved, path) = if path.is_absolute() {
+                        (true, normalize_dots(&path))
+                    } else if agent.cwd.is_absolute() {
+                        (true, normalize_dots(&agent.cwd.join(path)))
+                    } else {
+                        (false, normalize_dots(&path))
+                    };
+                    if !seen.insert((kind, resolved, path.clone())) {
+                        return None;
+                    }
+                    Some((kind, resolved, path, reference.label))
+                })
+                .collect();
+        let count = |kind: Linked, references: &[(Linked, bool, PathBuf, String)]| {
             references
                 .iter()
                 .filter(|(found, ..)| *found == kind)
@@ -3469,16 +3483,20 @@ impl Router {
             notes.push("This reply links more than ten files; none were attached.".to_owned());
             references.retain(|(kind, ..)| *kind != Linked::File);
         }
+        let names = {
+            let paths: Vec<&Path> = references
+                .iter()
+                .map(|(_, _, path, _)| path.as_path())
+                .collect();
+            distinct_names(&paths)
+        };
+        let remote = self.files_unreachable(agent);
         let mut sounded = false;
         // Each linked video, resolved, with its place among `attached` once kept.
         let mut videos: Vec<(PathBuf, Option<usize>)> = Vec::new();
-        let mut subtitles: Vec<(PathBuf, String)> = Vec::new();
-        for (kind, path, label) in references {
+        let mut subtitles: Vec<(PathBuf, String, String)> = Vec::new();
+        for ((kind, resolved, path, label), name) in references.into_iter().zip(names) {
             let noun = kind.noun();
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
             let verb = if kind == Linked::Subtitles {
                 "were"
             } else {
@@ -3496,22 +3514,42 @@ impl Router {
                 ));
                 continue;
             }
-            let path = if path.is_absolute() {
-                path
-            } else if agent.cwd.is_absolute() {
-                agent.cwd.join(path)
-            } else {
+            if !resolved {
                 notes.push(format!(
                     "{noun} {name} {verb} not attached: {}.",
                     Refusal::Unreadable
                 ));
                 continue;
-            };
+            }
             if kind == Linked::Subtitles {
-                subtitles.push((path, label));
+                subtitles.push((path, name, label));
                 continue;
             }
-            let pinned = self.effect()?.pin_media(destination, anchor, kind, &path);
+            let pinned = if !remote {
+                self.effect()?.pin_media(destination, anchor, kind, &path)
+            } else if let Some(decided) = self.effect()?.media_decision(destination, anchor, &path)
+            {
+                decided
+            } else {
+                let max_bytes = match kind {
+                    Linked::File => self
+                        .effect()?
+                        .max_file_bytes()
+                        .unwrap_or(vendetta_media::file::MAX_FILE_BYTES),
+                    _ => vendetta_media::video::MAX_VIDEO_BYTES,
+                };
+                match self.fetch_agent_file(agent, kind, &path, max_bytes)? {
+                    Ok(staged) => {
+                        self.effect()?
+                            .pin_staged_media(destination, anchor, kind, &path, staged)
+                    }
+                    Err(refusal) => {
+                        self.effect()?
+                            .record_media_refusal(destination, anchor, &path, refusal);
+                        Err(refusal)
+                    }
+                }
+            };
             if kind == Linked::Video {
                 let place = pinned
                     .as_ref()
@@ -3539,19 +3577,182 @@ impl Router {
         }
         // Tracks go with the videos kept, and are listed on their blobs.
         if !subtitles.is_empty() || videos.iter().any(|(_, place)| place.is_some()) {
-            notes.extend(self.effect()?.attach_tracks(
-                destination,
-                anchor,
-                &videos,
-                &mut attached,
-                &subtitles,
-            ));
+            if !remote {
+                let plain: Vec<(PathBuf, String)> = subtitles
+                    .into_iter()
+                    .map(|(path, _, label)| (path, label))
+                    .collect();
+                notes.extend(self.effect()?.attach_tracks(
+                    destination,
+                    anchor,
+                    &videos,
+                    &mut attached,
+                    &plain,
+                ));
+            } else {
+                let mut staged_tracks = Vec::new();
+                for (path, name, label) in subtitles {
+                    if self
+                        .effect()?
+                        .track_decided(destination, anchor, &videos, &path)
+                    {
+                        staged_tracks.push((path, label, None));
+                        continue;
+                    }
+                    match self.fetch_agent_file(
+                        agent,
+                        Linked::Subtitles,
+                        &path,
+                        vendetta_media::subtitles::MAX_BYTES as u64,
+                    )? {
+                        Ok(staged) => staged_tracks.push((path, label, Some(staged))),
+                        Err(refusal) => {
+                            let why = match refusal {
+                                Refusal::TooLarge | Refusal::TooLargeHere => {
+                                    vendetta_media::subtitles::Refusal::TooLarge.to_string()
+                                }
+                                other => other.to_string(),
+                            };
+                            notes.push(format!("Subtitles {name} were not attached: {why}."));
+                        }
+                    }
+                }
+                notes.extend(self.effect()?.attach_staged_tracks(
+                    destination,
+                    anchor,
+                    &videos,
+                    &mut attached,
+                    &staged_tracks,
+                ));
+            }
         }
         if !notes.is_empty() {
             parts.extend(self.transport.render(&notes.join("\n"), Format::Plain)?);
         }
         Ok(attached)
     }
+
+    /// Reads a linked file from `agent`'s worker in pieces into a private
+    /// temporary file; returns `Ok(Err(refusal))` when the worker refused the
+    /// file itself, and `Err` on transport/control failures.
+    fn fetch_agent_file(
+        &mut self,
+        agent: &Agent,
+        kind: vendetta_media::video::Linked,
+        path: &Path,
+        max_bytes: u64,
+    ) -> Result<std::result::Result<tempfile::TempPath, vendetta_media::video::Refusal>> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use std::io::{Seek, SeekFrom, Write};
+        use vendetta_media::video::{Linked, Refusal};
+        let mut offset = 0u64;
+        let mut stamp: Option<String> = None;
+        let mut expected_size: Option<u64> = None;
+        let mut temp = tempfile::NamedTempFile::new()?;
+        loop {
+            let reply = self.read_within(
+                "read_agent_file",
+                json!({
+                    "id": agent.id,
+                    "path": path.to_string_lossy(),
+                    "offset": offset,
+                    "max_bytes": max_bytes,
+                    "stamp": stamp,
+                }),
+                Duration::from_secs(45),
+            )?;
+            let chunk: vendetta_protocol::rpc::people::AgentFile =
+                serde_json::from_value(reply).context("Invalid read_agent_file response")?;
+            if let Some(code) = chunk.refusal.as_deref() {
+                let refusal = match Refusal::from_code(code).unwrap_or(Refusal::Unreadable) {
+                    Refusal::TooLarge | Refusal::TooLargeHere if kind == Linked::File => {
+                        if chunk.size > vendetta_media::file::MAX_FILE_BYTES {
+                            Refusal::FileTooLarge
+                        } else {
+                            Refusal::TooLargeHere
+                        }
+                    }
+                    other => other,
+                };
+                return Ok(Err(refusal));
+            }
+            if chunk.size == 0 || chunk.size > max_bytes || chunk.offset != offset {
+                return Ok(Err(Refusal::Unreadable));
+            }
+            if let Some(size) = expected_size
+                && size != chunk.size
+            {
+                return Ok(Err(Refusal::Unreadable));
+            }
+            expected_size = Some(chunk.size);
+            if stamp.is_none() {
+                stamp = chunk.stamp.clone();
+            } else if chunk.stamp != stamp {
+                return Ok(Err(Refusal::Unreadable));
+            }
+            let bytes = STANDARD
+                .decode(&chunk.data)
+                .context("Invalid read_agent_file base64")?;
+            if bytes.is_empty() || offset + bytes.len() as u64 > chunk.size {
+                return Ok(Err(Refusal::Unreadable));
+            }
+            temp.write_all(&bytes)?;
+            offset += bytes.len() as u64;
+            if offset == chunk.size {
+                temp.as_file().sync_all()?;
+                temp.as_file_mut().seek(SeekFrom::Start(0))?;
+                return Ok(Ok(temp.into_temp_path()));
+            }
+        }
+    }
+}
+
+fn normalize_dots(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|component| !matches!(component, std::path::Component::CurDir))
+        .collect()
+}
+
+/// Shortest unique trailing path suffix for each path when two or more distinct
+/// paths share the same file name.
+fn distinct_names(paths: &[&Path]) -> Vec<String> {
+    let bases: Vec<String> = paths
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string())
+        })
+        .collect();
+    let components: Vec<Vec<&std::ffi::OsStr>> = paths
+        .iter()
+        .map(|path| path.components().map(|c| c.as_os_str()).collect())
+        .collect();
+    let suffix = |parts: &[&std::ffi::OsStr], count: usize| -> PathBuf {
+        let start = parts.len().saturating_sub(count);
+        parts[start..].iter().collect()
+    };
+    (0..paths.len())
+        .map(|index| {
+            let collisions: Vec<usize> = (0..paths.len())
+                .filter(|&other| other != index && bases[other] == bases[index])
+                .collect();
+            if collisions.is_empty() {
+                return bases[index].clone();
+            }
+            let own = &components[index];
+            for count in 2..=own.len() {
+                let candidate = suffix(own, count);
+                if collisions
+                    .iter()
+                    .all(|&other| suffix(&components[other], count) != candidate)
+                {
+                    return candidate.to_string_lossy().into_owned();
+                }
+            }
+            paths[index].display().to_string()
+        })
+        .collect()
 }
 
 /// A reply's images; `remote` when this router's disk is not its agent's

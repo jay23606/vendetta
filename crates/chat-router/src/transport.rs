@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
+pub use tempfile::TempPath as StagedTemp;
+
 /// How often a running messaging plugin asks its worker again whether it can
 /// transcribe and narrate: a person's voice comes from the admin, over a link
 /// that may come and go.
@@ -1202,6 +1204,19 @@ pub trait Transport: Send {
     ) -> Result<()>;
     /// A router tick begins: budgets that bound one tick's work start over.
     fn new_tick(&mut self) {}
+    /// Maximum document size this transport accepts (`None` if it takes none).
+    fn max_file_bytes(&self) -> Option<u64> {
+        None
+    }
+    /// Existing decision for `(destination, anchor, path)`, if already decided.
+    fn media_decision(
+        &mut self,
+        _destination: &Destination,
+        _anchor: &str,
+        _path: &std::path::Path,
+    ) -> Option<std::result::Result<app_wire::BlobRef, vendetta_media::video::Refusal>> {
+        None
+    }
     /// Keeps a final reply's linked video, audio file, or document (`kind` by its link),
     /// the same copy each time for that reply (`anchor`) and file; a refusal
     /// is told beside the reply.
@@ -1213,6 +1228,27 @@ pub trait Transport: Send {
         _path: &std::path::Path,
     ) -> std::result::Result<app_wire::BlobRef, vendetta_media::video::Refusal> {
         Err(vendetta_media::video::Refusal::Unsupported)
+    }
+    /// Keeps a final reply's linked video, audio file, or document already fetched
+    /// to `source`, recording the decision and file name under `path`.
+    fn pin_staged_media(
+        &mut self,
+        _destination: &Destination,
+        _anchor: &str,
+        _kind: vendetta_media::video::Linked,
+        _path: &std::path::Path,
+        _source: StagedTemp,
+    ) -> std::result::Result<app_wire::BlobRef, vendetta_media::video::Refusal> {
+        Err(vendetta_media::video::Refusal::Unsupported)
+    }
+    /// Records a refusal discovered before staging (for example on the agent's worker).
+    fn record_media_refusal(
+        &mut self,
+        _destination: &Destination,
+        _anchor: &str,
+        _path: &std::path::Path,
+        _refusal: vendetta_media::video::Refusal,
+    ) {
     }
     /// Matches a reply's subtitle files (resolved, with their link's text) to
     /// its videos (resolved, with their place in `attached` when kept), keeps
@@ -1227,6 +1263,31 @@ pub trait Transport: Send {
         _subtitles: &[(std::path::PathBuf, String)],
     ) -> Vec<String> {
         Vec::new()
+    }
+    /// As [`Self::attach_tracks`], with optional local staged paths for remote subtitles.
+    fn attach_staged_tracks(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        videos: &[(std::path::PathBuf, Option<usize>)],
+        attached: &mut [Attached],
+        subtitles: &[(std::path::PathBuf, String, Option<StagedTemp>)],
+    ) -> Vec<String> {
+        let plain: Vec<(std::path::PathBuf, String)> = subtitles
+            .iter()
+            .map(|(path, label, _)| (path.clone(), label.clone()))
+            .collect();
+        self.attach_tracks(destination, anchor, videos, attached, &plain)
+    }
+    /// Existing subtitle decision for `(destination, anchor, path)`, if already decided.
+    fn track_decided(
+        &self,
+        _destination: &Destination,
+        _anchor: &str,
+        _videos: &[(std::path::PathBuf, Option<usize>)],
+        _path: &std::path::Path,
+    ) -> bool {
+        false
     }
     /// Shows a video, audio file, or document `pin_media` kept, after its reply's text,
     /// with its link's text; `notify` false arrives without a sound.

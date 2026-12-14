@@ -27,6 +27,8 @@ struct Job {
     topic: Option<String>,
     anchor: String,
     path: PathBuf,
+    /// Local staged copy when converting a video from another machine.
+    input: Option<PathBuf>,
     quiet: bool,
     /// The ffmpeg found when it was put in line.
     ffmpeg: &'static Path,
@@ -44,6 +46,49 @@ pub(super) fn enqueue(
     size: u64,
     quiet: bool,
 ) -> std::result::Result<(), Refusal> {
+    enqueue_input(hub, topic, anchor, path, None, size, quiet)
+}
+
+pub(super) fn enqueue_staged(
+    hub: &Arc<Hub>,
+    topic: Option<&str>,
+    anchor: &str,
+    path: &Path,
+    staged: &Path,
+    size: u64,
+    quiet: bool,
+) -> std::result::Result<(), Refusal> {
+    if size > MAX_INPUT_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    if converter().is_none() {
+        return Err(Refusal::NoConverter);
+    }
+    let directory = hub.media().directory().to_owned();
+    let suffix = crate::random_bytes::<8>()
+        .map(|bytes| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>())
+        .map_err(|_| Refusal::Unreadable)?;
+    let input = directory.join(format!(".convert-src-{suffix}"));
+    if fs::copy(staged, &input).is_err() {
+        let _ = fs::remove_file(&input);
+        return Err(Refusal::Unreadable);
+    }
+    let enqueued = enqueue_input(hub, topic, anchor, path, Some(input.clone()), size, quiet);
+    if enqueued.is_err() {
+        let _ = fs::remove_file(&input);
+    }
+    enqueued
+}
+
+fn enqueue_input(
+    hub: &Arc<Hub>,
+    topic: Option<&str>,
+    anchor: &str,
+    path: &Path,
+    input: Option<PathBuf>,
+    size: u64,
+    quiet: bool,
+) -> std::result::Result<(), Refusal> {
     if size > MAX_INPUT_BYTES {
         return Err(Refusal::TooLarge);
     }
@@ -54,6 +99,7 @@ pub(super) fn enqueue(
         topic: topic.map(str::to_owned),
         anchor: anchor.to_owned(),
         path: path.to_owned(),
+        input,
         quiet,
         ffmpeg,
     };
@@ -163,12 +209,16 @@ fn run(hub: &Arc<Hub>, job: &Job) {
             let _ = send(hub, job, Kind::Text, text, None);
         }
     }
+    if let Some(input) = &job.input {
+        let _ = fs::remove_file(input);
+    }
 }
 
 /// Converts and keeps the video, recorded as the reply's: its blob.
 fn convert(hub: &Arc<Hub>, job: &Job) -> std::result::Result<wire::BlobRef, String> {
     let ffmpeg = job.ffmpeg;
-    let metadata = fs::symlink_metadata(&job.path).map_err(|_| "the file is gone".to_owned())?;
+    let source = job.input.as_deref().unwrap_or(&job.path);
+    let metadata = fs::symlink_metadata(source).map_err(|_| "the file is gone".to_owned())?;
     if !metadata.is_file() || metadata.len() > MAX_INPUT_BYTES {
         return Err("it is not a regular file of at most 2 GiB".into());
     }
@@ -181,7 +231,7 @@ fn convert(hub: &Arc<Hub>, job: &Job) -> std::result::Result<wire::BlobRef, Stri
     ));
     let result = (|| {
         let mut input = std::ffi::OsString::from("file:");
-        input.push(job.path.as_os_str());
+        input.push(source.as_os_str());
         let mut command = Command::new(ffmpeg);
         command
             .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])

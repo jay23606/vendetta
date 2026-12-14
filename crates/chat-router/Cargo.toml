@@ -10,7 +10,7 @@ name = "vendetta_chat_router"
 
 [features]
 # The router's test harness, for platform plugins' own router tests.
-testing = ["dep:parking_lot", "dep:tempfile"]
+testing = ["dep:parking_lot"]
 
 [dependencies]
 vendetta-instance = { path = "../instance" }
@@ -25,6 +25,7 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 toml.workspace = true
 vendetta-app-wire = { path = "../app-wire" }
 vendetta-kit = { path = "../kit" }
@@ -32,7 +33,6 @@ vendetta-media = { path = "../media" }
 vendetta-protocol = { path = "../protocol" }
 vendetta-transcription = { path = "../transcription" }
 parking_lot = { workspace = true, optional = true }
-tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
 parking_lot.workspace = true

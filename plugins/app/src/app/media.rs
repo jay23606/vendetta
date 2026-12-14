@@ -96,12 +96,61 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn media_decision(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        path: &Path,
+    ) -> Option<std::result::Result<wire::BlobRef, vendetta_media::video::Refusal>> {
+        let topic = Self::check(&self.hub.lock(), destination).ok()?;
+        let key = (topic.clone(), anchor.to_owned(), path.to_owned());
+        if let Some(decided) = self.videos.get(&key) {
+            return Some(decided.clone());
+        }
+        let media = self.hub.media();
+        let decided = match media.exported(topic.as_deref(), anchor, path) {
+            Some(crate::media_store::Exported::Kept(id)) => media
+                .blob_ref(&id)
+                .ok_or(vendetta_media::video::Refusal::Unkept),
+            Some(crate::media_store::Exported::Gone(reference)) => Ok(reference),
+            None => Err(media.reply_refusal(topic.as_deref(), anchor, path)?),
+        };
+        drop(media);
+        if self.videos.len() >= MAX_VIDEO_DECISIONS {
+            self.videos.clear();
+        }
+        self.videos.insert(key, decided.clone());
+        Some(decided)
+    }
+
     pub(super) fn pin_media(
         &mut self,
         destination: &Destination,
         anchor: &str,
         kind: vendetta_media::video::Linked,
         path: &Path,
+    ) -> std::result::Result<wire::BlobRef, vendetta_media::video::Refusal> {
+        self.pin_media_from(destination, anchor, kind, path, None)
+    }
+
+    pub(super) fn pin_staged_media(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &Path,
+        source: crate::StagedTemp,
+    ) -> std::result::Result<wire::BlobRef, vendetta_media::video::Refusal> {
+        self.pin_media_from(destination, anchor, kind, path, Some(source))
+    }
+
+    fn pin_media_from(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &Path,
+        source: Option<crate::StagedTemp>,
     ) -> std::result::Result<wire::BlobRef, vendetta_media::video::Refusal> {
         use vendetta_media::video::Refusal;
         let topic = Self::check(&self.hub.lock(), destination).map_err(|_| Refusal::Unreadable)?;
@@ -111,12 +160,60 @@ impl App {
         if let Some(decided) = self.videos.get(&key) {
             return decided.clone();
         }
-        let decided = self.decide_media(topic.as_deref(), anchor, kind, path);
+        let decided = self.decide_media(topic.as_deref(), anchor, kind, path, source.as_deref());
         if self.videos.len() >= MAX_VIDEO_DECISIONS {
             self.videos.clear();
         }
         self.videos.insert(key, decided.clone());
         decided
+    }
+
+    pub(super) fn record_media_refusal(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        path: &Path,
+        refusal: vendetta_media::video::Refusal,
+    ) {
+        let Ok(topic) = Self::check(&self.hub.lock(), destination) else {
+            return;
+        };
+        let _ = self
+            .hub
+            .media()
+            .record_reply_refusal(topic.as_deref(), anchor, path, refusal);
+        let key = (topic, anchor.to_owned(), path.to_owned());
+        if self.videos.len() >= MAX_VIDEO_DECISIONS {
+            self.videos.clear();
+        }
+        self.videos.insert(key, Err(refusal));
+    }
+
+    pub(super) fn track_decided(
+        &self,
+        destination: &Destination,
+        anchor: &str,
+        videos: &[(PathBuf, Option<usize>)],
+        path: &Path,
+    ) -> bool {
+        let Ok(topic) = Self::check(&self.hub.lock(), destination) else {
+            return false;
+        };
+        let key = (topic.clone(), anchor.to_owned(), path.to_owned());
+        if self.tracks.contains_key(&key) {
+            return true;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            return false;
+        };
+        let media = self.hub.media();
+        videos.iter().any(|(video, place)| {
+            place.is_some()
+                && media
+                    .tracks(topic.as_deref(), anchor, video)
+                    .iter()
+                    .any(|track| track.file_name == name)
+        })
     }
 
     pub(super) fn attach_tracks(
@@ -126,6 +223,21 @@ impl App {
         videos: &[(PathBuf, Option<usize>)],
         attached: &mut [crate::Attached],
         subtitles: &[(PathBuf, String)],
+    ) -> Vec<String> {
+        let plain: Vec<(PathBuf, String, Option<crate::StagedTemp>)> = subtitles
+            .iter()
+            .map(|(path, label)| (path.clone(), label.clone(), None))
+            .collect();
+        self.attach_staged_tracks(destination, anchor, videos, attached, &plain)
+    }
+
+    pub(super) fn attach_staged_tracks(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        videos: &[(PathBuf, Option<usize>)],
+        attached: &mut [crate::Attached],
+        subtitles: &[(PathBuf, String, Option<crate::StagedTemp>)],
     ) -> Vec<String> {
         let Ok(topic) = Self::check(&self.hub.lock(), destination) else {
             return Vec::new();
@@ -204,6 +316,7 @@ impl App {
         anchor: &str,
         kind: vendetta_media::video::Linked,
         path: &Path,
+        source: Option<&Path>,
     ) -> std::result::Result<wire::BlobRef, vendetta_media::video::Refusal> {
         use crate::media_store::{Exported, Store};
         use vendetta_media::video::Refusal;
@@ -227,33 +340,46 @@ impl App {
                 .record_reply_refusal(topic, anchor, path, refusal);
             Err(refusal)
         };
+        let read_path = source.unwrap_or(path);
         // A reply's videos and audio together stay well below the store's
         // bound, so keeping one never removes another before it is sent.
-        let size = match fs::metadata(path) {
+        let size = match fs::metadata(read_path) {
             Ok(metadata) => metadata.len(),
             Err(_) => return refuse(Refusal::Unreadable),
         };
         // A video too large to keep as it is may convert smaller.
-        let convert = |refusal: Refusal| match super::convert::enqueue(
-            &self.hub, topic, anchor, path, size, self.quiet,
-        ) {
-            Ok(()) => refuse(Refusal::Converting),
-            Err(Refusal::NoConverter) if refusal == Refusal::Unsupported => {
-                refuse(Refusal::NoConverter)
+        let convert = |refusal: Refusal| {
+            let result = if let Some(staged) = source {
+                super::convert::enqueue_staged(
+                    &self.hub, topic, anchor, path, staged, size, self.quiet,
+                )
+            } else {
+                super::convert::enqueue(&self.hub, topic, anchor, path, size, self.quiet)
+            };
+            match result {
+                Ok(()) => refuse(Refusal::Converting),
+                Err(Refusal::NoConverter) if refusal == Refusal::Unsupported => {
+                    refuse(Refusal::NoConverter)
+                }
+                Err(Refusal::NoConverter) => refuse(refusal),
+                Err(why) => refuse(why),
             }
-            Err(Refusal::NoConverter) => refuse(refusal),
-            Err(why) => refuse(why),
         };
         if kind == vendetta_media::video::Linked::Video
             && size > vendetta_media::video::MAX_VIDEO_BYTES
         {
+            if source.is_some() {
+                return refuse(Refusal::TooLarge);
+            }
             return convert(Refusal::TooLarge);
         }
-        if self.hub.media().reply_bytes(topic, anchor) + size > MAX_REPLY_VIDEO_BYTES {
+        if kind != vendetta_media::video::Linked::File
+            && self.hub.media().reply_bytes(topic, anchor) + size > MAX_REPLY_VIDEO_BYTES
+        {
             return refuse(Refusal::ReplyTooLarge);
         }
         // Copying and hashing take the time; the store is locked only to keep it.
-        let staged = match Store::stage_media(&directory, path, kind) {
+        let staged = match Store::stage_media_as(&directory, read_path, path, kind) {
             Ok(staged) => staged,
             // Phones and browsers cannot play it as it is: converted, it follows.
             Err(Refusal::Unsupported) if kind == vendetta_media::video::Linked::Video => {
@@ -415,7 +541,7 @@ impl App {
                     self.backfilled.files += 1;
                     self.backfilled.bytes += size;
                 }
-                now.push((path, label));
+                now.push((path, label, None));
             }
             if !now.is_empty() {
                 self.decide_tracks(topic, anchor, &videos, &now);
@@ -447,7 +573,7 @@ impl App {
         topic: Option<&str>,
         anchor: &str,
         videos: &[(PathBuf, Option<u32>)],
-        subtitles: &[(PathBuf, String)],
+        subtitles: &[(PathBuf, String, Option<crate::StagedTemp>)],
     ) -> Vec<String> {
         use vendetta_media::subtitles::{self as subs, Matching};
         let stem = |path: &Path| {
@@ -462,7 +588,7 @@ impl App {
         let stems: Vec<String> = kept.iter().map(|(path, _)| stem(path)).collect();
         let stems: Vec<&str> = stems.iter().map(String::as_str).collect();
         let mut notes = Vec::new();
-        for (path, label) in subtitles {
+        for (path, label, source) in subtitles {
             let key = (topic.map(str::to_owned), anchor.to_owned(), path.clone());
             if let Some(decided) = self.tracks.get(&key) {
                 notes.extend(decided.clone());
@@ -504,9 +630,18 @@ impl App {
                 )),
                 Ok(index) => {
                     let (video, duration) = kept[index];
-                    self.keep_track(topic, anchor, video, duration, path, &name, label)
-                        .err()
-                        .and_then(refuse)
+                    self.keep_track(
+                        topic,
+                        anchor,
+                        video,
+                        duration,
+                        path,
+                        source.as_deref().map(Path::new),
+                        &name,
+                        label,
+                    )
+                    .err()
+                    .and_then(refuse)
                 }
             };
             if self.tracks.len() >= MAX_VIDEO_DECISIONS {
@@ -527,6 +662,7 @@ impl App {
         video: &Path,
         duration_ms: u32,
         path: &Path,
+        source: Option<&Path>,
         name: &str,
         label: &str,
     ) -> std::result::Result<(), String> {
@@ -547,7 +683,8 @@ impl App {
             ));
         }
         let unreadable = || vendetta_media::video::Refusal::Unreadable.to_string();
-        let (mut file, metadata) = vendetta_media::video::open(path).map_err(|_| unreadable())?;
+        let (mut file, metadata) =
+            vendetta_media::video::open(source.unwrap_or(path)).map_err(|_| unreadable())?;
         if metadata.len() > subs::MAX_BYTES as u64 {
             return Err(subs::Refusal::TooLarge.to_string());
         }

@@ -4,7 +4,7 @@
 use crate::app_wire;
 use anyhow::{Result, ensure};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, path::Path, path::PathBuf};
+use std::{collections::HashMap, path::Path, path::PathBuf, sync::Arc};
 use vendetta_media::video::Refusal;
 
 /// Documents remembered between their check and their send.
@@ -14,6 +14,7 @@ const MAX_PENDING: usize = 256;
 #[derive(Clone)]
 struct Checked {
     path: PathBuf,
+    staged: Option<Arc<tempfile::TempPath>>,
     result: Result<app_wire::BlobRef, Refusal>,
 }
 
@@ -40,12 +41,55 @@ impl LinkedFiles {
         }
     }
 
+    pub fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    pub fn decided(&self, anchor: &str, path: &Path) -> Option<Result<app_wire::BlobRef, Refusal>> {
+        self.checked
+            .get(&(anchor.to_owned(), path.to_owned()))
+            .map(|checked| checked.result.clone())
+    }
+
+    pub fn record_refusal(&mut self, anchor: &str, path: &Path, refusal: Refusal) {
+        self.remember(
+            (anchor.to_owned(), path.to_owned()),
+            Checked {
+                path: path.to_owned(),
+                staged: None,
+                result: Err(refusal),
+            },
+        );
+    }
+
     /// Checks a linked document: its blob names it by its contents' hash.
     pub fn pin(
         &mut self,
         anchor: &str,
         kind: vendetta_media::video::Linked,
         path: &Path,
+    ) -> Result<app_wire::BlobRef, Refusal> {
+        self.pin_from(anchor, kind, path, None)
+    }
+
+    /// Checks a linked document fetched to a temporary file `staged`, keeping
+    /// the original `path` as its identity and name.
+    pub fn pin_staged(
+        &mut self,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &Path,
+        staged: tempfile::TempPath,
+    ) -> Result<app_wire::BlobRef, Refusal> {
+        self.pin_from(anchor, kind, path, Some(Arc::new(staged)))
+    }
+
+    fn pin_from(
+        &mut self,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &Path,
+        staged: Option<Arc<tempfile::TempPath>>,
     ) -> Result<app_wire::BlobRef, Refusal> {
         if kind != vendetta_media::video::Linked::File {
             return Err(Refusal::Unsupported);
@@ -54,30 +98,38 @@ impl LinkedFiles {
         if let Some(checked) = self.checked.get(&key) {
             return checked.result.clone();
         }
+        let source = staged.as_deref().map(Path::new).unwrap_or(path);
         let result =
-            vendetta_media::file::read(path, self.limit).map(|(bytes, mime)| app_wire::BlobRef {
-                id: id(&bytes),
-                mime: mime.to_owned(),
-                size: bytes.len() as u32,
-                width: None,
-                height: None,
-                file_name: name(path),
-                duration: None,
-                duration_ms: None,
-                frame_rate: None,
-                subtitles: Vec::new(),
+            vendetta_media::file::read_as(source, path, self.limit).map(|(bytes, mime)| {
+                app_wire::BlobRef {
+                    id: id(&bytes),
+                    mime: mime.to_owned(),
+                    size: bytes.len() as u32,
+                    width: None,
+                    height: None,
+                    file_name: name(path),
+                    duration: None,
+                    duration_ms: None,
+                    frame_rate: None,
+                    subtitles: Vec::new(),
+                }
             });
-        if self.checked.len() >= MAX_PENDING {
-            self.checked.clear();
-        }
-        self.checked.insert(
+        self.remember(
             key,
             Checked {
                 path: path.to_owned(),
+                staged: result.is_ok().then_some(staged).flatten(),
                 result: result.clone(),
             },
         );
         result
+    }
+
+    fn remember(&mut self, key: (String, PathBuf), checked: Checked) {
+        if self.checked.len() >= MAX_PENDING {
+            self.checked.clear();
+        }
+        self.checked.insert(key, checked);
     }
 
     /// Reads a pinned document again for sending; it must be what was
@@ -91,7 +143,12 @@ impl LinkedFiles {
             })
             .map(|(_, checked)| checked)
             .ok_or(crate::Refused { retry_after: None })?;
-        let (bytes, mime) = vendetta_media::file::read(&checked.path, self.limit)
+        let source = checked
+            .staged
+            .as_deref()
+            .map(Path::new)
+            .unwrap_or(&checked.path);
+        let (bytes, mime) = vendetta_media::file::read_as(source, &checked.path, self.limit)
             .map_err(|_| crate::Refused { retry_after: None })?;
         ensure!(id(&bytes) == blob.id, crate::Refused { retry_after: None });
         Ok(LinkedFile {

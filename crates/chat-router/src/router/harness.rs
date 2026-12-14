@@ -112,6 +112,8 @@ pub struct Harness {
     /// Pages a sandbox serves by name, and image files by path inside it.
     pub sandbox_pages: HashMap<String, Vec<u8>>,
     pub sandbox_files: HashMap<String, Vec<u8>>,
+    /// Files readable on the agent's worker (`read_agent_file`), by path.
+    pub remote_files: HashMap<String, Vec<u8>>,
     /// Files the transport keeps, by document id.
     pub kept_files: HashMap<String, PathBuf>,
     /// Files written on the agent's worker (`stage_agent_file`), by upload:
@@ -279,6 +281,8 @@ pub struct Harness {
     pub sent_images: Vec<(Destination, Vec<u8>, Option<String>)>,
     /// Linked documents attach, as on a chat service, up to 1 KiB each.
     pub takes_files: bool,
+    /// Optional document byte limit for `linked_files` (defaults to 1024).
+    pub linked_file_limit: Option<u64>,
     /// The router runs away from its worker, as the coordinator's app does.
     pub away_from_worker: bool,
     pub linked_files: Option<crate::linked_files::LinkedFiles>,
@@ -1005,6 +1009,28 @@ impl Transport for FakeTransport {
             .context("Unknown fixture voice")?;
         vendetta_transcription::Audio::from_bytes(bytes)
     }
+    fn max_file_bytes(&self) -> Option<u64> {
+        let harness = self.0.lock();
+        Some(
+            harness
+                .linked_files
+                .as_ref()
+                .map(|files| files.limit())
+                .unwrap_or_else(|| harness.linked_file_limit.unwrap_or(1024)),
+        )
+    }
+    fn media_decision(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        path: &std::path::Path,
+    ) -> Option<std::result::Result<crate::app_wire::BlobRef, vendetta_media::video::Refusal>> {
+        self.0
+            .lock()
+            .linked_files
+            .as_ref()
+            .and_then(|files| files.decided(anchor, path))
+    }
     fn pin_media(
         &mut self,
         _destination: &Destination,
@@ -1013,10 +1039,40 @@ impl Transport for FakeTransport {
         path: &std::path::Path,
     ) -> std::result::Result<crate::app_wire::BlobRef, vendetta_media::video::Refusal> {
         let mut harness = self.0.lock();
+        let limit = harness.linked_file_limit.unwrap_or(1024);
         harness
             .linked_files
-            .get_or_insert_with(|| crate::linked_files::LinkedFiles::new(1024))
+            .get_or_insert_with(|| crate::linked_files::LinkedFiles::new(limit))
             .pin(anchor, kind, path)
+    }
+    fn pin_staged_media(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &std::path::Path,
+        source: tempfile::TempPath,
+    ) -> std::result::Result<crate::app_wire::BlobRef, vendetta_media::video::Refusal> {
+        let mut harness = self.0.lock();
+        let limit = harness.linked_file_limit.unwrap_or(1024);
+        harness
+            .linked_files
+            .get_or_insert_with(|| crate::linked_files::LinkedFiles::new(limit))
+            .pin_staged(anchor, kind, path, source)
+    }
+    fn record_media_refusal(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        path: &std::path::Path,
+        refusal: vendetta_media::video::Refusal,
+    ) {
+        let mut harness = self.0.lock();
+        let limit = harness.linked_file_limit.unwrap_or(1024);
+        harness
+            .linked_files
+            .get_or_insert_with(|| crate::linked_files::LinkedFiles::new(limit))
+            .record_refusal(anchor, path, refusal);
     }
     fn send_media(
         &mut self,
@@ -1314,6 +1370,56 @@ pub fn open_with(
                 Ok(
                     json!({"id":args["id"],"image":{"mime_type":"image/png","data":STANDARD.encode(data)}}),
                 )
+            }
+            "read_agent_file" => {
+                let path = args["path"].as_str().unwrap_or_default();
+                let Some(bytes) = harness.remote_files.get(path) else {
+                    return Ok(json!({
+                        "id": args["id"],
+                        "size": 0,
+                        "offset": args["offset"],
+                        "data": "",
+                        "refusal": "unreadable",
+                    }));
+                };
+                let size = bytes.len() as u64;
+                let max_bytes = args["max_bytes"]
+                    .as_u64()
+                    .unwrap_or(vendetta_media::video::MAX_VIDEO_BYTES);
+                if size == 0 {
+                    return Ok(json!({
+                        "id": args["id"],
+                        "size": 0,
+                        "offset": args["offset"],
+                        "data": "",
+                        "refusal": "unreadable",
+                    }));
+                }
+                if size > max_bytes {
+                    let code = if size > vendetta_media::video::MAX_VIDEO_BYTES {
+                        "too_large"
+                    } else {
+                        "too_large_here"
+                    };
+                    return Ok(json!({
+                        "id": args["id"],
+                        "size": size,
+                        "offset": args["offset"],
+                        "data": "",
+                        "refusal": code,
+                    }));
+                }
+                let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+                ensure!(offset <= bytes.len());
+                let end =
+                    (offset + vendetta_protocol::rpc::people::MAX_STAGED_PIECE).min(bytes.len());
+                Ok(json!({
+                    "id": args["id"],
+                    "size": size,
+                    "offset": offset,
+                    "data": STANDARD.encode(&bytes[offset..end]),
+                    "stamp": format!("s:{size}"),
+                }))
             }
             "start_master" => {
                 // The worker starts what its own `[master.start]` says.

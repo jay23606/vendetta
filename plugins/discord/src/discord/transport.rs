@@ -581,6 +581,24 @@ impl Transport for Discord {
         }
     }
 
+    fn max_file_bytes(&self) -> Option<u64> {
+        Some(self.reply_files.limit())
+    }
+
+    fn media_decision(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        path: &std::path::Path,
+    ) -> Option<
+        std::result::Result<
+            vendetta_chat_router::app_wire::BlobRef,
+            vendetta_media::video::Refusal,
+        >,
+    > {
+        self.reply_files.decided(anchor, path)
+    }
+
     fn pin_media(
         &mut self,
         _destination: &Destination,
@@ -590,6 +608,28 @@ impl Transport for Discord {
     ) -> std::result::Result<vendetta_chat_router::app_wire::BlobRef, vendetta_media::video::Refusal>
     {
         self.reply_files.pin(anchor, kind, path)
+    }
+
+    fn pin_staged_media(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &std::path::Path,
+        source: vendetta_chat_router::StagedTemp,
+    ) -> std::result::Result<vendetta_chat_router::app_wire::BlobRef, vendetta_media::video::Refusal>
+    {
+        self.reply_files.pin_staged(anchor, kind, path, source)
+    }
+
+    fn record_media_refusal(
+        &mut self,
+        _destination: &Destination,
+        anchor: &str,
+        path: &std::path::Path,
+        refusal: vendetta_media::video::Refusal,
+    ) {
+        self.reply_files.record_refusal(anchor, path, refusal);
     }
 
     fn send_media(

@@ -3319,6 +3319,78 @@ fn app_reply_tracks_go_with_their_video_on_its_blob() {
 }
 
 #[test]
+fn app_reply_attaches_remote_documents_and_distinguishes_refusal_names() {
+    let (_directory, harness, hub, mut router) = app_fixture("idle");
+    {
+        let mut h = harness.lock();
+        h.agents[0]["worker"] = json!({"id": "57d7de7dc0f986f4", "name": "mac"});
+    }
+    router.tick().unwrap();
+    let first_path = "/remote/proxy-handover/docs/protocol.md";
+    let second_path = "/remote/proxy-handover/website/docs/src/content/docs/building/protocol.md";
+    let missing_a = "/remote/a/notes.md";
+    let missing_b = "/remote/b/notes.md";
+    let first_bytes = "# Protocol\n".repeat(24_000).into_bytes();
+    let second_bytes = "# Building Protocol\n".repeat(13_500).into_bytes();
+    let text = format!(
+        "See [docs](file://{first_path}), [building](file://{second_path}), \
+         [n1]({missing_a}), [n2]({missing_b}), and [n1 again]({missing_a})."
+    );
+    {
+        let mut h = harness.lock();
+        h.remote_files
+            .insert(first_path.into(), first_bytes.clone());
+        h.remote_files
+            .insert(second_path.into(), second_bytes.clone());
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("next", &[("m1", &text)], false),
+        );
+    }
+    for _ in 0..3 {
+        router.tick().unwrap();
+    }
+    let shown: Vec<(String, String, Option<String>)> = app_messages(&hub)
+        .into_iter()
+        .filter(|message| message["from"] == "agent")
+        .map(|message| {
+            (
+                message["kind"].as_str().unwrap().to_owned(),
+                message["text"].as_str().unwrap().to_owned(),
+                message["blobs"]
+                    .as_array()
+                    .and_then(|blobs| blobs.first())
+                    .and_then(|blob| blob["file_name"].as_str())
+                    .map(str::to_owned),
+            )
+        })
+        .collect();
+    let docs: Vec<_> = shown
+        .iter()
+        .filter(|(kind, ..)| kind == "document")
+        .collect();
+    assert_eq!(docs.len(), 2, "{shown:?}");
+    assert_eq!(docs[0].1, "docs");
+    assert_eq!(docs[0].2.as_deref(), Some("protocol.md"));
+    assert_eq!(docs[1].1, "building");
+    assert_eq!(docs[1].2.as_deref(), Some("protocol.md"));
+    let notes = shown
+        .iter()
+        .find(|(kind, text, _)| kind == "text" && text.contains("was not attached"))
+        .map(|(_, text, _)| text.as_str())
+        .unwrap_or_else(|| panic!("expected refusal note in {shown:?}"));
+    assert!(
+        notes.contains("File a/notes.md was not attached: the file could not be read."),
+        "{notes}"
+    );
+    assert!(
+        notes.contains("File b/notes.md was not attached: the file could not be read."),
+        "{notes}"
+    );
+    assert_eq!(notes.matches("a/notes.md").count(), 1, "{notes}");
+}
+
+#[test]
 fn app_chat_leaves_out_notices_that_only_report_state() {
     let (_directory, harness, hub, mut router) = app_fixture("idle");
     router.tick().unwrap();

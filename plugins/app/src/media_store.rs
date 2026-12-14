@@ -663,10 +663,27 @@ impl Store {
         source: &Path,
         kind: video::Linked,
     ) -> Result<Staged, Refusal> {
-        let (mut file, before) = video::open(source)?;
-        if kind == video::Linked::File && before.len() > vendetta_media::file::MAX_FILE_BYTES {
-            return Err(Refusal::FileTooLarge);
-        }
+        Self::stage_media_as(directory, source, source, kind)
+    }
+
+    /// Copies and hashes `source` into a private file here, checking it as
+    /// `kind` under `named` (so temporary files staged from another machine
+    /// still probe and name by the original link's path).
+    pub(crate) fn stage_media_as(
+        directory: &Path,
+        source: &Path,
+        named: &Path,
+        kind: video::Linked,
+    ) -> Result<Staged, Refusal> {
+        let (mut file, before) = if kind == video::Linked::File {
+            video::open_within(
+                source,
+                vendetta_media::file::MAX_FILE_BYTES,
+                Refusal::FileTooLarge,
+            )?
+        } else {
+            video::open(source)?
+        };
         let suffix = crate::random_bytes::<8>().map_err(|_| Refusal::Unreadable)?;
         let staged = Staged {
             temporary: directory.join(format!(".pin-{}.tmp", hex(&suffix))),
@@ -678,7 +695,7 @@ impl Store {
                 height: 0,
                 duration_ms: None,
                 frame_rate: None,
-                name: source
+                name: named
                     .file_name()
                     .and_then(|name| name.to_str())
                     .map(str::to_owned),
@@ -731,7 +748,7 @@ impl Store {
         staged.sha = hex(&digest.finalize());
         staged.meta.size = total;
         if kind == video::Linked::File {
-            staged.meta.mime = vendetta_media::file::probe(source, &mut output, total)
+            staged.meta.mime = vendetta_media::file::probe(named, &mut output, total)
                 .map_err(|_| Refusal::UnsupportedFile)?
                 .into();
             return Ok(staged);

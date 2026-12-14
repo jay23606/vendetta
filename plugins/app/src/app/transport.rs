@@ -945,6 +945,19 @@ impl Transport for App {
         self.backfilled = Backfilled::default();
     }
 
+    fn max_file_bytes(&self) -> Option<u64> {
+        Some(vendetta_media::file::MAX_FILE_BYTES)
+    }
+
+    fn media_decision(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        path: &Path,
+    ) -> Option<std::result::Result<wire::BlobRef, vendetta_media::video::Refusal>> {
+        self.media_decision(destination, anchor, path)
+    }
+
     fn pin_media(
         &mut self,
         destination: &Destination,
@@ -953,6 +966,27 @@ impl Transport for App {
         path: &Path,
     ) -> std::result::Result<wire::BlobRef, vendetta_media::video::Refusal> {
         self.pin_media(destination, anchor, kind, path)
+    }
+
+    fn pin_staged_media(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        kind: vendetta_media::video::Linked,
+        path: &Path,
+        source: crate::StagedTemp,
+    ) -> std::result::Result<wire::BlobRef, vendetta_media::video::Refusal> {
+        self.pin_staged_media(destination, anchor, kind, path, source)
+    }
+
+    fn record_media_refusal(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        path: &Path,
+        refusal: vendetta_media::video::Refusal,
+    ) {
+        self.record_media_refusal(destination, anchor, path, refusal);
     }
 
     fn attach_tracks(
@@ -964,6 +998,27 @@ impl Transport for App {
         subtitles: &[(PathBuf, String)],
     ) -> Vec<String> {
         self.attach_tracks(destination, anchor, videos, attached, subtitles)
+    }
+
+    fn attach_staged_tracks(
+        &mut self,
+        destination: &Destination,
+        anchor: &str,
+        videos: &[(PathBuf, Option<usize>)],
+        attached: &mut [crate::Attached],
+        subtitles: &[(PathBuf, String, Option<crate::StagedTemp>)],
+    ) -> Vec<String> {
+        self.attach_staged_tracks(destination, anchor, videos, attached, subtitles)
+    }
+
+    fn track_decided(
+        &self,
+        destination: &Destination,
+        anchor: &str,
+        videos: &[(PathBuf, Option<usize>)],
+        path: &Path,
+    ) -> bool {
+        self.track_decided(destination, anchor, videos, path)
     }
 
     fn send_media(
