@@ -4690,6 +4690,7 @@ impl Control {
     /// [`Self::call`] without other workers: this worker's own answer with
     /// its people's and sandboxes', what the fleet route builds on.
     pub(crate) fn call_inner(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        let _within = crate::control::server::Within::enter(name);
         self.depth += 1;
         let result = if self.depth == 1 && !self.local_only && !self.without_peers {
             match vendetta_people::people::peers::route::route(self, name, &arguments) {
@@ -4717,6 +4718,7 @@ impl Control {
     /// This person's own answer, sandboxes merged, without other people's:
     /// what the peers route builds on.
     pub(crate) fn call_local(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        let _within = crate::control::server::Within::enter(name);
         if !self.local_only {
             match vendetta_people::people::admin::route(self, name, &arguments) {
                 Ok(Some(result)) => return Ok(result),

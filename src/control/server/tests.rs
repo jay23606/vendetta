@@ -1312,6 +1312,26 @@ fn a_call_under_way_is_named_until_it_is_answered() {
                 .any(|call| call.starts_with(&format!("slow_method from pid {pid} ("))),
             "{named:?}"
         );
+        // The calls it makes in turn are named under it, innermost last, while they run;
+        // the call itself, entered on its way in, is not one of them.
+        {
+            let _itself = super::Within::enter("slow_method");
+            let _outer = super::Within::enter("list_sandboxes");
+            let _inner = super::Within::enter("list_agents");
+            let named = under_way();
+            assert!(
+                named.iter().any(|call| call.starts_with("slow_method")
+                    && call.ends_with(", in list_sandboxes > list_agents")),
+                "{named:?}"
+            );
+        }
+        let named = under_way();
+        assert!(
+            named
+                .iter()
+                .any(|call| call.starts_with("slow_method") && !call.contains(", in ")),
+            "{named:?}"
+        );
     }
     assert!(
         !under_way()

@@ -42,9 +42,16 @@ vendetta_instance::instance_local! {
 vendetta_instance::instance_local! {
     /// The call each connection is answering, with its caller's pid and when
     /// it began: a stop held up by one names it.
-    static UNDER_WAY: Mutex<BTreeMap<u64, (String, u32, Instant)>> =
+    static UNDER_WAY: Mutex<BTreeMap<u64, UnderWayCall>> =
         Mutex::new(BTreeMap::new());
 }
+thread_local! {
+    /// The connection whose call this thread answers, while it does.
+    static ANSWERING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+/// A call under way: its method, its caller's pid, when it began, and the
+/// calls it makes in turn, innermost last.
+type UnderWayCall = (String, u32, Instant, Vec<String>);
 /// How long a stop waits on the control server before it names the calls
 /// still under way.
 const SLOW_STOP: Duration = Duration::from_secs(1);
@@ -54,17 +61,50 @@ struct UnderWay(u64);
 
 impl UnderWay {
     fn begin(connection: u64, method: &str, pid: u32) -> Self {
-        UNDER_WAY
-            .lock()
-            .unwrap()
-            .insert(connection, (method.to_owned(), pid, Instant::now()));
+        UNDER_WAY.lock().unwrap().insert(
+            connection,
+            (method.to_owned(), pid, Instant::now(), Vec::new()),
+        );
+        ANSWERING.set(Some(connection));
         Self(connection)
     }
 }
 
 impl Drop for UnderWay {
     fn drop(&mut self) {
+        ANSWERING.set(None);
         UNDER_WAY.lock().unwrap().remove(&self.0);
+    }
+}
+
+/// A call the worker makes while answering one, listed under it until it
+/// returns: a stop held up names where the call waits.
+pub(crate) struct Within(Option<u64>);
+
+impl Within {
+    pub(crate) fn enter(method: &str) -> Self {
+        let mut calls = UNDER_WAY.lock().unwrap();
+        // The answered call itself, entered on its way in, is not one it makes.
+        let call = ANSWERING.get().and_then(|connection| {
+            calls
+                .get_mut(&connection)
+                .filter(|call| !(call.3.is_empty() && call.0 == method))
+                .map(|call| (connection, call))
+        });
+        Self(call.map(|(connection, call)| {
+            call.3.push(method.to_owned());
+            connection
+        }))
+    }
+}
+
+impl Drop for Within {
+    fn drop(&mut self) {
+        if let Some(connection) = self.0
+            && let Some(call) = UNDER_WAY.lock().unwrap().get_mut(&connection)
+        {
+            call.3.pop();
+        }
     }
 }
 
@@ -74,15 +114,19 @@ fn under_way() -> Vec<String> {
         .lock()
         .unwrap()
         .values()
-        .map(|(method, pid, since)| {
+        .map(|(method, pid, since, within)| {
             let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
             format!(
-                "{method} from pid {pid} {}for {:.1} s",
+                "{method} from pid {pid} {}for {:.1} s{}",
                 match program.trim() {
                     "" => String::new(),
                     program => format!("({program}) "),
                 },
-                since.elapsed().as_secs_f64()
+                since.elapsed().as_secs_f64(),
+                match within.as_slice() {
+                    [] => String::new(),
+                    within => format!(", in {}", within.join(" > ")),
+                }
             )
         })
         .collect()
