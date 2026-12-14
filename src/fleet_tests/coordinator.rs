@@ -335,16 +335,30 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     let doc_bytes = b"# Fleet Protocol\n";
     std::fs::write(&doc, doc_bytes).unwrap();
     let doc_path = doc.display().to_string();
+    let missing_path = project.join("missing.md").display().to_string();
+    let bad = project.join("secret.pdf");
+    std::fs::write(&bad, b"\x7fELF\x02\x01\x01\x00not-a-pdf").unwrap();
+    let bad_path = bad.display().to_string();
+    let ssh_dir = b.0.dir.join(".ssh");
+    std::fs::create_dir_all(&ssh_dir).unwrap();
+    let unlinked = ssh_dir.join("id_ed25519");
+    std::fs::write(&unlinked, b"fixture-private-key-material\n").unwrap();
+    let unlinked_path = unlinked.display().to_string();
+    let reply_text = format!(
+        "Read [protocol](file://{doc_path}), [bad](file://{bad_path}), and [missing](file://{missing_path})."
+    );
+    b.0.reply(&agent, &reply_text);
+    let anchor = vendetta_protocol::reference::reply_anchor(&reply_text);
     let refused = a
         .try_call(
             "read_agent_file",
-            json!({"id": seen["id"], "path": doc_path}),
+            json!({"id": seen["id"], "anchor": &anchor, "path": doc_path}),
         )
         .unwrap_err();
     assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
     let piece = a.owner(
         "read_agent_file",
-        json!({"id": id, "path": doc_path, "offset": 0}),
+        json!({"id": id, "anchor": &anchor, "path": doc_path, "offset": 0}),
     );
     assert_eq!(piece["id"], id, "{piece}");
     assert_eq!(piece["size"], doc_bytes.len() as u64, "{piece}");
@@ -354,9 +368,25 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
         "{piece}"
     );
     assert!(piece["refusal"].is_null(), "{piece}");
+    let unlinked_err = a
+        .try_owner(
+            "read_agent_file",
+            json!({"id": id, "anchor": &anchor, "path": unlinked_path, "offset": 0}),
+        )
+        .unwrap_err();
+    assert!(
+        format!("{unlinked_err:#}").contains("not_linked"),
+        "{unlinked_err:#}"
+    );
+    let wrong_type = a.owner(
+        "read_agent_file",
+        json!({"id": id, "anchor": &anchor, "path": bad_path, "offset": 0}),
+    );
+    assert_eq!(wrong_type["refusal"], "unsupported_file", "{wrong_type}");
+    assert_eq!(wrong_type["data"], "", "{wrong_type}");
     let missing = a.owner(
         "read_agent_file",
-        json!({"id": id, "path": project.join("missing.md").display().to_string(), "offset": 0}),
+        json!({"id": id, "anchor": &anchor, "path": missing_path, "offset": 0}),
     );
     assert_eq!(missing["refusal"], "unreadable", "{missing}");
     // A document for B's agent, written on B in two pieces for the owner on A.

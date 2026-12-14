@@ -211,7 +211,7 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use std::io::{Read, Seek, SeekFrom};
     use std::os::unix::fs::MetadataExt;
-    use vendetta_media::video::Refusal;
+    use vendetta_media::video::{Linked, Refusal};
     use vendetta_protocol::rpc::people as wire;
 
     let inside = vendetta_base::settings::sandboxes::inside();
@@ -219,14 +219,28 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
         !inside,
         "sandbox_unsupported: A sandbox agent's files stay in the project sandbox"
     );
-    if !control.is_coordinator_link() {
-        control.require_owner(name)?;
-    }
+    control.require_owner(name)?;
     let args: wire::ReadAgentFile = serde_json::from_value(arguments)?;
-    control.resolve_recent(&args.id)?;
+    ensure!(
+        control.sandbox_handles().get(&args.id).is_none(),
+        "sandbox_unsupported: A sandbox agent's files stay in the project sandbox"
+    );
+    let (_, agent) = control.resolve_recent(&args.id)?;
     control.still(&args.id)?;
+    ensure!(!args.anchor.is_empty(), "Name the reply by its anchor");
     let path = std::path::Path::new(&args.path);
     ensure!(path.is_absolute(), "Name the file by its absolute path");
+    let normalized = vendetta_media::video::normalize_path(path);
+    let reply = matching_reply_text(
+        control,
+        &args.id,
+        &args.anchor,
+        args.message_id.as_deref(),
+        args.cursor.as_deref(),
+    )?
+    .context("not_linked: reply not found in this agent's transcript")?;
+    let kind = linked_kind_in_reply(&reply, &agent.cwd, &normalized)
+        .context("not_linked: path is not linked in the referenced reply")?;
 
     let refuse = |size: u64, refusal: Refusal| -> Result<Value> {
         Ok(serde_json::to_value(wire::AgentFile {
@@ -244,17 +258,21 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
         Err(refusal) => return refuse(0, refusal),
     };
     let size = before.len();
-    let max_bytes = args
-        .max_bytes
-        .unwrap_or(vendetta_media::video::MAX_VIDEO_BYTES)
-        .min(vendetta_media::video::MAX_VIDEO_BYTES);
-    if size > max_bytes {
-        let refusal = if size > vendetta_media::video::MAX_VIDEO_BYTES {
-            Refusal::TooLarge
-        } else {
-            Refusal::TooLargeHere
-        };
-        return refuse(size, refusal);
+    let (kind_limit, kind_over) = match kind {
+        Linked::File => (vendetta_media::file::MAX_FILE_BYTES, Refusal::FileTooLarge),
+        Linked::Video | Linked::Audio => {
+            (vendetta_media::video::MAX_VIDEO_BYTES, Refusal::TooLarge)
+        }
+        Linked::Subtitles => (
+            vendetta_media::subtitles::MAX_BYTES as u64,
+            Refusal::FileTooLarge,
+        ),
+    };
+    if size > kind_limit {
+        return refuse(size, kind_over);
+    }
+    if args.max_bytes.is_some_and(|limit| size > limit) {
+        return refuse(size, Refusal::TooLargeHere);
     }
     let stamp = |meta: &std::fs::Metadata| {
         format!(
@@ -273,6 +291,9 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
         .is_some_and(|expected| expected != initial)
     {
         return refuse(size, Refusal::Unreadable);
+    }
+    if let Err(refusal) = probe_linked_file(kind, path, &mut file, size) {
+        return refuse(size, refusal);
     }
     ensure!(args.offset <= size, "Offset past end of file");
     if file.seek(SeekFrom::Start(args.offset)).is_err() {
@@ -297,6 +318,160 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
         stamp: Some(initial),
         refusal: None,
     })?)
+}
+
+fn matching_reply_text(
+    control: &mut Control,
+    id: &str,
+    anchor: &str,
+    message_id: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<Option<String>> {
+    const MAX_REPLY_TEXT: usize = 256 * 1024;
+    let (provider, session_id, conversation, hint) = control.message_target(id)?;
+    let matches = |text: &str, msg_id: Option<&str>| {
+        if vendetta_protocol::reference::reply_anchor(text) == anchor {
+            return true;
+        }
+        message_id.is_some()
+            && message_id == msg_id
+            && text.len() > MAX_REPLY_TEXT
+            && {
+                let mut cut = text.to_owned();
+                let said = format!(
+                    "\n\n_Cut here: the reply was {} KiB, past the {} KiB a reply carries; the rest is in the agent's terminal._",
+                    cut.len().div_ceil(1024),
+                    MAX_REPLY_TEXT / 1024
+                );
+                let mut end = MAX_REPLY_TEXT.saturating_sub(said.len());
+                while !cut.is_char_boundary(end) {
+                    end -= 1;
+                }
+                cut.truncate(end);
+                cut.push_str(&said);
+                vendetta_protocol::reference::reply_anchor(&cut) == anchor
+            }
+    };
+    if let Some(cursor) = cursor {
+        let read = transcripts::read(
+            &provider,
+            &session_id,
+            &conversation,
+            hint.as_deref(),
+            Some(cursor),
+            None,
+        )?;
+        if let Some(found) = read
+            .messages
+            .into_iter()
+            .find(|message| matches(&message.text, Some(&message.id)))
+        {
+            return Ok(Some(found.text));
+        }
+    }
+    if let Some(entries) = transcripts::history_of(
+        &provider,
+        &session_id,
+        hint.as_deref(),
+        transcripts::MAX_HISTORY_ENTRIES,
+        transcripts::HistoryContent::default(),
+    )? && let Some(found) = entries.into_iter().rev().find(|entry| {
+        !entry.owner
+            && !entry.response
+            && entry.anchor.is_some()
+            && (entry.anchor.as_deref() == Some(anchor) || matches(&entry.text, None))
+    }) {
+        return Ok(Some(found.text));
+    }
+    Ok(None)
+}
+
+fn linked_kind_in_reply(
+    reply: &str,
+    cwd: &str,
+    requested: &std::path::Path,
+) -> Option<vendetta_media::video::Linked> {
+    let base = (!cwd.is_empty()).then(|| std::path::Path::new(cwd));
+    for reference in vendetta_media::video::media_references(reply) {
+        let Some((kind, path)) = vendetta_media::video::media_reference_path(&reference.target)
+        else {
+            continue;
+        };
+        let resolved = if path.is_absolute() {
+            path
+        } else if let Some(base) = base {
+            base.join(path)
+        } else {
+            continue;
+        };
+        if vendetta_media::video::normalize_path(&resolved) == requested {
+            return Some(kind);
+        }
+    }
+    None
+}
+
+fn probe_linked_file(
+    kind: vendetta_media::video::Linked,
+    path: &std::path::Path,
+    file: &mut std::fs::File,
+    size: u64,
+) -> std::result::Result<(), vendetta_media::video::Refusal> {
+    use std::io::{Read, Seek, SeekFrom};
+    use vendetta_media::video::{Linked, Refusal};
+    match kind {
+        Linked::File => vendetta_media::file::probe(path, file, size)
+            .map(|_| ())
+            .map_err(|_| Refusal::UnsupportedFile),
+        Linked::Audio => vendetta_media::video::probe_linked(Linked::Audio, file, size)
+            .map(|_| ())
+            .map_err(|_| Refusal::UnsupportedAudio),
+        Linked::Video => {
+            if vendetta_media::video::probe_linked(Linked::Video, file, size).is_ok() {
+                return Ok(());
+            }
+            if file.seek(SeekFrom::Start(0)).is_err() {
+                return Err(Refusal::Unreadable);
+            }
+            let mut head = [0u8; 16];
+            let n = file.read(&mut head).map_err(|_| Refusal::Unreadable)?;
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase());
+            let container_ok = match ext.as_deref() {
+                Some("mp4" | "m4v" | "mov") => n >= 8 && &head[4..8] == b"ftyp",
+                Some("webm" | "mkv") => n >= 4 && head[..4] == [0x1a, 0x45, 0xdf, 0xa3],
+                Some("avi") => n >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"AVI ",
+                _ => false,
+            };
+            if container_ok {
+                Ok(())
+            } else {
+                Err(Refusal::Unsupported)
+            }
+        }
+        Linked::Subtitles => {
+            if size > vendetta_media::subtitles::MAX_BYTES as u64 {
+                return Err(Refusal::FileTooLarge);
+            }
+            if file.seek(SeekFrom::Start(0)).is_err() {
+                return Err(Refusal::Unreadable);
+            }
+            let mut raw = Vec::with_capacity(size as usize);
+            file.read_to_end(&mut raw)
+                .map_err(|_| Refusal::Unreadable)?;
+            let vtt = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("vtt"));
+            if vendetta_media::subtitles::parse(&raw, vtt, u32::MAX).is_ok() {
+                Ok(())
+            } else {
+                Err(Refusal::UnsupportedFile)
+            }
+        }
+    }
 }
 
 fn read_agent_progress(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {

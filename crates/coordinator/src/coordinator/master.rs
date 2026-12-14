@@ -56,7 +56,9 @@ impl Master {
     pub fn resolve(&self, registry: &Registry) -> Option<MasterWorker> {
         let records = registry.records();
         let rules = self.placement.lock().unwrap().clone();
-        let allowed = |record: &&super::registry::Record| allows(&rules, record);
+        let allowed = |record: &&super::registry::Record| {
+            record.provisioned_by.is_none() && allows(&rules, record)
+        };
         let chosen = match self.configured() {
             Some(name) => {
                 let named = records.iter().find(|record| record.name == name)?;

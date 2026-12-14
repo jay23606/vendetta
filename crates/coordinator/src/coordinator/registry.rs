@@ -433,6 +433,16 @@ impl Registry {
             .any(|record| record.id == id && record.provisioned_by.is_some())
     }
 
+    /// Whether worker `id` is enrolled directly as one of the owner's workers
+    /// (not provisioned on another host).
+    pub fn is_owner_worker(&self, id: &str) -> bool {
+        self.records
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|record| record.id == id && record.provisioned_by.is_none())
+    }
+
     /// Refuses `what` for worker `id` when it runs on a host another worker
     /// made: such a worker is never sealed a synced credential, granted a
     /// lease, nor makes hosts itself.

@@ -1285,3 +1285,40 @@ fn overview_peek_prunes_last_replies_to_seen_keys() {
     assert!(control.last_replies.contains_key("kept-id"));
     assert!(!control.last_replies.contains_key("stale-conv"));
 }
+
+#[test]
+fn read_agent_file_requires_owner_even_over_coordinator_link() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut non_owner = Control::new(host)
+        .peer(std::process::id())
+        .supervised(|| false)
+        .coordinator_link(true);
+    let refused = non_owner
+        .call(
+            "read_agent_file",
+            json!({"id": "any", "anchor": "x", "path": "/etc/passwd"}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(refused.starts_with("owner_only:"), "{refused}");
+
+    // Sandbox agent handle is refused with sandbox_unsupported.
+    let (_dir2, mut owner_control) = plugin_control(true);
+    let sandbox_id =
+        owner_control.sandbox_handle(vendetta_people::people::sandboxes::route::Target {
+            sandbox: "box".into(),
+            key: "k".into(),
+            history: false,
+        });
+    let sandboxed = owner_control
+        .call(
+            "read_agent_file",
+            json!({"id": sandbox_id, "anchor": "x", "path": "/tmp/doc.md"}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(sandboxed.starts_with("sandbox_unsupported:"), "{sandboxed}");
+}

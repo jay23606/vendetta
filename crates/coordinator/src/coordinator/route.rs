@@ -163,10 +163,16 @@ impl Router {
     }
 
     /// A call from worker `caller` on a channel it opened.
-    pub fn handle(&self, caller: &str, method: &str, params: Value) -> Result<Value> {
+    pub fn handle(
+        &self,
+        caller: &str,
+        owner_caller: bool,
+        method: &str,
+        params: Value,
+    ) -> Result<Value> {
         match method {
             "fleet_list" => self.list(caller, params),
-            "fleet_call" => self.call(params),
+            "fleet_call" => self.call(owner_caller, params),
             "fleet_create" => self.create(caller, params),
             "fleet_schedule" => self.schedule(caller, params),
             "fleet_host" => self.host(params),
@@ -231,7 +237,7 @@ impl Router {
 
     /// A call about one worker's agent or entry, named by its wrapped `key`:
     /// a handle in its arguments is that worker's own for it again.
-    fn call(&self, params: Value) -> Result<Value> {
+    fn call(&self, owner_caller: bool, params: Value) -> Result<Value> {
         let key = params["key"].as_str().context("fleet_call names a key")?;
         let (id, inner) =
             worker_identity(key).with_context(|| format!("Not a worker's key: {key}"))?;
@@ -242,6 +248,7 @@ impl Router {
             method != "hello" && !method.starts_with("fleet_") && method != "proxy_call",
             "Not a call for an agent: {method}"
         );
+        enforce_call_policy(owner_caller, method)?;
         let history = params["history"] == true;
         let mut args = params.get("params").cloned().unwrap_or_else(|| json!({}));
         unwrap_keys(id, &mut args)?;
@@ -383,6 +390,36 @@ pub(crate) const HOST_CALLS: &[&str] = &[
 /// What one worker asks of another's schedule.
 pub(crate) const SCHEDULE_CALLS: &[&str] = &["run_schedule", "trigger_schedule"];
 
+/// Caller policy for methods routed by [`Router::call`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CallerPolicy {
+    /// Any enrolled worker may call this method.
+    AnyWorker,
+    /// Only the owner's own enrolled workers (never provisioned hosts).
+    OwnerWorkerOnly,
+}
+
+fn call_policy(method: &str) -> CallerPolicy {
+    match method {
+        "read_agent_file"
+        | "read_agent_file_image"
+        | "stage_agent_file"
+        | "answer_agent_approval"
+        | "answer_agent_dialog"
+        | "screen"
+        | "resume_agent" => CallerPolicy::OwnerWorkerOnly,
+        _ => CallerPolicy::AnyWorker,
+    }
+}
+
+fn enforce_call_policy(owner_caller: bool, method: &str) -> Result<()> {
+    anyhow::ensure!(
+        owner_caller || call_policy(method) != CallerPolicy::OwnerWorkerOnly,
+        "owner_only: {method} is only for the owner's workers"
+    );
+    Ok(())
+}
+
 /// The keys `args` names, each worker `id`'s own again; another's is refused.
 fn unwrap_keys(id: &str, args: &mut Value) -> Result<()> {
     let unwrap = |key: &mut String| -> Result<()> {
@@ -443,5 +480,34 @@ mod tests {
         );
         assert!(entry.get("image_refs").is_none());
         assert_eq!(entry["cwd"], json!("/w"));
+    }
+
+    #[test]
+    fn fleet_call_enforces_owner_only_policy() {
+        let router = Router::default();
+        let inner = vendetta_protocol::conversation_key("boot", "claude", 7, "11", "session");
+        let key = worker_key("00112233aabbccdd", &inner).unwrap();
+        let error = router
+            .handle(
+                "provisioned-vm",
+                false,
+                "fleet_call",
+                json!({"key": key, "method": "read_agent_file", "params": {"id": "a", "anchor": "x", "path": "/etc/passwd"}}),
+            )
+            .unwrap_err();
+        assert!(format!("{error:#}").starts_with("owner_only:"), "{error:#}");
+        // Non-owner worker still fails at lookup rather than policy for AnyWorker methods.
+        let unlinked = router
+            .handle(
+                "provisioned-vm",
+                false,
+                "fleet_call",
+                json!({"key": key, "method": "agent_info", "params": {"id": "a"}}),
+            )
+            .unwrap_err();
+        assert!(
+            format!("{unlinked:#}").starts_with("worker_unreachable:"),
+            "{unlinked:#}"
+        );
     }
 }

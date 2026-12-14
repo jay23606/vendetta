@@ -501,7 +501,7 @@ fn linked_sandboxes(
     let Ok(listed) =
         coordinator
             .router
-            .handle("", "fleet_list", json!({"method": "list_sandboxes"}))
+            .handle("", true, "fleet_list", json!({"method": "list_sandboxes"}))
     else {
         return Default::default();
     };
@@ -855,7 +855,8 @@ fn worker_call(coordinator: &Coordinator, id: &str, method: &str, params: Value)
         return super::plugins::chats_deleted(coordinator, id, &params);
     }
     if method.starts_with("fleet_") {
-        return coordinator.router.handle(id, method, params);
+        let owner_caller = coordinator.registry.is_owner_worker(id);
+        return coordinator.router.handle(id, owner_caller, method, params);
     }
     if method.starts_with("shared_") {
         return coordinator

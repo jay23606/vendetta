@@ -212,9 +212,13 @@ fn pick(coordinator: &Coordinator) -> Option<(String, Arc<super::link::Link>)> {
     }
     let mut records = coordinator.registry.records();
     records.sort_by_key(|record| record.enrolled_ms);
-    records
-        .into_iter()
-        .find_map(|record| Some((record.id.clone(), linked(&record.id)?)))
+    records.into_iter().find_map(|record| {
+        record
+            .provisioned_by
+            .is_none()
+            .then(|| linked(&record.id).map(|link| (record.id.clone(), link)))
+            .flatten()
+    })
 }
 
 /// Whether relayed plugin `plugin` speaks for the owner's devices, as setting a worker's icon
