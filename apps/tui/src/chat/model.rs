@@ -821,12 +821,7 @@ impl Model {
         }
         // Shown moved at once; the server's moved list follows before the reply.
         let moving: Vec<&str> = topics.iter().map(String::as_str).collect();
-        for section in &mut self.chat.state.list.sections {
-            let depths: Vec<u32> = section.rows.iter().map(|row| row.depth).collect();
-            let keys: Vec<&str> = section.rows.iter().map(|row| row.topic.as_str()).collect();
-            let order = vendetta_list_order::moved(&depths, &keys, &moving);
-            section.rows = order.iter().map(|&i| section.rows[i].clone()).collect();
-        }
+        self.chat.state.list = vendetta_kit::chat_list::moved(&self.chat.state.list, &moving);
         let id = self.next_id("req");
         self.outbox.push(json!({
             "type": "agents",

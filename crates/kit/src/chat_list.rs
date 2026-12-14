@@ -61,6 +61,23 @@ pub fn shown(list: &ChatList, hidden: &[&str], groups: &[(&str, Option<&str>)]) 
     }
 }
 
+/// The rows a reorder may move a row among, by index: list-order's.
+pub use vendetta_list_order::siblings;
+
+/// The list as a reorder shows it before the server's comes back: in each
+/// section, `topics`, siblings in the order asked, each with the rows beneath
+/// it, take the places their blocks held.
+pub fn moved(list: &ChatList, topics: &[&str]) -> ChatList {
+    let mut list = list.clone();
+    for section in &mut list.sections {
+        let depths: Vec<u32> = section.rows.iter().map(|r| r.depth).collect();
+        let keys: Vec<&str> = section.rows.iter().map(|r| r.topic.as_str()).collect();
+        let order = order::moved(&depths, &keys, topics);
+        section.rows = order.iter().map(|&i| section.rows[i].clone()).collect();
+    }
+    list
+}
+
 /// What a search reads of a chat.
 #[derive(Clone, Debug, Default)]
 pub struct SearchChat<'a> {
@@ -150,6 +167,7 @@ pub fn read_all(list: &ChatList, everyone: &[&str]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::KitBand;
 
     fn fixture() -> serde_json::Value {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -259,5 +277,37 @@ mod tests {
     #[test]
     fn chats_is_the_wires() {
         assert_eq!(order::CHATS, vendetta_app_wire::CHATS);
+    }
+
+    #[test]
+    fn a_reorder_moves_the_lists_blocks_and_a_master_covers_itself() {
+        let row = |topic: &str, depth: u32| ListRow {
+            topic: topic.into(),
+            depth,
+            band: vendetta_app_wire::ListBand::Live,
+            managed_by: None,
+            elsewhere: false,
+        };
+        let list = ChatList {
+            master: Some("boss".into()),
+            sections: vec![ListSection {
+                id: "g".into(),
+                title: "g".into(),
+                rows: vec![row("a", 0), row("m", 1), row("b", 0)],
+            }],
+        };
+        let topics = |list: &ChatList| -> Vec<String> {
+            list.sections[0]
+                .rows
+                .iter()
+                .map(|r| r.topic.clone())
+                .collect()
+        };
+        assert_eq!(topics(&moved(&list, &["b", "a"])), ["b", "a", "m"]);
+        assert_eq!(
+            siblings(&[(0, None::<KitBand>), (1, None), (0, None)], 2),
+            [0, 2]
+        );
+        assert_eq!(read_covers(&list, &["boss", "a"], &[]), ["boss", "a", "m"]);
     }
 }

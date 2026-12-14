@@ -3,7 +3,7 @@
 //! the tree.
 
 use super::*;
-use vendetta_kit::tree::KitBand;
+use vendetta_list_order::Band as KitBand;
 use vendetta_protocol::rpc::teams::{GetListOrder, ListOrder, Pins, SetPin};
 
 /// The owner's pins, as `pins` reads them, and the worker's list order.

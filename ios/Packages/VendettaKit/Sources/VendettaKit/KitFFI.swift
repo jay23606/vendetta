@@ -6977,6 +6977,80 @@ public func FfiConverterTypeKitSearchChat_lower(_ value: KitSearchChat) -> RustB
 
 
 /**
+ * A row as a reorder reads it, for [`list_siblings`]: its depth and band,
+ * none counting as one with each other.
+ */
+public struct KitSiblingRow {
+    public var depth: UInt32
+    public var band: KitBand?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(depth: UInt32, band: KitBand?) {
+        self.depth = depth
+        self.band = band
+    }
+}
+
+#if compiler(>=6)
+extension KitSiblingRow: Sendable {}
+#endif
+
+
+extension KitSiblingRow: Equatable, Hashable {
+    public static func ==(lhs: KitSiblingRow, rhs: KitSiblingRow) -> Bool {
+        if lhs.depth != rhs.depth {
+            return false
+        }
+        if lhs.band != rhs.band {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(depth)
+        hasher.combine(band)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitSiblingRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitSiblingRow {
+        return
+            try KitSiblingRow(
+                depth: FfiConverterUInt32.read(from: &buf), 
+                band: FfiConverterOptionTypeKitBand.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitSiblingRow, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.depth, into: &buf)
+        FfiConverterOptionTypeKitBand.write(value.band, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitSiblingRow_lift(_ buf: RustBuffer) throws -> KitSiblingRow {
+    return try FfiConverterTypeKitSiblingRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitSiblingRow_lower(_ value: KitSiblingRow) -> RustBuffer {
+    return FfiConverterTypeKitSiblingRow.lower(value)
+}
+
+
+/**
  * Simple mode's chats of a section: each once, newest first, and which
  * show before "Show N more".
  */
@@ -9292,24 +9366,13 @@ extension GroupPlace: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
- * The groups a project's agents, and each team's members, are listed in,
- * top to bottom (docs/protocol.md, List order). A row is in the first that
- * matches; a manual reorder moves it only among its group's siblings.
+ * The band a row sorts in, list-order's, as the bindings name it.
  */
 
 public enum KitBand {
     
-    /**
-     * In the owner's pins.
-     */
     case pinned
-    /**
-     * A project file declares it.
-     */
     case declared
-    /**
-     * Any other not exited, or one this device is resuming.
-     */
     case live
     case exited
 }
@@ -10998,6 +11061,31 @@ fileprivate struct FfiConverterSequenceTypeKitSearchChat: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitSiblingRow: FfiConverterRustBuffer {
+    typealias SwiftType = [KitSiblingRow]
+
+    public static func write(_ value: [KitSiblingRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitSiblingRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitSiblingRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitSiblingRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitSiblingRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitTaskKey: FfiConverterRustBuffer {
     typealias SwiftType = [KitTaskKey]
 
@@ -11676,6 +11764,18 @@ public func latestLine(text: String) -> String  {
 })
 }
 /**
+ * The list as a reorder shows it before the server's comes back: `topics`,
+ * siblings in the order asked, with their teams, in their blocks' places.
+ */
+public func listMoved(list: KitChatList, topics: [String]) -> KitChatList  {
+    return try!  FfiConverterTypeKitChatList_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_list_moved(
+        FfiConverterTypeKitChatList_lower(list),
+        FfiConverterSequenceString.lower(topics),$0
+    )
+})
+}
+/**
  * What Mark all as read covers: the Master, every row, then `everyone` else.
  */
 public func listReadAll(list: KitChatList, everyone: [String]) -> [String]  {
@@ -11724,6 +11824,18 @@ public func listShown(list: KitChatList, hidden: [String], groups: [KitTopicGrou
         FfiConverterTypeKitChatList_lower(list),
         FfiConverterSequenceString.lower(hidden),
         FfiConverterSequenceTypeKitTopicGroup.lower(groups),$0
+    )
+})
+}
+/**
+ * The rows a reorder may move the row at `at` among, by index, itself
+ * included: of its depth beneath the same row, in its band.
+ */
+public func listSiblings(rows: [KitSiblingRow], at: UInt32) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_list_siblings(
+        FfiConverterSequenceTypeKitSiblingRow.lower(rows),
+        FfiConverterUInt32.lower(at),$0
     )
 })
 }
@@ -13369,6 +13481,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_latest_line() != 11857) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_list_moved() != 56665) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_list_read_all() != 40754) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13379,6 +13494,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_list_shown() != 56663) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_list_siblings() != 44457) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_logins_models() != 61550) {

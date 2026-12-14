@@ -1333,6 +1333,60 @@ pub fn list_read_covers(json: &str) -> Vec<String> {
     crate::chat_list::read_covers(&input.list, &chats, &projects)
 }
 
+/// The rows a reorder may move the row at `at` among: `{rows: [{depth,
+/// band?}], at}` in, indices out, itself included.
+#[wasm_bindgen(js_name = listSiblings)]
+pub fn list_siblings(json: &str) -> Vec<u32> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        #[serde(default)]
+        depth: u32,
+        #[serde(default)]
+        band: Option<String>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Input {
+        #[serde(default)]
+        rows: Vec<Row>,
+        #[serde(default)]
+        at: usize,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return Vec::new();
+    };
+    let rows: Vec<(u32, Option<crate::tree::KitBand>)> = input
+        .rows
+        .iter()
+        .map(|row| {
+            (
+                row.depth,
+                row.band.as_deref().and_then(crate::tree::KitBand::parse),
+            )
+        })
+        .collect();
+    crate::chat_list::siblings(&rows, input.at)
+        .into_iter()
+        .map(|i| i as u32)
+        .collect()
+}
+
+/// The list as a reorder shows it before the server's comes back: `{list,
+/// topics}` in, the wire `list` out.
+#[wasm_bindgen(js_name = listMoved)]
+pub fn list_moved(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        topics: Vec<String>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    let topics: Vec<&str> = input.topics.iter().map(String::as_str).collect();
+    serde_json::to_string(&crate::chat_list::moved(&input.list, &topics)).unwrap_or_default()
+}
+
 /// What Mark all as read covers: `{list, everyone: [topic]}` in, topic IDs
 /// out: the Master, every row, then the rest.
 #[wasm_bindgen(js_name = listReadAll)]

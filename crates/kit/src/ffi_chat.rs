@@ -699,6 +699,17 @@ pub fn list_shown(
     ))
 }
 
+use crate::tree::KitBand;
+
+/// The band a row sorts in, list-order's, as the bindings name it.
+#[uniffi::remote(Enum)]
+pub enum KitBand {
+    Pinned,
+    Declared,
+    Live,
+    Exited,
+}
+
 /// What a search reads of a chat, for [`list_search`].
 #[derive(uniffi::Record)]
 pub struct KitSearchChat {
@@ -747,6 +758,37 @@ pub fn list_read_covers(
     let chats: Vec<&str> = chats.iter().map(String::as_str).collect();
     let projects: Vec<&str> = projects.iter().map(String::as_str).collect();
     crate::chat_list::read_covers(&wire::ChatList::from(&list), &chats, &projects)
+}
+
+/// A row as a reorder reads it, for [`list_siblings`]: its depth and band,
+/// none counting as one with each other.
+#[derive(uniffi::Record)]
+pub struct KitSiblingRow {
+    pub depth: u32,
+    pub band: Option<crate::tree::KitBand>,
+}
+
+/// The rows a reorder may move the row at `at` among, by index, itself
+/// included: of its depth beneath the same row, in its band.
+#[uniffi::export]
+pub fn list_siblings(rows: Vec<KitSiblingRow>, at: u32) -> Vec<u32> {
+    let rows: Vec<(u32, Option<crate::tree::KitBand>)> =
+        rows.iter().map(|row| (row.depth, row.band)).collect();
+    crate::chat_list::siblings(&rows, at as usize)
+        .into_iter()
+        .map(|i| i as u32)
+        .collect()
+}
+
+/// The list as a reorder shows it before the server's comes back: `topics`,
+/// siblings in the order asked, with their teams, in their blocks' places.
+#[uniffi::export]
+pub fn list_moved(list: KitChatList, topics: Vec<String>) -> KitChatList {
+    let topics: Vec<&str> = topics.iter().map(String::as_str).collect();
+    KitChatList::from(&crate::chat_list::moved(
+        &wire::ChatList::from(&list),
+        &topics,
+    ))
 }
 
 /// What Mark all as read covers: the Master, every row, then `everyone` else.

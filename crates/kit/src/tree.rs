@@ -58,44 +58,9 @@ pub struct KitTreeRow {
     pub band: Option<KitBand>,
 }
 
-/// The groups a project's agents, and each team's members, are listed in,
-/// top to bottom (docs/protocol.md, List order). A row is in the first that
-/// matches; a manual reorder moves it only among its group's siblings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum KitBand {
-    /// In the owner's pins.
-    Pinned,
-    /// A project file declares it.
-    Declared,
-    /// Any other not exited, or one this device is resuming.
-    #[default]
-    Live,
-    Exited,
-}
-
-impl KitBand {
-    /// Its name on the web: `pinned`, `declared`, `live`, `exited`.
-    pub fn name(self) -> &'static str {
-        match self {
-            KitBand::Pinned => "pinned",
-            KitBand::Declared => "declared",
-            KitBand::Live => "live",
-            KitBand::Exited => "exited",
-        }
-    }
-
-    /// Reads `name`'s names; anything else is none.
-    pub fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "pinned" => KitBand::Pinned,
-            "declared" => KitBand::Declared,
-            "live" => KitBand::Live,
-            "exited" => KitBand::Exited,
-            _ => return None,
-        })
-    }
-}
+/// The groups a project's agents, and each team's members, are listed in:
+/// list-order's.
+pub use vendetta_list_order::Band as KitBand;
 
 impl KitTreeRow {
     /// The row's chat, as an index into the topics given.

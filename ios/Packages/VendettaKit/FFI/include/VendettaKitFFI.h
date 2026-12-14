@@ -636,6 +636,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_kit_version(RustCallStatus *_Nonnull out_
 RustBuffer uniffi_vendetta_kit_fn_func_latest_line(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_MOVED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_MOVED
+RustBuffer uniffi_vendetta_kit_fn_func_list_moved(RustBuffer list, RustBuffer topics, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_READ_ALL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_READ_ALL
 RustBuffer uniffi_vendetta_kit_fn_func_list_read_all(RustBuffer list, RustBuffer everyone, RustCallStatus *_Nonnull out_status
@@ -654,6 +659,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_list_search(RustBuffer list, RustBuffer c
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SHOWN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SHOWN
 RustBuffer uniffi_vendetta_kit_fn_func_list_shown(RustBuffer list, RustBuffer hidden, RustBuffer groups, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SIBLINGS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LIST_SIBLINGS
+RustBuffer uniffi_vendetta_kit_fn_func_list_siblings(RustBuffer rows, uint32_t at, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_MODELS
@@ -1859,6 +1869,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_latest_line(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_MOVED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_MOVED
+uint16_t uniffi_vendetta_kit_checksum_func_list_moved(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_READ_ALL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_READ_ALL
 uint16_t uniffi_vendetta_kit_checksum_func_list_read_all(void
@@ -1880,6 +1896,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_list_search(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SHOWN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SHOWN
 uint16_t uniffi_vendetta_kit_checksum_func_list_shown(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SIBLINGS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LIST_SIBLINGS
+uint16_t uniffi_vendetta_kit_checksum_func_list_siblings(void
     
 );
 #endif
