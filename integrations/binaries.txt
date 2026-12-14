@@ -47,6 +47,7 @@ bin vendetta-github
 bin vendetta-dashboard
 bin vendetta-pictures
 bin vendetta-resources
+bin vendetta-usage
 bin vendetta-diff
 bin vendetta-apps
 bin vendetta-proton-pass

@@ -1,0 +1,16 @@
+{
+  "icon": {
+    "symbol": "chart"
+  },
+  "id": "usage",
+  "label": "Usage",
+  "on": {
+    "page": "usage"
+  },
+  "order": 45,
+  "slot": "nav",
+  "status": {
+    "text": "84%",
+    "tone": "ask"
+  }
+}

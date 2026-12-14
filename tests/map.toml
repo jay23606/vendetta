@@ -1656,6 +1656,13 @@ before = ["itest"]
 note = "Agents by scope need systemd's user manager; skipped without."
 
 [[test]]
+run = "python3 tests/usage.py"
+tier = "nightly"
+paths = ["plugins/usage/**", "tests/usage.py"]
+before = ["itest"]
+note = "An owned worker supervises vendetta-usage; checks nav, Claude/omp caches, expired-window filtering, refresh, and zero leaked secrets."
+
+[[test]]
 run = "python3 tests/desktop_alerts.py"
 tier = "nightly"
 paths = ["plugins/desktop-alerts/**", "src/worker/alerts.rs", "src/worker/notifications.rs", "tests/desktop_alerts.py", "crates/base/src/settings/notifications.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]

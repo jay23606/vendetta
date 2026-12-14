@@ -440,6 +440,10 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.tools.upstreams.NAME] url` | string |  |  | An HTTP server's address; it wins over `command`. |
 | `[plugins.tools.upstreams.NAME.env.NAME]` | string |  |  | Environment variables a stdio server starts with. |
 | `[plugins.tools.upstreams.NAME.token]` | table |  |  | The token an HTTP server takes: `{ secret = "pass://Vault/Item" }`, `{ env = "..." }`, or `{ command = [...] }`. |
+| `[plugins.usage]` | table |  | some | The apps' Usage page: provider limits, quotas, shared login shares, and top token consumers. |
+| `[plugins.usage] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
+| `[plugins.usage] enabled` | boolean | `true` | yes | Run the plugin. |
+| `[plugins.usage] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
 | `[plugins.voice-brain]` | table |  | some | A voice call's brain: the model that decides what the voice says, from the agent's work. |
 | `[plugins.voice-brain] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
 | `[plugins.voice-brain] effort` | string | `"low"` | yes | How hard the model thinks; with a harness other than Claude, that harness's own default when unset. |

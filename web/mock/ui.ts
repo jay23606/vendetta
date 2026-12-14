@@ -19,6 +19,7 @@ import { pluginsAct, pluginsContributions, pluginsPage, pluginsRoute } from "./p
 import { resetTools, toolsAct, toolsContributions, toolsHooks, toolsPage, toolsRoute } from "./tools";
 import { appsAction, appsContributions, appsPageOf, resetApps } from "./apps";
 import { resetResources, resourcesContributions, resourcesHooks, resourcesOverview, resourcesPage, resourcesRoute } from "./resources";
+import { resetUsage, usageAction, usageContributions, usageHooks, usagePage, usageRoute } from "./usage";
 
 const PROBLEM: Record<string, string> = { failed: "Last run failed", uncertain: "Last run uncertain", recovery: "Needs recovery" };
 const LANES = [
@@ -51,6 +52,7 @@ export function resetUi() {
   resetTools();
   resetApps();
   resetResources();
+  resetUsage();
 }
 
 const keyOf = (a: J): string => a.conversation_key || a.id;
@@ -239,7 +241,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
 
 /** Every contribution, each with its plugin. */
 /** The letters the worker gives these pages with the web's default keys (src/plugins/page_letters.rs). */
-const LETTERS: Record<string, string> = { "apps/apps": "j", "diff/changes": "g", "forges/forges": "i", "resources/resources": "f" };
+const LETTERS: Record<string, string> = { "apps/apps": "j", "diff/changes": "g", "forges/forges": "i", "resources/resources": "f", "usage/usage": "d" };
 
 export function contributions(): J[] {
   return listed().map((c) => (LETTERS[`${c.plugin}/${c.id}`] && c.slot === "nav" ? { ...c, letter: LETTERS[`${c.plugin}/${c.id}`] } : c));
@@ -259,6 +261,7 @@ function listed(): J[] {
     ...pluginsContributions(),
     ...toolsContributions(),
     ...resourcesContributions(),
+    ...usageContributions(),
     ...(custom.contributions?.() ?? []),
   ];
 }
@@ -282,6 +285,7 @@ function builtPage(plugin: string, page: string) {
   if (plugin === "forges") return forgesPage(page);
   if (plugin === "apps") return appsPageOf(page);
   if (plugin === "resources") return resourcesPage(page);
+  if (plugin === "usage") return usagePage(page);
   // The worker's own Settings page (mock/secrets.ts).
   if (plugin === "vendetta" && page === "secrets") return secretsPage();
   if (plugin === "vendetta" && page === "workflows") return workflowsPage();
@@ -347,6 +351,7 @@ connections.hooks.changed = worldChanged;
 secretsHooks.changed = worldChanged;
 toolsHooks.changed = worldChanged;
 resourcesHooks.changed = worldChanged;
+usageHooks.changed = worldChanged;
 
 /** The `on` a `ui_action` runs: the node's (a page's) or the contribution's, its `actions[item]`, then its `ask.choices[choice]`. */
 function publishedOn(frame: J): J | undefined {
@@ -386,6 +391,10 @@ export function handleUi(ws: any, frame: J): boolean {
       }
       if (frame.plugin === "forges") {
         out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...forgesAction(frame) }));
+        return true;
+      }
+      if (frame.plugin === "usage") {
+        out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...usageAction(frame) }));
         return true;
       }
       if (frame.plugin === "apps") {
@@ -475,6 +484,10 @@ export function uiRoute(url: URL): Response | undefined {
   const diff = diffRoute(url);
   if (diff) return diff;
   if (resourcesRoute(url)) {
+    worldChanged();
+    return new Response("ok");
+  }
+  if (usageRoute(url)) {
     worldChanged();
     return new Response("ok");
   }

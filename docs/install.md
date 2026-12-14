@@ -74,7 +74,7 @@ Press Enter to install those, or type names or numbers to switch some first. The
 (Discord, the HUD, voice calls, sandboxes and people, Tailscale, GitHub, forges, Proton
 Pass, ntfy, webhooks, Personal Hub) stay off until you pick them. A group that needs
 another adds it and says so. The core always comes: the worker, every agent harness,
-desktop alerts, scopes, changes, the marketplace, and resources.
+desktop alerts, scopes, changes, the marketplace, resources, and usage.
 
 ```sh
 bash install.sh --yes                       # the defaults, without asking
