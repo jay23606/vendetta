@@ -3,18 +3,22 @@
 
     python3 tests/run.py --changed [BASE]   the gate: what the diff from BASE (default main) needs, light, about a minute
     python3 tests/run.py PATH...            the gate for changing these files
-    python3 tests/run.py --tier deploy [--changed BASE]
-                                            Deploy, once a round: the integration tests, the web e2e, real harnesses,
-                                            containers, VMs, the desktop, and the gate's checks over the whole workspace
-    python3 tests/run.py --tier nightly     every mapped check (--all)
+    python3 tests/run.py --tier deploy --changed LAST
+                                            Deploy, once a round: the gate's checks for the round's diff and the deploy
+                                            smoke, a few minutes
+    python3 tests/run.py --tier nightly     every mapped check (--all); .github/workflows/nightly.yml runs it on
+                                            GitHub's runners in jobs: --hosted --group GROUP --shard K/N
     python3 tests/run.py ... --run          run them through tests/slot, which shares build slots between checkouts
     python3 tests/run.py --check            the map covers every test and its globs match files
     python3 tests/run.py --trend            the last Deploy round against the rounds before it
 
 Each map entry has a `tier`: `gate` (the default), `deploy`, or `nightly`. Paths select from the
 gate, or with `--tier deploy` from the gate and deploy tiers; `--tier nightly` adds every tier.
-With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. The gate and
-Deploy skip `[quarantine]`'s checks, load flakes nightly still runs. A check whose `needs` is one
+With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. Deploy leaves out
+checks with `deploy = false` (the gate ran them on each branch). `--hosted` leaves out those with
+`hosted = false`, which need the owner's host; `--group` keeps one nightly job's checks (run.py's
+GROUPS), `--shard K/N` the Kth of N parts of them by name. The gate and Deploy skip
+`[quarantine]`'s checks, load flakes nightly still runs. A check whose `needs` is one
 program's name (`Swift`, `bwrap`) is skipped, said, where that program is not installed. A check
 that cannot run here now (every monitor asleep) prints `SKIP <why>` and exits 77: listed as
 skipped, not failed.
@@ -22,8 +26,8 @@ skipped, not failed.
 The gate narrows its Rust and web checks to what changed: rustfmt on the changed Rust files;
 clippy and `tests/rust-tests` on the packages holding a changed file and their direct dependents
 (cargo metadata), the whole workspace's clippy alone for Cargo.lock or the workspace manifest;
-the web's unit tests importing a changed web/src file (vitest related). Deploy runs them over
-the whole workspace.
+the web's unit tests importing a changed web/src file (vitest related). Deploy narrows them the
+same way to the round's diff; nightly runs them over the whole workspace.
 
 `--run` times each command: how long it ran, apart from any wait for its slot, and the load
 average as it ended. It prints a summary, slowest first, and appends each timing to
@@ -317,7 +321,7 @@ def narrow_rust(entry, paths):
     """A gate Rust check cut to what the change reaches, or None when it reaches nothing:
     rustfmt on the changed files; clippy and tests on the changed packages and their direct
     dependents (clippy over the whole workspace for Cargo.lock or the workspace manifest, whose
-    tests Deploy runs)."""
+    tests nightly runs)."""
     rust = [path for path in paths if matches(entry, path)]
     if entry['run'] == 'cargo fmt --all --check':
         known = workspace()
@@ -347,7 +351,7 @@ def narrow_rust(entry, paths):
     if clippy:
         return {**entry, 'run': f'cargo clippy --locked --all-targets{flags} -- -D warnings', 'impact': why}
     return {**entry, 'run': entry['run'] + ' --gate' + flags,
-            'impact': why + '; tests of 2 s or more run at Deploy (.config/nextest.toml)'}
+            'impact': why + '; tests of 2 s or more run nightly (.config/nextest.toml)'}
 
 
 def narrow_web(entry, paths):
@@ -625,6 +629,9 @@ def main():
     parser.add_argument('--record-impact', action='store_true',
                         help='the web e2e records what each spec ran into web/e2e/impact.jsonl')
     parser.add_argument('--trend', action='store_true', help='the last Deploy round against the rounds before it')
+    parser.add_argument('--group', choices=GROUPS, help='only the checks of one group (nightly.yml\'s jobs)')
+    parser.add_argument('--shard', type=shard, metavar='K/N', help='only the Kth of N parts of the checks, by name')
+    parser.add_argument('--hosted', action='store_true', help='leave out the checks with `hosted = false`')
     parser.add_argument('paths', nargs='*')
     args = parser.parse_args()
     config = load()
@@ -675,15 +682,28 @@ def main():
                 if entry is None:
                     print('The web e2e: no spec runs what changed (web/e2e/impact.jsonl).')
                     continue
-            elif tier == 'gate' and entry['run'] in RUST_NARROWED:
+            elif tier != 'nightly' and entry['run'] in RUST_NARROWED:
                 entry = narrow_rust(entry, paths)
-            elif tier == 'gate' and entry['run'] == 'cd web && bun run test:related':
+            elif tier != 'nightly' and entry['run'] == 'cd web && bun run test:related':
                 entry = narrow_web(entry, paths)
             elif entry['run'] == SLEEPS:
                 entry = {**entry, 'run': f'{SLEEPS} --base {base}', 'impact': f'the lines added since {base[:10]}'}
             if entry is not None:
                 narrowed.append((entry, why))
         selected = narrowed
+    if tier == 'deploy':
+        selected = [(entry, why) for entry, why in selected if entry.get('deploy') is not False]
+    if args.hosted:
+        for entry, _ in selected:
+            if entry.get('hosted') is False:
+                print(f'Skipped, not on a hosted runner: {entry["run"]}')
+        selected = [(entry, why) for entry, why in selected if entry.get('hosted') is not False]
+    if args.group:
+        selected = [(entry, why) for entry, why in selected if group(entry) == args.group]
+    if args.shard:
+        part, parts = args.shard
+        selected = [pair for index, pair in enumerate(sorted(selected, key=lambda pair: pair[0]['run']))
+                    if index % parts == part - 1]
     befores = []
     for entry, _ in selected:
         for name in entry.get('before', []):
@@ -872,6 +892,34 @@ def missing_program(entry):
     return None if any(shutil.which(command) for command in commands) else needs
 
 
+# The nightly workflow's jobs (.github/workflows/nightly.yml), one group each.
+GROUPS = ('rust', 'web', 'vm', 'containers', 'desktop', 'other')
+
+
+def group(entry):
+    """The nightly job a check runs in: the Rust checks, the web's and website's, the VMs (KVM),
+    the containers (the sandbox image, rootless Podman), the desktop (Kitty), or the rest."""
+    run = entry['run']
+    if run.startswith(('cargo ', 'tests/rust-tests', 'swift ')):
+        return 'rust'
+    if run.startswith(('cd web', 'cd website', 'bun ', 'node ')):
+        return 'web'
+    if entry.get('exclusive') == 'kvm' or '/dev/kvm' in entry.get('needs', ''):
+        return 'vm'
+    if 'sandbox' in entry.get('before', []) or entry.get('dirs') == 'real':
+        return 'containers'
+    if entry.get('exclusive') in ('kitty', 'desktop'):
+        return 'desktop'
+    return 'other'
+
+
+def shard(value):
+    part, _, parts = value.partition('/')
+    if not (part.isdigit() and parts.isdigit() and 1 <= int(part) <= int(parts)):
+        raise argparse.ArgumentTypeError('K/N with 1 <= K <= N')
+    return int(part), int(parts)
+
+
 def without_missing(selected):
     """`selected` less each check whose `needs` names a program not installed here, each said."""
     kept = []
@@ -935,7 +983,7 @@ def over_budget_message(over):
     lines = ['Over the gate\'s budget, in the gate and again alone:']
     lines += [f'  {seconds:.1f} s of {limit:g} s: {command}' for command, seconds, limit in over]
     lines += ['Every member\'s gate runs these. Make each faster: wait on events instead of fixed sleeps, shorten',
-              'the timers it waits out (VENDETTA_TEST_<NAME>_MS), start less. Or move it to Deploy: tier = "deploy"',
+              'the timers it waits out (VENDETTA_TEST_<NAME>_MS), start less. Or move it to nightly: tier = "nightly"',
               'in its tests/map.toml entry (or a larger `budget = SECONDS` there, if the gate needs it).']
     return '\n'.join(lines)
 

@@ -13,11 +13,17 @@
 # paths is run by hand. `test_code = true` also takes Rust test-only files.
 # `tier` is when it runs: "gate" (the default) for every change that needs it, light checks only
 # (formatting, clippy and unit tests of the changed packages and their direct dependents, web types
-# and related unit tests, doc caps), about a minute; "deploy" (every integration test, the web e2e,
-# real harnesses, containers, VMs, the desktop, isim smoke) once per Deploy round
-# (`run.py --tier deploy`), with the gate's checks over the whole workspace; "nightly" only nightly
-# (`run.py --tier nightly`). A check that builds `itest`, spawns a worker, a browser, a container
-# or a VM is never "gate". `core = true` marks the web e2e specs Deploy runs. A gate check (not
+# and related unit tests, doc caps), about a minute; "deploy", once per Deploy round on the round's
+# diff (`run.py --tier deploy --changed LAST`), with the gate's checks for that diff less those with
+# `deploy = false`: a few seconds' smoke that a ship works (the worker on tmux and without it, the
+# owner check, shipped plugins starting, install.sh, the Claude Master and a permission dialog, the
+# coordinator setup, the web's types), and the checks only the owner's host can run (`hosted =
+# false`: a Hyprland session, the iOS tools); "nightly" (every other integration test, the web e2e,
+# real harnesses, containers, VMs, Kitty, PipeWire, the whole workspace's Rust tests) in
+# .github/workflows/nightly.yml on GitHub's runners (`run.py --tier nightly --hosted`). No automated
+# check needs a login: one that does has no paths, run by hand. A check that builds `itest`, spawns
+# a worker, a browser, a container or a VM is never "gate". A deploy check stays in seconds: a slower
+# one is "nightly". `core = true` marks the web e2e's core specs. A gate check (not
 # cargo's) taking over 20 s, or its `budget = SECONDS`, there and again alone, fails the gate.
 # Keep a file's gate checks to about five: a hub file every layer touches names only the checks
 # about it, not every check that passes through it.
@@ -92,12 +98,12 @@ note = "A new worktree's target/debug seeded from a warm one; our crates compile
 
 [[test]]
 run = "python3 tests/slice_podman.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["tests/fixtures/slice/**", "tests/slice_podman.py"]
 
 [[test]]
 run = "python3 tests/slice_docker_virsh.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["tests/fixtures/slice/**", "tests/slice_docker_virsh.py"]
 
 [[test]]
@@ -108,7 +114,8 @@ paths = ["**/*.rs"]
 run = "tests/rust-tests"
 paths = ["**/*.rs", "**/Cargo.toml", "Cargo.lock", "fixtures/**", ".config/nextest.toml"]
 rerun = "tests/rust-tests --failed"
-note = "In the gate, only the packages holding a changed file and their direct dependents (run.py's narrow_rust); a fixture folder, the packages naming it; Cargo.lock or the workspace manifest, none (clippy checks the workspace). Deploy runs the whole workspace."
+deploy = false  # every merged branch ran it in its gate; nightly runs the whole workspace
+note = "In the gate, only the packages holding a changed file and their direct dependents (run.py's narrow_rust); a fixture folder, the packages naming it; Cargo.lock or the workspace manifest, none (clippy checks the workspace). Nightly runs the whole workspace."
 
 [[test]]
 run = "cargo test --workspace --locked --doc"
@@ -197,14 +204,14 @@ note = "The chooser's Chats in an owned tmux server: pairs through the worker's 
 
 [[test]]
 run = "python3 tests/tmux_chats_fleet.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["apps/tui/src/chat/session.rs", "apps/tui/src/chat/list.rs", "apps/tui/src/ui/chat_panel.rs", "apps/tui/src/sandboxes_ui.rs", "crates/coordinator/src/coordinator/status.rs", "crates/coordinator/src/coordinator/mod.rs", "plugins/app/src/app_server/coordinator.rs", "tests/tmux_chats_fleet.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest"]
 note = "The chooser in a linked worker's tmux, on the coordinator's app: A's app_url, and B's chat listed with its worker, opened, and sent to once; B's agent's read-only screen in the switcher's preview, and Alt+v to its chat."
 
 [[test]]
 run = "python3 tests/tmux_input.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["apps/tui/src/preview.rs", "apps/tui/src/ui.rs", "apps/tui/src/keys.rs", "crates/tmux/src/input.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/history.rs", "tests/tmux_input.py"]
 before = ["itest"]
 note = "Also with `--socket` on the live server after installing its documented extended-key settings. Never type into user panes."
@@ -223,31 +230,31 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_session_ui.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["apps/tui/src/session_ui.rs", "apps/tui/src/dialog.rs", "crates/agents/src/terminals/terminal.rs", "crates/tmux/**", "apps/tui/src/ui/event_loop.rs", "tests/tmux_session_ui.py"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_master_focus.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/chooser/navigation.rs", "src/chooser/choosers.rs", "apps/tui/src/terminal.rs", "apps/tui/src/config.rs", "crates/agents/src/agents/master_start.rs", "apps/tui/src/ui/event_loop.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_live.py"
-tier = "deploy"
+tier = "nightly"
 paths = []
 note = "Live integration check: install the current binary first; add `--kitty` for graphics checks. Uses only owned sessions."
 
 [[test]]
 run = "python3 tests/server_bench.py"
-tier = "deploy"
+tier = "nightly"
 paths = []
 note = "The worker's and messaging's costs under an owned load, on the itest build (target/release for steady numbers, named); run before and after a performance change, with --seconds 300 for steady numbers."
 
 [[test]]
 run = "python3 tests/coordinator_bench.py"
-tier = "deploy"
+tier = "nightly"
 paths = []
 note = "What a coordinator link costs a lone worker's listings, on an owned coordinator and worker, after cargo build --profile itest --locked; run before and after a change to the fleet route."
 
@@ -262,14 +269,14 @@ note = "What three open plugin pages of a busy owner's size cost the app plugin,
 
 [[test]]
 run = "python3 tests/tmux_omp_submit.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/control/methods.rs", "crates/agents/src/agents/interactive.rs", "crates/agents/src/agents/prompts.rs", "plugins/harness-omp/integrations/**", "crates/harness/integrations/**", "crates/tmux/src/input.rs", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/coordinator_teams.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/shared.rs", "crates/coordinator/src/coordinator/shared.rs", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/mod.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "src/worker/fleet.rs", "crates/agents/src/agents/teams.rs", "crates/agents/src/agents/mutes.rs", "crates/agents/src/agents/kept.rs", "crates/agents/src/agents/relay.rs", "src/control/methods/teams.rs", "crates/projects/src/scheduling/dispatch.rs", "plugins/webhooks/**", "tests/coordinator_teams.py", "crates/agents/src/agents/deletion.rs", "src/control/methods.rs", "src/control/methods/agents.rs", "tests/team_relay.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "src/control/methods/handles.rs", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/teams.rs", "crates/projects/src/projects/handle.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs", "crates/base/src/link/**", "crates/base/src/settings/coordinator_file.rs", "crates/coordinator/src/coordinator/client.rs"]
 before = ["itest"]
 note = "An owned coordinator and two owned workers with fixture agents: a manager on A starts a member on B, its turn reaches the manager as a team update, a webhook on A runs a schedule for the manager while the fleet lists B's member, a mute on B shows on A; the team and mutes survive B writing from files behind the coordinator's copy, the manager's and a member's processes starting again (the member adopted while it reads unknown), and worker A restarting; with the coordinator down reads work and changes are refused."
@@ -298,14 +305,14 @@ note = "Nightly: the in-process `fleet_tests::fleet_places` covers mac offered c
 
 [[test]]
 run = "python3 tests/coordinator_claude.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/claude-proxy/src/token.rs", "plugins/claude-proxy/src/main.rs", "crates/people/src/claude_proxy.rs", "src/worker/credentials.rs", "crates/people/src/credentials.rs", "src/control/server.rs", "crates/coordinator/src/coordinator/credentials.rs", "tests/coordinator_claude.py", "tests/claude_proxy.py", "tests/coordinator.py", "crates/base/src/settings/claude.rs", "crates/base/src/peer.rs"]
 before = ["itest"]
 note = "The Claude login synced through an owned coordinator to two owned workers, synthetic credentials and stand-in claudes only: unsynced nothing changes; synced, B forwards with A's token; A holding refresh:claude refreshes and pushes it back, B takes it and never refreshes; both joined to a fresh coordinator, B takes its version 1 over a later one sealed to its old id; no token in any state or log."
 
 [[test]]
 run = "python3 tests/coordinator_proxies.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/proxies.rs", "src/worker/proxies.rs", "crates/base/src/proxies.rs", "crates/base/src/link/**", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/route.rs", "crates/coordinator/src/coordinator/mod.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "src/worker/fleet.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/git_proxy.rs", "src/control/server.rs", "crates/people/src/people/peers/serve.rs", "src/plugins.rs", "crates/plugins/src/supervision.rs", "crates/link/src/pipes.rs", "plugins/claude-proxy/src/main.rs", "plugins/claude-proxy/src/forward.rs", "plugins/git-proxy/src/main.rs", "crates/git-proxy/src/git.rs", "tests/coordinator_proxies.py", "tests/claude_proxy.py", "tests/git_proxy.py", "tests/coordinator.py", "tests/people.py", "crates/base/src/settings/claude.rs", "crates/base/src/settings/coordinator.rs", "crates/base/src/peer.rs", "crates/people/src/people/handle.rs", "crates/base/src/settings/coordinator_file.rs", "crates/coordinator/src/coordinator/client.rs"]
 before = ["itest"]
 note = "The coordinator's Claude and git proxies on an owned coordinator and an owned worker with proxy tables of its own on other logins, synthetic logins and stand-ins only: alone it runs its own, joined they wait in standby; the worker serves claude.sock, git.sock, and a gitconfig, private; a request reaches the API with the coordinator's token; git clones and pushes through the included gitconfig; two people's sandboxes take the coordinator's Claude and git as the worker's sharing gives them (one with Git off); 120 requests past a pipe's window, 24 at once; the coordinator down ends connections at once and the relink carries them; leaving takes the sockets and its own proxies serve its people's sandboxes again; no token in the worker's state or a log. Prints CPU and memory."
@@ -316,7 +323,7 @@ note = "The coordinator's Claude and git proxies on an owned coordinator and an 
 
 [[test]]
 run = "python3 tests/coordinator_logins.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/worker/proxies.rs", "crates/base/src/proxies.rs", "crates/people/src/login_bridge.rs", "crates/people/src/claude_proxy.rs", "plugins/harness-omp/integrations/omp.ts", "plugins/claude-proxy/src/forward.rs", "plugins/claude-proxy/src/codex/**", "plugins/claude-proxy/src/agy/**", "plugins/claude-proxy/src/login_proxy.rs", "plugins/claude-proxy/src/main.rs", "plugins/harness-agy/src/cached.rs", "crates/coordinator/src/coordinator/proxies.rs", "crates/agents/src/agents/launch.rs", "crates/agents/src/agents/logins.rs", "crates/base/src/logins.rs", "crates/agents/src/agents/harnesses.rs", "src/control/methods/launch.rs", "crates/base/src/settings/claude.rs", "tests/coordinator_logins.py", "crates/people/src/proxies.rs"]
 before = ["itest"]
 needs = "omp, codex, agy (each skipped when absent), strace, unshare; bwrap for agy (its own mount and network namespace)"
@@ -324,7 +331,7 @@ note = "omp (Claude and Codex logins), Codex, and agy on an owned coordinator's 
 
 [[test]]
 run = "python3 tests/shared_tools.py --coordinator"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/proxies.rs", "src/worker/proxies.rs", "crates/base/src/proxies.rs", "crates/coordinator/src/coordinator/serve.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "crates/people/src/claude_proxy.rs", "src/tools/**", "src/control/server.rs", "crates/people/src/people/sharing/**", "plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "tests/shared_tools.py", "crates/base/src/settings/claude.rs", "crates/base/src/peer.rs", "crates/base/src/link/**", "crates/people/src/people/sharing/reported.rs", "crates/coordinator/src/coordinator/client.rs"]
 before = ["itest"]
 note = "tests/shared_tools.py with the proxy on an owned coordinator: the admin's worker joined, its own proxy in standby, every shared skill and MCP server check through the folders it mirrors."
@@ -368,7 +375,7 @@ note = "Nightly: the in-process `fleet_tests::schedules` covers targets, claims,
 
 [[test]]
 run = "python3 tests/coordinator_webhooks.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/plugins.rs", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/route.rs", "crates/coordinator/src/coordinator/mod.rs", "src/worker/relay.rs", "src/worker/fleet.rs", "src/control/methods/schedules.rs", "src/control/server.rs", "plugins/webhooks/**", "crates/scheduler/src/lib.rs", "tests/coordinator_webhooks.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/peer.rs", "crates/base/src/link/**", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest"]
 note = "An owned coordinator running the webhooks plugin and two owned workers: a hook's wrong token is refused, the right one runs its schedule on B, the worker that holds it, never A; A's own hook for the same schedule still runs, on B; a vault reference in a coordinator hook is refused."
@@ -382,14 +389,14 @@ note = "Nightly: the in-process `fleet_tests::leases` covers the held and strict
 
 [[test]]
 run = "python3 tests/rollout.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/rollout.rs", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/mod.rs", "crates/coordinator/src/coordinator/registry.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "crates/people/src/identity.rs", "crates/coordinator/src/update/**", "crates/protocol/src/rpc/coordinator.rs", "tests/rollout.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/link/**", "crates/projects/src/above.rs", "crates/base/src/settings/coordinator_file.rs", "crates/coordinator/src/coordinator/client.rs"]
 before = ["itest"]
 note = "An owned coordinator and two owned workers on their own installs: a good rollout, and one a worker fails, which rolls every one back."
 
 [[test]]
 run = "python3 tests/coordinator_apps.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/**", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "src/worker/fleet.rs", "src/worker/relay.rs", "crates/coordinator/src/app_devices.rs", "src/control/server.rs", "plugins/app/src/app_server/coordinator.rs", "plugins/app/src/app/reads.rs", "plugins/app/src/live_activity.rs", "plugins/ntfy/src/main.rs", "crates/plugins/src/lib.rs", "crates/link/**", "plugins/app/src/app/starting.rs", "plugins/app/src/app/topics.rs", "tests/coordinator_apps.py", "tests/coordinator.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/peer.rs", "crates/base/src/settings/coordinator_file.rs", "crates/coordinator/src/coordinator/client.rs"]
 before = ["itest"]
 note = "The coordinator's own app relayed to a worker: a device paired with it sees both workers' agents, prompts B's, uses its token directly on A, and gets one push for B's alert."
@@ -427,27 +434,27 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/omp_subagents.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-omp/integrations/omp.ts", "crates/harness/integrations/interactive.ts", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/tmux_native.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/launch.rs", "crates/tmux/src/managed.rs", "crates/agents/src/agents/session_profiles.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/tmux_native_capacity.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/launch.rs", "crates/tmux/src/managed.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_managed_ui.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["apps/tui/src/launch_ui.rs", "crates/agents/src/agents/launch.rs", "crates/tmux/src/managed.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 
@@ -466,7 +473,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/agent_plan.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/plans.rs", "src/control/methods/conversation.rs", "crates/agents/src/agents/agent_cli.rs", "crates/agents/src/agents/interactive.rs", "src/worker/alerts.rs", "crates/protocol/src/plan.rs", "crates/protocol/src/rpc/conversation.rs", "tests/agent_plan.py"]
 before = ["itest"]
 
@@ -479,7 +486,7 @@ note = "The CLI end of world::owner_agents (`owner confirm` exits 75 with the ca
 
 [[test]]
 run = "python3 tests/projects.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/projects/src/projects/registry.rs", "crates/base/src/project_identity.rs", "crates/projects/src/projects/placing.rs", "crates/people/src/people/admin/jobs.rs", "src/control/methods/projects.rs", "crates/protocol/src/rpc/projects.rs", "src/control/methods/agents.rs", "src/control/methods/launch.rs", "crates/agents/src/agents/overview.rs", "crates/projects/src/scheduling/dispatch.rs", "crates/schedule/**", "tests/projects.py", "crates/projects/src/projects/handle.rs"]
 before = ["itest"]
 
@@ -506,7 +513,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_jump.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["apps/tui/src/ui/switcher.rs", "apps/tui/src/ui/event_loop.rs", "apps/tui/src/ui/keys.rs", "crates/kit/src/switcher.rs", "tests/tmux_jump.py"]
 before = ["itest"]
 
@@ -525,13 +532,13 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/activity_feed.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/worker/activity.rs", "src/worker/notifications.rs", "src/control/server.rs", "crates/protocol/src/rpc/activity.rs", "tests/activity_feed.py", "crates/base/src/settings/notifications.rs", "crates/base/src/peer.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/limit_resume.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/limit_resume.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/harnesses.rs", "tests/limit_resume.py", "tests/team_relay.py", "crates/base/src/settings/harnesses.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 
@@ -570,21 +577,21 @@ note = "`--screens` prints the views."
 
 [[test]]
 run = "python3 tests/agent_cli.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/agent_cli.rs"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/tmux_schedule.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/scheduler/**", "crates/projects/src/scheduling.rs", "crates/projects/src/scheduling/dispatch.rs", "crates/projects/src/projects/handle.rs"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/tmux_schedule_control.py --binary target/itest/vendetta"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/scheduler/**", "src/control/server.rs", "plugins/personal-hub/src/main.rs", "crates/projects/src/scheduling.rs", "crates/projects/src/scheduling/dispatch.rs", "crates/agents/src/agents/agent_cli.rs", "crates/base/src/peer.rs", "crates/projects/src/projects/handle.rs"]
 before = ["itest", "harness-echo"]
 
@@ -596,7 +603,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/webhooks.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/webhooks/**"]
 before = ["itest"]
 needs = "omp"
@@ -609,7 +616,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/master_launcher.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/master_start.rs", "plugins/harness-omp/integrations/master", "integrations/master-autostart", "integrations/dev.vendetta.auth-broker.plist", "tests/master_launcher.py"]
 before = ["itest"]
 
@@ -624,27 +631,27 @@ needs = "omp, magick"
 
 [[test]]
 run = "python3 tests/tmux_idle_timeout.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/chat-router/src/idle_timeout.rs", "crates/chat-router/src/router.rs", "crates/chat-router/src/targets.rs", "crates/chat-router/src/running.rs", "crates/chat-router/src/asking.rs", "crates/chat-router/src/reset.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/voice.rs", "crates/chat-router/src/status.rs", "crates/chat-router/src/input.rs", "plugins/telegram/src/lifecycle_smoke.rs", "tests/tmux_idle_timeout.py"]
 before = ["itest", "test-binary"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/tmux_message_resume.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/chat-router/src/router.rs", "crates/chat-router/src/targets.rs", "crates/chat-router/src/running.rs", "crates/chat-router/src/asking.rs", "crates/chat-router/src/reset.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/voice.rs", "crates/chat-router/src/status.rs", "crates/chat-router/src/input.rs", "crates/agents/src/agents/launch.rs", "crates/agents/src/agents/master_start.rs", "crates/chat-router/src/router/tests/resuming.rs", "crates/agents/src/agents/hooks.rs", "crates/agents/src/agents/hooks/**", "crates/agents/src/agents/history.rs", "plugins/harness-codex/src/hooks.rs", "crates/harness/src/status.rs", "crates/terminal/src/rpc.rs", "crates/tmux/src/lib.rs", "tests/tmux_message_resume.py", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest", "test-binary"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/notification_recovery.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/chat-router/src/recovery.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/page_template.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["integrations/skills/vendetta-pages/**", "crates/agents/src/agents/pages.rs"]
 before = ["itest"]
 needs = "Chrome"
@@ -657,42 +664,42 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/orphan_chat_delete.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/control/methods.rs", "crates/agents/src/agents/deletion.rs", "crates/agents/src/agents/lifecycle.rs", "crates/chat-router/src/service.rs", "crates/protocol/src/services.rs", "tests/orphan_chat_delete.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 note = "A chat whose conversation the history no longer lists reads exited and is deleted with its agent, live or exited."
 
 [[test]]
 run = "python3 tests/kept_deletion.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/control/methods/deletions.rs", "crates/agents/src/agents/deletion.rs", "crates/agents/src/agents/kept.rs", "src/control/server.rs", "crates/chat-router/src/reset.rs", "tests/kept_deletion.py", "crates/base/src/peer.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 note = "Only the owner, or a plugin relaying them (app, Telegram, Discord), deletes a kept conversation."
 
 [[test]]
 run = "python3 tests/web_push.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/app/src/web_push.rs", "web/public/sw.js", "tests/web_push.py"]
 before = ["itest"]
 needs = "bun"
 
 [[test]]
 run = "python3 tests/app_media.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/app/src/media_store.rs", "plugins/app/src/app_media.rs", "plugins/app/src/app/media.rs", "plugins/app/src/app/convert.rs", "crates/chat-router/src/marks.rs", "crates/media/**", "plugins/speech/**", "tests/app_media.py"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/app_resume.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/chat-router/src/router.rs", "crates/chat-router/src/targets.rs", "crates/chat-router/src/running.rs", "crates/chat-router/src/asking.rs", "crates/chat-router/src/reset.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/voice.rs", "crates/chat-router/src/status.rs", "crates/chat-router/src/input.rs", "plugins/app/src/app_server/agents.rs", "plugins/app/src/app_server/handle.rs", "crates/agents/src/agents/launch.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 needs = "omp"
 
 [[test]]
 run = "python3 tests/app_mute_references.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/mutes.rs", "crates/chat-router/src/references.rs", "plugins/app/src/app_server/agents.rs", "plugins/app/src/app_server/handle.rs", "plugins/app/src/app_server/projections.rs"]
 before = ["itest"]
 needs = "omp"
@@ -713,7 +720,7 @@ before = ["web"]
 
 [[test]]
 run = "cd web && bun run test"
-tier = "deploy"
+tier = "nightly"
 paths = ["web/**", "fixtures/app/**", "fixtures/kit/**", "crates/kit/**", "crates/app-wire/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 before = ["web"]
@@ -738,7 +745,7 @@ budget = 120  # grows with the changed files; ~12 s an app-rendering test
 
 [[test]]
 run = "cd web && bun run e2e"
-tier = "deploy"
+tier = "nightly"
 rerun = "cd web && bun run e2e --failed"
 paths = ["web/**", "crates/kit/**", "crates/app-wire/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
@@ -749,7 +756,7 @@ note = "With paths, at most 10 impact-selected specs on Chrome; nightly every sp
 
 [[test]]
 run = "cd web && E2E_SHARDS=2 bun run e2e e2e/chat.spec.ts e2e/chat-flow.spec.ts e2e/composer.spec.ts e2e/new-chat.spec.ts e2e/approval-card.spec.ts e2e/dialog-card.spec.ts e2e/pages.spec.ts e2e/switcher.spec.ts e2e/reload.spec.ts e2e/centring.spec.ts"
-tier = "deploy"
+tier = "nightly"
 core = true
 paths = ["web/**", "crates/kit/**", "crates/app-wire/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
@@ -765,7 +772,7 @@ before = ["web"]
 
 [[test]]
 run = "cd web && bun run e2e e2e/diff.spec.ts --project=chrome"
-tier = "deploy"
+tier = "nightly"
 paths = []
 before = ["web"]
 needs = "Chrome"
@@ -773,14 +780,14 @@ note = "On its own `E2E_MOCK_PORT` and `E2E_WEB_PORT` when other agents run it t
 
 [[test]]
 run = "cd web && bun run e2e e2e/chat-perf.spec.ts --project=chrome"
-tier = "deploy"
+tier = "nightly"
 paths = []
 before = ["web"]
 needs = "Chrome"
 
 [[test]]
 run = "cd web && bun run e2e e2e/diff-perf.spec.ts --project=chrome"
-tier = "deploy"
+tier = "nightly"
 paths = []
 before = ["web"]
 needs = "Chrome"
@@ -788,7 +795,7 @@ note = "Prints long tasks and frame times for a 50,000-line change; PERF_INLINE=
 
 [[test]]
 run = "ios/scripts/kit-test.sh"
-tier = "deploy"
+tier = "nightly"
 paths = ["ios/Packages/**", "ios/scripts/kit-test.sh", "ios/scripts/kit.sh", "fixtures/app/**", "fixtures/kit/**", "crates/kit/**", "crates/app-wire/**", "tests/fixtures/resources-*.json"]
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
 needs = "Swift"
@@ -796,6 +803,7 @@ note = "CI runs the app's tests and builds an unsigned IPA."
 
 [[test]]
 run = "ios/scripts/linux-check.sh"
+hosted = false  # the iOS SDK pieces and tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 paths = ["ios/App/**", "ios/Share/**", "ios/Widgets/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/project.yml", "ios/scripts/linux-check.sh", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/app-wire/**"]
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
@@ -805,6 +813,7 @@ note = "Exits 2 when they are missing."
 
 [[test]]
 run = "ios/scripts/linux-check.sh --isim"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
 paths = ["ios/App/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/scripts/linux-check.sh", "ios/scripts/isim-tests.py", "ios/scripts/isim-build.sh", "ios/scripts/isim-incremental.py", "ios/scripts/isim-coverage*", "ios/scripts/isim-impact.py", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/app-wire/**"]
 impact = "isim"  # only the tests that ran what changed (ios/scripts/isim-impact.py)
@@ -814,6 +823,7 @@ note = "VendettaTests in isim, one test per process under MemoryMax=8G, six at a
 
 [[test]]
 run = "ios/scripts/isim-smoke.sh --build"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps-ios-checks.md)
 tier = "deploy"
 paths = ["ios/App/Sources/VendettaApp.swift", "ios/App/Sources/Views/RootView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/Composer.swift", "ios/App/Sources/Views/QuestionCardView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Model/AppModel.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/scripts/isim-smoke.sh", "ios/scripts/isim-scenario.sh", "ios/scripts/isim-build.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps-ios-checks.md)"
@@ -921,49 +931,49 @@ note = "Each case is its own isim process under MemoryMax=6G, all at once; SHOTS
 
 [[test]]
 run = "python3 tests/claude_trust.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/launch.rs", "plugins/harness-claude/src/install.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_limit.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "plugins/harness-claude/src/bridge/limit.rs", "tests/claude_limit.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_restart.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/control/methods/restart.rs", "crates/agents/src/agents/restarts.rs", "crates/agents/src/agents/prompts.rs", "crates/agents/src/agents/builds.rs", "crates/agents/src/agents/annotations.rs", "plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "tests/claude_restart.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_continue.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/continuation.js", "plugins/harness-claude/integrations/hooks/bridge.js"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_links.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/main.rs", "plugins/harness-claude/src/lib.rs", "crates/harness/src/native.rs", "crates/harness/src/served/transcripts.rs", "src/control/methods/links.rs", "tests/claude_links.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_project_check.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/main.rs", "crates/harness/src/native.rs", "src/control/methods/projects.rs", "tests/claude_project_check.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/dev_hooks.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["scripts/dev-hooks/**", ".githooks/**", "tests/dev_hooks.py"]
 
 [[test]]
@@ -972,21 +982,21 @@ paths = ["scripts/scrub/**", ".githooks/**", ".gitleaks.toml", "tests/scrub_hook
 
 [[test]]
 run = "python3 tests/claude_dev_hooks.py"
-tier = "deploy"
+tier = "nightly"
 paths = [".claude/settings.json", "scripts/dev-hooks/**", "plugins/harness-claude/integrations/hooks/register.js", "crates/harness/src/served/transcripts.rs", "plugins/harness-claude/src/lib.rs", "tests/claude_dev_hooks.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_subagent.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_rename.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/titles.js"]
 before = ["itest"]
 needs = "claude"
@@ -995,14 +1005,14 @@ needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_stale_idle.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs", "plugins/harness-claude/src/composer.rs", "crates/agents/src/agents/hooks.rs", "src/control/methods.rs", "crates/projects/src/projects/reconcile.rs", "plugins/harness-claude/integrations/hooks/bridge.js", "tests/claude_stale_idle.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_deploy.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs", "crates/agents/src/agents/hooks.rs", "plugins/harness-claude/src/install.rs", "plugins/harness-claude/integrations/hooks/**", "src/worker/notifications.rs", "crates/agents/src/agents/agent_cli.rs", "install.sh", "tests/claude_deploy.py", "crates/base/src/settings/notifications.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]
 before = ["itest"]
 needs = "claude"
@@ -1010,28 +1020,28 @@ note = "Three real Claude sessions (idle, waiting on the model, running a tool) 
 
 [[test]]
 run = "python3 tests/claude_upgrade.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs", "crates/agents/src/agents/hooks.rs", "crates/protocol/src/process/**", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "tests/claude_upgrade.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_owner_note.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/src/install.rs", "plugins/harness-claude/integrations/**", "integrations/skills/vendetta/**"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_held.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_panels.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/answers.js", "plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs", "tests/claude_panels.py"]
 before = ["itest"]
 needs = "claude"
@@ -1039,7 +1049,7 @@ note = "Real Claude Code with the Mod, an owned worker, and a synthetic model: /
 
 [[test]]
 run = "python3 tests/opencode_unblock.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-opencode/src/blocker.rs", "plugins/harness-opencode/src/lib.rs", "plugins/harness-opencode/integrations/opencode.ts", "crates/agents/src/agents/dialogs.rs", "src/control/methods.rs", "src/control/methods/conversation.rs", "tests/opencode_unblock.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs"]
 before = ["itest"]
 needs = "opencode, and the network once: OpenCode installs its plugin package into the owned config folder on its first start"
@@ -1047,7 +1057,7 @@ note = "Real OpenCode with Vendetta's plugin in owned folders: listed with its s
 
 [[test]]
 run = "python3 tests/omp_unblock.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-omp/src/blocker.rs", "plugins/harness-omp/src/lib.rs", "crates/agents/src/agents/dialogs.rs", "src/control/methods.rs", "src/control/methods/conversation.rs", "crates/protocol/src/rpc/conversation.rs", "tests/omp_unblock.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs"]
 before = ["itest"]
 needs = "omp"
@@ -1062,7 +1072,7 @@ note = "A stand-in Codex on an owned worker: with its model picker open, the own
 
 [[test]]
 run = "python3 tests/claude_unblock.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/blocker.rs", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs", "crates/protocol/src/harness.rs", "tests/claude_unblock.py"]
 before = ["itest"]
 needs = "claude"
@@ -1070,14 +1080,14 @@ note = "Real Claude Code with the Mod, an owned worker, and a synthetic model: w
 
 [[test]]
 run = "python3 tests/claude_slash.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "tests/claude_slash.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_cancel.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/prompts.rs", "crates/agents/src/agents/interactive.rs", "tests/claude_cancel.py", "tests/claude_slash.py"]
 before = ["itest"]
 needs = "claude"
@@ -1092,7 +1102,7 @@ needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_answer.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/questions.js", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/protocol/src/questions.rs", "crates/agents/src/agents/interactive.rs", "crates/agents/src/agents/native.rs"]
 before = ["itest"]
 needs = "claude"
@@ -1100,35 +1110,35 @@ note = "Real Claude Code with the Mod, an owned worker, and a synthetic model: `
 
 [[test]]
 run = "python3 tests/claude_permission.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_background.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_usage.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_dialog.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "plugins/harness-claude/src/bridge.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs", "crates/protocol/src/harness.rs", "crates/chat-router/src/asking.rs", "crates/chat-router/src/questions.rs", "plugins/app/src/app/transport.rs", "crates/agents/src/terminals/terminal.rs", "crates/tmux/src/input.rs", "tests/claude_dialog.py", "tests/fixtures/elicit_mcp.py"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_team_delete.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/deletion.rs", "crates/agents/src/agents/agent_cli.rs", "crates/agents/src/agents/teams.rs", "tests/claude_team_delete.py", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 needs = "claude"
@@ -1144,14 +1154,14 @@ note = "A real Claude Master on an owned worker against a synthetic loopback mod
 
 [[test]]
 run = "python3 tests/claude_model_choice.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/control/methods/conversation.rs", "crates/agents/src/agents/harnesses.rs", "crates/agents/src/agents/launch.rs", "plugins/harness-claude/src/usage.rs", "plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/integrations/hooks/register.js", "crates/agents/src/agents/interactive.rs", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs", "crates/base/src/settings/harnesses.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/claude_interrupt.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-claude/integrations/hooks/bridge.js", "plugins/harness-claude/src/bridge.rs", "crates/harness/src/native.rs", "crates/agents/src/agents/native.rs"]
 before = ["itest"]
 needs = "claude"
@@ -1166,25 +1176,25 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/shortcuts.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/shortcuts/**", "src/chooser/shortcut.rs", "crates/agents/src/terminals/desktop.rs", "src/control/methods/desktop.rs", "crates/terminal/src/keys.rs", "crates/ui-common/src/hyprland.rs", "crates/protocol/src/rpc/desktop.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/program_status.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/terminal/src/program.rs", "crates/terminal/src/rpc.rs", "plugins/terminal-tmux/**", "crates/agents/src/agents/programs.rs", "crates/agents/src/agents/discovery.rs", "crates/base/src/harnesses/**", "crates/agents/src/agents/harness/registry_tests.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_keys.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/terminal/src/keys.rs", "plugins/terminal-tmux/**", "src/chooser/shortcut.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/foreign_state.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/discovery/**", "crates/projects/src/projects/registry.rs", "plugins/terminal-kitty/src/discover.rs", "tests/foreign_state.py"]
 before = ["itest"]
 needs = "a Wayland or X11 display, not a lit monitor"
@@ -1192,7 +1202,7 @@ exclusive = "kitty"  # owned hidden Kitties on the real display, beside the HUD'
 
 [[test]]
 run = "python3 tests/kitty_terminal.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/terminal/**", "crates/agents/src/terminals/terminal.rs", "src/chooser/shortcut.rs", "plugins/terminal-kitty/**", "plugins/terminal-tmux/**", "apps/tui/src/ui.rs"]
 before = ["itest"]
 needs = "a Wayland or X11 display, not a lit monitor"
@@ -1200,7 +1210,7 @@ exclusive = "kitty"  # owned hidden Kitties on the real display, beside the HUD'
 
 [[test]]
 run = "python3 tests/kitty_input.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["integrations/kitty.conf", "integrations/tmux-master.conf", "apps/tui/src/keys.rs", "apps/tui/src/preview.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/history.rs", "tests/kitty_input.py"]
 before = ["itest"]
 needs = "Kitty and a Wayland or X11 display; it starts its own hidden Kitty"
@@ -1209,7 +1219,7 @@ exclusive = "kitty"  # an owned hidden Kitty on the real display
 
 [[test]]
 run = "python3 tests/tmux_tabs.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/terminal-tmux/src/labels.rs", "integrations/tmux-tabs.conf", "crates/ui-common/**"]
 before = ["itest"]
 
@@ -1217,13 +1227,14 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_hud_kitty.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/hud-kitty/**", "crates/ui-common/**", "crates/tmux/src/lib.rs", "src/control/methods/desktop.rs", "src/chooser/open.rs", "src/chooser/choosers.rs"]
 before = ["itest"]
 note = "A stand-in Hyprland and `kitten`: no display."
 
 [[test]]
 run = "python3 tests/hyprland_panels.py"
+hosted = false  # a Hyprland session with GTK 4.20, which hosted runners lack
 tier = "deploy"
 paths = ["plugins/hud/**", "crates/hyprland-ui/**", "crates/ui-common/**", "crates/tmux/src/lib.rs"]
 before = ["itest", "hud"]
@@ -1233,7 +1244,7 @@ exclusive = "desktop"  # the real Hyprland session
 
 [[test]]
 run = "python3 tests/dictation.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/dictation/**", "plugins/dictation-hyprland/**", "crates/dictation/**", "crates/transcription/**", "plugins/speech/**", "src/control/methods/agents.rs"]
 before = ["itest"]
 note = "The plugin's stand-in microphone; `--pipewire` records a real source."
@@ -1248,7 +1259,7 @@ exclusive = "desktop"  # PipeWire
 
 [[test]]
 run = "swift test --package-path plugins/dictation-macos"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/dictation-macos/**"]
 needs = "Swift"
 note = "Its Core tests also run on Linux; the AppKit app builds only on a Mac."
@@ -1264,20 +1275,20 @@ needs = "Docker or Podman"
 
 [[test]]
 run = "python3 tests/tmux_people_actions.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["apps/tui/src/people_ui.rs", "apps/tui/src/people_ui/**", "crates/people/src/people/admin/**", "tests/tmux_people_actions.py"]
 before = ["itest"]
 note = "The chooser's People actions on an owned worker: adds a person through a real people add with stand-in systemctl and tailscale, renames them, turns Git sharing off, flips a refused switch back with its sentence, shows Connect's code, and removes them after refusing a wrong name."
 
 [[test]]
 run = "python3 tests/tmux_sharing.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/peers/**", "crates/people/src/people/remote.rs", "crates/people/src/people/sharing/overview.rs", "apps/tui/src/people_ui.rs", "tests/tmux_sharing.py"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/secrets_sandboxes.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/secrets.rs", "crates/people/src/people/secrets/**", "crates/people/src/secrets/**", "crates/secrets/**", "tests/secrets_sandboxes.py", "plugins/provision-fake/**", "tests/fixtures/boxes.py"]
 before = ["itest"]
 needs = "bwrap"
@@ -1300,7 +1311,7 @@ note = "Nightly: the link methods, sharing and both audits run in process (world
 
 [[test]]
 run = "python3 tests/people_cli.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/members/**", "crates/people/src/people/person.rs", "crates/people/src/people/tailnet.rs", "crates/people/src/people/sharing/store.rs", "tests/people_cli.py", "crates/base/src/settings/person.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["debug"]
 exclusive = "port-8743"  # port 8743
@@ -1313,7 +1324,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/sandbox_people_logic.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/apps/**", "crates/agents/src/agents/harnesses.rs", "crates/people/src/people/person.rs", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-fake/**", "crates/people/src/people/members/**", "crates/people/src/people/sharing/resolve.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/git_proxy.rs", "crates/people/src/people/remote.rs", "crates/base/src/settings/claude.rs", "crates/base/src/settings/harnesses.rs", "crates/base/src/settings/person.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs", "tests/people.py", "tests/fixtures/boxes.py", "tests/sandbox_people_logic.py"]
 before = ["itest"]
 needs = "bwrap"
@@ -1321,7 +1332,7 @@ note = "Nightly: the in-process `world::people_overview` covers every field and 
 
 [[test]]
 run = "python3 tests/sandboxes.py --runtime podman --people"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/apps/**", "crates/agents/src/agents/harnesses.rs", "crates/people/src/people/person.rs", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "crates/people/src/people/members/**", "crates/people/src/people/sharing/resolve.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/git_proxy.rs", "crates/people/src/people/remote.rs", "crates/base/src/settings/claude.rs", "crates/base/src/settings/harnesses.rs", "crates/base/src/settings/person.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest", "sandbox"]
 needs = "Podman"
@@ -1330,7 +1341,7 @@ note = "What only rootless Podman shows of people's sandboxes: their image, limi
 
 [[test]]
 run = "python3 tests/sandbox_logic.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/apps/**", "plugins/harness-claude/src/install.rs", "plugins/harness-claude/integrations/hooks/register.js", "integrations/skills/**", "crates/agents/src/agents/harnesses.rs", "crates/harness/src/session.rs", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "crates/projects/src/projects/file.rs", "crates/projects/src/projects/placing.rs", "crates/projects/src/projects/reconcile.rs", "crates/projects/src/scheduling/dispatch.rs", "integrations/sandbox/**", "plugins/claude-proxy/**", "plugins/tools/**", "crates/people/src/claude_proxy.rs", "src/tools/**", "plugins/git-proxy/**", "crates/people/src/git_proxy.rs", "plugins/github/**", "crates/git-proxy/**", "crates/people/src/people/remote.rs", "crates/projects/src/workflows/host.rs", "crates/base/src/settings/claude.rs", "crates/base/src/settings/harnesses.rs", "crates/base/src/settings/sandboxes.rs", "crates/projects/src/projects/handle.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs", "crates/people/src/people/sharing/reported.rs", "plugins/provision-fake/**", "tests/sandbox_logic.py", "tests/sandboxes.py", "crates/agents/src/agents/bindings.rs"]
 before = ["itest"]
 needs = "bwrap"
@@ -1338,7 +1349,7 @@ note = "Sandboxes' logic on the fake provisioner (plugins/provision-fake): no im
 
 [[test]]
 run = "python3 tests/sandboxes.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["integrations/sandbox/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "crates/people/src/people/sandboxes/provisioner.rs", "crates/people/src/people/sandboxes/cli.rs", "crates/people/src/people/sandboxes/proxy_check.rs", "crates/people/src/people/sandboxes/engine.rs", "crates/people/src/people/sandboxes/stats.rs", "crates/people/src/people/sandboxes/attach.rs", "crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/report.rs", "crates/base/src/settings/sandboxes.rs", "tests/sandboxes.py"]
 before = ["itest", "sandbox"]
 needs = "Podman (Docker with --runtime docker, by hand)"
@@ -1347,7 +1358,7 @@ note = "What only a real runtime shows: the image, its network, ownership, and l
 
 [[test]]
 run = "python3 tests/remote_services.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/remote_services.rs", "crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/report.rs", "crates/plugins/src/services.rs", "crates/protocol/src/services.rs", "tests/remote_services.py", "crates/people/src/people/above.rs", "crates/projects/src/above.rs", "plugins/provision-fake/**", "tests/fixtures/boxes.py"]
 before = ["itest"]
 needs = "bwrap"
@@ -1362,7 +1373,7 @@ needs = "Docker or Podman"
 
 [[test]]
 run = "python3 tests/sandboxes_ssh.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-ssh/**", "crates/people/src/people/remote.rs", "crates/projects/src/projects/placing.rs", "crates/people/src/people/admin/mod.rs", "tests/sandboxes_ssh.py", "crates/base/src/settings/sandboxes.rs"]
 before = ["itest", "sandbox"]
 needs = "Podman (Docker with --runtime docker, by hand: its builds run outside the tests slice), and sshd for the owned box"
@@ -1371,7 +1382,7 @@ dirs = "real"  # rootless Podman
 
 [[test]]
 run = "python3 tests/sandbox_ssh_logic.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-ssh/**", "plugins/provision-fake/**", "crates/people/src/people/remote.rs", "crates/projects/src/projects/placing.rs", "crates/people/src/people/admin/mod.rs", "crates/base/src/settings/sandboxes.rs", "tests/sandbox_ssh_logic.py", "tests/sandboxes_ssh.py", "tests/sandbox_logic.py"]
 before = ["itest"]
 needs = "bwrap and sshd"
@@ -1379,7 +1390,7 @@ note = "An SSH host's sandbox logic on the fake provisioner, behind an owned ssh
 
 [[test]]
 run = "python3 tests/attach_pane_install.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/attach.rs", "src/worker/notifications.rs", "tests/attach_pane_install.py", "crates/base/src/settings/notifications.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]
 before = ["itest"]
 
@@ -1394,7 +1405,7 @@ exclusive = "container-runtime"  # it builds and removes a sandbox image
 
 [[test]]
 run = "python3 tests/fleet_vm.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["install.sh", "integrations/binaries.txt", "integrations/plugins.txt", "integrations/vendetta-*.service", "integrations/sandbox/sources.sh", "crates/tmux/src/managed.rs", "crates/agents/src/agents/launch.rs", "crates/agents/src/agents/launch/**", "crates/projects/src/places.rs", "crates/coordinator/src/coordinator/proxies.rs", "crates/coordinator/src/coordinator/tools.rs", "src/worker/proxies.rs", "crates/base/src/proxies.rs", "plugins/harness-claude/src/lib.rs", "tests/fleet_vm.py", "src/plugins/install/**", "crates/plugins/src/lib.rs", "crates/harness/src/install.rs", "plugins/harness-claude/src/install.rs", "crates/base/src/source.rs", "crates/base/src/install/**", "plugins/provision-ssh/**", "crates/people/src/people/remote.rs", "crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/provisioner.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/proxies.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, xorriso, and the network for the VM's packages and Rust (skipped without the first three); Podman (Docker with --runtime docker, by hand: its builds run outside the tests slice) for the sandbox image; Claude Code installed here, whose binary alone it copies in; its cloud image once and a cache disk in ~/.cache/vendetta-tests holding only the toolchain"
@@ -1405,14 +1416,14 @@ note = "One VM: install.sh from nothing at a terminal and uninstall; then the fl
 
 [[test]]
 run = "python3 tests/tmux_sandboxes.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "apps/tui/src/sandboxes_ui.rs", "apps/tui/src/launch_ui.rs", "apps/tui/src/ui/rebuild.rs", "apps/tui/src/ui/draw.rs", "crates/people/src/people/remote.rs", "tests/tmux_sandboxes.py", "crates/base/src/settings/sandboxes.rs", "plugins/provision-fake/**", "tests/fixtures/boxes.py"]
 before = ["itest"]
 needs = "bwrap"
 
 [[test]]
 run = "python3 tests/providers.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/connections.rs", "crates/plugins/src/calls.rs", "src/worker/own_ui.rs"]
 before = ["itest"]
 
@@ -1424,19 +1435,19 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/github.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/github/**", "crates/git-proxy/**"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/forges.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/forges/**", "crates/forge/**", "plugins/github/**", "tests/forges.py"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/voice_people.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/shared_services.rs", "crates/people/src/people/sharing/**", "crates/people/src/people/members/**", "plugins/speech/**", "crates/voice/**"]
 before = ["itest"]
 
@@ -1444,51 +1455,51 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/claude_proxy.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/claude-proxy/**", "crates/people/src/claude_proxy.rs", "crates/git-proxy/src/http.rs", "crates/git-proxy/src/listen.rs", "crates/people/src/people/sharing/**", "tests/claude_proxy.py", "crates/base/src/settings/claude.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/git_proxy.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/git-proxy/**", "crates/people/src/git_proxy.rs", "crates/git-proxy/**"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/shared_tools.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/tools/**", "crates/people/src/people/sharing/**", "plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "crates/people/src/people/sharing/reported.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/fleet_tools.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/tools/**", "src/tools/**", "crates/coordinator/src/coordinator/tools.rs", "crates/base/src/link/**", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/proxies.rs", "src/worker/coordinator.rs", "crates/base/src/enrollment.rs", "crates/people/src/people/sharing/**", "crates/link/**", "crates/protocol/src/rpc/coordinator.rs", "tests/fleet_tools.py", "crates/people/src/people/sharing/reported.rs", "crates/coordinator/src/coordinator/client.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/tools_pages.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/tools/page.rs", "src/tools/mod.rs", "src/control/server.rs", "crates/people/src/people/connections.rs", "crates/plugins/src/ui.rs", "plugins/tools/**", "tests/tools_pages.py", "crates/base/src/peer.rs", "src/worker/own_ui.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/shared_mcp_oauth.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "plugins/claude-proxy/src/main.rs", "tests/stand_in_mcp.py"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/claude_shared.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/tools/**", "plugins/harness-claude/src/shared.rs", "plugins/harness-claude/src/shared/**", "plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "plugins/harness-claude/integrations/hooks/bridge.js", "crates/people/src/people/sharing/reported.rs"]
 before = ["itest"]
 needs = "claude"
 
 [[test]]
 run = "python3 tests/tailscale.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/tailscale/**", "crates/people/src/people/tailnet.rs", "tests/tailscale.py", "crates/base/src/settings/coordinator_file.rs"]
 before = ["debug"]
 
@@ -1553,7 +1564,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/annotations.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/annotations.rs", "src/control/server.rs", "src/control/methods/agents.rs", "tests/annotations.py", "crates/base/src/peer.rs"]
 before = ["itest"]
 
@@ -1561,14 +1572,14 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/secrets_provider.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["tests/secrets_provider.py", "crates/protocol/src/secrets.rs"]
 before = ["itest"]
 note = "The stand-in password manager (tests/stand_in_secrets.py) keeps the provider contract."
 
 [[test]]
 run = "python3 tests/proton_pass_e2e.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/proton-pass/**", "plugins/ntfy/**", "crates/people/src/secrets/**", "crates/secrets/**", "crates/credentials/src/**", "crates/plugins/src/services.rs"]
 before = ["itest"]
 
@@ -1588,14 +1599,14 @@ note = "Nightly: the in-process `world::secrets` covers visibility, scopes, deci
 
 [[test]]
 run = "python3 tests/coordinator_secrets.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/coordinator/plugins.rs", "crates/coordinator/src/coordinator/serve.rs", "crates/coordinator/src/coordinator/proxies.rs", "src/worker/relay.rs", "crates/secrets/src/policy.rs", "crates/secrets/src/lib.rs", "crates/secrets/src/asks.rs", "plugins/ntfy/**", "plugins/webhooks/**", "tests/coordinator_secrets.py", "tests/secrets_world.py", "crates/base/src/link/**"]
 before = ["itest"]
 note = "coordinator.toml's { secret } references: confirmed on the relay worker, on an agent's card, then read by the coordinator's ntfy."
 
 [[test]]
 run = "python3 tests/secrets_exec.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/secrets/**", "crates/secrets/**", "crates/secret-exec/**", "tests/secrets_exec.py"]
 before = ["itest"]
 note = "vendetta secret exec and save as agents run them, with the stand-in password manager (tests/stand_in_secrets.py). A check the worker does not serve is PENDING, which fails unless SECRETS_ALLOW_PENDING=1."
@@ -1609,38 +1620,38 @@ note = "Nightly: the in-process `world::secrets` covers tokens, origins, cards, 
 
 [[test]]
 run = "python3 tests/ntfy.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/ntfy/**", "src/worker/alerts.rs", "src/worker/notifications.rs", "crates/base/src/settings/notifications.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/agent_scopes.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/scopes/**", "crates/protocol/src/wire.rs", "src/control/server.rs", "tests/agent_scopes.py", "crates/base/src/peer.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/resources.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/resources/**", "plugins/dashboard/src/resources.rs", "src/control/methods/resources.rs", "src/worker/fleet.rs", "crates/coordinator/src/coordinator/route.rs", "tests/resources.py", "crates/base/src/link/**"]
 before = ["itest"]
 note = "Agents by scope need systemd's user manager; skipped without."
 
 [[test]]
 run = "python3 tests/desktop_alerts.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/desktop-alerts/**", "src/worker/alerts.rs", "src/worker/notifications.rs", "tests/desktop_alerts.py", "crates/base/src/settings/notifications.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/tmux_hub.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/personal-hub/**", "crates/projects/src/scheduling/dispatch.rs", "crates/projects/src/projects/handle.rs"]
 before = ["itest"]
 
 [[test]]
 run = "python3 tests/hub_poll.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/personal-hub/**", "crates/scheduler/**", "crates/projects/src/scheduling.rs"]
 before = ["itest"]
 
@@ -1663,7 +1674,7 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/update.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/coordinator/src/update/**", "integrations/binaries.txt", "src/worker/notifications.rs", "crates/people/src/people/sharing/mod.rs", "crates/base/src/config.rs", "crates/scheduler/src/lib.rs", "crates/protocol/src/rpc/coordinator.rs", "tests/update.py", "crates/base/src/settings/notifications.rs", "crates/base/src/settings/mod.rs", "crates/base/src/lib.rs", "crates/base/src/files.rs", "crates/projects/src/above.rs", "crates/base/src/worker_state.rs"]
 before = ["itest"]
 
@@ -1681,7 +1692,7 @@ paths = ["marketplace/**"]
 
 [[test]]
 run = "python3 tests/apps_device.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/apps/**", "marketplace/**", "plugins/app/src/app_server/ui.rs", "plugins/app/src/app_server/page_state.rs", "plugins/app/src/app_server/handle.rs", "plugins/app/src/app/pins_pages.rs", "crates/plugins/src/ui.rs", "tests/apps_device.py"]
 before = ["itest"]
 needs = "omp"
@@ -1694,14 +1705,14 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/voice_brain.py"
-tier = "deploy"
+tier = "nightly"
 note = "The voice brain on an owned worker: context, say, send as Voice, stop, a failed answer, focus, the floor on finish, close."
 paths = ["plugins/voice-brain/**", "plugins/harness-claude/src/talk.rs", "crates/harness/examples/harness-echo.rs", "tests/voice_brain.py"]
 before = ["itest", "harness-echo"]
 
 [[test]]
 run = "python3 tests/voice_live.py"
-tier = "deploy"
+tier = "nightly"
 paths = []
 exclusive = true
 note = "By hand, under vendetta secret exec --file VENDETTA_TEST_ELEVENLABS_KEY_FILE=...: the real brain on your own Claude login, first words per turn; then a real call through Funnel on 8443 (tests/voice_live_call.py), end of speech to first audio per turn, a ~90 s read-out's pieces and the silence where they join, your serve config and engines left as they were. Without the key the call is skipped. After the itest build."
@@ -1714,7 +1725,7 @@ paths = ["website/**"]
 
 [[test]]
 run = "cd website/site && bun run build && bun run check:overflow"
-tier = "deploy"
+tier = "nightly"
 paths = ["website/site/**", "website/shared/**", "website/media/manifest/**", "website/media.lock.json", "website/scripts/**", "plugins/*/PLUGIN.md", "workflows/**", "apps/tui/PLUGIN.md", "integrations/plugins.txt", "website/docs/scripts/sync.ts"]
 before = ["website-site"]
 needs = "Chrome, or Playwright's Chromium"
@@ -1722,14 +1733,14 @@ note = "The build downloads the site's videos from R2 (website/README.md, \"Medi
 
 [[test]]
 run = "cd website/docs && VENDETTA_BIN=../../target/itest/vendetta bun scripts/commands.ts --check"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/**/*.rs", "crates/{base,agents,people,projects,coordinator}/src/**/*.rs", "crates/plugins/src/lib.rs", "apps/tui/src/**/*.rs", "plugins/{app,apps,diff,telegram,discord,claude-proxy,git-proxy}/src/**/*.rs", "website/docs/scripts/commands.ts", "website/docs/src/content/docs/running/commands.md"]
 before = ["itest"]
 note = "Fails when running/commands.md differs from the binary's --help, in a world of its own with no worker: rerun the command without --check and commit the page."
 
 [[test]]
 run = "cd website/docs && bun run check:sync && bun run build && bun run check:links"
-tier = "deploy"
+tier = "nightly"
 paths = ["website/docs/**", "website/shared/**", "website/media/manifest/**", "docs/*.md", "docs/images/**", "docs/schema/**"]
 before = ["website-docs"]
 note = "check:sync fails when the docs/ pages the docs site copies changed: run `cd website/docs && bun run sync` and commit what it writes."
@@ -1744,14 +1755,14 @@ paths = ["tests/fixtures/resources-*.json", "ios/scripts/resources-fixture.py", 
 
 [[test]]
 run = "python3 tests/removed_worktree.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/projects/src/projects/registry.rs", "crates/base/src/project_identity.rs", "crates/protocol/src/agent.rs", "crates/chat-router/src/regroup.rs", "crates/chat-router/src/topics.rs", "src/control/methods/agents.rs", "tests/removed_worktree.py"]
 before = ["itest"]
 note = "The real app plugin on an owned worker: an agent whose worktree is removed, inside a repository holding its repository, stays in its project in list_agents, list_history, list_projects, and its chat's group; a chat filed in another project's group moves back and the group made for it goes."
 
 [[test]]
 run = "python3 tests/vms_provision_microvm.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_provision_microvm.py"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, cloud-hypervisor-static, ch-remote-static, passt, rootless Podman, and a systemd user manager (skipped without them); builds the guest and host images once per run"
@@ -1760,7 +1771,7 @@ dirs = "real"  # rootless Podman
 
 [[test]]
 run = "python3 tests/vms_provision_vm.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/provision-vm/**", "plugins/provision-docker/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "tests/vms_provision_vm.py"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, virsh with a libvirt session, passt, and rootless Podman (skipped without them); builds the guest and host images once per run"
@@ -1770,7 +1781,7 @@ note = "vendetta-provision-vm by direct calls in its own [vms] dir (12 GiB budge
 
 [[test]]
 run = "python3 tests/vms_image.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/vm/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "crates/people/src/people/sandboxes/cli.rs", "integrations/binaries.txt", "tests/vms_image.py"]
 before = ["itest", "sandbox"]
 needs = "rootless Podman, a writable /dev/kvm and /dev/vhost-vsock, qemu-system-x86_64, cloud-hypervisor-static, mke2fs 1.47.1+, a libvirt session (skipped without them); the network for the guest stage's packages once"
@@ -1800,7 +1811,7 @@ note = "Hosts, New Host, a host's page, and a new project's runtime in isim; eac
 
 [[test]]
 run = "python3 tests/vms_sandbox.py --kind microvm"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/**", "plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_sandbox.py", "crates/base/src/settings/sandboxes.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, cloud-hypervisor-static, ch-remote-static, passt, rootless Podman, a systemd user manager (skipped without them); builds the guest image once"
@@ -1810,7 +1821,7 @@ note = "A sandbox project in a micro VM through the core, its own [vms] dir (12 
 
 [[test]]
 run = "python3 tests/vms_sandbox.py --kind vm"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/people/sandboxes/**", "plugins/provision-vm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_sandbox.py", "crates/base/src/settings/sandboxes.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, virsh with a libvirt session, passt, rootless Podman (skipped without them); builds the guest image once"
@@ -1820,7 +1831,7 @@ note = "As vms_sandbox.py --kind microvm, in a full VM of the libvirt session."
 
 [[test]]
 run = "python3 tests/vms_host.py --kind microvm"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/hosts/**", "crates/coordinator/src/coordinator/**", "src/control/methods/hosts.rs", "plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_host.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, cloud-hypervisor-static, ch-remote-static, passt, rootless Podman, a systemd user manager, a default route (skipped without them); builds the host image once"
@@ -1830,7 +1841,7 @@ note = "A host made as a micro VM on an owned coordinator on loopback, reached f
 
 [[test]]
 run = "python3 tests/vms_host.py --kind vm"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/people/src/hosts/**", "crates/coordinator/src/coordinator/**", "src/control/methods/hosts.rs", "plugins/provision-vm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_host.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, virsh with a libvirt session, passt, rootless Podman, a default route (skipped without them); builds the host image once"
@@ -1847,14 +1858,14 @@ note = "A voice call through the real app plugin's hub on an owned worker, with 
 
 [[test]]
 run = "python3 tests/voice_provider.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/voice-elevenlabs/**", "tests/voice_provider.py", "crates/people/src/people/tailnet.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest"]
 note = "The ElevenLabs provider plugin on an owned worker with a scripted hub and brain, a stand-in REST API, a scripted upstream, and the Tailscale plugin on the stand-in: its path published with Funnel, engine kept to that address with privacy on, caller checks, signed upstream only, owner and floor turns, stale and cut words, silent and repeated turns, pings, stop, and ElevenLabs' close."
 
 [[test]]
 run = "python3 tests/sandbox_omp.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-omp/src/lib.rs", "plugins/harness-omp/integrations/omp.ts", "src/worker/proxies.rs", "crates/base/src/proxies.rs", "crates/people/src/people/sandboxes/proxy_check.rs", "crates/people/src/people/sandboxes/cli.rs", "crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/route.rs", "integrations/sandbox/**", "tests/fixtures/sandbox_build.py", "tests/sandbox_omp.py", "crates/people/src/people/handle.rs", "crates/people/src/people/above.rs", "crates/projects/src/above.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/proxies.rs", "plugins/provision-fake/**", "tests/fixtures/boxes.py"]
 before = ["itest"]
 needs = "bwrap and omp"
@@ -1862,7 +1873,7 @@ note = "omp in an owned sandbox on the admin's Claude login: the image build che
 
 [[test]]
 run = "python3 tests/sandbox_codex_agy.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-codex/src/**", "plugins/harness-agy/src/**", "plugins/claude-proxy/**", "src/worker/proxies.rs", "crates/people/src/login_bridge.rs", "crates/base/src/proxies.rs", "crates/agents/src/agents/logins.rs", "crates/people/src/people/sandboxes/proxy_check.rs", "crates/people/src/people/sandboxes/cli.rs", "crates/people/src/people/sandboxes/link.rs", "integrations/sandbox/**", "tests/fixtures/sandbox_build.py", "tests/sandbox_codex_agy.py", "tests/coordinator_logins.py", "crates/people/src/proxies.rs", "plugins/provision-fake/**", "tests/fixtures/boxes.py"]
 before = ["itest"]
 needs = "bwrap, codex, and agy"
@@ -1870,15 +1881,15 @@ note = "Codex and agy in an owned sandbox, the in-container part only: the image
 
 [[test]]
 run = "python3 tests/agy_live.py"
-tier = "deploy"
-paths = ["plugins/harness-agy/**", "crates/harness/src/served/**", "crates/harness/src/plugin.rs", "crates/harness/src/rpc.rs", "crates/agents/src/agents/dialogs.rs", "crates/agents/src/agents/discovery.rs", "crates/agents/src/agents/screen_prompts.rs", "crates/agents/src/agents/screen_input.rs", "tests/agy_live.py"]
+tier = "nightly"
+paths = []  # manual: it needs the owner's agy sign-in, and automated checks need no login (#523)
 before = ["itest"]
 needs = "agy"
 note = "The real agy (signed in; skipped when absent) under an owned worker with Vendetta's plugin in its own workspace: listed idle from its hooks with the owner note given, a turn's reply read, its question and a permission prompt answered from the dialog, a broken vendetta:// link sent back once, an interrupt read idle off its transcript, its title read from agy's index while it runs; a second, unattended agy: first prompt after its splash, interrupts that kill background tasks (#520), queued and lost sends, a 33-column pane with a view under its prompt, a long multi-line send, and two sends mid-turn queued cut short then joined into one prompt, each taken and read, effort switch, restart, resume with its title, delete."
 
 [[test]]
 run = "python3 tests/omp_approval.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-omp/integrations/omp.ts", "crates/harness/integrations/interactive.ts", "crates/agents/src/agents/interactive.rs", "src/control/methods/conversation.rs", "tests/omp_approval.py"]
 before = ["itest"]
 needs = "omp"
@@ -1886,7 +1897,7 @@ note = "Real omp asking before every tool: its root's one open permission dialog
 
 [[test]]
 run = "python3 tests/omp_talk.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/harness-omp/src/talk.rs", "plugins/harness-omp/src/main.rs", "tests/omp_talk.py"]
 before = ["itest"]
 needs = "omp"
@@ -1894,7 +1905,7 @@ note = "A voice call's model process on real omp in RPC mode: turns stream and e
 
 [[test]]
 run = "python3 tests/omp_reload.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/agents/src/agents/restarts.rs", "src/control/methods/restart.rs", "crates/agents/src/agents/interactive.rs", "plugins/harness-omp/integrations/omp.ts", "crates/harness/integrations/interactive.ts", "tests/omp_reload.py"]
 before = ["itest"]
 needs = "omp"
@@ -2602,14 +2613,14 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
 
 [[test]]
 run = "python3 tests/coordinator_shared_settings.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["crates/base/src/settings/shared.rs", "crates/base/src/settings/edit.rs", "crates/base/src/settings/coordinator_file.rs", "crates/protocol/src/config.rs", "crates/ui-common/src/plugin.rs", "crates/chat-router/src/plugin.rs", "crates/coordinator/src/coordinator/settings.rs", "crates/coordinator/src/coordinator/serve.rs", "src/worker/shared_settings.rs", "src/worker/coordinator.rs", "src/worker/config_reload.rs", "src/worker/config_show.rs", "crates/base/src/link/wire.rs", "crates/protocol/src/shared_keys.rs", "crates/protocol/src/plugin_shared_keys.rs", "tests/coordinator_shared_settings.py"]
 before = ["itest"]
 note = "An owned coordinator and two owned workers: the untargeted [[shared]] reaches both workers' shared.toml and config show marks it coordinator; an os entry for Linux applies and one for macOS does not, a worker entry B alone; A's config.toml overrides a shared value; a key removed from coordinator.toml leaves both; with the coordinator down each keeps shared.toml; leaving deletes it. Plugin keys: a shipped plugin's declared key reaches both, an installed plugin's only A (where installed) and only as declared; a never-list key is refused by config check; a shared source, commit, and secret_approvals start pictures and keep terminal-tmux running, both refusing unknown keys."
 
 [[test]]
 run = "python3 tests/plugin_fleet_install.py"
-tier = "deploy"
+tier = "nightly"
 paths = ["src/plugins/install/**", "crates/coordinator/src/coordinator/installs.rs", "crates/coordinator/src/coordinator/plugins.rs", "crates/coordinator/src/coordinator/serve.rs", "src/worker/coordinator.rs", "crates/base/src/link/wire.rs", "crates/base/src/settings/edit.rs", "crates/base/src/install/**", "crates/protocol/src/rpc/coordinator.rs", "crates/plugins/src/lib.rs", "tests/plugin_fleet_install.py"]
 before = ["itest"]
 note = "An owned coordinator with its app and four owned workers: a shared enable of a local repository's plugin waits on A and B, one fleet entry for both and none for a plugin both have; one Install in the coordinator's app installs and runs it on both and pins its commit; C, joining later, installs it with no new confirmation; D, pinned to a missing commit, reports it failed with why; a worker's own Install says where to confirm; with the coordinator down a restarted C installs it again under the kept confirmation."

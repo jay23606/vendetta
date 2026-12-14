@@ -1,0 +1,42 @@
+# Deploy checks and nightly
+
+## Deploy
+
+Each Deploy round runs `tests/run.py --tier deploy --changed LAST --run` on the owner's host, where LAST is
+the commit the round before installed (`~/.local/bin/.vendetta-commit`). It runs the gate's checks for the
+round's diff, less those with `deploy = false` (`tests/rust-tests`: each branch ran it in its gate), and
+the deploy smoke the diff reaches:
+
+| Check | Why it gates a ship |
+| --- | --- |
+| `tmux_smoke.py` | the worker and the chooser on tmux, the main surface |
+| `no_tmux.py` | agents outside tmux, listed and controlled |
+| `chats.py` | the Master starts in Chats; agents created from the CLI |
+| `owner_check.py` | who counts as the owner: the approvals invariant |
+| `plugin_shipped_start.py` | a shipped plugin starts once its binary arrives |
+| `install_plugins.py`, `install_binary.py` | what `install.sh` resolves and how it replaces binaries |
+| `claude_master.py`, `claude_master_start.py` | the Claude Master launches |
+| `claude_approval.py` | the owner answers a real Claude Code permission dialog |
+| `coordinator_setup.py` | the coordinator's setup |
+| `cd web && bun run check` | the web client typechecks |
+
+With the `itest` build the tier takes about two minutes; a deploy check slower than ten seconds goes
+to nightly.
+
+The checks marked `hosted = false` need the owner's host and stay in Deploy, run only when their files
+change: `hyprland_panels.py` (a Hyprland session with GTK 4.20) and the iOS checks needing the tools
+installed by hand (`linux-check.sh`, isim).
+
+## Nightly
+
+`.github/workflows/nightly.yml` runs every other check at 01:00 UTC on main, on GitHub's hosted runners,
+and by hand (`workflow_dispatch`). Its jobs run `run.py --tier nightly --hosted --group GROUP --shard K/N`:
+`rust` (the whole workspace's fmt, clippy, tests and doc tests, in Fedora 43 for the HUD's GTK), `web`,
+`containers`, `vm` (KVM, two shards), `desktop` (Kitty under Xvfb, PipeWire), and `other` (four shards).
+A failure fails the run on GitHub.
+
+## No logins
+
+No automated check needs a login: harnesses run on loopback models and synthetic logins. One that
+needs a real login has `paths = []`, by hand only: `tests/agy_live.py` (agy's Google sign-in),
+`tests/voice_live.py` (real Claude). agy's other checks skip on the runners: it has no public Linux install.

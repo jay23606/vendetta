@@ -1,7 +1,7 @@
 # The gate
 
 What `python3 tests/run.py --changed main --run` runs. Owner's rule: a member's check before
-merging takes at most about a minute and stays light; only Deploy does heavy work. Setting up a
+merging takes at most about a minute and stays light; Deploy runs a few minutes' smoke, and nightly ([nightly.md](nightly.md)) the heavy work. Setting up a
 machine to run it: [machine-setup.md](machine-setup.md); build costs: [build-speed.md](build-speed.md).
 
 ## What it runs
@@ -11,7 +11,7 @@ machine to run it: [machine-setup.md](machine-setup.md); build costs: [build-spe
   file and their direct dependents. A fixture folder counts for the packages whose code names it.
   Cargo.lock or the workspace manifest runs clippy over the workspace and no tests.
 - `--gate` is nextest's `gate` profile (`.config/nextest.toml`): every test less those marked slow,
-  which Deploy runs.
+  which nightly runs.
 - Web: `bun run check:gate` (tsc against a debug build of the kit) and `bun run test:related FILES`
   (an app-rendering `*.test.tsx` only when it changed itself).
 - `tests/agents_docs.py` and the light scripts at `tier = "gate"`. `run.py --check` refuses a gate
@@ -19,7 +19,7 @@ machine to run it: [machine-setup.md](machine-setup.md); build costs: [build-spe
   or the e2e.
 
 Never in the gate: the `itest` build, python tests that start a worker, web e2e, website builds,
-iOS builds, Podman, VMs. They are `tier = "deploy"`.
+iOS builds, Podman, VMs. They are `tier = "nightly"`, or `"deploy"` for the few seconds' smoke.
 
 ## Budgets
 
@@ -33,8 +33,8 @@ The gate fails on a new slow test:
 
 Make it faster: wait on the event, not a fixed sleep; shorten the timer it waits out
 (`VENDETTA_TEST_<NAME>_MS`); in the World, let `TIME_SCALE` pace it. Or mark it slow, moving it to
-Deploy, in the same change: `scripts/build-speed/gate_slow_tests.py --add BINARY TEST` for a Rust
-test, `tier = "deploy"` for a check.
+nightly, in the same change: `scripts/build-speed/gate_slow_tests.py --add BINARY TEST` for a Rust
+test, `tier = "nightly"` for a check.
 
 `tests/sleeps.py` fails on a fixed sleep a change adds to test code. A sleep in a loop that checks a
 condition each step (a `while`, or one that breaks or returns) is polling, and fine. A wait the test

@@ -47,7 +47,7 @@ def write(slow, seconds):
     terms = [f'(binary_id(={binary}) & test(={name}))' for binary, name in sorted(slow)]
     body = '\n  ' + ' |\n  '.join(terms) + '\n' if terms else 'none()'
     text = ('# Written by scripts/build-speed/gate_slow_tests.py: the gate (tests/rust-tests --gate)\n'
-            f'# leaves these {len(terms)} slow tests to Deploy, which runs every test.\n'
+            f'# leaves these {len(terms)} slow tests to nightly, which runs every test.\n'
             '# A test is marked slow by its line here, in the change that makes it slow (docs/dev/gate.md).\n'
             '[profile.gate]\n'
             f'default-filter = """not ({body})"""\n' + PROFILES)
@@ -69,7 +69,7 @@ def main():
             m = LINE.search(line.strip())
             if m and float(m.group(1)) >= args.seconds:
                 slow.add((m.group(2), m.group(3)))
-    print(f'{write(slow, args.seconds)} tests left to Deploy')
+    print(f'{write(slow, args.seconds)} tests left to nightly')
 
 
 if __name__ == '__main__':

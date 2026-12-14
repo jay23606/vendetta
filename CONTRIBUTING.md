@@ -10,8 +10,8 @@ bare `cargo build`, `test`, or `clippy` is refused in an agent's session.
 ```sh
 python3 tests/run.py --changed main          # the gate: the checks the diff from main needs
 python3 tests/run.py --changed main --run    # run them, once, before you report or merge (about a minute)
-python3 tests/run.py --tier deploy --run     # integration tests, web e2e, containers, VMs: Deploy, once a round
-python3 tests/run.py --tier nightly --run    # everything, nightly
+python3 tests/run.py --tier deploy --changed LAST --run  # Deploy's smoke, once a round
+python3 tests/run.py --tier nightly --run    # everything: .github/workflows/nightly.yml, on GitHub's runners
 ```
 
 While you work, test only what you touch:
