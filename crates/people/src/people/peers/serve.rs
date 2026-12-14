@@ -1012,13 +1012,12 @@ impl Session {
                 .any(|share| share.person == self.person.name && share.project == project),
             "share_none: {project} is not shared with you"
         );
-        let mut args = json!({"project": project, "cwd": ""});
-        for field in ["provider", "name", "model", "effort"] {
-            if let Some(value) = params.get(field).filter(|value| value.is_string()) {
-                args[field] = value.clone();
-            }
-        }
+        let args = super::route::shared_create(&params, json!({"project": project, "cwd": ""}));
+        let check = args["check_only"] == true;
         let mut receipt = self.control.call("create_agent", args)?;
+        if check {
+            return Ok(receipt);
+        }
         if let Some(map) = receipt.as_object_mut() {
             for field in [
                 "target",
