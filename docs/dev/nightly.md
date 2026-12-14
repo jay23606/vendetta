@@ -39,4 +39,4 @@ and `ios` (`ios/scripts/ci.sh` on a simulator). A failure fails the run.
 
 No automated check needs a login: harnesses run on loopback models and synthetic logins. One that
 needs a real login has `paths = []`, by hand only: `tests/agy_live.py` (agy's Google sign-in),
-`tests/voice_live.py` (real Claude). agy's other checks skip on the runners: it has no public Linux install.
+`tests/voice_live.py` (real Claude).

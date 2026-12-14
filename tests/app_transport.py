@@ -746,7 +746,7 @@ def harnesses(client, first, env):
     finally:
         worker.close()
     assert list(by_id) == ids, (list(by_id), ids)
-    # agy is listed where it is installed; it has no public Linux install.
+    # agy is listed where it is installed.
     agy = shutil.which('agy') is not None
     assert {'claude', 'codex', 'opencode', *(['agy'] if agy else [])} <= set(by_id), list(by_id)
     claude = by_id['claude']

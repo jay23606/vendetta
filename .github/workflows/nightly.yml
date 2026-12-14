@@ -177,22 +177,31 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # The real harnesses, each on loopback models and synthetic logins in the tests; never signed in.
-      # agy has no public Linux install: its checks skip, and sandbox_codex_agy uses a stand-in.
+      # The real harnesses as a host installs them, each its own binary (a sandbox image the tests
+      # build copies this host's), at the sandbox image's versions; OpenCode at the owner's. They run
+      # on loopback models and synthetic logins in the tests; never signed in.
       - name: Harnesses
         run: |
-          # The versions the owner's host runs, so a run differs from Deploy's by the host alone; bump with it.
-          npm install -g --silent @anthropic-ai/claude-code@2.1.346 @openai/codex@0.153.4 opencode-ai@1.17.7
-          # omp's own binary at the sandbox image's version, as installed on a host: bun's package
-          # is a script for bun, which a sandbox image that copies the host's omp lacks.
-          omp_version=$(sed -n 's/^ARG OMP_VERSION=//p' integrations/sandbox/Dockerfile)
-          omp_sum=$(sed -n 's/^ARG OMP_SHA256_AMD64=//p' integrations/sandbox/Dockerfile)
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL -o "$HOME/.local/bin/omp" \
-            "https://github.com/can1357/oh-my-pi/releases/download/v$omp_version/omp-linux-x64"
-          echo "$omp_sum  $HOME/.local/bin/omp" | sha256sum -c
-          chmod 755 "$HOME/.local/bin/omp"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          pin() { sed -n "s/^ARG $1=//p" integrations/sandbox/Dockerfile; }
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          curl -fsSL https://claude.ai/install.sh | bash -s "$(pin CLAUDE_VERSION)"
+          curl -fsSL -o "$bin/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin OMP_VERSION)/omp-linux-x64"
+          echo "$(pin OMP_SHA256_AMD64)  $bin/omp" | sha256sum -c
+          chmod 755 "$bin/omp"
+          curl -fsSL -o /tmp/codex.tar.gz \
+            "https://github.com/openai/codex/releases/download/rust-v$(pin CODEX_VERSION)/codex-x86_64-unknown-linux-musl.tar.gz"
+          echo "$(pin CODEX_SHA256_AMD64)  /tmp/codex.tar.gz" | sha256sum -c
+          tar xzf /tmp/codex.tar.gz -C /tmp && install -m 755 /tmp/codex-x86_64-unknown-linux-musl "$bin/codex"
+          curl -fsSL -o /tmp/agy.tar.gz \
+            "https://github.com/google-antigravity/antigravity-cli/releases/download/$(pin AGY_VERSION)/agy_cli_linux_x64.tar.gz"
+          echo "$(pin AGY_SHA256_AMD64)  /tmp/agy.tar.gz" | sha256sum -c
+          tar xzf /tmp/agy.tar.gz -C /tmp && install -m 755 /tmp/antigravity "$bin/agy"
+          curl -fsSL https://opencode.ai/install | bash -s -- --version 1.17.7 --no-modify-path
+          echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          PATH="$bin:$HOME/.opencode/bin:$PATH"
+          claude --version && omp --version && codex --version && agy --version && opencode --version
       - name: Web tools
         if: matrix.group == 'web'
         run: |
