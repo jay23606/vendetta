@@ -557,6 +557,38 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// Readable thinking and interim assistant commentary from a record, in
+    /// order. Harnesses whose blocks live in an array override
+    /// [`Self::progress_blocks`]; those with top-level text fields override
+    /// this directly.
+    fn progress_items<'v>(&self, value: &'v Value) -> Vec<ProgressItem<'v>> {
+        let Some(ProgressBlocks {
+            blocks,
+            text_type,
+            thinking_type,
+            thinking_field,
+            commentary,
+        }) = self.progress_blocks(value)
+        else {
+            return Vec::new();
+        };
+        let mut items = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            if !thinking_type.is_empty() && block["type"] == thinking_type {
+                if let Some(part) = block[thinking_field].as_str() {
+                    items.push(ProgressItem::Thinking(part));
+                }
+            } else if commentary
+                && !text_type.is_empty()
+                && block["type"] == text_type
+                && let Some(part) = block["text"].as_str()
+            {
+                items.push(ProgressItem::Commentary(part));
+            }
+        }
+        items
+    }
+
     /// The sub-agents session `session_id`, whose transcript is `transcript`,
     /// runs now, as the apps list them, from the harness's own records; read
     /// with each progress read, so bounded and cheap. None by default.

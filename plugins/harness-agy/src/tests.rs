@@ -381,3 +381,203 @@ fn an_exited_conversations_title_comes_from_the_index() {
         .unwrap();
     assert_eq!(found.1, "/home/u/projects/shop");
 }
+
+#[test]
+fn planner_responses_carry_thinking_and_interim_commentary_in_history_and_peek() {
+    const CONV: &str = "4a1d8b7e-2c3f-4a9b-8e12-5f6a7b8c9d01";
+    let path = transcript(&index::data_dir(None).unwrap(), CONV);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let state = vendetta_protocol::state_directory();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join(format!("7-{CONV}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
+    let records = [
+        json!({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+            "created_at": "2026-12-14T14:00:00Z", "content": "<USER_REQUEST>\nCheck it\n</USER_REQUEST>"}),
+        json!({"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+            "created_at": "2026-12-14T14:00:03Z", "model": "gemini-4-hydrogen-high",
+            "thinking": " Plan it ", "content": "Let me look",
+            "tool_calls": [{"name": "run_command", "args": {"CommandLine": "PRIVATE_CMD"}}]}),
+        json!({"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+            "created_at": "2026-12-14T14:00:05Z", "model": "gemini-4-hydrogen-high",
+            "thinking": "Only tools here",
+            "tool_calls": [{"name": "read_file", "args": {"Path": "/w/app/PRIVATE_PATH"}}]}),
+        json!({"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+            "created_at": "2026-12-14T14:00:08Z", "model": "gemini-4-hydrogen-high",
+            "thinking": "Wrap up", "content": "Done"}),
+        json!({"step_index": 4, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "CANCELED",
+            "created_at": "2026-12-14T14:00:10Z", "thinking": "Canceled thought",
+            "content": "Canceled commentary", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "x"}}]}),
+    ];
+    let text: String = records.iter().map(|record| format!("{record}\n")).collect();
+    std::fs::write(&path, text).unwrap();
+
+    let harness = vendetta_harness::testing::harness(&Agy);
+    let read = |reasoning| {
+        vendetta_harness::testing::history_of(
+            harness,
+            CONV,
+            Some(&path),
+            20,
+            vendetta_harness::wire::HistoryContent {
+                responses: true,
+                reasoning,
+            },
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let shown = |entries: &[vendetta_harness::wire::HistoryEntry]| {
+        entries
+            .iter()
+            .map(|entry| (entry.response, entry.thinking, entry.text.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let without = read(false);
+    assert_eq!(
+        shown(&without),
+        [
+            (false, false, "Check it".into()),
+            (true, false, "Let me look".into()),
+            (false, false, "Done".into()),
+        ]
+    );
+
+    let with = read(true);
+    assert_eq!(
+        shown(&with),
+        [
+            (false, false, "Check it".into()),
+            (true, true, "Plan it".into()),
+            (true, false, "Let me look".into()),
+            (true, true, "Only tools here".into()),
+            (true, true, "Wrap up".into()),
+            (false, false, "Done".into()),
+        ]
+    );
+    assert!(with.iter().all(|entry| !entry.text.contains("PRIVATE_")));
+    assert!(with[1].key < with[2].key);
+    assert!(with[4].key < with[5].key);
+
+    let peeked = harness
+        .peek(&vendetta_harness::wire::SessionRef {
+            session_id: CONV.into(),
+            hint: Some(path),
+        })
+        .unwrap()
+        .unwrap();
+    assert!(peeked.messages.iter().all(|entry| !entry.thinking));
+}
+
+#[test]
+fn live_progress_reads_agy_thinking_commentary_and_tool_calls() {
+    use std::io::Write;
+    const CONV: &str = "5b2e9c8f-3d4a-4b0c-9f23-6a7b8c9d0e12";
+    let path = transcript(&index::data_dir(None).unwrap(), CONV);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let state = vendetta_protocol::state_directory();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join(format!("7-{CONV}.json")), r#"{"cwd": "/w/app"}"#).unwrap();
+    let harness = vendetta_harness::testing::harness(&Agy);
+
+    for (commentary, reasoning, separate_responses) in [
+        (true, true, true),
+        (true, true, false),
+        (false, false, true),
+    ] {
+        let mut file = std::fs::File::create(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+                "created_at": "2026-12-14T14:05:00Z", "content": "<USER_REQUEST>\nInspect\n</USER_REQUEST>"})
+        )
+        .unwrap();
+        let selected = vendetta_protocol::ProgressContent {
+            commentary,
+            reasoning,
+            tool_calls: true,
+            separate_responses,
+        };
+        let base = vendetta_harness::testing::read_progress(
+            harness,
+            CONV,
+            "c",
+            Some(&path),
+            None,
+            true,
+            selected,
+        )
+        .unwrap();
+        assert!(base.text.is_empty());
+        assert_eq!(base.turn_id.as_deref(), Some("step-0"));
+
+        writeln!(
+            file,
+            "{}",
+            json!({"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                "created_at": "2026-12-14T14:05:03Z", "model": "gemini-4-hydrogen-high",
+                "thinking": "Checking source files", "content": "Looking at lib.rs now.",
+                "tool_calls": [{"name": "read_file", "args": {"Path": "/w/app/src/lib.rs"}}]})
+        )
+        .unwrap();
+        let step1 = vendetta_harness::testing::read_progress(
+            harness,
+            CONV,
+            "c",
+            Some(&path),
+            Some(&base.cursor),
+            false,
+            selected,
+        )
+        .unwrap();
+        assert_eq!(
+            step1.text.contains("Checking source files"),
+            reasoning,
+            "reasoning={reasoning}: {}",
+            step1.text
+        );
+        if reasoning && separate_responses {
+            assert!(step1.text.contains(vendetta_protocol::THINKING));
+        } else if reasoning {
+            assert!(step1.text.contains("> Checking source files"));
+        }
+        assert_eq!(
+            step1.text.contains("Looking at lib.rs now."),
+            commentary,
+            "commentary={commentary}: {}",
+            step1.text
+        );
+        assert!(step1.text.contains("Read_file(/w/app/src/lib.rs)"));
+
+        writeln!(
+            file,
+            "{}",
+            json!({"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                "created_at": "2026-12-14T14:05:06Z", "model": "gemini-4-hydrogen-high",
+                "thinking": "Ready to answer", "content": "Final answer, not commentary"})
+        )
+        .unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"step_index": 3, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                "created_at": "2026-12-14T14:05:08Z", "thinking": "Stray after close",
+                "content": "Stray", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "ls"}}]})
+        )
+        .unwrap();
+        let closed = vendetta_harness::testing::read_progress(
+            harness,
+            CONV,
+            "c",
+            Some(&path),
+            Some(&step1.cursor),
+            false,
+            selected,
+        )
+        .unwrap();
+        assert_eq!(closed.text.contains("Ready to answer"), reasoning);
+        assert!(!closed.text.contains("Final answer, not commentary"));
+        assert!(!closed.text.contains("Stray"));
+    }
+}
