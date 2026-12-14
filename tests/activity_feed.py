@@ -163,6 +163,13 @@ command = ["{sys.executable}", "{temp / 'feed.py'}", "{feed_log}"]
                 rpc.call('assign_agents', {'manager': key['lead'], 'members': [key['member']]})
                 rpc.call('mute_agents', {'agents': [key['member']], 'muted': True})
 
+                # A question is news to the worker's own scan only once that scan has seen
+                # the agent before it: this test's listing above is a scan of its own.
+                fixture_pids = {str(pid) for pid in pids}
+                wait_for(lambda: any(all(states.get(pid) == 'idle' for pid in fixture_pids)
+                                     for states in logged('states')),
+                         lambda: f'The worker\'s own scan never listed the fixtures idle: {logged("states")}',
+                         timeout=30)
                 set_state('top', state='input', question_pending=True, detail='ACTIVITY_QUESTION?')
                 question = wait_for(lambda: entry(key['top'], 'question'),
                                     'The question did not reach the activity feed', timeout=30)
