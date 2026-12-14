@@ -444,7 +444,6 @@ mod tests {
 
     #[test]
     fn a_refused_state_folder_is_named_with_what_is_wrong() {
-        use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("state");
         private_state_directory(&dir).unwrap();
