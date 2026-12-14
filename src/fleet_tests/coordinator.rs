@@ -400,7 +400,19 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     assert_eq!(stopped["id"], target["id"], "{stopped}");
     assert_eq!(stopped["terminated"], true, "{stopped}");
     wait(
-        || "the stop ends B's agent".into(),
+        || {
+            format!(
+                "the stop ends B's agent: {}",
+                std::fs::read_to_string(format!("/proc/{}/status", second.pid))
+                    .unwrap_or_default()
+                    .lines()
+                    .filter(|line| ["State", "PPid", "Sig"]
+                        .iter()
+                        .any(|name| line.starts_with(name)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        },
         || (!second.alive()).then_some(()),
     );
 

@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: '0 1 * * *'
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Jobs to run, by name ("rust", "ios", "other 2/4", "web"), comma-separated; empty runs all'
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -28,6 +33,7 @@ env:
 jobs:
   # The whole workspace, the HUD's GTK 4.20 included: Fedora 43, as release.yml builds the HUD.
   rust:
+    if: inputs.only == '' || inputs.only == null || contains(inputs.only, 'rust')
     runs-on: ubuntu-24.04
     container:
       image: fedora:43
@@ -39,7 +45,7 @@ jobs:
         run: |
           dnf -y -q install git gcc gcc-c++ clang pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel \
             alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux which xz \
-            openssl e2fsprogs
+            openssl e2fsprogs libarchive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -57,22 +63,33 @@ jobs:
           git config --global --add safe.directory "$PWD"
           python3 tests/run.py --tier nightly --hosted --group rust --run
 
+  # The integration jobs a dispatch's `only` names, or all of them.
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          all='[{"group":"other","shard":"1/4"},{"group":"other","shard":"2/4"},{"group":"other","shard":"3/4"},
+            {"group":"other","shard":"4/4"},{"group":"web","shard":"1/1"},{"group":"containers","shard":"1/1"},
+            {"group":"vm","shard":"1/2"},{"group":"vm","shard":"2/2"},{"group":"desktop","shard":"1/1"}]'
+          pick='($only | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $names
+            | [.[] | select(($names | length) == 0
+                or (.group as $g | "\(.group) \(.shard)" as $n | $names | any(. == $g or . == $n)))]'
+          echo "matrix=$(jq -c --arg only "$ONLY" "$pick" <<< "$all")" >> "$GITHUB_OUTPUT"
+
   integration:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {group: other, shard: 1/4}
-          - {group: other, shard: 2/4}
-          - {group: other, shard: 3/4}
-          - {group: other, shard: 4/4}
-          - {group: web, shard: 1/1}
-          - {group: containers, shard: 1/1}
-          - {group: vm, shard: 1/2}
-          - {group: vm, shard: 2/2}
-          - {group: desktop, shard: 1/1}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     name: ${{ matrix.group }} ${{ matrix.shard }}
     steps:
       # The itest build, images, and VM disks outgrow the runner's free space.
@@ -90,7 +107,7 @@ jobs:
           # bwrap 0.11 for --overlay-src (the stand-in provisioner's layers); Ubuntu 24.04 has 0.9.
           sudo apt-get install -yq meson libcap-dev
           git clone -q --depth 1 -b v0.11.0 https://github.com/containers/bubblewrap /tmp/bubblewrap
-          meson setup -q /tmp/bubblewrap/build /tmp/bubblewrap --prefix=/usr/local -Dman=disabled -Dtests=false
+          meson setup /tmp/bubblewrap/build /tmp/bubblewrap --prefix=/usr/local -Dman=disabled -Dtests=false >/dev/null
           ninja -C /tmp/bubblewrap/build >/dev/null && sudo ninja -C /tmp/bubblewrap/build install >/dev/null
           /usr/local/bin/bwrap --version
           # bwrap's user namespaces, which Ubuntu's AppArmor keeps from unprivileged programs.
@@ -168,6 +185,7 @@ jobs:
 
   # The iOS app: VendettaKit's tests, the unsigned IPA, and the unit and UI tests on a simulator.
   ios:
+    if: inputs.only == '' || inputs.only == null || contains(inputs.only, 'ios')
     runs-on: macos-26
     timeout-minutes: 120
     defaults:

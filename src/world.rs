@@ -727,6 +727,14 @@ fn started(
         if middle == 0 {
             let agent = libc::fork();
             if agent == 0 {
+                // As a fresh login's program: whatever ran this test may have
+                // ignored or blocked the signals a Stop sends.
+                for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
+                    libc::signal(signal, libc::SIG_DFL);
+                }
+                let mut none: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut none);
+                libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut());
                 libc::setsid();
                 libc::dup2(tty, 0);
                 libc::dup2(tty, 1);
