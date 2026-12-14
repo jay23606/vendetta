@@ -11,7 +11,7 @@ use vendetta_harness::{
 };
 
 /// agy's quota, read at most this often.
-static QUOTA: Cached = Cached::new(&["usage", "--json"], Duration::from_secs(300));
+pub(crate) static QUOTA: Cached = Cached::new(&["usage", "--json"], Duration::from_secs(300));
 
 #[derive(Default)]
 pub struct Usage {
@@ -111,11 +111,13 @@ pub fn limits(text: &str, as_of_ms: i64, now: i64) -> Vec<Limit> {
                     let window_minutes = match bucket["window"].as_str() {
                         Some("weekly") => Some(7 * 24 * 60),
                         Some("daily") => Some(24 * 60),
+                        Some("5h") => Some(300),
                         _ => None,
                     };
                     let name = match bucket["window"].as_str() {
                         Some("weekly") => "Weekly".to_owned(),
                         Some("daily") => "Daily".to_owned(),
+                        Some("5h") => "5-hour".to_owned(),
                         _ => bucket["name"].as_str()?.chars().take(64).collect(),
                     };
                     Some(Limit {
@@ -156,17 +158,25 @@ mod tests {
     #[test]
     fn the_quota_reads_as_used_percent_until_it_resets() {
         let text = r#"{"command":{"name":"usage","data":{"groups":[{"name":"Gemini Models",
-            "buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly",
-            "remaining_fraction":0.25,"reset_time":"2026-12-15T19:51:45Z"}]}]}}}"#;
+            "buckets":[
+                {"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly",
+                "remaining_fraction":0.25,"reset_time":"2026-12-15T19:51:45Z"},
+                {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h",
+                "remaining_fraction":0.4,"reset_time":"2026-12-09T01:00:00Z"}
+            ]}]}}}"#;
         let now = chrono::DateTime::parse_from_rfc3339("2026-12-08T20:00:00Z")
             .unwrap()
             .timestamp_millis();
         let limits = limits(text, now, now);
-        assert_eq!(limits.len(), 1);
+        assert_eq!(limits.len(), 2);
         assert_eq!(limits[0].name, "Weekly");
         assert_eq!(limits[0].scope.as_deref(), Some("Gemini Models"));
         assert_eq!(limits[0].used_percent, 75.0);
         assert_eq!(limits[0].window_minutes, Some(10080));
+        assert_eq!(limits[1].name, "5-hour");
+        assert_eq!(limits[1].scope.as_deref(), Some("Gemini Models"));
+        assert_eq!(limits[1].used_percent, 60.0);
+        assert_eq!(limits[1].window_minutes, Some(300));
         let later = now + 8 * 24 * 3600 * 1000;
         assert!(super::limits(text, now, later).is_empty());
         assert!(super::limits("not json", now, now).is_empty());
