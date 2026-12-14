@@ -267,7 +267,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--base', help='the revision the change is from (default: its merge base with main)')
     args = parser.parse_args()
-    base = args.base or git('merge-base', 'main', 'HEAD').strip()
+    # A CI checkout has no local main, only origin's.
+    main_ref = 'main' if subprocess.run(['git', 'rev-parse', '-q', '--verify', 'main'], cwd=ROOT,
+                                        capture_output=True).returncode == 0 else 'origin/main'
+    base = args.base or git('merge-base', main_ref, 'HEAD').strip()
     found = []
     for path, numbers in sorted(added_lines(base).items()):
         if Path(path).suffix in LANGUAGE and (ROOT / path).is_file():

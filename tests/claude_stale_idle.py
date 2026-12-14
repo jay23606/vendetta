@@ -135,7 +135,20 @@ def main():
                         f'Cleared, it is not eligible again: {status()}\n{screen()}', timeout=30)
         stopped = call('close_idle_agent', {'id': stale['id'], 'activity_key': eligible['activity_key']})
         assert stopped.get('terminated') is True, stopped
-        wait(lambda: not os.path.exists(f'/proc/{pid}'), 'The stopped Claude is still running', timeout=15)
+        def running():
+            try:
+                return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] != 'Z'
+            except OSError:
+                return False
+
+        def why():
+            try:
+                lines = Path(f'/proc/{pid}/status').read_text().splitlines()
+            except OSError:
+                lines = []
+            return 'The stopped Claude is still running: ' + ', '.join(
+                line for line in lines if line.startswith(('State', 'PPid', 'Sig')))
+        wait(lambda: not running(), why, timeout=15)
         print('PASS cleared, the stop goes through and ends exactly that Claude')
         rpc.close()
         rpc = None

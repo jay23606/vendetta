@@ -492,7 +492,7 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     assert_eq!(launched["placement"], "terminal", "{launched}");
     assert_eq!(launched["project"], "b-project", "{launched}");
     let started = wait(
-        || "it starts on B".into(),
+        || format!("it starts on B: {launched}; B lists {:?}", agents(&b)),
         || {
             agents(&b)
                 .into_iter()

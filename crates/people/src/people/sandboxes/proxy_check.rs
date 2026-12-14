@@ -430,10 +430,10 @@ pub fn scratch() -> std::path::PathBuf {
     base.join(format!("mxcheck-{}", std::process::id()))
 }
 
-/// The end of a check's output, where its error is: at most 400 characters.
+/// The end of a check's output, where its error is: at most 1500 characters.
 fn last(text: &str) -> String {
     let text = text.trim();
-    let skip = text.chars().count().saturating_sub(400);
+    let skip = text.chars().count().saturating_sub(1500);
     text.chars().skip(skip).collect()
 }
 

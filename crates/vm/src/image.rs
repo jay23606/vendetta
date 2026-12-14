@@ -350,6 +350,7 @@ pub(crate) fn make_ext4(
         .into(),
     ];
     if let Some(tar) = tar {
+        tar_input()?;
         args.push("-d".into());
         args.push(tar.into());
     }
@@ -359,6 +360,39 @@ pub(crate) fn make_ext4(
         let _ = std::fs::remove_file(path);
     }
     made.map(drop)
+}
+
+/// Fails unless this host's mke2fs takes a tarball for `-d`: 1.47.1 or newer.
+fn tar_input() -> Result<()> {
+    let output = std::process::Command::new("mke2fs")
+        .arg("-V")
+        .output()
+        .context("Running mke2fs")?;
+    let text = String::from_utf8_lossy(&output.stderr);
+    let version = text
+        .split_whitespace()
+        .skip_while(|word| *word != "mke2fs")
+        .nth(1)
+        .unwrap_or_default()
+        .to_owned();
+    let parts: Vec<u32> = version
+        .split('.')
+        .map(|part| {
+            part.trim_end_matches(|c: char| !c.is_ascii_digit())
+                .parse()
+                .unwrap_or(0)
+        })
+        .collect();
+    ensure!(
+        parts.as_slice() >= [1, 47, 1].as_slice(),
+        "A VM's disk is made from its image by mke2fs 1.47.1 or newer (e2fsprogs); this host's is {}",
+        if version.is_empty() {
+            "unknown"
+        } else {
+            &version
+        }
+    );
+    Ok(())
 }
 
 pub(crate) fn private_dir(path: &Path) -> Result<()> {

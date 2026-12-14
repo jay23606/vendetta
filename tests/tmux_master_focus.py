@@ -73,7 +73,10 @@ def current(client):
         "list-clients", "-F", "#{client_name}\x1f#{client_session}\x1f#{pane_id}"
     ).splitlines()]
     matches = [row for row in rows if row[0] == client]
-    assert len(matches) == 1, "Exact test client disappeared"
+    if len(matches) != 1:
+        drain()
+        said = [(process.poll(), bytes(wire[-400:]).decode(errors='replace')) for _, _, process, wire in clients]
+        raise AssertionError(f"Exact test client disappeared: {client} not in {rows}; clients {said}")
     return f"{matches[0][1]}:{matches[0][2]}"
 
 

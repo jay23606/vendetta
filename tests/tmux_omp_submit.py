@@ -127,8 +127,11 @@ def main():
             call = rpc.call
 
             def idle():
+                # Listed idle a moment before its extension takes a prompt: that too.
                 return next((agent for agent in call('list_agents')['agents']
-                             if agent['state'] in ('idle', 'input')), None)
+                             if agent['state'] in ('idle', 'input')
+                             and call('read_agent', {'id': agent['id'], 'lines': 1,
+                                                     'check_input': True})['input_ready']), None)
 
             def screen():
                 return subprocess.check_output(tmux + ['capture-pane', '-p', '-S', '-100', '-t', target],

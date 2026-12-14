@@ -257,12 +257,13 @@ pub fn run(
     config: Option<std::path::PathBuf>,
     client: Option<&vendetta_protocol::Client>,
 ) -> Result<()> {
-    let context = Sandboxes::load(config)?;
     println!("== all: image");
-    if context.settings.projects.is_empty() {
+    // No sandboxes need no runtime: a host without one updates as well.
+    if super::settings(config.clone())?.projects.is_empty() {
         println!("No sandboxes");
         return Ok(());
     }
+    let context = Sandboxes::load(config)?;
     let images = super::cli::current_images(&context)?;
     println!("== all: sandboxes");
     let mut failed = Vec::new();
