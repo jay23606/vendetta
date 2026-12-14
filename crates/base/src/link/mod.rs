@@ -448,6 +448,12 @@ impl Link {
 
     /// A channel of this end's, said hello on, for a sequence of calls.
     pub fn lease(self: &Arc<Self>) -> Result<Lease> {
+        self.lease_for_caller(false)
+    }
+
+    /// A channel of this end's, said hello on, noting whether the caller is
+    /// an owner worker.
+    pub fn lease_for_caller(self: &Arc<Self>, owner_caller: bool) -> Result<Lease> {
         let c = self
             .channels
             .allocate()
@@ -457,13 +463,17 @@ impl Link {
             c,
         };
         self.send(&Line::Open { c })?;
-        self.request(
-            c,
-            "hello",
-            json!({"plugin": "coordinator-link", "protocol": vendetta_protocol::PROTOCOL}),
-            Duration::from_secs(10),
-        )
-        .map_err(|error| anyhow!("{error:#}"))?;
+        let hello = if owner_caller {
+            json!({
+                "plugin": "coordinator-link",
+                "protocol": vendetta_protocol::PROTOCOL,
+                "owner_caller": true,
+            })
+        } else {
+            json!({"plugin": "coordinator-link", "protocol": vendetta_protocol::PROTOCOL})
+        };
+        self.request(c, "hello", hello, Duration::from_secs(10))
+            .map_err(|error| anyhow!("{error:#}"))?;
         Ok(lease)
     }
 

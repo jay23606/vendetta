@@ -219,11 +219,39 @@ fn foreign() -> &'static std::sync::Mutex<HashMap<u32, (String, String)>> {
     FOREIGN.get_or_init(Default::default)
 }
 
+/// Whether `environment` defines a non-empty `key`.
+fn has_env(environment: &[u8], key: &str) -> bool {
+    let prefix = format!("{key}=");
+    environment
+        .split(|byte| *byte == 0)
+        .any(|entry| entry.starts_with(prefix.as_bytes()) && entry.len() > prefix.len())
+}
+
+/// Whether `ancestor` is positively one of Vendetta's own harness plugin
+/// processes (whose probe hides its own environment).
+fn is_harness_plugin(
+    ancestor: u32,
+    processes: &HashMap<u32, (u32, String)>,
+    environment: &[u8],
+) -> bool {
+    let comm_matches = processes
+        .get(&ancestor)
+        .is_some_and(|(_, name)| name.starts_with("vendetta-harnes"));
+    if !comm_matches || !has_env(environment, vendetta_protocol::SOCKET_ENV) {
+        return false;
+    }
+    vendetta_protocol::process::command_line(ancestor)
+        .as_deref()
+        .and_then(|line| line.split(|byte| *byte == 0).next())
+        .and_then(|program| std::str::from_utf8(program).ok())
+        .and_then(|program| Path::new(program).file_name()?.to_str())
+        .is_some_and(|name| name.starts_with("vendetta-harness-"))
+}
+
 /// `pid`'s environment, or where it hides its own (made undumpable, as
 /// agy's helpers are) its nearest ancestor's in `processes`. One that hides
-/// it is Vendetta's own when a Vendetta process started it (a harness
-/// plugin's probe, whose own environment says so unseen) or it runs in
-/// Vendetta's jobs slice.
+/// it is Vendetta's own when a Vendetta harness plugin started it (whose
+/// own environment says so unseen) or it runs in Vendetta's jobs slice.
 fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u8> {
     if let Some(environment) = vendetta_protocol::process::environment(pid) {
         return environment;
@@ -241,10 +269,11 @@ fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Ve
     .take(8);
     for ancestor in ancestors {
         if let Some(environment) = vendetta_protocol::process::environment(ancestor) {
-            let vendetta = processes
-                .get(&ancestor)
-                .is_some_and(|(_, name)| name.starts_with("vendetta"));
-            return if vendetta { ours } else { environment };
+            return if is_harness_plugin(ancestor, processes, &environment) {
+                ours
+            } else {
+                environment
+            };
         }
     }
     Vec::new()

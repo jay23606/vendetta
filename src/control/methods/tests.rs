@@ -1292,9 +1292,10 @@ fn read_agent_file_requires_owner_even_over_coordinator_link() {
     let dir = vendetta_layers_testing::tempdir().unwrap();
     let host =
         vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
-    let mut non_owner = Control::new(host)
+    let mut non_owner = Control::new(host.clone())
         .peer(std::process::id())
         .supervised(|| false)
+        .owner(vendetta_agents::agents::owner::Owner::Always)
         .coordinator_link(true);
     let refused = non_owner
         .call(
@@ -1304,6 +1305,21 @@ fn read_agent_file_requires_owner_even_over_coordinator_link() {
         .unwrap_err()
         .to_string();
     assert!(refused.starts_with("owner_only:"), "{refused}");
+
+    let mut linked_owner = Control::new(host)
+        .peer(std::process::id())
+        .supervised(|| false)
+        .owner(vendetta_agents::agents::owner::Owner::Always)
+        .coordinator_link(true)
+        .linked_owner(true);
+    let past_owner = linked_owner
+        .call(
+            "read_agent_file",
+            json!({"id": "any", "anchor": "x", "path": "/etc/passwd"}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(!past_owner.starts_with("owner_only:"), "{past_owner}");
 
     // Sandbox agent handle is refused with sandbox_unsupported.
     let (_dir2, mut owner_control) = plugin_control(true);

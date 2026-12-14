@@ -1461,6 +1461,12 @@ fn supervise(run: &Run) {
         }
         delay = (delay * 2).min(LAST_RESTART);
     }
+    if run.stop[1].load(Ordering::Acquire)
+        && !run.stop[0].load(Ordering::Acquire)
+        && run.launch.lock().unwrap().manifest.drain_on_stop
+    {
+        let _ = std::fs::remove_file(vendetta_protocol::handover::claude_proxy_socket());
+    }
 }
 
 /// Start the plugin and trust exactly that process before it can act.
@@ -1611,6 +1617,9 @@ fn wait(
     }
     if standby() {
         let _ = stdin.write_all(b"standby\n");
+        if ack.is_some() {
+            let _ = std::fs::remove_file(vendetta_protocol::handover::claude_proxy_socket());
+        }
     }
     drop(stdin);
     unsafe extern "C" {
