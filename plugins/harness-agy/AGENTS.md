@@ -39,18 +39,16 @@ The owner's rules: change them only when asked; add new ones here.
   a `Keyboard:` line (`/tasks`, `?`) takes keys, not text; Esc closes it.
 - Questions and permission prompts are answered from the screen (`blocker`) by the owner
   alone, by the option's digit; `question_pending` stays false. agy has no permission event, so
-  it declares `screen_prompts`: a running agent quiet a second has its pane read at most once a
-  second and reads "Permission needed" while a numbered picker shows.
+  it declares `screen_prompts` (`docs/protocol.md`).
 - An interrupt runs no hook: one mid-step leaves a `CANCELED` record; otherwise the pane read
   makes it idle once the footer shows no turn or task. agy may end a turn idle with a task
   running, so a quiet idle or waiting agent's pane is read every 10 s too.
 - Never type Ctrl+C: agy then waits for a second one to exit. Interrupt keys go one at a time,
   the screen read after each (`interrupt_step`): Esc, then `/tasks`, `k` per running task, Esc.
-  The call answers after the first key; the rest run on their own thread. One that types
-  nothing is refused, never an error the router keeps uncertain.
+  The call answers after the first key, the rest on their own thread; none typed refuses it.
 - A typed prompt is confirmed on the screen (`typed`: the newest `>` prompt, a line of a
-  joined one, or a `▸` queued one, cut with `...` in a narrow pane: confirmed only when more
-  `▸` rows could be it than before it was typed); still in the prompt it gets
+  joined one, or a `▸` queued one, cut with `...` in a narrow pane, counted against those
+  before); still in the prompt it gets
   Enter once more; else the send is an error, never `submitted`. Queued prompts run joined line
   by line (`joins_queued`): each reads delivered; the apps show no extra bubble for the join.
 - A command (`/model`, `/effort`) shows its name, agy's answer under it: "Invalid …" makes it

@@ -19,6 +19,10 @@ the matching `docs/dev/` file first: `agents.md` (agents, control methods, proje
 `worker.md` (worker, plugins, protocol, secrets, alerts), `chooser*.md`, `apps*.md` (`plugins/app`, `web/`,
 `ios/`), `plugin-ui*.md`, `people.md`, `forges*.md`, `coordinator*.md`, `hosts.md`, `workflows.md`,
 `instances.md`, `dev-hooks.md` (`.claude/`, `.githooks/`). Timers, scans, caches, redraws: `PERFORMANCE.md`.
+Folders ruled from elsewhere: `crates/{tmux,terminal}`, `plugins/{terminal-*,shortcuts}` →
+`crates/terminal/AGENTS.md`; `crates/hyprland-ui` → `plugins/hud/`; `crates/{dictation,transcription,voice}`,
+`plugins/speech` → `plugins/dictation/`; `crates/git-proxy` → `plugins/git-proxy/`; `marketplace/` →
+`plugins/apps/`; `agents::native` → `plugins/harness-claude/`.
 
 ## Invariants
 
