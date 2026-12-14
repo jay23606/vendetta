@@ -59,13 +59,21 @@ fn resources_summary(client: &Client) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Reads the overview and publishes the page, and the nav entry when its
-/// badge changed.
+/// Reads the overview and publishes the overview and projects pages, and the
+/// nav entry when its badge changed.
 fn publish(client: &Client, badge: &mut Option<usize>, resources: &Value) -> Result<()> {
     let overview: Value = client.call_timeout("overview", json!({}), CALL_TIME)?;
-    let mut built = page::build(&overview, &managers(client)?);
+    let projects_list = client
+        .call_timeout("list_projects", json!({}), CALL_TIME)
+        .unwrap_or(Value::Null);
+    let pins = client
+        .call_timeout("pins", json!({}), CALL_TIME)
+        .unwrap_or(Value::Null);
+    let mut built = page::build_with(&overview, &managers(client)?, &projects_list);
     resources::add(&mut built.page, resources);
     client.call_timeout("ui_set_page", built.page, CALL_TIME)?;
+    let projects_page = page::build_projects(&overview, &projects_list, &pins);
+    client.call_timeout("ui_set_page", projects_page, CALL_TIME)?;
     if *badge != Some(built.needs) {
         client.call_timeout(
             "ui_set_contributions",
@@ -75,6 +83,41 @@ fn publish(client: &Client, badge: &mut Option<usize>, resources: &Value) -> Res
         *badge = Some(built.needs);
     }
     Ok(())
+}
+
+/// Handles a plugin UI call on `dashboard` (such as pinning a project).
+fn answer_call(client: &Client, call: u64) -> Result<bool> {
+    let taken = client.call_timeout("ui_take", json!({"call": call}), CALL_TIME)?;
+    let owner = taken["caller"]["owner"] == true;
+    let action = taken["action"].as_str().unwrap_or_default();
+    let reply = match action {
+        "pin_project" if !owner => {
+            json!({"call": call, "error": "Only the owner can pin projects"})
+        }
+        "pin_project" => {
+            let project = taken["args"]["project"].as_str().unwrap_or_default();
+            let pinned = taken["args"]["pinned"].as_bool().unwrap_or(true);
+            if project.is_empty() {
+                json!({"call": call, "error": "Missing project name"})
+            } else {
+                match client.call_timeout(
+                    "set_pin",
+                    json!({"project": project, "pinned": pinned}),
+                    CALL_TIME,
+                ) {
+                    Ok(_) => json!({
+                        "call": call,
+                        "result": {"notice": if pinned { format!("Pinned {project}") } else { format!("Unpinned {project}") }}
+                    }),
+                    Err(error) => json!({"call": call, "error": format!("{error:#}")}),
+                }
+            }
+        }
+        _ => json!({"call": call, "error": "Unknown action"}),
+    };
+    let changed = reply.get("result").is_some();
+    client.call_timeout("ui_reply", reply, CALL_TIME)?;
+    Ok(changed)
 }
 
 fn run() -> Result<()> {
@@ -91,8 +134,11 @@ fn run() -> Result<()> {
         Topic::Agents,
         Topic::History,
         Topic::ProjectFiles,
+        Topic::Projects,
+        Topic::Pins,
         Topic::Tasks,
         Topic::Teams,
+        Topic::UiCalls,
         Topic::Resync,
     ])?;
     let mut badge = None;
@@ -105,9 +151,15 @@ fn run() -> Result<()> {
     let mut dirty = false;
     let every = resources_every();
     while heartbeat.running(&client)? {
-        if client.next_event(Duration::from_millis(250))?.is_some() {
-            client.drain_events()?;
-            dirty = true;
+        if let Some(first) = client.next_event(Duration::from_millis(250))? {
+            for event in std::iter::once(first).chain(client.drain_events()?) {
+                match event {
+                    vendetta_protocol::Event::UiCall { call, plugin } if plugin == "dashboard" => {
+                        dirty |= answer_call(&client, call)?;
+                    }
+                    _ => dirty = true,
+                }
+            }
         }
         if summary_read.elapsed() >= every {
             summary_read = Instant::now();
