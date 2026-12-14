@@ -254,6 +254,12 @@ struct QuietPulse: ViewModifier {
 struct StateCount: Hashable {
     var state: AgentState
     var count: Int
+
+    /// How many of `states` are in each state, in the states' order, none for a state none is in.
+    static func of(_ states: [AgentState]) -> [StateCount] {
+        AgentState.allCases.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
+            .filter { $0.count > 0 }
+    }
 }
 
 /// Mono numbers beside their glyphs, both in the state's tone; exited and unknown stay grey.
@@ -284,6 +290,8 @@ struct GlyphCounts: View {
 struct SectionLabel<Trailing: View>: View {
     var title: String
     var counts: [StateCount] = []
+    /// The room above it: less for a screen's first section, right under its bar.
+    var above = Quiet.Metrics.sectionAbove
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -301,7 +309,7 @@ struct SectionLabel<Trailing: View>: View {
             }
             Hairline()
         }
-        .padding(.top, Quiet.Metrics.sectionAbove)
+        .padding(.top, above)
     }
 }
 
@@ -804,7 +812,7 @@ struct AgentMark: View {
             // The ring says the state: the middle keeps it only with nothing else to draw.
             RowMark(
                 state: picture != nil || symbol != nil ? nil : state,
-                symbol: symbol, picture: picture, size: size, dimmed: dimmed, bare: false,
+                symbol: symbol, picture: picture, size: size, dimmed: dimmed || badges.muted, bare: false,
                 tile: color.map(Quiet.tile), label: manager ? "Manager" : nil)
                 .overlay { AvatarBadgesView(badges: badges, state: state, size: size * min(scale, 1.6)) }
         } else {
@@ -850,10 +858,12 @@ struct AvatarBadgesView: View {
     }
 }
 
-/// What a row's avatar carries besides its picture: its harness's logo.
+/// What a row's avatar carries besides its picture: its harness's logo, and whether its
+/// chat is muted, which dims the picture.
 struct AvatarBadges: Equatable {
     /// The harness's logo; empty for none.
     var provider: String
+    var muted = false
 }
 
 // MARK: - Floating menu

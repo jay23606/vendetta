@@ -2153,7 +2153,7 @@ struct TopicRow: View {
                 size: Self.mark(nested: nested, shrunk: shrunk),
                 dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil,
                 bare: false,
-                badges: shrunk ? nil : AvatarBadges(provider: provider))
+                badges: shrunk ? nil : AvatarBadges(provider: provider, muted: topic.muted))
             if unread > 0 && !shrunk { UnreadDot(muted: topic.muted) }
             Text(title)
                 .font(shrunk ? Quiet.Fonts.rowSecondary : unread > 0 ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
@@ -2164,13 +2164,11 @@ struct TopicRow: View {
                 busy
                 Spacer(minLength: 4)
                 UnreadCount(count: unread, muted: topic.muted)
-                host
+                HostIcon(topic: topic)
             } else {
                 Spacer(minLength: 0)
             }
         }
-        // A muted chat notifies no one: its whole row is quieter.
-        .opacity(topic.muted && !shrunk ? 0.5 : 1)
         .padding(.vertical, Self.pad(shrunk: shrunk))
         .frame(minHeight: shrunk ? 0 : 44)
         .contentShape(Rectangle())
@@ -2183,10 +2181,38 @@ struct TopicRow: View {
         model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
     }
 
-    /// Its host at the row's end: out of reach, its worker, dimmed; a sandbox that is down, dimmed.
+
+    /// After the title: a small spinner while its agent starts or the owner's change is on its way,
+    /// a red warning once its start failed.
     @ViewBuilder
-    private var host: some View {
-        Group {
+    private var busy: some View {
+        if topic.starting {
+            RowStartMark(topic: topic)
+        } else if let failed = topic.declared?.failed {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Quiet.alarm)
+                .accessibilityLabel("Failed to start: \(failed)")
+        } else if let busy = model.restarting.contains(topic.id) ? "Restarting"
+            : model.renaming.contains(topic.id) ? "Renaming"
+            : model.muting.contains(topic.id) ? "Muting"
+            : model.keeping.contains(topic.id) ? (topic.kept ? "No longer keeping" : "Keeping") : nil
+        {
+            Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+                .accessibilityLabel(busy)
+        }
+    }
+}
+
+/// Where a chat's agent runs, as an icon at the end of its row and its chat's title: its host;
+/// out of reach, its worker, dimmed; a sandbox that is down, dimmed. The name is VoiceOver's.
+struct HostIcon: View {
+    @Environment(AppModel.self) private var model
+    var topic: Topic
+
+    var body: some View {
+        let away = model.unreachableWorker(topic)
+        return Group {
             if let away {
                 Group {
                     if let icon = model.listedWorkerIcon(away.id) { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: "server.rack") }
@@ -2212,27 +2238,6 @@ struct TopicRow: View {
         .font(.system(size: 13))
         .foregroundStyle(Quiet.faint)
         .fixedSize()
-    }
-
-    /// After the title: a small spinner while its agent starts or the owner's change is on its way,
-    /// a red warning once its start failed.
-    @ViewBuilder
-    private var busy: some View {
-        if topic.starting {
-            RowStartMark(topic: topic)
-        } else if let failed = topic.declared?.failed {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Quiet.alarm)
-                .accessibilityLabel("Failed to start: \(failed)")
-        } else if let busy = model.restarting.contains(topic.id) ? "Restarting"
-            : model.renaming.contains(topic.id) ? "Renaming"
-            : model.muting.contains(topic.id) ? "Muting"
-            : model.keeping.contains(topic.id) ? (topic.kept ? "No longer keeping" : "Keeping") : nil
-        {
-            Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                .accessibilityLabel(busy)
-        }
     }
 }
 
@@ -2273,25 +2278,18 @@ struct TeamFold {
 }
 
 /// A manager's team control: a thin strip directly under its row, across its title. A tap
-/// folds or unfolds the team. Unfolded, a quiet line; folded, one segment per member, in the
-/// team's order and its state's colour, so the team's state reads at a glance.
+/// folds or unfolds the team. Folded, its members' states as counts at its end, as a
+/// project's header counts its agents.
 struct TeamStrip: View {
     var team: TeamFold
 
     var body: some View {
         Button(action: team.toggle) {
-            Group {
-                if team.folded {
-                    HStack(spacing: 2) {
-                        ForEach(Array(team.states.enumerated()), id: \.offset) { Capsule().fill($0.element.tone) }
-                    }
-                } else {
-                    Capsule().fill(Quiet.rule2)
-                }
+            HStack(spacing: 8) {
+                Capsule().fill(Quiet.rule2).frame(height: 3)
+                if team.folded { GlyphCounts(counts: StateCount.of(team.states)) }
             }
-            .frame(height: 4)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, minHeight: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -2644,54 +2642,6 @@ struct WorkerGlyph: View {
             Image(systemName: symbol).font(.system(size: size, weight: .regular))
         } else {
             Text(icon).font(.system(size: size))
-        }
-    }
-}
-
-/// Which of the coordinator's workers an agent runs on, or a project's agents do: a
-/// quiet mark, shown only while there is more than one worker. Each worker shows as
-/// its icon, its name only for VoiceOver; a worker the workers list lacks by its name.
-struct WorkerMark: View {
-    var workers: [ShownWorker]
-    /// The worker is out of reach while the app is direct to another: dimmed, and says so.
-    var unreachable = false
-    /// Where a header says "Unreachable" on the line below, the name alone.
-    var state = true
-    /// A rack before the names of workers drawn without an icon.
-    var symbol = true
-
-    /// One worker, such as one out of reach: its icon, else its name.
-    init(name: String?, icon: String? = nil, unreachable: Bool = false, state: Bool = true, symbol: Bool = true) {
-        workers = name.map { [ShownWorker(name: $0, icon: icon)] } ?? []
-        self.unreachable = unreachable
-        self.state = state
-        self.symbol = symbol
-    }
-    init(workers: [ShownWorker]) { self.workers = workers }
-
-    var body: some View {
-        if !workers.isEmpty {
-            let names = workers.map(\.name)
-            let named = workers.filter { $0.icon == nil }.map(\.name)
-            HStack(spacing: 3) {
-                ForEach(Array(workers.compactMap(\.icon).enumerated()), id: \.offset) { WorkerGlyph(icon: $0.element, size: 11) }
-                if !named.isEmpty {
-                    HStack(spacing: 2) {
-                        if symbol { Image(systemName: "server.rack") }
-                        Text(named.joined(separator: ", ")).lineLimit(1)
-                    }
-                }
-                // The name gives way first: the state always shows.
-                if unreachable && state { Text("· unreachable").lineLimit(1).fixedSize() }
-            }
-            .font(.caption)
-            .foregroundStyle(Quiet.faint)
-            .opacity(unreachable ? 0.6 : 1)
-            // The title keeps its room first.
-            .layoutPriority(-1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel((names.count == 1 ? "On \(names[0])" : "On \(names.joined(separator: " and "))") + (unreachable ? ", unreachable" : ""))
-            .accessibilityIdentifier("worker-mark-\(names.joined(separator: "-"))\(unreachable ? "-unreachable" : "")")
         }
     }
 }
