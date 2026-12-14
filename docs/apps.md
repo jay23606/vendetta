@@ -39,20 +39,23 @@ question or approval. A member of several managers shows beneath each. On the iP
 member's row names its other managers ("also Docs lead"); tapping the mark opens that
 manager's chat.
 
-On the web each chat's row is one line: its circular avatar (enlarged to `36px` top-level,
-`32px` nested, showing its picture, emoji, crown, or initials), its title, and at the end
-only its unread count (plus the shortcut badge on desktop, and the team fold button on
-managers). Every chat row — top-level, nested team members, Chats, History, search results,
-and declared rows — puts its icons on the avatar's four corners (`15px` top-level, `14px`
-nested, with a `2px` background cutout ring):
+On the web each chat's row is one line: its circular avatar (`36px` top-level, `32px` nested,
+showing its picture, emoji, crown, or initials), its title, and at the right-most end its
+unread count followed by its host or sandbox icon (named on hover, plus the desktop shortcut
+badge). Every chat row — top-level, nested team members, Chats, History, search results,
+and declared rows — shows its status with this design:
 
-- **Bottom-right**: for a non-manager, its state glyph; for a manager, its team icon
-  coloured by state (green for running or team working, blue for ready, amber for question,
-  red for approval, orange for usage limit, grey for starting, unknown, or exited) — one
-  icon for both role and state, with no separate state dot.
-- **Top-left**: its harness icon (named on hover; omitted in Simple mode).
-- **Top-right**: its host or sandbox icon (named on hover; dimmed when unreachable or down).
-- **Bottom-left**: a muted bell when muted.
+- **State**: a coloured ring around the avatar using the state colours (green for working
+  or team working, blue for idle, amber for question, red for approval or failed, orange
+  for usage limit, grey for starting, unknown, or exited; spinning while starting).
+- **Harness**: one small logo chip at the avatar's bottom-right (omitted in Simple mode).
+- **Muted**: both the avatar and row dimmed, with no muted bell on the row.
+- **Host**: a host or sandbox icon at the row's right-most end after the unread count
+  (dimmed when unreachable or down).
+- **Managers**: no team badge and no collapse button on the right; instead, a thin strip
+  directly below the manager's title area. Clicking or tapping the strip toggles the team:
+  a quiet neutral strip while expanded, and when collapsed one small state-coloured segment
+  per team member in team order.
 
 Nested team members indent `24px` at the first level (`20px` per level below) beside the
 vertical team rail so nested titles keep room. Project headers and project rows show no host

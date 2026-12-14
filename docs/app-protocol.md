@@ -519,7 +519,7 @@ heard from the coordinator: while its link is down, every other worker reads `un
 A `workers` event carries the whole list again whenever it changes, as a worker links or
 drops off or its icon changes.
 
-Clients show each chat's worker at a glance by its icon on its avatar corner and in its header, with
+Clients show each chat's worker at a glance by its icon, at its row's right-most end and in its header, with
 the worker's name on hover (web) or long press (iOS); Settings → Workers lists each worker
 with its name, OS, and icon. `workers {request, action: "set_icon", args: {id, icon}}`
 (`icon` null for the default) replies `workers_result {request, ok, message?, reason?}`,
