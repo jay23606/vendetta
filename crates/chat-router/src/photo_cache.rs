@@ -23,11 +23,8 @@ const DIRECTORY: i32 = libc::O_DIRECTORY;
 pub struct Cache {
     path: PathBuf,
     owner: u32,
-    #[cfg(test)]
     max_bytes: u64,
-    #[cfg(test)]
     max_files: usize,
-    #[cfg(test)]
     max_document_bytes: usize,
 }
 
@@ -45,22 +42,14 @@ struct Entry {
 
 impl Cache {
     pub fn new(path: PathBuf) -> Result<Self> {
-        Self::with_limits(
-            path,
-            #[cfg(test)]
-            MAX_BYTES,
-            #[cfg(test)]
-            MAX_FILES,
-            #[cfg(test)]
-            super::MAX_DOCUMENT_BYTES,
-        )
+        Self::with_limits(path, MAX_BYTES, MAX_FILES, super::MAX_DOCUMENT_BYTES)
     }
 
     fn with_limits(
         path: PathBuf,
-        #[cfg(test)] max_bytes: u64,
-        #[cfg(test)] max_files: usize,
-        #[cfg(test)] max_document_bytes: usize,
+        max_bytes: u64,
+        max_files: usize,
+        max_document_bytes: usize,
     ) -> Result<Self> {
         let path = if path.is_absolute() {
             path
@@ -72,48 +61,12 @@ impl Cache {
         let mut cache = Self {
             path,
             owner: vendetta_protocol::process::uid(),
-            #[cfg(test)]
             max_bytes,
-            #[cfg(test)]
             max_files,
-            #[cfg(test)]
             max_document_bytes,
         };
         cache.cleanup()?;
         Ok(cache)
-    }
-
-    fn max_bytes(&self) -> u64 {
-        #[cfg(test)]
-        {
-            self.max_bytes
-        }
-        #[cfg(not(test))]
-        {
-            MAX_BYTES
-        }
-    }
-
-    fn max_files(&self) -> usize {
-        #[cfg(test)]
-        {
-            self.max_files
-        }
-        #[cfg(not(test))]
-        {
-            MAX_FILES
-        }
-    }
-
-    fn max_document_bytes(&self) -> usize {
-        #[cfg(test)]
-        {
-            self.max_document_bytes
-        }
-        #[cfg(not(test))]
-        {
-            super::MAX_DOCUMENT_BYTES
-        }
     }
 
     pub(super) fn put(&mut self, image: &Image) -> Result<PathBuf> {
@@ -122,7 +75,7 @@ impl Cache {
 
     pub fn put_document(&mut self, bytes: &[u8], file_name: Option<&str>) -> Result<PathBuf> {
         ensure!(
-            bytes.len() <= self.max_document_bytes(),
+            bytes.len() <= self.max_document_bytes,
             "Document exceeds size limit"
         );
         self.put_bytes(bytes, "document-", document_extension(file_name))
@@ -187,7 +140,7 @@ impl Cache {
             .context("Photo cache is unavailable")?;
         let (count, bytes) = self.clean(&directory, SystemTime::now())?;
         ensure!(
-            count < self.max_files() && size <= self.max_bytes().saturating_sub(bytes),
+            count < self.max_files && size <= self.max_bytes.saturating_sub(bytes),
             "Photo cache is full; retained attachments cannot be evicted before 24 hours"
         );
         for _ in 0..8 {
@@ -312,7 +265,7 @@ impl Cache {
             .enumerate()
         {
             ensure!(
-                index < self.max_files(),
+                index < self.max_files,
                 "Photo cache directory has too many entries"
             );
             let entry = entry.context("Cannot inspect photo cache entry")?;
@@ -343,7 +296,7 @@ impl Cache {
             });
         }
         ensure!(
-            bytes <= self.max_bytes(),
+            bytes <= self.max_bytes,
             "Photo cache exceeds its retained payload limit"
         );
         self.validate_directory(directory)?;
