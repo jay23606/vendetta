@@ -95,6 +95,30 @@ pub(crate) struct Options {
     pub watch_worker: bool,
 }
 
+/// The endpoint's state, once it runs, for the service's owner methods.
+static SERVED: std::sync::OnceLock<Arc<Shared>> = std::sync::OnceLock::new();
+
+/// The service's `starts` and `delete_start`: the owner lists the starting
+/// chats, failed ones too, and deletes one as the app's Delete does, from
+/// the worker's side, without a device.
+pub fn starts_call(method: &str, args: &Value) -> Result<Value> {
+    let shared = SERVED
+        .get()
+        .context("The app's endpoint is not running yet")?;
+    match method {
+        vendetta_chat_router::service::STARTS => Ok(json!({"starts": shared.hub.lock().starts()})),
+        vendetta_chat_router::service::DELETE_START => {
+            let topic = args["topic"].as_str().context("delete_start needs topic")?;
+            ensure!(
+                starting::starting_chat(shared, topic),
+                "{topic} is not a starting chat: delete a chat with an agent with `vendetta agent delete`"
+            );
+            starting::delete_starting(shared, topic)
+        }
+        other => bail!("No method {other}"),
+    }
+}
+
 struct Shared {
     hub: Arc<Hub>,
     idle: Duration,
@@ -292,6 +316,8 @@ pub(crate) fn start(
         voice: std::sync::OnceLock::new(),
         stop,
     });
+    // The service's `starts` and `delete_start` act on this endpoint's chats.
+    let _ = SERVED.set(shared.clone());
     start_hub(&shared, options.voice_calls.clone())?;
     if options.watch_worker {
         sharing::watch(shared.clone())?;

@@ -422,6 +422,35 @@ pub fn launch_ready(provider: &str) -> Result<()> {
     codex_signed_in(granted, home.as_deref())
 }
 
+/// Whether `provider` may be the default harness here (`[harnesses]
+/// default` unset): in a sandbox, one [`launch_ready`] starts; on a person's
+/// worker, whose agents all run in their sandboxes, Codex and agy only while
+/// one of those is served the admin's login for it; else any.
+pub fn default_ready(provider: &str) -> bool {
+    if vendetta_base::settings::sandboxes::inside() {
+        return launch_ready(provider).is_ok();
+    }
+    let Some(person) = vendetta_base::settings::person::current() else {
+        return true;
+    };
+    let socket = match provider {
+        "codex" => CODEX_SOCKET,
+        "agy" => AGY_SOCKET,
+        _ => return true,
+    };
+    served_in(person.sandbox_target("chats").parent(), socket)
+}
+
+/// Whether any sandbox folder in `targets` holds a live `socket`.
+fn served_in(targets: Option<&Path>, socket: &str) -> bool {
+    targets
+        .and_then(|targets| std::fs::read_dir(targets).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| granted(&entry.path().join(socket)))
+}
+
 fn codex_signed_in(granted: bool, codex_home: Option<&Path>) -> Result<()> {
     anyhow::ensure!(
         granted || codex_home.is_some_and(|home| home.join("auth.json").is_file()),
@@ -456,6 +485,21 @@ pub fn host_login() -> vendetta_base::logins::Login {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A person's default is Codex only while a sandbox of theirs is
+    /// served the admin's ChatGPT login (#528).
+    #[test]
+    fn a_login_served_to_a_sandbox_makes_its_harness_a_default() {
+        let targets = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(targets.path().join("chats")).unwrap();
+        assert!(!served_in(Some(targets.path()), CODEX_SOCKET));
+        let _listener =
+            std::os::unix::net::UnixListener::bind(targets.path().join("chats").join(CODEX_SOCKET))
+                .unwrap();
+        assert!(served_in(Some(targets.path()), CODEX_SOCKET));
+        assert!(!served_in(Some(targets.path()), AGY_SOCKET));
+        assert!(!served_in(None, CODEX_SOCKET));
+    }
 
     /// Codex in a sandbox with neither the admin's login nor its own would
     /// sit at its sign-in: its start is refused instead.

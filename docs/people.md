@@ -162,6 +162,20 @@ the old Master's chat shows only in their history. `--master on` starts a new Ma
 their Chats, as `add` does. `[people] master = false` gives no one a Master, or a Chats,
 whatever each person's setting says.
 
+Their Master starts with the harness `[master.start]` names, else one their Chats has a
+login for: Claude when you share only Claude. A `sandbox recreate` or update starts it
+again if it ran.
+
+## Cleaning up their chats
+
+You delete a person's chats from your side, without their device, as the app's Delete does:
+
+```sh
+vendetta person ana agent delete KEY                      # a chat with an agent, gone or not
+vendetta person ana service call app starts '{}'          # their starting and failed chats
+vendetta person ana service call app delete_start '{"topic": "t…"}'
+```
+
 ## Their address
 
 People shows one address per person, with Copy:

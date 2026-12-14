@@ -47,7 +47,7 @@ sandbox is their boundary. Configure each harness:
 
 ```toml
 [harnesses]
-default = "claude"   # preselected for new agents; unset: the first launchable harness
+default = "claude"   # preselected for new agents; unset: the first launchable harness that would start (in a sandbox, one it has a login for)
 
 [harnesses.claude]
 args = []

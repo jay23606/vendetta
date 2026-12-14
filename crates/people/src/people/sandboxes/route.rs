@@ -746,7 +746,12 @@ fn delete_member(
     } else {
         false
     };
-    let result = forward_keys(control, links, "delete_agent", args, fields, led)?;
+    let result = match forward_keys(control, links, "delete_agent", args, fields, led) {
+        // One its sandbox no longer knows, such as a Master that ended before
+        // its first turn, whose chats remain here: the host deletes those.
+        Err(error) if !led && format!("{error:#}").contains("Unknown agent") => return Ok(None),
+        result => result?,
+    };
     if let Some(deleted) = &result
         && deleted["deleted"] == true
     {

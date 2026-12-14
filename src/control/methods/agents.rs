@@ -88,7 +88,34 @@ fn launch_options(_control: &mut Control, _name: &str, arguments: Value) -> Resu
             .map(|place| place.name),
     );
     placement(&mut options, &places);
+    logins_missing(&mut options, &places[1..]);
     Ok(serde_json::to_value(options)?)
+}
+
+/// Each harness with no usable login in one of `sandboxes` is denied there,
+/// saying why, so a picker never offers it as the default (#528).
+fn logins_missing(options: &mut LaunchChoices, sandboxes: &[String]) {
+    let providers: Vec<String> = options
+        .providers
+        .iter()
+        .map(|listed| listed.provider.to_string())
+        .collect();
+    for place in sandboxes {
+        for provider in &providers {
+            let Some(reason) =
+                vendetta_people::people::sandboxes::login_missing_at(place, provider)
+            else {
+                continue;
+            };
+            let verdict = options
+                .placement
+                .entry(place.clone())
+                .or_default()
+                .entry(provider.clone())
+                .or_default();
+            verdict.reason.get_or_insert(reason);
+        }
+    }
 }
 
 /// Sets `options`' `placement` for `places`.

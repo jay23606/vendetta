@@ -77,7 +77,7 @@ keep_finished = 20
 # The id of a harness that launches: codex, omp, claude, opencode, or another
 # harness plugin's. Preselected for TUI new agents and schedules, used by
 # `vendetta agent create` without --provider, and listed first in Telegram.
-# Unset, the first launchable harness.
+# Unset, the first launchable harness that would start (in a sandbox, one it has a login for).
 default = "claude"
 # An agent whose turn ended on its provider's usage limit shows as limited, with when the
 # limit resets where its harness knows. true: once that time has passed, the worker prompts

@@ -100,7 +100,7 @@ fn busy(agent: &Value) -> bool {
 
 /// What comes back after a recreate: every conversation that was running,
 /// declared ones too (a file the host does not trust starts nothing), never a
-/// Master (its worker does).
+/// Master (`start_master` starts it again).
 fn resumable(agent: &Value) -> Option<String> {
     if agent["master"] == true {
         return None;
@@ -154,11 +154,17 @@ pub(super) struct Restore {
     keys: Vec<String>,
     /// Agents that had no turn yet, named as not restored.
     lost: Vec<String>,
+    /// A Master ran: its worker's `start_master` starts it again, turn or
+    /// not, as nothing else does on a person's worker.
+    master: bool,
 }
 
 impl Restore {
     fn of(live: &[Value], transcribed: &HashSet<String>) -> Self {
-        let mut restore = Self::default();
+        let mut restore = Self {
+            master: live.iter().any(|agent| agent["master"] == true),
+            ..Self::default()
+        };
         for agent in live {
             let Some(key) = resumable(agent) else {
                 continue;
@@ -202,6 +208,9 @@ pub(super) fn resume(context: &Sandboxes, sandbox: &super::Sandbox, restore: &Re
     for agent in &restore.lost {
         println!("Not restored {agent}: it had no turn yet, so no conversation to resume");
     }
+    if restore.master {
+        start_master(&sandbox.name);
+    }
     let keys = &restore.keys;
     let runtime = match context.on(sandbox) {
         Ok(runtime) => runtime,
@@ -239,6 +248,25 @@ pub(super) fn resume(context: &Sandboxes, sandbox: &super::Sandbox, restore: &Re
                     println!("Not resumed {key}: {error:#}");
                     break;
                 }
+            }
+        }
+    }
+}
+
+/// The Master that ran in `sandbox` before its recreate, started again by
+/// the worker, which waits for the sandbox's link; tried for a while, then named.
+fn start_master(sandbox: &str) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        let started = worker().and_then(|client| client.call("start_master", json!({})));
+        match started {
+            Ok(_) => return,
+            Err(_) if Instant::now() < deadline => {
+                std::thread::sleep(vendetta_protocol::timer("RESUME_AGAIN", RESUME_AGAIN));
+            }
+            Err(error) => {
+                println!("{sandbox}: its Master did not start again: {error:#}");
+                return;
             }
         }
     }
@@ -663,6 +691,17 @@ mod tests {
         );
         assert_eq!(restore.keys, ["a"]);
         assert_eq!(restore.lost, ["Fresh (b)"]);
+        assert!(restore.master);
+    }
+
+    /// A Master with no turn yet comes back after a recreate too (#529).
+    #[test]
+    fn a_master_with_no_turn_yet_is_started_again() {
+        let live = [json!({"conversation_key": "m", "master": true})];
+        let restore = Restore::of(&live, &HashSet::new());
+        assert!(restore.master);
+        assert!(restore.keys.is_empty() && restore.lost.is_empty());
+        assert!(!Restore::of(&[json!({"conversation_key": "a"})], &HashSet::new()).master);
     }
 
     #[test]

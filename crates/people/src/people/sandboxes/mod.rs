@@ -54,6 +54,35 @@ pub(super) const LABEL_PERSON: &str = "dev.vendetta.person";
 /// listing shows as [`vendetta_protocol::CHATS`]. The admin's Chats is on the host.
 pub(crate) const CHATS_SANDBOX: &str = "chats";
 
+/// Why `provider` has no usable login in `sandbox`, for a start naming no
+/// harness and the clients' pickers: Codex and agy take the admin's login only
+/// while the sandbox is served its socket. A sign-in of their own there is
+/// theirs to pick by name; it is never the default.
+pub(crate) fn login_missing(sandbox: &Sandbox, provider: &str) -> Option<String> {
+    let (socket, login) = match provider {
+        "codex" => (vendetta_base::proxies::CODEX_SOCKET, "ChatGPT"),
+        "agy" => (vendetta_base::proxies::AGY_SOCKET, "Google"),
+        _ => return None,
+    };
+    let served = sandbox
+        .claude_dir
+        .as_ref()
+        .is_some_and(|dir| vendetta_base::proxies::granted(&dir.join(socket)));
+    (!served).then(|| {
+        format!(
+            "login_missing: no {login} login is shared to {}",
+            sandbox.name
+        )
+    })
+}
+
+/// [`login_missing`] for this worker's sandbox `name`; none for another place.
+pub fn login_missing_at(name: &str, provider: &str) -> Option<String> {
+    let context = cli::Sandboxes::load(None).ok()?;
+    context.settings.projects.contains_key(name).then_some(())?;
+    login_missing(&context.sandbox(name).ok()?, provider)
+}
+
 /// Whether `name` is a person's Chats sandbox, on a person's worker.
 pub(crate) fn is_chats(name: &str) -> bool {
     name == CHATS_SANDBOX && vendetta_base::settings::person::is_person()

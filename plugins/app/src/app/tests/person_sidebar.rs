@@ -186,3 +186,38 @@ fn a_person_s_file_from_before_lists_chats_as_chats() {
     assert_eq!(titles, [vendetta_protocol::CHATS, "atlas-sandbox"]);
     assert_eq!(sections[0].1.len(), 2);
 }
+
+/// The owner lists a person's failed starts and deletes them from the
+/// worker's side (the service's `starts` and `delete_start`, #530): each
+/// leaves the list, the rest stay.
+#[test]
+fn the_owner_deletes_a_person_s_failed_starts() {
+    let (_directory, hub) = opened(&person_file());
+    let mut state = hub.lock();
+    let listed = state.starts();
+    let mut topics: Vec<&str> = listed
+        .iter()
+        .map(|s| s["topic"].as_str().unwrap())
+        .collect();
+    topics.sort();
+    assert_eq!(topics, STARTS);
+    assert!(listed.iter().all(|s| s["phase"] == "failed"));
+    state.delete_starting(STARTS[0]).unwrap();
+    assert_eq!(state.starts().len(), 2);
+    assert!(state.delete_starting(STARTS[0]).is_err(), "gone once");
+    assert!(
+        state.delete_starting(MASTER).is_err(),
+        "a chat with an agent is not a start"
+    );
+    for topic in &STARTS[1..] {
+        state.delete_starting(topic).unwrap();
+    }
+    state.set_chats(Vec::new());
+    state.flush_list();
+    let (_, sections) = drawn(&state.snapshot_json()["list"]);
+    assert!(
+        sections
+            .iter()
+            .all(|(_, rows)| rows.iter().all(|row| !STARTS.contains(&row.as_str())))
+    );
+}

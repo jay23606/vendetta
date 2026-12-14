@@ -620,6 +620,7 @@ impl Session {
             "leave_share" => self.leave(params),
             "read_final" => self.read_final(params),
             "create_agent" => self.create(params),
+            "deliver_first" => self.deliver_first(params),
             "directory" => self.take_directory(params),
             "projects" => self.projects(),
             // The admin sees which of this person's own providers are connected,
@@ -1000,6 +1001,45 @@ impl Session {
         self.control.call("read_final", params)
     }
 
+    /// A new agent's first message from the person who started it in a
+    /// project shared with them: sent once it takes input, as `send_message`
+    /// is across a share (`deliver_first`).
+    fn deliver_first(&mut self, mut params: Value) -> Result<Value> {
+        let key = params["agent"]
+            .as_str()
+            .context("deliver_first names its agent")?
+            .to_owned();
+        ensure!(
+            self.shares().covering(&self.person.name, &[&key]).is_some(),
+            "share_none: this is not shared with you, or no longer"
+        );
+        let text = params["prompt"].as_str().unwrap_or_default();
+        ensure!(
+            !vendetta_agents::agents::prompts::quits(text),
+            "sharer_only: only the person who shares it stops an agent"
+        );
+        ensure!(
+            prompt_allowed(text),
+            "sharer_only: across a share, only /compact, /context, /cost, and /usage are sent; other slash commands are the sharer's"
+        );
+        // Its terminal is the sharer's: the person's own pane names nothing here.
+        if let Some(map) = params.as_object_mut() {
+            map.remove("server_key");
+            map.remove("pane");
+        }
+        let via = via(params.as_object_mut().and_then(|map| map.remove("via")));
+        self.control
+            .speak_for(Some(vendetta_agents::agents::prompts::Origin {
+                kind: vendetta_agents::agents::prompts::OriginKind::Person,
+                conversation_key: None,
+                name: Some(self.person.display_name.clone()),
+                via,
+            }));
+        let result = self.control.call("deliver_first", params);
+        self.control.speak_for(None);
+        result
+    }
+
     fn create(&mut self, params: Value) -> Result<Value> {
         let project = params["project"]
             .as_str()
@@ -1012,13 +1052,12 @@ impl Session {
                 .any(|share| share.person == self.person.name && share.project == project),
             "share_none: {project} is not shared with you"
         );
-        let mut args = json!({"project": project, "cwd": ""});
-        for field in ["provider", "name", "model", "effort"] {
-            if let Some(value) = params.get(field).filter(|value| value.is_string()) {
-                args[field] = value.clone();
-            }
-        }
+        let args = super::route::shared_create(&params, json!({"project": project, "cwd": ""}));
+        let check = args["check_only"] == true;
         let mut receipt = self.control.call("create_agent", args)?;
+        if check {
+            return Ok(receipt);
+        }
         if let Some(map) = receipt.as_object_mut() {
             for field in [
                 "target",
