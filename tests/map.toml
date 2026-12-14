@@ -771,6 +771,14 @@ paths = ["web/scripts/impact*.ts", "web/scripts/e2e*.ts"]
 before = ["web"]
 
 [[test]]
+run = "cd web && bun run e2e e2e/person-sidebar.spec.ts --project=chrome"
+tier = "nightly"
+paths = ["fixtures/app/person-sidebar.json"]
+before = ["web"]
+needs = "Chrome"
+note = "A person's sidebar as plugins/app's person_sidebar test built it, drawn after another world. E2E_SHOTS=DIR saves it."
+
+[[test]]
 run = "cd web && bun run e2e e2e/diff.spec.ts --project=chrome"
 tier = "nightly"
 paths = []

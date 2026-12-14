@@ -60,7 +60,8 @@ function wireTopic(t: J): J {
   sentState.set(t.id, state);
   return {
     ...rest,
-    provider: t.provider ?? "claude",
+    // `null`: none, as the server sends a chat whose harness it has not heard of.
+    provider: t.provider === null ? undefined : (t.provider ?? "claude"),
     state,
     manager: t.manager === true,
     muted: t.muted === true,
