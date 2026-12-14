@@ -415,6 +415,7 @@ impl Vms {
                     status: *status,
                     image: record.image,
                     labels: disk::labels(&self.layout, name)?,
+                    lost: false,
                 },
             );
         }

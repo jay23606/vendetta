@@ -73,47 +73,156 @@ pub fn container_status(text: &str) -> Status {
     }
 }
 
-/// A container its runtime calls running, as it is on this host: stopped
-/// when its process (`State.Pid`) is gone, as when the runtime lost it with
-/// its monitor. Where this host has no `/proc`, the runtime's word stands.
-pub fn live_status(status: Status, pid: Option<u32>) -> Status {
-    live_status_in(status, pid, std::path::Path::new("/proc"))
+/// One container as its runtime inspected it: what it reports, and the
+/// runtime's id and process for it (`State.Pid`, 0 or none when it has none).
+#[derive(Clone, Debug)]
+pub struct Inspected {
+    pub container: Container,
+    pub id: String,
+    pub pid: Option<u32>,
 }
 
-fn live_status_in(status: Status, pid: Option<u32>, proc: &std::path::Path) -> Status {
-    match (status, pid) {
-        (Status::Running, Some(pid))
-            if pid > 0 && proc.join("self").exists() && !proc.join(pid.to_string()).exists() =>
-        {
-            Status::Stopped
-        }
-        (status, _) => status,
+/// Marks lost each container its runtime calls running whose process this
+/// host proves gone, as when the runtime lost it with its monitor: its pid
+/// runs here no longer, and this runtime's processes are proven to be this
+/// host's, by a running container whose process's cgroup here names it (one
+/// of `inspected`, else one of `others()`: running containers' ids and pids,
+/// asked only then). Unproven, as for a runtime on another host or in a VM,
+/// the runtime's word stands: a missing pid there is no one's here.
+pub fn mark_lost(inspected: &mut [Inspected], others: impl FnOnce() -> Vec<(String, u32)>) {
+    mark_lost_in(inspected, others, Path::new("/proc"))
+}
+
+fn mark_lost_in(
+    inspected: &mut [Inspected],
+    others: impl FnOnce() -> Vec<(String, u32)>,
+    proc: &Path,
+) {
+    if !proc.join("self").exists() {
+        return;
     }
+    let missing = |one: &Inspected| {
+        one.container.status == Status::Running
+            && one
+                .pid
+                .is_some_and(|pid| pid > 0 && !proc.join(pid.to_string()).exists())
+    };
+    if !inspected.iter().any(missing) {
+        return;
+    }
+    let here = |id: &str, pid: u32| runs_here_in(pid, id, proc);
+    let proven = inspected.iter().any(|one| {
+        one.container.status == Status::Running && one.pid.is_some_and(|pid| here(&one.id, pid))
+    }) || others().iter().any(|(id, pid)| here(id, *pid));
+    if !proven {
+        return;
+    }
+    for one in inspected.iter_mut() {
+        if missing(one) {
+            one.container.status = Status::Stopped;
+            one.container.lost = true;
+        }
+    }
+}
+
+/// Whether process `pid` here is container `id`'s: its cgroup names the
+/// container's full id, as Docker's and Podman's scopes do.
+fn runs_here_in(pid: u32, id: &str, proc: &Path) -> bool {
+    id.len() >= 32
+        && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && std::fs::read_to_string(proc.join(pid.to_string()).join("cgroup"))
+            .is_ok_and(|cgroup| cgroup.contains(id))
 }
 
 #[cfg(test)]
 mod live_tests {
     use super::*;
 
-    /// A running container whose process is gone is stopped, so it is
-    /// recreated rather than left as running on an old image.
+    const ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const PEER: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    fn running(id: &str, pid: u32) -> Inspected {
+        Inspected {
+            container: Container {
+                status: Status::Running,
+                image: String::new(),
+                labels: BTreeMap::new(),
+                lost: false,
+            },
+            id: id.to_owned(),
+            pid: Some(pid),
+        }
+    }
+
+    fn process(proc: &Path, pid: u32, cgroup: &str) {
+        let dir = proc.join(pid.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("cgroup"), cgroup).unwrap();
+    }
+
+    /// A running container whose process is gone is lost only once this
+    /// host proves the runtime's processes its own; a runtime on another
+    /// host or in a VM, whose pids mean nothing here, keeps its word.
     #[test]
-    fn a_running_container_whose_process_is_gone_is_stopped() {
+    fn a_missing_process_is_lost_only_when_the_runtime_is_proven_here() {
         let proc = tempfile::tempdir().unwrap();
-        std::fs::create_dir(proc.path().join("self")).unwrap();
-        std::fs::create_dir(proc.path().join("42")).unwrap();
-        let at = |status, pid| live_status_in(status, pid, proc.path());
-        assert_eq!(at(Status::Running, Some(42)), Status::Running);
-        assert_eq!(at(Status::Running, Some(43)), Status::Stopped);
-        assert_eq!(at(Status::Running, None), Status::Running);
-        assert_eq!(at(Status::Running, Some(0)), Status::Running);
-        assert_eq!(at(Status::Busy, Some(43)), Status::Busy);
+        let proc = proc.path();
+        std::fs::create_dir(proc.join("self")).unwrap();
+        let status = |mut list: Vec<Inspected>, others: Vec<(String, u32)>| {
+            mark_lost_in(&mut list, || others, proc);
+            list.into_iter()
+                .map(|one| (one.container.status, one.container.lost))
+                .collect::<Vec<_>>()
+        };
+        let lost = (Status::Stopped, true);
+        let kept = (Status::Running, false);
+        // Nothing proves the runtime here: a remote daemon's or a VM's.
+        assert_eq!(status(vec![running(ID, 43)], vec![]), [kept]);
+        // A pid here that is some other process proves nothing either.
+        process(
+            proc,
+            44,
+            "0::/user.slice/session-1.scope
+",
+        );
+        assert_eq!(
+            status(vec![running(ID, 43)], vec![(PEER.into(), 44)]),
+            [kept]
+        );
+        // A running peer whose process here is its container's proves it.
+        process(
+            proc,
+            45,
+            &format!(
+                "0::/system.slice/docker-{PEER}.scope
+"
+            ),
+        );
+        assert_eq!(
+            status(vec![running(ID, 43)], vec![(PEER.into(), 45)]),
+            [lost]
+        );
+        assert_eq!(
+            status(vec![running(ID, 43), running(PEER, 45)], vec![]),
+            [lost, kept]
+        );
+        // Its own process still here, or none to judge: running.
+        assert_eq!(status(vec![running(PEER, 45)], vec![]), [kept]);
+        assert_eq!(
+            status(vec![running(ID, 0)], vec![(PEER.into(), 45)]),
+            [kept]
+        );
+        let mut stopped = running(ID, 43);
+        stopped.container.status = Status::Stopped;
+        assert_eq!(
+            status(vec![stopped], vec![(PEER.into(), 45)]),
+            [(Status::Stopped, false)]
+        );
         // No /proc here: the runtime's word stands.
         let elsewhere = tempfile::tempdir().unwrap();
-        assert_eq!(
-            live_status_in(Status::Running, Some(43), elsewhere.path()),
-            Status::Running
-        );
+        let mut list = vec![running(ID, 43)];
+        mark_lost_in(&mut list, || vec![(PEER.into(), 45)], elsewhere.path());
+        assert_eq!(list[0].container.status, Status::Running);
     }
 }
 
@@ -123,6 +232,11 @@ pub struct Container {
     pub image: String,
     #[serde(default)]
     pub labels: BTreeMap<String, String>,
+    /// Its runtime calls it running, but this host proved its process gone
+    /// ([`mark_lost`]); `status` reads stopped. Only such a container is
+    /// stopped to settle its runtime's record without its owner's `--stop`.
+    #[serde(default)]
+    pub lost: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

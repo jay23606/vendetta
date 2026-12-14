@@ -417,6 +417,7 @@ impl<'a> Vms<'a> {
                         .unwrap_or(Status::Stopped),
                     image: machine.image,
                     labels: disk::labels(&self.layout, &name)?,
+                    lost: false,
                 },
             );
         }
