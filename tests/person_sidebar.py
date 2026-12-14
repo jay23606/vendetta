@@ -244,17 +244,19 @@ listen = "{relay_socket}"
 
         started = {}
         for label, name in ((shared_label, shared_name), (own_name, own_name)):
-            def section():
+            def chat():
+                # The project's section as listed now: an own project's first
+                # chat makes its group, in place of the empty project's row.
                 frame = snapshot(port, token)
-                return next(s['id'] for s in frame['list']['sections'] if s['title'] == name
+                sections = {s['id'] for s in frame['list']['sections'] if s['title'] == name
                             and bool(next((g for g in frame['groups'] if g['id'] == s['id']), {}).get('shared_by'))
-                            == (name == shared_name))
-            group_id = section()
+                            == (name == shared_name)}
+                return next((t['id'] for t in frame['topics']
+                             if t.get('group') in sections and not t.get('master')), None)
             clicked = browser(url, token, profile, 'start', label, f'hello from {name}')
-            started[name] = wait(lambda: next((t['id'] for t in snapshot(port, token)['topics']
-                                               if t.get('group') == group_id and not t.get('master')), None),
-                                 lambda: f'the chat "+" started in {name} ({clicked}); the group {group_id}, '
-                                         f'its chat now: {next((t for t in snapshot(port, token)["topics"] if t["id"] == clicked["topic"]), None)}',
+            started[name] = wait(chat,
+                                 lambda: f'the chat "+" started in {name} ({clicked}); its chat now: '
+                                         f'{next((t for t in snapshot(port, token)["topics"] if t["id"] == clicked["topic"]), None)}',
                                  timeout=START_S, every=2)
             assert clicked['topic'] in (None, started[name]), (clicked, started)
 
