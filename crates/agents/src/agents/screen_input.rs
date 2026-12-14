@@ -167,6 +167,17 @@ pub fn runs_on_screen(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -
         })
 }
 
+/// Whether a queued reading is the prompt just typed: more queued rows could
+/// be it than before it was typed, so an earlier queued send sharing its
+/// start, or rows a narrow pane cuts short, never confirm a lost one.
+fn queued_now(typed: &Typed, was: &Typed) -> bool {
+    let rows = |typed: &Typed| match typed {
+        Typed::Queued { rows } => *rows,
+        _ => 0,
+    };
+    rows(typed) > rows(was)
+}
+
 /// Where a typed prompt was before it was typed, for [`confirm`] to tell
 /// an identical earlier one from it.
 pub fn before(
@@ -211,8 +222,13 @@ pub fn confirm(
         };
         let new = typed != was || screen != earlier;
         match &typed {
+            // Queued rows that could be it, cut short or sharing its start
+            // with an earlier one: one more than before it was typed is it.
+            Typed::Queued { .. } if queued_now(&typed, &was) => {
+                return Ok(());
+            }
             // An identical earlier prompt shows the same: a new screen is this one.
-            Typed::Queued | Typed::Submitted if new => {
+            Typed::Submitted if new => {
                 return Ok(());
             }
             Typed::Rejected(why) if new => {
@@ -269,6 +285,16 @@ mod tests {
         Duration::from_millis(20),
         Duration::from_millis(1),
     );
+
+    #[test]
+    fn a_queued_send_is_confirmed_only_by_one_more_row_that_could_be_it() {
+        let queued = |rows| Typed::Queued { rows };
+        assert!(queued_now(&queued(1), &Typed::Absent));
+        // An earlier queued send with the same start: still one row, lost.
+        assert!(!queued_now(&queued(1), &queued(1)));
+        assert!(queued_now(&queued(2), &queued(1)));
+        assert!(!queued_now(&Typed::Absent, &Typed::Absent));
+    }
 
     fn key(key: &str) -> InterruptStep {
         InterruptStep::Key { key: key.into() }

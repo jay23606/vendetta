@@ -49,7 +49,8 @@ The owner's rules: change them only when asked; add new ones here.
   The call answers after the first key; the rest run on their own thread. One that types
   nothing is refused, never an error the router keeps uncertain.
 - A typed prompt is confirmed on the screen (`typed`: the newest `>` prompt, a line of a
-  joined one, or a `▸` queued one, cut with `...` in a narrow pane); still in the prompt it gets
+  joined one, or a `▸` queued one, cut with `...` in a narrow pane: confirmed only when more
+  `▸` rows could be it than before it was typed); still in the prompt it gets
   Enter once more; else the send is an error, never `submitted`. Queued prompts run joined line
   by line (`joins_queued`): each reads delivered; the apps show no extra bubble for the join.
 - A command (`/model`, `/effort`) shows its name, agy's answer under it: "Invalid …" makes it
