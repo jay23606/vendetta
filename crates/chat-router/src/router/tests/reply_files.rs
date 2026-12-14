@@ -276,3 +276,134 @@ fn distinct_names_tell_same_named_paths_apart() {
         ["/docs/protocol.md", "x/docs/protocol.md"]
     );
 }
+
+#[test]
+fn remote_reply_with_transport_error_delivers_text_and_not_attached_note() {
+    let (_directory, harness, mut router) = fixture("idle");
+    {
+        let mut h = harness.lock();
+        h.takes_files = true;
+        h.away_from_worker = true;
+        h.linked_file_limit = Some(512 * 1024);
+        h.remote_file_error = Some("worker_unreachable: agent host vanished".into());
+    }
+    router.tick().unwrap();
+    let path = "/remote/wt/report.md";
+    let text = format!("Report ready: [report](file://{path}).");
+    {
+        let mut h = harness.lock();
+        h.remote_files.insert(path.into(), b"# Report\n".to_vec());
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("finished", &[("final", text.as_str())], false),
+        );
+    }
+    router.tick().unwrap();
+    let texts = sent_texts(&harness);
+    assert!(texts.iter().any(|sent| sent == &text), "{texts:?}");
+    let note = texts
+        .iter()
+        .find(|sent| sent.contains("was not attached"))
+        .unwrap_or_else(|| panic!("expected refusal note in {texts:?}"));
+    assert!(
+        note.contains("File report.md was not attached: the file could not be read."),
+        "{note}"
+    );
+    assert!(harness.lock().sent_files.is_empty());
+    // Decided once on transport failure too: second tick does not re-fetch.
+    let before = harness.lock().calls.len();
+    router.tick().unwrap();
+    assert_eq!(
+        harness.lock().calls[before..]
+            .iter()
+            .filter(|(name, _)| name == "read_agent_file")
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn remote_reply_caps_remote_fetches_at_50_mib() {
+    let (_directory, harness, mut router) = fixture("idle");
+    {
+        let mut h = harness.lock();
+        h.takes_files = true;
+        h.away_from_worker = true;
+        h.linked_file_limit = Some(64 * 1024 * 1024);
+    }
+    router.tick().unwrap();
+    let first_path = "/remote/wt/first.md";
+    let second_path = "/remote/wt/second.md";
+    let chunk = vec![b'a'; 30 * 1024 * 1024];
+    let text = format!("[first](file://{first_path}) and [second](file://{second_path}).");
+    {
+        let mut h = harness.lock();
+        h.remote_files.insert(first_path.into(), chunk.clone());
+        h.remote_files.insert(second_path.into(), chunk.clone());
+        h.batches.insert(
+            Some("baseline".into()),
+            batch("finished", &[("final", text.as_str())], false),
+        );
+    }
+    router.tick().unwrap();
+    assert_eq!(harness.lock().sent_files.len(), 1);
+    assert_eq!(harness.lock().sent_files[0].0, "first.md");
+    let texts = sent_texts(&harness);
+    let note = texts
+        .iter()
+        .find(|sent| sent.contains("was not attached"))
+        .unwrap_or_else(|| panic!("expected remote cap refusal note in {texts:?}"));
+    assert!(
+        note.contains(
+            "File second.md was not attached: too large to fetch from another machine (50 MiB per reply)."
+        ),
+        "{note}"
+    );
+}
+
+#[test]
+fn reply_deduplicates_parent_directory_segments_and_refuses_mismatched_remote_file() {
+    let (_directory, harness, mut router) = fixture("idle");
+    let local_dir = tempfile::tempdir().unwrap();
+    let docs = local_dir.path().join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    let doc = docs.join("protocol.md");
+    std::fs::write(&doc, b"# Local\n").unwrap();
+    let canonical_doc = doc.display().to_string();
+    let parent_doc = format!("{}/docs/../docs/protocol.md", local_dir.path().display());
+    {
+        let mut h = harness.lock();
+        h.takes_files = true;
+        h.linked_file_limit = Some(512 * 1024);
+    }
+    router.tick().unwrap();
+    let local_text = format!("[a](file://{canonical_doc}) and [b](file://{parent_doc}).");
+    harness.lock().batches.insert(
+        Some("baseline".into()),
+        batch("m1", &[("final", local_text.as_str())], false),
+    );
+    router.tick().unwrap();
+    assert_eq!(harness.lock().sent_files.len(), 1);
+    assert_eq!(harness.lock().sent_files[0].0, "protocol.md");
+
+    // Remote mismatched-type file (binary content named .pdf) is refused by probe.
+    let bad_path = "/remote/wt/fake.pdf";
+    let bad_text = format!("[bad](file://{bad_path})");
+    {
+        let mut h = harness.lock();
+        h.away_from_worker = true;
+        h.remote_files
+            .insert(bad_path.into(), b"\x7fELF\x02\x01\x01\x00binary".to_vec());
+        h.batches.insert(
+            Some("m1".into()),
+            batch("m2", &[("final", bad_text.as_str())], false),
+        );
+    }
+    router.tick().unwrap();
+    let texts = sent_texts(&harness);
+    assert!(
+        texts.iter().any(|sent| sent
+            .contains("File fake.pdf was not attached: its contents are not what its name says.")),
+        "{texts:?}"
+    );
+}

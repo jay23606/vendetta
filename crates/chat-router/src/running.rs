@@ -483,7 +483,8 @@ impl Router {
                 self.state.topics[index].pending.is_none(),
                 "Agent topic has an uncertain operation"
             );
-            let baseline = self.state.topics[index].cursor.is_none();
+            let before_cursor = self.state.topics[index].cursor.clone();
+            let baseline = before_cursor.is_none();
             let mut args = json!({"id": agent.id});
             // Its reply's images are loaded where it runs when this router's
             // disk is not its worker's.
@@ -627,8 +628,15 @@ impl Router {
                         Vec::new()
                     }
                 };
-                let videos =
-                    self.reply_media(&destination, agent, &message.text, &anchor, &mut parts)?;
+                let videos = self.reply_media(
+                    &destination,
+                    agent,
+                    &message.text,
+                    &anchor,
+                    &message.id,
+                    before_cursor.as_deref(),
+                    &mut parts,
+                )?;
                 let total_chunks = parts.len() + images.len() + videos.len();
                 ensure!(
                     total_chunks <= 65536 && (!parts.is_empty() || message.text.trim().is_empty()),

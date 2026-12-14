@@ -114,6 +114,8 @@ pub struct Harness {
     pub sandbox_files: HashMap<String, Vec<u8>>,
     /// Files readable on the agent's worker (`read_agent_file`), by path.
     pub remote_files: HashMap<String, Vec<u8>>,
+    /// Simulated transport/control error on `read_agent_file`.
+    pub remote_file_error: Option<String>,
     /// Files the transport keeps, by document id.
     pub kept_files: HashMap<String, PathBuf>,
     /// Files written on the agent's worker (`stage_agent_file`), by upload:
@@ -1372,7 +1374,44 @@ pub fn open_with(
                 )
             }
             "read_agent_file" => {
+                if let Some(err) = &harness.remote_file_error {
+                    bail!("{err}");
+                }
+                let anchor = args["anchor"]
+                    .as_str()
+                    .filter(|anchor| !anchor.is_empty())
+                    .context("Name the reply by its anchor")?;
                 let path = args["path"].as_str().unwrap_or_default();
+                let req = vendetta_media::video::normalize_path(Path::new(path));
+                let cwd = harness
+                    .agents
+                    .iter()
+                    .find(|agent| agent["id"] == args["id"])
+                    .and_then(|agent| agent["cwd"].as_str())
+                    .unwrap_or_default();
+                let base = (!cwd.is_empty()).then(|| Path::new(cwd));
+                let linked_kind = harness
+                    .batches
+                    .values()
+                    .flat_map(|batch| batch["messages"].as_array().into_iter().flatten())
+                    .filter_map(|message| message["text"].as_str())
+                    .find(|text| vendetta_protocol::reference::reply_anchor(text) == anchor)
+                    .and_then(|text| {
+                        vendetta_media::video::media_references(text)
+                            .into_iter()
+                            .find_map(|reference| {
+                                let (kind, target) =
+                                    vendetta_media::video::media_reference_path(&reference.target)?;
+                                let resolved = if target.is_absolute() {
+                                    target
+                                } else {
+                                    base?.join(target)
+                                };
+                                (vendetta_media::video::normalize_path(&resolved) == req)
+                                    .then_some(kind)
+                            })
+                    })
+                    .context("not_linked: path is not linked in the referenced reply")?;
                 let Some(bytes) = harness.remote_files.get(path) else {
                     return Ok(json!({
                         "id": args["id"],
@@ -1408,6 +1447,18 @@ pub fn open_with(
                         "data": "",
                         "refusal": code,
                     }));
+                }
+                if linked_kind == vendetta_media::video::Linked::File {
+                    let mut cursor = std::io::Cursor::new(bytes.as_slice());
+                    if vendetta_media::file::probe(Path::new(path), &mut cursor, size).is_err() {
+                        return Ok(json!({
+                            "id": args["id"],
+                            "size": size,
+                            "offset": args["offset"],
+                            "data": "",
+                            "refusal": vendetta_media::video::Refusal::UnsupportedFile.code(),
+                        }));
+                    }
                 }
                 let offset = args["offset"].as_u64().unwrap_or(0) as usize;
                 ensure!(offset <= bytes.len());

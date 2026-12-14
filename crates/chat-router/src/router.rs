@@ -3410,15 +3410,21 @@ fn quote_excerpt(text: &str) -> String {
 }
 
 impl Router {
+    /// Maximum remote file bytes fetched for one reply across workers (50 MiB).
+    const MAX_REMOTE_REPLY_BYTES: u64 = 50 * 1024 * 1024;
+
     /// The videos, audio files, and documents a final reply links, kept by
     /// the transport, in link order; each one that stays a link adds a line
     /// saying why to the reply's parts. Only the reply's first audio sounds.
+    #[allow(clippy::too_many_arguments)]
     fn reply_media(
         &mut self,
         destination: &Destination,
         agent: &Agent,
         text: &str,
         anchor: &str,
+        message_id: &str,
+        cursor: Option<&str>,
         parts: &mut Vec<super::Rendered>,
     ) -> Result<Vec<super::Attached>> {
         use vendetta_media::video::{Linked, MAX_AUDIO, MAX_VIDEOS, Refusal};
@@ -3445,11 +3451,14 @@ impl Router {
                         return None;
                     }
                     let (resolved, path) = if path.is_absolute() {
-                        (true, normalize_dots(&path))
+                        (true, vendetta_media::video::normalize_path(&path))
                     } else if agent.cwd.is_absolute() {
-                        (true, normalize_dots(&agent.cwd.join(path)))
+                        (
+                            true,
+                            vendetta_media::video::normalize_path(&agent.cwd.join(path)),
+                        )
                     } else {
-                        (false, normalize_dots(&path))
+                        (false, vendetta_media::video::normalize_path(&path))
                     };
                     if !seen.insert((kind, resolved, path.clone())) {
                         return None;
@@ -3491,6 +3500,7 @@ impl Router {
             distinct_names(&paths)
         };
         let remote = self.files_unreachable(agent);
+        let mut remote_remaining = Self::MAX_REMOTE_REPLY_BYTES;
         let mut sounded = false;
         // Each linked video, resolved, with its place among `attached` once kept.
         let mut videos: Vec<(PathBuf, Option<usize>)> = Vec::new();
@@ -3538,15 +3548,34 @@ impl Router {
                         .unwrap_or(vendetta_media::file::MAX_FILE_BYTES),
                     _ => vendetta_media::video::MAX_VIDEO_BYTES,
                 };
-                match self.fetch_agent_file(agent, kind, &path, max_bytes)? {
-                    Ok(staged) => {
+                match self.fetch_agent_file(
+                    agent,
+                    kind,
+                    &path,
+                    anchor,
+                    message_id,
+                    cursor,
+                    max_bytes,
+                    remote_remaining,
+                ) {
+                    Ok(Ok((staged, bytes))) => {
+                        remote_remaining = remote_remaining.saturating_sub(bytes);
                         self.effect()?
                             .pin_staged_media(destination, anchor, kind, &path, staged)
                     }
-                    Err(refusal) => {
+                    Ok(Err(refusal)) => {
                         self.effect()?
                             .record_media_refusal(destination, anchor, &path, refusal);
                         Err(refusal)
+                    }
+                    Err(_) => {
+                        self.effect()?.record_media_refusal(
+                            destination,
+                            anchor,
+                            &path,
+                            Refusal::Unreadable,
+                        );
+                        Err(Refusal::Unreadable)
                     }
                 }
             };
@@ -3603,10 +3632,17 @@ impl Router {
                         agent,
                         Linked::Subtitles,
                         &path,
+                        anchor,
+                        message_id,
+                        cursor,
                         vendetta_media::subtitles::MAX_BYTES as u64,
-                    )? {
-                        Ok(staged) => staged_tracks.push((path, label, Some(staged))),
-                        Err(refusal) => {
+                        remote_remaining,
+                    ) {
+                        Ok(Ok((staged, bytes))) => {
+                            remote_remaining = remote_remaining.saturating_sub(bytes);
+                            staged_tracks.push((path, label, Some(staged)));
+                        }
+                        Ok(Err(refusal)) => {
                             let why = match refusal {
                                 Refusal::TooLarge | Refusal::TooLargeHere => {
                                     vendetta_media::subtitles::Refusal::TooLarge.to_string()
@@ -3614,6 +3650,12 @@ impl Router {
                                 other => other.to_string(),
                             };
                             notes.push(format!("Subtitles {name} were not attached: {why}."));
+                        }
+                        Err(_) => {
+                            notes.push(format!(
+                                "Subtitles {name} were not attached: {}.",
+                                Refusal::Unreadable
+                            ));
                         }
                     }
                 }
@@ -3633,15 +3675,21 @@ impl Router {
     }
 
     /// Reads a linked file from `agent`'s worker in pieces into a private
-    /// temporary file; returns `Ok(Err(refusal))` when the worker refused the
-    /// file itself, and `Err` on transport/control failures.
+    /// temporary file; returns `Ok(Ok((file, size)))` on success, `Ok(Err(refusal))`
+    /// when refused by media/size bounds, and `Err` on transport/control failures.
+    #[allow(clippy::too_many_arguments)]
     fn fetch_agent_file(
         &mut self,
         agent: &Agent,
         kind: vendetta_media::video::Linked,
         path: &Path,
+        anchor: &str,
+        message_id: &str,
+        cursor: Option<&str>,
         max_bytes: u64,
-    ) -> Result<std::result::Result<tempfile::TempPath, vendetta_media::video::Refusal>> {
+        remote_remaining: u64,
+    ) -> Result<std::result::Result<(tempfile::TempPath, u64), vendetta_media::video::Refusal>>
+    {
         use base64::{Engine as _, engine::general_purpose::STANDARD};
         use std::io::{Seek, SeekFrom, Write};
         use vendetta_media::video::{Linked, Refusal};
@@ -3649,14 +3697,18 @@ impl Router {
         let mut stamp: Option<String> = None;
         let mut expected_size: Option<u64> = None;
         let mut temp = tempfile::NamedTempFile::new()?;
+        let effective_max = max_bytes.min(remote_remaining);
         loop {
             let reply = self.read_within(
                 "read_agent_file",
                 json!({
                     "id": agent.id,
+                    "anchor": anchor,
+                    "message_id": message_id,
+                    "cursor": cursor,
                     "path": path.to_string_lossy(),
                     "offset": offset,
-                    "max_bytes": max_bytes,
+                    "max_bytes": effective_max,
                     "stamp": stamp,
                 }),
                 Duration::from_secs(45),
@@ -3665,9 +3717,17 @@ impl Router {
                 serde_json::from_value(reply).context("Invalid read_agent_file response")?;
             if let Some(code) = chunk.refusal.as_deref() {
                 let refusal = match Refusal::from_code(code).unwrap_or(Refusal::Unreadable) {
-                    Refusal::TooLarge | Refusal::TooLargeHere if kind == Linked::File => {
-                        if chunk.size > vendetta_media::file::MAX_FILE_BYTES {
-                            Refusal::FileTooLarge
+                    Refusal::TooLarge | Refusal::TooLargeHere => {
+                        if chunk.size <= max_bytes && chunk.size > remote_remaining {
+                            Refusal::RemoteTooLarge
+                        } else if kind == Linked::File {
+                            if chunk.size > vendetta_media::file::MAX_FILE_BYTES {
+                                Refusal::FileTooLarge
+                            } else {
+                                Refusal::TooLargeHere
+                            }
+                        } else if chunk.size > vendetta_media::video::MAX_VIDEO_BYTES {
+                            Refusal::TooLarge
                         } else {
                             Refusal::TooLargeHere
                         }
@@ -3676,7 +3736,7 @@ impl Router {
                 };
                 return Ok(Err(refusal));
             }
-            if chunk.size == 0 || chunk.size > max_bytes || chunk.offset != offset {
+            if chunk.size == 0 || chunk.size > effective_max || chunk.offset != offset {
                 return Ok(Err(Refusal::Unreadable));
             }
             if let Some(size) = expected_size
@@ -3701,16 +3761,10 @@ impl Router {
             if offset == chunk.size {
                 temp.as_file().sync_all()?;
                 temp.as_file_mut().seek(SeekFrom::Start(0))?;
-                return Ok(Ok(temp.into_temp_path()));
+                return Ok(Ok((temp.into_temp_path(), chunk.size)));
             }
         }
     }
-}
-
-fn normalize_dots(path: &Path) -> PathBuf {
-    path.components()
-        .filter(|component| !matches!(component, std::path::Component::CurDir))
-        .collect()
 }
 
 /// Shortest unique trailing path suffix for each path when two or more distinct
