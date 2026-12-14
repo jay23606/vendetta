@@ -3,9 +3,9 @@ import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, 
 import { useEffect, useMemo } from "react";
 import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
-import { isManager, memberTags } from "../kit/teams";
+import { memberTags } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, SandboxMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ProjectBar } from "./common";
+import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ProjectBar } from "./common";
 import { useSwipeActions } from "./touch";
 import { SharedMark } from "./Sharing";
 import { groupTitle } from "../kit/sharing";
@@ -20,7 +20,6 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
   const place = useMemo(() => (awayOn || !topicObj ? undefined : topicPlace(topicObj)), [awayOn, topicObj]);
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
   const avatar = topicObj ? topicObj.avatar : entry.avatar;
-  const manager = isManager(topicObj);
   // The Master's conversation is never the owner's to keep.
   const master = !!topicObj?.master;
   // A chat keeps and deletes by its chat; an entry without one by its conversation key.
@@ -65,7 +64,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
   });
   return (
     <div
-      className={cx("row", "row--history", entry.exited && "is-exited", deleting && "is-deleting", swipe.className)}
+      className={cx("row", "row--history", entry.exited && "is-exited", entry.muted && "is-muted", deleting && "is-deleting", swipe.className)}
       aria-busy={deleting ? true : undefined}
       ref={swipe.ref}
       style={swipe.style}
@@ -81,14 +80,9 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
           state={entry.state}
           name={entry.title}
           avatar={avatar}
-          team={manager}
-          topic={live ? entry.topic : undefined}
           provider={!simple ? entry.provider : undefined}
-          place={place}
-          away={awayOn}
-          sandbox={topicObj?.sandbox ?? entry.sandbox}
           muted={entry.muted}
-          dim={entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
+          dim={!!entry.muted || entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
         />
         <span className="row__body">
           <span className="row__top">
@@ -101,6 +95,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
             </span>
             <span className="row__end">
               {entry.state === "starting" && <span className="row__state">{stateLabel.starting}</span>}
+              <RowHost place={place} away={awayOn} sandbox={topicObj?.sandbox ?? entry.sandbox} />
             </span>
           </span>
           <span className="row__bottom">

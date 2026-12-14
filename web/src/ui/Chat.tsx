@@ -673,8 +673,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       }}
     >
       <header className="chat__head">
-        {/* The avatar its row draws, a manager's with its state-coloured team badge. */}
-        <ChatMark name={name} master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} team={isManager(info)} topic={topic} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
+        {/* The avatar its row draws: its state ring and picture/initials. */}
+        <ChatMark name={name} master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
         <div className="chat__title">
           <div className="chat__name" ref={nameRow}>
             <h1 ref={title}>{name}</h1>

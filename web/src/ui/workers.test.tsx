@@ -7,7 +7,7 @@ import { all, mock, openApp, row, screen, sentFrames, waitFor, within } from "..
 const DESK = "00112233aabbccdd";
 const VM = "8899aabbccddeeff";
 
-const iconOf = (el: ParentNode) => el.querySelector<HTMLElement>(".place-mark[data-icon], .q-mark__badge[data-icon]");
+const iconOf = (el: ParentNode) => el.querySelector<HTMLElement>(".place-mark[data-icon]");
 
 test("on a fleet each chat's row and header show its worker's icon, its name on hover", async () => {
   const { user } = await openApp("#/", {

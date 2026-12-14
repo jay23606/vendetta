@@ -1,7 +1,6 @@
 // A project's vendetta.toml on its page: whether its project is trusted, why it
 // is invalid, what a trusted file added waiting for approval, and every agent it
 // declares, nested in its declared team, with Start where it is paused or failed.
-import { isManager } from "../kit/teams";
 import { CalendarClock, Check, ChevronDown, FileCode2, Play, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { shortPath } from "../kit/launch";
@@ -29,7 +28,7 @@ import {
 } from "../kit/projectFiles";
 import type { PendingItem } from "../kit/wire";
 import { store, useApp } from "../model/store";
-import { Button, ChatMark, Chip, type Confirmation, Dialog, RuledRow, RuledTable, SectionLabel, cx } from "./common";
+import { Button, ChatMark, Chip, type Confirmation, Dialog, RowHost, RuledRow, RuledTable, SectionLabel, cx } from "./common";
 
 /** Trusting starts every agent and adds every schedule the file declares, as the hash it carries names them. */
 export function trustConfirmation(file: ProjectFile): Confirmation {
@@ -301,21 +300,20 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
     <>
       <ChatMark
         state={state}
+        error={agent.state === "failed"}
         name={name}
         avatar={topic?.avatar}
-        team={isManager(topic)}
-        topic={topic?.id}
         provider={!simple ? topic?.provider : undefined}
-        place={place}
-        away={awayOn}
-        sandbox={topic?.sandbox}
         muted={topic?.muted}
-        dim={!topic || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
+        dim={!topic || !!topic.muted || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
       />
       <span className="row__body">
         <span className="row__top">
           <span className="row__title">{name}</span>
           <span className="row__id mono muted">{agent.id}</span>
+          <span className="row__end">
+            <RowHost place={place} away={awayOn} sandbox={topic?.sandbox} />
+          </span>
         </span>
         <span className="row__bottom">
           <span className={cx("row__subtitle", agent.state === "failed" && "is-alarm")}>
@@ -327,7 +325,7 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
     </>
   );
   return (
-    <div className={cx("row", "declared-row", depth > 0 && "row--member")} style={depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : undefined} data-depth={depth || undefined} data-declared={agent.id}>
+    <div className={cx("row", "declared-row", depth > 0 && "row--member", topic?.muted && "is-muted")} style={depth > 0 ? ({ "--depth": depth } as React.CSSProperties) : undefined} data-depth={depth || undefined} data-declared={agent.id}>
       {topic ? (
         <a className="row__link declared-row__open" href={`#/topic/${encodeURIComponent(topic.id)}`} title="Open its chat">
           {body}

@@ -116,16 +116,19 @@ async function refresh(user: Opened["user"]) {
 
 test("mutes and unmutes a chat from its row and its chat: a muted glyph, no notification or unread but its alerts, and none of the page's unread total", async () => {
   const { user } = await openApp("#/", { prefs: { notifications: "true" } });
-  // Resumed audit's manager started it, so it came muted.
-  expect(hasImg(row("Resumed audit"), "Muted")).toBe(true);
-  expect(hasImg(row("Checkout copy"), "Muted")).toBe(false);
+  // Resumed audit's manager started it, so it came muted (row and avatar dimmed, no bell).
+  expect(row("Resumed audit")).toHaveClass("is-muted");
+  expect(row("Resumed audit").querySelector(".q-mark")).toHaveClass("is-dim");
+  expect(row("Resumed audit").querySelector(".muted-mark")).toBeNull();
+  expect(row("Checkout copy")).not.toHaveClass("is-muted");
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   const before = titleCount();
   // The row's menu mutes it; its own unread count stays, and the page's total leaves it out.
   await rightClick(user, row("Checkout copy"));
   await pick(user, "Mute");
   await toasted("Muted Checkout copy");
-  await waitFor(() => expect(hasImg(row("Checkout copy"), "Muted")).toBe(true));
+  await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-muted"));
+  expect(row("Checkout copy").querySelector(".q-mark")).toHaveClass("is-dim");
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   await waitFor(() => expect(titleCount()).toBe(before - 2));
   // Over another chat, a reply in a muted chat notifies nothing; an unmuted chat's shows in the
@@ -147,7 +150,7 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   await pick(user, "Unmute");
   await toasted("Unmuted Checkout copy");
   await waitFor(() => expect(hasImg(chatHead("Checkout copy"), "Muted")).toBe(false));
-  expect(hasImg(row("Checkout copy"), "Muted")).toBe(false);
+  expect(row("Checkout copy")).not.toHaveClass("is-muted");
   // /mute typed in the chat does the same, through Vendetta.
   await send(user, "/mute");
   await waitFor(() => expect(hasImg(chatHead("Checkout copy"), "Muted")).toBe(true));
@@ -264,8 +267,8 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
 
 test("a chat at its usage limit says so and when it resets in its header, its row's mark in its own colour; back to work it says nothing of it", async () => {
   const { user } = await openApp();
-  // The row is one line: its mark is the half-filled glyph in the limit's colour.
-  const limited = (title: string) => row(title).querySelector(".q-mark .state-dot.tone-limit");
+  // The row is one line: its ring wears the limit's colour.
+  const limited = (title: string) => row(title).querySelector(".q-mark .q-mark__ring.tone-limit");
   expect(limited("Invoice export")).toHaveAttribute("aria-label", "Usage limit");
   await openRow(user, "Invoice export");
   // Its header says so and when it resets.

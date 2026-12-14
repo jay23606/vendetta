@@ -66,38 +66,45 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
   });
 }
 
-test("a row is one line: its avatar holds corner badges, and its end holds only the unread count", async ({ page }) => {
+test("a row has its state ring, bottom-right harness chip, dimmed muted style, end host icon, and manager team strip", async ({ page }) => {
   await crowded(page, 1280);
   const nested = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
   const link = (await nested.locator(".row__link").boundingBox())!;
   const title = (await nested.locator(".row__title").boundingBox())!;
   expect(link.height).toBeLessThanOrEqual(52);
-  // Manager uses its team badge for state (no separate state dot), plus mute and host/sandbox corner badges.
-  await expect(nested.locator(".q-mark .q-mark__team")).toBeVisible();
+  // State ring around the avatar, bottom-right harness chip, dimmed when muted (no bell), host icon at row end.
+  await expect(nested.locator(".q-mark .q-mark__ring")).toBeVisible();
+  await expect(nested.locator(".q-mark .q-mark__chip")).toBeVisible();
+  await expect(nested.locator(".q-mark .q-mark__team")).toHaveCount(0);
   await expect(nested.locator(".q-mark .q-mark__state")).toHaveCount(0);
-  await expect(nested.locator(".q-mark .q-mark__badge.is-muted")).toBeVisible();
-  await expect(nested.locator(".q-mark .q-mark__badge.is-tr")).toBeVisible();
+  await expect(nested.locator(".muted-mark")).toHaveCount(0);
+  await expect(nested).toHaveClass(/is-muted/);
+  await expect(nested.locator(".q-mark")).toHaveClass(/is-dim/);
+  await expect(nested.locator(".row__end .row__host")).toBeVisible();
   await expect(nested.locator(".row__where")).toHaveCount(0);
-  await expect(nested.locator(".row__end .muted-mark")).toHaveCount(0);
-  // Corner badges on a nested avatar do not overlap each other.
-  const corners = await nested.locator(".q-mark .q-mark__team, .q-mark .q-mark__badge").evaluateAll((els) =>
-    els.map((el) => el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number }),
-  );
-  for (let i = 0; i < corners.length; i++) {
-    for (let j = i + 1; j < corners.length; j++) {
-      const a = corners[i];
-      const b = corners[j];
-      const overlaps = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-      expect(overlaps, `corner badges ${i} and ${j} overlap`).toBe(false);
-    }
-  }
-  // Unread count sits at the line's end, sharing the line with the title.
+  // Bottom-right harness chip sits inside the avatar corner without clipping past the row.
+  const chip = (await nested.locator(".q-mark .q-mark__chip").boundingBox())!;
+  const avatar = (await nested.locator(".q-mark").boundingBox())!;
+  expect(chip.x).toBeGreaterThan(avatar.x + avatar.width * 0.45);
+  expect(chip.y).toBeGreaterThan(avatar.y + avatar.height * 0.45);
+  // Unread count followed by host icon sits at the line's end; manager wears a strip directly below the title area.
   const unread = page.locator(".sidebar .row", { hasText: "acme-web offer import" });
   const unreadLink = (await unread.locator(".row__link").boundingBox())!;
   const unreadTitle = (await unread.locator(".row__title").boundingBox())!;
   const end = (await unread.locator(".row__end").boundingBox())!;
+  const badge = (await unread.locator(".row__end .badge").boundingBox())!;
+  const host = (await unread.locator(".row__end .row__host").boundingBox())!;
   expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(2);
   expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 16);
+  expect(host.x).toBeGreaterThan(badge.x + badge.width);
+  const strip = unread.locator(".team-strip");
+  await expect(strip).toBeVisible();
+  await expect(unread.locator(".row__fold")).toHaveCount(0);
+  const stripBox = (await strip.boundingBox())!;
+  expect(stripBox.y).toBeGreaterThanOrEqual(unreadTitle.y + unreadTitle.height - 2);
+  await strip.click();
+  await expect(strip).toHaveClass(/is-collapsed/);
+  await expect(unread.locator(".team-strip__seg")).toHaveCount(1);
   // No last words, time, or branch.
   await expect(nested.locator(".row__subtitle, .row__time, .row__bottom")).toHaveCount(0);
 });

@@ -29,8 +29,14 @@
   --mark-ground: color-mix(in oklab, var(--color-ink) 10%, var(--color-paper));
   background: var(--color-selected);
 }
-.switcher__option.is-exited .switcher__title {
+.switcher__option.is-exited .switcher__title,
+.switcher__option.is-muted .switcher__text,
+.switcher__option.is-muted .switcher__state {
   color: var(--color-muted);
+}
+.switcher__option.is-muted .switcher__text,
+.switcher__option.is-muted .switcher__state {
+  opacity: 0.6;
 }
 .switcher__text {
   flex: 1;
@@ -186,6 +192,10 @@
 /* A one-line chat row's, outside its link's padding. */
 :is(.shows-keys, [data-list-page]) .sidebar__list .row--chat[data-key-line]::after {
   margin-right: calc(var(--space-xs) - var(--space-2xs));
+}
+:is(.shows-keys, [data-list-page]) .sidebar__list .row--team[data-key-line]::after {
+  grid-column: 2;
+  grid-row: 1;
 }
 /* A message hit is a block of lines: its key sits at its right, centred. */
 :is(.shows-keys, [data-list-page]) .hit[data-key-line] {

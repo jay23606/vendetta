@@ -11,13 +11,13 @@ import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable, snippet } from "../kit/search";
 import { type SwitcherEntry, chatVisit, projectVisit, rankSwitcher } from "../kit/switcher";
-import { above, foldTeams, isManager } from "../kit/teams";
+import { above, foldTeams } from "../kit/teams";
 import { relative } from "../kit/time";
 import { homeOf, slotted } from "../kit/ui";
 import { store, useApp } from "../model/store";
 import { mediaOpen } from "../model/viewer";
 import { resumeConfirmation } from "./chatActions";
-import { Button, ChatMark, type Confirmation, ConfirmDialog, Dialog, ProjectTile, SectionLabel, Segmented, StateDot, Switch, TeamTags, cx, providerName } from "./common";
+import { Button, ChatMark, type Confirmation, ConfirmDialog, Dialog, ProjectTile, RowHost, SectionLabel, Segmented, StateDot, Switch, TeamTags, cx, providerName } from "./common";
 import { highlight } from "./TopicRow";
 import { isTextField, keyboardAtHand, mayFocusComposer } from "./viewport";
 
@@ -651,8 +651,8 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
             if (o.kind === "resume") {
               const entry = o.entry;
               return (
-                <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", i === active && "is-active")}>
-                  <ChatMark state="exited" name={entry.title} avatar={entry.avatar} provider={!simple ? entry.provider : undefined} sandbox={entry.sandbox} muted={entry.muted} dim />
+                <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", entry.muted && "is-muted", i === active && "is-active")}>
+                  <ChatMark state="exited" name={entry.title} avatar={entry.avatar} provider={!simple ? entry.provider : undefined} muted={entry.muted} dim />
                   <span className="switcher__text">
                     <span className="switcher__title">{entry.title}</span>
                     <span className="switcher__where small muted">
@@ -661,6 +661,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                   </span>
                   <span className="switcher__state small">
                     <Play size={12} aria-hidden /> Resume
+                    <RowHost sandbox={entry.sandbox} />
                   </span>
                 </div>
               );
@@ -683,20 +684,15 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
             const awayOn = unreachableWorker(c.topic, endpoints);
             const place = awayOn ? undefined : topicPlace(c.topic);
             return (
-              <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", topicState === "exited" && "is-exited")}>
+              <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", c.topic.muted && "is-muted", topicState === "exited" && "is-exited")}>
                 <ChatMark
                   state={topicState}
                   name={c.title}
                   master={c.topic.master}
                   avatar={c.topic.avatar}
-                  team={isManager(c.topic)}
-                  topic={c.topic.id}
                   provider={!simple ? provider : undefined}
-                  place={place}
-                  away={awayOn}
-                  sandbox={c.topic.sandbox}
                   muted={c.topic.muted}
-                  dim={!!awayOn || sandboxDown(c.topic.sandbox) || (!!c.topic.shared && c.topic.shared.state !== "linked")}
+                  dim={!!c.topic.muted || !!awayOn || sandboxDown(c.topic.sandbox) || (!!c.topic.shared && c.topic.shared.state !== "linked")}
                 />
                 <span className="switcher__text">
                   <span className="switcher__title">{c.title}</span>
@@ -708,6 +704,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                 </span>
                 <span className="switcher__state small">
                   <StateDot state={topicState} size={7} /> {stateLabel[topicState]}
+                  <RowHost place={place} away={awayOn} sandbox={c.topic.sandbox} />
                 </span>
               </div>
             );

@@ -71,10 +71,12 @@ export function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
-/** A manager's team as its row shows it: how many are listed beneath it, and what folding hides. */
+/** A manager's team as its row shows it: how many are listed beneath it, each member's state in team order, and what folding hides. */
 export interface TeamFold {
   /** Chats listed beneath the manager, at any depth: what folding hides. */
   members: number;
+  /** Each member's state, in the team's listed order. */
+  states: AgentState[];
   /** Its team is hidden beneath it, sub-managers' teams included. */
   folded: boolean;
   /** Hidden chats needing the owner: a question or an approval. */
@@ -101,9 +103,10 @@ export function foldTeams(rows: TreeRow[], folded: readonly string[]): { rows: T
     const members = rows.slice(index + 1, end);
     if (!members.length) return;
     const fold = folded.includes(lead.topic.id);
+    const states = members.map((m) => m.topic.state);
     const asking = fold ? members.filter((m) => needsAttention(m.topic.state)) : [];
     const urgent = asking.some((m) => m.topic.state === "approval") ? "approval" : asking.length ? "question" : undefined;
-    found.set(lead.topic.id, { members: members.length, folded: fold, attention: asking.length, ...(urgent ? { urgent } : {}) });
+    found.set(lead.topic.id, { members: members.length, states, folded: fold, attention: asking.length, ...(urgent ? { urgent } : {}) });
     if (fold) hiddenBelow = lead.depth;
   });
   return { rows: shown, teams: found };

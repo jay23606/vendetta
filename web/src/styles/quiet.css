@@ -283,6 +283,10 @@
   border-radius: 50%;
   color: var(--q-ink-2);
 }
+.q-mark.chat-mark {
+  box-sizing: border-box;
+  padding: 3px;
+}
 .q-mark__circle {
   position: relative;
   display: grid;
@@ -296,8 +300,13 @@
 .q-mark.is-plain .q-mark__circle {
   background: transparent;
 }
-.q-mark.is-dim .q-mark__circle {
-  opacity: 0.55;
+.q-mark.chat-mark .q-mark__circle {
+  background: var(--q-paper-2);
+}
+.q-mark.is-dim .q-mark__circle,
+.q-mark.is-dim .q-mark__ring,
+.q-mark.is-dim .q-mark__chip > * {
+  opacity: 0.45;
 }
 .q-mark.q-tile.has-pc .q-mark__circle {
   color: var(--pc);
@@ -312,35 +321,62 @@
 .chat-mark .avatar__initials {
   font-family: var(--font-mono);
   font-weight: 500;
-  font-size: calc(var(--q-mark) * 0.35);
+  font-size: calc(var(--q-mark) * 0.31);
   letter-spacing: -0.02em;
   line-height: 1;
 }
-/* A manager's team badge at the bottom-right corner: coloured by its state, reusing one icon for both. */
-.q-mark__team {
+/* Coloured state ring around the avatar. */
+.q-mark__ring {
   position: absolute;
-  right: -3px;
-  bottom: -3px;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--tone, var(--q-muted));
+  pointer-events: none;
+  transition: border-color var(--q-dur) var(--q-ease);
+}
+.q-mark__ring.is-running,
+.q-mark__ring.is-team-working {
+  animation: q-pulse 1.8s var(--q-ease) infinite;
+}
+.q-mark__ring.is-starting {
+  border-right-color: transparent;
+  animation: spin 1.1s linear infinite;
+}
+/* Small harness logo chip at the avatar's bottom-right. */
+.q-mark__chip {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
   display: grid;
   place-items: center;
-  width: var(--q-badge, max(15px, 42%));
-  height: var(--q-badge, max(15px, 42%));
+  width: var(--q-badge, 15px);
+  height: var(--q-badge, 15px);
+  border-radius: 50%;
+  background: var(--q-paper-2);
+  color: var(--q-ink-2);
+  box-shadow: 0 0 0 2px var(--mark-ground, var(--row-ground, var(--q-paper)));
+}
+.q-mark__chip .provider-icon__generic {
+  color: var(--q-ink-2);
+}
+/* Manager team badge on Avatar pickers in dialogs. */
+.q-mark__team {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: max(11px, 42%);
+  height: max(11px, 42%);
   border-radius: 50%;
   background: var(--tone, var(--q-muted));
   color: var(--q-paper);
-  box-shadow: 0 0 0 2px var(--mark-ground, var(--row-ground, var(--q-paper)));
+  box-shadow: 0 0 0 2px var(--avatar-ground, var(--color-paper));
   transition: background-color var(--q-dur) var(--q-ease);
 }
 .q-mark__team.is-running,
 .q-mark__team.is-starting {
   animation: q-pulse 1.8s var(--q-ease) infinite;
-}
-.avatar .q-mark__team {
-  width: max(11px, 42%);
-  height: max(11px, 42%);
-  right: -2px;
-  bottom: -2px;
-  box-shadow: 0 0 0 2px var(--avatar-ground, var(--color-paper));
 }
 .q-mark__state {
   position: absolute;
@@ -355,39 +391,6 @@
 }
 .q-mark__state .state-dot.tone-quiet::before {
   inset: 14%;
-}
-/* Corner badges on the avatar: harness (top-left), host/place (top-right), mute bell (bottom-left). */
-.q-mark__badge {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: var(--q-badge, 15px);
-  height: var(--q-badge, 15px);
-  border-radius: 50%;
-  background: var(--q-paper-2);
-  color: var(--q-ink-2);
-  box-shadow: 0 0 0 2px var(--mark-ground, var(--row-ground, var(--q-paper)));
-}
-.q-mark__badge.is-tl {
-  top: -3px;
-  left: -3px;
-}
-.q-mark__badge.is-tr {
-  top: -3px;
-  right: -3px;
-}
-.q-mark__badge.is-bl {
-  bottom: -3px;
-  left: -3px;
-}
-.q-mark__badge.is-muted {
-  color: var(--q-ink-2);
-}
-.q-mark__badge.is-down {
-  color: var(--q-faint);
-}
-.q-mark__badge .provider-icon__generic {
-  color: var(--q-ink-2);
 }
 
 /* MARK: Colour that means something: a project's board colour, a manager's own (COLOR-DECISIONS.md) */
