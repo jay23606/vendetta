@@ -87,7 +87,9 @@ fn publish(client: &Client, badge: &mut Option<usize>, resources: &Value) -> Res
 
 /// Handles a plugin UI call on `dashboard` (such as pinning a project).
 fn answer_call(client: &Client, call: u64) -> Result<bool> {
-    let taken = client.call_timeout("ui_take", json!({"call": call}), CALL_TIME)?;
+    let Ok(taken) = client.call_timeout("ui_take", json!({"call": call}), CALL_TIME) else {
+        return Ok(false);
+    };
     let owner = taken["caller"]["owner"] == true;
     let action = taken["action"].as_str().unwrap_or_default();
     let reply = match action {
@@ -116,7 +118,7 @@ fn answer_call(client: &Client, call: u64) -> Result<bool> {
         _ => json!({"call": call, "error": "Unknown action"}),
     };
     let changed = reply.get("result").is_some();
-    client.call_timeout("ui_reply", reply, CALL_TIME)?;
+    let _ = client.call_timeout("ui_reply", reply, CALL_TIME);
     Ok(changed)
 }
 
@@ -187,5 +189,83 @@ mod tests {
             "dashboard",
             env!("CARGO_MANIFEST_DIR"),
         );
+    }
+
+    #[test]
+    fn answer_call_skips_failed_ui_take_and_continues() {
+        use std::{io::BufReader, os::unix::net::UnixListener};
+        use vendetta_protocol::{Frame, PROTOCOL, read_frame, write_frame};
+
+        struct Dir(std::path::PathBuf);
+        impl Drop for Dir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Dir(std::env::temp_dir().join(format!(
+            "vendetta-dashboard-test-{}",
+            vendetta_protocol::process::uuid().unwrap()
+        )));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let sock = dir.0.join("control.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut writer = stream.try_clone().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut recorded = Vec::new();
+            while let Ok(Some(Frame::Request { id, method, params })) = read_frame(&mut reader) {
+                let frame = match method.as_str() {
+                    "hello" => Frame::Response {
+                        id,
+                        result: Some(json!({"protocol": PROTOCOL, "tmux_socket": "/tmp/tmux"})),
+                        error: None,
+                    },
+                    "ui_take" if params["call"] == 1 => {
+                        recorded.push((method, params));
+                        Frame::Response {
+                            id,
+                            result: None,
+                            error: Some("Unknown ui call".into()),
+                        }
+                    }
+                    "ui_take" => {
+                        recorded.push((method, params));
+                        Frame::Response {
+                            id,
+                            result: Some(json!({
+                                "action": "pin_project",
+                                "caller": {"owner": true},
+                                "args": {"project": "web", "pinned": true},
+                            })),
+                            error: None,
+                        }
+                    }
+                    "set_pin" | "ui_reply" => {
+                        recorded.push((method, params));
+                        Frame::Response {
+                            id,
+                            result: Some(json!({})),
+                            error: None,
+                        }
+                    }
+                    other => panic!("unexpected method {other}"),
+                };
+                write_frame(&mut writer, &frame).unwrap();
+            }
+            recorded
+        });
+
+        let client = Client::connect(&sock, "dashboard").unwrap();
+        assert!(!answer_call(&client, 1).unwrap());
+        assert!(answer_call(&client, 2).unwrap());
+        drop(client);
+
+        let recorded = server.join().unwrap();
+        assert_eq!(recorded.len(), 4, "{recorded:?}");
+        assert_eq!(recorded[0].0, "ui_take");
+        assert_eq!(recorded[1].0, "ui_take");
+        assert_eq!(recorded[2].0, "set_pin");
+        assert_eq!(recorded[3].0, "ui_reply");
     }
 }
