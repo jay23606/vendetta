@@ -32,7 +32,7 @@ def assert_model_image_batch(actual, expected):
     assert len(actual) == len(expected), 'Native image batch lost, split, or duplicated images'
     if actual == expected:
         return
-    decoder = shutil.which('magick')
+    decoder = shutil.which('magick') or shutil.which('convert')  # ImageMagick 7, or 6
     assert decoder, 'Install ImageMagick to verify provider-normalized fixture images'
 
     def pixel(url):
