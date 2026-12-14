@@ -958,6 +958,25 @@ export function liveAndEnded(rows: readonly TreeRow[]): { live: TreeRow[]; ended
   return { live: fromKitRows(split.live, topics, rows), ended: fromKitRows(split.ended, topics, rows) };
 }
 
+/**
+ * The list as a pin or unpin of `topic` shows it before the server's comes back: pinned, it follows
+ * the level's pinned rows; unpinned, it leads the rest, read as `band` until the server places it.
+ */
+export function pinMoved(list: Wire.ChatList, topic: string, pinned: boolean, band: Band): Wire.ChatList {
+  const sections = list.sections ?? [];
+  const si = sections.findIndex((s) => s.rows.some((r) => r.topic === topic));
+  if (si < 0) return list;
+  const rows = sections[si].rows;
+  const at = rows.findIndex((r) => r.topic === topic);
+  // Every band of its level beneath the same manager: the run it may move across.
+  const run = [...kit.listSiblings(JSON.stringify({ rows: rows.map((r) => ({ depth: r.depth, band: "live" })), at }))].map((i) => rows[i]);
+  const others = run.filter((r) => r.topic !== topic);
+  const lead = others.filter((r) => r.band === "pinned").length;
+  const next = moved(list, [...others.slice(0, lead), rows[at], ...others.slice(lead)].map((r) => r.topic));
+  const want: Wire.ListBand = pinned ? "pinned" : band;
+  return { ...next, sections: next.sections?.map((s, i) => (i === si ? { ...s, rows: s.rows.map((r) => (r.topic === topic ? { ...r, band: want } : r)) } : s)) };
+}
+
 /** The list as a reorder of `topics` (siblings, in the order asked) shows it before the server's comes back, as the shared kit moves it. */
 export function moved(list: Wire.ChatList, topics: readonly string[]): Wire.ChatList {
   return JSON.parse(kit.listMoved(JSON.stringify({ list, topics }))) as Wire.ChatList;

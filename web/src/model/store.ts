@@ -351,6 +351,9 @@ export interface Focus {
 /** The choices for how many chats a project lists before "See all"; 0 lists them all. */
 export const PROJECT_LIMITS = [1, 2, 3, 5, 8, 10, 15, 20, 0];
 
+/** A change the owner made to the chat list, shown over the server's until its reply. */
+type ListMove = (list: Wire.ChatList) => Wire.ChatList;
+
 export class AppStore {
   state: chat.ChatState = chat.emptyState();
   link: LinkState = { kind: "idle" };
@@ -616,9 +619,9 @@ export class AppStore {
   private refreshing: ((ok: boolean) => void)[] = [];
   private refreshes = 0;
   private suppressed = new Set<string>();
-  private shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; moves: readonly string[][]; view: chat.ChatState };
-  /** Manual reorders waiting on their replies, shown over the server's list meanwhile. */
-  private moves: readonly string[][] = [];
+  private shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; moves: readonly ListMove[]; view: chat.ChatState };
+  /** Reorders and pins waiting on their replies, shown over the server's list meanwhile. */
+  private moves: readonly ListMove[] = [];
   private historyRecheck?: ReturnType<typeof setTimeout>;
   private historyChanged?: ReturnType<typeof setTimeout>;
 
@@ -1013,7 +1016,7 @@ export class AppStore {
     if (this.shown?.state !== this.state || this.shown.resuming !== this.resuming || this.shown.moves !== this.moves) {
       const topics = [...this.resuming.values()].flatMap((r) => (r.topic ? [r.topic] : []));
       const view = chat.starting(this.state, topics);
-      const list = this.moves.reduce(chat.moved, this.state.list);
+      const list = this.moves.reduce((list, move) => move(list), this.state.list);
       this.shown = { state: this.state, resuming: this.resuming, moves: this.moves, view: list === view.list ? view : { ...view, list } };
     }
     return this.shown.view;
@@ -2278,7 +2281,10 @@ export class AppStore {
       this.state = chat.withLists(this.state, { pinned: next });
       this.changed();
     }
-    const outcome = await this.call(kind, "pin", args, 20);
+    const call = () => this.call(kind, "pin", args, 20);
+    const agent = "agent" in change ? change.agent : undefined;
+    const band: chat.Band = agent && this.state.topics[agent]?.state === "exited" ? "exited" : "live";
+    const outcome = agent ? await this.moving((list) => chat.pinMoved(list, agent, change.pinned, band), call) : await call();
     if (outcome.kind === "done") return true;
     // The `pinned` event brings what the worker kept; until then, what was there before.
     if (this.state.pinned === next) {
@@ -2289,6 +2295,18 @@ export class AppStore {
     return false;
   }
 
+  /** Shows `move` over every list the server sends until `call` answers; by then the list it caused has come. */
+  private async moving<T>(move: ListMove, call: () => Promise<T>): Promise<T> {
+    this.moves = [...this.moves, move];
+    this.changed();
+    try {
+      return await call();
+    } finally {
+      this.moves = this.moves.filter((m) => m !== move);
+      this.changed();
+    }
+  }
+
   /**
    * Reorders sibling chats manually, persisted on the worker and synced to all apps. The move shows at
    * once over every list the server sends until its reply, before which the list it caused arrives; then
@@ -2296,11 +2314,8 @@ export class AppStore {
    */
   async reorderAgents(topics: string[]): Promise<boolean> {
     if (!topics.length) return false;
-    const move = [...topics];
-    this.moves = [...this.moves, move];
-    this.changed();
-    const outcome = await this.call("agents", "reorder", { topics }, 20);
-    this.moves = this.moves.filter((m) => m !== move);
+    const order = [...topics];
+    const outcome = await this.moving((list) => chat.moved(list, order), () => this.call("agents", "reorder", { topics }, 20));
     if (outcome.kind !== "done") this.showToast(outcome.message, true);
     this.changed();
     return outcome.kind === "done";
