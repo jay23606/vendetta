@@ -323,7 +323,9 @@ listen = "{relay_socket}"
             owners = run([*inside, 'find', '/home/agent/.claude', '!', '-user', 'agent'], env=boxed).stdout
             assert not owners.strip(), owners
             assert (remote.root / 'loaded').exists(), \
-                f'no load crossed SSH; the remote ran: {(remote.root / "commands").read_text()[-3000:]}'
+                f'no load crossed SSH; the remote ran: ' + '\n'.join(
+                    line for line in (remote.root / "commands").read_text().splitlines()
+                    if 'load' in line or 'image' in line or 'pull' in line)
             loads = [int(n) for n in (remote.root / 'loaded').read_text().split()]
             assert len(loads) == 2 and loads[1] < 50 << 20 and loads[0] > 20 * loads[1], loads
             grown = loads[1] // 1024
