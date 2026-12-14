@@ -25,7 +25,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
-from fixtures import build, vm_bases  # noqa: E402
+from fixtures import build, podman_pause, vm_bases  # noqa: E402
 from sandboxes import BINARY, RELAY, Owner, proxy_fixture, run, sandbox_agents, wait  # noqa: E402
 import vms_image  # noqa: E402
 
@@ -330,6 +330,7 @@ listen = "{relay_socket}"
         end_session(session)
         kept = [str(path) for path in vms.dir.rglob('*')
                 if path.is_file() and path.name != 'vms.lock'] if vms.dir.exists() else []
+        podman_pause.stop_in(runtime_dir)
         shutil.rmtree(scratch, ignore_errors=True)
         shutil.rmtree(short, ignore_errors=True)
     if failed:

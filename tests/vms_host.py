@@ -36,7 +36,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import coordinator as base  # noqa: E402
 import owned_worker  # noqa: E402
-from fixtures import build, vm_bases, waiting  # noqa: E402
+from fixtures import build, podman_pause, vm_bases, waiting  # noqa: E402
 from sandboxes import RELAY, Owner, proxy_fixture, run, wait  # noqa: E402
 from vms_sandbox import (Vms, end_session, install, left_in, libvirt_session, preflight, runtime_folder,  # noqa: E402
                          systemctl_stand_in)
@@ -318,6 +318,8 @@ listen = "{relay_socket}"
             env={**os.environ, 'XDG_STATE_HOME': str(short / 'parent-s')}, check=False, timeout=300)
     kept = [str(path) for path in vms.dir.rglob('*')
             if path.is_file() and path.name != 'vms.lock'] if vms.dir.exists() else []
+    # Each worker's runtime folder, where the images it built started a pause process.
+    podman_pause.stop_in(*[folder for folder in short.iterdir() if folder.is_dir()])
     shutil.rmtree(scratch, ignore_errors=True)
     shutil.rmtree(short, ignore_errors=True)
     if failed:

@@ -35,7 +35,7 @@ import sys
 import tempfile
 import threading
 import time
-from fixtures import sandbox_build  # noqa: E402
+from fixtures import podman_pause, sandbox_build  # noqa: E402
 from fixtures import git_env  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -440,6 +440,7 @@ print(",".join(reached))
         if not had_base:
             run([runtime, 'image', 'rm', base], check=False)
         run(['tmux', '-S', str(tmux_socket), 'kill-server'], check=False)
+        podman_pause.stop_in(runtime_dir)
         shutil.rmtree(runtime_dir, ignore_errors=True)
         if not options.keep:
             shutil.rmtree(scratch, ignore_errors=True)
