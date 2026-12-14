@@ -1,7 +1,7 @@
 //! Data collection for the Usage plugin: reads worker state (`list_agents`,
-//! `list_history`, `teams`, `agent_info`, `claude_login`, `people_overview`),
-//! local non-secret caches (`.claude.json`, `omp-limits.json`), and `agy usage --json`
-//! in a bounded background probe. Never reads, stores, or prints tokens,
+//! `list_history`, `teams`, `agent_info`, `harnesses`, `harness_call`,
+//! `claude_login`, `people_overview`) and local non-secret caches
+//! (`.claude.json`, `omp-limits.json`). Never reads, stores, or prints tokens,
 //! credentials, email addresses, or prompts.
 
 use crate::format;
@@ -17,8 +17,6 @@ use std::{
     fs::File,
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use vendetta_protocol::Client;
@@ -29,103 +27,54 @@ const INFO_BUDGET: Duration = Duration::from_secs(12);
 const MAX_INFO_CACHE: usize = 256;
 const MAX_AGENTS_INFO: usize = 48;
 const MAX_CLAUDE_JSON_BYTES: u64 = 16 * 1024 * 1024;
-const AGY_EVERY: Duration = Duration::from_secs(300);
-const AGY_MIN_GAP: Duration = Duration::from_secs(10);
-const AGY_RUN_LIMIT: Duration = Duration::from_secs(20);
-const AGY_MAX_OUTPUT: u64 = 1024 * 1024;
 
-/// Cached `agent_info` for exited conversations, keyed by `(conversation_key, updated_ms)`.
+/// Which worker data sources to re-read on a wake or backstop tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CollectScope {
+    pub agents: bool,
+    pub people: bool,
+    pub proxy: bool,
+    pub harnesses: bool,
+    pub agy_quota: bool,
+}
+
+impl CollectScope {
+    pub const fn all() -> Self {
+        Self {
+            agents: true,
+            people: true,
+            proxy: true,
+            harnesses: true,
+            agy_quota: true,
+        }
+    }
+
+    pub fn any(self) -> bool {
+        self.agents || self.people || self.proxy || self.harnesses || self.agy_quota
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.agents |= other.agents;
+        self.people |= other.people;
+        self.proxy |= other.proxy;
+        self.harnesses |= other.harnesses;
+        self.agy_quota |= other.agy_quota;
+    }
+}
+
+/// Cached worker responses and `agent_info` across wakes so each source
+/// refreshes only on its own events or the backstop timer.
 #[derive(Default)]
 pub struct CollectorState {
     exited_info: HashMap<(String, i64), Value>,
-}
-
-impl CollectorState {
-    fn get_cached(&self, key: &str, updated_ms: i64) -> Option<&Value> {
-        self.exited_info.get(&(key.to_owned(), updated_ms))
-    }
-
-    fn insert_cached(&mut self, key: String, updated_ms: i64, info: Value) {
-        if self.exited_info.len() >= MAX_INFO_CACHE {
-            self.exited_info.clear();
-        }
-        self.exited_info.insert((key, updated_ms), info);
-    }
-}
-
-/// Shared background `agy usage --json` cache.
-#[derive(Default)]
-struct AgyCacheState {
-    usage: AgyUsage,
-    started: Option<Instant>,
-    running: bool,
-}
-
-pub struct AgyProbe {
-    state: Mutex<AgyCacheState>,
-}
-
-impl Default for AgyProbe {
-    fn default() -> Self {
-        Self {
-            state: Mutex::new(AgyCacheState::default()),
-        }
-    }
-}
-
-impl AgyProbe {
-    pub fn snapshot(&self) -> AgyUsage {
-        self.state
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .usage
-            .clone()
-    }
-
-    /// Starts a background `agy usage --json` read when due (or forced past [`AGY_MIN_GAP`]).
-    /// Never blocks the caller or worker heartbeat.
-    pub fn maybe_refresh(self: &Arc<Self>, force: bool, notify: Arc<dyn Fn() + Send + Sync>) {
-        let mut guard = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        if guard.running {
-            return;
-        }
-        let due = match guard.started {
-            None => true,
-            Some(at) if force => at.elapsed() >= AGY_MIN_GAP,
-            Some(at) => at.elapsed() >= AGY_EVERY,
-        };
-        if !due {
-            return;
-        }
-        guard.running = true;
-        guard.started = Some(Instant::now());
-        drop(guard);
-        let probe = Arc::clone(self);
-        let spawned = std::thread::Builder::new()
-            .name("usage-agy-probe".into())
-            .spawn(move || {
-                let now_ms = vendetta_protocol::now_ms_i64();
-                let result = run_agy_usage(now_ms);
-                {
-                    let mut guard = probe.state.lock().unwrap_or_else(|p| p.into_inner());
-                    guard.running = false;
-                    match result {
-                        Ok(usage) => guard.usage = usage,
-                        Err(note) => {
-                            if guard.usage.tiers.is_empty() {
-                                guard.usage.state = SourceState::Unavailable;
-                            }
-                            guard.usage.note = Some(note);
-                        }
-                    }
-                }
-                notify();
-            });
-        if spawned.is_err() {
-            let mut guard = self.state.lock().unwrap_or_else(|p| p.into_inner());
-            guard.running = false;
-        }
-    }
+    live_info: HashMap<String, Value>,
+    agents_json: Value,
+    history_json: Value,
+    teams_json: Value,
+    claude_login: Option<Value>,
+    people_overview: Option<Value>,
+    pub agy_running: bool,
+    pub agy_limits: Vec<LimitWindow>,
 }
 
 /// One-line sanitized string bounded to `max` chars.
@@ -161,57 +110,159 @@ fn local_midnight_ms(now_ms: i64) -> i64 {
         .unwrap_or(now_ms - 24 * 60 * 60 * 1000)
 }
 
-/// Collects a full snapshot using the worker control client, local caches, and `agy` probe.
+fn agy_from_limits(limits: Vec<LimitWindow>) -> AgyUsage {
+    if limits.is_empty() {
+        return AgyUsage::default();
+    }
+    let as_of = limits.iter().filter_map(|l| l.as_of_ms).max();
+    let mut by_scope: BTreeMap<String, Vec<LimitWindow>> = BTreeMap::new();
+    for lim in limits {
+        let tier = lim
+            .scope
+            .clone()
+            .unwrap_or_else(|| "Antigravity".to_owned());
+        by_scope.entry(tier).or_default().push(lim);
+    }
+    AgyUsage {
+        state: SourceState::Ready,
+        as_of_ms: as_of,
+        note: None,
+        tiers: by_scope
+            .into_iter()
+            .map(|(name, limits)| AgyTier {
+                name,
+                models: None,
+                limits,
+            })
+            .collect(),
+    }
+}
+
+fn info_cache_key<'a>(conv_key: &'a str, live_id: Option<&'a str>) -> &'a str {
+    if !conv_key.is_empty() {
+        conv_key
+    } else {
+        live_id.unwrap_or_default()
+    }
+}
+
+/// Collects a snapshot using the worker control client, reading each source
+/// only when its scope flag is set, and reusing cached data otherwise.
 pub fn collect(
     client: &Client,
     state: &mut CollectorState,
-    agy_probe: &AgyProbe,
+    scope: CollectScope,
     now_ms: i64,
 ) -> UsageSnapshot {
-    let agents_json = client
-        .call_timeout("list_agents", json!({}), CALL_TIMEOUT)
-        .unwrap_or_default();
-    let history_json = client
-        .call_timeout("list_history", json!({"limit": 256}), CALL_TIMEOUT)
-        .unwrap_or_default();
-    let teams_json = client
-        .call_timeout("teams", json!({}), CALL_TIMEOUT)
-        .unwrap_or_default();
-    let claude_login_json = client
-        .call_timeout("claude_login", json!({}), CALL_TIMEOUT)
-        .ok();
-    let people_overview_json = client
-        .call_timeout("people_overview", json!({}), CALL_TIMEOUT)
-        .ok();
+    if scope.harnesses {
+        if let Ok(listed) = client.call_timeout("harnesses", json!({}), CALL_TIMEOUT) {
+            state.agy_running = listed["harnesses"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|h| h["id"] == "agy" && h["running"] == true);
+            if !state.agy_running {
+                state.agy_limits.clear();
+            }
+        }
+    }
+    if scope.agents {
+        if let Ok(v) = client.call_timeout("list_agents", json!({}), CALL_TIMEOUT) {
+            state.agents_json = v;
+        }
+        if let Ok(v) = client.call_timeout("list_history", json!({"limit": 256}), CALL_TIMEOUT) {
+            state.history_json = v;
+        }
+        if let Ok(v) = client.call_timeout("teams", json!({}), CALL_TIMEOUT) {
+            state.teams_json = v;
+        }
+    }
+    if scope.proxy
+        && let Ok(v) = client.call_timeout("claude_login", json!({}), CALL_TIMEOUT)
+    {
+        state.claude_login = Some(v);
+    }
+    if scope.people
+        && let Ok(v) = client.call_timeout("people_overview", json!({}), CALL_TIMEOUT)
+    {
+        state.people_overview = Some(v);
+    }
+    if state.agy_running && (scope.agy_quota || scope.harnesses || scope.agents) {
+        if let Ok(answer) = client.call_timeout(
+            "harness_call",
+            json!({
+                "harness": "agy",
+                "request": {
+                    "method": "live_limits",
+                    "params": {"current": {"plan": null, "limits": []}, "config": null, "readings": []}
+                }
+            }),
+            CALL_TIMEOUT,
+        ) {
+            state.agy_limits = parse_limits(&answer["limits"], now_ms);
+        }
+    }
+    state
+        .agy_limits
+        .retain(|l| l.resets_at_ms.is_none_or(|r| r > now_ms));
 
     let today_start = local_midnight_ms(now_ms);
-    let mut snapshot = assemble(
-        &agents_json,
-        &history_json,
-        &teams_json,
-        claude_login_json.as_ref(),
-        people_overview_json.as_ref(),
-        agy_probe.snapshot(),
-        |conv_key, live_id, exited, updated_ms| {
-            if exited && let Some(cached) = state.get_cached(conv_key, updated_ms) {
-                return Some(cached.clone());
-            }
-            let params = match live_id {
-                Some(id) if !id.is_empty() => json!({"id": id}),
-                _ if !conv_key.is_empty() => json!({"conversation_key": conv_key}),
-                _ => return None,
-            };
-            let value = client
-                .call_timeout("agent_info", params, INFO_CALL_TIMEOUT)
-                .ok()?;
-            if exited && !conv_key.is_empty() {
-                state.insert_cached(conv_key.to_owned(), updated_ms, value.clone());
-            }
-            Some(value)
-        },
-        now_ms,
-        today_start,
-    );
+    let mut next_live_info = HashMap::new();
+    let agy = agy_from_limits(state.agy_limits.clone());
+    let mut snapshot = {
+        let agents_json = &state.agents_json;
+        let history_json = &state.history_json;
+        let teams_json = &state.teams_json;
+        let claude_login = state.claude_login.as_ref();
+        let people_overview = state.people_overview.as_ref();
+        let exited_info = &mut state.exited_info;
+        let live_info = &state.live_info;
+        assemble(
+            agents_json,
+            history_json,
+            teams_json,
+            claude_login,
+            people_overview,
+            agy,
+            |conv_key, live_id, exited, updated_ms| {
+                if exited && let Some(cached) = exited_info.get(&(conv_key.to_owned(), updated_ms))
+                {
+                    return Some(cached.clone());
+                }
+                if !scope.agents {
+                    let cache_key = info_cache_key(conv_key, live_id);
+                    return (!exited)
+                        .then(|| live_info.get(cache_key).cloned())
+                        .flatten();
+                }
+                let params = match live_id {
+                    Some(id) if !id.is_empty() => json!({"id": id}),
+                    _ if !conv_key.is_empty() => json!({"conversation_key": conv_key}),
+                    _ => return None,
+                };
+                let value = client
+                    .call_timeout("agent_info", params, INFO_CALL_TIMEOUT)
+                    .ok()?;
+                if exited && !conv_key.is_empty() {
+                    if exited_info.len() >= MAX_INFO_CACHE {
+                        exited_info.clear();
+                    }
+                    exited_info.insert((conv_key.to_owned(), updated_ms), value.clone());
+                } else if !exited {
+                    let cache_key = info_cache_key(conv_key, live_id);
+                    if !cache_key.is_empty() {
+                        next_live_info.insert(cache_key.to_owned(), value.clone());
+                    }
+                }
+                Some(value)
+            },
+            now_ms,
+            today_start,
+        )
+    };
+    if scope.agents {
+        state.live_info = next_live_info;
+    }
 
     // Local non-secret cache fallbacks (when no agent of that provider reported them).
     let home = std::env::var_os("HOME").map(PathBuf::from);
@@ -506,25 +557,7 @@ pub fn assemble(
     });
 
     if agy.tiers.is_empty() && !agy_fallback_limits.is_empty() {
-        let as_of = agy_fallback_limits.iter().filter_map(|l| l.as_of_ms).max();
-        let mut by_scope: BTreeMap<String, Vec<LimitWindow>> = BTreeMap::new();
-        for lim in agy_fallback_limits {
-            let tier = lim
-                .scope
-                .clone()
-                .unwrap_or_else(|| "Antigravity".to_owned());
-            by_scope.entry(tier).or_default().push(lim);
-        }
-        agy.state = SourceState::Ready;
-        agy.as_of_ms = as_of;
-        agy.tiers = by_scope
-            .into_iter()
-            .map(|(name, limits)| AgyTier {
-                name,
-                models: None,
-                limits,
-            })
-            .collect();
+        agy = agy_from_limits(agy_fallback_limits);
     }
 
     let claude_accounts = group_claude_accounts(claude_readings);
@@ -1166,232 +1199,49 @@ fn window_name(minutes: u64) -> String {
     }
 }
 
-/// Parses `agy usage --json` output into per-tier quotas.
-pub fn parse_agy_usage(text: &str, as_of_ms: i64, now_ms: i64) -> Option<AgyUsage> {
-    let value: Value = serde_json::from_str(text).ok()?;
-    let groups = value["command"]["data"]["groups"].as_array()?;
-    let mut tiers = Vec::new();
-    for group in groups.iter().take(8) {
-        let Some(name) = group["name"].as_str().and_then(|s| one_line(s, 64)) else {
-            continue;
-        };
-        let models = group["description"].as_str().and_then(|desc| {
-            let clean = desc
-                .strip_prefix("Models within this group:")
-                .unwrap_or(desc);
-            one_line(clean, 160)
-        });
-        let limits: Vec<LimitWindow> = group["buckets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .take(8)
-            .filter_map(|bucket| {
-                let remaining = bucket["remaining_fraction"].as_f64()?;
-                if !(0.0..=1.0).contains(&remaining) {
-                    return None;
-                }
-                let resets_at_ms = bucket["reset_time"]
-                    .as_str()
-                    .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-                    .map(|at| at.timestamp_millis());
-                if resets_at_ms.is_some_and(|r| r <= now_ms) {
-                    return None;
-                }
-                let window_minutes = match bucket["window"].as_str() {
-                    Some("weekly") => Some(7 * 24 * 60),
-                    Some("daily") => Some(24 * 60),
-                    Some("5h") => Some(300),
-                    _ => None,
-                };
-                let win_name = match bucket["window"].as_str() {
-                    Some("weekly") => "Weekly".to_owned(),
-                    Some("daily") => "Daily".to_owned(),
-                    Some("5h") => "5-hour".to_owned(),
-                    _ => bucket["name"].as_str().and_then(|s| one_line(s, 64))?,
-                };
-                Some(LimitWindow {
-                    name: win_name,
-                    scope: Some(name.clone()),
-                    used_percent: ((1.0 - remaining) * 1000.0).round() / 10.0,
-                    window_minutes,
-                    resets_at_ms,
-                    as_of_ms: Some(as_of_ms),
-                })
-            })
-            .collect();
-        if !limits.is_empty() {
-            tiers.push(AgyTier {
-                name,
-                models,
-                limits,
-            });
-        }
-    }
-    Some(AgyUsage {
-        state: if tiers.is_empty() {
-            SourceState::Unavailable
-        } else {
-            SourceState::Ready
-        },
-        as_of_ms: Some(as_of_ms),
-        note: tiers.is_empty().then(|| "No active quota buckets".into()),
-        tiers,
-    })
-}
-
-/// Bridge env when `agy` is configured to use the coordinator's login bridge.
-/// Only compares against the bridge placeholder key; never stores or logs any token.
-fn bridge_environment(home: &Path, state: &Path) -> Vec<(String, String)> {
-    let stored = std::fs::read(home.join(".gemini/antigravity-cli/antigravity-oauth-token"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-    let placeholder = stored
-        .as_ref()
-        .and_then(|s| s["token"]["access_token"].as_str());
-    let bridge = std::fs::read(state.join("coordinator/login-bridge.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-    let (Some(placeholder), Some(bridge)) = (placeholder, bridge) else {
-        return Vec::new();
-    };
-    let (Some(port), Some(key)) = (bridge["port"].as_u64(), bridge["agy_key"].as_str()) else {
-        return Vec::new();
-    };
-    if placeholder != key {
-        return Vec::new();
-    }
-    let origin = format!("http://127.0.0.1:{port}");
-    vec![
-        ("CLOUD_CODE_URL".into(), origin.clone()),
-        (
-            "USER_INFO_OVERRIDE_URL".into(),
-            format!("{origin}/userinfo"),
-        ),
-        ("AGY_CLI_FORCE_FILE_TOKEN_STORAGE".into(), "1".into()),
-    ]
-}
-
-fn find_agy(home: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let is_exec = |p: &Path| {
-        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
-    if let Some(path) = std::env::var_os("PATH") {
-        for folder in std::env::split_paths(&path) {
-            let cand = folder.join("agy");
-            if is_exec(&cand) {
-                return Some(cand);
-            }
-        }
-    }
-    let fallback = home.join(".local/bin/agy");
-    is_exec(&fallback).then_some(fallback)
-}
-
-fn run_agy_usage(now_ms: i64) -> Result<AgyUsage, String> {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let Some(bin) = find_agy(&home) else {
-        return Err("agy CLI not installed".into());
-    };
-    let mut command = Command::new(bin);
-    command
-        .args(["usage", "--json"])
-        .envs(bridge_environment(
-            &home,
-            &vendetta_protocol::state_directory(),
-        ))
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
-        .current_dir(std::env::temp_dir());
-    let mut child = vendetta_instance::own_unit(command, "agy-usage-probe")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Could not start agy".to_owned())?;
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("agy produced no output".into());
-    };
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        stdout.take(AGY_MAX_OUTPUT).read_to_string(&mut text).ok()?;
-        Some(text)
-    });
-    let deadline = Instant::now() + AGY_RUN_LIMIT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
-    };
-    let text = reader
-        .join()
-        .ok()
-        .flatten()
-        .ok_or_else(|| "agy timed out".to_owned())?;
-    if !status.is_some_and(|s| s.success()) {
-        return Err("agy usage unavailable (sign in with agy)".into());
-    }
-    parse_agy_usage(&text, now_ms, now_ms).ok_or_else(|| "Could not parse agy usage".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn parses_agy_usage_json_with_tiers_and_5h_weekly_buckets() {
-        let raw = r#"{
-          "command": {
-            "name": "usage",
-            "data": {
-              "groups": [
-                {
-                  "name": "Gemini Models",
-                  "description": "Models within this group: Gemini 4 Neon, Gemini 4 Hydrogen",
-                  "buckets": [
-                    {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.75, "reset_time": "2026-12-21T14:10:20Z"},
-                    {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.4, "reset_time": "2026-12-14T19:10:20Z"}
-                  ]
-                },
-                {
-                  "name": "Claude and GPT models",
-                  "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
-                  "buckets": [
-                    {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 1}
-                  ]
-                }
-              ]
+    fn builds_agy_tiers_from_worker_limits() {
+        let now = 1_800_000_000_000_i64;
+        let raw = json!([
+            {
+                "name": "Weekly",
+                "scope": "Gemini Models",
+                "used_percent": 25.0,
+                "window_minutes": 10080,
+                "resets_at_ms": now + 86_400_000,
+                "as_of_ms": now - 5_000
+            },
+            {
+                "name": "5-hour",
+                "scope": "Gemini Models",
+                "used_percent": 60.0,
+                "window_minutes": 300,
+                "resets_at_ms": now + 3_600_000,
+                "as_of_ms": now - 5_000
+            },
+            {
+                "name": "Weekly",
+                "scope": "Claude and GPT models",
+                "used_percent": 0.0,
+                "window_minutes": 10080,
+                "as_of_ms": now - 5_000
             }
-          }
-        }"#;
-        let now = chrono::DateTime::parse_from_rfc3339("2026-12-14T16:00:00Z")
-            .unwrap()
-            .timestamp_millis();
-        let parsed = parse_agy_usage(raw, now, now).unwrap();
+        ]);
+        let parsed = agy_from_limits(parse_limits(&raw, now));
         assert_eq!(parsed.state, SourceState::Ready);
         assert_eq!(parsed.tiers.len(), 2);
-        assert_eq!(parsed.tiers[0].name, "Gemini Models");
-        assert_eq!(
-            parsed.tiers[0].models.as_deref(),
-            Some("Gemini 4 Neon, Gemini 4 Hydrogen")
-        );
-        assert_eq!(parsed.tiers[0].limits.len(), 2);
-        assert_eq!(parsed.tiers[0].limits[0].name, "Weekly");
-        assert_eq!(parsed.tiers[0].limits[0].used_percent, 25.0);
-        assert_eq!(parsed.tiers[0].limits[1].name, "5-hour");
-        assert_eq!(parsed.tiers[0].limits[1].used_percent, 60.0);
-        assert_eq!(parsed.tiers[1].name, "Claude and GPT models");
-        assert_eq!(parsed.tiers[1].limits[0].used_percent, 0.0);
+        assert_eq!(parsed.tiers[0].name, "Claude and GPT models");
+        assert_eq!(parsed.tiers[0].limits[0].used_percent, 0.0);
+        assert_eq!(parsed.tiers[1].name, "Gemini Models");
+        assert_eq!(parsed.tiers[1].limits.len(), 2);
+        assert_eq!(parsed.tiers[1].limits[0].name, "Weekly");
+        assert_eq!(parsed.tiers[1].limits[0].used_percent, 25.0);
+        assert_eq!(parsed.tiers[1].limits[1].name, "5-hour");
+        assert_eq!(parsed.tiers[1].limits[1].used_percent, 60.0);
     }
 
     #[test]

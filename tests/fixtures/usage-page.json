@@ -47,7 +47,7 @@
           "time": 1799998200000
         }
       ],
-      "text": "82k in · 9.4k out · 180k cached · 7 turns",
+      "text": "82k in · 9k out · 180k cached · 7 turns",
       "title": "Billing reconciliation",
       "tone": "muted"
     },
@@ -84,7 +84,7 @@
       "spans": [
         {
           "mono": true,
-          "text": "1.4M tokens"
+          "text": "1.5M tokens"
         },
         {
           "mono": true,
@@ -202,7 +202,7 @@
     "agy:today": {
       "kind": "text",
       "style": "caption",
-      "text": "Today: 271k tokens across 1 session (82k in · 9.4k out · 180k cached)"
+      "text": "Today: 271k tokens across 1 session (82k in · 9k out · 180k cached)"
     },
     "claude:acct:0": {
       "kind": "text",
@@ -273,7 +273,7 @@
     "claude:today": {
       "kind": "text",
       "style": "caption",
-      "text": "Today: 1.4M tokens across 1 session (140k in · 28k out · 1.2M cached · $4.82)"
+      "text": "Today: 1.5M tokens across 1 session (140k in · 28k out · 1.2M cached · $4.82)"
     },
     "codex:grid": {
       "children": [
@@ -328,7 +328,7 @@
               "text": "62%",
               "tone": "ask"
             },
-            "1.4M"
+            "1.5M"
           ]
         },
         {
@@ -486,7 +486,7 @@
       "kind": "header",
       "search": true,
       "search_label": "Search agents, projects, accounts",
-      "subtitle": "As of 10:00 · peak 84% · 2 live · 2.3M tokens today",
+      "subtitle": "As of 10:00 · peak 84% · 2 live · 2.4M tokens today",
       "title": "Usage",
       "trailing": [
         "refresh"
@@ -648,7 +648,7 @@
         ]
       },
       "kind": "section",
-      "subtitle": "2 agents · 2M tokens · $4.82",
+      "subtitle": "2 agents · 2.1M tokens · $4.82",
       "title": "vendetta"
     },
     "providers": {
@@ -740,7 +740,7 @@
         "proj:billing"
       ],
       "kind": "section",
-      "subtitle": "2 live · 3 today · 2.3M tokens · $4.82",
+      "subtitle": "2 live · 3 today · 2.4M tokens · $4.82",
       "title": "Top consumers"
     },
     "sec:omp": {
