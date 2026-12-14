@@ -108,6 +108,15 @@ def left_in(*folders):
     return left
 
 
+def end_pause(*folders):
+    """Ends rootless Podman's pause process a test's runtime folder started: it keeps that
+    folder's user namespace for good, so it is the test's to end."""
+    for line in left_in(*folders):
+        pid, command = line.split(' ', 1)
+        if command.startswith('catatonit -P'):
+            os.kill(int(pid), signal.SIGTERM)
+
+
 def end_session(session):
     if session:
         session.terminate()
@@ -336,12 +345,7 @@ listen = "{relay_socket}"
     if failed:
         raise failed
     assert not kept, f'the VM folder kept: {kept}'
-    # Rootless Podman's pause process keeps the user namespace of the runtime folder it was
-    # started for, here the test's, for good: it is the test's to end.
-    for line in left_in(short, scratch):
-        pid, command = line.split(' ', 1)
-        if command.startswith('catatonit -P'):
-            os.kill(int(pid), signal.SIGTERM)
+    end_pause(short, scratch)
     # A pane's shell may still be ending its hangup from kill-server.
     wait(lambda: not left_in(short, scratch), lambda: f'left running: {left_in(short, scratch)}', timeout=15)
     print('PASS the VM folder ends empty')
