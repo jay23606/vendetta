@@ -7,18 +7,23 @@ running sessions and local caches, with no extra sign-in or credentials. Turn it
 
 ## What each card shows
 
-Each card pairs the harness icon with the account name and plan in the header, then lists its
-quota windows as meters showing percentage used and when each window resets:
+Each card pairs the login's icon with the login name and plan in the header (for example
+`Claude · Owner · Max 20x`), adds a small line listing which harnesses use that login
+(`Claude Code, omp`), and then lists its quota windows as meters showing percentage used and
+when each window resets. When multiple harnesses share one login, their readings merge into that
+login's single card and keep the freshest reading for each window:
 
 - **Claude.** One card per account seen across your local metadata (`~/.claude.json`), the
-  coordinator's shared login, and other people's or sandboxes' accounts: plan tier (`Max 20x`,
-  `Max 5x`, `Pro`), 5-hour and weekly meters, and model sub-windows (`Weekly · Opus`,
-  `Weekly · Sonnet`) when present.
-- **Antigravity.** A card of model-tier meters from `harness-agy` (`Gemini Models`, `Claude and
-  GPT models`, and other reported pools) with 5-hour and weekly usage and reset times.
-- **Codex / ChatGPT.** A card for the active Codex account with plan label and 5-hour and
-  weekly meters.
-- **omp.** One card per provider recorded by `harness-omp` in
+  coordinator's shared login, `omp`'s Anthropic/Claude provider, and other people's or sandboxes'
+  accounts: plan tier (`Max 20x`, `Max 5x`, `Pro`), 5-hour and weekly meters, and model
+  sub-windows (`Weekly · Opus`, `Weekly · Sonnet`) when present.
+- **Antigravity.** One card for the Google login with model-tier meters from `harness-agy`
+  (`Gemini Models`, `Claude and GPT models`, and other reported pools) and any `omp` Google
+  Antigravity usage, showing 5-hour and weekly usage and reset times.
+- **Codex / ChatGPT.** One card for the ChatGPT login with plan label and 5-hour and weekly
+  meters, merging Codex and `omp` (`openai-codex`) readings.
+- **Other `omp` logins.** Only an `omp` provider on a login no other harness uses (for example
+  an OpenAI API key or Z.ai) gets its own card, named by that login, from
   `$XDG_STATE_HOME/vendetta/omp-limits.json`, automatically dropping expired windows.
 
 Desktop lays the cards out in a responsive grid; on a phone they stack into a single column.
