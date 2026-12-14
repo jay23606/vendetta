@@ -56,7 +56,6 @@ test("places a declared agent no chat shows among the project's agents, in its d
     ]),
   );
   expect(within(main()).queryByRole("region", { name: "Exited" })).toBeNull();
-  expect(must(".declared-mark", rowWith(agents(), "Invoice API"))).toHaveTextContent("paused");
   expect($(".declared-row", card())).toBeNull();
   expect(all(".project-file__pending", card())).toHaveLength(2);
   await user.click(within(declaredRow(agents(), "docs")).getByRole("button", { name: "Approve" }));
@@ -148,15 +147,13 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
     if (!found) throw new Error("no lead");
     return found;
   };
-  await waitFor(() => expect(must(".declared-mark", lead())).toHaveAccessibleName("Declared in vendetta.toml"));
-  expect(norm($(".declared-mark", lead()))).toBe("");
+  await waitFor(() => expect(lead()).toBeInTheDocument());
   await user.click(within(lead()).getByRole("button", { name: "Actions for Billing lead" }));
   await screen.findByRole("menuitem", { name: "Pause agent" });
   for (const name of ["Rename", "Stop agent", "Stop Managing", "Start agent"]) expect(screen.queryByRole("menuitem", { name })).toBeNull();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
   const failed = () => rowWith(within(main()).getByRole("region", { name: "Agents" }), "Ledger tests", ".row:not(.declared-row)");
-  expect(must(".declared-mark", failed())).toHaveTextContent("failed");
   await user.click(within(failed()).getByRole("button", { name: "Actions for Ledger tests" }));
   await screen.findByRole("menuitem", { name: "Start agent" });
   expect(screen.queryByRole("menuitem", { name: /^Remove from / })).toBeNull();
@@ -167,7 +164,7 @@ test("a declared agent's menu offers no rename or leaving its team, pauses inste
   const dialog = await screen.findByRole("dialog", { name: "Pause Billing lead?" });
   expect(dialog).toHaveTextContent("it stays stopped until you start it again");
   await user.click(within(dialog).getByRole("button", { name: "Pause agent" }));
-  await waitFor(() => expect(must(".declared-mark", lead())).toHaveTextContent("paused"));
+  // Its chat's header says so.
   await user.click(must(".row__link", lead()));
   const head = () => must(".chat__head");
   await waitFor(() => expect(must(".declared-mark", head())).toHaveTextContent("paused"));

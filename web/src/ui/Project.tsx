@@ -30,6 +30,8 @@ export function Project({ project }: { project: string }) {
   const resuming = useApp((s) => s.resuming);
   const route = useApp((s) => s.route);
   const foldedTeams = useApp((s) => s.foldedTeams);
+  // A dragged manager's team folds until the drop.
+  const dragging = useApp((s) => s.dragging);
   const tasks = useApp((s) => countIn(s.tasks, project));
   const schedules = useApp((s) => s.schedules?.schedules.filter((x) => x.tmuxSession === project).length ?? 0);
   const online = useApp((s) => s.link.kind === "online");
@@ -93,7 +95,7 @@ export function Project({ project }: { project: string }) {
   const expanded = allChats || searching;
   const simpleShown = expanded ? [...simpleList.shown, ...simpleList.hidden].sort((a, b) => chat.activity(state, b) - chat.activity(state, a)) : simpleList.shown;
   const flat = (list: Topic[]) => ({ rows: list.map((topic) => ({ topic, depth: 0 })), teams: new Map() as ReturnType<typeof foldTeams>["teams"] });
-  const shownAll = simple ? flat(simpleShown) : foldTeams(rows, foldedTeams);
+  const shownAll = simple ? flat(simpleShown) : foldTeams(rows, dragging ? [...foldedTeams, dragging] : foldedTeams);
   const moreChats = simple && !expanded ? simpleList.hidden.length : 0;
   // Declared agents no chat shows yet sit among the agents, in their declared teams, as on iOS.
   const chatOfKey = useMemo(() => new Map((history ?? []).flatMap((e) => (e.topic ? [[e.conversationKey, e.topic] as [string, string]] : []))), [history]);
@@ -103,7 +105,7 @@ export function Project({ project }: { project: string }) {
   const row =
     (teams: typeof shownAll.teams, list: readonly chat.TreeRow[]) =>
     (r: chat.TreeRow) => {
-      const { topic, depth, above, managedBy, elsewhere } = r;
+      const { topic, depth, above } = r;
       return simple ? (
         // Simple: every chat on its own, an ended one resuming on a tap.
         <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={setConfirm} query={query} />
@@ -117,8 +119,6 @@ export function Project({ project }: { project: string }) {
           onConfirm={setConfirm}
           query={query}
           depth={depth}
-          managedBy={managedBy}
-          elsewhere={elsewhere}
           siblings={!searching ? siblingsOf(list, list.indexOf(r)) : undefined}
           {...teamProps(teams.get(topic.id), true)}
         />

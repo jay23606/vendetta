@@ -429,12 +429,14 @@
   background: var(--q-paper);
 }
 .start.tone-ask,
-.start-line.tone-ask {
+.start-line.tone-ask,
+.start-icon.tone-ask {
   --start-ink: var(--tone-ask);
   --start-mark: var(--tone-ask);
 }
 .start.tone-alarm,
-.start-line.tone-alarm {
+.start-line.tone-alarm,
+.start-icon.tone-alarm {
   --start-ink: var(--tone-alarm);
   --start-mark: var(--tone-alarm);
 }
@@ -470,6 +472,12 @@
   gap: 6px;
   min-width: 0;
   color: var(--start-ink);
+}
+/* A one-line row's: the mark alone. */
+.start-icon {
+  --start-mark: var(--q-faint);
+  display: inline-flex;
+  flex: none;
 }
 .start-line__text {
   overflow: hidden;

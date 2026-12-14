@@ -2197,6 +2197,30 @@ export class AppStore {
   }
 
   /** Folds or unfolds a manager's team in the chat list, remembered on this device. */
+  /** The row a drag holds: its team folds and every row shows only its picture and title until the drop. */
+  dragging: string | undefined = undefined;
+
+  /**
+   * Starts or ends a row's drag. A drop target knows the dragged row at once; the list folds and
+   * shrinks a moment later, once the browser has its drag image, since changing it sooner ends the drag.
+   */
+  setDragging(topic: string | undefined) {
+    if (this.dragging === topic) return;
+    this.dragging = topic;
+    const show = () => {
+      if (this.dragging !== topic) return;
+      document.documentElement.classList.toggle("is-dragging-row", !!topic);
+      this.changed();
+    };
+    if (topic) setTimeout(show);
+    else show();
+  }
+
+  /** The teams folded now: the owner's, and a dragged manager's. */
+  foldsNow(): string[] {
+    return this.dragging && !this.foldedTeams.includes(this.dragging) ? [...this.foldedTeams, this.dragging] : this.foldedTeams;
+  }
+
   toggleTeam(manager: string) {
     const known = Object.keys(this.state.topics).length > 0;
     this.foldedTeams = toggleFold(this.foldedTeams, manager, (id) => !known || !!this.state.topics[id]);

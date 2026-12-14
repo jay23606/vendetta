@@ -1,7 +1,13 @@
 // Verifies the decluttered chat header, decluttered agent rows, unified live+exited list, and drag reorder.
-import { fireEvent } from "@testing-library/react";
+import { createEvent, fireEvent } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { mock, openApp, row, screen, waitFor } from "../test/app";
+
+/** `event` at the page's height `y`: happy-dom's drag events take no position. */
+function at(event: Event, y: number): Event {
+  Object.defineProperty(event, "clientY", { value: y });
+  return event;
+}
 
 test("declutters header and rows and keeps live+exited unified", async () => {
   const { user } = await openApp("#/", {
@@ -21,19 +27,20 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(mgrRow.textContent).not.toContain("Manager");
   expect(mgrRow.querySelector(".worker-icon")).toBeNull();
   expect(mgrRow.textContent).not.toContain("update available");
-  // Harness icon + host shown (named: no workers list gives desk an icon); default branch "main" is hidden on rows.
-  expect(mgrRow.querySelector(".row__where-provider")).not.toBeNull();
-  expect(mgrRow.querySelector(".row__where-place")?.textContent).toContain("desk");
-  expect(mgrRow.querySelector(".row__where-branch")).toBeNull();
+  // One line: its title, then at its end the harness and host as icons (named on hover), no branch or last words.
+  expect(mgrRow.querySelector(".row__where .row__where-provider")).not.toBeNull();
+  expect(mgrRow.querySelector(".row__where-place")).toHaveAccessibleName(/desk/);
+  expect(mgrRow.querySelector(".row__subtitle, .row__bottom, .row__time")).toBeNull();
 
-  // A muted chat's bell keeps the title line's end, after its unread count.
+  // A muted chat's bell sits at the line's end, after its unread count, before where it runs.
   const muted = row("Resumed audit");
-  expect(muted.querySelector(".row__end > :last-child")).toHaveAccessibleName("Muted");
-  expect(muted.querySelector(".row__marks .muted-mark")).toBeNull();
+  const end = [...muted.querySelector(".row__end")!.children];
+  expect(end.at(-1)).toHaveClass("row__where");
+  expect(end.at(-2)).toHaveAccessibleName("Muted");
 
-  // Non-default branch IS shown on its row.
+  // A checkout's branch is no longer on its row.
   const worktreeRow = await waitFor(() => row("Web client parity"));
-  expect(worktreeRow.querySelector(".row__where-branch")?.textContent).toBe("places");
+  expect(worktreeRow).not.toHaveTextContent("places");
 
   // Open the chat and verify header declutter: no Manager text pill, no project name, host shown, no update text.
   await user.click(mgrRow.querySelector<HTMLElement>(".row__link")!);
@@ -82,13 +89,44 @@ test("reorders sibling rows by drag-and-drop and syncs order", async () => {
     setData: (k: string, v: string) => data.set(k, v),
     getData: (k: string) => data.get(k) ?? "",
   };
+  // Dropped on the top half of the first, the second leads.
+  rows[0].getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 100, width: 300, height: 40 });
   fireEvent.dragStart(rows[1], { dataTransfer: dt });
-  fireEvent.dragOver(rows[0], { dataTransfer: dt });
-  fireEvent.drop(rows[0], { dataTransfer: dt });
+  fireEvent(rows[0], at(createEvent.dragOver(rows[0], { dataTransfer: dt }), 105));
+  expect(rows[0]).toHaveClass("is-drop-before");
+  fireEvent(rows[0], at(createEvent.drop(rows[0], { dataTransfer: dt }), 105));
+  fireEvent.dragEnd(rows[1], { dataTransfer: dt });
 
   await waitFor(() => {
     const after = [...document.querySelectorAll<HTMLElement>(".sidebar section.group[aria-label='vendetta'] .row[draggable='true']:not(.row--member)")];
     expect(after[0].querySelector(".row__title")!.textContent).toBe(secondTitle);
     expect(after[1].querySelector(".row__title")!.textContent).toBe(firstTitle);
   });
+});
+
+test("a dragged manager's team folds for the drag, every row shrinks, and it drops only among its peers", async () => {
+  await openApp();
+  const vendetta = () => document.querySelector<HTMLElement>(".sidebar section.group[aria-label='vendetta']")!;
+  const titles = () => [...vendetta().querySelectorAll<HTMLElement>(".row")].map((r) => r.querySelector(".row__title")!.textContent);
+  await waitFor(() => expect(titles()).toContain("Web client parity"));
+  const before = titles();
+  const data = new Map<string, string>();
+  const dt = { effectAllowed: "move", dropEffect: "move", types: ["text/x-vendetta-topic"], setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "" };
+  const manager = row("Fix the HUD resize");
+  const member = row("Web client parity");
+  fireEvent.dragStart(manager, { dataTransfer: dt });
+  // A member takes no drop of its manager.
+  expect(fireEvent.dragOver(member, { dataTransfer: dt, clientY: -1 })).toBe(true);
+  expect(member).not.toHaveClass("is-drop-before");
+  // Its team folds and the list shrinks to pictures and titles, a moment after the drag starts.
+  await waitFor(() => expect(titles()).not.toContain("Web client parity"));
+  expect(document.documentElement).toHaveClass("is-dragging-row");
+  expect(row("Fix the HUD resize")).toHaveClass("is-dragged");
+  // A peer takes it.
+  const peer = row("Release notes");
+  expect(fireEvent.dragOver(peer, { dataTransfer: dt, clientY: 1 })).toBe(false);
+  fireEvent.dragEnd(row("Fix the HUD resize"), { dataTransfer: dt });
+  // Cancelled, the list is as it was.
+  await waitFor(() => expect(titles()).toEqual(before));
+  expect(document.documentElement).not.toHaveClass("is-dragging-row");
 });

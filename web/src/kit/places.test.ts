@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { launchProjects, launchWhere } from "./launch";
-import { createArgs, offersPlaces, placeChip, placeDetail, placeGroups, placeName, placeNote, placeOf, placeStarts, placeStatus, placeTitle, placesOf, rowWhere, shownPlace, startsThere, statusThere } from "./places";
+import { createArgs, offersPlaces, placeChip, placeDetail, placeGroups, placeName, placeNote, placeOf, placeStarts, placeStatus, placeTitle, placesOf, shownPlace, startsThere, statusThere } from "./places";
 import { parseProjects } from "./support";
 import type * as Wire from "./wire";
 
@@ -116,17 +116,5 @@ describe("project records", () => {
     expect(createArgs(stale)).toEqual({ project_id: shop.id, place: shop.places?.[0]?.place });
     expect(createArgs({ name: "soup", cwd: "/p/soup" })).toEqual({ project: "soup", cwd: "/p/soup" });
     expect(launchWhere({ name: "recipes", cwd: "", group: "g-ana", by: "Ana" }, "host")).toEqual({ project: "recipes", cwd: "", group: "g-ana" });
-  });
-
-  it("shows a row's folder as its head and last folder, and its branch", () => {
-    const at = (cwd?: string, branch?: string) => rowWhere({ place: "host", path: "/w", name: "w", ...(cwd ? { cwd } : {}), ...(branch ? { branch } : {}) });
-    expect(at("~/projects/vendetta-wt/coord-proxies2", "coord-proxies2")).toEqual({ head: "~/projects/vendetta-wt/", last: "coord-proxies2", branch: "coord-proxies2" });
-    expect(at("~/projects/vendetta/", "main")).toEqual({ head: "~/projects/", last: "vendetta", branch: "main" });
-    expect(at("/")).toEqual({ head: "", last: "/" });
-    expect(at("~/w", "")).toEqual({ head: "~/", last: "w" });
-    expect(at("~")).toEqual({ head: "", last: "~" });
-    expect(at(undefined, "a1b2c3d")).toEqual({ head: "", last: "", branch: "a1b2c3d" });
-    expect(at()).toBeUndefined();
-    expect(rowWhere(undefined)).toBeUndefined();
   });
 });
