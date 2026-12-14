@@ -71,6 +71,14 @@ final class VendettaUITests: XCTestCase {
         return found()
     }
 
+    /// Whether `element` is laid out on screen. `isHittable` on one a lazy list or chat has
+    /// not laid out yet fails the test ("Activation point invalid") instead of answering.
+    func onScreen(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame
+        return !frame.isEmpty && app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
     /// Whether a member's rows show beneath `count` managers, scrolling the home list from its
     /// top: each names its manager, and its managers may be a screen or more apart.
     func beneath(_ app: XCUIApplication, _ rows: XCUIElementQuery, count: Int) -> Bool {
@@ -125,15 +133,22 @@ final class VendettaUITests: XCTestCase {
         let chats = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'topic-t-'"))
         XCTAssertTrue(chats.firstMatch.waitForExistence(timeout: 5))
         XCTAssertLessThan(master.frame.minY, chats.firstMatch.frame.minY)
-        // Projects follow in one order, below the Master and Chats.
-        XCTAssertTrue(element(app, "project-peak-coach").exists)
-        XCTAssertTrue(element(app, "project-shop").exists)
-        XCTAssertLessThan(master.frame.minY, element(app, "project-shop").frame.minY)
         screenshot(app, "tree")
         // Attention first: the question sorts above the running agent.
         let question = app.buttons["topic-t-question"], running = app.buttons["topic-t-running"]
         XCTAssertTrue(scroll(app) { question.exists && running.exists })
         XCTAssertLessThan(question.frame.minY, running.frame.minY)
+        // Projects follow in one order below the Master and Chats, a screen or more down:
+        // shop comes before peak-coach.
+        let shop = element(app, "project-shop"), coach = element(app, "project-peak-coach")
+        var seen: [String] = []
+        XCTAssertTrue(scroll(app) {
+            for (name, header) in [("shop", shop), ("peak-coach", coach)] where !seen.contains(name) && onScreen(app, header) {
+                seen.append(name)
+            }
+            return seen.count == 2
+        })
+        XCTAssertEqual(seen.first, "shop")
     }
 
     func testSendingAMessageRoundTrips() {
@@ -307,9 +322,10 @@ final class VendettaUITests: XCTestCase {
     func testANewAgentInAProjectStartsThere() {
         let app = launch()
         // A project's header has its own New agent button: shop's, as peak-coach's
-        // default place cannot start one.
+        // default place cannot start one. Shop is below vendetta's chats.
         let here = app.buttons["project-new-shop"]
-        XCTAssertTrue(here.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll(app) { onScreen(app, here) && here.isHittable })
         here.tap()
         let project = app.buttons["new-chat-project"]
         XCTAssertTrue(project.waitForExistence(timeout: 5))
@@ -336,8 +352,10 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: app.buttons["new-agent"]))
 
         // A project's screen: its new agent, tasks, and schedules, the same way.
-        // The header opens its project.
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-peak-coach'")).firstMatch.tap()
+        // The header opens its project, a screen or more down the list.
+        let coach = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-peak-coach'")).firstMatch
+        XCTAssertTrue(scroll(app) { onScreen(app, coach) && coach.isHittable })
+        coach.tap()
         let projectMenu = app.buttons["project-menu"]
         XCTAssertTrue(projectMenu.waitForExistence(timeout: 5))
         projectMenu.tap()
@@ -610,9 +628,9 @@ final class VendettaUITests: XCTestCase {
         launched = app
         openChat(app, "topic-t-media")
         let photo = element(app, "photo-m-img-plot")
-        for _ in 0..<12 where !(photo.exists && photo.isHittable) { app.swipeDown() }
-        XCTAssertTrue(photo.isHittable, "scrolled up to the photo")
-        let place = photo.frame.minY
+        for _ in 0..<12 where !onScreen(app, photo) { app.swipeDown() }
+        XCTAssertTrue(onScreen(app, photo), "scrolled up to the photo")
+        let place = settled(photo)
         // Two arrivals or more, one the owner's from elsewhere.
         Thread.sleep(forTimeInterval: 4)
         XCTAssertEqual(photo.frame.minY, place, accuracy: 2, "scrolled up, the chat stays put")
@@ -629,5 +647,17 @@ final class VendettaUITests: XCTestCase {
         element(app, "jump-to-latest").tap()
         Thread.sleep(forTimeInterval: 4)
         XCTAssertFalse(element(app, "jump-to-latest").exists, "at the end, the chat follows what arrives")
+    }
+
+    /// Where `element` comes to rest once a scroll's deceleration ends.
+    func settled(_ element: XCUIElement) -> CGFloat {
+        var last = element.frame.minY
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.25)
+            let now = element.frame.minY
+            if abs(now - last) < 0.5 { return now }
+            last = now
+        }
+        return last
     }
 }
