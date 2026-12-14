@@ -136,14 +136,33 @@ fn a_process_hiding_its_environment_goes_by_its_parents() {
     let _ = environment(&parent);
     assert_eq!(vendetta_protocol::process::environment(hidden.id()), None);
     assert!(internal(&reported_environment(hidden.id(), &table)));
-    // A harness plugin's own environment names nothing: what it starts is ours all the same.
-    let mut plugin = idler(dir.path(), None).spawn().unwrap();
+    // A supervised harness plugin's own environment names nothing internal,
+    // but carries its socket and harness binary name: what it starts is ours.
+    let mut plugin = idler(dir.path(), Some("vendetta-harness-agy"))
+        .env_remove(INTERNAL_ENV)
+        .env(vendetta_protocol::SOCKET_ENV, "/tmp/control.sock")
+        .spawn()
+        .unwrap();
     let table = HashMap::from([
         (hidden.id(), (plugin.id(), "agy".to_owned())),
         (plugin.id(), (1, "vendetta-harnes".to_owned())),
     ]);
     let _ = environment(&plugin);
     assert!(internal(&reported_environment(hidden.id(), &table)));
+    // An ordinary vendetta* process is not treated as internal.
+    let mut plain_vendetta = idler(dir.path(), Some("vendetta-tui"))
+        .env_remove(INTERNAL_ENV)
+        .env_remove(vendetta_protocol::SOCKET_ENV)
+        .spawn()
+        .unwrap();
+    let table = HashMap::from([
+        (hidden.id(), (plain_vendetta.id(), "agy".to_owned())),
+        (plain_vendetta.id(), (1, "vendetta-tui".to_owned())),
+    ]);
+    let _ = environment(&plain_vendetta);
+    assert!(!internal(&reported_environment(hidden.id(), &table)));
+    let _ = plain_vendetta.kill();
+    let _ = plain_vendetta.wait();
     // Under anything else, it goes by that process's environment.
     let table = HashMap::from([
         (hidden.id(), (plugin.id(), "agy".to_owned())),
