@@ -178,16 +178,16 @@ def main():
                 created = rpc.call('create_agent', {'provider': 'codex', 'cwd': str(workdir),
                                                     'project': 'work', 'prompt': 'First task'}, timeout=90)
 
-                def untyped():
+                def untyped(what, created):
                     listed_now = [agent for agent in rpc.call('list_agents')['agents']
                                   if agent.get('pane') == created['pane']]
                     said = [line for line in log.read_text(errors='replace').splitlines()
-                            if 'first message' in line or 'panicked' in line]
-                    return (f'The first prompt was not typed: {typed(created["pane"])!r}; {created}: '
+                            if 'first message' in line or 'brief' in line or 'panicked' in line]
+                    return (f'{what} was not typed: {typed(created["pane"])!r}; {created}: '
                             f'{argv_of(created)}; listed now: {listed_now}; worker: {said[-5:]}')
 
                 first = wait_for(lambda: 'First task' in typed(created['pane']) and typed(created['pane']),
-                                 untyped, timeout=90)
+                                 lambda: untyped('The first prompt', created), timeout=90)
                 assert first.count('AGENT RULES') == 1, first
                 assert first.index('AGENT RULES') < first.index('First task'), first
                 assert not launched(created), 'too long for a launch, yet carried'
@@ -204,7 +204,7 @@ def main():
                     'members': [key], 'task': 'Ship the release'}, timeout=90)
                 lead = manager['conversation_key']
                 brief = wait_for(lambda: 'Ship the release' in typed(manager['pane']) and typed(manager['pane']),
-                                 lambda: f'The manager got no brief: {typed(manager["pane"])!r}', timeout=90)
+                                 lambda: untyped("The manager's brief", manager), timeout=90)
                 assert 'RULES' not in brief, brief
                 carried = launched(manager)
                 assert 'MANAGER RULES' in carried and 'AGENT RULES' not in carried, carried
