@@ -1962,8 +1962,8 @@ impl Control {
     /// guards: photos natively where the provider takes images, else as
     /// private files the prompt names. A harness that takes input before it
     /// records its conversation (Codex) may record it meanwhile, which moves
-    /// its process to a new handle: refused as unavailable, nothing typed,
-    /// the message goes to the process's new handle.
+    /// its process to a new handle: refused as unavailable or stale, nothing
+    /// typed, the message goes to the process's new handle.
     fn send_first(
         &mut self,
         id: &str,
@@ -1975,8 +1975,10 @@ impl Control {
         let mut id = id.to_owned();
         for _ in 0..3 {
             match self.send_first_once(&id, &prompt, provider, images) {
+                // Refused before anything was typed: unavailable, or its handle stale.
                 Err(reason)
-                    if json!(reason) == json!(InputBlockReason::Unavailable)
+                    if (json!(reason) == json!(InputBlockReason::Unavailable)
+                        || reason == vendetta_agents::agents::listed::Stale.to_string())
                         && self.resolve(&id).is_err() =>
                 {
                     match self.rehandled(&id) {
