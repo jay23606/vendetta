@@ -58,7 +58,7 @@ function StateCounts({ summary, className, fit = false }: { summary?: ProjectSum
     const measure = () => {
       const style = getComputedStyle(parent);
       const gap = parseFloat(style.columnGap) || 0;
-      // The fold's chevron is an SVG, with no offset sizes of its own.
+      // Inline marks (such as the pin icon) are SVGs, with no offset sizes of their own.
       const siblings = [...parent.children].filter((el) => el !== own && (el instanceof SVGElement || (el instanceof HTMLElement && el.offsetParent !== null)));
       // Each sibling at its whole width: a clipped name counts as unclipped.
       const whole = (el: Element) => (el instanceof HTMLElement ? Math.max(el.scrollWidth, el.offsetWidth) : el.getBoundingClientRect().width);
@@ -166,15 +166,31 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
   const current = useApp((s) => s.route.kind === "project" && s.route.project === section.title);
   return (
     <div className={cx("project", simple && "is-simple", current && "is-current")} data-project={section.title} onContextMenu={menu.fromContext}>
-      {/* The header folds and unfolds the project; its menu opens the project's page. */}
+      {/* The chevron folds or unfolds on its own; the header opens the project, or folds/unfolds it when already open. */}
       <button
         type="button"
-        className="project__toggle"
+        className="project__fold"
         aria-expanded={!collapsed}
+        aria-label={collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`}
         title={collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`}
         onClick={() => store.toggleProject(section.id)}
       >
         <ChevronDown size={14} className={cx("project__chevron", collapsed && "is-folded")} aria-hidden />
+      </button>
+      <button
+        type="button"
+        className="project__open"
+        aria-current={current ? "page" : undefined}
+        title={current ? (collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`) : `Open ${section.title}`}
+        onClick={() => {
+          if (current) {
+            store.toggleProject(section.id);
+            return;
+          }
+          if (collapsed) store.toggleProject(section.id);
+          store.show({ kind: "project", project: section.title });
+        }}
+      >
         <ProjectBar project={section.title} />
         <ProjectName title={section.title} group={section.group} className="project__name" />
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}

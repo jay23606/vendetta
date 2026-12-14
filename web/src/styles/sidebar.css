@@ -966,7 +966,45 @@ a.team-tag--member:hover {
 .group:has(> .project:last-child) + .group > .project {
   margin-top: 4px;
 }
-.project__toggle {
+/* The fold chevron keeps its 14 px icon in place while giving a 32x32 desktop (44x44 phone) hit box without shifting the header. */
+.project__fold {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 32px;
+  margin: -3px -7px -3px -8px;
+  padding: 0 0 0 5px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: transparent;
+  color: var(--q-faint);
+  cursor: pointer;
+}
+.project__fold:hover {
+  color: var(--q-ink);
+}
+.project__fold:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 640px) {
+  .project__fold {
+    width: 44px;
+    height: 44px;
+    margin: -9px -19px -9px -8px;
+  }
+}
+@media (pointer: coarse) {
+  .project__fold {
+    width: 44px;
+    height: 44px;
+    margin: -9px -19px -9px -8px;
+  }
+}
+.project__open {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -975,7 +1013,7 @@ a.team-tag--member:hover {
   overflow: hidden;
   min-height: 26px;
   margin-left: -3px;
-  padding: 0 6px 0 0;
+  padding: 0 6px 0 3px;
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
@@ -985,11 +1023,11 @@ a.team-tag--member:hover {
   text-decoration: none;
   cursor: pointer;
 }
-.project__toggle:hover {
+.project__open:hover {
   color: var(--q-ink);
 }
 /* The project whose page is open. */
-.project.is-current .project__toggle {
+.project.is-current .project__open {
   color: var(--q-ink);
   background: var(--q-paper-2);
 }
