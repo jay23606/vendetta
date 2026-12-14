@@ -1,46 +1,60 @@
+// Home's projects as the server lists them (docs/app-protocol.md, Chat list): shown in its order,
+// with exited chats hidden and a search kept in it, and a sandbox project's sandbox as the client knows it.
+// The order itself is the server's: crates/list-order's tests.
 import { describe, expect, it } from "vitest";
-import { homeTree, inHomeOrder, projectSummaries } from "./projects";
-import { type HistoryEntry, arrange } from "./support";
-import { type ChatState, apply, emptyState, changedProjectJobs, tree, withProjects } from "./chatState";
+import { homeTree, projectSummaries } from "./projects";
+import type { HistoryEntry } from "./support";
+import { apply, changedProjectJobs, emptyState, tree, withSandboxes } from "./chatState";
 import type * as Wire from "./wire";
 
 const sandbox = (name: string, state: Wire.SandboxProjectState = "running"): Wire.SandboxProject => ({ name, state, repo: `/home/nora/projects/${name}`, origin: "new", image_current: true, memory: "4g", agents: 0 });
 const job = (id: string, state: Wire.JobState, target = "soup", kind: Wire.JobKind = "project_create"): Wire.Job => ({ id, kind, target, steps: ["config", "ready"], state, started_ms: 1 }) as Wire.Job;
+const topic = (id: string, title: string, state: Wire.TopicState, group: string, created_ms: number): Wire.Topic => ({ id, title, state, group, master: false, manager: false, read: "0", created_ms, muted: false, kept: false, ephemeral: false, reload_pending: false });
+const row = (topic: string, depth = 0, band: Wire.ListBand = "live"): Wire.ListRow => ({ topic, depth, band });
 
-describe("home's projects without agents", () => {
-  it("lists every sandbox project with how its sandbox is, after Chats and the projects with agents", () => {
-    const state = { ...emptyState(), jobs: [job("j1", "running", "soup"), job("j2", "failed", "stew")] };
-    const home = withProjects(tree(state), state, [sandbox("garden", "stopped"), sandbox("soup", "absent"), sandbox("stew", "absent"), sandbox("shop")]);
-    expect(home.sections.map((s) => [s.title, s.status, s.topics.length])).toEqual([
-      ["Chats", undefined, 0],
-      ["garden", "stopped", 0],
-      ["soup", "building", 0],
-      ["stew", "failed", 0],
-      ["shop", "running", 0],
+/** A state as a snapshot leaves it, with the server's list. */
+function received(list: Wire.ChatList, topics: Wire.Topic[] = [], groups: Wire.Group[] = []) {
+  return apply(emptyState(), {
+    type: "snapshot",
+    epoch: "e1",
+    seq: 1,
+    device: "d1",
+    features: { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900 },
+    groups,
+    topics,
+    messages: [],
+    root_read: "0",
+    queues: [],
+    list,
+  })[0];
+}
+
+describe("home's sandbox projects with no chats", () => {
+  const list = (...names: string[]): Wire.ChatList => ({ sections: [{ id: "chats", title: "Chats", rows: [] }, ...names.map((name) => ({ id: `project:${name}`, title: name, rows: [] }))] });
+
+  it("say how each sandbox is, from the sandbox list and the jobs, in the list's order", () => {
+    const state = { ...received(list("garden", "soup", "stew", "shop")), jobs: [job("j1", "running", "soup"), job("j2", "failed", "stew")] };
+    const home = withSandboxes(tree(state), state, [sandbox("shop"), sandbox("garden", "stopped"), sandbox("soup", "absent"), sandbox("stew", "absent")]);
+    expect(home.sections.map((s) => [s.title, s.status])).toEqual([
+      ["Chats", undefined],
+      ["garden", "stopped"],
+      ["soup", "building"],
+      ["stew", "failed"],
+      ["shop", "running"],
     ]);
     expect(home.sections[1].group?.sandbox).toEqual({ name: "garden", state: "stopped" });
     // A create job that is done is ready, though the list a moment behind still says absent.
-    const done = { ...emptyState(), jobs: [job("j3", "done", "soup")] };
-    expect(withProjects(tree(done), done, [sandbox("soup", "absent")]).sections.map((s) => s.status)).toEqual([undefined, "running"]);
+    const done = { ...received(list("soup")), jobs: [job("j3", "done", "soup")] };
+    expect(withSandboxes(tree(done), done, [sandbox("soup", "absent")]).sections.map((s) => s.status)).toEqual([undefined, "running"]);
     // With no create running, as after a restart cut one off, it was never finished: never building for good.
-    const none = emptyState();
-    expect(withProjects(tree(none), none, [sandbox("half", "absent")]).sections.map((s) => s.status)).toEqual([undefined, "failed"]);
+    const none = received(list("half"));
+    expect(withSandboxes(tree(none), none, [sandbox("half", "absent")]).sections.map((s) => s.status)).toEqual([undefined, "failed"]);
     // Right after the worker starts, one not read yet reads starting, never unfinished, and has no sandbox mark yet.
-    const starting = withProjects(tree(none), none, [sandbox("half", "starting")]).sections[1];
+    const starting = withSandboxes(tree(none), none, [sandbox("half", "starting")]).sections[1];
     expect([starting.status, starting.group?.sandbox]).toEqual(["starting", undefined]);
     // One being made again on a new image reads updating, though the list meanwhile says absent or unavailable.
-    const recreating = { ...emptyState(), jobs: [job("j4", "running", "garden", "sandbox_recreate")] };
-    expect(withProjects(tree(recreating), recreating, [sandbox("garden", "absent"), sandbox("shop", "updating")]).sections.map((s) => s.status)).toEqual([undefined, "updating", "updating"]);
-  });
-
-  it("lists a project shared with this person that has no chats yet, and a search filters them", () => {
-    const groups = { "g-ana-recipes": { id: "g-ana-recipes", name: "recipes", sharedBy: "Ana" } };
-    const state = { ...emptyState(), groups, shares: { given: [], received: [{ id: "r1", project: "recipes", group: "g-ana-recipes", by: "Ana", person: "ana", state: "linked" as const }] } };
-    expect(withProjects(tree(state), state, []).sections.map((s) => s.group?.sharedBy)).toEqual([undefined, "Ana"]);
-    // Once the share ends, its group left behind is not listed.
-    const ended = { ...state, shares: { given: [], received: [] } };
-    expect(withProjects(tree(ended), ended, []).sections.map((s) => s.title)).toEqual(["Chats"]);
-    expect(withProjects(tree(state), state, [sandbox("garden")], "gar").sections.map((s) => s.title)).toEqual(["garden"]);
+    const recreating = { ...received(list("garden", "shop")), jobs: [job("j4", "running", "garden", "sandbox_recreate")] };
+    expect(withSandboxes(tree(recreating), recreating, [sandbox("garden", "absent"), sandbox("shop", "updating")]).sections.map((s) => s.status)).toEqual([undefined, "updating", "updating"]);
   });
 
   it("rereads the projects as a project job starts and ends, once each, for whose they are", () => {
@@ -53,87 +67,63 @@ describe("home's projects without agents", () => {
   });
 });
 
-describe("a project whose chats are all gone", () => {
-  // Auto-delete removed shkolo-calendar's only agent; its group stays.
-  const groups = {
-    "g-cal": { id: "g-cal", name: "shkolo-calendar" },
-    "g-chats": { id: "g-chats", name: "Chats" },
-    "g-shared": { id: "g-shared", name: "recipes", sharedBy: "Ana" },
-  };
-  const state = { ...emptyState(), groups };
-
-  it("is still listed, empty, after Chats and the projects with agents; an ended share's is not", () => {
-    const home = withProjects(tree(state), state, []);
-    expect(home.sections.map((s) => [s.id, s.title, s.topics.length])).toEqual([
-      ["g-chats", "Chats", 0],
-      ["g-cal", "shkolo-calendar", 0],
-    ]);
-    expect(home.sections[1].group).toEqual(groups["g-cal"]);
-    // With the Master in it, Chats is still listed, once, and the Master is no row of it.
-    const master = { ...state, topics: { tm: { id: "tm", title: "Master", state: "idle", group: "g-chats", master: true } as unknown as ChatState["topics"][string] } };
-    const withMaster = withProjects(tree(master), master, []);
-    expect(withMaster.sections.map((s) => [s.id, s.topics.length])).toEqual([
-      ["g-chats", 0],
-      ["g-cal", 0],
-    ]);
-  });
-
-  it("opens to its history and starts agents there", () => {
-    const history: HistoryEntry[] = [{ id: "h1", title: "calendar sync", provider: "claude", project: "shkolo-calendar", state: "exited", exited: true, updatedMs: 5, conversationKey: "c1", muted: false, kept: false, ephemeral: false }];
-    const summaries = projectSummaries(state, withProjects(tree(state, "", true), state, []), history);
-    expect(summaries.map((p) => [p.name, p.section?.group?.id, p.exited])).toEqual([
-      ["Chats", "g-chats", 0],
-      ["shkolo-calendar", "g-cal", 1],
-    ]);
-  });
-
-  it("is searched by name with the rest", () => {
-    expect(withProjects(tree(state), state, [], "shk").sections.map((s) => s.title)).toEqual(["shkolo-calendar"]);
-    expect(withProjects(tree(state), state, [], "garden").sections).toEqual([]);
-  });
-});
-
-describe("home's one order", () => {
-  const topic = (id: string, title: string, state: Wire.TopicState, group: string, created_ms: number): Wire.Topic => ({ id, title, state, group, master: false, manager: false, read: "0", created_ms, muted: false, kept: false, ephemeral: false, reload_pending: false });
-  const [state] = apply(emptyState(), {
-    type: "snapshot",
-    epoch: "e1",
-    seq: 1,
-    device: "d1",
-    features: { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900 },
-    groups: [
-      { id: "g-v", name: "vendetta" },
-      { id: "g-shop", name: "shop" },
-      { id: "g-pin", name: "pinned" },
-      { id: "g-cal", name: "calendar" },
+describe("home in the server's order", () => {
+  const groups: Wire.Group[] = [
+    { id: "g-v", name: "vendetta" },
+    { id: "g-shop", name: "shop" },
+    { id: "g-ana", name: "recipes", shared_by: "Ana" },
+  ];
+  // An order no client sort would make: the project with the oldest chats first, an older chat above a newer one,
+  // an exited chat above a running one, and a project only the history knows between two with chats.
+  const list: Wire.ChatList = {
+    sections: [
+      { id: "chats", title: "Chats", rows: [] },
+      { id: "g-shop", title: "shop", rows: [row("s1")] },
+      { id: "project:notes", title: "notes", rows: [] },
+      { id: "g-v", title: "vendetta", rows: [row("v2", 0, "exited"), row("v1"), row("v3", 1)] },
+      { id: "g-ana", title: "recipes", rows: [] },
     ],
-    topics: [topic("v1", "Old work", "exited", "g-v", 90), topic("v2", "Older", "exited", "g-v", 80), topic("s1", "Cart", "idle", "g-shop", 50), topic("p1", "Pinned one", "running", "g-pin", 10)],
-    messages: [],
-    root_read: "0",
-    queues: [],
-  });
-  const pins = { projects: ["pinned"] };
-  const history: HistoryEntry[] = [{ id: "h1", title: "notes", provider: "claude", project: "notes", state: "exited", exited: true, updatedMs: 5, conversationKey: "c1", muted: false, kept: false, ephemeral: false }];
-  const sandboxes = [sandbox("garden")];
-  const home = homeTree(state, sandboxes, pins, history);
-  const order = ["Chats", "pinned", "vendetta", "shop", "garden", "calendar", "notes"];
-  const shown = (query = "", exited = false) => inHomeOrder(arrange(withProjects(tree(state, query, exited), state, sandboxes, query), pins), home, query);
+  };
+  const state = received(list, [topic("v1", "Newest work", "running", "g-v", 90), topic("v2", "Older", "exited", "g-v", 80), topic("v3", "Its member", "idle", "g-v", 95), topic("s1", "Cart", "idle", "g-shop", 10)], groups);
+  const titles = (t: ReturnType<typeof tree>) => t.sections.map((s) => s.title);
 
-  it("is the projects layout's: Chats, pinned, by activity counting exited chats, those with none, then history's", () => {
-    expect(home.sections.map((s) => s.title)).toEqual(order);
-    expect(projectSummaries(state, home, history).map((p) => p.name)).toEqual(order);
-  });
-
-  it("is the tree layout's: hiding exited agents keeps their project, its header alone", () => {
-    const listed = shown();
-    expect(listed.sections.map((s) => s.title)).toEqual(order);
-    expect(listed.sections.find((s) => s.title === "vendetta")?.rows).toEqual([]);
-    expect(listed.sections.find((s) => s.title === "garden")?.status).toBe("running");
-    expect(shown("", true).sections.find((s) => s.title === "vendetta")?.topics.map((t) => t.id)).toEqual(["v1", "v2"]);
+  it("shows the list as given, each section's rows in its order beneath their managers", () => {
+    const home = homeTree(state, []);
+    expect(titles(home)).toEqual(["Chats", "shop", "notes", "vendetta", "recipes · Ana"]);
+    expect(home.sections[3].rows.map((r) => [r.topic.id, r.depth, r.above])).toEqual([
+      ["v2", 0, []],
+      ["v1", 0, []],
+      ["v3", 1, ["v1"]],
+    ]);
+    const history: HistoryEntry[] = [{ id: "h1", title: "notes", provider: "claude", project: "notes", state: "exited", exited: true, updatedMs: 5, conversationKey: "c1", muted: false, kept: false, ephemeral: false }];
+    expect(projectSummaries(state, home, history).map((p) => [p.name, p.exited])).toEqual([
+      ["Chats", 0],
+      ["shop", 0],
+      ["notes", 1],
+      ["vendetta", 1],
+      ["recipes · Ana", 0],
+    ]);
   });
 
-  it("keeps its order in a search, which finds a chat's title or a project's name", () => {
-    expect(shown("o", true).sections.map((s) => s.title)).toEqual(["pinned", "vendetta", "shop", "notes"]);
-    expect(shown("ve").sections.map((s) => s.title)).toEqual(["vendetta"]);
+  it("hides exited chats in place, keeping every section", () => {
+    const shown = tree(state, "", false);
+    expect(titles(shown)).toEqual(titles(tree(state)));
+    expect(shown.sections[3].rows.map((r) => [r.topic.id, r.depth])).toEqual([
+      ["v1", 0],
+      ["v3", 1],
+    ]);
+  });
+
+  it("keeps the order in a search, which finds a chat's title or a project's name", () => {
+    expect(titles(tree(state, "old"))).toEqual(["vendetta"]);
+    expect(tree(state, "old").sections[0].rows.map((r) => r.topic.id)).toEqual(["v2"]);
+    expect(titles(tree(state, "not"))).toEqual(["notes"]);
+    expect(titles(tree(state, "cart"))).toEqual(["shop"]);
+  });
+
+  it("is a project's page: that section, its search over titles", () => {
+    expect(tree(state, "", true, { project: "vendetta" }).sections.map((s) => s.rows.map((r) => r.topic.id))).toEqual([["v2", "v1", "v3"]]);
+    expect(tree(state, "member", true, { project: "vendetta" }).sections[0].rows.map((r) => r.topic.id)).toEqual(["v1", "v3"]);
+    expect(tree(state, "", true, { project: "recipes · Ana" }).sections.map((s) => s.id)).toEqual(["g-ana"]);
   });
 });

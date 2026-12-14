@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import { draftAfter, forwardChoices, withDraft } from "./forward";
 import type * as Wire from "./wire";
+import { served } from "../test/served";
 
 const DRAFT = "Issue #12 in me/app: Crash on start\nhttps://git.example.dev/me/app/issues/12\n\n";
 
@@ -28,7 +29,7 @@ function world(): chat.ChatState {
     root_read: "0",
     queues: [],
   });
-  return state;
+  return served(state);
 }
 
 describe("a page's drafts", () => {

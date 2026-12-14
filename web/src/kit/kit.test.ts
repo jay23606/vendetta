@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMOJI_SECTIONS, avatarArgs, base64Payload, lastEmoji, squareCrop } from "./avatar";
 import * as chat from "./chatState";
+import { served } from "../test/served";
 import { type Message, currentTool, fromWire, inFlight, isFinal, latestLine, rowMessages, subagentLine, subagentStatus, subagentTool, subagentsLabel, toolText } from "./models";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
@@ -48,15 +49,16 @@ function step(state: chat.ChatState, frame: unknown): chat.ChatState {
 }
 
 describe("chat state", () => {
-  it("builds the tree with Master first and stable created_ms order", () => {
-    const state = loaded();
+  it("shows the server's list, the Master above it", () => {
+    const state = served(loaded());
     const tree = chat.tree(state);
     expect(tree.master?.id).toBe("tm");
-    expect(tree.sections.map((s) => s.title)).toEqual(["shop", "vendetta"]);
-    expect(tree.sections[1].topics.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(tree.sections.map((s) => s.title)).toEqual(["Chats", "shop", "vendetta"]);
+    expect(tree.sections[2].topics.map((t) => t.id)).toEqual(["t1", "t2"]);
     expect(chat.displayName(state, "t1")).toBe("tests");
     expect(state.personalHub).toBe(true);
     expect(chat.tree(state, "cart").sections.map((s) => s.title)).toEqual(["shop"]);
+    expect(chat.tree(state, "cart").master).toBeUndefined();
   });
 
   it("can leave out exited chats", () => {
@@ -64,10 +66,14 @@ describe("chat state", () => {
     const [state] = chat.markAllRead(chat.markAllRead(loaded(), "t3")[0], "t1");
     state.topics.t3 = { ...state.topics.t3, state: "exited" };
     state.topics.t1 = { ...state.topics.t1, state: "exited" };
-    expect(chat.tree(state).sections.flatMap((s) => s.topics)).toHaveLength(3);
-    const live = chat.tree(state, "", false);
-    expect(live.sections.map((s) => s.title)).toEqual(["vendetta"]);
-    expect(live.sections[0].topics.map((t) => t.id)).toEqual(["t2"]);
+    expect(chat.tree(served(state)).sections.flatMap((s) => s.topics)).toHaveLength(3);
+    const live = chat.tree(served(state), "", false);
+    // Every section stays, those left with no rows too.
+    expect(live.sections.map((s) => [s.title, s.topics.map((t) => t.id)])).toEqual([
+      ["Chats", []],
+      ["shop", []],
+      ["vendetta", ["t2"]],
+    ]);
     expect(live.master?.id).toBe("tm");
   });
 
@@ -650,7 +656,7 @@ describe("starting agents", () => {
     expect(chat.starting(shown, ["t3"])).toBe(shown);
     state = step(state, { type: "topic", seq: 6, topic: topic("t4", "migration", "starting", "g1") });
     state = step(state, { type: "topic", seq: 7, topic: topic("t5", "lint", "idle", "g1") });
-    expect(chat.tree(state).sections.find((s) => s.title === "vendetta")?.topics.map((t) => t.id)).toEqual(["t1", "t2", "t4", "t5"]);
+    expect(chat.tree(served(state)).sections.find((s) => s.title === "vendetta")?.topics.map((t) => t.id)).toEqual(["t1", "t2", "t4", "t5"]);
   });
 
   it("stops reading a resume as starting once the server shows it live, or after a minute", () => {

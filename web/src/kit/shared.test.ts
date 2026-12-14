@@ -15,11 +15,15 @@ import type * as Wire from "./wire";
 import { countdown } from "./timers";
 import { addedHint, cueMark, cueProblem, cueSendProblem, lengthHint, normalized } from "./cues";
 import { parseVtt, trackTitle } from "./vtt";
-import { arrange } from "./support";
 import { engineMessage, engineState } from "../test/messages";
 import { type Job, inputBlocked, jobSteps, jobTitle, plainJobFailure, tokens } from "./sharing";
 
 const files = import.meta.glob("../../../fixtures/kit/*.json", { eager: true, import: "default" });
+const views = Object.values(import.meta.glob("../../../fixtures/list-order/views.json", { eager: true, import: "default" }))[0] as {
+  shown: { name: string; groups: Record<string, string>; hidden: string[]; sections: { group: string; rows: string[] }[]; want: string[][] }[];
+  matching: { name: string; rows: string[]; matched: string[]; want: string[] }[];
+  covers: { name: string; master: string; sections: string[][]; chats: string[]; projects: number[]; want: string[]; everyone: string[]; all: string[] }[];
+};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const fixture = (name: string): any => files[`../../../fixtures/kit/${name}.json`];
 
@@ -203,31 +207,46 @@ describe("the shared kit's cases", () => {
       expect(cueSendProblem(marks, subs.media, subs.table) ?? null).toBe(problem);
     }
   });
-  it("builds the chat list, project pages, pins, searches, and Simple's lists", () => {
-    const { groups, pins, searches, cases } = fixture("tree");
-    for (const { topics, results } of cases) {
-      const state = chat.emptyState();
-      for (const g of groups) state.groups[g.id] = { id: g.id, name: g.name };
-      for (const t of topics)
-        state.topics[t.id] = { id: t.id, title: t.title, state: t.state, group: t.group, master: !!t.master, manager: false, ...(t.managers?.length ? { managers: t.managers } : {}), read: 0, createdMs: t.created, muted: false, kept: false, ephemeral: false, reloadPending: false, ...(t.declared ? { declared: { folder: "/f", id: t.id, paused: false, idle_stopped: false } } : {}) };
-      const flat = (rows: chat.TreeRow[]) => rows.map((r) => ({ id: r.topic.id, depth: r.depth, ...(r.managedBy ? { managedBy: r.managedBy } : {}), ...(r.elsewhere ? { elsewhere: true } : {}) }));
-      const sections = (tree: chat.Tree) => tree.sections.map((s) => ({ id: s.id, title: s.title, rows: flat(s.rows) }));
-      for (const result of results) {
-        const q = result.query;
-        const tree = chat.tree(state, q.filter, q.exited, { starting: q.starting, project: q.project ?? undefined });
-        expect(sections(tree), JSON.stringify(q)).toEqual(result.sections);
-        expect(tree.master?.id ?? null).toBe(result.master);
-        pins.forEach((p: { projects: string[] }, i: number) => expect(sections(arrange(tree, p))).toEqual(result.pinned[i]));
-        const searched = [...result.searched];
-        tree.sections.forEach((section, i) => {
-          for (const query of searches) expect(flat(chat.matchingRows(section.rows, query)), query).toEqual(searched.shift());
-          const { live, ended } = chat.liveAndEnded(section.rows);
-          expect({ live: flat(live), ended: flat(ended) }).toEqual(result.live[i]);
-          const { shown, hidden } = chat.simpleChats(state, section);
-          expect(shown.map((t) => t.id)).toEqual(result.simple[i].shown);
-          expect(hidden.length).toBe(result.simple[i].hidden);
-        });
-      }
+});
+
+describe("the server's list as the web shows it (fixtures/list-order/views.json)", () => {
+  /** A row written `  id *`: its chat, depth, and whether it is elsewhere. */
+  const read = (text: string): Wire.ListRow => {
+    const id = text.trimStart();
+    const elsewhere = id.endsWith(" *");
+    return { topic: elsewhere ? id.slice(0, -2) : id, depth: (text.length - id.length) / 2, band: "live", ...(elsewhere ? { elsewhere } : {}) };
+  };
+  const written = (row: chat.TreeRow) => `${"  ".repeat(row.depth)}${row.topic.id}${row.elsewhere ? " *" : ""}`;
+  /** A state holding these chats, `exited` ones exited, with `list`. */
+  const holding = (ids: Iterable<string>, list: Wire.ChatList, fields: (id: string) => Partial<chat.ChatState["topics"][string]> = () => ({})): chat.ChatState => {
+    const state = { ...chat.emptyState(), list, topics: {} as chat.ChatState["topics"] };
+    for (const id of ids) state.topics[id] = { id, title: id, state: "idle", master: false, manager: false, read: 0, createdMs: 0, muted: false, kept: false, ephemeral: false, reloadPending: false, ...fields(id) } as chat.ChatState["topics"][string];
+    return state;
+  };
+  const ids = (sections: string[][]) => new Set(sections.flat().map((r) => read(r).topic));
+
+  it("hides exited chats in place", () => {
+    for (const c of views.shown) {
+      const list = { sections: c.sections.map((s) => ({ id: s.group, title: s.group, rows: s.rows.map(read) })) };
+      const state = holding(ids(c.sections.map((s) => s.rows)), list, (id) => ({ group: c.groups[id], state: c.hidden.includes(id) ? "exited" : "idle" }));
+      expect(chat.tree(state, "", false).sections.map((s) => s.rows.map(written)), c.name).toEqual(c.want);
+    }
+  });
+
+  it("keeps a search's matches with the rows above and beneath them, as a project's page searches", () => {
+    for (const c of views.matching) {
+      const list = { sections: [{ id: "p", title: "p", rows: c.rows.map(read) }] };
+      const state = holding(ids([c.rows]), list, (id) => ({ group: "p", title: c.matched.includes(id) ? `${id} hit` : id }));
+      expect(chat.tree(state, "hit", true, { project: "p" }).sections.flatMap((s) => s.rows.map(written)), c.name).toEqual(c.want);
+    }
+  });
+
+  it("marks as read over the list's nesting", () => {
+    for (const c of views.covers) {
+      const list = { master: c.master, sections: c.sections.map((rows, i) => ({ id: `s${i}`, title: `s${i}`, rows: rows.map(read) })) };
+      const state = holding(new Set([c.master, ...ids(c.sections), ...c.everyone]), list);
+      expect(chat.readCovers(state, c.chats, c.projects.map((i) => `s${i}`)), c.name).toEqual(c.want);
+      expect(chat.readAll(state), c.name).toEqual(c.all);
     }
   });
 });

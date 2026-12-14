@@ -9,6 +9,7 @@ import { type J, now, sockets } from "./base";
 import { checkoutOf, withProjectId } from "./projects";
 import { homeField } from "./home";
 import { pinnedField } from "./pins";
+import { listAfter, listField } from "./list";
 import { add, addLive, conversationHash, deletesAt, ephemeral, features, groups, HARNESSES, kept, keyOf, sandboxOf, managersAbove, messages, progress, queues, sharing, shownState, stoppedMs, activeMs, topics } from "./world";
 
 /** Long frames go deflated, as the server sends them. */
@@ -129,6 +130,7 @@ export function emit(frame: J) {
   log.push({ seq, frame: text });
   if (log.length > 500) log.shift();
   for (const ws of sockets) if (ws.data.authed) out(ws, text);
+  listAfter(frame.type);
   if (frame.type !== "topic" || !frame.topic?.id) return;
   for (const m of managersAbove(frame.topic.id)) if (sentState.get(m) !== shownState(topics[m])) emit({ type: "topic", topic: topics[m] });
 }
@@ -172,6 +174,7 @@ export function snapshot(known: Set<string> = new Set()): J {
     harnesses: HARNESSES,
     ...homeField(),
     ...pinnedField(),
+    ...listField(),
   };
 }
 

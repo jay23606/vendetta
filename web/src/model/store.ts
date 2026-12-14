@@ -616,7 +616,9 @@ export class AppStore {
   private refreshing: ((ok: boolean) => void)[] = [];
   private refreshes = 0;
   private suppressed = new Set<string>();
-  private shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; view: chat.ChatState };
+  private shown?: { state: chat.ChatState; resuming: ReadonlyMap<string, Resuming>; moves: readonly string[][]; view: chat.ChatState };
+  /** Manual reorders waiting on their replies, shown over the server's list meanwhile. */
+  private moves: readonly string[][] = [];
   private historyRecheck?: ReturnType<typeof setTimeout>;
   private historyChanged?: ReturnType<typeof setTimeout>;
 
@@ -1008,9 +1010,11 @@ export class AppStore {
 
   /** The chat state as shown: chats of conversations being resumed read as starting. */
   get view(): chat.ChatState {
-    if (this.shown?.state !== this.state || this.shown.resuming !== this.resuming) {
+    if (this.shown?.state !== this.state || this.shown.resuming !== this.resuming || this.shown.moves !== this.moves) {
       const topics = [...this.resuming.values()].flatMap((r) => (r.topic ? [r.topic] : []));
-      this.shown = { state: this.state, resuming: this.resuming, view: chat.starting(this.state, topics) };
+      const view = chat.starting(this.state, topics);
+      const list = this.moves.reduce(chat.moved, this.state.list);
+      this.shown = { state: this.state, resuming: this.resuming, moves: this.moves, view: list === view.list ? view : { ...view, list } };
     }
     return this.shown.view;
   }
@@ -2285,26 +2289,21 @@ export class AppStore {
     return false;
   }
 
-  /** Reorders sibling chats manually, persisted on the worker/coordinator and synced to all apps. */
+  /**
+   * Reorders sibling chats manually, persisted on the worker and synced to all apps. The move shows at
+   * once over every list the server sends until its reply, before which the list it caused arrives; then
+   * the newest list shows as given, so the row never jumps back (docs/app-protocol.md, Chat list).
+   */
   async reorderAgents(topics: string[]): Promise<boolean> {
     if (!topics.length) return false;
-    // Optimistically splice into the current order for instant drag feedback.
-    const set = new Set(topics);
-    const prev = this.state.order;
-    const first = prev.findIndex((id) => set.has(id));
-    const rest = prev.filter((id) => !set.has(id));
-    const at = first < 0 ? rest.length : Math.min(first, rest.length);
-    const optimistic = [...rest.slice(0, at), ...topics, ...rest.slice(at)];
-    this.state = chat.withLists(this.state, { order: optimistic });
+    const move = [...topics];
+    this.moves = [...this.moves, move];
     this.changed();
     const outcome = await this.call("agents", "reorder", { topics }, 20);
-    if (outcome.kind !== "done") {
-      this.state = chat.withLists(this.state, { order: prev });
-      this.showToast(outcome.message, true);
-      this.changed();
-      return false;
-    }
-    return true;
+    this.moves = this.moves.filter((m) => m !== move);
+    if (outcome.kind !== "done") this.showToast(outcome.message, true);
+    this.changed();
+    return outcome.kind === "done";
   }
 
   // MARK: Reading, presence, and attention

@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import { stateLabel } from "./models";
 import { parseProjectFiles } from "./projectFiles";
-import { countsLabel, matchingProjects, matchingRows, nameMatches, projectSummaries } from "./projects";
-import { type HistoryEntry, arrange } from "./support";
+import { countsLabel, matchingProjects, nameMatches, projectSummaries } from "./projects";
+import type { HistoryEntry } from "./support";
 import type * as Wire from "./wire";
+import { served } from "../test/served";
+
+/** The list the server sends for these chats, as home shows it; `empty` names projects with none, as the history or a project file knows them. */
+const listed = (state: chat.ChatState, inputs: Parameters<typeof served>[1] = {}, query = "", exited = true) => chat.tree(served(state, inputs), query, exited);
 
 const topic = (id: string, state: Wire.TopicState, group: string, fields: Partial<Wire.Topic> = {}): Wire.Topic => ({ id, title: id, state, group, master: false, manager: false, read: "0", created_ms: 0, muted: false, kept: false, ephemeral: false, reload_pending: false, ...fields });
 
@@ -54,7 +58,7 @@ describe("the projects view", () => {
 
   it("counts each project's agents by state as the tree lists them, a member with its manager and in its own project", () => {
     const state = world();
-    const summaries = projectSummaries(state, chat.tree(state), history);
+    const summaries = projectSummaries(state, listed(state), history);
     const vendetta = summaries.find((p) => p.name === "vendetta")!;
     // lead's member y runs in shop: listed, and counted, beneath lead and in shop.
     expect(vendetta.counts).toEqual({ idle: 1, running: 3, approval: 1 });
@@ -67,15 +71,19 @@ describe("the projects view", () => {
     expect(shop.attention).toBe(1);
   });
 
-  it("lists projects in the tree's order, pins first, then those only history knows, most recent first", () => {
+  it("lists projects in the server's order, those only history knows among them", () => {
     const state = world();
-    const tree = chat.tree(state);
-    expect(projectSummaries(state, tree, history).map((p) => p.name)).toEqual([...tree.sections.map((s) => s.title), "attic", "garden"]);
-    const pinned = arrange(tree, { projects: ["shop"] });
-    expect(projectSummaries(state, pinned, history)[0].name).toBe("shop");
+    const empty: [string, string][] = [
+      ["project:attic", "attic"],
+      ["project:garden", "garden"],
+    ];
+    const tree = listed(state, { empty });
+    expect(projectSummaries(state, tree, history).map((p) => p.name)).toEqual(tree.sections.map((s) => s.title));
+    expect(tree.sections.map((s) => s.title).slice(-2)).toEqual(["attic", "garden"]);
+    expect(projectSummaries(state, listed(state, { empty, projects: ["shop"] }), history)[1].name).toBe("shop");
     const garden = projectSummaries(state, tree, history).find((p) => p.name === "garden")!;
     expect(garden).toMatchObject({ counts: {}, exited: 1, attention: 0 });
-    expect(garden.section).toBeUndefined();
+    expect(garden.section?.topics).toEqual([]);
     // Never the Master.
     expect(projectSummaries(state, tree, history).some((p) => p.section?.topics.some((t) => t.master))).toBe(false);
   });
@@ -89,7 +97,7 @@ describe("the projects view", () => {
       { folder: "/p/vendetta", project: "vendetta", hash: "d", state: "trusted", trusted: true },
       { folder: "/p/garden", project: "garden", hash: "e", state: "untrusted", trusted: false, error: "bad" },
     ]);
-    const summaries = projectSummaries(state, chat.tree(state), history, files);
+    const summaries = projectSummaries(state, listed(state, { empty: [["project:garden", "garden"], ["project:api", "api"]] }), history, files);
     expect(summaries.at(-1)).toMatchObject({ name: "api", fileNeed: "trust", counts: {}, exited: 0 });
     expect(summaries.filter((p) => p.name === "api")).toHaveLength(1);
     expect(summaries.find((p) => p.name === "shop")?.fileNeed).toBe("approval");
@@ -103,7 +111,7 @@ describe("the projects view", () => {
     const message = (id: string, topicId: string): Wire.Message => ({ id, topic: topicId, from: "agent", ts: 1, kind: "text", text: "news", format: "plain" });
     const [state] = chat.apply(base, { type: "messages", seq: 2, messages: [message("11", "c"), message("12", "a"), message("13", "a"), message("14", "x")] });
     const [muted] = chat.apply(state, { type: "topic", seq: 3, topic: { ...topic("a", "running", "g1", { managers: ["lead"], created_ms: 10 }), muted: true } });
-    const vendetta = (s: chat.ChatState) => projectSummaries(s, chat.tree(s), history).find((p) => p.name === "vendetta")!;
+    const vendetta = (s: chat.ChatState) => projectSummaries(s, listed(s), history).find((p) => p.name === "vendetta")!;
     expect(vendetta(state).unread).toBe(3);
     // a's two still show on its own row, never in its project's.
     expect(vendetta(muted).unread).toBe(1);
@@ -115,17 +123,17 @@ describe("the projects view", () => {
     const message = (id: string, topicId: string): Wire.Message => ({ id, topic: topicId, from: "agent", ts: 1, kind: "text", text: "Done.", format: "markdown" });
     const [replied] = chat.apply(world(), { type: "messages", seq: 2, messages: [message("11", "c")] });
     const [exited] = chat.apply(replied, { type: "topic", seq: 3, topic: topic("c", "exited", "g1", { created_ms: 30 }) });
-    const listed = (s: chat.ChatState) => chat.tree(s, "", false).sections.flatMap((section) => section.topics.map((t) => t.id));
-    expect(listed(exited)).toContain("c");
+    const shown = (s: chat.ChatState) => listed(s, {}, "", false).sections.flatMap((section) => section.topics.map((t) => t.id));
+    expect(shown(exited)).toContain("c");
     expect(chat.totalUnread(exited)).toBe(1);
     const [read] = chat.markAllRead(exited, "c");
-    expect(listed(read)).not.toContain("c");
+    expect(shown(read)).not.toContain("c");
     expect(chat.totalUnread(read)).toBe(0);
   });
 
   it("finds projects by name, and says what a row counts", () => {
     const state = world();
-    const all = projectSummaries(state, chat.tree(state), history);
+    const all = projectSummaries(state, listed(state), history);
     expect(matchingProjects(all, "SHO").map((p) => p.name)).toEqual(["shop"]);
     expect(matchingProjects(all, "  ")).toHaveLength(all.length);
     expect(countsLabel(all.find((p) => p.name === "vendetta")!, stateLabel)).toBe("1 approval required, 3 running, 1 ready, 2 exited");
@@ -135,37 +143,36 @@ describe("the projects view", () => {
 });
 
 describe("a project's page search", () => {
-  const rows = () => chat.tree(world()).sections.find((s) => s.title === "vendetta")!.rows;
+  const page = (state: chat.ChatState, query = "") => chat.tree(served(state), query, true, { project: "vendetta" }).sections[0]?.rows ?? [];
   const ids = (found: chat.TreeRow[]) => found.map((r) => `${r.depth}${r.topic.id}`);
 
   it("keeps every row for no query, and matches names in any case", () => {
-    expect(matchingRows(rows(), "  ")).toEqual(rows());
+    expect(page(world(), "  ")).toEqual(page(world()));
     expect(nameMatches("Fix the HUD", "hud")).toBe(true);
     expect(nameMatches("Fix the HUD", "  ")).toBe(true);
     expect(nameMatches("Fix the HUD", "cart")).toBe(false);
   });
 
   it("keeps a matching manager's whole team, and a manager beside its matching members", () => {
-    const all = ids(rows());
+    const all = ids(page(world()));
     expect(all).toContain("0lead");
     expect(all).toContain("1y");
     // The manager matches: its whole team stays, members from another project included.
-    expect(ids(matchingRows(rows(), "LEAD"))).toEqual(all.filter((r) => r.startsWith("1") || r === "0lead"));
+    expect(ids(page(world(), "LEAD"))).toEqual(all.filter((r) => r.startsWith("1") || r === "0lead"));
     // A member matches: its manager stays above it, alone of its team.
-    expect(ids(matchingRows(rows(), "y"))).toEqual(["0lead", "1y"]);
+    expect(ids(page(world(), "y"))).toEqual(["0lead", "1y"]);
     // A chat of its own.
-    expect(ids(matchingRows(rows(), "c"))).toEqual(["0c"]);
-    expect(matchingRows(rows(), "nothing here")).toEqual([]);
+    expect(ids(page(world(), "c"))).toEqual(["0c"]);
+    expect(page(world(), "nothing here")).toEqual([]);
   });
 
   it("keeps the managers above a matching member at any depth, and a matching sub-manager's whole team", () => {
     // b, in lead's team, manages y.
     const [state] = chat.apply(world(), { type: "topic", seq: 2, topic: topic("b", "approval", "g1", { managers: ["lead"], manager: true, created_ms: 20 }) });
     const [sub] = chat.apply(state, { type: "topic", seq: 3, topic: topic("y", "running", "g2", { managers: ["b"], created_ms: 70 }) });
-    const nested = chat.tree(sub).sections.find((s) => s.title === "vendetta")!.rows;
-    expect(ids(nested)).toEqual(["0lead", "1b", "2y", "1a", "0c", "0d"]);
-    expect(ids(matchingRows(nested, "y"))).toEqual(["0lead", "1b", "2y"]);
-    expect(ids(matchingRows(nested, "b"))).toEqual(["0lead", "1b", "2y"]);
+    expect(ids(page(sub))).toEqual(["0lead", "1b", "2y", "1a", "0c", "0d"]);
+    expect(ids(page(sub, "y"))).toEqual(["0lead", "1b", "2y"]);
+    expect(ids(page(sub, "b"))).toEqual(["0lead", "1b", "2y"]);
   });
 });
 
@@ -189,8 +196,10 @@ describe("Chats", () => {
   const sandbox = (name: string): Wire.SandboxProject => ({ name, state: "running", repo: `/home/nora/projects/${name}`, origin: "new", image_current: true, memory: "4g", agents: 1 });
   const titles = (tree: chat.Tree) => tree.sections.map((s) => s.title);
 
+  const pinebox: [string, string][] = [["project:pinebox", "pinebox"]];
+
   it("is listed right below the Master with only the Master in it, the Master never a row of it", () => {
-    const home = chat.withProjects(chat.tree(state), state, [sandbox("pinebox")]);
+    const home = chat.withSandboxes(listed(state, { empty: pinebox }), state, [sandbox("pinebox")]);
     expect(home.master?.id).toBe("tm");
     expect(titles(home)).toEqual(["Chats", "shop", "pinebox"]);
     expect(home.sections[0].id).toBe("g-chats");
@@ -201,23 +210,22 @@ describe("Chats", () => {
   });
 
   it("stays above a pinned project, pinned or not, and with chats of its own", () => {
-    const home = chat.withProjects(chat.tree(state), state, [sandbox("pinebox")]);
-    expect(titles(arrange(home, { projects: ["pinebox", "shop"] }))).toEqual(["Chats", "pinebox", "shop"]);
-    expect(titles(arrange(home, { projects: ["shop", "Chats"] }))).toEqual(["Chats", "shop", "pinebox"]);
+    expect(titles(listed(state, { empty: pinebox, projects: ["pinebox", "shop"] }))).toEqual(["Chats", "pinebox", "shop"]);
+    expect(titles(listed(state, { empty: pinebox, projects: ["shop", "Chats"] }))).toEqual(["Chats", "shop", "pinebox"]);
     const [chatting] = chat.apply(state, { type: "topic", seq: 2, topic: topic("weather", "idle", "g-chats", { created_ms: 2 }) });
-    const listed = arrange(chat.withProjects(chat.tree(chatting), chatting, []), { projects: ["shop"] });
-    expect(titles(listed)).toEqual(["Chats", "shop"]);
-    expect(listed.sections[0].topics.map((t) => t.id)).toEqual(["weather"]);
+    const home = listed(chatting, { projects: ["shop"] });
+    expect(titles(home)).toEqual(["Chats", "shop"]);
+    expect(home.sections[0].topics.map((t) => t.id)).toEqual(["weather"]);
   });
 
   it("is listed before anything ran in it, and searched by name with the rest", () => {
     const fresh = chat.emptyState();
-    expect(titles(chat.withProjects(chat.tree(fresh), fresh, []))).toEqual(["Chats"]);
+    expect(titles(listed(fresh))).toEqual(["Chats"]);
     // An empty Chats alone is still no agents; the Master is one.
-    expect(chat.noAgents(chat.withProjects(chat.tree(fresh), fresh, []))).toBe(true);
-    expect(chat.noAgents(chat.withProjects(chat.tree(state), state, []))).toBe(false);
-    expect(titles(chat.withProjects(chat.tree(state, "cha"), state, [], "cha"))).toEqual(["Chats"]);
-    expect(titles(chat.withProjects(chat.tree(state, "shop"), state, [], "shop"))).toEqual(["shop"]);
+    expect(chat.noAgents(listed(fresh))).toBe(true);
+    expect(chat.noAgents(listed(state))).toBe(false);
+    expect(titles(listed(state, {}, "cha"))).toEqual(["Chats"]);
+    expect(titles(listed(state, {}, "shop"))).toEqual(["shop"]);
   });
 });
 
@@ -243,8 +251,7 @@ describe("a project shared with this person", () => {
 
   it("is one project, its history's exited conversations counted there", () => {
     const withShare = { ...state, shares: { given: [], received: [{ id: "r1", project: "acme-web", group: "g-acme-web", by: "Georgi", person: "georgi", state: "linked" as const }] } };
-    const home = chat.withProjects(chat.tree(withShare, "", true), withShare, []);
-    const summaries = projectSummaries(withShare, home, history);
+    const summaries = projectSummaries(withShare, listed(withShare), history);
     expect(summaries.map((p) => p.name)).toEqual(["Chats", "acme-web · Georgi"]);
     expect(summaries[1].counts).toEqual({ running: 1 });
     expect(summaries[1].exited).toBe(2);
@@ -252,8 +259,17 @@ describe("a project shared with this person", () => {
 
   it("stays apart from this person's own project of the same name", () => {
     const own = [...history, entry("h-mine", "acme-web", "exited", 500)];
-    const summaries = projectSummaries(state, chat.tree(state, "", true), own);
+    // Listed by the server as two sections of one name: the client keeps each its own.
+    const list: Wire.ChatList = {
+      sections: [
+        { id: "chats", title: "Chats", rows: [] },
+        { id: "g-acme-web", title: "acme-web", rows: [{ topic: "live", depth: 0, band: "live" }, { topic: "done", depth: 0, band: "exited" }] },
+        { id: "project:acme-web", title: "acme-web", rows: [] },
+      ],
+    };
+    const summaries = projectSummaries(state, chat.tree({ ...state, list }), own);
     expect(summaries.map((p) => [p.name, p.exited])).toEqual([
+      ["Chats", 0],
       ["acme-web · Georgi", 2],
       ["acme-web", 1],
     ]);

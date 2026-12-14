@@ -5,9 +5,9 @@ import { CalendarClock, ChevronDown, Ellipsis, ListChecks, MailOpen, Palette, Pi
 import { useEffect, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import type { AgentSandbox, Topic } from "../kit/models";
-import { arrange, shownEntry } from "../kit/support";
+import { shownEntry } from "../kit/support";
 import { countIn } from "../kit/tasks";
-import { matchingRows, nameMatches } from "../kit/projects";
+import { nameMatches } from "../kit/projects";
 import { foldTeams } from "../kit/teams";
 import { filesOf, placeDeclared } from "../kit/projectFiles";
 import { store, useApp } from "../model/store";
@@ -49,7 +49,7 @@ export function Project({ project }: { project: string }) {
     if (online) store.refreshHistory();
   }, [online]);
   // As iOS lists a project: its chats with their teams beneath them, wherever those run, and its chats whose manager is elsewhere.
-  const section = useMemo(() => arrange(chat.tree(state, "", true, { starting: resuming.keys(), project }), pins).sections.find((s) => s.title === project), [state, pins, project, resuming]);
+  const section = useMemo(() => chat.tree(state, "", true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project), [state, project, resuming]);
   const all = section?.rows ?? [];
   // A project another person shares is listed with its sharer; its own name is the group's.
   const group = section?.group ?? Object.values(state.groups).find((g) => g.name === project && !g.sharedBy);
@@ -71,7 +71,8 @@ export function Project({ project }: { project: string }) {
   // Its record, whose name, colour, and default place the owner sets: its group names it before the records are read.
   const record = useApp((s) => (sharedBy ? undefined : s.projectRecord(name)));
   const hasRecord = !sharedBy && (!!group?.projectId || !!record);
-  const rows = useMemo(() => matchingRows(all, query), [all, query]);
+  // A search keeps the rows the shared kit keeps, in the list's order (docs/app-protocol.md, Chat list).
+  const rows = useMemo(() => (query.trim() ? (chat.tree(state, query, true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project)?.rows ?? []) : all), [all, query, state, project, resuming]);
   const searching = query.trim() !== "";
   const topics = rows.map((r) => r.topic);
   // One unified list of all project chats (live and exited together; status dot distinguishes them).

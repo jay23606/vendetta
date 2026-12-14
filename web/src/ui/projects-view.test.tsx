@@ -37,10 +37,11 @@ test("lists projects with their agents by state, remembered, and opens one to it
   const { user } = await openApp();
   await waitFor(() => expect(layout().getByRole("radio", { name: "Tree" })).toHaveAttribute("aria-checked", "true"));
   await user.click(layout().getByRole("radio", { name: "Projects" }));
-  // Chats, then the tree's order (newest created first), then projects only history knows, then those only a vendetta.toml names.
+  // The server's order: Chats, those with chats (newest created first), then projects only history knows, then those only a vendetta.toml names.
   const every = ["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "billing", "docs-site", "recipes", "shop", "api"];
   await waitFor(() => expect(names()).toEqual(every), { timeout: 20_000 });
-  expect(counts(projectRow("vendetta"))).toHaveAttribute("aria-label", "1 approval required, 1 question waiting, 1 running, 1 starting, 2 exited");
+  // History's exited conversations count once it loads.
+  await waitFor(() => expect(counts(projectRow("vendetta"))).toHaveAttribute("aria-label", "1 approval required, 1 question waiting, 1 running, 1 starting, 2 exited"));
   // Only exited conversations: a chat, or history alone.
   expect(counts(projectRow("garden"))).toHaveAttribute("aria-label", "1 exited");
   expect(counts(projectRow("recipes"))).toHaveAttribute("aria-label", "1 exited");
@@ -52,7 +53,7 @@ test("lists projects with their agents by state, remembered, and opens one to it
   // This device remembers the view.
   await reloadApp();
   await waitFor(() => expect(layout().getByRole("radio", { name: "Projects" })).toHaveAttribute("aria-checked", "true"));
-  // Projects only history knows come, in their places, once history loads again.
+  // Projects only history knows keep their places, as the server lists them.
   await waitFor(() => expect(names()).toEqual(every), { timeout: 20_000 });
   // A search finds projects by name, any case, anywhere in it.
   const search = () => screen.getByRole("searchbox", { name: "Search projects" });

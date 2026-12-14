@@ -31,6 +31,7 @@ import { handleFetch, handleGetMessage, handleNarrate, handleOlder, handleRetryH
 import { handlePage, handleTimer, pageStateRoute, watches } from "./pages";
 import { pinFile, resetHome } from "./home";
 import { handlePins, pinnedField, resetPins, setPins } from "./pins";
+import { computeList, listField, resetList, setList } from "./list";
 import { commandApproval, commandFeed, commandLog, handleCommand, handleTranscribe, resetCommand, transcribed, transcripts } from "./command";
 import { handleUi, resetUi, sendUi, uiRoute } from "./ui";
 import { secretCardRoute } from "./secrets";
@@ -93,6 +94,7 @@ function reset() {
   watches.length = 0;
   resetHome();
   resetPins();
+  resetList();
   setTasks(structuredClone(initial.tasks));
   setSchedules(structuredClone(initial.schedules));
   projectFiles.splice(0, projectFiles.length, ...structuredClone(INITIAL_PROJECT_FILES));
@@ -225,6 +227,14 @@ const served = Bun.serve({
       emptyWorld();
       resetLink();
       return new Response("empty");
+    }
+    if (url.pathname === "/list") {
+      // The chat list the server sends. `?set=JSON` (`{master?, sections}`) sends that list as given, whatever
+      // the world says, so a test can show an order no client sort would make; `?computed` the world's again.
+      const given = url.searchParams.get("set");
+      if (given !== null) return setList(JSON.parse(given)), new Response("list");
+      if (url.searchParams.has("computed")) return setList(undefined), new Response("list");
+      return Response.json(computeList());
     }
     if (url.pathname === "/pinned") {
       // The owner's pins as the worker keeps them; a POST changes them elsewhere: `{agents?, projects?}`,
@@ -787,7 +797,7 @@ const served = Bun.serve({
           ws.data.authed = true;
           const cursor = Number(frame.cursor ?? 0);
           if (frame.epoch === epoch && log.length && cursor >= log[0].seq - 1) {
-            out(ws, JSON.stringify({ type: "welcome", epoch, seq, device: custom.device ?? "mock-web", features, harnesses: HARNESSES, ...fleetFields(ws) }));
+            out(ws, JSON.stringify({ type: "welcome", epoch, seq, device: custom.device ?? "mock-web", features, harnesses: HARNESSES, ...listField(), ...fleetFields(ws) }));
             // Missed events come as one batch, like the server's.
             const missed = log.filter((entry) => entry.seq > cursor).map((entry) => entry.frame);
             if (missed.length === 1) out(ws, missed[0]);

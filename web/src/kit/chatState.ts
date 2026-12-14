@@ -49,8 +49,8 @@ export interface ChatState {
   progress: Record<string, Wire.Progress>;
   /** Queued messages a server restart dropped before they were sent. */
   droppedQueues: Record<string, QueueItem[]>;
-  /** The owner's manual agent order, as topic IDs. */
-  order: string[];
+  /** The chat list in the server's order (docs/app-protocol.md, Chat list), shown as given. */
+  list: Wire.ChatList;
   /** The owner's pins: agents as topic IDs in the order pinned, projects by name in pin order. */
   pinned: Pinned;
 }
@@ -115,7 +115,7 @@ interface Report {
   queues?: Record<string, MessageQueue>;
   progress?: Record<string, Wire.Progress>;
   dropped?: Record<string, QueueItem[]>;
-  order?: string[];
+  list?: Wire.ChatList;
   pinned?: Pinned;
   chats: ChatReport[];
   failed?: string[];
@@ -146,7 +146,7 @@ function project(state: ChatState, report: Report): ChatState {
     !report.queues &&
     !report.progress &&
     !report.dropped &&
-    !report.order &&
+    !report.list &&
     !report.pinned &&
     !report.chats.length;
   if (same) return state;
@@ -160,7 +160,7 @@ function project(state: ChatState, report: Report): ChatState {
   if (report.queues) next.queues = report.queues;
   if (report.progress) next.progress = report.progress;
   if (report.dropped) next.droppedQueues = report.dropped;
-  if (report.order) next.order = report.order;
+  if (report.list) next.list = report.list;
   if (report.pinned) next.pinned = report.pinned;
   if (report.chats.length) {
     next.messages = { ...state.messages };
@@ -208,7 +208,7 @@ export function emptyState(): ChatState {
     queues: {},
     progress: {},
     droppedQueues: {},
-    order: [],
+    list: {},
     pinned: { agents: [], projects: [] },
   });
 }
@@ -427,7 +427,7 @@ function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, 
 }
 
 /** The state with the lists the app reads itself (people, shares, jobs) changed. */
-export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs" | "order" | "pinned">>): ChatState {
+export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs" | "list" | "pinned">>): ChatState {
   return own(engineOf(state), { ...state, ...lists });
 }
 
@@ -572,25 +572,17 @@ export function unreadUpto(state: ChatState, topic?: string): number | undefined
  * `projects` as entering it shows it, exited and muted chats included.
  */
 export function readCovers(state: ChatState, chats: readonly string[] = [], projects: readonly string[] = []): string[] {
-  return askReadCovers(state, { chats, projects });
+  const names = new Set(projects);
+  const ids = (state.list.sections ?? []).filter((section) => names.has(sectionTitle(state, section))).map((section) => section.id);
+  const covered = kit.listReadCovers(JSON.stringify({ list: state.list, chats, projects: ids }));
+  // A chat in no row, as the Master, covers itself.
+  const alone = chats.filter((id) => state.topics[id] && !covered.includes(id));
+  return alone.length ? [...alone, ...covered] : covered;
 }
 
-/** What Mark all as read covers, each once, as the shared kit says: every chat, the Master first, then as home lists them with exited chats shown. */
+/** What Mark all as read covers, each once, as the shared kit says: the Master, every row in list order, then any chat in no row. */
 export function readAll(state: ChatState): string[] {
-  return askReadCovers(state, { all: true });
-}
-
-function askReadCovers(state: ChatState, targets: { chats?: readonly string[]; projects?: readonly string[]; all?: boolean }): string[] {
-  const topics = Object.values(state.topics).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return JSON.parse(
-    kit.treeReadCovers(
-      JSON.stringify({
-        topics: topics.map((t) => ({ id: t.id, title: t.title, state: t.state, group: t.group, master: t.master, managers: t.managers ?? [], activity: activity(state, t), createdMs: t.createdMs, declared: !!t.declared, start: !!t.start })),
-        groups: Object.values(state.groups).map((g) => [g.id, groupTitle(g)]),
-        ...targets,
-      }),
-    ),
-  ) as string[];
+  return kit.listReadAll(JSON.stringify({ list: state.list, everyone: Object.keys(state.topics).sort() }));
 }
 
 /** The agent's live messages past the read marker, as the engine counts them. */
@@ -809,50 +801,29 @@ export function changedProjectJobs(before: readonly Job[] | undefined, after: re
 }
 
 /**
- * Home with every project of this person's that has no agents: their own
- * sandbox projects, with how each sandbox is, projects shared with them,
- * and every other project the app knows whose chats are all gone.
- * They follow the projects with agents, which keep their place; Chats, listed
- * even with no chat but the Master's, stays first.
+ * The list's sandbox projects with how each sandbox is, for a project with no
+ * chats yet (docs/app-protocol.md, Chat list): from the sandbox list and the
+ * jobs, by the section's title. A project being made, or one that failed to
+ * be, has no sandbox to name yet.
  */
-export function withProjects(tree: Tree, state: ChatState, sandboxes: readonly Wire.SandboxProject[], filter = ""): Tree {
-  const query = filter.trim().toLowerCase();
-  const shown = new Set(tree.sections.map((s) => s.title));
-  const extra: TreeSection[] = [];
-  const add = (section: TreeSection) => {
-    if (shown.has(section.title) || (query && !section.title.toLowerCase().includes(query))) return;
-    shown.add(section.title);
-    extra.push(section);
-  };
-  // A shared project while its share lasts: a share that ended leaves its group behind.
-  const received = new Set((state.shares?.received ?? []).map((r) => r.group).filter(Boolean));
-  for (const group of Object.values(state.groups)) {
-    if (group.sharedBy && received.has(group.id)) add({ id: group.id, title: groupTitle(group), rows: [], topics: [], group });
-  }
-  for (const project of sandboxes.filter((c) => c.name !== CHATS)) {
+export function withSandboxes(tree: Tree, state: ChatState, sandboxes: readonly Wire.SandboxProject[]): Tree {
+  const byName = new Map(sandboxes.filter((c) => c.name !== CHATS).map((c) => [c.name, c]));
+  if (!byName.size) return tree;
+  let changed = false;
+  const sections = tree.sections.map((section) => {
+    const project = byName.get(section.title);
+    if (!project || section.topics.length || section.group?.sharedBy) return section;
     const job = state.jobs?.find((j) => j.kind === "project_create" && !j.person && j.target === project.name);
     // The job is the word on it: done is ready even while the list, a moment behind, still says absent.
     // With no create running, one never finished: it failed, or a restart cut it off and the worker finishes it.
     // One being recreated reads updating, whatever the list says meanwhile.
     const listed = shownSandboxState(project, state.jobs);
-    const status: ProjectStatus =
-      job?.state === "running" ? "building" : listed !== "absent" ? listed : job?.state === "done" ? "running" : "failed";
-    const group = Object.values(state.groups).find((g) => !g.sharedBy && g.name === project.name);
+    const status: ProjectStatus = job?.state === "running" ? "building" : listed !== "absent" ? listed : job?.state === "done" ? "running" : "failed";
     const sandbox = status === "building" || status === "failed" || status === "starting" ? undefined : { name: project.name, state: status };
-    add({ id: group?.id ?? `sandbox:${project.name}`, title: project.name, rows: [], topics: [], group: group ?? { id: `sandbox:${project.name}`, name: project.name, ...(sandbox ? { sandbox } : {}) }, status });
-  }
-  // A project of one's own whose chats are all gone, as auto-delete leaves it: still there to open, see its history, and start in.
-  // A group any chat is in is no such project.
-  const held = new Set(Object.values(state.topics).map((t) => t.group));
-  const own = Object.values(state.groups).filter((g) => !g.sharedBy && g.name !== CHATS && !held.has(g.id));
-  for (const group of own.sort((a, b) => a.name.localeCompare(b.name))) add({ id: group.id, title: groupTitle(group), rows: [], topics: [], group });
-  // Chats is never hidden: with only the Master in it, or before anything ran there, it is listed empty, first.
-  let chats: TreeSection[] = [];
-  if (!shown.has(CHATS) && (!query || CHATS.toLowerCase().includes(query))) {
-    const group = Object.values(state.groups).find((g) => !g.sharedBy && g.name === CHATS);
-    chats = [{ id: group?.id ?? `project:${CHATS}`, title: CHATS, rows: [], topics: [], ...(group ? { group } : {}) }];
-  }
-  return extra.length || chats.length ? { ...tree, sections: [...chats, ...tree.sections, ...extra] } : tree;
+    changed = true;
+    return { ...section, group: section.group ?? { id: section.id, name: project.name, ...(sandbox ? { sandbox } : {}) }, status };
+  });
+  return changed ? { ...tree, sections } : tree;
 }
 
 export interface Tree {
@@ -911,44 +882,54 @@ export function keepRows(rows: TreeRow[], keep: (topic: Topic) => boolean): Tree
 
 
 /**
- * Chats by project, as the shared kit builds them (iOS's rules). A member is
- * listed beneath its manager, wherever it runs, down to `MAX_TEAM_DEPTH`;
- * deeper ones at that level. Without `exited`, chats of exited agents are left
- * out, and projects with only those. `starting` chats the server still lists as
- * exited read as starting; with `project`, only that project's chats and their
- * teams, wherever those run.
+ * The server's list (docs/app-protocol.md, Chat list) as a view shows it, in
+ * its order: without `exited`, exited chats hidden as the kit hides them;
+ * with `filter`, only what the search keeps; with `project`, only that
+ * project's section, its teams beneath their managers wherever they run.
+ * `starting` chats the server still lists as exited read as starting.
  */
 export function tree(state: ChatState, filter = "", exited = true, options: { starting?: Iterable<string>; project?: string } = {}): Tree {
-  const topics = Object.values(state.topics);
   const starting = new Set(options.starting ?? []);
-  const shown = topics.map((t) => (t.state === "exited" && starting.has(t.id) ? { ...t, state: "starting" as const } : t));
-  const built = JSON.parse(
-    kit.treeBuild(
-      JSON.stringify({
-        topics: topics.map((t) => ({ id: t.id, title: t.title, state: t.state, group: t.group, master: t.master, managers: t.managers ?? [], activity: activity(state, t), createdMs: t.createdMs, declared: !!t.declared, start: !!t.start, unread: unreadExited(state, t), place: topicPlace(t)?.full ?? "" })),
-        groups: Object.values(state.groups).map((g) => [g.id, groupTitle(g)]),
-        filter,
-        exited,
-        starting: [...starting],
-        project: options.project ?? null,
-        order: state.order,
-        pinned: state.pinned.agents,
-      }),
-    ),
-  ) as { master: number | null; sections: { id: string; title: string; rows: [number, number, { managedBy?: number; elsewhere?: boolean; band?: Band }?][] }[] };
-  const sections = built.sections.map((section) =>
-    withRows(
-      { id: section.id, title: section.title, rows: [], topics: [], ...(state.groups[section.id] ? { group: state.groups[section.id] } : {}) },
-      placed(
-        section.rows.map(([topic, depth, marks]) => ({
-          topic: shown[topic],
-          depth,
-          ...marksOf({ topic: shown[topic], depth, managedBy: marks?.managedBy === undefined ? undefined : shown[marks.managedBy]?.id, elsewhere: marks?.elsewhere, band: marks?.band }),
-        })),
-      ),
-    ),
-  );
-  return { master: built.master === null ? undefined : shown[built.master], sections };
+  const topics = Object.values(state.topics);
+  let list = state.list;
+  if (options.project !== undefined) list = { sections: (list.sections ?? []).filter((section) => sectionTitle(state, section) === options.project) };
+  if (!exited) {
+    const hidden = topics.filter((t) => t.state === "exited" && !starting.has(t.id) && !t.start && unread(state, t.id) === 0).map((t) => t.id);
+    if (hidden.length) list = JSON.parse(kit.listShown(JSON.stringify({ list, hidden, groups: Object.fromEntries(topics.map((t) => [t.id, t.group ?? null])) }))) as Wire.ChatList;
+  }
+  if (filter.trim()) {
+    const project = (t: Topic) => (t.group && state.groups[t.group] ? groupTitle(state.groups[t.group]) : "");
+    const chats = topics.map((t) => ({ topic: t.id, title: t.title, place: topicPlace(t)?.full ?? "", project: project(t) }));
+    list = JSON.parse(kit.listSearch(JSON.stringify({ list, chats, query: filter, home: options.project === undefined }))) as Wire.ChatList;
+    // The Master stays only while its name holds the query.
+    const master = list.master ? state.topics[list.master] : undefined;
+    if (master && !master.title.toLowerCase().includes(filter.trim().toLowerCase())) list = { ...list, master: undefined };
+  }
+  return fromList(state, list, starting);
+}
+
+/** A section's title as the web shows it: a project shared with this person names its sharer. */
+function sectionTitle(state: ChatState, section: Wire.ListSection): string {
+  const group = state.groups[section.id];
+  return group ? groupTitle(group) : section.title;
+}
+
+/** A wire list as the views read it, each row with its chat; rows of chats this client does not hold yet are left out. */
+function fromList(state: ChatState, list: Wire.ChatList, starting: ReadonlySet<string>): Tree {
+  const topic = (id: string): Topic | undefined => {
+    const t = state.topics[id];
+    return t && t.state === "exited" && starting.has(id) ? { ...t, state: "starting" } : t;
+  };
+  const sections = (list.sections ?? []).map((section) => {
+    const rows: TreeRow[] = [];
+    for (const row of section.rows) {
+      const shown = topic(row.topic);
+      if (!shown) continue;
+      rows.push({ topic: shown, depth: row.depth, ...marksOf({ topic: shown, depth: row.depth, managedBy: row.managed_by, elsewhere: row.elsewhere, band: row.band }) });
+    }
+    return withRows({ id: section.id, title: sectionTitle(state, section), rows: [], topics: [], ...(state.groups[section.id] ? { group: state.groups[section.id] } : {}) }, placed(rows));
+  });
+  return { master: list.master ? topic(list.master) : undefined, sections };
 }
 
 /** Rows as the kit reads them: `[topic, depth, …]` by index into `topics`. */
@@ -971,12 +952,6 @@ function fromKitRows(pairs: ArrayLike<number> | [number, number][], topics: Topi
   return placed(rows);
 }
 
-/** The rows whose names hold the query, as a project's page searches them: a manager that matches keeps its team, one that does not stays above its members that match. */
-export function matchingRows(rows: readonly TreeRow[], query: string): TreeRow[] {
-  if (!query.trim()) return [...rows];
-  const { flat, topics } = kitRows(rows);
-  return fromKitRows(kit.treeMatching(flat, topics.map((t) => t.title), query), topics, rows);
-}
 
 /** A project page's teams: those with anyone still running or declared by a file, then those that ended, each team whole. */
 export function liveAndEnded(rows: readonly TreeRow[]): { live: TreeRow[]; ended: TreeRow[] } {
@@ -985,21 +960,39 @@ export function liveAndEnded(rows: readonly TreeRow[]): { live: TreeRow[]; ended
   return { live: fromKitRows(split.live, topics, rows), ended: fromKitRows(split.ended, topics, rows) };
 }
 
-/** Chats first, then pinned projects in pin order, then the rest; each project's chats as they are. */
-export function arrangeTree(tree: Tree, pins: { projects: string[] }): Tree {
-  const topics: Topic[] = [];
-  const source: TreeRow[] = [];
-  const sections = tree.sections.map((section) => ({
-    id: section.id,
-    title: section.title,
-    rows: section.rows.map((row) => {
-      source.push(row);
-      return [topics.push(row.topic) - 1, row.depth];
-    }),
-  }));
-  const arranged = JSON.parse(kit.treeArrange(JSON.stringify({ sections, projects: pins.projects }))) as { id: string; rows: [number, number][] }[];
-  const byId = new Map(tree.sections.map((section) => [section.id, section]));
-  return { master: tree.master, sections: arranged.map((section) => withRows(byId.get(section.id)!, fromKitRows(section.rows, topics, source))) };
+/**
+ * The list with a manual reorder shown before the server's reply: `topics`,
+ * one row's siblings, in their new order, each moving with the rows beneath
+ * it. Where they are not siblings in one place, the list as it was.
+ */
+export function moved(list: Wire.ChatList, topics: readonly string[]): Wire.ChatList {
+  const wanted = new Set(topics);
+  const sections = list.sections ?? [];
+  for (let si = 0; si < sections.length; si++) {
+    const rows = sections[si].rows;
+    const first = rows.findIndex((row) => wanted.has(row.topic));
+    if (first < 0) continue;
+    const depth = rows[first].depth;
+    // The run of its siblings: back to the row above it one level up, on to the end of that row's team.
+    let start = first;
+    while (start > 0 && rows[start - 1].depth >= depth) start--;
+    let end = first;
+    while (end < rows.length && rows[end].depth >= depth) end++;
+    const blocks: (typeof rows)[] = [];
+    for (let i = start; i < end; i++) {
+      if (rows[i].depth === depth) blocks.push([rows[i]]);
+      else blocks[blocks.length - 1]?.push(rows[i]);
+    }
+    const heads = blocks.filter((block) => wanted.has(block[0].topic));
+    if (heads.length !== wanted.size) return list;
+    const byTopic = new Map(heads.map((block) => [block[0].topic, block]));
+    const next = topics.map((t) => byTopic.get(t)!);
+    let k = 0;
+    const run = blocks.flatMap((block) => (wanted.has(block[0].topic) ? next[k++] : block));
+    const section = { ...sections[si], rows: [...rows.slice(0, start), ...run, ...rows.slice(end)] };
+    return { ...list, sections: sections.map((s, i) => (i === si ? section : s)) };
+  }
+  return list;
 }
 
 /** The state with these chats read as starting, as while their conversations resume; the same state when none changes. */

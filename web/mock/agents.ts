@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { type J, minute, newId, now } from "./base";
 import { emit, later, out, setState } from "./engine";
 import { placeFor, projectChoices, projectSet, recordById, withProjectId } from "./projects";
+import { manualOrder, syncList } from "./list";
 import { todos, startedBy, add, blob, blobs, sentPhotos, day, delays, deletedHistory, deletesAt, demoEnded, effortsOf, ephemeral, details, HARNESSES, empty, failures, groups, imageType, kept, keyOf, LAUNCH_OPTIONS, launches, sandboxOf, sandboxRefusal, sandboxes, masterInHistory, messages, projectFiles, providers, resumed, schedulerRunning, schedules, setSchedules, sharing, shownState, stoppedMs, activeMs, tasks, tasksZone, teamChoices, teamChoiceSets, agentChoices, agentChoiceSets, topics, managerSets, hiddenManagers, deleteRequests, historyPictures } from "./world";
 import { timing } from "./schedules";
 import { custom } from "./custom";
@@ -367,7 +368,6 @@ function notice(manager: J, text: string): J {
 
 const conversationKey = (t: J) => resumed[t.id] ?? `k-${t.id}`;
 
-const worldOrder: string[] = [];
 
 export function handleAgents(ws: any, frame: J) {
   const ok = (value: J) => setTimeout(() => out(ws, JSON.stringify({ type: "agents_result", request: frame.request, action: frame.action, ok: true, value })), 400);
@@ -641,13 +641,13 @@ export function handleAgents(ws: any, frame: J) {
       const list = Array.isArray(frame.args?.topics) ? frame.args.topics.filter((t: unknown): t is string => typeof t === "string") : [];
       if (!list.length) return fail("Missing topics");
       const set = new Set(list);
-      const prev = worldOrder;
-      const first = prev.findIndex((id) => set.has(id));
-      const rest = prev.filter((id) => !set.has(id));
+      const first = manualOrder.findIndex((id) => set.has(id));
+      const rest = manualOrder.filter((id) => !set.has(id));
       const at = first < 0 ? rest.length : Math.min(first, rest.length);
-      worldOrder.splice(0, worldOrder.length, ...rest.slice(0, at), ...list, ...rest.slice(at));
-      emit({ type: "order", order: [...worldOrder] });
-      return ok({ order: [...worldOrder] });
+      manualOrder.splice(0, manualOrder.length, ...rest.slice(0, at), ...list, ...rest.slice(at));
+      // As the server: the list the move caused goes out before the reply.
+      syncList();
+      return ok({});
     }
     case "commands": {
       // As the server: a chat with no conversation is refused; a list takes a moment to gather.

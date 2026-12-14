@@ -1,11 +1,10 @@
 // The projects view: one row per project, its agents counted by state, as the
 // terminal chooser's projects view counts them.
-import { type ChatState, type Tree, type TreeRow, type TreeSection, matchingRows as kitMatchingRows, tree as chatTree, unread, withProjects } from "./chatState";
+import { type ChatState, type Tree, type TreeSection, tree as chatTree, unread, withSandboxes } from "./chatState";
 import type { AgentState } from "./models";
 import * as kit from "./rust";
-import { CHATS } from "./constants";
 import { type ProjectFile, fileView } from "./projectFiles";
-import { type HistoryEntry, type Pins, arrange, entryProject } from "./support";
+import { type HistoryEntry, entryProject } from "./support";
 import type * as Wire from "./wire";
 
 /** The states a project row counts, in the order it shows them: what needs the owner first. */
@@ -66,72 +65,23 @@ export function summarize(state: ChatState, name: string, section: TreeSection |
 }
 
 /**
- * The projects a tree leaves out that are known elsewhere, in the order they
- * follow it: those only history knows, with exited conversations, most
- * recently active first, then those only a vendetta.toml names.
- */
-function knownElsewhere(state: ChatState, tree: Tree, history: readonly HistoryEntry[], files: readonly ProjectFile[]): string[] {
-  // Chats is always one, listed first: the Master's past conversations and every chat's are there.
-  const known = new Set([CHATS, ...tree.sections.map((section) => section.title)]);
-  const latest = new Map<string, number>();
-  for (const entry of history) {
-    // A shared project's conversations go with its section, titled with its sharer.
-    const project = entryProject(entry);
-    if (!entry.exited || known.has(project) || !entry.project) continue;
-    if (entry.topic && state.topics[entry.topic]) continue;
-    latest.set(project, Math.max(latest.get(project) ?? 0, entry.updatedMs));
-  }
-  const elsewhere = [...latest.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
-  // A project only its vendetta.toml names, such as one waiting for trust, comes last.
-  const shown = new Set([...known, ...latest.keys()]);
-  const declaredOnly = [...new Set(files.map((f) => f.project))].filter((name) => !shown.has(name));
-  return [...elsewhere, ...declaredOnly];
-}
-
-/**
- * Every project, in the tree's order (Chats, then pinned, then most recent activity),
- * then projects only history knows, with exited conversations, most recently
- * active first. `tree` should list exited chats, so their projects count them.
+ * Every project, in the tree's order, which is the server's: those only history or a
+ * project file knows are sections too. `tree` should list exited chats, so their projects count them.
  */
 export function projectSummaries(state: ChatState, tree: Tree, history: readonly HistoryEntry[] = [], files: readonly ProjectFile[] = []): ProjectSummary[] {
-  const listed = tree.sections.map((section) => summarize(state, section.title, section, history));
-  const elsewhere = knownElsewhere(state, tree, history, files).map((name) => summarize(state, name, undefined, history));
-  return [...listed, ...elsewhere].map((p) => {
+  return tree.sections.map((section) => summarize(state, section.title, section, history)).map((p) => {
     const need = fileNeed(files, p.name);
     return need ? { ...p, fileNeed: need } : p;
   });
 }
 
 /**
- * Every project home lists, in the one order both its layouts list them:
- * Chats, pinned ones, those with chats by latest activity, exited chats
- * counted, then those with none (`withProjects`), then those only history
- * knows, then those only a vendetta.toml names. Each section holds every chat
- * it has, exited ones included; those history or a file alone knows hold none.
+ * Every project home lists, in the server's order (docs/app-protocol.md, Chat
+ * list), each section with every chat it has, exited ones included, and a
+ * sandbox project with no chats with how its sandbox is.
  */
-export function homeTree(state: ChatState, sandboxes: readonly Wire.SandboxProject[], pins: Pins, history: readonly HistoryEntry[] = [], files: readonly ProjectFile[] = []): Tree {
-  const tree = arrange(withProjects(chatTree(state, "", true), state, sandboxes), pins);
-  const known = knownElsewhere(state, tree, history, files).map((name): TreeSection => ({ id: `project:${name}`, title: name, rows: [], topics: [] }));
-  return known.length ? { ...tree, sections: [...tree.sections, ...known] } : tree;
-}
-
-/**
- * A tree's sections in `home`'s order, with every project of home's among
- * them: one the tree leaves out, as when its chats have all exited and exited
- * ones are hidden, is there with no rows. With a `query`, only those the tree
- * found, and those whose name holds it.
- */
-export function inHomeOrder(tree: Tree, home: Tree, query = ""): Tree {
-  const shown = new Map(tree.sections.map((section) => [section.id, section]));
-  const sections: TreeSection[] = [];
-  for (const section of home.sections) {
-    const found = shown.get(section.id);
-    if (found) {
-      shown.delete(section.id);
-      sections.push(found);
-    } else if (nameMatches(section.title, query)) sections.push({ ...section, rows: [], topics: [] });
-  }
-  return { ...tree, sections: [...sections, ...tree.sections.filter((section) => shown.has(section.id))] };
+export function homeTree(state: ChatState, sandboxes: readonly Wire.SandboxProject[]): Tree {
+  return withSandboxes(chatTree(state, "", true), state, sandboxes);
 }
 
 /** Projects whose name has the query in it, any case. */
@@ -145,14 +95,6 @@ export function nameMatches(title: string, query: string): boolean {
   return kit.treeTitleMatches(title, query);
 }
 
-/**
- * The rows whose names hold the query, as a project's page searches them: a
- * manager that matches keeps its whole team, one that does not stays above
- * those of its members, at any depth, that match.
- */
-export function matchingRows(rows: readonly TreeRow[], query: string): TreeRow[] {
-  return kitMatchingRows(rows, query);
-}
 
 /** What a project's counts say, for a screen reader: "2 running, 1 question waiting, 3 exited". */
 export function countsLabel(summary: Pick<ProjectSummary, "counts" | "exited">, labels: Record<AgentState, string>): string {

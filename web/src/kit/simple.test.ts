@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyState, simpleChats, tree } from "./chatState";
 import { type Message, fromWire, idleLike, simpleSandbox, simpleState, simpleWorking, stateLabel, takesInput } from "./models";
 import type { Topic } from "./models";
+import { served } from "../test/served";
 
 const topic = (id: string, state: Topic["state"], createdMs: number, extra: Partial<Topic> = {}): Topic => ({
   id, title: id, state, group: "g1", master: false, manager: false, read: 0, createdMs, muted: false, kept: false, ephemeral: false, reloadPending: false, ...extra,
@@ -20,7 +21,7 @@ describe("Simple mode's home", () => {
         boss: topic("boss", "idle", 9, { master: true }),
       },
     };
-    const [section] = tree(state).sections;
+    const section = tree(served(state)).sections.find((s) => s.title === "shop")!;
     const { shown, hidden } = simpleChats(state, section);
     expect(shown.map((t) => t.id)).toEqual(["member", "old", "lead", "older"]);
     expect(hidden).toEqual([]);
@@ -32,7 +33,7 @@ describe("Simple mode's home", () => {
     topics.asking = topic("asking", "question", 1);
     topics.busy = topic("busy", "starting", 2);
     const state = { ...emptyState(), groups: { g1: { id: "g1", name: "shop" } }, topics };
-    const [section] = tree(state, "", true).sections;
+    const section = tree(served(state), "", true).sections.find((s) => s.title === "shop")!;
     const { shown, hidden } = simpleChats(state, section);
     expect(shown.map((t) => t.id)).toEqual(["c7", "c6", "c5", "c4", "busy", "asking"]);
     expect(hidden.map((t) => t.id)).toEqual(["c3", "c2", "c1", "c0"]);

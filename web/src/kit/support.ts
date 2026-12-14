@@ -3,7 +3,7 @@ import { type AgentSandbox, type AgentState, type Avatar, parseSandbox } from ".
 import * as kit from "./rust";
 import type * as Wire from "./wire";
 import { type SharedFrom, groupTitle, parseShared } from "./sharing";
-import { type ChatState, type Pinned, type Tree, arrangeTree } from "./chatState";
+import { type ChatState, type Pinned } from "./chatState";
 
 export interface PairingLink {
   url: string;
@@ -352,11 +352,6 @@ export function projectMove(from: readonly string[], to: readonly string[]): { p
     if (moved.length === to.length && moved.every((p, i) => p === to[i])) return { project, before };
   }
   return undefined;
-}
-
-/** Chats first, then pinned projects in pin order, then the rest; each project's chats as they are. */
-export function arrange(tree: Tree, pins: Pins): Tree {
-  return arrangeTree(tree, pins);
 }
 
 /** Stable FNV-1a hash, for avatar hues that stay the same across launches. */

@@ -9,8 +9,8 @@ import { type AgentState, needsAttention, onWorkers, stateLabel, topicWorkers } 
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable, snippet } from "../kit/search";
-import { type HistoryEntry, arrange, entryProject, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
-import { type FileNeed, type ProjectSummary, COUNTED_STATES, countsLabel, fileNeedSpoken, fileNeedTag, homeTree, inHomeOrder, matchingProjects, projectSummaries } from "../kit/projects";
+import { type HistoryEntry, entryProject, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
+import { type FileNeed, type ProjectSummary, COUNTED_STATES, countsLabel, fileNeedSpoken, fileNeedTag, homeTree, matchingProjects, projectSummaries } from "../kit/projects";
 import { countIn, overdue } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
@@ -268,7 +268,6 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
 /** Every project's agents counted by state, exited chats and history's exited conversations included. */
 function useSummaries() {
   const state = useApp((s) => s.view);
-  const pins = useApp((s) => s.state.pinned);
   const history = useApp((s) => s.history);
   const online = useApp((s) => s.link.kind === "online");
   useEffect(() => {
@@ -278,7 +277,7 @@ function useSummaries() {
   const sandboxes = useApp((s) => s.sandboxes[""]);
   const files = useApp((s) => s.projectFiles);
   // Both layouts list these projects, in this order.
-  const all = useMemo(() => homeTree(state, sandboxes ?? [], pins, history ?? [], files), [state, pins, sandboxes, history, files]);
+  const all = useMemo(() => homeTree(state, sandboxes ?? []), [state, sandboxes]);
   const summaries = useMemo(() => projectSummaries(state, all, history ?? [], files), [state, all, history, files]);
   return { all, summaries };
 }
@@ -295,7 +294,7 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
   const selected = route.kind === "topic" ? route.topic : undefined;
   const sandboxes = s.sandboxes[""];
   const tree = useMemo(
-    () => arrange(chat.withProjects(chat.tree(state, query, true), state, sandboxes ?? [], query), s.state.pinned),
+    () => chat.withSandboxes(chat.tree(state, query, true), state, sandboxes ?? []),
     [state, query, sandboxes, s.state.pinned],
   );
   /** Projects whose every chat shows. */
@@ -355,7 +354,7 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   const titles = !searching || findsTitles(scope);
   // All agents (live and exited) stay in one unified list; status dot distinguishes them.
   const tree = useMemo(
-    () => inHomeOrder(arrange(chat.withProjects(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? [], titles ? query : ""), s.state.pinned), home, titles ? query : ""),
+    () => chat.withSandboxes(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? []),
     [state, titles, query, s.state.pinned, s.sandboxes, home],
   );
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.

@@ -8,7 +8,7 @@ import { ACTIONS, type BindingId, FIXED, type Group, MAC, type NavEntry, type Na
 import { stateLabel, topicPlace, type Topic } from "../kit/models";
 import { chatNextWaiting } from "../kit/rust";
 import { groupTitle } from "../kit/sharing";
-import { type HistoryEntry, arrange, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
+import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable, snippet } from "../kit/search";
 import { type SwitcherEntry, chatVisit, projectVisit, rankSwitcher } from "../kit/switcher";
 import { above, foldTeams, isManager } from "../kit/teams";
@@ -139,7 +139,7 @@ export function ActionHint({ action, className }: { action: BindingId; className
 
 /** Chats in the list's order, exited ones too as the list shows them, members beneath their managers unless their team is folded. */
 export function orderedTopics(): string[] {
-  const tree = arrange(chat.tree(store.view, "", true), store.state.pinned);
+  const tree = chat.tree(store.view, "", true);
   const ids = [...(tree.master ? [tree.master.id] : []), ...tree.sections.flatMap((s) => (store.collapsedProjects.includes(s.id) ? [] : foldTeams(s.rows, store.foldedTeams).rows.map((r) => r.topic.id)))];
   return [...new Set(ids)];
 }
@@ -485,7 +485,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
   const all = useMemo(() => {
     void starting;
     const view = store.view;
-    const tree = chat.withProjects(chat.tree(view, "", true), view, sandboxes ?? []);
+    const tree = chat.withSandboxes(chat.tree(view, "", true), view, sandboxes ?? []);
     const seen = new Set<string>();
     const out: Choice[] = [];
     for (const topic of [...(tree.master ? [tree.master] : []), ...tree.sections.flatMap((s) => s.rows.map((r) => r.topic))]) {

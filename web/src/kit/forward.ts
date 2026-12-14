@@ -1,7 +1,7 @@
 // A plugin page's drafts (docs/dev/plugin-ui.md, `draft`): New agent's first
 // message, and Send to agent's chats to pick from and the composer it lands in.
 import * as chat from "./chatState";
-import { type Topic } from "./models";
+import { type Topic, topicPlace } from "./models";
 
 /** The first message a draft opens New agent with: the draft, then what was left typed, unless that already starts with it. */
 export function withDraft(kept: string, draft?: string): string {
@@ -18,18 +18,20 @@ export function draftAfter(existing: string, draft: string): string {
   return `${kept}\n\n${draft}`;
 }
 
-/** The live chats, as the chat list orders them, narrowed by its search: the Master first, then each project's. */
+/** The live chats, as the chat list orders them, those whose title, place, or project holds the query: the Master first, then each project's. */
 export function forwardChoices(state: chat.ChatState, query: string): { topic: Topic; project?: string }[] {
-  const tree = chat.tree(state, query.trim(), false);
+  const tree = chat.tree(state, "", false);
+  const q = query.trim().toLowerCase();
+  const holds = (topic: Topic, project = "") => !q || [topic.title, topicPlace(topic)?.full ?? "", project].some((text) => text.toLowerCase().includes(q));
   const seen = new Set<string>();
   const out: { topic: Topic; project?: string }[] = [];
-  if (tree.master) {
+  if (tree.master && holds(tree.master)) {
     seen.add(tree.master.id);
     out.push({ topic: tree.master });
   }
   for (const section of tree.sections) {
     for (const topic of section.topics) {
-      if (seen.has(topic.id) || topic.state === "exited") continue;
+      if (seen.has(topic.id) || topic.state === "exited" || !holds(topic, section.title)) continue;
       seen.add(topic.id);
       out.push({ topic, project: section.title });
     }

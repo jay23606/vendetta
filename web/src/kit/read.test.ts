@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../../../fixtures/kit/read.json";
 import * as chat from "./chatState";
 import type * as Wire from "./wire";
+import { served } from "../test/served";
 
 describe("Mark as Read", () => {
   it("covers each target recursively, each chat once", () => {
@@ -34,7 +35,7 @@ describe("Mark as Read", () => {
       queues: [],
     });
     expect(fixture.cases.length).toBeGreaterThan(0);
-    for (const c of fixture.cases) expect(chat.readCovers(state, c.chats, c.projects), c.name).toEqual(c.covers);
-    expect(chat.readAll(state), "mark all as read").toEqual(fixture.all.covers);
+    for (const c of fixture.cases) expect(chat.readCovers(served(state), c.chats, c.projects), c.name).toEqual(c.covers);
+    expect(chat.readAll(served(state)), "mark all as read").toEqual(fixture.all.covers);
   });
 });

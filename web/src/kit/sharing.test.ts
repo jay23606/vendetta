@@ -36,6 +36,7 @@ import {
 } from "./sharing";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
+import { served } from "../test/served";
 
 const topic = (fields: Partial<Wire.Topic> = {}): Wire.Topic => ({ id: "t1", title: "shopper", state: "idle", master: false, manager: false, read: "0", created_ms: 0, muted: false, kept: false, ephemeral: false, reload_pending: false, ...fields });
 
@@ -120,8 +121,8 @@ describe("groups", () => {
       { type: "topic", seq: 4, topic: topic({ id: "b", group: "g2", shared: wireShared() }) },
     ];
     for (const e of events) [state] = chat.apply(state, e);
-    const sections = chat.tree(state).sections;
-    expect(sections.map((s) => s.title).sort()).toEqual(["groceries", "groceries · Georgi"]);
+    const sections = chat.tree(served(state)).sections;
+    expect(sections.map((s) => s.title).sort()).toEqual(["Chats", "groceries", "groceries · Georgi"]);
     expect(sections.find((s) => s.title === "groceries · Georgi")?.group?.sharedBy).toBe("Georgi");
   });
 });

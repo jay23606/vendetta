@@ -4,6 +4,7 @@ import { RULE, chatMenu } from "./chatMenu";
 import { MEMBER_TAG_LENGTH, above, between, clip, foldTeams, inTeams, isManager, managerChoices, memberTags, teamSize, toggleFold } from "./teams";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
+import { served } from "../test/served";
 
 /** The manager a row is listed beneath, if any. */
 const rowManager = (row: chat.TreeRow) => (row.depth > 0 ? row.above?.at(-1) : undefined);
@@ -39,7 +40,7 @@ function world(change: (topics: Wire.Topic[]) => Wire.Topic[] = (t) => t): chat.
     root_read: "0",
     queues: [],
   });
-  return state;
+  return served(state);
 }
 
 /** Three levels: boss manages lead and w; lead manages a, b, and x. */
@@ -70,7 +71,7 @@ describe("teams in the tree", () => {
     expect(rows(sectionOf(tree, "shop"))).toEqual(["x", "cart"]);
     expect(sectionOf(tree, "shop")?.rows.map((r) => r.managedBy ?? null)).toEqual(["lead", null]);
     // The marks last through pins and a project page's split.
-    const pinned = chat.arrangeTree(tree, { projects: ["vendetta"] });
+    const pinned = chat.tree(served(world(), { projects: ["vendetta"] }));
     expect(sectionOf(pinned, "shop")?.rows[0]).toMatchObject({ managedBy: "lead" });
     expect(sectionOf(pinned, "vendetta")?.rows.find((r) => r.topic.id === "x")).toMatchObject({ elsewhere: true });
     expect(chat.liveAndEnded(sectionOf(tree, "shop")!.rows).live[0]).toMatchObject({ managedBy: "lead" });
@@ -78,7 +79,7 @@ describe("teams in the tree", () => {
 
   it("lists a project whose only agents run under a manager elsewhere, each managed by it", () => {
     const tree = chat.tree(world((topics) => topics.filter((t) => t.id !== "cart")));
-    expect(tree.sections.map((s) => s.title)).toEqual(["shop", "vendetta"]);
+    expect(tree.sections.map((s) => s.title)).toEqual(["Chats", "shop", "vendetta"]);
     expect(sectionOf(tree, "shop")?.rows.map((r) => [r.topic.id, r.managedBy])).toEqual([["x", "lead"]]);
   });
 
@@ -87,8 +88,9 @@ describe("teams in the tree", () => {
     const live = chat.tree(exited, "", false);
     expect(rows(sectionOf(live, "vendetta"))).toEqual(["c", "b", "a"]);
     expect(rows(sectionOf(live, "shop"))).toEqual(["x", "cart"]);
+    // A search keeps the manager above a matching member.
     const found = chat.tree(world(), "b");
-    expect(rows(sectionOf(found, "vendetta"))).toEqual(["b"]);
+    expect(rows(sectionOf(found, "vendetta"))).toEqual(["lead", "  b"]);
   });
 
   it("still nests beneath an exited manager while exited chats show, below the live rows", () => {
@@ -125,12 +127,13 @@ describe("teams in the tree", () => {
 
   it("lists a sub-manager whose manager is not shown at the top level, its own team still beneath it", () => {
     const state = world((topics) => [...topics.map((t) => (t.id === "lead" ? { ...t, managers: ["boss"] } : t)), topic("boss", "exited", "g1", { manager: true })]);
-    expect(rows(sectionOf(chat.tree(state, "", false), "vendetta"))).toEqual(["lead", "  x", "  b", "  a", "c"]);
+    // Its live sibling c sorts above the exited boss; x, shown at its own place in shop, shows once.
+    expect(rows(sectionOf(chat.tree(state, "", false), "vendetta"))).toEqual(["c", "lead", "  b", "  a"]);
     expect(rows(sectionOf(chat.tree(state), "vendetta"))).toEqual(["c", "boss", "  lead", "    x", "    b", "    a"]);
   });
 
   it("keeps a sub-manager's team beneath it when manually ordering one of its members first", () => {
-    const state = chat.withLists(nested(), { order: ["a", "x", "b"] });
+    const state = served(nested(), { order: ["a", "x", "b"] });
     const tree = chat.tree(state);
     expect(rows(sectionOf(tree, "vendetta"))).toEqual(["boss", "  lead", "    a", "    x", "    b", "  w", "c"]);
   });
@@ -142,8 +145,8 @@ describe("teams in the tree", () => {
   });
 
   it("puts manually ordered members and chats in their chosen order", () => {
-    expect(rows(sectionOf(chat.tree(chat.withLists(world(), { order: ["a", "x", "b"] })), "vendetta"))).toEqual(["lead", "  a", "  x", "  b", "c"]);
-    expect(rows(sectionOf(chat.tree(chat.withLists(world(), { order: ["c", "lead", "b", "a", "x"] })), "vendetta"))).toEqual(["c", "lead", "  b", "  a", "  x"]);
+    expect(rows(sectionOf(chat.tree(served(world(), { order: ["a", "x", "b"] })), "vendetta"))).toEqual(["lead", "  a", "  x", "  b", "c"]);
+    expect(rows(sectionOf(chat.tree(served(world(), { order: ["c", "lead", "b", "a", "x"] })), "vendetta"))).toEqual(["c", "lead", "  b", "  a", "  x"]);
   });
 
   it("keeps only some rows, a member without its manager among them at the top level", () => {
@@ -305,15 +308,19 @@ describe("team tags", () => {
   it("tags a sub-manager beneath its manager as Manager only, and with its manager's name where it stands alone", () => {
     const state = nested();
     expect(tagged(state, chat.tree(state), "vendetta")).toEqual(["boss [Manager]", "lead [Manager]", "x", "b", "a", "w", "c"]);
-    expect(tagged(state, chat.tree(state, "lead"), "vendetta")).toEqual(["lead [Manager] ↳ boss"]);
+    // A search keeps the managers above a match, and the match's team beneath it.
+    expect(tagged(state, chat.tree(state, "lead"), "vendetta")).toEqual(["boss [Manager]", "lead [Manager]", "x", "b", "a"]);
+    // Alone at the top level, with its manager hidden, it names its manager.
+    const alone = world((topics) => [...topics.map((t) => (t.id === "lead" ? { ...t, managers: ["boss"] } : t)), topic("boss", "exited", "g1", { manager: true, created_ms: 70 })]);
+    expect(tagged(alone, chat.tree(alone, "", false), "vendetta")).toContain("lead [Manager] ↳ boss");
   });
 
   it("tags managers always, and members only where they are not beneath their manager", () => {
     const state = world();
     expect(tagged(state, chat.tree(state), "vendetta")).toEqual(["lead [Manager]", "x", "b", "a", "c"]);
-    // A search that leaves the manager out lists its members on their own, tagged.
+    // A search keeps the manager above its matching member, which it is beneath, untagged.
     const found = chat.tree(state, "b");
-    expect(tagged(state, found, "vendetta")).toEqual(["b ↳ lead"]);
+    expect(tagged(state, found, "vendetta")).toEqual(["lead [Manager]", "b"]);
     // Live rows without an exited manager: the members stand alone, tagged.
     const exited = world((t) => t.map((x) => (x.id === "lead" ? { ...x, state: "exited" } : x)));
     expect(tagged(exited, chat.tree(exited, "", false), "vendetta")).toEqual(["c", "b ↳ lead", "a ↳ lead"]);

@@ -1242,6 +1242,82 @@ pub fn logins_models(options: &str, provider: &str, login: &str, source: &str) -
         .unwrap_or_default()
 }
 
+/// The list a server sends, for a test server (the web's mock):
+/// `{chats: [{id, group?, master, managers, createdMs, declared, exited}],
+/// groups: [[id, title]], order, pinned, projects, empty: [[id, title]]}` in,
+/// the wire `list` out.
+#[wasm_bindgen(js_name = listOrder)]
+pub fn list_order(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Chat {
+        id: String,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        master: bool,
+        #[serde(default)]
+        managers: Vec<String>,
+        #[serde(default)]
+        created_ms: i64,
+        #[serde(default)]
+        declared: bool,
+        #[serde(default)]
+        exited: bool,
+    }
+    #[derive(serde::Deserialize)]
+    struct Input {
+        #[serde(default)]
+        chats: Vec<Chat>,
+        #[serde(default)]
+        groups: Vec<(String, String)>,
+        #[serde(default)]
+        order: Vec<String>,
+        #[serde(default)]
+        pinned: Vec<String>,
+        #[serde(default)]
+        projects: Vec<String>,
+        #[serde(default)]
+        empty: Vec<(String, String)>,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    let chats: Vec<vendetta_list_order::Chat> = input
+        .chats
+        .iter()
+        .map(|c| vendetta_list_order::Chat {
+            id: &c.id,
+            group: c.group.as_deref(),
+            master: c.master,
+            managers: c.managers.iter().map(String::as_str).collect(),
+            created_ms: c.created_ms,
+            declared: c.declared,
+            exited: c.exited,
+        })
+        .collect();
+    fn pairs(list: &[(String, String)]) -> Vec<(&str, &str)> {
+        list.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect()
+    }
+    fn strs(list: &[String]) -> Vec<&str> {
+        list.iter().map(String::as_str).collect()
+    }
+    let (groups, empty) = (pairs(&input.groups), pairs(&input.empty));
+    let (order, pinned, projects) = (
+        strs(&input.order),
+        strs(&input.pinned),
+        strs(&input.projects),
+    );
+    let inputs = vendetta_list_order::Inputs {
+        groups: &groups,
+        order: &order,
+        pinned: &pinned,
+        projects: &projects,
+        empty: &empty,
+    };
+    serde_json::to_string(&crate::chat_list::compute(&chats, &inputs)).unwrap_or_default()
+}
+
 /// The list with chats hidden (docs/app-protocol.md, Chat list):
 /// `{list, hidden: [topic], groups: {topic: group}}` in, the wire `list` out.
 #[wasm_bindgen(js_name = listShown)]
