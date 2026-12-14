@@ -39,6 +39,54 @@ vendetta_instance::instance_local! {
     /// Numbers each connection, so the one that reported a dictation owns it.
     static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 }
+vendetta_instance::instance_local! {
+    /// The call each connection is answering, with its caller's pid and when
+    /// it began: a stop held up by one names it.
+    static UNDER_WAY: Mutex<BTreeMap<u64, (String, u32, Instant)>> =
+        Mutex::new(BTreeMap::new());
+}
+/// How long a stop waits on the control server before it names the calls
+/// still under way.
+const SLOW_STOP: Duration = Duration::from_secs(1);
+
+/// A call under way on `connection`, listed until it is answered.
+struct UnderWay(u64);
+
+impl UnderWay {
+    fn begin(connection: u64, method: &str, pid: u32) -> Self {
+        UNDER_WAY
+            .lock()
+            .unwrap()
+            .insert(connection, (method.to_owned(), pid, Instant::now()));
+        Self(connection)
+    }
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        UNDER_WAY.lock().unwrap().remove(&self.0);
+    }
+}
+
+/// Each call under way: its method, its caller's pid and program, and for how long.
+fn under_way() -> Vec<String> {
+    UNDER_WAY
+        .lock()
+        .unwrap()
+        .values()
+        .map(|(method, pid, since)| {
+            let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            format!(
+                "{method} from pid {pid} {}for {:.1} s",
+                match program.trim() {
+                    "" => String::new(),
+                    program => format!("({program}) "),
+                },
+                since.elapsed().as_secs_f64()
+            )
+        })
+        .collect()
+}
 /// Files are stat'ed every tick, and as soon as a live agent's transcript or
 /// a status record is written (see [`vendetta_base::file_wake`]), at most once
 /// per [`WAKE_GAP`]. Native helpers rewrite their records several times a
@@ -684,7 +732,19 @@ impl Drop for Server {
         for (_, stream) in self.connections.lock().unwrap().drain() {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
+        let started = std::time::Instant::now();
+        let mut named = false;
         for thread in self.threads.drain(..) {
+            while !named && !thread.is_finished() {
+                if started.elapsed() >= SLOW_STOP {
+                    named = true;
+                    for call in under_way() {
+                        eprintln!("Stopping: waiting on the control call {call}");
+                    }
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
             let _ = thread.join();
         }
         let _ = fs::remove_file(&self.path);
@@ -1074,6 +1134,7 @@ fn serve_connection(
             let Frame::Request { id, method, params } = frame else {
                 bail!("Control clients may only send requests");
             };
+            let _under_way = UnderWay::begin(connection, &method, peer.pid);
             // The coordinator's proxies ask what this worker's own would,
             // answered as theirs (docs/dev/coordinator-proxies.md).
             let (method, params, as_proxy) = if method == "proxy_call" {

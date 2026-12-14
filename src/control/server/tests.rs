@@ -1299,3 +1299,23 @@ fn list_order_answers_any_client() {
         json!({"sections": []})
     );
 }
+
+#[test]
+fn a_call_under_way_is_named_until_it_is_answered() {
+    let pid = std::process::id();
+    {
+        let _call = UnderWay::begin(u64::MAX, "slow_method", pid);
+        let named = under_way();
+        assert!(
+            named
+                .iter()
+                .any(|call| call.starts_with(&format!("slow_method from pid {pid} ("))),
+            "{named:?}"
+        );
+    }
+    assert!(
+        !under_way()
+            .iter()
+            .any(|call| call.starts_with("slow_method"))
+    );
+}
