@@ -20,7 +20,7 @@ use std::{
 use super::Kit;
 use crate::wire::{HistoryContent, HistoryEntry, ToolCall};
 use crate::{
-    MAX_IMAGE_BASE64_BYTES, MAX_IMAGES, MAX_SCAN_BYTES, ParseContext, ProgressBlocks, TurnEvent,
+    MAX_IMAGE_BASE64_BYTES, MAX_IMAGES, MAX_SCAN_BYTES, ParseContext, ProgressItem, TurnEvent,
     hash_bytes, same_blob_metadata,
 };
 use vendetta_protocol::{
@@ -460,21 +460,16 @@ fn scan_history(
     Ok(entries)
 }
 
-/// A record's readable thinking blocks, in order: OMP/Claude thinking text and
-/// Codex reasoning summaries, never encrypted or redacted reasoning or signatures.
+/// A record's readable thinking blocks, in order: OMP/Claude/agy thinking text
+/// and Codex reasoning summaries, never encrypted or redacted reasoning or signatures.
 fn history_thinking(provider: &Kit, value: &Value) -> Vec<String> {
-    let Some(blocks) = provider.progress_blocks(value) else {
-        return Vec::new();
-    };
-    if blocks.thinking_type.is_empty() {
-        return Vec::new();
-    }
-    blocks
-        .blocks
-        .iter()
-        .filter(|block| block["type"] == blocks.thinking_type)
-        .filter_map(|block| block[blocks.thinking_field].as_str())
-        .map(str::trim)
+    provider
+        .progress_items(value)
+        .into_iter()
+        .filter_map(|item| match item {
+            ProgressItem::Thinking(part) => Some(part.trim()),
+            ProgressItem::Commentary(_) => None,
+        })
         .filter(|text| !text.is_empty())
         .map(str::to_owned)
         .collect()
@@ -482,16 +477,13 @@ fn history_thinking(provider: &Kit, value: &Value) -> Vec<String> {
 
 /// What the agent wrote between steps: commentary text only, never reasoning or tools.
 fn history_response(provider: &Kit, value: &Value) -> Option<String> {
-    let blocks = provider.progress_blocks(value)?;
-    if !blocks.commentary || blocks.text_type.is_empty() {
-        return None;
-    }
-    let text = blocks
-        .blocks
-        .iter()
-        .filter(|block| block["type"] == blocks.text_type)
-        .filter_map(|block| block["text"].as_str())
-        .map(str::trim)
+    let text = provider
+        .progress_items(value)
+        .into_iter()
+        .filter_map(|item| match item {
+            ProgressItem::Commentary(part) => Some(part.trim()),
+            ProgressItem::Thinking(_) => None,
+        })
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
@@ -1168,23 +1160,10 @@ fn progress_turn(provider: &Kit, value: &Value, offset: u64, cursor: &mut Progre
 }
 
 fn append_progress(provider: &Kit, value: &Value, text: &mut String, selected: ProgressContent) {
-    let Some(ProgressBlocks {
-        blocks,
-        text_type,
-        thinking_type,
-        thinking_field,
-        commentary,
-    }) = provider.progress_blocks(value)
-    else {
-        return;
-    };
     let mut commentary_started = false;
-    for block in blocks {
-        if selected.reasoning && !thinking_type.is_empty() && block["type"] == thinking_type {
-            if let Some(part) = block[thinking_field]
-                .as_str()
-                .filter(|part| !part.is_empty())
-            {
+    for item in provider.progress_items(value) {
+        match item {
+            ProgressItem::Thinking(part) if selected.reasoning && !part.is_empty() => {
                 let part = agent_text(part);
                 if selected.separate_responses {
                     append_progress_thinking(text, &part);
@@ -1193,24 +1172,22 @@ fn append_progress(provider: &Kit, value: &Value, text: &mut String, selected: P
                 }
                 commentary_started = false;
             }
-        } else if selected.commentary
-            && commentary
-            && block["type"] == text_type
-            && let Some(part) = block["text"].as_str().filter(|part| !part.is_empty())
-        {
-            if !commentary_started {
-                // Include separators in deltas across successive polls too.
-                append_progress_suffix(
-                    text,
-                    if selected.separate_responses {
-                        "\n\n\u{2029}"
-                    } else {
-                        "\n\n"
-                    },
-                );
-                commentary_started = true;
+            ProgressItem::Commentary(part) if selected.commentary && !part.is_empty() => {
+                if !commentary_started {
+                    // Include separators in deltas across successive polls too.
+                    append_progress_suffix(
+                        text,
+                        if selected.separate_responses {
+                            "\n\n\u{2029}"
+                        } else {
+                            "\n\n"
+                        },
+                    );
+                    commentary_started = true;
+                }
+                append_progress_suffix(text, &agent_text(part));
             }
-            append_progress_suffix(text, &agent_text(part));
+            _ => {}
         }
     }
 }

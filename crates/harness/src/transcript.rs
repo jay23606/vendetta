@@ -20,6 +20,15 @@ pub struct ProgressBlocks<'a> {
     pub commentary: bool,
 }
 
+/// One piece of user-visible progress from a transcript record, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressItem<'a> {
+    /// Readable thinking or reasoning summary.
+    Thinking(&'a str),
+    /// Interim assistant text between tool calls.
+    Commentary(&'a str),
+}
+
 /// Position and size limits for parsing one record into a message.
 pub struct ParseContext<'a> {
     pub line_start: u64,
