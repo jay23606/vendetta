@@ -128,7 +128,18 @@ fn run(arguments: &[&str]) -> Option<String> {
         .env(vendetta_protocol::INTERNAL_ENV, "1")
         .current_dir(std::env::temp_dir());
     // A probe takes about 256 MB: in a scope of its own, not the worker's service.
-    let mut child = vendetta_instance::own_unit(command, "agy-probe")
+    let mut command = vendetta_instance::own_unit(command, "agy-probe");
+    // It ends with the plugin: left running, it writes into the state the worker leaves.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
