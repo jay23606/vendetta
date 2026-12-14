@@ -204,6 +204,10 @@ impl Plugin for Agy {
         Some(screen::interrupt_step(screen))
     }
 
+    fn clear_key(&self, screen: &str) -> Option<String> {
+        blocker::clear_key(screen)
+    }
+
     fn typed(&self, screen: &str, text: &str) -> Option<vendetta_harness::native::Typed> {
         screen::typed(screen, text)
     }

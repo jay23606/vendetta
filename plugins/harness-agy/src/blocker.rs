@@ -92,6 +92,21 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
 
 use crate::screen::is_rule;
 
+/// The key that skips agy's feedback survey (`0`) while it holds the prompt
+/// of an agent at rest: its footer names no turn running. Mid-turn it stays,
+/// a send held with its reason (`SURVEY_SHOWN`).
+pub(crate) fn clear_key(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let bottom = lines.len().saturating_sub(6);
+    let footer: String = lines.last()?.split_whitespace().collect();
+    let running = footer.starts_with("esctocancel") || footer.contains("editqueuedmessage");
+    (!running && lines[bottom..].iter().any(|line| line.contains(SURVEY))).then(|| "0".into())
+}
+
 /// A numbered option: `> 1. Label`, its cursor optional.
 fn option(line: &str) -> Option<(usize, DialogOption)> {
     let line = line.trim_start();
@@ -233,6 +248,23 @@ mod tests {
             );
             assert_eq!(crate::screen::screen_status(screen), None);
         }
+    }
+
+    /// At rest, a send first skips the survey with `0`; mid-turn it is left
+    /// alone; with no survey there is nothing to clear.
+    #[test]
+    fn only_a_survey_at_rest_is_skipped() {
+        let idle = include_str!("screens/n45-survey-idle.txt");
+        assert_eq!(clear_key(idle).as_deref(), Some("0"));
+        assert_eq!(
+            clear_key(include_str!("screens/n45-survey-working.txt")),
+            None
+        );
+        let queued = idle.replace("? for shortcuts", "  Press up to edit queued message");
+        assert_eq!(clear_key(&queued), None);
+        assert_eq!(clear_key(include_str!("screens/n-tasks.txt")), None);
+        assert_eq!(clear_key(include_str!("screens/n33-joined.txt")), None);
+        assert_eq!(clear_key(""), None);
     }
 
     #[test]

@@ -3748,6 +3748,11 @@ impl Control {
                 && inspection
                     .as_ref()
                     .is_some_and(|inspection| inspection.text_supported));
+        // What holds an idle prompt and decides nothing (agy's feedback
+        // survey) is cleared by its harness's key first.
+        if !native {
+            vendetta_agents::agents::dialogs::clear_prompt(&agent, pane.as_ref(), &*self.terminals);
+        }
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree); native input goes.
         if !native

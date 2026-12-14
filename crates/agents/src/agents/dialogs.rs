@@ -90,6 +90,43 @@ pub fn settled_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) 
     Some(blocker)
 }
 
+/// Clears what holds the agent's idle prompt before input is typed, by the
+/// key its harness names for that screen, one that decides nothing for the
+/// owner (agy's feedback survey: `0` skips it); waits until its screen holds
+/// nothing. Whether a key was pressed.
+pub fn clear_prompt(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> bool {
+    let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
+        return false;
+    };
+    let clear_key = |screen: &str| {
+        crate::agents::harness_link::link(agent.provider.as_str())
+            .ok()?
+            .get()
+            .clear_key(screen)
+            .ok()
+            .flatten()
+    };
+    let Some(key) = host
+        .capture(pane, 0)
+        .ok()
+        .and_then(|screen| clear_key(&screen))
+    else {
+        return false;
+    };
+    if host
+        .pin(pane)
+        .and_then(|input| input.key(press(&key)))
+        .is_err()
+    {
+        return false;
+    }
+    let deadline = Instant::now() + CLOSE_WAIT;
+    while pane_blocker(agent, Some(pane), host).is_some() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
 /// How long apart a blocker is read again before it counts.
 const SETTLE: Duration = Duration::from_millis(250);
 

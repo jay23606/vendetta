@@ -31,16 +31,16 @@ The owner's rules: change them only when asked; add new ones here.
 - Dead `vendetta://` links go back once (`executionNum` 0; `continuationActive` stays false
   across agy's blocks); the reader skips the final for the `SYSTEM_MESSAGE` agy writes.
 - A written `vendetta.toml` is checked (`check_project_file`, 3 s); its error replaces the
-  tool's result (agy gives hooks none to add to).
+  tool's result.
 - agy runs `SessionStart` and writes its transcript only with its first prompt, so it
   declares `idle_until_recorded` and `defers_baseline`.
 - A screen without agy's prompt box (blank, "Signing in") reads "Starting": nothing is typed
-  before the prompt draws (input then is lost). The Auto-mode banner holds nothing. A view with
+  before the prompt draws. The Auto-mode banner holds nothing. A view with
   a `Keyboard:` line (`/tasks`, `?`) takes keys, not text; Esc closes it.
 - Questions and permission prompts are answered from the screen (`blocker`) by the owner
   alone, by the option's digit; `question_pending` stays false. agy has no permission event, so
   it declares `screen_prompts` (`docs/protocol.md`).
-- Its feedback survey holds sends; never Esc it (ends a turn).
+- A send skips its feedback survey with `0` at rest; mid-turn it holds sends; never Esc
 - An interrupt runs no hook: one mid-step leaves a `CANCELED` record; otherwise the pane read
   makes it idle once the footer shows no turn or task. agy may end a turn idle with a task
   running, so a quiet idle or waiting agent's pane is read every 10 s too.
@@ -49,8 +49,7 @@ The owner's rules: change them only when asked; add new ones here.
   The call answers after the first key, the rest on their own thread; none typed refuses it.
 - A typed prompt is confirmed on the screen (`typed`: the newest `>` prompt, a line of a
   joined one, or a `▸` queued one, cut with `...` in a narrow pane, counted against those
-  before); still in the prompt it gets
-  Enter once more; else the send is an error, never `submitted`. Queued prompts run joined line
+  before); still in the prompt it gets Enter once more; else the send is an error, never `submitted`. Queued prompts run joined line
   by line (`joins_queued`): each reads delivered; the apps show no extra bubble for the join.
 - A command (`/model`, `/effort`) shows its name, agy's answer under it: "Invalid …" makes it
   an error with agy's words, never `changed`. A model id naming its effort

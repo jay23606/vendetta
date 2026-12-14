@@ -281,6 +281,13 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// The key that clears what holds the agent's idle prompt on `screen`
+    /// (plain text) before input is typed, where pressing it decides nothing
+    /// for the owner (agy's feedback survey: `0` skips it); `None` otherwise.
+    fn clear_key(&self, _screen: &str) -> Option<String> {
+        None
+    }
+
     /// Where `text`, just typed into the agent's prompt and submitted, is on
     /// `screen` (plain text); `None` when the harness cannot tell, and the
     /// worker trusts the keys took.

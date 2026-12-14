@@ -91,6 +91,11 @@ pub trait Harness: Send + Sync {
     fn interrupt_step(&self, _screen: &str) -> Result<Option<crate::native::InterruptStep>> {
         unsupported("interrupt_step")
     }
+    /// The key that clears what holds the agent's idle prompt on `screen`
+    /// before input is typed, deciding nothing; `None` when nothing does.
+    fn clear_key(&self, _screen: &str) -> Result<Option<String>> {
+        unsupported("clear_key")
+    }
     /// Where `text`, just submitted into the agent's prompt, is on `screen`;
     /// `None` when the harness cannot tell.
     fn typed(&self, _screen: &str, _text: &str) -> Result<Option<crate::native::Typed>> {

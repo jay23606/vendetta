@@ -161,7 +161,8 @@ unknown and it takes no remote input. Codex falls back to its rollout files.
   Its questions and permission prompts are answered from the apps. agy runs only Google
   models, on its own login. Agents Vendetta launches have their folder added to agy's
   `trustedWorkspaces`, and its feedback survey turned off (`showFeedbackSurvey: false`) unless
-  you set it: shown in place of the prompt, it holds every message until answered.
+  you set it. If agy shows it anyway, a message skips it once the turn has ended; mid-turn the
+  message waits and says why.
 
 `vendetta uninstall NAME` takes one out again: its hooks, extension, or Mod. The
 provider's other hooks and settings stay.
