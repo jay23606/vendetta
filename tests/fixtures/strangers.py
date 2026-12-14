@@ -20,7 +20,7 @@ def _describe(pid):
         try:
             environment = dict(entry.split(b'=', 1) for entry in (folder / 'environ').read_bytes().split(b'\0')
                                if b'=' in entry)
-            keys = {key.decode(): environment.get(key.encode(), b'').decode(errors='replace')
+            keys = {key: environment.get(key.encode(), b'').decode(errors='replace')
                     for key in ('HOME', 'XDG_STATE_HOME', 'VENDETTA_INTERNAL')}
         except OSError as error:
             keys = repr(error)
