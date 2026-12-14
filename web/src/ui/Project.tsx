@@ -130,7 +130,7 @@ export function Project({ project }: { project: string }) {
     <main className="screen screen--project" aria-label={project}>
       <header className="screen__head">
         <ProjectTile project={project} className="screen__tile" />
-        <h1>{project}</h1>
+        <h1>{name}</h1>
         <span className="screen__spacer" />
         {/* Wider than a phone, each action is a button of its own. */}
         {!(phone && !sharedBy) && (

@@ -8,7 +8,8 @@ export function served(state: chat.ChatState, inputs: { order?: string[]; pinned
   const chats = Object.values(state.topics).map((t) => ({ id: t.id, group: t.group ?? null, master: t.master, managers: t.managers ?? [], createdMs: t.createdMs, declared: !!t.declared, exited: t.state === "exited" }));
   const groups = Object.values(state.groups).map((g) => [g.id, g.name]);
   const own = Object.values(state.groups).find((g) => !g.sharedBy && g.name === CHATS);
-  const empty = [[own?.id ?? "chats", CHATS], ...(inputs.empty ?? [])];
-  const list = JSON.parse(kit.listOrder(JSON.stringify({ chats, groups, order: inputs.order ?? [], pinned: inputs.pinned ?? state.pinned.agents, projects: inputs.projects ?? state.pinned.projects, empty }))) as chat.ChatState["list"];
+  const chatsId = own?.id ?? "chats";
+  const empty = [[chatsId, CHATS], ...(inputs.empty ?? [])];
+  const list = JSON.parse(kit.listOrder(JSON.stringify({ chats, groups, order: inputs.order ?? [], pinned: inputs.pinned ?? state.pinned.agents, projects: inputs.projects ?? state.pinned.projects, empty, chatsId }))) as chat.ChatState["list"];
   return { ...state, list };
 }

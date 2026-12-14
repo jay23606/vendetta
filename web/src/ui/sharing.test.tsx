@@ -55,13 +55,15 @@ describe("a project shared with this person", () => {
   test("is one project in the projects view, its exited conversations history alone lists counted there", async () => {
     const { user } = await open();
     await user.click(within(screen.getByRole("radiogroup", { name: "Layout" })).getByRole("radio", { name: "Projects" }));
-    const names = (re: RegExp) => all(".sidebar .project-row .row__title").filter((el) => re.test(el.textContent ?? ""));
-    await waitFor(() => expect(names(/^trip · Boris$/)).toHaveLength(1));
+    // A project's row: its own name, with its sharer's mark beside it when another person shares it, as on iOS.
+    const names = (name: string, by?: string) =>
+      all(".sidebar .project-row").filter((row) => row.querySelector(".row__title")?.textContent === name && (row.querySelector(".shared-mark__by")?.textContent ?? undefined) === by);
+    await waitFor(() => expect(names("trip", "Boris")).toHaveLength(1));
     // History loaded: this person's own recipes, only history knows, stays apart from Ana's.
-    await waitFor(() => expect(names(/^recipes$/)).toHaveLength(1));
-    expect(names(/^recipes · Ana$/)).toHaveLength(1);
-    expect(names(/^trip$/)).toHaveLength(0);
-    const trip = names(/^trip · Boris$/)[0].closest<HTMLElement>(".project-row")!;
+    await waitFor(() => expect(names("recipes")).toHaveLength(1));
+    expect(names("recipes", "Ana")).toHaveLength(1);
+    expect(names("trip")).toHaveLength(0);
+    const trip = names("trip", "Boris")[0];
     await waitFor(() => expect(trip.querySelector(".state-counts")).toHaveAttribute("aria-label", expect.stringMatching(/1 exited$/)));
     // Entered, its exited conversation is there to resume.
     await user.click(trip.querySelector<HTMLElement>(".row__link")!);
@@ -339,7 +341,10 @@ describe("shares", () => {
 
   test("a received project is its own group with its sharer; its chats take prompts and new agents", async () => {
     const { user } = await open("#/topic/ts1");
-    await waitFor(() => expect(within(document.querySelector<HTMLElement>(".sidebar")!).getAllByText("recipes · Ana").length).toBeGreaterThan(0));
+    // Listed by its own name, its sharer's mark beside it.
+    const header = () => document.querySelector<HTMLElement>('.sidebar .project[data-project="recipes · Ana"]');
+    await waitFor(() => expect(header()?.querySelector(".project__name")).toHaveTextContent(/^recipes$/));
+    expect(header()!.querySelector(".shared-mark")).toHaveTextContent("Ana");
     await waitFor(() => expect(head().getByText("Shared by Ana")).toBeInTheDocument());
     expect(head().queryByText(/Collaborator|Viewer/)).toBeNull();
     await waitFor(() => expect(document.querySelector(".chat__column .bubble--origin")).toHaveTextContent("Ana"));
@@ -389,7 +394,7 @@ describe("shares", () => {
     await mock("/sharing/peer?name=ana&state=unreachable");
     await waitFor(() => expect(plus()).toBeNull());
     expect(shortcut()).toBeNull();
-    const project = all(".sidebar .project").find((el) => el.textContent?.includes("recipes · Ana"))!;
+    const project = document.querySelector<HTMLElement>('.sidebar .project[data-project="recipes · Ana"]')!;
     await user.click(within(project).getByRole("button", { name: "Actions for recipes · Ana" }));
     await screen.findAllByRole("menuitem");
     expect(screen.queryByRole("menuitem", { name: "New agent here" })).toBeNull();

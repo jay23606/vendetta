@@ -9,7 +9,7 @@ type User = Awaited<ReturnType<typeof openApp>>["user"];
 const context = () => document.documentElement.dataset.context ?? null;
 /** The project bar's colour, as its classes and style give it. */
 const bar = (project: string) => {
-  const el = all(".project").find((p) => p.querySelector(".project__name")?.textContent === project)?.querySelector(".q-pbar");
+  const el = all(".project").find((p) => p.dataset.project === project)?.querySelector(".q-pbar");
   if (!el) throw new Error(`no bar for ${project}`);
   return `${el.className}|${el.getAttribute("style") ?? ""}`;
 };

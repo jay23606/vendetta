@@ -20,7 +20,7 @@ import { ConnectionBanner } from "./Bars";
 import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, UnreadBadge, cx, separator, useMenu, StateGlyph, TintedStatus, UnreadDot, ProjectBar, ProjectTile, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor, WorkerMark } from "./common";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
-import { SandboxDialog, useSharedStart } from "./Sharing";
+import { ProjectName, SandboxDialog, useSharedStart } from "./Sharing";
 import { groupTitle } from "../kit/sharing";
 import { AddToManagerDialog } from "./AddToManagerDialog";
 import { useFlip } from "./flip";
@@ -180,7 +180,7 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
       </button>
       <a className="project__toggle" href={`#/${routePath({ kind: "project", project: section.title })}`} title="Open the project with all its agents" aria-current={current ? "page" : undefined}>
         <ProjectBar project={section.title} />
-        <span className="project__name">{section.title}</span>
+        <ProjectName title={section.title} group={section.group} className="project__name" />
         {fleet && <WorkerMark workers={topicWorkers(section.topics)} className="project__sandbox" />}
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && !simple && <FileNeedTag need={summary.fileNeed} />}
@@ -247,7 +247,7 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
         <span className="row__body">
           <span className="row__top">
             {summary.unread > 0 && <UnreadDot />}
-            <span className="row__title">{summary.name}</span>
+            <ProjectName title={summary.name} group={group} className="row__title" />
             {summary.section?.status ? <ProjectStatusTag status={summary.section.status} /> : sandbox && <SandboxMark sandbox={sandbox} named={false} className="row__sandbox" />}
             <WorkerMark workers={workers} className="row__sandbox" />
             {summary.fileNeed && <FileNeedTag need={summary.fileNeed} />}
@@ -583,7 +583,7 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
         </button>
         <a className="project__toggle" href={`#/${routePath({ kind: "project", project: summary.name })}`} title="Open the project with all its agents">
           <ProjectBar project={summary.name} />
-          <span className="project__name">{summary.name}</span>
+          <ProjectName title={summary.name} group={summary.section?.group} className="project__name" />
           {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
           {/* Its rows leave the sandbox to this header, as the tree's project header does. */}
           {summary.section?.group?.sandbox && <SandboxMark sandbox={summary.section.group.sandbox} named={false} className="project__sandbox" />}

@@ -19,15 +19,19 @@ let fixed: J | undefined;
 
 let sent = "";
 
+/** The Chats section's ID: this person's Chats group's, else the worker's. */
+const chatsId = () => groups.find((g) => !g.shared_by && g.name === "Chats")?.id ?? "chats";
+
 /** Projects home lists though they have no chats, `[id, title]`, as the plugin orders them. */
 function empty(history: () => J[]): [string, string][] {
   const own = (name: string) => groups.find((g) => !g.shared_by && g.name === name)?.id ?? `project:${name}`;
   const byName = [...groups].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const out: [string, string][] = [[own("Chats") === "project:Chats" ? "chats" : own("Chats"), "Chats"]];
+  const out: [string, string][] = [[chatsId(), "Chats"]];
   for (const g of byName) if (g.shared_by) out.push([g.id, g.name]);
   for (const name of sharing.sandboxNames()) out.push([own(name), name]);
   for (const g of byName) if (!g.shared_by) out.push([g.id, g.name]);
-  const exited = history().filter((e) => e.state === "exited" && !e.topic && e.project).sort((a, b) => b.updated_ms - a.updated_ms);
+  // The worker's own history: another person's shared conversations are not in it.
+  const exited = history().filter((e) => e.state === "exited" && !e.topic && e.project && !e.shared).sort((a, b) => b.updated_ms - a.updated_ms);
   for (const name of new Set(exited.map((e) => e.project as string))) out.push([own(name), name]);
   for (const name of new Set(projectFiles.map((f) => f.project as string))) out.push([own(name), name]);
   return out;
@@ -46,7 +50,7 @@ export function computeList(): J {
     exited: shownState(t) === "exited",
   }));
   return JSON.parse(
-    listOrder(JSON.stringify({ chats, groups: groups.map((g) => [g.id, g.name]), order: manualOrder, pinned: pinned.agents, projects: pinned.projects, empty: empty(historyEntries) })),
+    listOrder(JSON.stringify({ chats, groups: groups.map((g) => [g.id, g.name]), order: manualOrder, pinned: pinned.agents, projects: pinned.projects, empty: empty(historyEntries), chatsId: chatsId() })),
   ) as J;
 }
 

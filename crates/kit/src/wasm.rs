@@ -1244,7 +1244,8 @@ pub fn logins_models(options: &str, provider: &str, login: &str, source: &str) -
 
 /// The list a server sends, for a test server (the web's mock):
 /// `{chats: [{id, group?, master, managers, createdMs, declared, exited}],
-/// groups: [[id, title]], order, pinned, projects, empty: [[id, title]]}` in,
+/// groups: [[id, title]], order, pinned, projects, empty: [[id, title]],
+/// chatsId}` in,
 /// the wire `list` out.
 #[wasm_bindgen(js_name = listOrder)]
 pub fn list_order(json: &str) -> String {
@@ -1279,6 +1280,9 @@ pub fn list_order(json: &str) -> String {
         projects: Vec<String>,
         #[serde(default)]
         empty: Vec<(String, String)>,
+        /// The Chats section's ID.
+        #[serde(rename = "chatsId")]
+        chats_id: String,
     }
     let Ok(input) = serde_json::from_str::<Input>(json) else {
         return "{}".to_owned();
@@ -1314,6 +1318,7 @@ pub fn list_order(json: &str) -> String {
         pinned: &pinned,
         projects: &projects,
         empty: &empty,
+        chats: &input.chats_id,
     };
     serde_json::to_string(&crate::chat_list::compute(&chats, &inputs)).unwrap_or_default()
 }

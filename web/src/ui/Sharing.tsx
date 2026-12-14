@@ -1,9 +1,9 @@
 // Sandbox projects and shares: the sandbox panel, new sandbox projects
 // with their jobs, and the marks shared chats carry (docs/app-protocol.md).
-import { ArrowLeftRight, ArrowUpCircle, Check, Container, Download, FolderGit2, GitBranch, LogOut, Play, RefreshCw, RotateCw, Share2, Square, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Users, ArrowUpCircle, Check, Container, Download, FolderGit2, GitBranch, LogOut, Play, RefreshCw, RotateCw, Share2, Square, Trash2, X } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import type { AgentSandbox } from "../kit/models";
+import type { AgentSandbox, ProjectGroup } from "../kit/models";
 import { shortPath } from "../kit/launch";
 import {
   type SandboxHost,
@@ -40,14 +40,14 @@ import { ShareProject } from "./People";
 
 // MARK: Marks
 
-/** A chat or project another person shares: "⇄ Georgi", dimmed while their Vendetta is out of reach. */
+/** A chat or project another person shares: two people and their name, as iOS shows it, dimmed while their Vendetta is out of reach. */
 export function SharedMark({ shared, className }: { shared?: SharedFrom; className?: string }) {
   if (!shared) return null;
   const down = shared.state !== "linked";
   const title = kit.sharingAccessibility(shared.by, !down);
   return (
     <span className={cx("shared-mark", down && "is-down", className)} title={title} aria-label={title} role="img">
-      <ArrowLeftRight size={11} aria-hidden />
+      <Users size={11} fill="currentColor" aria-hidden />
       <span className="shared-mark__by">{shared.by}</span>
     </span>
   );
@@ -63,6 +63,22 @@ export function SharesMark({ shares, className }: { shares?: ShareTo[]; classNam
       <Share2 size={11} aria-hidden />
       <span className="shared-mark__by">{count}</span>
     </span>
+  );
+}
+
+/**
+ * A project's name as its list shows it, as iOS's group mark: a shared one by its own name with its
+ * sharer's mark beside it; one this person shares, with how many see it. `title` is its key in the list.
+ */
+export function ProjectName({ title, group, className }: { title: string; group?: ProjectGroup; className?: string }) {
+  const received = useReceived(group?.sharedBy ? group.id : undefined);
+  const given = useApp((s) => s.state.shares?.given);
+  const sharing = useMemo(() => (group && !group.sharedBy && group.sandbox ? (given ?? []).filter((s) => s.project === group.name).map((s) => ({ id: s.id, name: s.name })) : []), [group, given]);
+  return (
+    <>
+      <span className={className}>{group?.sharedBy ? group.name : title}</span>
+      {group?.sharedBy ? <SharedMark shared={{ by: group.sharedBy, state: received?.state ?? "linked" }} className="project__shared" /> : <SharesMark shares={sharing} className="project__shared" />}
+    </>
   );
 }
 
