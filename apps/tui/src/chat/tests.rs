@@ -2040,6 +2040,17 @@ fn the_lists_order_holds_still_just_after_a_key_in_it() {
     view.relist();
     assert_eq!(view.rows, shown);
     assert!(view.held);
+    // A chat whose band changed (its agent exited) is still the same chat: held in place.
+    let index = shown.iter().position(|row| row.topic().is_some()).unwrap();
+    let mut banded = shown.clone();
+    if let list::Row::Chat { band, .. } = &mut banded[index] {
+        *band = Some(vendetta_app_wire::ListBand::Exited);
+    }
+    view.rows = banded.clone();
+    view.relist();
+    assert_eq!(view.rows.len(), banded.len());
+    assert!(view.rows.iter().zip(&banded).all(|(a, b)| a.same_place(b)));
+    assert!(view.held);
     // After the pause, the next poll lists them as they are.
     view.list_key_at = Some(std::time::Instant::now() - hold());
     assert!(view.poll());

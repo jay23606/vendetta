@@ -41,6 +41,23 @@ impl Row {
             Row::Section { .. } => None,
         }
     }
+
+    /// Whether `other` is this row in a list held in place: the same section,
+    /// or the same chat at the same depth, whatever its band now.
+    pub(crate) fn same_place(&self, other: &Row) -> bool {
+        match (self, other) {
+            (Row::Section { id, .. }, Row::Section { id: other, .. }) => id == other,
+            (
+                Row::Chat { topic, depth, .. },
+                Row::Chat {
+                    topic: other,
+                    depth: other_depth,
+                    ..
+                },
+            ) => topic == other && depth == other_depth,
+            _ => false,
+        }
+    }
 }
 
 /// What the list shows.
