@@ -254,8 +254,8 @@ function useSummaries() {
   }, [online]);
   const sandboxes = useApp((s) => s.sandboxes[""]);
   const files = useApp((s) => s.projectFiles);
-  // Every project home lists, in this order.
-  const all = useMemo(() => homeTree(state, sandboxes ?? []), [state, sandboxes]);
+  // Every project home lists, in this order, each chat once under its manager when shown.
+  const all = useMemo(() => chat.onceInTree(homeTree(state, sandboxes ?? [])), [state, sandboxes]);
   const summaries = useMemo(() => projectSummaries(state, all, history ?? [], files), [state, all, history, files]);
   return { all, summaries };
 }
@@ -272,7 +272,7 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
   const selected = route.kind === "topic" ? route.topic : undefined;
   const sandboxes = s.sandboxes[""];
   const tree = useMemo(
-    () => chat.withSandboxes(chat.tree(state, query, true), state, sandboxes ?? []),
+    () => chat.onceInTree(chat.withSandboxes(chat.tree(state, query, true), state, sandboxes ?? []), !!query.trim()),
     [state, query, sandboxes, s.state.pinned],
   );
   const empty = !tree.master && !tree.sections.length;
@@ -330,8 +330,8 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   const titles = !searching || findsTitles(scope);
   // All agents (live and exited) stay in one unified list; status dot distinguishes them.
   const tree = useMemo(
-    () => chat.withSandboxes(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? []),
-    [state, titles, query, s.state.pinned, s.sandboxes, home],
+    () => chat.onceInTree(chat.withSandboxes(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? []), searching && titles),
+    [state, titles, searching, query, s.state.pinned, s.sandboxes, home],
   );
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);

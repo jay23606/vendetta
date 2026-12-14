@@ -109,9 +109,9 @@ test("New agent in team starts one in the manager's project and team, beneath it
 test("tags managers wherever their names show, and members in History and their chats; a list row is its title alone", async () => {
   const { user } = await openApp();
   await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveAccessibleName("Hide Docs lead’s team"));
-  // Beneath its manager, from another project, a member is nested; in its own project it heads its own row. Neither wears a tag.
+  // Beneath its manager, from another project, a member is nested and left out of its own project's sidebar list. Neither wears a tag.
   expect(one(group("docs-site"), "Changelog sweep")).toHaveClass("row--member");
-  expect(one(group("acme-art.shop"), "Changelog sweep")).not.toHaveClass("row--member");
+  expect(titled(group("acme-art.shop"), "Changelog sweep")).toHaveLength(0);
   expect(all(".sidebar .row--chat .team-tag")).toHaveLength(0);
   // The search lists it once.
   await searchFor(user, "sweep");
@@ -372,9 +372,9 @@ test("adds agents to a manager from another project, and warns when it was not t
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to Manager" })).toBeNull());
   await waitFor(() => expect(toast()).toHaveTextContent(/^Added 1 agent to Fix the HUD resize$/));
   expect(bar()).toBeNull();
-  // It shows beneath its manager, and in its own project on its own.
+  // It shows beneath its manager, and is left out of its own project's sidebar list.
   await waitFor(() => expect(one(group("vendetta"), "Checkout copy")).toHaveClass("row--member"));
-  expect(one(group("acme-art.shop"), "Checkout copy")).not.toHaveClass("row--member");
+  expect(titled(group("acme-art.shop"), "Checkout copy")).toHaveLength(0);
   expect(byTitle("Fix the HUD resize").querySelector(`.team-strip[title="Hide 3 members"]`)).not.toBeNull();
   // A manager that was not told still has its new member.
   await mock(`/fail?request=notice&message=${encodeURIComponent("It is waiting on an approval")}`);
@@ -774,9 +774,10 @@ test("a member's row menu opens its manager", async () => {
   expect(within(menu).getAllByRole("menuitem")[1]).toHaveTextContent(/^Open manager$/);
   await user.click(within(menu).getByRole("menuitem", { name: "Open manager" }));
   await waitFor(() => expect(location.hash).toMatch(/#\/topic\/t2$/));
-  // The chat list's own menu has it too, where the row is away from its manager: in its own project.
+  // A project page's own menu has it too, where the row is away from its manager: in its own project.
   await user.click(screen.getByRole("radio", { name: "Chats" }));
-  const alone = await waitFor(() => one(group("acme-art.shop"), "Changelog sweep"));
+  await openProjectPage(user, "acme-art.shop");
+  const alone = await waitFor(() => one(main("acme-art.shop").getByRole("region", { name: "Agents" }), "Changelog sweep"));
   await rightClick(user, alone);
   expect(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Open manager" })).toBeInTheDocument();
 });
