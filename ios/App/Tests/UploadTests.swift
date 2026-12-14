@@ -200,7 +200,9 @@ final class UploadTests: XCTestCase {
         model.send(text: "too much", topic: "t-running", attachments: large)
         XCTAssertNil(message(model, "too much"))
         XCTAssertEqual(model.toast?.text, AttachButton.tooLarge.text)
-        XCTAssertTrue(MockSocket.uploads.frames.isEmpty)
+        // None of its files started: an earlier test's model may still let go of its own uploads here.
+        let names = Set(large.compactMap(\.fileName))
+        XCTAssertFalse(MockSocket.uploads.frames.contains { $0["type"] == "upload_start" && names.contains($0["file_name"].string ?? "") })
         for file in large { Staging.remove(file.file) }
     }
 

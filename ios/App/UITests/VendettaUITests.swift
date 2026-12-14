@@ -75,7 +75,7 @@ final class VendettaUITests: XCTestCase {
     /// top: each names the others, and its managers may be a screen or more apart.
     func beneath(_ app: XCUIApplication, _ rows: XCUIElementQuery, count: Int) -> Bool {
         let list = app.collectionViews.firstMatch
-        for _ in 0..<15 where !app.buttons["topic-master"].isHittable { list.swipeDown(velocity: .fast) }
+        toTop(app, list)
         var seen = Set<String>()
         for _ in 0..<15 {
             for row in rows.allElementsBoundByIndex where row.exists { seen.insert(row.label) }
@@ -83,6 +83,27 @@ final class VendettaUITests: XCTestCase {
             list.swipeUp(velocity: .slow)
         }
         return false
+    }
+
+    /// The home list back at its top, where the Master is: a row scrolled away is not drawn,
+    /// and asking whether it can be tapped then fails the test.
+    func toTop(_ app: XCUIApplication, _ list: XCUIElement) {
+        let master = app.buttons["topic-master"]
+        for _ in 0..<15 where !(master.exists && master.isHittable) { list.swipeDown(velocity: .fast) }
+    }
+
+    /// Scrolls the home list until `element` is drawn, then nudges it toward the screen's middle
+    /// until it can be tapped: a section's header pins beneath the bars at the list's top, and the
+    /// menu button floats over its bottom.
+    func reveal(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        guard scroll(app, until: { element.exists }) else { return false }
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<4 where element.exists && !element.isHittable {
+            let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let down = element.frame.midY < app.windows.firstMatch.frame.midY
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: down ? 160 : -160)))
+        }
+        return element.exists && element.isHittable
     }
 
     /// A chat's row in the home list, scrolled to.
@@ -340,8 +361,8 @@ final class VendettaUITests: XCTestCase {
 
         // A project's screen: its new agent, tasks, and schedules, the same way.
         // The header opens its project: below vendetta's and shop's chats.
-        let header = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-peak-coach'")).firstMatch
-        XCTAssertTrue(scroll(app) { header.exists && header.isHittable }, "peak-coach's header")
+        let header = element(app, "project-peak-coach")
+        XCTAssertTrue(reveal(app, header), "peak-coach's header")
         header.tap()
         let projectMenu = app.buttons["project-menu"]
         XCTAssertTrue(projectMenu.waitForExistence(timeout: 5))
@@ -504,8 +525,7 @@ final class VendettaUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["home-more"].waitForExistence(timeout: 5), "back on the home list")
         // The home list keeps where it was scrolled to: back to its top, where the Master is.
-        let list = app.collectionViews.firstMatch
-        for _ in 0..<15 where !app.buttons["topic-master"].isHittable { list.swipeDown(velocity: .fast) }
+        toTop(app, app.collectionViews.firstMatch)
     }
 
     /// The paired mock with a long chat of tall replies, `t-long` (`MUX_LONG_CHAT`), its newest "Status 59",
