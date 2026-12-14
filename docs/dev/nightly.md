@@ -25,7 +25,7 @@ to nightly.
 
 The checks marked `hosted = false` need the owner's host and stay in Deploy, run only when their files
 change: `hyprland_panels.py` (Hyprland, GTK 4.20), the iOS checks needing the tools
-installed by hand (`linux-check.sh`, isim), and `diff_bench.py`, whose timing targets a shared
+installed by hand (`linux-check.sh`, isim), and `diff_bench.py` and `projects_bench.py`, whose timing targets a shared
 runner skews.
 
 ## Nightly

@@ -492,7 +492,8 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/projects_bench.py --max-ms 15"
-tier = "nightly"
+tier = "deploy"
+hosted = false  # its target is a timing, which a shared runner's neighbours skew: Deploy runs it when its files change
 paths = ["src/control/methods/projects.rs", "crates/projects/src/projects/registry.rs", "crates/projects/src/projects/placing.rs", "crates/base/src/project_identity.rs", "tests/projects_bench.py"]
 before = ["itest"]
 exclusive = true  # timing
