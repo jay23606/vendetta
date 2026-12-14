@@ -17,6 +17,8 @@ pub(crate) enum Count {
     Asked(&'static str),
     /// This worker answered a call relayed by the coordinator for another worker.
     Answered(&'static str),
+    /// A listing reused the fleet's answer kept since its last change.
+    Kept(&'static str),
 }
 
 impl Count {
@@ -26,6 +28,7 @@ impl Count {
             Self::ListOrderRead(what) => format!("list order read {what}"),
             Self::Asked(method) => format!("asked the fleet {method}"),
             Self::Answered(method) => format!("answered the fleet {method}"),
+            Self::Kept(method) => format!("reused the fleet {method}"),
         }
     }
 }

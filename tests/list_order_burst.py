@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """What a burst of listing events costs a linked worker, on owned processes
 only: an owned coordinator, worker A with a list order subscriber, and worker B
-holding 2,000 history entries and one agent. Bursts of History and Agents
+holding 2,000 history entries; each runs one agent. Bursts of History and Agents
 events on both, then of Agents events alone, read from each worker's load
 counts (`Load over …` lines, logged every 500 ms here).
+
+A third burst makes changes on A alone while a client of A's reads its listings
+after each, as the apps do: B's parts are asked again only after B changes.
 
 A's list order recomputes at most every 2 s through a burst and re-reads only
 the listing that changed: B's history, read through the coordinator, only
@@ -157,51 +160,63 @@ def main():
                      lambda: f'A never listed B\'s history: A lists {len(a.call("list_history", {"limit": HISTORY})["entries"])}, '
                      f'B its own {len(workers["b"]["control"].call("list_history", {"limit": HISTORY})["entries"])}', 60)
 
-        # B's agent, whose status the bursts rewrite.
+        # An agent on each worker, in its tmux server, whose status the bursts rewrite.
         launcher = temp / 'agent.py'
         launcher.write_text(AGENT)
-        ready = temp / 'agent-ready'
-        # In B's tmux server, where its worker finds agents.
-        subprocess.run(['tmux', '-S', str(temp / 'b/tmux.sock'), '-f', '/dev/null', 'new-session', '-d', '-s', 'burst',
-                        '-x', '160', '-y', '40', '-c', str(temp / 'b/project'),
-                        sys.executable, str(launcher), str(temp / 'b/state/vendetta'), str(ready)],
-                       env=workers['b']['env'], check=True)
-        stack.callback(lambda: subprocess.run(['tmux', '-S', str(temp / 'b/tmux.sock'), 'kill-server'],
-                                              env=workers['b']['env'], check=False))
-        started = json.loads(waiting.wait(lambda: ready.exists() and ready.read_text(), 'The agent never started', 30))
-        stack.callback(lambda: kill(started['pid']))
-        record = temp / 'b/state/vendetta' / f'{started["pid"]}.json'
-        flips = [0]
+        agents = {}
+        for name in ('a', 'b'):
+            ready = temp / f'agent-ready-{name}'
+            socket = str(temp / name / 'tmux.sock')
+            subprocess.run(['tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', 'burst',
+                            '-x', '160', '-y', '40', '-c', str(temp / name / 'project'),
+                            sys.executable, str(launcher), str(temp / name / 'state/vendetta'), str(ready)],
+                           env=workers[name]['env'], check=True)
+            stack.callback(lambda socket=socket, env=workers[name]['env']: subprocess.run(
+                ['tmux', '-S', socket, 'kill-server'], env=env, check=False))
+            started = json.loads(waiting.wait(lambda: ready.exists() and ready.read_text(),
+                                              f'{name}\'s agent never started', 30))
+            stack.callback(lambda pid=started['pid']: kill(pid))
+            agents[name] = dict(started, record=temp / name / 'state/vendetta' / f'{started["pid"]}.json', flips=0)
 
-        def flip():
-            flips[0] += 1
-            state = 'running' if flips[0] % 2 else 'idle'
-            hook = dict(provider='codex', pid=started['pid'], process_start=started['start'],
-                        session_id=f'burst-{started["pid"]}', state=state, detail=f'Step {flips[0]}',
-                        updated_ms=int(time.time() * 1000))
+        def flip(name):
+            agent = agents[name]
+            agent['flips'] += 1
+            hook = dict(provider='codex', pid=agent['pid'], process_start=agent['start'],
+                        session_id=f'burst-{agent["pid"]}', state='running' if agent['flips'] % 2 else 'idle',
+                        detail=f'Step {agent["flips"]}', updated_ms=int(time.time() * 1000))
+            record = agent['record']
             record.with_suffix('.tmp').write_text(json.dumps(hook))
             record.with_suffix('.tmp').replace(record)
-        flip()
-        waiting.wait(lambda: any(agent_entry.get('pid') == started['pid'] or agent_entry.get('session_id', '').startswith('burst-')
-                                 for agent_entry in workers['b']['control'].call('list_agents')['agents']),
-                     lambda: f'B never listed its agent: {workers["b"]["control"].call("list_agents")}', 30)
+        for name in ('a', 'b'):
+            flip(name)
+            waiting.wait(lambda: any(entry.get('session_id', '').startswith('burst-')
+                                     for entry in workers[name]['control'].call('list_agents', {'local': True})['agents']),
+                         lambda: f'{name} never listed its agent', 30)
 
         # A's list order is listened to, as the apps do.
         listener = owned_worker.Control(workers['a']['env'], 'burst-listener')
         listener.call('subscribe', {'topics': ['list_order']})
         time.sleep(3)  # sleep-ok: the first list order is read before the bursts
 
-        def burst(label, history):
-            """Events for `args.seconds`: B's agent's status every PACE, and with
-            `history` a new conversation in each worker's history as often.
-            The load counts each worker logged meanwhile, and a little after."""
+        def burst(label, history, on=('b',), reads=False):
+            """Events for `args.seconds`: the agent's status on each worker of `on`
+            every PACE, and with `history` a new conversation in their history as
+            often; with `reads`, a client of A's reading its listings after each,
+            as the apps do. The load counts each worker logged meanwhile, and a
+            little after."""
             marks = {name: worker['log'].stat().st_size for name, worker in workers.items()}
             end = time.monotonic() + args.seconds
             n = 0
+            client = owned_worker.Control(workers['a']['env'], 'burst-reader') if reads else None
             while time.monotonic() < end:
-                flip()
+                for name in on:
+                    flip(name)
+                if client:
+                    client.call('list_agents')
+                    client.call('list_history', {'limit': HISTORY})
+                    client.call('overview')
                 if history:
-                    for name in ('a', 'b'):
+                    for name in on:
                         folder = temp / name / 'state/vendetta/history'
                         folder.mkdir(parents=True, exist_ok=True)
                         # One journal rewritten in place, as a running agent's is.
@@ -223,8 +238,9 @@ def main():
                     print(f'  {name}: {key} {value} ({value / seconds:.2f}/s)')
             return counts, seconds
 
-        mixed, seconds = burst('History and Agents', True)
+        mixed, seconds = burst('History and Agents', True, on=('a', 'b'))
         agents_only, _ = burst('Agents alone', False)
+        reading, _ = burst('A busy and read as the apps do, B quiet', True, on=('a',), reads=True)
         if args.report:
             return
         a_mixed, a_agents, b_agents = mixed['a'], agents_only['a'], agents_only['b']
@@ -241,10 +257,16 @@ def main():
         assert a_agents.get('list order read fleet agents', 0) >= 1, a_agents
         print('PASS Agents events read only agents; B\'s history is read again only after its History events')
         # B's status records, written 20 times a second, ask A for its agents only as A's change.
-        for name in ('a', 'b'):
-            for counts in (mixed[name], agents_only[name]):
-                assert counts.get('asked the fleet list_agents', 0) <= 2 * most, (name, counts)
-        print('PASS a status record written here asks the fleet for its agents only after their change')
+        assert b_agents.get('asked the fleet list_agents', 0) <= 2 * most, b_agents
+        print('PASS a status record written on B asks A for its agents only after A changes')
+        # A's clients read its listings on every change of A's own: B's parts are
+        # asked again only after B's change, or once they are 10 s old.
+        a_reading = reading['a']
+        for method in ('list_agents', 'list_history', 'overview'):
+            asked = a_reading.get(f'asked the fleet {method}', 0)
+            reused = a_reading.get(f'reused the fleet {method}', 0)
+            assert asked <= seconds / 10 + 3 and reused >= 10, (method, a_reading)
+        print('PASS reads of A\'s own changes reuse B\'s listings until B changes')
 
 if __name__ == '__main__':
     main()

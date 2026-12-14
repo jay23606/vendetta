@@ -242,6 +242,85 @@ vendetta_instance::instance_local! {
 }
 const ALONE_FOR: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The listings whose fleet answers are kept until another worker's event
+/// says they changed, and the events that do.
+const KEPT: &[(&str, &[Event])] = &[
+    ("list_agents", &[Event::Agents]),
+    ("list_history", &[Event::History]),
+    (
+        "overview",
+        &[Event::Agents, Event::History, Event::Alerts, Event::Live],
+    ),
+    ("list_sandboxes", &[Event::Sandboxes, Event::Agents]),
+    ("list_projects", &[Event::Projects]),
+];
+/// How long a kept answer serves at most: past an event lost on the way.
+const KEPT_FOR: Duration = Duration::from_secs(10);
+/// How many answers are kept, by method and arguments.
+const KEPT_MAX: usize = 32;
+
+/// The fleet's answers kept, and the generation of each method's: an event
+/// that changes it starts a new one, and an answer asked before it is never
+/// kept.
+struct Kept {
+    answers: std::collections::BTreeMap<String, (u64, std::time::Instant, Listed)>,
+    generations: std::collections::BTreeMap<&'static str, u64>,
+}
+
+vendetta_instance::instance_local! {
+    static KEPT_ANSWERS: Mutex<Kept> = Mutex::new(Kept {
+        answers: std::collections::BTreeMap::new(),
+        generations: std::collections::BTreeMap::new(),
+    });
+}
+
+/// Another worker's `event`, or the link's change (`None`): the answers it
+/// changes are asked again.
+fn forget_kept(event: Option<&Event>) {
+    let mut kept = KEPT_ANSWERS.lock().unwrap();
+    for (method, events) in KEPT {
+        if event.is_none_or(|event| events.contains(event)) {
+            *kept.generations.entry(method).or_default() += 1;
+            kept.answers
+                .retain(|key, _| key.split('\0').next() != Some(*method));
+        }
+    }
+}
+
+/// The kept answer to `method` with `args`, or the generation an answer
+/// asked now is kept under; `None` for a listing never kept.
+fn kept(method: &str, args: &Value) -> Option<(String, Result<Listed, u64>)> {
+    let (method, _) = KEPT.iter().find(|(kept, _)| *kept == method)?;
+    let key = format!("{method}\0{args}");
+    let kept = KEPT_ANSWERS.lock().unwrap();
+    let generation = kept.generations.get(method).copied().unwrap_or_default();
+    let answer = match kept.answers.get(&key) {
+        Some((at, asked, answer)) if *at == generation && asked.elapsed() < KEPT_FOR => {
+            Ok(answer.clone())
+        }
+        _ => Err(generation),
+    };
+    Some((key, answer))
+}
+
+/// Keeps `answer`, asked at `generation`, unless the listing changed since
+/// or a worker failed to answer.
+fn keep(key: String, generation: u64, answer: &Listed) {
+    if !answer.1.is_empty() {
+        return;
+    }
+    let method = key.split('\0').next().unwrap_or_default();
+    let mut kept = KEPT_ANSWERS.lock().unwrap();
+    if kept.generations.get(method).copied().unwrap_or_default() != generation {
+        return;
+    }
+    if kept.answers.len() >= KEPT_MAX {
+        kept.answers.clear();
+    }
+    kept.answers
+        .insert(key, (generation, std::time::Instant::now(), answer.clone()));
+}
+
 /// The other workers' answers to `method`, as the coordinator merged them:
 /// `(id, name, result)`, a worker unreachable or slow left out. Without the
 /// coordinator, none.
@@ -323,9 +402,27 @@ fn listed(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
     {
         return Ok(Default::default());
     }
-    crate::control::load::count(crate::control::load::Count::Asked(
-        crate::control::load::method(method),
-    ));
+    use crate::control::load;
+    // Asked again only after another worker's event says it changed.
+    let kept = kept(method, args);
+    let generation = match kept {
+        Some((_, Ok(answer))) => {
+            load::count(load::Count::Kept(load::method(method)));
+            return Ok(answer);
+        }
+        Some((ref key, Err(generation))) => Some((key.clone(), generation)),
+        None => None,
+    };
+    load::count(load::Count::Asked(load::method(method)));
+    let listed = ask_fleet(link, method, args)?;
+    if let Some((key, generation)) = generation {
+        keep(key, generation, &listed);
+    }
+    Ok(listed)
+}
+
+/// The coordinator's `fleet_list`, asked.
+fn ask_fleet(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
     let answer = ask(
         link,
         "fleet_list",
@@ -1157,6 +1254,7 @@ pub fn schedule_call(worker: &str, method: &str, params: Value) -> Result<Value>
 pub fn delivered(hooks: &Hooks, event: Event) {
     // Another worker is there: listings ask the fleet again.
     *ALONE.lock().unwrap() = None;
+    forget_kept(Some(&event));
     // Another worker's projects changed, or the coordinator's: synced again.
     if event == Event::Projects {
         vendetta_projects::projects::registry::want_sync();
@@ -1172,6 +1270,7 @@ pub fn delivered(hooks: &Hooks, event: Event) {
 
 /// The link went down or came up: listings change either way.
 pub fn changed(hooks: &Hooks) {
+    forget_kept(None);
     for event in [
         Event::Agents,
         Event::History,
@@ -1185,6 +1284,37 @@ pub fn changed(hooks: &Hooks) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fleet_answer_is_kept_until_another_workers_event_changes_it() {
+        let args = json!({"limit": 5});
+        let answer: Listed = (
+            vec![("w".into(), "mac".into(), json!({"entries": []}))],
+            Vec::new(),
+        );
+        let Some((key, Err(generation))) = kept("list_history", &args) else {
+            panic!("nothing kept yet");
+        };
+        keep(key, generation, &answer);
+        assert!(matches!(kept("list_history", &args), Some((_, Ok(_)))));
+        // Another listing's change keeps it; its own asks again.
+        forget_kept(Some(&Event::Agents));
+        assert!(matches!(kept("list_history", &args), Some((_, Ok(_)))));
+        forget_kept(Some(&Event::History));
+        let Some((key, Err(newer))) = kept("list_history", &args) else {
+            panic!("kept past its change");
+        };
+        // An answer asked before a change is never kept.
+        keep(key.clone(), generation, &answer);
+        assert!(matches!(kept("list_history", &args), Some((_, Err(_)))));
+        // Nor one a worker failed to give.
+        let failed: Listed = (Vec::new(), vec![worker("w", "mac", true)]);
+        keep(key, newer, &failed);
+        assert!(matches!(kept("list_history", &args), Some((_, Err(_)))));
+        // A link's change forgets everything; calls by handle are never kept.
+        forget_kept(None);
+        assert!(kept("read_agent", &args).is_none());
+    }
     use vendetta_protocol::rpc::coordinator::WorkerPlace;
 
     fn worker(id: &str, name: &str, linked: bool) -> Unanswered {

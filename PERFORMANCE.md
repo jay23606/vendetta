@@ -117,6 +117,11 @@ The worker, scheduler, and plugins exit when a loop's `Heartbeat` stays quiet pa
 such a loop has a timeout below that limit, and a pass does a bounded amount of work: page large
 reads, cap batch sizes, and move slow calls to their own connection or thread.
 
+A stop waits for the calls under way. `people_overview` probed each unlinked person's endpoint
+in turn, 3 s each when it took the connection and never answered: a worker stop waited 10.4 s.
+It now probes them all at once within 300 ms, and none once the worker stops (5 silent
+endpoints: 10.56 s → under 1 s, `world::people_overview`).
+
 ## Allocate less on hot paths
 
 Every process with a heartbeat uses one glibc arena (`few_arenas`), so its threads share one
@@ -127,15 +132,18 @@ large intermediate collections per call.
 
 ## Read through the coordinator only what another worker changed
 
-A linked worker's listing holds every other worker's entries, read through the coordinator. A
-read caused by this worker's own change reuses the fleet's part as last read; the fleet's part
-is read again only after another worker's event of that listing, and a burst is read once it
-pauses (200 ms, or 2 s at most). The scan behind every status record write asked the other
-worker for its agents each time, and the list order re-read both workers' 2,000-entry history
-after any change, up to four times a second (`src/control/server/list_order.rs`, `scan_agents`). `tests/list_order_burst.py`,
-two linked workers, 20 status writes and history changes a second for 10 s: relayed
-`list_agents` 10.7 → 0.9 a second, list order recomputes 1.3 → 0.5, its relayed history reads
-1.2 → 0.4.
+A linked worker's listing holds every other worker's entries, read through the coordinator.
+The fleet's answer to a listing is kept until another worker's event of that listing, or 10 s
+(`src/worker/fleet.rs`, `KEPT`); a read caused by this worker's own change reuses it. A scan
+publishes `agents` for this worker's own change only: another worker's came as its own event,
+and echoing it back made that worker ask again. The list order reads its own and the fleet's
+listings apart, once a burst pauses (200 ms, or 2 s at most). `tests/list_order_burst.py`, two
+linked workers, 20 status writes and history changes a second for 10 s:
+
+- Status writes on one worker: relayed `list_agents` 10.7 → 0.8 a second; list order recomputes
+  1.3 → 0.5, its relayed history reads 1.2 → 0.4.
+- A client reading `list_agents`, `list_history` and `overview` after each of its worker's own
+  changes, 58 reads each: 58 → 1 relayed asks of each.
 
 ## Keep JSON as text
 

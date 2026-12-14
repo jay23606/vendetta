@@ -3223,6 +3223,8 @@ struct Transcript {
 #[derive(Default)]
 struct Observed {
     agents: Option<u64>,
+    /// This worker's own agents as last scanned: a change is its Agents event.
+    own_agents: Option<u64>,
     listing: Option<Listing>,
     /// The other workers' agents as the scan last read them through the
     /// coordinator: none until read, or after their change.
@@ -3719,6 +3721,18 @@ fn agent_lifecycle(agent: &Value) -> Option<vendetta_protocol::AgentLifecycle> {
     })
 }
 
+/// `agents` as observable state, in one order: handles are per connection.
+fn without_handles(agents: &[Value]) -> Vec<Value> {
+    let mut agents = agents.to_vec();
+    for agent in &mut agents {
+        if let Some(agent) = agent.as_object_mut() {
+            agent.remove("id");
+        }
+    }
+    agents.sort_by_key(|agent| agent["process_key"].as_str().unwrap_or("").to_owned());
+    agents
+}
+
 fn scan_agents(
     control: &mut Control,
     host: &Terminals,
@@ -3732,18 +3746,21 @@ fn scan_agents(
         return;
     };
     let mut agents: Vec<Value> = listing["agents"].as_array().cloned().unwrap_or_default();
+    // Its own change is this worker's Agents event, which its fleet hears;
+    // another worker's change reached them as that worker's own.
+    let own = fingerprint(&(
+        serde_json::to_string(&without_handles(&agents)).unwrap_or_default(),
+        host.input_revisions(),
+    ));
+    if changed(&mut observed.own_agents, own) {
+        events.push(Event::Agents);
+    }
     if observed.fleet_agents.is_none() {
         use crate::control::methods::{ListPart, ListReading};
         observed.fleet_agents = control.list_part(ListReading::Agents, ListPart::Fleet).ok();
     }
     agents.extend(observed.fleet_agents.iter().flatten().cloned());
-    // Handles are per connection; everything else is observable state.
-    for agent in &mut agents {
-        if let Some(agent) = agent.as_object_mut() {
-            agent.remove("id");
-        }
-    }
-    agents.sort_by_key(|agent| agent["process_key"].as_str().unwrap_or("").to_owned());
+    let agents = without_handles(&agents);
     // Typed terminal input resets inactivity without touching a transcript.
     let revisions = host.input_revisions();
     if changed(
@@ -3753,7 +3770,6 @@ fn scan_agents(
             revisions,
         )),
     ) {
-        events.push(Event::Agents);
         observed.listing = Some(Arc::new(agents.clone()));
     }
     let live: HashSet<_> = agents
