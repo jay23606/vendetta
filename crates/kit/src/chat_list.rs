@@ -165,6 +165,41 @@ pub fn read_all(list: &ChatList, everyone: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// The list a server sends, chats by topic ID, as `vendetta-list-order`
+/// computes it: for a test server such as the web's mock, which must order
+/// chats as the worker does.
+pub fn compute(chats: &[order::Chat], inputs: &order::Inputs) -> ChatList {
+    let built = order::list(chats, inputs);
+    let band = |band: order::Band| match band {
+        order::Band::Pinned => vendetta_app_wire::ListBand::Pinned,
+        order::Band::Declared => vendetta_app_wire::ListBand::Declared,
+        order::Band::Live => vendetta_app_wire::ListBand::Live,
+        order::Band::Exited => vendetta_app_wire::ListBand::Exited,
+    };
+    ChatList {
+        master: built.master.map(|m| chats[m].id.to_owned()),
+        sections: built
+            .sections
+            .iter()
+            .map(|section| ListSection {
+                id: section.id.clone(),
+                title: section.title.clone(),
+                rows: section
+                    .rows
+                    .iter()
+                    .map(|row| ListRow {
+                        topic: chats[row.chat].id.to_owned(),
+                        depth: row.depth,
+                        band: band(row.band),
+                        managed_by: row.managed_by.map(|m| chats[m].id.to_owned()),
+                        elsewhere: row.elsewhere,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,40 +367,5 @@ mod tests {
             search(&list, &chats, "", true).master.as_deref(),
             Some("boss")
         );
-    }
-}
-
-/// The list a server sends, chats by topic ID, as `vendetta-list-order`
-/// computes it: for a test server such as the web's mock, which must order
-/// chats as the worker does.
-pub fn compute(chats: &[order::Chat], inputs: &order::Inputs) -> ChatList {
-    let built = order::list(chats, inputs);
-    let band = |band: order::Band| match band {
-        order::Band::Pinned => vendetta_app_wire::ListBand::Pinned,
-        order::Band::Declared => vendetta_app_wire::ListBand::Declared,
-        order::Band::Live => vendetta_app_wire::ListBand::Live,
-        order::Band::Exited => vendetta_app_wire::ListBand::Exited,
-    };
-    ChatList {
-        master: built.master.map(|m| chats[m].id.to_owned()),
-        sections: built
-            .sections
-            .iter()
-            .map(|section| ListSection {
-                id: section.id.clone(),
-                title: section.title.clone(),
-                rows: section
-                    .rows
-                    .iter()
-                    .map(|row| ListRow {
-                        topic: chats[row.chat].id.to_owned(),
-                        depth: row.depth,
-                        band: band(row.band),
-                        managed_by: row.managed_by.map(|m| chats[m].id.to_owned()),
-                        elsewhere: row.elsewhere,
-                    })
-                    .collect(),
-            })
-            .collect(),
     }
 }
