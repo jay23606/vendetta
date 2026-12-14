@@ -9,6 +9,7 @@ import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
 import { memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
 import { COUNTED_STATES } from "../kit/projects";
+import { testMs } from "../model/words";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
 import { type ReceivedShare, groupTitle } from "../kit/sharing";
@@ -836,8 +837,9 @@ export function useBlobUrl(id: string | undefined): { url?: string; done: boolea
     if (!online) return;
     void (async () => {
       // A chat opened while reconnecting asks too early, and one refused fetch fails every pending one.
+      const unit = testMs("FETCH_RETRY", 1000);
       for (const pause of [0, 1, 3]) {
-        await new Promise((resolve) => setTimeout(resolve, pause * 1000));
+        await new Promise((resolve) => setTimeout(resolve, pause * unit));
         if (!alive) return;
         const url = await store.blobUrl(id);
         if (url) return alive && setResult({ id, url, done: true });

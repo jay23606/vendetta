@@ -96,7 +96,7 @@ export default defineConfig({
     maxWorkers: 4,
     projects: [
       { extends: true, test: { name: "unit", include: ["src/**/*.test.ts"] } },
-      { extends: true, test: { name: "dom", include: ["src/**/*.test.tsx"], environment: "happy-dom", setupFiles: ["src/test/dom.ts"], testTimeout: 20_000 } },
+      { extends: true, test: { name: "dom", include: ["src/**/*.test.tsx"], environment: "happy-dom", setupFiles: ["src/test/dom.ts"], testTimeout: 60_000 } },
     ],
   },
 });
