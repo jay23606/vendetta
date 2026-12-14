@@ -41,8 +41,8 @@ condition each step (a `while`, or one that breaks or returns) is polling, and f
 needs, such as a window in which nothing may happen, carries `sleep-ok: WHY` on its line or the
 line above. It does not see a sleep behind a helper of another name.
 
-`run.py --trend` prints Deploy's `slower:` lines (20% over the last five rounds' median); runs are
-kept in `~/.local/state/vendetta-tests/runs.jsonl`.
+`run.py --trend` prints Deploy's `slower:` lines (20% over the last five rounds' median); a round
+is a whole `--tier deploy` run or one with `--round`, as the deploy round runs it. Runs are kept in `~/.local/state/vendetta-tests/runs.jsonl`.
 
 ## Slots
 

@@ -11,6 +11,7 @@
     python3 tests/run.py ... --run          run them through tests/slot, which shares build slots between checkouts
     python3 tests/run.py --check            the map covers every test and its globs match files
     python3 tests/run.py --trend            the last Deploy round against the rounds before it
+    python3 tests/run.py ... --round        a Deploy round's run (round.sh: --tier deploy --changed LAST): kept as a round
 
 Each map entry has a `tier`: `gate` (the default), `deploy`, or `nightly`. Paths select from the
 gate, or with `--tier deploy` from the gate and deploy tiers; `--tier nightly` adds every tier.
@@ -56,8 +57,8 @@ times its usual time and at least 30 minutes), which fails; then it runs each fa
 The gate's budgets (docs/dev/gate.md): a light check over 20 s, or its entry's `budget`, runs again
 alone and fails the run if over there too (one that fails there is a flake); tests/rust-tests
 --gate fails on a Rust test of 2 s or more. Each run is kept for the trend (tests/fixtures/trend.py),
-with its checks' times in the run, not in reruns; a whole Deploy round ends with
-`slower:` lines for what grew 20% or more over the median of recent rounds.
+with its checks' times in the run, not in reruns; a Deploy round (a whole `--tier deploy` run, or
+one with `--round`) ends with `slower:` lines for what grew 20% or more over the median of recent rounds.
 """
 
 import argparse
@@ -630,6 +631,7 @@ def main():
     parser.add_argument('--record-impact', action='store_true',
                         help='the web e2e records what each spec ran into web/e2e/impact.jsonl')
     parser.add_argument('--trend', action='store_true', help='the last Deploy round against the rounds before it')
+    parser.add_argument('--round', action='store_true', help="a Deploy round's run, kept as a round for the trend")
     parser.add_argument('--group', choices=GROUPS, help='only the checks of one group (nightly.yml\'s jobs)')
     parser.add_argument('--shard', type=shard, metavar='K/N', help='only the Kth of N parts of the checks, by name')
     parser.add_argument('--hosted', action='store_true', help='leave out the checks with `hosted = false`')
@@ -881,7 +883,7 @@ def main():
         print(f'failed: {command}')
     if over:
         print(over_budget_message(over))
-    keep_run(tier, not paths, timings, failed, began)
+    keep_run(tier, not paths, timings, failed, began, deploy_round=args.round)
     return 1 if failed else 0
 
 
@@ -938,10 +940,10 @@ def without_missing(selected):
     return kept
 
 
-def keep_run(tier, whole, timings, failed, began):
+def keep_run(tier, whole, timings, failed, began, deploy_round=False):
     """Keeps this run for the trend (tests/fixtures/trend.py): each check's time in the run itself,
-    not in a rerun alone, when it passed; after a whole Deploy round, prints what grew 20% or more
-    over the median of the rounds before."""
+    not in a rerun alone, when it passed; after a Deploy round (trend.is_round), prints what grew 20%
+    or more over the median of the rounds before."""
     checks = {}
     for timing in timings:
         if timing['code'] == 0 and timing['command'] not in failed and not timing.get('rerun'):
@@ -950,6 +952,8 @@ def keep_run(tier, whole, timings, failed, began):
                'branch': git('rev-parse', '--abbrev-ref', 'HEAD')[0], 'commit': git('rev-parse', 'HEAD')[0],
                'tier': tier, 'whole': whole, 'checks': checks,
                'load': round(statistics.mean([timing['load'] for timing in timings]), 1) if timings else 0.0}
+    if deploy_round:
+        current['round'] = True
     junit = gate_budget.junit('whole') if whole and 'tests/rust-tests' in checks else None
     if junit and junit.exists() and junit.stat().st_mtime >= began:
         slow = {f'{binary} {test}' for binary, test in trend.slow_list(ROOT / '.config/nextest.toml')}
@@ -959,7 +963,7 @@ def keep_run(tier, whole, timings, failed, began):
         except Exception as error:  # a damaged report leaves the round without test times
             print(f'(the round\'s test times were not read: {error})', file=sys.stderr)
     runs = trend.load()
-    if tier == 'deploy' and whole:
+    if trend.is_round(current):
         print('\nTrend:')
         for line in trend.report(current, runs):
             print(line)
@@ -971,7 +975,7 @@ def keep_run(tier, whole, timings, failed, began):
 
 def print_trend():
     runs = trend.load()
-    last = max((i for i, run in enumerate(runs) if run.get('tier') == 'deploy' and run.get('whole')), default=None)
+    last = max((i for i, run in enumerate(runs) if trend.is_round(run)), default=None)
     if last is None:
         print(f'trend: no Deploy round recorded in {trend.runs_file()}')
         return 0

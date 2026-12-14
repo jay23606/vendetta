@@ -277,6 +277,18 @@ def trend_cases():
             run.print_trend()
         check('--trend prints the last round again', 'slower: deploy check python3 tests/a.py' in printed.getvalue(),
               printed.getvalue())
+        # round.sh's run, on the diff since the last install, is a round; another changed deploy run is not.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run.keep_run('deploy', False, timings, ['python3 tests/b.py'], 0, deploy_round=True)
+        check('a --round run on a diff is kept as a round and prints the trend',
+              out.getvalue().startswith('\nTrend:\n') and trend.is_round(trend.load(path)[-1]), out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            run.keep_run('deploy', False, timings[:1], [], 0)
+        rounds = [r for r in trend.load(path) if trend.is_round(r)]
+        check('a changed deploy run without --round is kept quietly, not as a round',
+              out.getvalue() == '' and not trend.is_round(trend.load(path)[-1]) and len(rounds) == 7, (out.getvalue(), len(rounds)))
         del os.environ['VENDETTA_RUNS']
 
 
