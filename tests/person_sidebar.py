@@ -265,7 +265,10 @@ listen = "{relay_socket}"
             topics = {t['id']: t for t in frame['topics']}
             return all(t in topics and not topics[t].get('start') and topics[t]['state'] != 'exited'
                        for t in started.values()) and frame
-        wait(ready, 'both agents ready', timeout=START_S, every=2)
+        wait(ready, lambda: 'both agents ready: ' + str([
+            {k: t.get(k) for k in ('id', 'group', 'state', 'start', 'provider', 'sandbox')}
+            for t in snapshot(port, token)['topics'] if t['id'] in started.values()]),
+             timeout=START_S, every=2)
         print(f'PASS "+" started an agent in the shared project and one in their own: {started}')
 
         def checked(phase):
