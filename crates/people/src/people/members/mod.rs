@@ -329,8 +329,24 @@ fn unit_texts() -> Result<Vec<(String, String)>> {
                 &format!("ExecStop={exe} person %i notify stop\nTimeoutStopSec=35\n"),
             ),
         ),
+        (RESTART_DROP_IN.into(), RESTART_SCOPES.into()),
     ])
 }
+
+/// Podman's boot unit, which starts people's sandboxes again after a
+/// reboot, made to give each conmon a scope of its own.
+const RESTART_DROP_IN: &str = "podman-restart.service.d/vendetta-scopes.conf";
+
+/// Run from a service (`INVOCATION_ID` set), Podman leaves each container's
+/// conmon in it: when this oneshot fails, as when one container does not
+/// start, or stops, systemd kills every sandbox's conmon with it and their
+/// containers are left "running" with no process.
+const RESTART_SCOPES: &str = "\
+# Written by Vendetta: each container's conmon in a scope of its own, never this unit.
+[Service]
+ExecStart=
+ExecStart=/usr/bin/env -u INVOCATION_ID podman $LOGGING start --all --filter should-start-on-boot=true
+";
 
 /// The admin's user units folder.
 fn units_folder() -> PathBuf {
@@ -502,7 +518,7 @@ impl Plan<'_> {
             done_if(seen.units),
             vec![
                 Cmd::Note(format!(
-                    "write {}/vendetta-person-{{schedule,notify}}@.service",
+                    "write {}/vendetta-person-{{schedule,notify}}@.service and {RESTART_DROP_IN}",
                     units_folder().display()
                 )),
                 Cmd::systemctl(["daemon-reload"]),
@@ -1538,6 +1554,28 @@ fn rename(store: &Store, name: &str, display_name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Podman's boot unit starts people's sandboxes outside any service, so
+    /// its failing or stopping never kills their conmons.
+    #[test]
+    fn the_boot_unit_starts_sandboxes_in_scopes_of_their_own() {
+        let units = unit_texts().unwrap();
+        let (_, drop_in) = units
+            .iter()
+            .find(|(name, _)| name == RESTART_DROP_IN)
+            .expect("the podman-restart drop-in");
+        assert!(RESTART_DROP_IN.starts_with("podman-restart.service.d/"));
+        let starts: Vec<&str> = drop_in
+            .lines()
+            .filter(|line| line.starts_with("ExecStart="))
+            .collect();
+        assert_eq!(starts[0], "ExecStart=", "the packaged start is replaced");
+        assert!(
+            starts[1].starts_with("ExecStart=/usr/bin/env -u INVOCATION_ID podman "),
+            "{drop_in}"
+        );
+        assert!(starts[1].contains("start --all --filter should-start-on-boot=true"));
+    }
 
     fn plan() -> Plan<'static> {
         Plan {
