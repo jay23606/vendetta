@@ -38,11 +38,11 @@ request!(ProjectColors = "project_colors" => vendetta_app_wire::ProjectColors);
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Dashboard {
     pub as_of_ms: i64,
-    /// Asking or waiting on an approval, the longest wait first.
+    /// Asking or waiting on an approval, the newest first.
     pub attention: Vec<OverviewAgent>,
-    /// Working, starting, or waiting on their team, the newest activity first.
+    /// Working, starting, or waiting on their team, the newest reply/activity first.
     pub running: Vec<OverviewAgent>,
-    /// Idle, limited, or unknown, the newest activity first.
+    /// Idle, limited, or unknown, the newest reply/finished turn first.
     pub ready: Vec<OverviewAgent>,
     /// Ended in the last day, the newest first, at most 10.
     pub ended: Vec<OverviewAgent>,
@@ -96,6 +96,9 @@ pub struct OverviewAgent {
     /// The schedule that started this live agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
+    /// When this agent last replied or finished a turn, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reply_ms: Option<i64>,
 }
 
 /// The project file that declares an agent, as `list_agents` marks it.

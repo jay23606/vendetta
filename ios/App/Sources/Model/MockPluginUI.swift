@@ -159,6 +159,9 @@ extension MockSocket {
             if MockResources.on { MockResources.overview(&nodes) }
             return MockPage(title: "Overview", root: "top", nodes: nodes)
         }
+        if plugin == "dashboard", page == "projects" {
+            return MockPage(title: "Projects", root: "top", nodes: Self.projectsPage(overview()))
+        }
         if MockResources.on, plugin == "resources", page == "resources" { return MockResources.page() }
         if MockProviders.on, let found = MockProviders.shared.page(plugin, page) {
             return found
@@ -235,6 +238,12 @@ extension MockSocket {
             on = (Self.uiContributions ?? []).first { $0["plugin"].string == plugin && $0["id"].string == node }?["on"] ?? .null
         }
         guard on["action"].string != nil else { return answer(.failure(.init(message: "Nothing to run there."))) }
+        if plugin == "dashboard", page == "projects", on["action"].string == "pin_project", let project = on["args"]["project"].string {
+            let pinned = on["args"]["pinned"].bool ?? false
+            Self.pinned.set(project: project, pinned: pinned)
+            push(["type": "pinned", "agents": .array(Self.pinned.agents.map(JSON.string)), "projects": .array(Self.pinned.projects.map(JSON.string))])
+            return answer(.success(["notice": .string(pinned ? "Pinned project" : "Unpinned project")]))
+        }
         if let result = (MockBackups.on ? MockBackups.call(plugin: plugin, on: on, context: frame["context"]) : nil)
             ?? (MockSecrets.on ? MockSecrets.shared.call(plugin: plugin, page: page, on: on) : nil)
             ?? (MockPlugins.on ? MockPlugins.call(plugin: plugin, page: page, on: on) : nil)
@@ -333,15 +342,15 @@ extension MockSocket {
                 guard !card.isEmpty, seen.insert(card).inserted else { continue }
                 let title = agent["title"].string ?? ""
                 if leading.contains(card), !leaders.contains(where: { $0.key == card }) { leaders.append((card, title)) }
-                var facets: [String: JSON] = [
-                    "project": [.string(project)], "provider": [.string(provider)], "team": .array(team(card).map(JSON.string)),
+                let facets: [String: JSON] = [
+                    "project": [.string(project)], "provider": [.string(provider)],
+                    "team": .array(team(card).map(JSON.string)), "muted": ["show"],
                 ]
-                // Top level: agents with no manager, and those needing you.
-                if managers[card] == nil || lane.id == "needs" { facets["level"] = ["top"] }
                 var node: [String: JSON] = [
                     "kind": "agent", "style": "card", "agent": agent, "facets": .object(facets),
                     "search": [.string(title), agent["detail"], .string(project), .string(provider)],
                 ]
+                if agent["muted"] == true { node["only"] = ["muted": ["show"]] }
                 if lane.id == "needs" { node["answers"] = true }
                 if leading.contains(card) {
                     node["actions"] = [
@@ -366,18 +375,13 @@ extension MockSocket {
             nodes["lane:\(lane.id)"] = .object(node)
             laneKeys.append(.string("lane:\(lane.id)"))
         }
-        // Each manager's direct members as `team:MANAGER:MEMBER`, shown in Top level alone, sub-managers' teams within.
+        // Each manager's direct members as `team:MANAGER:MEMBER`; muted members stay hidden unless Show muted is on.
         let cardNodes = nodes.filter { $0.key.hasPrefix("agent:") }
         func members(_ manager: String, path: [String]) -> [JSON] {
             (teams[String(manager.dropFirst("conv-".count))] ?? []).compactMap { member -> JSON? in
                 let card = "conv-\(member)"
                 guard !path.contains(card), case .object(var node) = cardNodes["agent:\(card)"] else { return nil }
                 let key = "team:\(manager):\(card)"
-                node["only"] = ["level": ["top"]]
-                if case .object(var facets) = node["facets"] {
-                    facets["level"] = nil
-                    node["facets"] = .object(facets)
-                }
                 let team = members(card, path: path + [card])
                 if !team.isEmpty { node["team"] = .array(team) }
                 nodes[key] = .object(node)
@@ -398,7 +402,7 @@ extension MockSocket {
         nodes["filters"] = [
             "kind": "filter_bar",
             "facets": [
-                ["id": "level", "label": "All agents", "style": "toggle", "options": [["value": "top", "label": "Top level"]]],
+                ["id": "muted", "label": "Hide muted", "style": "toggle", "options": [["value": "show", "label": "Show muted"]]],
                 ["id": "project", "label": "Project", "style": "chips",
                  "options": .array(projects.filter { !$0.name.isEmpty }.map { ["value": .string($0.name), "label": .string($0.name), "project": ["name": .string($0.name)]] })],
                 ["id": "provider", "label": "Provider", "style": "menu",
@@ -413,7 +417,11 @@ extension MockSocket {
             .compactMap { $0 }.joined(separator: " · ")
         nodes["head"] = [
             "kind": "header", "title": "Overview", "subtitle": .string(verdict.isEmpty ? "all quiet" : verdict), "search": true,
-            "search_label": "Search agents", "trailing": ["new"],
+            "search_label": "Search agents", "trailing": ["projects_btn", "new"],
+        ]
+        nodes["projects_btn"] = [
+            "kind": "button", "label": "Projects", "icon": ["symbol": "cards"], "style": "secondary",
+            "on": ["page": "projects"],
         ]
         nodes["new"] = [
             "kind": "button", "label": "New agent", "icon": ["symbol": "plus"], "style": "primary", "show": "wide",
@@ -484,7 +492,15 @@ extension MockSocket {
             nodes["task:\(id)"] = .object(row)
             coming.append(.string("task:\(id)"))
         }
+        let projectNames = Set(projects.map(\.name).filter { !$0.isEmpty } + Self.projects.values)
+        let activeCount = projects.filter { !$0.name.isEmpty }.count
+        let projectsText = projectNames.isEmpty ? "No projects"
+            : activeCount > 0 ? "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects") · \(activeCount) active"
+            : "\(projectNames.count) \(projectNames.count == 1 ? "project" : "projects")"
+        nodes["coming:projects"] = ["kind": "row", "title": "Projects", "spans": [["text": .string(projectsText), "faint": true]], "on": ["page": "projects"]]
+        coming.append("coming:projects")
         nodes["coming"] = ["kind": "list", "title": "Coming up", "show": "narrow", "children": .array(coming)]
+        nodes["strip:projects"] = ["kind": "row", "kicker": "Projects", "label": "Projects", "spans": [["text": .string(projectsText), "faint": .bool(projectNames.isEmpty)]], "on": ["page": "projects"]]
         var nextSpans: [JSON] = []
         for schedule in next {
             nextSpans.append(["time": schedule["next_ms"], "style": "run", "zone": zone])
@@ -507,9 +523,72 @@ extension MockSocket {
         nodes["strip:today"] = ["kind": "row", "kicker": "Today", "label": "Today's tasks", "spans": .array(todaySpans), "on": ["navigate": ["tasks": [:]]]]
         nodes["usage"] = ["kind": "usage"]
         nodes["strip"] = [
-            "kind": "stack", "axis": "row", "style": "strip", "show": "wide", "title": "Coming up", "children": ["strip:next", "strip:today", "usage"],
+            "kind": "stack", "axis": "row", "style": "strip", "show": "wide", "title": "Coming up", "children": ["strip:projects", "strip:next", "strip:today", "usage"],
         ]
         nodes["top"] = ["kind": "stack", "children": ["head", "filters", "notices", "lanes", "strip"]]
+        return nodes
+    }
+
+    static func projectsPage(_ overview: JSON) -> [String: JSON] {
+        var counts: [String: (needs: Int, working: Int, ready: Int, ended: Int)] = [:]
+        for name in Self.projects.values where !name.isEmpty { counts[name] = counts[name] ?? (0, 0, 0, 0) }
+        for (slot, list) in [("needs", "attention"), ("working", "running"), ("ready", "ready"), ("ended", "ended")] {
+            for agent in overview[list].array ?? [] {
+                let name = agent["project"].string ?? ""
+                guard !name.isEmpty else { continue }
+                var c = counts[name] ?? (0, 0, 0, 0)
+                if slot == "needs" { c.needs += 1 }
+                else if slot == "working" { c.working += 1 }
+                else if slot == "ready" { c.ready += 1 }
+                else { c.ended += 1 }
+                counts[name] = c
+            }
+        }
+        let ordered = counts.sorted { a, b in
+            if (a.key == "Chats") != (b.key == "Chats") { return a.key == "Chats" }
+            let pa = Self.pinned.projects.firstIndex(of: a.key), pb = Self.pinned.projects.firstIndex(of: b.key)
+            if (pa != nil) != (pb != nil) { return pa != nil }
+            if let pa, let pb, pa != pb { return pa < pb }
+            if (a.value.needs > 0) != (b.value.needs > 0) { return a.value.needs > 0 }
+            if (a.value.working > 0) != (b.value.working > 0) { return a.value.working > 0 }
+            if (a.value.ready > 0) != (b.value.ready > 0) { return a.value.ready > 0 }
+            return a.key < b.key
+        }
+        var nodes: [String: JSON] = [:]
+        var children: [JSON] = []
+        for (name, c) in ordered {
+            let isChats = name == "Chats"
+            let isPinned = !isChats && Self.pinned.pinned(project: name)
+            var spans: [JSON] = []
+            if isPinned { spans.append(["text": "Pinned", "tone": "accent"]) }
+            if c.needs > 0 { spans.append(["text": .string("\(c.needs) \(c.needs == 1 ? "needs you" : "need you")"), "tone": "ask"]) }
+            if c.working > 0 { spans.append(["text": .string("\(c.working) working"), "tone": "ok"]) }
+            if c.ready > 0 { spans.append(["text": .string("\(c.ready) ready")]) }
+            if c.needs == 0 && c.working == 0 && c.ready == 0 {
+                spans.append(c.ended > 0 ? ["text": .string("\(c.ended) ended today"), "faint": true] : ["text": "No live agents", "faint": true])
+            }
+            var actions: [JSON] = [["label": "New agent here", "icon": ["symbol": "plus"], "on": ["navigate": ["new_agent": ["project": .string(name)]]]]]
+            if !isChats {
+                actions.append(["label": isPinned ? "Unpin project" : "Pin project", "icon": ["symbol": "pin"], "on": ["action": "pin_project", "args": ["project": .string(name), "pinned": .bool(!isPinned)]]])
+            }
+            actions.append(["label": "Open project", "on": ["navigate": ["project": ["name": .string(name)]]]])
+            let key = "project:\(name)"
+            nodes[key] = [
+                "kind": "row", "project": ["name": .string(name)], "title": .string(name), "spans": .array(spans),
+                "search": [.string(name)], "on": ["navigate": ["project": ["name": .string(name)]]], "actions": .array(actions),
+            ]
+            children.append(.string(key))
+        }
+        let active = ordered.filter { $0.value.needs + $0.value.working + $0.value.ready > 0 }.count
+        let subtitle = ordered.isEmpty ? "No projects yet"
+            : active > 0 ? "\(ordered.count) \(ordered.count == 1 ? "project" : "projects") · \(active) active"
+            : "\(ordered.count) \(ordered.count == 1 ? "project" : "projects")"
+        nodes["head"] = ["kind": "header", "title": "Projects", "subtitle": .string(subtitle), "search": true, "search_label": "Search projects", "trailing": ["back", "new"]]
+        nodes["back"] = ["kind": "button", "label": "Overview", "style": "ghost", "back": true, "on": ["page": "overview"]]
+        nodes["new"] = ["kind": "button", "label": "New agent", "icon": ["symbol": "plus"], "style": "primary", "on": ["navigate": ["new_agent": [:]]]]
+        nodes["notices"] = ["kind": "list", "style": "notices", "children": []]
+        nodes["list"] = ["kind": "list", "title": "Projects", "empty": "No projects yet", "children": .array(children)]
+        nodes["top"] = ["kind": "stack", "children": ["head", "notices", "list"]]
         return nodes
     }
 }

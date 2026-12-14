@@ -104,6 +104,7 @@ fn build_overview(control: &mut Control) -> Result<Dashboard> {
         &mut overview.running,
         &mut overview.ready,
     ]);
+    vendetta_agents::agents::overview::sort(&mut overview);
     scheduled_by(&mut overview, &agents);
     overview.project_files = vendetta_projects::projects::file::overview();
     overview.replaced_binary = replaced_binary();

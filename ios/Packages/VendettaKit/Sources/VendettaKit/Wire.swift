@@ -3588,8 +3588,12 @@ public struct WireOverviewAgent: Codable, Equatable, Sendable {
 	public let todo: WireTodoProgress?
 	/// The schedule that started this live agent.
 	public let schedule: String?
+	/// Muted chats are hidden in Overview unless "Show muted" is active.
+	public let muted: Bool?
+	/// When this agent last replied or finished a turn, when known.
+	public let last_reply_ms: Int64?
 
-	public init(id: String, title: String, provider: String, project: String, state: WireTopicState, detail: String, updated_ms: Int64, topic: String?, conversation_key: String, kept: Bool, ephemeral: Bool, deletes_ms: Int64?, sandbox: WireAgentSandbox?, declared: WireDeclared?, shared: WireSharedFrom?, peek: [WireOverviewMessage]?, todo: WireTodoProgress?, schedule: String?) {
+	public init(id: String, title: String, provider: String, project: String, state: WireTopicState, detail: String, updated_ms: Int64, topic: String?, conversation_key: String, kept: Bool, ephemeral: Bool, deletes_ms: Int64?, sandbox: WireAgentSandbox?, declared: WireDeclared?, shared: WireSharedFrom?, peek: [WireOverviewMessage]?, todo: WireTodoProgress?, schedule: String?, muted: Bool?, last_reply_ms: Int64?) {
 		self.id = id
 		self.title = title
 		self.provider = provider
@@ -3608,6 +3612,8 @@ public struct WireOverviewAgent: Codable, Equatable, Sendable {
 		self.peek = peek
 		self.todo = todo
 		self.schedule = schedule
+		self.muted = muted
+		self.last_reply_ms = last_reply_ms
 	}
 }
 

@@ -289,6 +289,9 @@ pub(crate) struct Control {
     /// The overview's peeks at live agents' transcripts by agent handle, or
     /// when one was last not found.
     peeks: HashMap<String, Result<transcripts::Peek, std::time::Instant>>,
+    /// Newest seen final reply timestamp per agent (`lane_key`), kept so
+    /// subsequent prompts/tool steps don't lose the reply sort position.
+    last_replies: HashMap<String, i64>,
     resumed: std::collections::HashSet<String>,
     next: u64,
     namespace: String,
@@ -616,6 +619,7 @@ impl Control {
             archive_ids: HashMap::new(),
             transcript_paths: HashMap::new(),
             peeks: HashMap::new(),
+            last_replies: HashMap::new(),
             resumed: std::collections::HashSet::new(),
             next: 0,
             namespace,
@@ -4501,12 +4505,18 @@ impl Control {
         for agents in lists {
             for agent in agents.iter_mut() {
                 let id = agent.id.clone();
+                let reply_key = if agent.conversation_key.is_empty() {
+                    id.clone()
+                } else {
+                    agent.conversation_key.clone()
+                };
                 let cached = self.peeks.remove(&id);
                 // A transcript not found is searched for again only after a while.
                 if let Some(Err(missed)) = cached
                     && missed.elapsed() < PEEK_RETRY
                 {
                     peeks.insert(id, Err(missed));
+                    agent.last_reply_ms = self.last_replies.get(&reply_key).copied();
                     continue;
                 }
                 let found = self
@@ -4521,8 +4531,28 @@ impl Control {
                     });
                 let Ok(Some(peek)) = found else {
                     peeks.insert(id, Err(std::time::Instant::now()));
+                    agent.last_reply_ms = self.last_replies.get(&reply_key).copied();
                     continue;
                 };
+                let final_reply = peek
+                    .messages
+                    .iter()
+                    .filter(|m| !m.owner && !m.response && !m.text.trim().is_empty() && m.ts_ms > 0)
+                    .map(|m| m.ts_ms)
+                    .next_back();
+                if let Some(ts) = final_reply {
+                    self.last_replies.insert(reply_key, ts);
+                    agent.last_reply_ms = Some(ts);
+                } else if let Some(&ts) = self.last_replies.get(&reply_key) {
+                    agent.last_reply_ms = Some(ts);
+                } else {
+                    agent.last_reply_ms = vendetta_protocol::overview::reply_ms_from_peek(
+                        &agent.state,
+                        peek.messages
+                            .iter()
+                            .map(|m| (m.owner, m.response, m.text.as_str(), m.ts_ms)),
+                    );
+                }
                 agent.peek = Some(
                     peek.messages
                         .iter()

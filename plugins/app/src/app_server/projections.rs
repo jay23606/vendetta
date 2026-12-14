@@ -339,6 +339,8 @@ pub(crate) fn overview_agent(agent: &Value) -> wire::OverviewAgent {
         peek: peek(&agent["peek"]),
         todo: None,
         schedule: agent["schedule"].as_str().map(str::to_owned),
+        muted: agent["muted"].as_bool().filter(|muted| *muted),
+        last_reply_ms: agent["last_reply_ms"].as_i64(),
     }
 }
 

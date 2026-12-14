@@ -3,17 +3,17 @@
 // running tool, the team badge, the open question's or approval's answers) and
 // the app's own Open chat, Terminal, Stop, and Resume. The plugin's `actions`
 // are extra buttons, such as Show team.
-import { MessageSquareText, MoreHorizontal, OctagonX, RotateCcw, SquareTerminal, StopCircle } from "lucide-react";
-import { memo, useEffect, useRef } from "react";
+import { BellOff, ChevronDown, ChevronUp, CornerDownLeft, Folder, FolderPlus, MessageSquareText, MoreHorizontal, OctagonX, Pin, RotateCcw, SquareTerminal, StopCircle, Trash2 } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
 import * as chat from "../../kit/chatState";
 import { type AgentState, type Choice, type Message, type Topic, toolText } from "../../kit/models";
 import { type OverviewAgent } from "../../kit/overview";
 import { isResolvedMenu, questionCard } from "../../kit/question";
 import { isManager, managersOf, teamSize } from "../../kit/teams";
-import { type UiOn, lastReply, teamBadge, todoShare } from "../../kit/ui";
+import { type UiAsk, type UiOn, lastReply, teamBadge, todoShare } from "../../kit/ui";
 import { store, useApp } from "../../model/store";
-import { forceStopConfirmation, restartItem, restartable, resumeConfirmation, stopConfirmation, stopItem, useStopControl } from "../chatActions";
-import { Button, type Confirmation, LimitedWords, Menu, type MenuItem, ProviderIcon, StateGlyph, colorStyle, colored, cx, useMenu, useProjectColor } from "../common";
+import { deleteConfirmation, forceStopConfirmation, resumeConfirmation, stopConfirmation, useChatActions, useStopControl } from "../chatActions";
+import { Button, type Confirmation, LimitedWords, Menu, type MenuItem, ProviderIcon, StateGlyph, colorStyle, colored, cx, separator, useMenu, useProjectColor } from "../common";
 import { Age } from "./motion";
 import { UiIcon } from "./icons";
 
@@ -26,10 +26,29 @@ export interface CardAction {
   label: string;
   icon?: { symbol?: string };
   on: UiOn;
+  /** Optional prompt fields / choices shown before running `on`. */
+  ask?: UiAsk;
   /** Its place among the node's `actions`, which a plugin call names. */
   item: number;
   /** Its accessible name, `{title}` standing for the agent's. */
   aria?: string;
+}
+
+/** The agent's newest full reply message from the store, falling back to `overview`'s `peek`. */
+function latestFullReply(messages: Message[] | undefined, agent: Pick<OverviewAgent, "peek" | "detail">): { text: string; fromMessagesOrPeek: boolean } {
+  if (messages) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.from !== "agent" || m.kind !== "text") continue;
+      const body = m.responses
+        ? m.responses.filter((_, idx) => !m.thinking?.includes(idx)).join("\n\n").trim()
+        : m.text.trim();
+      if (body) return { text: body, fromMessagesOrPeek: true };
+    }
+  }
+  const peekReply = agent.peek?.filter((m) => !m.owner && !m.response && m.text.trim()).at(-1)?.text.trim();
+  if (peekReply) return { text: peekReply, fromMessagesOrPeek: true };
+  return { text: lastReply(agent), fromMessagesOrPeek: false };
 }
 
 // MARK: What a card reads from its chat
@@ -146,15 +165,49 @@ export interface CardProps {
   onConfirm: (c: Confirmation) => void;
   onAnswered: (key: string) => void;
   onAction: (action: CardAction) => void;
+  onNewAgent?: (project: string) => void;
 }
 
 const sameCard = (a: CardProps, b: CardProps) =>
-  a.agent === b.agent && a.cardKey === b.cardKey && a.lane === b.lane && a.answers === b.answers && a.actions === b.actions && a.focused === b.focused && a.onFocus === b.onFocus && a.onConfirm === b.onConfirm && a.onAnswered === b.onAnswered && a.onAction === b.onAction;
+  a.agent === b.agent && a.cardKey === b.cardKey && a.lane === b.lane && a.answers === b.answers && a.actions === b.actions && a.focused === b.focused && a.onFocus === b.onFocus && a.onConfirm === b.onConfirm && a.onAnswered === b.onAnswered && a.onAction === b.onAction && a.onNewAgent === b.onNewAgent;
 
-export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers, actions, focused, onFocus, onConfirm, onAnswered, onAction }: CardProps) {
+export const AgentCard = memo(function AgentCard(props: CardProps) {
+  const topic = useApp((s) => (props.agent.topic ? s.state.topics[props.agent.topic] : undefined));
+  if (topic) return <TopicAgentCard {...props} topic={topic} />;
+  return <PlainAgentCard {...props} />;
+}, sameCard);
+
+interface BodyProps extends CardProps {
+  topic?: Topic;
+  chatMenuItems?: readonly MenuItem[];
+  chatDialogs?: React.ReactNode;
+}
+
+function TopicAgentCard({ topic, ...props }: CardProps & { topic: Topic }) {
+  const chatActions = useChatActions(topic, props.agent.title, props.onConfirm, {
+    interrupt: topic.state === "running",
+    open: () => openChat(topic.id),
+  });
+  return <AgentCardBody {...props} topic={topic} chatMenuItems={chatActions.items} chatDialogs={chatActions.dialogs} />;
+}
+
+function PlainAgentCard(props: CardProps) {
+  return <AgentCardBody {...props} />;
+}
+
+/** Inserts extra overview items cleanly before the first menu separator. */
+function withOverviewItems(base: readonly MenuItem[], extra: readonly MenuItem[]): MenuItem[] {
+  if (!extra.length) return [...base];
+  const split = base.indexOf(separator);
+  if (split < 0) return [...base, separator, ...extra];
+  return [...base.slice(0, split), ...extra, ...base.slice(split)];
+}
+
+function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocus, onConfirm, onAnswered, onAction, onNewAgent, topic, chatMenuItems, chatDialogs }: BodyProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const topic = useApp((s) => (agent.topic ? s.state.topics[agent.topic] : undefined));
   const resuming = useApp((s) => agent.state === "exited" && s.resuming.has(agent.conversation_key || agent.id));
+  const pinned = useApp((s) => !!agent.topic && s.state.pinned.agents.includes(agent.topic));
+  const messages = useApp((s) => (agent.topic ? s.state.messages[agent.topic] : undefined));
   const team = useApp((s) => {
     const t = agent.topic ? s.state.topics[agent.topic] : undefined;
     if (!t || s.simple) return undefined;
@@ -163,12 +216,15 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
     return first ? teamBadge(false, 0, chat.displayName(s.state, first)) : undefined;
   });
   const menu = useMenu();
+  const [replyExpanded, setReplyExpanded] = useState(false);
+  const [replying, setReplying] = useState(false);
+  const [replyDraft, setReplyDraft] = useState("");
   const state: AgentState = resuming ? "starting" : agent.state;
   const ended = agent.state === "exited";
+  const muted = Boolean(topic?.muted ?? agent.muted);
   const live: Topic | undefined = topic && topic.state !== "exited" ? topic : undefined;
   const forcing = useApp((s) => !!live && s.forceStopping.has(live.id));
   const stopControl = useStopControl(live?.stoppingMs);
-  const restarting = useApp((s) => !!live && s.restarting.has(live.id));
   const tool = state === "running" && !!live?.tools?.some((t) => !t.done);
   useEffect(() => {
     if (focused && ref.current && !ref.current.contains(document.activeElement)) {
@@ -187,16 +243,50 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
     out.onfinish = () => onAnswered(cardKey);
   };
 
+  const canReplyInline = Boolean(live && !live.shared && agent.topic);
   const resume = () =>
-    onConfirm(resumeConfirmation({ id: agent.id, provider: agent.provider, project: agent.project, title: agent.title, state: "exited", updatedMs: agent.updated_ms, exited: true, conversationKey: agent.conversation_key, topic: agent.topic, muted: false, kept: false, ephemeral: false }));
-  const items: MenuItem[] = [
-    ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
-    ...(live ? [{ label: "View terminal", icon: <SquareTerminal size={15} />, onSelect: () => store.inspect(live.id) }] : []),
-    ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),
+    onConfirm(resumeConfirmation({ id: agent.id, provider: agent.provider, project: agent.project, title: agent.title, state: "exited", updatedMs: agent.updated_ms, exited: true, conversationKey: agent.conversation_key, topic: agent.topic, muted, kept: false, ephemeral: false }));
+  const replyShowing = !["question", "approval", "limited", "running", "starting"].includes(state);
+  const collapsedReply = replyShowing ? lastReply(agent) : "";
+  const fullReply = replyShowing ? latestFullReply(messages, agent) : { text: "", fromMessagesOrPeek: false };
+  const activeReply = replyExpanded ? fullReply.text || collapsedReply : collapsedReply || fullReply.text;
+  const canExpandReply = Boolean(
+    activeReply &&
+      (replyExpanded ||
+        (fullReply.text && fullReply.text !== collapsedReply) ||
+        collapsedReply.length > 80 ||
+        collapsedReply.includes("\n") ||
+        (ended && fullReply.fromMessagesOrPeek)),
+  );
+
+  const cardExtras: MenuItem[] = [
+    ...(canReplyInline ? [{ label: "Reply…", icon: <CornerDownLeft size={15} />, onSelect: () => setReplying(true) }] : []),
+    ...(canExpandReply ? [{ label: replyExpanded ? "Hide full reply" : "Read latest reply", icon: replyExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />, onSelect: () => setReplyExpanded((v) => !v) }] : []),
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
-    ...(restartable(live, false) ? [restartItem(live.id, restarting, onConfirm)] : []),
-    ...(live && !live.shared && !live.master ? [stopItem(live.id, stopControl, { label: live.declared ? "Pause agent" : "Stop agent", icon: <StopCircle size={15} />, danger: true, onSelect: () => onConfirm(stopConfirmation(live)) }, forcing, onConfirm)] : []),
+    ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),
+    ...(agent.project ? [
+      { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
+      ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
+    ] : []),
   ];
+
+  const items: MenuItem[] = chatMenuItems
+    ? withOverviewItems(chatMenuItems, cardExtras)
+    : [
+        ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
+        ...cardExtras,
+        ...(ended && (agent.conversation_key || agent.id)
+          ? [
+              separator,
+              {
+                label: "Delete conversation",
+                icon: <Trash2 size={15} />,
+                danger: true,
+                onSelect: () => onConfirm(deleteConfirmation([{ conversationKey: agent.conversation_key || agent.id, title: agent.title }])),
+              },
+            ]
+          : []),
+      ];
 
   let line: React.ReactNode = null;
   if (state === "question") {
@@ -220,10 +310,36 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
   } else if (state === "running" || state === "starting") {
     const text = tool && live?.tools ? toolText(live.tools.filter((t) => !t.done).at(-1)!) : agent.detail;
     if (text) line = <p className={cx("dash-card__line", tool && "is-mono")}>{text}</p>;
-  } else if (!ended) {
-    const reply = lastReply(agent);
-    if (reply) line = <p className="dash-card__line">{reply}</p>;
+  } else if (!ended && activeReply) {
+    line = (
+      <>
+        <p className={cx("dash-card__line", replyExpanded && "is-expanded")}>{activeReply}</p>
+        {canExpandReply && (
+          <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
+            {replyExpanded ? "Show less" : "Read more"}
+          </button>
+        )}
+      </>
+    );
+  } else if (ended && fullReply.fromMessagesOrPeek && fullReply.text) {
+    line = (
+      <>
+        {replyExpanded && <p className="dash-card__line is-expanded">{fullReply.text}</p>}
+        <button type="button" className="dash-card__reply-toggle" onClick={() => setReplyExpanded((v) => !v)}>
+          {replyExpanded ? "Hide latest reply" : "Read latest reply"}
+        </button>
+      </>
+    );
   }
+
+  const submitReply = (event: React.FormEvent) => {
+    event.preventDefault();
+    const text = replyDraft.trim();
+    if (!text || !agent.topic) return;
+    store.send(text, agent.topic);
+    setReplyDraft("");
+    setReplying(false);
+  };
 
   return (
     <div
@@ -236,7 +352,7 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
       tabIndex={focused ? 0 : -1}
       onFocus={(event) => event.target === event.currentTarget && onFocus(cardKey)}
       onClick={(event) => {
-        if ((event.target as Element).closest("button, a, .menu-layer")) return;
+        if ((event.target as Element).closest("button, a, input, form, .dash-reply, .menu-layer")) return;
         onFocus(cardKey);
         if (agent.topic) openChat(agent.topic);
         else if (items.length) menu.fromContext(event);
@@ -247,8 +363,18 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
       <div className="dash-card__head">
         <StateGlyph state={state} size={10} />
         <span className="dash-card__title">{agent.title}</span>
+        {pinned && (
+          <span className="dash-card__mark" title="Pinned" aria-label="Pinned">
+            <Pin size={12} aria-hidden />
+          </span>
+        )}
+        {muted && (
+          <span className="dash-card__mark" title="Muted" aria-label="Muted">
+            <BellOff size={12} aria-hidden />
+          </span>
+        )}
         <Age ms={agent.updated_ms} />
-        {ended && items.length > 0 && (
+        {items.length > 0 && (
           <button type="button" className="icon-button dash-card__more" onClick={menu.fromButton} aria-label={`Actions for ${agent.title}`} aria-haspopup="menu">
             <MoreHorizontal size={15} />
           </button>
@@ -284,6 +410,11 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
             </span>
           )}
           <span className="dash-card__actions">
+            {canReplyInline && (
+              <button type="button" className="icon-button" onClick={() => setReplying((v) => !v)} aria-label={`Reply to ${agent.title}`} title="Reply">
+                <CornerDownLeft size={14} />
+              </button>
+            )}
             {agent.topic && (
               <button type="button" className="icon-button" onClick={() => openChat(agent.topic)} aria-label={`Open ${agent.title}`} title="Open">
                 <MessageSquareText size={14} />
@@ -313,8 +444,31 @@ export const AgentCard = memo(function AgentCard({ agent, cardKey, lane, answers
           </span>
         </div>
       )}
+      {replying && (
+        <form className="dash-reply" onSubmit={submitReply}>
+          <input
+            type="text"
+            className="dash-reply__input"
+            aria-label={`Message to ${agent.title}`}
+            placeholder={`Reply to ${agent.title}…`}
+            value={replyDraft}
+            onChange={(event) => setReplyDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setReplying(false);
+              }
+            }}
+            autoFocus
+          />
+          <button type="submit" className="btn btn--primary btn--sm" disabled={!replyDraft.trim()}>
+            Send
+          </button>
+        </form>
+      )}
       {answers && <Answers agent={agent} onPressed={collapse} />}
       {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} />}
+      {chatDialogs}
     </div>
   );
-}, sameCard);
+}

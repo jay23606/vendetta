@@ -97,12 +97,15 @@ extension AppModelTests {
         XCTAssertEqual(atlas.counts["lane:needs"], cards.filter { lane(of: String($0.dropFirst(6)), model) == "needs" }.count)
         let search = page.visible(UiFilter(query: "scheduler"))
         XCTAssertEqual(page.agents.keys.filter { !search.hidden.contains($0) }, ["agent:conv-t-running"])
-        // Top level: members leave the lanes for their managers' trees.
-        let top = page.visible(UiFilter(facets: ["level": ["top"]]))
-        XCTAssertTrue(top.hidden.contains("agent:conv-t-running"))
-        XCTAssertFalse(top.hidden.contains("team:conv-t-lead:conv-t-running"))
-        XCTAssertEqual(top.trees["agent:conv-t-lead"]?.shown, true)
-        XCTAssertEqual(top.trees["agent:conv-t-lead"]?.working, 1)
+        // Hide muted by default: unmuted members appear in lanes and under their manager's tree; muted members stay hidden until Show muted.
+        let defaultVis = page.visible(UiFilter())
+        XCTAssertFalse(defaultVis.hidden.contains("agent:conv-t-running"))
+        XCTAssertFalse(defaultVis.hidden.contains("team:conv-t-lead:conv-t-running"))
+        XCTAssertEqual(defaultVis.trees["agent:conv-t-lead"]?.shown, true)
+        XCTAssertEqual(defaultVis.trees["agent:conv-t-lead"]?.working, 1)
+        model.setUiFilter("dashboard", "overview", UiFilter(facets: ["level": ["top"]]))
+        model.pruneUiFilter("dashboard", "overview", known: ["muted", "project", "provider", "team"])
+        XCTAssertEqual(model.uiFilter("dashboard", "overview"), UiFilter())
     }
 
     func testTeamBadgesComeFromTheChatsAndShowTeamNarrowsToTheWholeTeam() async throws {

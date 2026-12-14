@@ -189,6 +189,10 @@ struct PluginPageScreen: View {
             }
             .onAppear { model.openUiPage(plugin, page) }
             .onDisappear { model.closeUiPage(plugin, page) }
+            .onChange(of: bar?.node, initial: true) { _, node in
+                guard let facets = node?["facets"].array else { return }
+                model.pruneUiFilter(plugin, page, known: Set(facets.compactMap { $0["id"].string }))
+            }
             // The same screen showing another of the plugin's pages, as a view of a change does.
             .onChange(of: page) { old, new in
                 model.closeUiPage(plugin, old)
@@ -1475,12 +1479,13 @@ struct UiAgent: View {
     var key: String
     var node: JSON
     var scope: UiScope
+    @State private var asking: UiAsking?
 
     var body: some View {
         if let agent = scope.page.agents[key] {
             let actions = (node["actions"].array ?? []).enumerated().compactMap { item, action -> CardAction? in
                 guard let label = action["label"].string, let on = UiOn(action["on"]) else { return nil }
-                return CardAction(item: item, label: label, symbol: action["icon"]["symbol"].string, on: on, aria: action["aria"].string)
+                return CardAction(item: item, label: label, symbol: action["icon"]["symbol"].string, on: on, ask: UiAsk(action["ask"]), aria: action["aria"].string)
             }
             VStack(alignment: .leading, spacing: 6) {
                 DashboardCardView(
@@ -1490,11 +1495,18 @@ struct UiAgent: View {
                     UiTeamTree(key: key, node: node, tree: tree, title: agent.title, scope: scope)
                 }
             }
+            .uiAsk($asking) { choice, item, context in
+                Task { await model.uiChoice(choice, plugin: scope.plugin, node: key, page: scope.pageID, item: item, context: context) }
+            }
         }
     }
 
     private func perform(_ action: CardAction) {
         Haptics.select()
+        if let ask = action.ask {
+            asking = UiAsking(ask: ask, item: action.item)
+            return
+        }
         switch action.on {
         case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
         case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID, item: action.item) }
