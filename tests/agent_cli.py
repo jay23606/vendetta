@@ -16,7 +16,7 @@ import tempfile
 import time
 
 import tmux_control
-from fixtures import openai_model, waiting, omp_extension  # noqa: E402
+from fixtures import openai_model, waiting, omp_extension, strangers  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,7 +132,9 @@ def main():
                 return json.loads(done.stdout) if done.stdout else done.stderr
 
             def agent_in(*states):
-                return next((agent for agent in cli('list')['agents'] if agent['state'] in states), None)
+                return next((agent for agent in strangers.mine(cli('list')['agents'],
+                                                               lambda agent: agent['provider'] == 'omp')
+                             if agent['state'] in states), None)
 
             def asking():
                 agent = agent_in('input')

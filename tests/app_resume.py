@@ -24,7 +24,7 @@ import tempfile
 
 from app_transport import Client as BaseClient, free_port, wait_for
 from fixtures import build, openai_model, omp_extension  # noqa: E402
-from fixtures import git_env  # noqa: E402
+from fixtures import git_env, strangers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MARK = 'OWNED_RESUMED_PROMPT'
@@ -140,7 +140,8 @@ def main():
             client.send({'type': 'hello', 'token': token})
             client.until(lambda f: f['type'] == 'snapshot', 'snapshot')
 
-            agent = wait_for(lambda: next((a for a in cli('list')['agents']
+            agent = wait_for(lambda: next((a for a in strangers.mine(cli('list')['agents'],
+                                                                     lambda a: a['provider'] == 'omp')
                                            if a['state'] in ('idle', 'input')), None),
                              'OMP did not become ready', timeout=60)
             key = agent['process_key']
