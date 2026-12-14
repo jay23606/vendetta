@@ -3,7 +3,7 @@
 // e2e/composer-settings.spec.ts.
 import { fireEvent } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { type Opened, agentsSent, all, go, mock, openApp, openRow, poll, projectGroup, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
+import { type Opened, agentsSent, all, go, mock, openApp, openProject, openRow, poll, projectGroup, reloadApp, screen, sentFrames, waitFor, within } from "../test/app";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
 /** A right click on an element, as opens its menu. */
@@ -191,15 +191,23 @@ test("lists exited agents with the live ones, read or not, and search finds them
 });
 
 const groupRows = (name: string) => all(".row", screen.getByRole("region", { name }));
-const toggle = (name: string) => all(".project__toggle").find((el) => el.textContent?.includes(name))!;
+const header = (name: string) => all(".sidebar .project").find((el) => el.dataset.project === name)!;
+const toggle = (name: string) => header(name).querySelector<HTMLElement>(".project__toggle")!;
 
-test("opens a project with all its agents from its header", async () => {
+test("a project's header folds and unfolds it; its menu opens the project with all its agents", async () => {
   const { user } = await openApp();
   await mock("/topics?group=g-shop&n=4");
   const group = () => projectGroup("acme-art.shop");
   await group().findByRole("link", { name: "See all 7 agents" });
   expect(groupRows("acme-art.shop")).toHaveLength(5);
   await user.click(toggle("acme-art.shop"));
+  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(0));
+  expect(toggle("acme-art.shop")).toHaveAttribute("aria-expanded", "false");
+  expect(location.hash).not.toContain("project");
+  await user.click(toggle("acme-art.shop"));
+  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(5));
+  expect(toggle("acme-art.shop")).toHaveAttribute("aria-expanded", "true");
+  await openProject(user, header("acme-art.shop"));
   await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
   const page = () => within(screen.getByRole("main", { name: "acme-art.shop" }));
   await waitFor(() => expect(screen.getByRole("main", { name: "acme-art.shop" }).querySelector(".screen__head h1")).toHaveTextContent(/^acme-art\.shop$/));
@@ -213,7 +221,7 @@ test("opens a project with all its agents from its header", async () => {
   await page().findByRole("button", { name: "Unpin project" });
   await user.click(page().getByRole("link", { name: /Schedules/ }));
   await waitFor(() => expect(location.hash).toBe("#/schedules/acme-art.shop"));
-  await user.click(screen.getByRole("button", { name: "Hide acme-art.shop's agents" }));
+  await user.click(toggle("acme-art.shop"));
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(0));
 });
 

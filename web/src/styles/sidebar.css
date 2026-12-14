@@ -966,14 +966,6 @@ a.team-tag--member:hover {
 .group:has(> .project:last-child) + .group > .project {
   margin-top: 4px;
 }
-.project__fold {
-  flex: none;
-  width: 20px;
-  height: 26px;
-  margin-left: -6px;
-  margin-right: -4px;
-  color: var(--q-faint);
-}
 .project__toggle {
   display: flex;
   align-items: center;
@@ -982,7 +974,8 @@ a.team-tag--member:hover {
   min-width: 0;
   overflow: hidden;
   min-height: 26px;
-  padding: 0 6px;
+  margin-left: -3px;
+  padding: 0 6px 0 0;
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
@@ -1001,6 +994,8 @@ a.team-tag--member:hover {
   background: var(--q-paper-2);
 }
 .project__chevron {
+  flex: none;
+  color: var(--q-faint);
   transition: transform var(--q-dur) var(--q-ease);
 }
 .project__chevron.is-folded {

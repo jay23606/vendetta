@@ -2,7 +2,7 @@
 // Whether a row's or header's name fits beside its tag, how tags look, and where a press on a
 // member tag lands are layout: e2e/teams.spec.ts.
 import { expect, test } from "vitest";
-import { all, go, launched, mock, openApp, poll, recordId, reloadApp, screen, waitFor, within, type Opened } from "../test/app";
+import { all, go, launched, mock, openApp, openProject, poll, recordId, reloadApp, screen, waitFor, within, type Opened } from "../test/app";
 
 type User = Opened["user"];
 
@@ -61,7 +61,7 @@ const addDialog = () => screen.getByRole("dialog", { name: "Add to Manager" });
 const choice = (title: string) => all(".project-option", addDialog()).filter((o) => o.querySelector(".project-option__title")?.textContent === title);
 
 async function openProjectPage(user: User, name: string) {
-  await user.click(all(".project__toggle").find((el) => el.textContent?.includes(name))!);
+  await openProject(user, all(".sidebar .project").find((el) => el.dataset.project === name)!);
   return within(await screen.findByRole("main", { name }));
 }
 

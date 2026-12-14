@@ -129,8 +129,8 @@ test("collapsed projects sit tightly together without host icons, and See all op
   // Collapse two adjacent project groups and verify their vertical gap is compact.
   const firstGroup = page.locator('.sidebar section.group[aria-label="peak-coach"]');
   const secondGroup = page.locator('.sidebar section.group[aria-label="groceries"]');
-  await firstGroup.locator(".project__fold").click();
-  await secondGroup.locator(".project__fold").click();
+  await firstGroup.locator(".project__toggle").click();
+  await secondGroup.locator(".project__toggle").click();
   const first = (await firstGroup.locator(".project").boundingBox())!;
   const second = (await secondGroup.locator(".project").boundingBox())!;
   expect(second.y - (first.y + first.height)).toBeLessThanOrEqual(8);

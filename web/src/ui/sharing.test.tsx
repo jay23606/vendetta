@@ -4,7 +4,7 @@
 // projects are shared, in full. The Sharing lists, pickers, and project screens
 // read the shared fixture (fixtures/kit/people_overview.json, mock/people.ts).
 import { describe, expect, test } from "vitest";
-import { agentsSent, all, go, mock, openApp, poll, row, screen, sentFrames, waitFor, within, type OpenOptions } from "../test/app";
+import { agentsSent, all, go, mock, openApp, openProject, poll, row, screen, sentFrames, waitFor, within, type OpenOptions } from "../test/app";
 
 /** Opens the app with sharing on, after the mock paths in `setup`. */
 const open = (route = "#/", setup: string[] = [], options: OpenOptions = {}) =>
@@ -65,7 +65,7 @@ describe("a project shared with this person", () => {
     const trip = headers("trip", "Boris")[0];
     await waitFor(() => expect(trip.querySelector(".state-counts")).toHaveAttribute("aria-label", expect.stringMatching(/1 exited$/)));
     // Opened, its exited conversation is there to resume.
-    await user.click(trip.querySelector<HTMLElement>(".project__toggle")!);
+    await openProject(user, trip);
     await waitFor(() => expect(within(screen.getByRole("main")).getByText("Book the hostel")).toBeInTheDocument());
   });
 });

@@ -1,7 +1,7 @@
 // A manager's team folds beneath it, remembered on this device. Each project header starts an
 // agent in that project via +, counts its agents by state, and stays listed once its chats end.
 import { expect, test } from "vitest";
-import { launched, mock, openApp, poll, projectGroup, recordId, screen, waitFor, within } from "../test/app";
+import { launched, mock, openApp, openProject, poll, projectGroup, recordId, screen, waitFor, within } from "../test/app";
 
 const newChat = () => within(screen.getByRole("dialog", { name: "New chat" }));
 
@@ -24,8 +24,8 @@ for (const size of [
     await waitFor(() => expect(project().getByLabelText("Sandbox running")).toBeInTheDocument());
     expect(within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name: "groceries" }).querySelectorAll(".row")).toHaveLength(0);
     await user.click(sheet().getByRole("button", { name: "Done" }));
-    // Its header opens the project, which offers New agent.
-    await user.click(within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name: "groceries" }).querySelector(".project__toggle")!);
+    // Its header's menu opens the project, which offers New agent.
+    await openProject(user, within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name: "groceries" }));
     const main = within(await screen.findByRole("main", { name: "groceries" }));
     expect(main.getByText("No agents")).toBeInTheDocument();
     await user.click(main.getAllByRole("button", { name: "New agent" })[0]);

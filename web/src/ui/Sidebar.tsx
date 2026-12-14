@@ -164,16 +164,15 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
   const current = useApp((s) => s.route.kind === "project" && s.route.project === section.title);
   return (
     <div className={cx("project", simple && "is-simple", current && "is-current")} data-project={section.title} onContextMenu={menu.fromContext}>
+      {/* The header folds and unfolds the project; its menu opens the project's page. */}
       <button
         type="button"
-        className="icon-button project__fold"
+        className="project__toggle"
         aria-expanded={!collapsed}
-        aria-label={collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`}
+        title={collapsed ? `Show ${section.title}'s agents` : `Hide ${section.title}'s agents`}
         onClick={() => store.toggleProject(section.id)}
       >
         <ChevronDown size={14} className={cx("project__chevron", collapsed && "is-folded")} aria-hidden />
-      </button>
-      <a className="project__toggle" href={`#/${routePath({ kind: "project", project: section.title })}`} title="Open the project with all its agents" aria-current={current ? "page" : undefined}>
         <ProjectBar project={section.title} />
         <ProjectName title={section.title} group={section.group} className="project__name" />
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
@@ -183,7 +182,7 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
         {/* A sandbox project with agents keeps its sandbox's mark, as one without them does. */}
         {!section.status && section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
         {!simple && <StateCounts summary={summary} className="project__counts" fit />}
-      </a>
+      </button>
       {!simple && <ProjectLinks project={section.title} />}
       <NewHere project={section.title} group={section.group} onNewAgent={onNewAgent} />
       <button type="button" className="icon-button project__more" onClick={menu.fromButton} aria-label={`Actions for ${section.title}`} aria-haspopup="menu">

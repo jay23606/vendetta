@@ -42,7 +42,7 @@ test("a project is listed, opens its page, and unfolds in the chat list", async 
   await user.keyboard("{Enter}");
   await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
   await screen.findByRole("main", { name: "acme-art.shop" });
-  await waitFor(() => expect(document.querySelector('.sidebar .project[data-project="acme-art.shop"] .project__toggle')).toHaveAttribute("aria-current", "page"));
+  await waitFor(() => expect(document.querySelector('.sidebar .project[data-project="acme-art.shop"]')).toHaveClass("is-current"));
   await waitFor(() => row("Checkout copy"));
   // Visited, it is listed first with nothing typed, after the one shown now.
   await open(user);
