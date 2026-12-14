@@ -1,7 +1,7 @@
 ---
 title: "Hosts"
 description: "A worker joined to a coordinator can make more hosts as VMs on its own machine."
-lastUpdated: 2026-12-06
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -16,7 +16,7 @@ agents show in the chooser, `vendetta agent`, and the apps like any worker's.
 | `vm` | A full VM (QEMU in your libvirt session). Runs agents and container sandboxes. |
 | `microvm` | A micro VM (Cloud Hypervisor) that starts in seconds. Runs agents only. |
 
-Both are rootless and need a writable `/dev/kvm` and `passt`. `vendetta host options`
+Both are rootless and need a writable `/dev/kvm` and `passt` (2024_11_21 or newer for `microvm`). `vendetta host options`
 says which kinds this worker can make, and why one cannot.
 
 ## Make one
