@@ -57,6 +57,11 @@ pub struct HostSpec {
     /// for a micro VM host, `[sandboxes] runtime = "none"`.
     pub config: String,
     pub enroll: Enroll,
+    /// The VM reaches this host's loopback at its default gateway: set only
+    /// when the coordinator it joins listens there. Otherwise nothing on
+    /// this host's loopback is reachable from it.
+    #[serde(default)]
+    pub host_loopback: bool,
 }
 
 /// A host provisioner's calls.

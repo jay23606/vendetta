@@ -1008,6 +1008,7 @@ mod tests {
                 worker_name: "lab".into(),
                 tags: vec![],
             },
+            host_loopback: false,
         };
         let answer: u32 = driver
             .host(host::HostRequest::Create { spec }, Duration::from_secs(10))

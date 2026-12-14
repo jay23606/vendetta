@@ -1,6 +1,6 @@
 //! A VM's libvirt domain: direct kernel boot of its base (the guest boot
 //! contract, docs/dev/plans/vms.md), the OS disk first, the seed and each
-//! volume by serial, passt networking, vhost-vsock with a CID libvirt picks,
+//! volume by serial, its own passt over vhost-user (`net`), vhost-vsock with a CID libvirt picks,
 //! and a balloon that gives back what the guest frees. Nothing of this host's
 //! is named but the VM's own folder and its base.
 
@@ -54,7 +54,8 @@ pub struct Domain<'a> {
     pub seed: &'a Path,
     /// Volumes and a host's home disk, `vdc` on.
     pub disks: Vec<Disk<'a>>,
-    pub network: bool,
+    /// Its passt's vhost-user socket, when it has a network.
+    pub network: Option<&'a Path>,
     /// The serial console's log, in the VM's folder.
     pub console: &'a Path,
 }
@@ -76,7 +77,7 @@ impl Domain<'_> {
             "<domain type='kvm'>\n  <name>{name}</name>\n  <metadata>\n    \
              <vendetta:vm xmlns:vendetta='{NAMESPACE}' role='{role}'/>\n  </metadata>\n  \
              <memory unit='b'>{memory}</memory>\n  <currentMemory unit='b'>{memory}</currentMemory>\n  \
-             <vcpu>{cpus}</vcpu>\n  <os>\n    <type arch='{arch}' machine='{machine}'>hvm</type>\n    \
+             {shared}<vcpu>{cpus}</vcpu>\n  <os>\n    <type arch='{arch}' machine='{machine}'>hvm</type>\n    \
              <kernel>{kernel}</kernel>\n    <initrd>{initrd}</initrd>\n    <cmdline>{CMDLINE}</cmdline>\n  \
              </os>\n  <features>\n    <acpi/>\n  </features>\n  <cpu mode='host-passthrough'/>\n  \
              <on_poweroff>destroy</on_poweroff>\n  <on_reboot>restart</on_reboot>\n  \
@@ -84,6 +85,13 @@ impl Domain<'_> {
             name = escape(self.name),
             role = self.role.name(),
             memory = self.memory,
+            // vhost-user networking needs the guest's memory shared with passt.
+            shared = if self.network.is_some() {
+                "<memoryBacking>\n    <source type='memfd'/>\n    <access mode='shared'/>\n  \
+                 </memoryBacking>\n  "
+            } else {
+                ""
+            },
             cpus = self.cpus.max(1),
             kernel = escape(&self.kernel.display().to_string()),
             initrd = escape(&self.initrd.display().to_string()),
@@ -99,10 +107,14 @@ impl Domain<'_> {
         for (index, extra) in self.disks.iter().enumerate() {
             disk(&mut out, extra.file, "raw", index + 2, Some(&extra.serial));
         }
-        if self.network {
-            out.push_str(
-                "    <interface type='user'>\n      <backend type='passt'/>\n      \
-                 <model type='virtio'/>\n    </interface>\n",
+        if let Some(socket) = self.network {
+            // QEMU waits for passt at start and dials it again if it restarts.
+            let _ = write!(
+                out,
+                "    <interface type='vhostuser'>\n      <source type='unix' path='{socket}' \
+                 mode='client'>\n        <reconnect enabled='yes' timeout='1'/>\n      \
+                 </source>\n      <model type='virtio'/>\n    </interface>\n",
+                socket = escape(&socket.display().to_string()),
             );
         }
         if arch == "x86_64" {

@@ -74,6 +74,10 @@ pub struct Machine {
     /// It has a network: passt beside it.
     #[serde(default = "yes")]
     pub network: bool,
+    /// Its gateway reaches this host's loopback: a host whose coordinator
+    /// listens there. Never a sandbox's.
+    #[serde(default)]
+    pub host_loopback: bool,
 }
 
 fn yes() -> bool {

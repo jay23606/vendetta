@@ -361,6 +361,7 @@ impl<'a> Vms<'a> {
                 hypervisor: None,
                 passt: None,
                 network: made.network,
+                host_loopback: false,
             }
             .write(&self.layout, &name)
         })();

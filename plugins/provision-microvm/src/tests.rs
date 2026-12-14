@@ -95,6 +95,7 @@ fn machine(root: &Path, name: &str, kind: Kind) -> Machine {
         hypervisor: None,
         passt: None,
         network: true,
+        host_loopback: false,
     }
 }
 

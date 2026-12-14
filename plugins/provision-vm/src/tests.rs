@@ -48,6 +48,7 @@ fn record(role: Role, volumes: &[&str]) -> Record {
         disk: 20 << 30,
         volumes: volumes.iter().map(|v| v.to_string()).collect(),
         network: true,
+        host_loopback: false,
         seed: Seed {
             name: "vendetta-groceries".into(),
             hostname: "vendetta-groceries".into(),
@@ -75,6 +76,7 @@ fn a_domain_boots_its_base_with_the_os_disk_first_and_disks_by_serial() {
         root.join("bases/abc/initrd.img"),
     );
     let claude = root.join("volumes/v-claude.img");
+    let socket = Path::new("/run/user/1000/vendetta-vm/v/passt.sock");
     let xml = Domain {
         name: "v",
         role: Role::Sandbox,
@@ -88,7 +90,7 @@ fn a_domain_boots_its_base_with_the_os_disk_first_and_disks_by_serial() {
             file: &claude,
             serial: volume::serial("v-claude"),
         }],
-        network: true,
+        network: Some(socket),
         console: &console,
     }
     .xml();
@@ -103,7 +105,14 @@ fn a_domain_boots_its_base_with_the_os_disk_first_and_disks_by_serial() {
     assert!(at("<serial>seed</serial>") < at("/vms/volumes/v-claude.img"));
     assert!(at("dev='vdc'") < at(&format!("<serial>{}</serial>", volume::serial("v-claude"))));
     at("<cmdline>root=/dev/vda rw console=ttyS0 quiet selinux=0</cmdline>");
-    at("<backend type='passt'/>");
+    // Its own passt over vhost-user, never libvirt's, which maps the gateway
+    // to this host's loopback; vhost-user needs the memory shared.
+    assert!(!xml.contains("passt'"), "{xml}");
+    at("<interface type='vhostuser'>");
+    assert!(at("<interface type='vhostuser'>") < at(socket.to_str().unwrap()));
+    at("mode='client'");
+    at("<reconnect enabled='yes'");
+    at("<access mode='shared'/>");
     at("<cid auto='yes'/>");
     at("freePageReporting='on'");
     at("<on_crash>restart</on_crash>");
@@ -117,7 +126,10 @@ fn a_domain_boots_its_base_with_the_os_disk_first_and_disks_by_serial() {
         .filter(|part| part.starts_with('/') && part[1..].contains('/'));
     for path in paths {
         assert!(
-            path.starts_with("/vms/") || path == "/dev/urandom" || path == "/dev/vda",
+            path.starts_with("/vms/")
+                || path == socket.to_str().unwrap()
+                || path == "/dev/urandom"
+                || path == "/dev/vda",
             "{path} in {xml}"
         );
     }
@@ -137,7 +149,7 @@ fn a_throwaway_domain_has_no_network_and_is_never_restarted() {
         os: path,
         seed: path,
         disks: vec![],
-        network: false,
+        network: None,
         console: path,
     }
     .xml();
@@ -162,7 +174,7 @@ fn names_are_escaped_and_targets_run_past_z() {
         os: path,
         seed: path,
         disks: vec![],
-        network: true,
+        network: Some(path),
         console: path,
     }
     .xml();
@@ -475,4 +487,75 @@ fn an_empty_command_is_a_login_shell() {
     let dir = tempfile::tempdir().unwrap();
     let args = vms(dir.path()).exec_args("lab", Some("root"), None, None, &[]);
     assert_eq!(args.command, strings(&["bash", "-l"]));
+}
+
+/// A stand-in `systemctl --user` for `net`: each argv a line in `systemctl.log`.
+fn systemctl_stand_in(dir: &Path) -> PathBuf {
+    let script = dir.join("systemctl");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n",
+            dir.join("systemctl.log").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    net::TEST_PROGRAM.set(Some(script.clone()));
+    script
+}
+
+#[test]
+fn a_vms_passt_keeps_it_off_this_hosts_loopback_unless_it_is_a_host_reaching_its_coordinator() {
+    let dir = tempfile::tempdir().unwrap();
+    systemctl_stand_in(dir.path());
+    let units = dir.path().join("units");
+    let passt = Path::new("/usr/bin/passt");
+    net::start(passt, "sandbox", false).unwrap();
+    let text = std::fs::read_to_string(units.join("vendetta-vm-net@sandbox.service")).unwrap();
+    let exec = text
+        .lines()
+        .find_map(|line| line.strip_prefix("ExecStart="))
+        .unwrap();
+    assert!(
+        exec.starts_with("\"/usr/bin/passt\" \"--vhost-user\""),
+        "{exec}"
+    );
+    assert!(exec.contains("\"--no-map-gw\""), "{exec}");
+    assert!(
+        exec.ends_with(&format!("\"{}\"", net::socket("sandbox").display())),
+        "{exec}"
+    );
+    assert!(text.contains("UMask=0077"), "{text}");
+    net::start(passt, "host", true).unwrap();
+    let host = std::fs::read_to_string(units.join("vendetta-vm-net@host.service")).unwrap();
+    assert!(!host.contains("--no-map-gw"), "{host}");
+    let log = std::fs::read_to_string(dir.path().join("systemctl.log")).unwrap();
+    assert!(
+        log.contains("--user enable vendetta-vm-net@sandbox.service"),
+        "{log}"
+    );
+    assert!(
+        log.contains("--user restart vendetta-vm-net@sandbox.service"),
+        "{log}"
+    );
+
+    // Removing the VM takes its network's unit with it.
+    let program = stand_in(dir.path(), "sandbox");
+    virsh::TEST_PROGRAM.set(Some(program));
+    let vms = vms(dir.path());
+    record(Role::Sandbox, &[])
+        .write(&vms.layout, "sandbox")
+        .unwrap();
+    vms.call(Request::Remove {
+        name: "sandbox".into(),
+        force: true,
+    })
+    .unwrap();
+    assert!(!units.join("vendetta-vm-net@sandbox.service").exists());
+    let log = std::fs::read_to_string(dir.path().join("systemctl.log")).unwrap();
+    assert!(
+        log.contains("--user disable --now vendetta-vm-net@sandbox.service"),
+        "{log}"
+    );
 }

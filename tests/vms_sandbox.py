@@ -19,9 +19,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import owned_worker  # noqa: E402
@@ -105,6 +107,35 @@ def left_in(*folders):
         if any(mark in environment for mark in marks):
             left.append(f'{entry.name} {command[:120]}')
     return left
+
+
+def loopback_listener():
+    """A listener on this host's 127.0.0.1 that counts the connections it takes: (port, count)."""
+    server = socket.socket()
+    server.bind(('127.0.0.1', 0))
+    server.listen()
+    taken = []
+
+    def accept():
+        while True:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                return
+            taken.append(connection)
+            connection.close()
+    threading.Thread(target=accept, daemon=True).start()
+    return server.getsockname()[1], lambda: len(taken)
+
+
+def guest_gateway(vms, container):
+    """The guest's IPv4 default gateway, from its /proc/net/route."""
+    routes = vms.inside(container, 'cat', '/proc/net/route')
+    for line in routes.splitlines()[1:]:
+        fields = line.split()
+        if fields[1] == '00000000' and fields[2] != '00000000':
+            return socket.inet_ntoa(int(fields[2], 16).to_bytes(4, 'little'))
+    raise AssertionError(f'no default route in the guest: {routes}')
 
 
 def end_session(session):
@@ -224,6 +255,14 @@ listen = "{relay_socket}"
         assert vms.inside(container, 'git', '-C', clone, 'log', '--format=%s').strip() == 'init'
         if kind == 'vm':
             assert 'enable vendetta-vms.service' in (scratch / 'systemctl.log').read_text()
+        port, taken = loopback_listener()
+        gateway = guest_gateway(vms, container)
+        probe = vms.call('exec', {'name': container, 'user': None, 'workdir': None, 'command': [
+            'curl', '-sS', '-m', '3', '-o', '/dev/null', f'http://{gateway}:{port}/']})
+        # 7: refused, 28: timed out; never an answer from this host's loopback.
+        assert probe['code'] in (7, 28), probe
+        assert taken() == 0, f'{taken()} connections from the guest reached 127.0.0.1:{port}'
+        print(f'PASS the VM sandbox cannot reach this host\'s loopback at its gateway ({gateway})')
         print(f'PASS project add --runtime {kind} makes the sandbox in a VM: the guest image built here, '
               'the clone made inside, nothing of this host mounted')
 

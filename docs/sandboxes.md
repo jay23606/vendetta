@@ -392,7 +392,8 @@ What differs from a container sandbox:
 - Nothing of this host is mounted. The clone is a disk of the VM's, made from your repo
   and moved as bundles, as on an [SSH host](#on-another-host).
 - The link, the attach pane, and shells reach it over vsock through its guest agent, never
-  its network, which reaches the internet only. Your Claude and git logins stay outside.
+  its network, which reaches the internet only: nothing listening on this machine's
+  loopback is reachable from it. Your Claude and git logins stay outside.
 - `--memory` is its RAM, `--cpus` its vCPUs, `--disk` the cap on its OS disk. Every VM
   counts against [`[vms] budget`](hosts.md#the-vm-folder).
 - It restarts after a crash, and after a reboot unless you stopped it.
