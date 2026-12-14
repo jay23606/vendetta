@@ -21,6 +21,7 @@ final class AppModelTests: XCTestCase {
         // made from this test's settings, never kept from an earlier test's.
         MockSocket.resetRecords()
         MockList.reset()
+        MockSocket.said = [:]
     }
 
     override func tearDown() {
