@@ -4,7 +4,6 @@ import { type Page, expect } from "@playwright/test";
 import { MOCK, open, test } from "./helpers";
 
 const TITLES = ["Master", "Quick invoice question", "acme-web site relaunch", "acme-web pricing copy", "acme-web offer import", "Checkout form"];
-const PROJECT = ["acme-web site relaunch", "acme-web pricing copy", "acme-web offer import", "Checkout form"];
 
 async function crowded(page: Page, width: number) {
   await page.setViewportSize({ width, height: 1400 });
@@ -46,7 +45,7 @@ async function checkRows(page: Page, titles: string[]) {
 
 // The narrowest sidebar (280px), a middle one, its widest at this size, a wide screen's, and a phone's.
 for (const width of [1280, 1650, 1900, 2400, 390]) {
-  test(`at ${width}px, every row keeps its title on one line and nothing past its edge, in the tree and a project`, async ({ page }) => {
+  test(`at ${width}px, every row keeps its title on one line and nothing past its edge, in the tree`, async ({ page }) => {
     test.slow();
     await crowded(page, width);
     await checkRows(page, TITLES);
@@ -56,13 +55,6 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
     await expect(group.locator(".row .sandbox-mark")).toHaveCount(0);
     // The unread count of the exited manager shows whole.
     await expect(group.locator(".row", { hasText: "acme-web offer import" }).locator(".badge")).toHaveText("13");
-
-    await page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", { name: "Projects" }).click();
-    await page.locator(".sidebar .project-row", { hasText: "acme-web-company" }).click();
-    const agents = page.locator(".project-agents");
-    await expect(agents.locator(".project .sandbox-mark")).toBeVisible();
-    await expect(agents.locator(".row .sandbox-mark")).toHaveCount(0);
-    await checkRows(page, PROJECT);
   });
 }
 

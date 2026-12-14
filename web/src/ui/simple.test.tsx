@@ -34,7 +34,6 @@ for (const size of sizes) {
       const home = within(sidebar());
       await home.findByRole("region", { name: "vendetta" });
       for (const gone of ["Chats", "History"]) expect(home.queryByRole("radio", { name: gone })).toBeNull();
-      expect(home.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
       expect(home.queryByRole("button", { name: /Overview|Tasks|Schedules|Calendar/ })).toBeNull();
       expect(home.queryByRole("button", { name: "Select agents" })).toBeNull();
       // A manager's members are chats of their own in their project: no team tags or nesting.

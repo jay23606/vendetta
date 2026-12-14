@@ -216,8 +216,6 @@ export async function launched(): Promise<Record<string, unknown>[]> {
   return (await fetch(`${MOCK}/launches`)).json();
 }
 
-export const projectRow = (page: Page, name: string) => page.locator(".sidebar .project-row").filter({ has: page.locator(".row__title", { hasText: new RegExp(`^${name.replace(".", "\\.")}$`) }) });
-
 /** The new chat screen. */
 export const newChatScreen = (page: Page) => page.getByRole("dialog", { name: "New chat" });
 

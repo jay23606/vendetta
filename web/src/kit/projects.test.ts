@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import { stateLabel } from "./models";
 import { parseProjectFiles } from "./projectFiles";
-import { countsLabel, matchingProjects, nameMatches, projectSummaries } from "./projects";
+import { countsLabel, nameMatches, projectSummaries } from "./projects";
 import type { HistoryEntry } from "./support";
 import type * as Wire from "./wire";
 import { served } from "../test/served";
@@ -47,7 +47,7 @@ function world(): chat.ChatState {
 
 const entry = (id: string, project: string, state: HistoryEntry["state"], updatedMs: number, topicId?: string): HistoryEntry => ({ id, provider: "claude", project, title: id, state, updatedMs, exited: state === "exited", conversationKey: `k-${id}`, muted: false, kept: false, ephemeral: false, ...(topicId ? { topic: topicId } : {}) });
 
-describe("the projects view", () => {
+describe("project summaries", () => {
   const history = [
     entry("h-d", "vendetta", "exited", 900, "d"),
     entry("h-old", "vendetta", "exited", 100),
@@ -131,11 +131,9 @@ describe("the projects view", () => {
     expect(chat.totalUnread(read)).toBe(0);
   });
 
-  it("finds projects by name, and says what a row counts", () => {
+  it("says what a project header counts", () => {
     const state = world();
     const all = projectSummaries(state, listed(state), history);
-    expect(matchingProjects(all, "SHO").map((p) => p.name)).toEqual(["shop"]);
-    expect(matchingProjects(all, "  ")).toHaveLength(all.length);
     expect(countsLabel(all.find((p) => p.name === "vendetta")!, stateLabel)).toBe("1 approval required, 3 running, 1 ready, 2 exited");
     expect(countsLabel({ counts: {}, exited: 0 }, stateLabel)).toBe("No agents");
     expect(countsLabel({ counts: { starting: 1 }, exited: 0 }, stateLabel)).toBe("1 starting");

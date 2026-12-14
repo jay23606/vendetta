@@ -65,17 +65,6 @@ test("a chat opened inside a folded project and team is shown selected in the li
   await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-selected"));
 });
 
-test("the projects layout enters the shown chat's project", async () => {
-  const { user } = await openApp("#/topic/t4", { prefs: { chatsLayout: JSON.stringify("projects") } });
-  await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-selected"));
-  await open(user);
-  await user.keyboard("web client");
-  await waitFor(() => expect(titles()[0]).toBe("Web client parity"));
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(row("Web client parity")).toHaveClass("is-selected"));
-  expect(absent("Checkout copy")).toBe(true);
-});
-
 const { getItem, setItem } = Storage.prototype;
 afterEach(() => Object.assign(Storage.prototype, { getItem, setItem }));
 

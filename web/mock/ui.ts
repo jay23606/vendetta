@@ -239,7 +239,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
 
 /** Every contribution, each with its plugin. */
 /** The letters the worker gives these pages with the web's default keys (src/plugins/page_letters.rs). */
-const LETTERS: Record<string, string> = { "apps/apps": "j", "diff/changes": "g", "forges/forges": "i", "resources/resources": "f" };
+const LETTERS: Record<string, string> = { "apps/apps": "p", "diff/changes": "g", "forges/forges": "i", "resources/resources": "f" };
 
 export function contributions(): J[] {
   return listed().map((c) => (LETTERS[`${c.plugin}/${c.id}`] && c.slot === "nav" ? { ...c, letter: LETTERS[`${c.plugin}/${c.id}`] } : c));

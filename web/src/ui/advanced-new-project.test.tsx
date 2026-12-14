@@ -22,16 +22,12 @@ for (const size of [
     expect(within(made()!).queryByText("Whose", { exact: true })).toBeNull();
     await user.click(within(made()!).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(made()).toBeNull());
-    // The end of its list, in either layout.
-    for (const layout of ["Tree", "Projects"]) {
-      const toggle = home.queryByRole("radio", { name: layout });
-      if (toggle) await user.click(toggle);
-      const end = await waitFor(() => [...document.querySelectorAll<HTMLElement>(".sidebar .list-end")].find((el) => el.textContent?.includes("New project"))!);
-      await user.click(end);
-      await waitFor(() => expect(made()).not.toBeNull());
-      await user.click(within(made()!).getByRole("button", { name: "Cancel" }));
-      await waitFor(() => expect(made()).toBeNull());
-    }
+    // The end of its list.
+    const end = await waitFor(() => [...document.querySelectorAll<HTMLElement>(".sidebar .list-end")].find((el) => el.textContent?.includes("New project"))!);
+    await user.click(end);
+    await waitFor(() => expect(made()).not.toBeNull());
+    await user.click(within(made()!).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(made()).toBeNull());
   });
 
   test(`the new chat screen's projects end with New project in Advanced too (${size.name})`, async () => {

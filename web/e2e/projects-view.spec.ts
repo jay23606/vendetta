@@ -1,5 +1,5 @@
 // The web client against the mock endpoint: audio files and a video's cue marks, which need a
-// browser's media. The projects view: src/ui/projects-view.test.tsx.
+// browser's media.
 import { expect } from "@playwright/test";
 import { MOCK, open, test } from "./helpers";
 

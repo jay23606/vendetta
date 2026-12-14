@@ -26,18 +26,12 @@ const rowWith = (root: ParentNode, text: string | RegExp, selector = ".row") => 
   return found;
 };
 
-/** The projects view's row of a project. */
-const projectRow = (name: string) => {
-  const found = all(".sidebar .project-row").find((r) => $(".row__title", r)?.textContent?.trim() === name);
-  if (!found) throw new Error(`no project row ${name}`);
+const toast = () => must(".toast");
+const projectHeader = (name: string) => {
+  const found = all(".sidebar .project").find((p) => $(".project__name", p)?.textContent?.trim() === name);
+  if (!found) throw new Error(`no project ${name}`);
   return found;
 };
-
-const toast = () => must(".toast");
-
-async function projectsLayout(user: Awaited<ReturnType<typeof open>>["user"]) {
-  await user.click(within(await screen.findByRole("radiogroup", { name: "Layout" })).getByRole("radio", { name: "Projects" }));
-}
 
 test("places a declared agent no chat shows among the project's agents, in its declared team, and approves it; the file card keeps what waits", async () => {
   const approved = agentsSent("approve_project_item");
@@ -114,14 +108,13 @@ test("trusts a project's file with the hash it showed, and rereads it when the f
   await waitFor(() => expect(screen.getByRole("dialog", { name: "Stop trusting peak-coach?" })).toHaveTextContent("its agents keep running as ordinary agents"));
 });
 
-test("says which projects' files need the owner, in the projects view and the overview, and shows why a file is invalid", async () => {
+test("says which projects' files need the owner, in the tree and the overview, and shows why a file is invalid", async () => {
   let { user } = await open();
-  await projectsLayout(user);
-  await waitFor(() => expect(norm(must(".file-need", projectRow("peak-coach")))).toBe("trust?"));
-  expect(norm(must(".file-need", projectRow("billing")))).toBe("approve?");
-  expect(norm(must(".file-need", projectRow("recipes")))).toBe("toml invalid");
-  expect(must(".file-need", projectRow("recipes"))).toHaveClass("is-alarm");
-  expect($(".file-need", projectRow("vendetta"))).toBeNull();
+  await waitFor(() => expect(norm(must(".file-need", projectHeader("peak-coach")))).toBe("trust?"));
+  expect(norm(must(".file-need", projectHeader("billing")))).toBe("approve?");
+  expect(norm(must(".file-need", projectHeader("recipes")))).toBe("toml invalid");
+  expect(must(".file-need", projectHeader("recipes"))).toHaveClass("is-alarm");
+  expect($(".file-need", projectHeader("vendetta"))).toBeNull();
   await open("#/project/recipes");
   const card = () => fileCard("~/recipes");
   await waitFor(() => expect(norm(must(".project-file__state", card()))).toBe("Invalid"));
@@ -204,31 +197,24 @@ test("offers Trust only for an untrusted folder whose file checks, and Untrust o
   await open("#/project/recipes");
   await waitFor(() => within(fileCard("~/recipes")).getByRole("button", { name: "Untrust" }));
   expect(within(fileCard("~/recipes")).queryByRole("button", { name: "Trust" })).toBeNull();
-  const { user } = await open("#/project/peak-coach");
+  await open("#/project/peak-coach");
   await waitFor(() => within(fileCard("~/peak-coach")).getByRole("button", { name: "Trust" }));
   expect(within(fileCard("~/peak-coach")).queryByRole("button", { name: "Untrust" })).toBeNull();
   await open();
-  await projectsLayout(user);
-  await waitFor(() => expect(norm(must(".file-need", projectRow("garden")))).toBe("toml invalid"));
-  expect(norm(must(".file-need", projectRow("peak-coach")))).toBe("trust?");
+  await waitFor(() => expect(norm(must(".file-need", projectHeader("garden")))).toBe("toml invalid"));
+  expect(norm(must(".file-need", projectHeader("peak-coach")))).toBe("trust?");
 });
 
-test("marks a project whose vendetta.toml needs the owner beside its name in the tree and the projects view", async () => {
-  const { user } = await open();
-  const header = (name: string) => {
-    const found = all(".sidebar .project").find((p) => $(".project__name", p)?.textContent?.trim() === name);
-    if (!found) throw new Error(`no project ${name}`);
-    return found;
-  };
-  await waitFor(() => expect(norm(must(".file-need", header("peak-coach")))).toBe("trust?"));
-  expect(norm(must(".file-need", header("billing")))).toBe("approve?");
-  expect($(".file-need", header("vendetta"))).toBeNull();
-  await projectsLayout(user);
-  await waitFor(() => expect(norm(must(".file-need", projectRow("shop")))).toBe("trust?"));
-  expect(must(".file-need", projectRow("recipes"))).toHaveClass("is-alarm");
-  expect(must(".row__link", projectRow("shop")).getAttribute("aria-label")).toMatch(/waits for you to trust the project/);
-  expect(norm(must(".file-need", projectRow("api")))).toBe("approve?");
-  await waitFor(() => expect(texts(".sidebar .project-row .row__title")).toEqual(["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "billing", "docs-site", "recipes", "shop", "api"]));
+test("marks a project whose vendetta.toml needs the owner beside its name in the tree", async () => {
+  await open();
+  await waitFor(() => expect(norm(must(".file-need", projectHeader("peak-coach")))).toBe("trust?"));
+  expect(norm(must(".file-need", projectHeader("billing")))).toBe("approve?");
+  expect($(".file-need", projectHeader("vendetta"))).toBeNull();
+  expect(norm(must(".file-need", projectHeader("shop")))).toBe("trust?");
+  expect(must(".file-need", projectHeader("recipes"))).toHaveClass("is-alarm");
+  expect(must(".file-need", projectHeader("shop"))).toHaveAttribute("title", expect.stringMatching(/waits for you to trust the project/));
+  expect(norm(must(".file-need", projectHeader("api")))).toBe("approve?");
+  await waitFor(() => expect(texts(".sidebar .project .project__name")).toEqual(["Chats", "vendetta", "peak-coach", "groceries", "acme-art.shop", "garden", "billing", "docs-site", "recipes", "shop", "api"]));
 });
 
 test("folds a project's vendetta.toml to one line, remembered for its folder, open by default only while it needs the owner", async () => {

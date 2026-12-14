@@ -74,22 +74,6 @@
       ]
     },
     {
-      "id": "tree",
-      "label": "Tree layout",
-      "group": "Go to",
-      "keys": [
-        "U"
-      ]
-    },
-    {
-      "id": "projects",
-      "label": "Projects layout",
-      "group": "Go to",
-      "keys": [
-        "P"
-      ]
-    },
-    {
       "id": "back",
       "label": "Back",
       "group": "Go to",

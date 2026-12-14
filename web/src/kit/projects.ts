@@ -1,5 +1,4 @@
-// The projects view: one row per project, its agents counted by state, as the
-// terminal chooser's projects view counts them.
+// Per-project agent state counts, home order, and vendetta.toml status.
 import { type ChatState, type Tree, type TreeSection, tree as chatTree, unread, withSandboxes } from "./chatState";
 import type { AgentState } from "./models";
 import * as kit from "./rust";
@@ -82,12 +81,6 @@ export function projectSummaries(state: ChatState, tree: Tree, history: readonly
  */
 export function homeTree(state: ChatState, sandboxes: readonly Wire.SandboxProject[]): Tree {
   return withSandboxes(chatTree(state, "", true), state, sandboxes);
-}
-
-/** Projects whose name has the query in it, any case. */
-export function matchingProjects(projects: readonly ProjectSummary[], query: string): ProjectSummary[] {
-  const q = query.trim().toLowerCase();
-  return q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : [...projects];
 }
 
 /** Whether a name holds the query, any case; an empty query holds every name. */

@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(
             given,
             BTreeMap::from([
-                ("apps".into(), "j".into()),
+                ("apps".into(), "p".into()),
                 ("diff".into(), "g".into()),
                 ("forges".into(), "i".into()),
                 ("resources".into(), "f".into())
