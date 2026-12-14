@@ -19,7 +19,7 @@ and projects beside its own, and can prompt, answer, stop, or rename another wor
 agent. A worker that can't be reached drops out of the others' lists, and keeps serving
 its own. Apps pair with the coordinator itself ([below](#pair-the-apps-with-it)). Every agent
 row, chat header, and the chooser's preview names the worker an agent runs on, and its
-sandbox (`workstation`, `workstation · sandbox home`), and search finds agents by it; without a
+sandbox (`arch`, `arch · sandbox home`), and search finds agents by it; without a
 coordinator only sandboxes are named. In the apps each chat also shows its worker's
 [icon](#worker-icons).
 
@@ -502,7 +502,7 @@ Turn a plugin on for every worker with a shared `enabled`, as its switch in the 
 an app paired with the coordinator does, and each worker that lacks it fetches it from its
 `source` ([Plugins](/running/plugins/#installing-where-it-is-turned-on)) and waits for you. The
 Plugins page of the app paired with the coordinator shows one row for them, **Install notes
-on workstation and mac?**, with what the plugin asks for, its source and commit, and what each
+on arch and mac?**, with what the plugin asks for, its source and commit, and what each
 worker will do or why it can't ("mac: can't: no macOS build"). One **Install** installs it
 on each of them, and on any worker that joins or turns it on later, without asking again:
 the coordinator pins its `source` and `commit` in the untargeted `[[shared]]`, so every
