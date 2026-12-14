@@ -36,6 +36,7 @@ pub const SHIPPED: &[(&str, &[(&str, &str)])] = &[
     ("terminal-kitty", &[("keys.agents", "string"), ("keys.chooser", "string"), ("keys.history", "string"), ("keys.layout", "string"), ("keys.master", "string"), ("keys.overview", "string"), ("keys.previous", "string"), ("popup", "one of auto panel overlay"), ("tab_labels", "bool")]),
     ("terminal-tmux", &[("keys.agents", "string"), ("keys.chooser", "string"), ("keys.history", "string"), ("keys.layout", "string"), ("keys.master", "string"), ("keys.overview", "string"), ("keys.previous", "string"), ("program_status", "bool"), ("tab_label_width", "integer 8 200"), ("tab_labels", "bool")]),
     ("tools", &[]),
+    ("usage", &[]),
     ("voice-brain", &[("effort", "string"), ("model", "string"), ("model_harness", "string"), ("progress_seconds", "integer 15 300")]),
     ("voice-elevenlabs", &[("eagerness", "one of patient normal eager"), ("language", "string"), ("model", "string"), ("transcription", "string"), ("voice", "string")]),
     ("webhooks", &[]),

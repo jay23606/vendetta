@@ -4196,6 +4196,40 @@
           "type": "object",
           "x-shared": "some"
         },
+        "usage": {
+          "additionalProperties": false,
+          "description": "The apps' Usage page: provider limits, quotas, shared login shares, and top token consumers.",
+          "properties": {
+            "command": {
+              "default": null,
+              "description": "The argv that starts the plugin; Vendetta's own plugins default to their\nprogram beside `vendetta`.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Run the plugin.",
+              "type": "boolean",
+              "x-shared": "yes"
+            },
+            "source": {
+              "default": null,
+              "description": "Where it is installed from where it is enabled and missing: `\"shipped\"`\n(built with Vendetta, the default for Vendetta's own), `\"index\"` (the\nplugin index's entry of its name, the default for any other), or a\nrepository as `vendetta plugin install` takes it.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-shared": "yes"
+            }
+          },
+          "type": "object",
+          "x-shared": "some"
+        },
         "voice-brain": {
           "additionalProperties": false,
           "description": "A voice call's brain: the model that decides what the voice says, from the\nagent's work.",
