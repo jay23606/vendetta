@@ -491,7 +491,7 @@ fn pause_targets(
     (target_info, paused)
 }
 
-fn finish_drain(paused: Vec<PausedSocket>, slots: &Slots, deadline: Instant, acked: bool) {
+fn finish_drain(paused: Vec<PausedSocket>, slots: &Slots, acked: bool) {
     for item in paused {
         drop(item.unix);
         handover::remove_socket_if_inode(&item.path, item.inode);
@@ -500,6 +500,7 @@ fn finish_drain(paused: Vec<PausedSocket>, slots: &Slots, deadline: Instant, ack
         if !acked {
             handover_ack();
         }
+        let deadline = Instant::now() + vendetta_claude_proxy::timer("PROXY_DRAIN", DRAIN);
         wait_drain(slots, deadline);
     }
 }
@@ -524,42 +525,20 @@ fn build_handover_payload(
     (serde_json::to_vec(&meta).unwrap_or_default(), raw_fds)
 }
 
-fn send_handover_to_peer(
-    stream: std::os::unix::net::UnixStream,
-    meta: &[u8],
-    fds: &[std::os::fd::RawFd],
-) -> bool {
-    use std::io::Read;
-    let _ = stream.set_nonblocking(false);
-    if !vendetta_protocol::process::peer(&stream)
-        .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
-    {
-        return false;
-    }
-    if handover::send_fds(&stream, meta, fds).is_err() {
-        return false;
-    }
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let mut ack = [0u8; 1];
-    let _ = (&stream).read_exact(&mut ack);
-    true
-}
-
 fn drain_and_handover(
     targets: BTreeMap<String, Live>,
     mut last_used: BTreeMap<String, u64>,
     shared: &Arc<Shared>,
     standby: bool,
 ) {
-    let deadline = Instant::now() + vendetta_claude_proxy::timer("PROXY_DRAIN", DRAIN);
     let (mut target_info, mut paused) = pause_targets(targets, &mut last_used);
     if standby || paused.is_empty() {
-        finish_drain(paused, &shared.slots, deadline, false);
+        finish_drain(paused, &shared.slots, false);
         return;
     }
     let path = handover_path();
     let Ok(handover_listener) = handover::bind_handover(&path) else {
-        finish_drain(paused, &shared.slots, deadline, false);
+        finish_drain(paused, &shared.slots, false);
         return;
     };
     let handover_inode = handover::socket_inode(&path);
@@ -567,21 +546,20 @@ fn drain_and_handover(
     handover_ack();
 
     let (meta_bytes, raw_fds) = build_handover_payload(&paused, &last_used);
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    let wait_window = handover::grace().min(remaining);
     let mut handed_over = handover::try_serve_handover(
         &handover_listener,
         &meta_bytes,
         &raw_fds,
-        wait_window,
+        handover::grace(),
         Some(terminating_flag()),
     )
     .unwrap_or(false);
 
-    while !handed_over && !terminating() && Instant::now() < deadline {
+    while !handed_over && !terminating() {
         // Grace ran out before a successor started: resume accepting on any
         // sockets we still own so Claude requests are never cut while waiting
-        // for a late or crashed successor.
+        // indefinitely for a late or crash-looping successor (stops only on
+        // handover or a second SIGTERM).
         let mut resume_adopted = Adopted::new();
         for item in std::mem::take(&mut paused) {
             if item.inode.is_some() && handover::socket_inode(&item.path) == item.inode {
@@ -606,7 +584,7 @@ fn drain_and_handover(
             break;
         }
         let accepted = loop {
-            if terminating() || Instant::now() >= deadline || !active.values().any(Live::complete) {
+            if terminating() || !active.values().any(Live::complete) {
                 break None;
             }
             match handover_listener.accept() {
@@ -629,7 +607,7 @@ fn drain_and_handover(
         paused = next_paused;
         if let Some(stream) = accepted {
             let (meta_bytes, raw_fds) = build_handover_payload(&paused, &last_used);
-            if send_handover_to_peer(stream, &meta_bytes, &raw_fds) {
+            if handover::send_to_peer(&stream, &meta_bytes, &raw_fds) {
                 handed_over = true;
             }
         } else {
@@ -644,6 +622,7 @@ fn drain_and_handover(
             handover::remove_socket_if_inode(&item.path, item.inode);
         }
     }
+    let deadline = Instant::now() + vendetta_claude_proxy::timer("PROXY_DRAIN", DRAIN);
     wait_drain(&shared.slots, deadline);
 }
 

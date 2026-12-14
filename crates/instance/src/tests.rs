@@ -118,3 +118,44 @@ fn scoped_output(mut command: std::process::Command) -> Vec<u8> {
     assert!(out.status.success(), "{out:?}");
     out.stdout
 }
+
+#[test]
+fn scopes_work_probe_times_out_and_kills_hanging_probe() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("vendetta-instance-probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let probe = dir.join("hang-systemd-run");
+    let pid_file = dir.join("probe.pid");
+    std::fs::write(
+        &probe,
+        format!(
+            "#!/bin/sh\necho $$ > \"{}\"\nexec sleep 30\n",
+            pid_file.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let started = std::time::Instant::now();
+    let timed_out = !super::probe_systemd_run(
+        &probe.display().to_string(),
+        std::time::Duration::from_millis(80),
+    );
+    let elapsed = started.elapsed();
+    let pid_text = std::fs::read_to_string(&pid_file).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(timed_out);
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "probe hung past timeout: {elapsed:?}"
+    );
+    if let Some(pid_text) = pid_text
+        && let Ok(pid) = pid_text.trim().parse::<u32>()
+    {
+        assert!(
+            !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+            "timed-out probe process {pid} still alive"
+        );
+    }
+}

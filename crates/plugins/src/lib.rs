@@ -1342,6 +1342,7 @@ impl Run {
 
 fn supervise(run: &Run) {
     let mut delay = FIRST_RESTART;
+    let mut allow_scope = true;
     while !run.stopping() {
         // This run reads the launch as it is now, so any restart asked so far is in it.
         run.restart.store(false, Ordering::Release);
@@ -1366,10 +1367,11 @@ fn supervise(run: &Run) {
             }
             run.slot.lock().unwrap().standby = false;
             delay = FIRST_RESTART;
+            allow_scope = true;
             continue;
         }
-        match spawn(&launch, supervision) {
-            Ok((child, stdin, pid, start, ack)) => {
+        match spawn(&launch, supervision, allow_scope) {
+            Ok((child, stdin, pid, start, ack, used_scope)) => {
                 {
                     let mut slot = run.slot.lock().unwrap();
                     slot.spawned = true;
@@ -1402,6 +1404,14 @@ fn supervise(run: &Run) {
                 run.slot.lock().unwrap().running = false;
                 if !deliberate {
                     eprintln!("Plugin {} exited; restarting", launch.name);
+                    if used_scope && started.elapsed() < Duration::from_secs(2) {
+                        // A systemd-run failure after spawn exits almost immediately
+                        // (e.g. broken user bus); retry plainly with setsid at once.
+                        allow_scope = false;
+                        continue;
+                    }
+                } else {
+                    allow_scope = true;
                 }
             }
             Err(error) => {
@@ -1420,21 +1430,25 @@ fn supervise(run: &Run) {
                 eprintln!("Plugin {}: runs elsewhere now; stopped", launch.name);
             }
             delay = FIRST_RESTART;
+            allow_scope = true;
             continue;
         }
         if !wanted() {
             eprintln!("Plugin {}: unused for a while; stopped", launch.name);
             delay = FIRST_RESTART;
+            allow_scope = true;
             continue;
         }
         // A restart the config asked for starts it again at once, with its backoff over.
         if run.restart.load(Ordering::Acquire) {
             eprintln!("Plugin {}: config changed; restarted", launch.name);
             delay = FIRST_RESTART;
+            allow_scope = true;
             continue;
         }
         if started.elapsed() >= STABLE {
             delay = FIRST_RESTART;
+            allow_scope = true;
         }
         let until = Instant::now() + delay;
         while Instant::now() < until && !run.stopping() && !run.restart.load(Ordering::Acquire) {
@@ -1457,56 +1471,56 @@ fn supervise(run: &Run) {
 /// passed as positional parameters, never parsed by the shell.
 type HandoverAck = Option<(std::os::unix::net::UnixListener, PathBuf)>;
 
-fn spawn(
+fn build_plugin_command(
     launch: &Launch,
-    supervision: &Supervision,
-) -> Result<(Child, ChildStdin, u32, String, HandoverAck)> {
-    let ack = if launch.manifest.drain_on_stop
-        && let Some(dir) = launch.control.parent()
-    {
-        static NEXT_ACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        let _ = std::fs::create_dir_all(dir);
-        let seq = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
-        let path = dir.join(format!("h-{}-{seq}.sock", std::process::id()));
-        let listener = vendetta_protocol::handover::bind_handover(&path)?;
-        listener.set_nonblocking(true)?;
-        Some((listener, path))
-    } else {
-        None
-    };
+    ack_path: Option<&Path>,
+    scoped: bool,
+) -> std::process::Command {
     let mut command = vendetta_instance::command("/bin/sh");
     command
         .args(["-c", "read -r _ && exec \"$0\" \"$@\""])
         .args(&launch.argv)
         .env(SOCKET_ENV, &launch.control);
-    if let Some((_, ack_path)) = &ack {
+    if let Some(ack_path) = ack_path {
         command.env(vendetta_protocol::HANDOVER_ACK_ENV, ack_path);
     }
     if let Some(config) = &launch.config {
         command.env(CONFIG_ENV, config);
     }
     command.envs(launch.env.iter().map(|(key, value)| (key, value)));
-    let mut command = if launch.manifest.drain_on_stop {
-        let mut scoped = vendetta_instance::own_unit(command, &format!("plugin-{}", launch.name));
+    let mut command = if scoped {
+        vendetta_instance::own_unit(command, &format!("plugin-{}", launch.name))
+    } else {
+        command
+    };
+    if launch.manifest.drain_on_stop {
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             // SAFETY: setsid puts the draining proxy into its own session so
-            // non-systemd supervisors (such as macOS launchd) do not signal it
-            // with the parent's process group.
+            // non-systemd supervisors (such as macOS launchd) and fallback
+            // plain spawns do not share the parent's process group.
             unsafe {
-                scoped.pre_exec(|| {
+                command.pre_exec(|| {
                     let _ = libc::setsid();
                     Ok(())
                 });
             }
         }
-        scoped
-    } else {
-        command
-    };
+    }
     command.stdin(Stdio::piped());
-    let mut child = command.spawn().context("Start plugin")?;
+    command
+}
+
+fn spawn_once(
+    launch: &Launch,
+    supervision: &Supervision,
+    ack_path: Option<&Path>,
+    scoped: bool,
+) -> Result<(Child, ChildStdin, u32, String)> {
+    let mut child = build_plugin_command(launch, ack_path, scoped)
+        .spawn()
+        .context("Start plugin")?;
     let pid = child.id();
     let start = vendetta_protocol::process::process_start(pid);
     let mut stdin = child.stdin.take().context("Missing plugin stdin")?;
@@ -1520,12 +1534,51 @@ fn spawn(
         supervision.revoke(pid, &start);
         let _ = child.kill();
         let _ = child.wait();
-        if let Some((_, ack_path)) = ack {
-            let _ = std::fs::remove_file(ack_path);
-        }
         return Err(error);
     }
-    Ok((child, stdin, pid, start, ack))
+    Ok((child, stdin, pid, start))
+}
+
+fn spawn(
+    launch: &Launch,
+    supervision: &Supervision,
+    allow_scope: bool,
+) -> Result<(Child, ChildStdin, u32, String, HandoverAck, bool)> {
+    let ack = if launch.manifest.drain_on_stop
+        && let Some(dir) = launch.control.parent()
+    {
+        static NEXT_ACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let _ = std::fs::create_dir_all(dir);
+        let seq = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!("h-{}-{seq}.sock", std::process::id()));
+        let listener = vendetta_protocol::handover::bind_handover(&path)?;
+        listener.set_nonblocking(true)?;
+        Some((listener, path))
+    } else {
+        None
+    };
+    let ack_path = ack.as_ref().map(|(_, path)| path.as_path());
+    let want_scope =
+        allow_scope && launch.manifest.drain_on_stop && vendetta_instance::scopes_work();
+    let (attempt, used_scope) = match spawn_once(launch, supervision, ack_path, want_scope) {
+        Err(error) if want_scope => {
+            eprintln!(
+                "Plugin {}: scoped spawn failed ({error:#}); falling back to plain setsid",
+                launch.name
+            );
+            (spawn_once(launch, supervision, ack_path, false), false)
+        }
+        other => (other, want_scope),
+    };
+    match attempt {
+        Ok((child, stdin, pid, start)) => Ok((child, stdin, pid, start, ack, used_scope)),
+        Err(error) => {
+            if let Some((_, ack_path)) = ack {
+                let _ = std::fs::remove_file(ack_path);
+            }
+            Err(error)
+        }
+    }
 }
 
 /// Wait for the plugin to exit. On shutdown, close its stdin, ask it to
