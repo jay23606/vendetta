@@ -8,10 +8,11 @@ running sessions and local caches, with no extra sign-in or credentials. Turn it
 ## What each card shows
 
 Each card pairs the login's icon with the login name and plan in the header (for example
-`Claude · Owner · Max 20x`), adds a small line listing which harnesses use that login
-(`Claude Code, omp`), and then lists its quota windows as meters showing percentage used and
-when each window resets. When multiple harnesses share one login, their readings merge into that
-login's single card and keep the freshest reading for each window:
+`Claude · Owner · Max 20x`), adds a small line listing which harnesses use that login when it
+adds more than the title says (such as `Claude Code, omp`, or `omp` under `OpenAI`), and then
+lists its quota windows as meters showing percentage used and when each window resets. When
+multiple harnesses share one login, their readings merge into that login's single card and keep
+the freshest reading for each window:
 
 - **Claude.** One card per account seen across your local metadata (`~/.claude.json`), the
   coordinator's shared login, `omp`'s Anthropic/Claude provider, and other people's or sandboxes'

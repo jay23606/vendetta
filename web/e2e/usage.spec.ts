@@ -40,11 +40,20 @@ test("desktop Usage lays out one card per login in a grid, refreshes, and captur
   await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toContainText("Weekly · Opus");
   await expect(main.getByRole("region", { name: "Claude · Coordinator · Max 5x" }).locator(".ui-meter.is-ask")).toHaveCount(1);
   await expect(main.getByRole("region", { name: "Claude · Coordinator · Max 5x" })).not.toHaveClass(/\bis-ask\b/);
+  await expect(main.getByRole("region", { name: "Antigravity" }).locator(".ui-text.is-caption")).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Antigravity" })).toContainText("Gemini Models · 5-hour");
+  await expect(main.getByRole("region", { name: "Codex · Pro" }).locator(".ui-text.is-caption")).toHaveCount(0);
   await expect(main.getByRole("region", { name: "Codex · Pro" })).toContainText("38%");
+  await expect(main.getByRole("region", { name: "OpenAI" })).toContainText("omp");
   await expect(main.getByRole("region", { name: "OpenAI" })).toContainText("19%");
   await expect(main.getByRole("toolbar")).toHaveCount(0);
   await expect(main.getByRole("searchbox")).toHaveCount(0);
+
+  await expect(main.locator(".ui-section.is-card .provider-icon__generic")).toHaveCount(0);
+  await page.evaluate(async () => {
+    const imgs = [...document.querySelectorAll<HTMLImageElement>(".ui-section.is-card img.provider-icon__logo")];
+    await Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((r) => { img.onload = r; img.onerror = r; }))));
+  });
 
   await settled(page);
   const xs = await main.locator(".ui-grid > .ui-section.is-card").evaluateAll((els) =>
@@ -69,6 +78,11 @@ test("phone Usage stacks login cards in one column without sideways overflow and
   const main = usage(page);
   await expect(main.locator(".ui-grid > .ui-section.is-card")).toHaveCount(5);
   await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toBeVisible();
+  await expect(main.locator(".ui-section.is-card .provider-icon__generic")).toHaveCount(0);
+  await page.evaluate(async () => {
+    const imgs = [...document.querySelectorAll<HTMLImageElement>(".ui-section.is-card img.provider-icon__logo")];
+    await Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((r) => { img.onload = r; img.onerror = r; }))));
+  });
 
   await settled(page);
   const xs = await main.locator(".ui-grid > .ui-section.is-card").evaluateAll((els) =>

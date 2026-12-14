@@ -2,7 +2,6 @@
   "nodes": {
     "card:agy": {
       "children": [
-        "h:agy",
         "m:agy:0:0",
         "m:agy:0:1",
         "m:agy:1:0",
@@ -38,7 +37,6 @@
     },
     "card:codex": {
       "children": [
-        "h:codex",
         "m:codex:0",
         "m:codex:1"
       ],
@@ -53,7 +51,7 @@
         "m:omp:0:0"
       ],
       "kind": "section",
-      "provider": "omp",
+      "provider": "codex",
       "style": "card",
       "title": "OpenAI"
     },
@@ -68,12 +66,6 @@
       "kind": "grid",
       "min_width": 34
     },
-    "h:agy": {
-      "kind": "text",
-      "style": "caption",
-      "text": "Antigravity",
-      "tone": "muted"
-    },
     "h:claude:0": {
       "kind": "text",
       "style": "caption",
@@ -84,12 +76,6 @@
       "kind": "text",
       "style": "caption",
       "text": "Claude Code",
-      "tone": "muted"
-    },
-    "h:codex": {
-      "kind": "text",
-      "style": "caption",
-      "text": "Codex",
       "tone": "muted"
     },
     "h:omp:0": {

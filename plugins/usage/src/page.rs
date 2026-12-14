@@ -80,6 +80,30 @@ fn meter(title: &str, used_percent: f64, caption: Option<String>, tone: Option<&
     with_tone(node, tone)
 }
 
+fn login_icon_provider(provider: &str) -> &'static str {
+    match provider.trim().to_ascii_lowercase().as_str() {
+        "claude" | "anthropic" => "claude",
+        "agy" | "google-antigravity" => "agy",
+        "codex" | "openai" | "openai-codex" => "codex",
+        "opencode" => "opencode",
+        _ => "omp",
+    }
+}
+
+fn harnesses_caption(title: &str, harnesses: &[String]) -> Option<String> {
+    if harnesses.is_empty() {
+        return None;
+    }
+    if harnesses.len() == 1 {
+        let single = harnesses[0].trim();
+        let prefix = title.split(" · ").next().unwrap_or(title).trim();
+        if prefix.eq_ignore_ascii_case(single) {
+            return None;
+        }
+    }
+    Some(harnesses.join(", "))
+}
+
 fn card(
     nodes: &mut Map<String, Value>,
     key: String,
@@ -90,14 +114,14 @@ fn card(
     mut children: Vec<String>,
 ) -> String {
     let mut card_children = Vec::new();
-    if !harnesses.is_empty() {
+    if let Some(caption) = harnesses_caption(&title, harnesses) {
         nodes.insert(
             harnesses_key.clone(),
             json!({
                 "kind": "text",
                 "style": "caption",
                 "tone": "muted",
-                "text": harnesses.join(", "),
+                "text": caption,
             }),
         );
         card_children.push(harnesses_key);
@@ -293,7 +317,7 @@ fn build_omp_cards(
         cards.push(card(
             nodes,
             node_key("card:omp", &account.provider),
-            "omp",
+            login_icon_provider(&account.provider),
             title,
             format!("h:omp:{idx}"),
             harnesses,
@@ -654,13 +678,18 @@ pub mod tests {
         assert!(nodes["card:claude:coordinator:coordinator:1"]["tone"].is_null());
         assert_eq!(nodes["m:claude:1:0"]["tone"], "ask");
         assert_eq!(nodes["card:agy"]["provider"], "agy");
-        assert_eq!(nodes["h:agy"]["text"], "Antigravity");
+        assert!(!nodes.contains_key("h:agy"));
         assert_eq!(nodes["card:codex"]["provider"], "codex");
+        assert!(!nodes.contains_key("h:codex"));
         assert_eq!(nodes["card:codex"]["title"], "Codex · Pro");
-        assert_eq!(nodes["h:codex"]["text"], "Codex");
-        assert_eq!(nodes["card:omp:openai"]["provider"], "omp");
+        assert_eq!(nodes["card:omp:openai"]["provider"], "codex");
         assert_eq!(nodes["card:omp:openai"]["title"], "OpenAI");
         assert_eq!(nodes["h:omp:0"]["text"], "omp");
+
+        let mut shared_codex = snap.clone();
+        shared_codex.codex.harnesses = vec!["Codex".into(), "omp".into()];
+        let shared_page = build(&shared_codex, shared_codex.as_of_ms);
+        assert_eq!(shared_page["nodes"]["h:codex"]["text"], "Codex, omp");
     }
 
     #[test]

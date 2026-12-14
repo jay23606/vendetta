@@ -74,12 +74,12 @@ for (const size of [
       expect(warnMeters[0]).toHaveTextContent("84%");
 
       const agy = usage().getByRole("region", { name: "Antigravity" });
-      expect(agy).toHaveTextContent("Antigravity");
+      expect(agy.querySelector(".ui-text.is-caption")).toBeNull();
       expect(agy).toHaveTextContent("Gemini Models · 5-hour");
       expect(agy).toHaveTextContent("Claude and GPT models · Weekly");
 
       const codex = usage().getByRole("region", { name: "Codex · Pro" });
-      expect(codex).toHaveTextContent("Codex");
+      expect(codex.querySelector(".ui-text.is-caption")).toBeNull();
       expect(codex).toHaveTextContent("22%");
       expect(codex).toHaveTextContent("38%");
 
