@@ -521,7 +521,9 @@ impl Router {
     /// Whether a conversation's held input is still in this process's memory:
     /// behind a resume, or behind a marked send being transcribed.
     pub(super) fn held_in_memory(&self, key: &str) -> bool {
-        self.held_prompts.contains_key(key) || self.spoken.iter().any(|send| send.key == key)
+        self.held_prompts.contains_key(key)
+            || self.spoken.iter().any(|send| send.key == key)
+            || self.sending.iter().any(|send| send.key == key)
     }
 
     /// Records input held in memory, so a restart reports it as unsent.
@@ -753,8 +755,10 @@ impl Router {
             self.refused = None;
             let held = &self.held_prompts[&key];
             let update = held.updates.front().context("Empty held prompt queue")?;
-            // Held prompts wait behind the chat's marked send being transcribed.
-            if self.spoken_pending(&update.destination) {
+            // Held prompts wait behind a marked send being transcribed or a send
+            // currently confirming off-thread.
+            if self.spoken_pending(&update.destination) || self.sending_pending(&update.destination)
+            {
                 continue;
             }
             let index = self

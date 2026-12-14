@@ -1256,3 +1256,32 @@ fn every_placement_denies_a_harness_with_no_login_there() {
         .collect();
     assert_eq!(denied, [("shared", "codex")]);
 }
+
+#[test]
+fn overview_peek_prunes_last_replies_to_seen_keys() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(false);
+    control.last_replies.insert("kept-conv".into(), 111);
+    control.last_replies.insert("kept-id".into(), 222);
+    control.last_replies.insert("stale-conv".into(), 333);
+
+    let mut agents = vec![
+        vendetta_protocol::rpc::overview::OverviewAgent {
+            id: "a-1".into(),
+            conversation_key: "kept-conv".into(),
+            ..Default::default()
+        },
+        vendetta_protocol::rpc::overview::OverviewAgent {
+            id: "kept-id".into(),
+            ..Default::default()
+        },
+    ];
+    control.peek([&mut agents]);
+
+    assert_eq!(agents[0].last_reply_ms, Some(111));
+    assert_eq!(agents[1].last_reply_ms, Some(222));
+    assert_eq!(control.last_replies.len(), 2);
+    assert!(control.last_replies.contains_key("kept-conv"));
+    assert!(control.last_replies.contains_key("kept-id"));
+    assert!(!control.last_replies.contains_key("stale-conv"));
+}

@@ -590,7 +590,8 @@ fn answer_agent_question(control: &mut Control, _name: &str, arguments: Value) -
 /// Discord), a read-only panel holding a Mod-bridged agent's terminal is
 /// closed with Esc and the message sent then, its receipt naming the panel.
 fn send_message(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
-    let sent = send_once(control, name, arguments.clone())?;
+    let mut typing_lock = None;
+    let sent = send_once(control, name, arguments.clone(), &mut typing_lock)?;
     let held = sent["reason"] == serde_json::json!(InputBlockReason::TerminalPrompt);
     if !held || control.require_owner_decision(name).is_err() {
         return Ok(sent);
@@ -613,16 +614,22 @@ fn send_message(control: &mut Control, name: &str, arguments: Value) -> Result<V
         &start,
         pane.as_ref(),
         &*control.terminals,
+        Some(&mut typing_lock),
     )?
     else {
         return Ok(sent);
     };
-    let mut sent = send_once(control, name, arguments)?;
+    let mut sent = send_once(control, name, arguments, &mut typing_lock)?;
     sent["closed_panel"] = serde_json::json!(panel);
     Ok(sent)
 }
 
-fn send_once(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
+fn send_once(
+    control: &mut Control,
+    _name: &str,
+    arguments: Value,
+    typing_lock: &mut Option<vendetta_agents::agents::screen_input::TypingLock>,
+) -> Result<Value> {
     let args: SendMessage = serde_json::from_value(arguments)?;
     if let Some(origin) = &args.origin
         && !control.relays_decided_origins()
@@ -647,10 +654,11 @@ fn send_once(control: &mut Control, _name: &str, arguments: Value) -> Result<Val
     }
     let valid_text = vendetta_protocol::text_ok(&args.text, 64 * 1024);
     let ready = if valid_text {
-        control.prompt_preflight(
+        control.typing_preflight(
             &args.id,
             !args.require_idle,
             args.text.trim_start().starts_with('/'),
+            typing_lock,
         )
     } else {
         Err(InputBlockReason::Unavailable)
@@ -780,6 +788,7 @@ fn send_once(control: &mut Control, _name: &str, arguments: Value) -> Result<Val
         &*target,
         &args.text,
         before,
+        typing_lock.as_ref(),
     )?;
     control.prompted(&args.id);
     control.named(named, &agent.provider);
@@ -866,11 +875,13 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
     if queued && !capabilities.has_mod {
         return reject(InputBlockReason::Working);
     }
+    let mut typing_lock = None;
     for command in &commands {
-        let target = match control.prompt_preflight(
+        let target = match control.typing_preflight(
             &id,
             vendetta_agents::agents::harness::capabilities(agent.provider.as_str()).has_mod,
             true,
+            &mut typing_lock,
         ) {
             Ok(target) => target,
             Err(reason) => return reject(reason),
@@ -900,6 +911,7 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
                     &*target,
                     command,
                     before,
+                    typing_lock.as_ref(),
                 )?;
             }
             None => {
@@ -1069,15 +1081,21 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
             control.terminals.pin(&pane)?,
         )? {
             Stop::Sent => {}
+            Stop::Busy => return reject(InputBlockReason::Busy),
             // Nothing typed: the caller settles at once, nothing uncertain.
             Stop::Refused(why) => {
                 eprintln!("vendetta: interrupt of {} refused: {why}", args.id);
                 return reject(InputBlockReason::Unavailable);
             }
-            Stop::Leaves => control
-                .terminals
-                .pin(&pane)?
-                .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?,
+            Stop::Leaves => {
+                let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
+                    return reject(InputBlockReason::Busy);
+                };
+                control
+                    .terminals
+                    .pin(&pane)?
+                    .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+            }
         }
     }
     Ok(serde_json::to_value(Interrupted {

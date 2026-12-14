@@ -1488,6 +1488,19 @@ pub struct Router {
     pub(crate) transcriber: Option<Arc<dyn vendetta_transcription::Transcriber>>,
     /// Marked sends whose recordings are being transcribed, one per chat.
     spoken: Vec<SpokenSend>,
+    /// Prompts whose `send_message` call is running off the router thread, one per chat.
+    sending: Vec<input::InFlightSend>,
+    /// How long the router thread waits on a spawned `send_message` before
+    /// parking it in `sending`.
+    #[cfg(feature = "testing")]
+    pub send_inline_wait: Duration,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) send_inline_wait: Duration,
+    /// Timeout for an off-thread `send_message` call before settling uncertain.
+    #[cfg(feature = "testing")]
+    pub send_timeout: Duration,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) send_timeout: Duration,
     /// Two recordings transcribed at once across all of them.
     spoken_places: crate::spoken::Places,
     #[cfg(feature = "testing")]
@@ -1731,6 +1744,12 @@ impl Router {
             settle: false,
             transcriber: transcriber.map(Arc::from),
             spoken: Vec::new(),
+            sending: Vec::new(),
+            #[cfg(any(test, feature = "testing"))]
+            send_inline_wait: Duration::from_millis(500),
+            #[cfg(not(any(test, feature = "testing")))]
+            send_inline_wait: Duration::from_millis(50),
+            send_timeout: input::OFF_THREAD_SEND_TIMEOUT,
             spoken_places: crate::spoken::Places::default(),
             spoken_deadline: crate::spoken::DEADLINE,
             spoken_flush_budget: Duration::from_secs(2),
@@ -2366,14 +2385,17 @@ impl Router {
         self.deliver_person_notes();
         self.deliver_receipts();
         crate::trace::phase("deliveries");
-        self.expire_pending_deliveries(chrono::Utc::now().timestamp_millis())?;
-        self.expire_fences()?;
-        crate::trace::phase("expiry");
         // What keeps messaging blocked this tick, each source with its first error: the
         // tick's error names them, never a message's content.
         let mut blocked: Vec<String> = Vec::new();
         let say =
             |source: &str, error: &anyhow::Error| format!("{source}: {}", crate::diagnostic(error));
+        if let Err(error) = self.poll_sending() {
+            blocked.push(say("sending", &error));
+        }
+        self.expire_pending_deliveries(chrono::Utc::now().timestamp_millis())?;
+        self.expire_fences()?;
+        crate::trace::phase("expiry");
         match self.expire_session_menu() {
             Ok(Some(destination)) if !self.notice_pending(&destination) => {
                 if let Err(error) = self.notice(&destination, "Session selection timed out and was cancelled. Nothing was launched or submitted. Send a new message to start again.") {
@@ -2610,6 +2632,14 @@ impl Router {
         agent: &Agent,
         held: Option<&str>,
     ) -> Result<()> {
+        let in_flight_input = matches!(
+            self.state.topics[index].pending,
+            Some(Pending::Input { sequence: earlier }) if self.sending_pending_sequence(earlier)
+        )
+        .then(|| match self.state.topics[index].pending {
+            Some(Pending::Input { sequence: earlier }) => earlier,
+            _ => unreachable!(),
+        });
         self.state.topics[index].pending = Some(Pending::Interrupt { sequence });
         self.save()?;
         let mut args = json!({"id": agent.id});
@@ -2622,8 +2652,10 @@ impl Router {
                 && (receipt["interrupt_sent"] == true || receipt["rejected"] == true),
             "Invalid agent interrupt receipt; outcome is uncertain"
         );
-        // A refused interrupt sent nothing, so it settles too.
-        self.state.topics[index].pending = None;
+        // A refused interrupt sent nothing, so it settles too; keep any
+        // still-running off-thread send recorded until `poll_sending` settles it.
+        self.state.topics[index].pending =
+            in_flight_input.map(|sequence| Pending::Input { sequence });
         self.save()?;
         if receipt["reason"] == "taken" {
             return Err(Taken.into());
@@ -2639,8 +2671,9 @@ impl Router {
     }
 
     pub(crate) fn handle(&mut self, update: &Incoming) -> Result<()> {
-        // Input to a chat whose marked send is being transcribed waits behind it.
-        if self.hold_behind_spoken(update)? {
+        // Input to a chat whose marked send is being transcribed or whose
+        // previous send is still confirming waits behind it.
+        if self.hold_behind_spoken(update)? || self.hold_behind_sending(update)? {
             return Ok(());
         }
         if self.session_update(update)? {

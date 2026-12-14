@@ -866,7 +866,7 @@ fn listed_agent(
 /// added to the chat (its caller marks the newest message), and nothing is retried.
 pub(super) fn interrupt_turn(shared: &Shared, conversation: &str) -> Result<Value> {
     const UNDONE: &str = "Nothing was interrupted.";
-    let client = client(shared)?;
+    let client = vendetta_protocol::Client::connect(&shared.control, "messaging")?;
     let id = chat_agent(shared, &client, conversation, UNDONE)?;
     let uncertain = || {
         anyhow::Error::new(vendetta_protocol::Uncertain(
