@@ -1212,3 +1212,32 @@ fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order()
         "{shown}"
     );
 }
+
+/// A fleet's options place every linked worker, and still deny a harness
+/// with no login in this worker's sandbox (#528).
+#[test]
+fn every_placement_denies_a_harness_with_no_login_there() {
+    let provider = |id: &str| vendetta_protocol::rpc::agents::LaunchProvider {
+        provider: id.to_owned(),
+        ..Default::default()
+    };
+    let mut options = vendetta_protocol::rpc::agents::LaunchChoices {
+        providers: vec![provider("codex"), provider("claude")],
+        ..Default::default()
+    };
+    let places = ["host", "shared", "laptop", "laptop/shared"].map(str::to_owned);
+    super::agents::placed(&mut options, &places, |place, provider| {
+        (place == "shared" && provider == "codex").then(|| "login_missing: none".to_owned())
+    });
+    let denied: Vec<(&str, &str)> = options
+        .placement
+        .iter()
+        .flat_map(|(place, verdicts)| {
+            verdicts
+                .iter()
+                .filter(|(_, verdict)| verdict.reason.is_some())
+                .map(move |(provider, _)| (place.as_str(), provider.as_str()))
+        })
+        .collect();
+    assert_eq!(denied, [("shared", "codex")]);
+}

@@ -88,8 +88,8 @@ pub struct LaunchChoices {
     /// from their `team`: the workflows that project reads set them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub project_teams: BTreeMap<String, BTreeMap<String, TeamChoice>>,
-    /// Per place, per harness, what placement rules deny there: only places
-    /// and harnesses with something denied.
+    /// Per place, per harness, what placement rules deny there, or that it
+    /// has no login there: only places and harnesses with something denied.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub placement: BTreeMap<String, BTreeMap<String, crate::rpc::ui::PlacementVerdict>>,
 }

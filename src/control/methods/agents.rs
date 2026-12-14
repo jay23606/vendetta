@@ -88,38 +88,26 @@ fn launch_options(_control: &mut Control, _name: &str, arguments: Value) -> Resu
             .map(|place| place.name),
     );
     placement(&mut options, &places);
-    logins_missing(&mut options, &places[1..]);
     Ok(serde_json::to_value(options)?)
 }
 
-/// Each harness with no usable login in one of `sandboxes` is denied there,
-/// saying why, so a picker never offers it as the default (#528).
-fn logins_missing(options: &mut LaunchChoices, sandboxes: &[String]) {
-    let providers: Vec<String> = options
-        .providers
-        .iter()
-        .map(|listed| listed.provider.to_string())
-        .collect();
-    for place in sandboxes {
-        for provider in &providers {
-            let Some(reason) =
-                vendetta_people::people::sandboxes::login_missing_at(place, provider)
-            else {
-                continue;
-            };
-            let verdict = options
-                .placement
-                .entry(place.clone())
-                .or_default()
-                .entry(provider.clone())
-                .or_default();
-            verdict.reason.get_or_insert(reason);
-        }
-    }
+/// Sets `options`' `placement` for `places`: what rules deny, and each
+/// harness with no usable login in one of this worker's sandboxes, saying
+/// why, so a picker never offers it as the default (#528).
+pub(crate) fn placement(options: &mut LaunchChoices, places: &[String]) {
+    placed(
+        options,
+        places,
+        vendetta_people::people::sandboxes::login_missing_at,
+    );
 }
 
-/// Sets `options`' `placement` for `places`.
-pub(crate) fn placement(options: &mut LaunchChoices, places: &[String]) {
+/// [`placement`], with `missing` saying why a place has no login for a harness.
+pub(super) fn placed(
+    options: &mut LaunchChoices,
+    places: &[String],
+    missing: impl Fn(&str, &str) -> Option<String>,
+) {
     let providers: Vec<&str> = options
         .providers
         .iter()
@@ -129,6 +117,20 @@ pub(crate) fn placement(options: &mut LaunchChoices, places: &[String]) {
         places.iter().map(String::as_str),
         providers.iter().copied(),
     );
+    for place in places {
+        for provider in &providers {
+            let Some(reason) = missing(place, provider) else {
+                continue;
+            };
+            let verdict = options
+                .placement
+                .entry(place.clone())
+                .or_default()
+                .entry((*provider).to_owned())
+                .or_default();
+            verdict.reason.get_or_insert(reason);
+        }
+    }
 }
 
 /// Every harness, as clients show it.
