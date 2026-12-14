@@ -13,7 +13,7 @@ async function searchFor(page: Page, text: string) {
 /** A chat the search found, by its exact title. */
 const found = (page: Page, title: string) => page.getByRole("dialog", { name: "Search" }).getByRole("option").filter({ has: page.locator(".switcher__title", { hasText: new RegExp(`^${title}$`) }) });
 
-test("a manager's name keeps its row's first line at 1280 wide, its avatar's team badge marking it", async ({ page }) => {
+test("a manager's name keeps its row's first line at 1280 wide, its avatar's team badge and its team control marking it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
   await fetch(`${MOCK}/retitle?topic=t2&title=${encodeURIComponent("Review team agents")}`);
@@ -21,8 +21,11 @@ test("a manager's name keeps its row's first line at 1280 wide, its avatar's tea
   await expect(manager.locator(".chat-mark .q-mark__team")).toBeVisible();
   await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
   await expect(manager.locator(".row__top .team-tag")).toHaveCount(0);
-  // The whole name shows beside only the time and its marks.
-  expect(await manager.locator(".row__title").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // As on iOS: the name keeps one line, cut with an ellipsis before the team control at the line's end.
+  await expect(manager.locator(".row__fold")).toBeVisible();
+  const title = await manager.locator(".row__title").evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow }));
+  expect(title.height).toBeLessThan(title.line * 1.5);
+  expect(title.overflow).toBe("ellipsis");
   // The search shows a member's manager by name.
   await searchFor(page, "parity");
   await expect(found(page, "Web client parity").locator(".team-tag--member")).toContainText("Review team agents");
