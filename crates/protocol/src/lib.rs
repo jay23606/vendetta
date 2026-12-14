@@ -8,6 +8,7 @@ pub mod config;
 pub mod deletion;
 mod dictation;
 pub mod dirs;
+pub mod handover;
 mod harness;
 pub mod heap;
 pub mod history;
@@ -100,7 +101,10 @@ pub use state::{
     private_state_directory, read_state, runtime_directory, state_directory, state_directory_of,
     write_atomic, write_private, write_state,
 };
-pub use supervised::{control_socket, idle, run_main, supervise, terminating, watch_termination};
+pub use supervised::{
+    HANDOVER_ACK_ENV, control_socket, handover_ack, idle, reset_termination, run_main, supervise,
+    terminating, terminating_flag, terminating_standby, watch_termination,
+};
 pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
 pub use watchdog::{Heartbeat, few_arenas};
 pub use wire::{

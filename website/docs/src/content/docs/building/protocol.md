@@ -2221,15 +2221,15 @@ the releases it publishes, and its X25519 key, which synced credentials are seal
 both base64 and made at join. The coordinator answers `{worker_id, token}` and keeps only
 the token's SHA-256. The worker dials the coordinator's `/v1/worker` WebSocket over TLS,
 and its first frame is `{worker_id, token, protocol, version, revision?, build, app_url?}`.
-Every link of a coordinator speaks one link protocol (`LINK_PROTOCOL`, 5); another is
-refused.
+Every link speaks link protocol 6 or 7 (`LINK_PROTOCOL_MIN` = 6, `LINK_PROTOCOL` = 7);
+anything outside that range is refused.
 
 Each WebSocket text message is one line of `crates/link`'s envelope. A connection's
 first line is the worker's:
 
 | First line | Answer |
 |---|---|
-| `{"hello": {worker_id, token, protocol, version, revision?, build, app_url?}}` | `{"welcome": {worker_id, build: {version, revision?, build}, master, proxies: {claude, git, tools?}}}`, and the link stays open. |
+| `{"hello": {worker_id, token, protocol, version, revision?, build, app_url?}}` | `{"welcome": {worker_id, build: {version, revision?, build}, master, proxies: {claude, git, tools?}, protocol?}}` (`protocol` set when ≥ 7), and the link stays open. |
 | `{"join": {code, name, …}}` (`join`) | `{"joined": {worker_id, token}}`, then the connection closes. |
 | `{"leave": {worker_id, token}}` (`leave`) | `"left"`, then the connection closes. |
 

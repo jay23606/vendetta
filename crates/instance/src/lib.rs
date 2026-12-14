@@ -313,23 +313,52 @@ pub fn own_unit(command: Command, name: &str) -> Command {
     scoped
 }
 
+const SCOPE_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+fn scope_probe_timeout() -> std::time::Duration {
+    std::env::var("VENDETTA_TEST_SCOPE_PROBE_MS")
+        .ok()
+        .and_then(|millis| millis.parse().ok())
+        .map_or(SCOPE_PROBE_TIMEOUT, std::time::Duration::from_millis)
+}
+
+fn probe_systemd_run(program: &str, timeout: std::time::Duration) -> bool {
+    #[allow(clippy::disallowed_methods)]
+    let Ok(mut child) = Command::new(program)
+        .args(["--user", "--scope", "--quiet", "--collect"])
+        .arg("--slice=vendetta-jobs.slice")
+        .arg("true")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Ok(None) | Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
+    }
+}
+
 /// Whether [`own_unit`] puts a command in a scope of its own: under a
-/// systemd service, where one tried scope worked. Asked once.
-fn scopes_work() -> bool {
+/// systemd service, where one tried scope worked. Asked once with a bounded
+/// timeout so a hung user bus never stalls the caller.
+pub fn scopes_work() -> bool {
     static WORKS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *WORKS.get_or_init(|| {
-        std::env::var_os("INVOCATION_ID").is_some() && {
-            #[allow(clippy::disallowed_methods)]
-            let tried = Command::new("systemd-run")
-                .args(["--user", "--scope", "--quiet", "--collect"])
-                .arg("--slice=vendetta-jobs.slice")
-                .arg("true")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
-            tried.is_ok_and(|status| status.success())
-        }
+        std::env::var_os("INVOCATION_ID").is_some()
+            && probe_systemd_run("systemd-run", scope_probe_timeout())
     })
 }
 

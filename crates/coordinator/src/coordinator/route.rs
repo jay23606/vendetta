@@ -102,7 +102,7 @@ impl Router {
             && !Arc::ptr_eq(&older.link, &link)
         {
             eprintln!("Coordinator: worker {name} linked again; its older link ends");
-            older.link.close();
+            older.link.request_suspend();
         }
     }
 

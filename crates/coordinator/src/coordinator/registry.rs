@@ -16,7 +16,9 @@ use std::{
 use vendetta_protocol::write_private;
 use vendetta_protocol::{
     BuildInfo, Event,
-    rpc::coordinator::{LINK_PROTOCOL, LinkHello, Worker, WorkerState, valid_worker_id},
+    rpc::coordinator::{
+        LINK_PROTOCOL, LINK_PROTOCOL_MIN, LinkHello, Worker, WorkerState, valid_worker_id,
+    },
 };
 
 /// The most workers one coordinator enrolls.
@@ -366,8 +368,8 @@ impl Registry {
     /// A worker's `hello`: its link session, once its token checks.
     pub fn link(&self, hello: &LinkHello) -> Result<u64> {
         ensure!(
-            hello.protocol == LINK_PROTOCOL,
-            "This coordinator speaks link protocol {LINK_PROTOCOL}, not {}",
+            (LINK_PROTOCOL_MIN..=LINK_PROTOCOL).contains(&hello.protocol),
+            "This coordinator speaks link protocol {LINK_PROTOCOL_MIN}..={LINK_PROTOCOL}, not {}",
             hello.protocol
         );
         let mut records = self.records.lock().unwrap();
@@ -650,8 +652,14 @@ mod tests {
         assert_eq!(mode & 0o777, 0o600);
         assert!(registry.link(&hello(a, "token-b", "b1")).is_err());
         let mut wrong = hello(a, "token-a", "b1");
-        wrong.protocol += 1;
+        wrong.protocol = LINK_PROTOCOL + 1;
         assert!(registry.link(&wrong).is_err());
+        wrong.protocol = LINK_PROTOCOL_MIN - 1;
+        assert!(registry.link(&wrong).is_err());
+        let mut old = hello(a, "token-a", "b1");
+        old.protocol = LINK_PROTOCOL_MIN;
+        let old_session = registry.link(&old).unwrap();
+        registry.unlink(a, old_session);
         let session = registry.link(&hello(a, "token-a", "b1")).unwrap();
         registry.link(&hello(b, "token-b", "b0")).unwrap();
         let listed = registry.list();

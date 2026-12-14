@@ -11,11 +11,14 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::{
     io::{BufReader, Write},
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use vendetta_git_proxy::http::{
-    BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head,
+    BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head_until,
     read_response_head, relay, request_framing,
 };
 pub use vendetta_git_proxy::http::{HEAD_DEADLINE, HEAD_IDLE};
@@ -163,6 +166,7 @@ pub struct Connection {
     pub login: Arc<Login>,
     pub stats: Arc<Stats>,
     pub policy: Arc<Policy>,
+    pub draining: Arc<AtomicBool>,
 }
 
 /// Reads usage from a response as it passes: SSE `message_start` and
@@ -267,7 +271,12 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
     let mut reader = BufReader::with_capacity(64 * 1024, client);
     loop {
         reader.get_ref().set_read_timeout(Some(HEAD_READ))?;
-        let Some(request) = read_head(&mut reader, context.head_idle, context.head_deadline)?
+        let Some(request) = read_head_until(
+            &mut reader,
+            context.head_idle,
+            context.head_deadline,
+            Some(&context.draining),
+        )?
         else {
             return Ok(());
         };
@@ -495,7 +504,7 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
             out.extend_from_slice(value);
             out.extend_from_slice(b"\r\n");
         }
-        if response_framing == Framing::Close {
+        if response_framing == Framing::Close || context.draining.load(Ordering::Acquire) {
             out.extend_from_slice(b"connection: close\r\n");
         }
         out.extend_from_slice(b"\r\n");
@@ -532,7 +541,7 @@ pub fn serve(client: std::os::unix::net::UnixStream, context: &Connection) -> Re
             .last_used_ms
             .store(crate::token::now_ms(), Ordering::Relaxed);
         log(status, bytes);
-        if response_framing == Framing::Close {
+        if response_framing == Framing::Close || context.draining.load(Ordering::Acquire) {
             return Ok(());
         }
     }

@@ -33,15 +33,16 @@ pub struct Spot {
     pub owner: String,
 }
 
-/// One socket of a target, with its connections.
+/// One socket per target, with its connections.
 pub struct Listener {
     pub stop: Arc<AtomicBool>,
+    pub handover: Arc<AtomicBool>,
     /// The connections being served, each removed once it ends, so stopping
     /// can end them all.
     pub connections: Connections,
     pub open: Arc<AtomicUsize>,
     pub refused_ms: Arc<AtomicU64>,
-    pub thread: Option<thread::JoinHandle<()>>,
+    pub thread: Option<thread::JoinHandle<Option<UnixListener>>>,
     /// Its socket's path.
     pub path: PathBuf,
 }
@@ -273,21 +274,41 @@ pub fn listen(
     handler: Handler,
 ) -> Result<Listener> {
     let listener = bind(spot, socket)?;
+    listen_existing(listener, spot, socket, slots, busy, handler)
+}
+
+/// Serves an already-bound `listener` (such as one handed over across a proxy
+/// restart) in the target's folder.
+pub fn listen_existing(
+    listener: UnixListener,
+    spot: &Spot,
+    socket: &str,
+    slots: &Arc<Slots>,
+    busy: Option<&'static str>,
+    handler: Handler,
+) -> Result<Listener> {
+    let path = spot.dir.join(socket);
+    if path.exists() {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    listener.set_nonblocking(true)?;
     let state = Listener {
         stop: Arc::new(AtomicBool::new(false)),
+        handover: Arc::new(AtomicBool::new(false)),
         connections: Arc::default(),
         open: Arc::new(AtomicUsize::new(0)),
         refused_ms: Arc::new(AtomicU64::new(0)),
         thread: None,
-        path: spot.dir.join(socket),
+        path: path.clone(),
     };
     let accepting = Accepting {
         id: spot.id.clone(),
         uid: spot.uid,
         owner: spot.owner.clone(),
-        path: spot.dir.join(socket),
+        path,
         slots: slots.clone(),
         stop: state.stop.clone(),
+        handover: state.handover.clone(),
         connections: state.connections.clone(),
         open: state.open.clone(),
         refused: state.refused_ms.clone(),
@@ -320,6 +341,7 @@ pub struct Accepting {
     pub path: PathBuf,
     pub slots: Arc<Slots>,
     pub stop: Arc<AtomicBool>,
+    pub handover: Arc<AtomicBool>,
     pub connections: Connections,
     pub open: Arc<AtomicUsize>,
     pub refused: Arc<AtomicU64>,
@@ -328,7 +350,7 @@ pub struct Accepting {
     pub handler: Handler,
 }
 
-pub fn accept(listener: UnixListener, accepting: Accepting) {
+pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListener> {
     let Accepting {
         id,
         uid,
@@ -336,6 +358,7 @@ pub fn accept(listener: UnixListener, accepting: Accepting) {
         path,
         slots,
         stop,
+        handover,
         connections,
         open,
         refused,
@@ -405,7 +428,11 @@ pub fn accept(listener: UnixListener, accepting: Accepting) {
             );
         }
     }
+    if handover.load(Ordering::Acquire) {
+        return Some(listener);
+    }
     let _ = std::fs::remove_file(path);
+    None
 }
 
 pub fn stop_listener(listener: Listener) {
@@ -416,6 +443,20 @@ pub fn stop_listener(listener: Listener) {
     if let Some(thread) = listener.thread {
         let _ = thread.join();
     }
+}
+
+/// Stops accepting new connections on `listener` without shutting down active
+/// connections or unlinking the socket file, returning the listening socket
+/// and active-connection counters for handover and draining.
+pub fn stop_listener_handover(
+    listener: Listener,
+) -> (Option<UnixListener>, Connections, Arc<AtomicUsize>) {
+    listener.handover.store(true, Ordering::Release);
+    listener.stop.store(true, Ordering::Release);
+    let unix_listener = listener
+        .thread
+        .and_then(|thread| thread.join().ok().flatten());
+    (unix_listener, listener.connections, listener.open)
 }
 
 /// Connections served at once: per target, per person (all their targets
@@ -500,5 +541,64 @@ mod tests {
         assert!(listener.connections.lock().unwrap().is_empty());
         assert_eq!(slots.held(), (0, 0));
         stop_listener(listener);
+    }
+
+    #[test]
+    fn handover_keeps_active_connections_and_passes_listener() {
+        let dir = tempfile::tempdir().unwrap();
+        let spot = Spot {
+            id: "test".into(),
+            dir: dir.path().join("target"),
+            inside: dir.path().join("target"),
+            // SAFETY: getuid has no preconditions.
+            uid: unsafe { libc::getuid() },
+            owner: String::new(),
+        };
+        let slots = Slots::new(Limits {
+            per_target: 8,
+            per_person: 8,
+            in_all: 8,
+        });
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let release_rx = Arc::new(Mutex::new(release_rx));
+        let handler: Handler = Arc::new(move |mut stream: UnixStream| {
+            let _ = entered_tx.send(());
+            let _ = release_rx.lock().unwrap().recv();
+            let _ = stream.write_all(b"done\n");
+        });
+        let listener = listen(&spot, "test.sock", &slots, None, handler).unwrap();
+        let path = spot.dir.join("test.sock");
+        let mut active = UnixStream::connect(&path).unwrap();
+        entered_rx.recv().unwrap();
+
+        let (unix_listener, _conns, open) = stop_listener_handover(listener);
+        let unix_listener = unix_listener.expect("handover returns listener");
+        assert!(path.exists());
+        assert_eq!(open.load(Ordering::Acquire), 1);
+
+        // New client connects while listener is between accept threads.
+        let mut queued = UnixStream::connect(&path).unwrap();
+        let handler2: Handler = Arc::new(|mut stream: UnixStream| {
+            let _ = stream.write_all(b"new\n");
+        });
+        let listener2 =
+            listen_existing(unix_listener, &spot, "test.sock", &slots, None, handler2).unwrap();
+        let mut got_new = String::new();
+        queued.read_to_string(&mut got_new).unwrap();
+        assert_eq!(got_new, "new\n");
+
+        // Old connection finishes cleanly.
+        release_tx.send(()).unwrap();
+        let mut got_old = String::new();
+        active.read_to_string(&mut got_old).unwrap();
+        assert_eq!(got_old, "done\n");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while open.load(Ordering::Acquire) > 0 && std::time::Instant::now() < deadline {
+            // sleep-ok: waiting for handler thread cleanup after EOF.
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(open.load(Ordering::Acquire), 0);
+        stop_listener(listener2);
     }
 }

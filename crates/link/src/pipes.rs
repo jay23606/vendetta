@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
     io::{ErrorKind, Read, Write},
-    os::unix::net::UnixStream,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     sync::{Arc, Condvar, Mutex, OnceLock},
 };
 
@@ -54,9 +54,87 @@ pub struct Pipes {
     most: usize,
 }
 
+/// A resumable pipe suspended across a link restart, with its local socket
+/// and committed byte positions.
+pub struct SuspendedPipe {
+    pub id: String,
+    pub target: String,
+    pub socket_name: String,
+    pub socket: UnixStream,
+    pub tx_offset: u64,
+    pub tx_acked: u64,
+    pub rx_written: u64,
+    pub sent_eof: bool,
+    pub wrote_eof: bool,
+    /// Unacked bytes in `[tx_acked, tx_offset)`.
+    pub unacked: Vec<u8>,
+}
+
+/// Serializable metadata of a [`SuspendedPipe`] for FD-passing handover.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SuspendedPipeMeta {
+    pub id: String,
+    pub target: String,
+    pub socket_name: String,
+    pub tx_offset: u64,
+    pub tx_acked: u64,
+    pub rx_written: u64,
+    pub sent_eof: bool,
+    pub wrote_eof: bool,
+    pub unacked: String,
+}
+
+impl SuspendedPipe {
+    pub fn into_parts(self) -> (SuspendedPipeMeta, UnixStream) {
+        (
+            SuspendedPipeMeta {
+                id: self.id,
+                target: self.target,
+                socket_name: self.socket_name,
+                tx_offset: self.tx_offset,
+                tx_acked: self.tx_acked,
+                rx_written: self.rx_written,
+                sent_eof: self.sent_eof,
+                wrote_eof: self.wrote_eof,
+                unacked: STANDARD.encode(&self.unacked),
+            },
+            self.socket,
+        )
+    }
+
+    pub fn from_parts(meta: SuspendedPipeMeta, socket: UnixStream) -> anyhow::Result<Self> {
+        let unacked = STANDARD.decode(meta.unacked.as_bytes())?;
+        anyhow::ensure!(
+            meta.tx_offset.saturating_sub(meta.tx_acked) == unacked.len() as u64
+                && unacked.len() <= WINDOW,
+            "Invalid suspended pipe unacked window"
+        );
+        Ok(Self {
+            id: meta.id,
+            target: meta.target,
+            socket_name: meta.socket_name,
+            socket,
+            tx_offset: meta.tx_offset,
+            tx_acked: meta.tx_acked,
+            rx_written: meta.rx_written,
+            sent_eof: meta.sent_eof,
+            wrote_eof: meta.wrote_eof,
+            unacked,
+        })
+    }
+}
+
+struct ResumeInfo {
+    id: String,
+    target: String,
+    socket_name: String,
+}
+
 struct Stream {
     s: u32,
+    resume: Option<ResumeInfo>,
     socket: OnceLock<UnixStream>,
+    wake: (UnixStream, UnixStream),
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -65,6 +143,10 @@ struct Stream {
 struct State {
     /// Sent to the peer, not acked yet.
     in_flight: usize,
+    tx_offset: u64,
+    tx_acked: u64,
+    unacked: VecDeque<u8>,
+    rx_written: u64,
     /// The peer's bytes, not written to the socket yet.
     inbound: VecDeque<Vec<u8>>,
     inbound_bytes: usize,
@@ -72,6 +154,21 @@ struct State {
     sent_eof: bool,
     wrote_eof: bool,
     shut: bool,
+    suspended: bool,
+    pending_resume: bool,
+    active_threads: usize,
+}
+
+struct ThreadGuard<'a> {
+    stream: &'a Stream,
+}
+
+impl Drop for ThreadGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.stream.state.lock().unwrap();
+        state.active_threads = state.active_threads.saturating_sub(1);
+        self.stream.changed.notify_all();
+    }
 }
 
 impl Pipes {
@@ -102,6 +199,24 @@ impl Pipes {
     /// Opens a pipe of this end's, before its socket is connected: its
     /// number, for the line that tells the peer, which then accepts it.
     pub fn open(&self) -> anyhow::Result<u32> {
+        self.open_with_resume(None)
+    }
+
+    /// Opens a resumable pipe of this end's, tagged with `id` and its target/socket.
+    pub fn open_resumable(
+        &self,
+        id: String,
+        target: String,
+        socket_name: String,
+    ) -> anyhow::Result<u32> {
+        self.open_with_resume(Some(ResumeInfo {
+            id,
+            target,
+            socket_name,
+        }))
+    }
+
+    fn open_with_resume(&self, resume: Option<ResumeInfo>) -> anyhow::Result<u32> {
         let mut streams = self.streams.lock().unwrap();
         anyhow::ensure!(streams.len() < self.most, "Too many connections");
         let mut next = self.next.lock().unwrap();
@@ -113,31 +228,241 @@ impl Pipes {
                 break s;
             }
         };
-        Self::insert(&mut streams, s);
+        Self::insert(&mut streams, s, resume)?;
         Ok(s)
     }
 
     /// Takes the peer's pipe `s`, before its socket is connected: the peer's
     /// bytes wait for [`Pipes::start`].
     pub fn accept(&self, s: u32) -> anyhow::Result<()> {
+        self.accept_with_resume(s, None)
+    }
+
+    /// Takes the peer's resumable pipe `s`, tagged with `id`.
+    pub fn accept_resumable(
+        &self,
+        s: u32,
+        id: String,
+        target: String,
+        socket_name: String,
+    ) -> anyhow::Result<()> {
+        self.accept_with_resume(
+            s,
+            Some(ResumeInfo {
+                id,
+                target,
+                socket_name,
+            }),
+        )
+    }
+
+    fn accept_with_resume(&self, s: u32, resume: Option<ResumeInfo>) -> anyhow::Result<()> {
         anyhow::ensure!(!self.side.owns(s), "Pipe {s} is not the peer's to open");
         let mut streams = self.streams.lock().unwrap();
         anyhow::ensure!(!streams.contains_key(&s), "Pipe {s} is open already");
         anyhow::ensure!(streams.len() < self.most, "Too many connections");
-        Self::insert(&mut streams, s);
+        Self::insert(&mut streams, s, resume)?;
         Ok(())
     }
 
-    fn insert(streams: &mut HashMap<u32, Arc<Stream>>, s: u32) {
+    fn wake_pair() -> anyhow::Result<(UnixStream, UnixStream)> {
+        let wake = UnixStream::pair()?;
+        wake.0.set_nonblocking(true)?;
+        wake.1.set_nonblocking(true)?;
+        Ok(wake)
+    }
+
+    fn insert(
+        streams: &mut HashMap<u32, Arc<Stream>>,
+        s: u32,
+        resume: Option<ResumeInfo>,
+    ) -> anyhow::Result<()> {
+        let wake = Self::wake_pair()?;
         streams.insert(
             s,
             Arc::new(Stream {
                 s,
+                resume,
                 socket: OnceLock::new(),
+                wake,
                 state: Mutex::default(),
                 changed: Condvar::new(),
             }),
         );
+        Ok(())
+    }
+
+    /// Registers a previously suspended opener pipe waiting for the peer's resume ack.
+    pub fn open_resuming(&self, suspended: SuspendedPipe) -> anyhow::Result<u32> {
+        let mut streams = self.streams.lock().unwrap();
+        anyhow::ensure!(streams.len() < self.most, "Too many connections");
+        let mut next = self.next.lock().unwrap();
+        let s = loop {
+            let s = self.side.number(*next);
+            *next = (*next + 1) % Side::RANGE;
+            if !streams.contains_key(&s) {
+                break s;
+            }
+        };
+        let wake = Self::wake_pair()?;
+        let _ = suspended.socket.set_nonblocking(true);
+        let in_flight = suspended.unacked.len();
+        let stream = Arc::new(Stream {
+            s,
+            resume: Some(ResumeInfo {
+                id: suspended.id,
+                target: suspended.target,
+                socket_name: suspended.socket_name,
+            }),
+            socket: OnceLock::from(suspended.socket),
+            wake,
+            state: Mutex::new(State {
+                in_flight,
+                tx_offset: suspended.tx_offset,
+                tx_acked: suspended.tx_acked,
+                unacked: VecDeque::from(suspended.unacked),
+                rx_written: suspended.rx_written,
+                inbound: VecDeque::new(),
+                inbound_bytes: 0,
+                got_eof: suspended.wrote_eof,
+                sent_eof: suspended.sent_eof,
+                wrote_eof: suspended.wrote_eof,
+                shut: false,
+                suspended: false,
+                pending_resume: true,
+                active_threads: 0,
+            }),
+            changed: Condvar::new(),
+        });
+        streams.insert(s, stream);
+        Ok(s)
+    }
+
+    /// Completes resuming an opener pipe once the peer reports `(peer_rx, peer_weof)`.
+    pub fn finish_resume_open(self: &Arc<Self>, s: u32, peer_rx: u64, peer_weof: bool) {
+        let Some(stream) = self.streams.lock().unwrap().get(&s).cloned() else {
+            return;
+        };
+        let (replay, send_eof, need_read, need_write) = {
+            let mut state = stream.state.lock().unwrap();
+            if !state.pending_resume
+                || state.shut
+                || state.suspended
+                || peer_rx < state.tx_acked
+                || peer_rx > state.tx_offset
+            {
+                drop(state);
+                self.shut(s, Some("Invalid pipe resume state".into()), true);
+                return;
+            }
+            let ack = (peer_rx - state.tx_acked) as usize;
+            state.tx_acked = peer_rx;
+            state.unacked.drain(..ack);
+            state.in_flight = state.unacked.len();
+            state.pending_resume = false;
+            let replay: Vec<u8> = state.unacked.iter().copied().collect();
+            let send_eof = state.sent_eof && !peer_weof;
+            (replay, send_eof, !state.sent_eof, !state.wrote_eof)
+        };
+        if !self.send_replay(s, &replay, send_eof, stream.resume.is_some()) {
+            return;
+        }
+        self.spawn_loops(&stream, need_read, need_write);
+    }
+
+    /// Registers a previously suspended acceptor pipe on `s` and returns our
+    /// `(rx_written, wrote_eof)`. Call [`Self::start_resumed_accept`] after
+    /// sending `ResumedPipe`.
+    pub fn resume_accept(
+        self: &Arc<Self>,
+        s: u32,
+        mut suspended: SuspendedPipe,
+        peer_rx: u64,
+        _peer_weof: bool,
+    ) -> anyhow::Result<(u64, bool)> {
+        anyhow::ensure!(!self.side.owns(s), "Pipe {s} is not the peer's to resume");
+        anyhow::ensure!(
+            peer_rx >= suspended.tx_acked && peer_rx <= suspended.tx_offset,
+            "Invalid peer rx offset on pipe {s}"
+        );
+        let mut streams = self.streams.lock().unwrap();
+        anyhow::ensure!(!streams.contains_key(&s), "Pipe {s} is open already");
+        anyhow::ensure!(streams.len() < self.most, "Too many connections");
+        let ack = (peer_rx - suspended.tx_acked) as usize;
+        suspended.unacked.drain(..ack);
+        suspended.tx_acked = peer_rx;
+        let wake = Self::wake_pair()?;
+        let _ = suspended.socket.set_nonblocking(true);
+        let in_flight = suspended.unacked.len();
+        let answer = (suspended.rx_written, suspended.wrote_eof);
+        let stream = Arc::new(Stream {
+            s,
+            resume: Some(ResumeInfo {
+                id: suspended.id,
+                target: suspended.target,
+                socket_name: suspended.socket_name,
+            }),
+            socket: OnceLock::from(suspended.socket),
+            wake,
+            state: Mutex::new(State {
+                in_flight,
+                tx_offset: suspended.tx_offset,
+                tx_acked: suspended.tx_acked,
+                unacked: VecDeque::from(suspended.unacked),
+                rx_written: suspended.rx_written,
+                inbound: VecDeque::new(),
+                inbound_bytes: 0,
+                got_eof: suspended.wrote_eof,
+                sent_eof: suspended.sent_eof,
+                wrote_eof: suspended.wrote_eof,
+                shut: false,
+                suspended: false,
+                pending_resume: false,
+                active_threads: 0,
+            }),
+            changed: Condvar::new(),
+        });
+        streams.insert(s, stream);
+        Ok(answer)
+    }
+
+    /// Replays unacked bytes and starts the I/O loops for an accepted resumed pipe.
+    pub fn start_resumed_accept(self: &Arc<Self>, s: u32, peer_weof: bool) {
+        let Some(stream) = self.streams.lock().unwrap().get(&s).cloned() else {
+            return;
+        };
+        let (replay, send_eof, need_read, need_write) = {
+            let state = stream.state.lock().unwrap();
+            if state.shut || state.suspended {
+                return;
+            }
+            let replay: Vec<u8> = state.unacked.iter().copied().collect();
+            let send_eof = state.sent_eof && !peer_weof;
+            (replay, send_eof, !state.sent_eof, !state.wrote_eof)
+        };
+        if !self.send_replay(s, &replay, send_eof, stream.resume.is_some()) {
+            return;
+        }
+        self.spawn_loops(&stream, need_read, need_write);
+    }
+
+    fn send_replay(&self, s: u32, replay: &[u8], send_eof: bool, resumable: bool) -> bool {
+        for chunk in replay.chunks(CHUNK) {
+            let data = STANDARD.encode(chunk);
+            if !(self.send)(Pipe::Data { s, data }) {
+                if !resumable {
+                    self.shut(s, None, false);
+                }
+                return false;
+            }
+        }
+        if send_eof && !(self.send)(Pipe::Eof { s }) {
+            if !resumable {
+                self.shut(s, None, false);
+            }
+            return false;
+        }
+        true
     }
 
     /// Joins pipe `s` to its socket and starts copying.
@@ -147,26 +472,56 @@ impl Pipes {
             let _ = socket.shutdown(std::net::Shutdown::Both);
             return;
         };
+        let _ = socket.set_nonblocking(true);
         let _ = stream.socket.set(socket);
-        if stream.state.lock().unwrap().shut {
-            // Shut between the lookup and here: the shut found no socket to end.
-            if let Some(socket) = stream.socket.get() {
-                let _ = socket.shutdown(std::net::Shutdown::Both);
+        {
+            let state = stream.state.lock().unwrap();
+            if state.shut || state.suspended {
+                if let Some(socket) = stream.socket.get() {
+                    let _ = socket.shutdown(std::net::Shutdown::Both);
+                }
+                return;
             }
+        }
+        self.spawn_loops(&stream, true, true);
+    }
+
+    fn spawn_loops(self: &Arc<Self>, stream: &Arc<Stream>, read: bool, write: bool) {
+        if !read && !write {
+            self.finish(stream);
             return;
         }
+        let s = stream.s;
         for reading in [true, false] {
-            let (pipes, stream) = (self.clone(), stream.clone());
+            if (reading && !read) || (!reading && !write) {
+                continue;
+            }
+            {
+                let mut state = stream.state.lock().unwrap();
+                if state.shut || state.suspended {
+                    return;
+                }
+                state.active_threads += 1;
+            }
+            let (pipes, thread_stream) = (self.clone(), stream.clone());
             let spawned = vendetta_instance::Builder::new()
                 .name(format!("pipe {s}"))
                 .spawn(move || {
+                    let _guard = ThreadGuard {
+                        stream: &thread_stream,
+                    };
                     if reading {
-                        pipes.read_loop(&stream);
+                        pipes.read_loop(&thread_stream);
                     } else {
-                        pipes.write_loop(&stream);
+                        pipes.write_loop(&thread_stream);
                     }
                 });
             if spawned.is_err() {
+                {
+                    let mut state = stream.state.lock().unwrap();
+                    state.active_threads = state.active_threads.saturating_sub(1);
+                    stream.changed.notify_all();
+                }
                 self.shut(s, Some("Could not start the pipe".into()), true);
                 return;
             }
@@ -179,6 +534,7 @@ impl Pipes {
             return;
         };
         stream.state.lock().unwrap().shut = true;
+        let _ = (&stream.wake.1).write(&[1]);
         stream.changed.notify_all();
         if let Some(socket) = stream.socket.get() {
             let _ = socket.shutdown(std::net::Shutdown::Both);
@@ -194,6 +550,56 @@ impl Pipes {
         for s in open {
             self.shut(s, None, false);
         }
+    }
+
+    /// Suspends every pipe on this link without closing resumable sockets,
+    /// returning the resumable ones once their I/O threads have stopped.
+    pub fn suspend_all(&self) -> Vec<SuspendedPipe> {
+        let streams: Vec<Arc<Stream>> = self
+            .streams
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, stream)| stream)
+            .collect();
+        for stream in &streams {
+            stream.state.lock().unwrap().suspended = true;
+            let _ = (&stream.wake.1).write(&[1]);
+            stream.changed.notify_all();
+        }
+        let mut suspended = Vec::new();
+        for stream in streams {
+            let mut state = stream.state.lock().unwrap();
+            while state.active_threads > 0 {
+                state = stream.changed.wait(state).unwrap();
+            }
+            if let Some(info) = &stream.resume
+                && !state.shut
+                && !(state.sent_eof && state.wrote_eof && state.unacked.is_empty())
+                && let Some(socket) = stream.socket.get()
+                && let Ok(cloned) = socket.try_clone()
+            {
+                let _ = cloned.set_nonblocking(false);
+                suspended.push(SuspendedPipe {
+                    id: info.id.clone(),
+                    target: info.target.clone(),
+                    socket_name: info.socket_name.clone(),
+                    socket: cloned,
+                    tx_offset: state.tx_offset,
+                    tx_acked: state.tx_acked,
+                    rx_written: state.rx_written,
+                    sent_eof: state.sent_eof,
+                    wrote_eof: state.wrote_eof,
+                    unacked: state.unacked.iter().copied().collect(),
+                });
+            } else {
+                state.shut = true;
+                if let Some(socket) = stream.socket.get() {
+                    let _ = socket.shutdown(std::net::Shutdown::Both);
+                }
+            }
+        }
+        suspended
     }
 
     /// One line from the peer. A peer that sends past its window, or what is
@@ -226,9 +632,12 @@ impl Pipes {
             }
             Pipe::Ack { n, .. } => {
                 let mut state = stream.state.lock().unwrap();
-                state.in_flight = state
-                    .in_flight
-                    .saturating_sub(usize::try_from(n).unwrap_or(usize::MAX));
+                let ack = usize::try_from(n)
+                    .unwrap_or(usize::MAX)
+                    .min(state.in_flight);
+                state.tx_acked += ack as u64;
+                state.unacked.drain(..ack);
+                state.in_flight = state.unacked.len();
             }
             Pipe::Eof { .. } => stream.state.lock().unwrap().got_eof = true,
             Pipe::Shut { .. } => {
@@ -243,7 +652,7 @@ impl Pipes {
     fn finish(&self, stream: &Stream) {
         let done = {
             let state = stream.state.lock().unwrap();
-            state.sent_eof && state.wrote_eof && !state.shut
+            state.sent_eof && state.wrote_eof && !state.shut && !state.suspended
         };
         if done {
             let mut streams = self.streams.lock().unwrap();
@@ -256,23 +665,52 @@ impl Pipes {
         }
     }
 
+    fn poll_socket(fd: std::os::fd::RawFd, wake: std::os::fd::RawFd, events: i16) -> bool {
+        let mut fds = [
+            libc::pollfd {
+                fd,
+                events,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        // SAFETY: two valid pollfds.
+        unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+        fds[1].revents & libc::POLLIN != 0
+    }
+
     fn read_loop(&self, stream: &Stream) {
         let s = stream.s;
         let mut socket = stream.socket.get().expect("a started pipe's socket");
+        let sock_fd = socket.as_raw_fd();
+        let wake_fd = stream.wake.0.as_raw_fd();
         let mut buffer = vec![0; CHUNK];
         loop {
             let room = {
                 let mut state = stream.state.lock().unwrap();
-                while state.in_flight >= WINDOW && !state.shut {
+                while state.in_flight >= WINDOW && !state.shut && !state.suspended {
                     state = stream.changed.wait(state).unwrap();
                 }
-                if state.shut {
+                if state.shut || state.suspended || state.sent_eof {
                     return;
                 }
                 WINDOW - state.in_flight
             };
             let read = match socket.read(&mut buffer[..room.min(CHUNK)]) {
                 Ok(read) => read,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    if Self::poll_socket(sock_fd, wake_fd, libc::POLLIN) {
+                        let state = stream.state.lock().unwrap();
+                        if state.shut || state.suspended {
+                            return;
+                        }
+                    }
+                    continue;
+                }
                 Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => {
                     self.shut(s, Some(error.to_string()), true);
@@ -280,23 +718,43 @@ impl Pipes {
                 }
             };
             if read == 0 {
-                {
+                let suspended = {
                     let mut state = stream.state.lock().unwrap();
-                    if state.shut {
+                    if state.shut || state.suspended {
                         return;
                     }
                     state.sent_eof = true;
-                }
-                if !(self.send)(Pipe::Eof { s }) {
-                    self.shut(s, None, false);
+                    false
+                };
+                if !suspended && !(self.send)(Pipe::Eof { s }) {
+                    if stream.resume.is_none() {
+                        self.shut(s, None, false);
+                    }
                     return;
                 }
                 self.finish(stream);
                 return;
             }
-            stream.state.lock().unwrap().in_flight += read;
+            let suspended = {
+                let mut state = stream.state.lock().unwrap();
+                if state.shut {
+                    return;
+                }
+                state.tx_offset += read as u64;
+                state.unacked.extend(&buffer[..read]);
+                state.in_flight = state.unacked.len();
+                state.suspended
+            };
+            if suspended {
+                return;
+            }
             let data = STANDARD.encode(&buffer[..read]);
             if !(self.send)(Pipe::Data { s, data }) {
+                let state = stream.state.lock().unwrap();
+                if state.suspended || stream.resume.is_some() {
+                    return;
+                }
+                drop(state);
                 self.shut(s, None, false);
                 return;
             }
@@ -306,11 +764,13 @@ impl Pipes {
     fn write_loop(&self, stream: &Stream) {
         let s = stream.s;
         let mut socket = stream.socket.get().expect("a started pipe's socket");
+        let sock_fd = socket.as_raw_fd();
+        let wake_fd = stream.wake.0.as_raw_fd();
         loop {
             let chunk = {
                 let mut state = stream.state.lock().unwrap();
                 loop {
-                    if state.shut {
+                    if state.shut || state.suspended {
                         return;
                     }
                     if let Some(chunk) = state.inbound.pop_front() {
@@ -329,14 +789,42 @@ impl Pipes {
                 self.finish(stream);
                 return;
             };
-            if let Err(error) = socket.write_all(&chunk) {
-                self.shut(s, Some(error.to_string()), true);
+            let mut pos = 0;
+            while pos < chunk.len() {
+                match socket.write(&chunk[pos..]) {
+                    Ok(0) => {
+                        self.shut(s, Some("Write zero".into()), true);
+                        return;
+                    }
+                    Ok(written) => {
+                        pos += written;
+                        stream.state.lock().unwrap().rx_written += written as u64;
+                    }
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        if Self::poll_socket(sock_fd, wake_fd, libc::POLLOUT) {
+                            let state = stream.state.lock().unwrap();
+                            if state.shut || state.suspended {
+                                return;
+                            }
+                        }
+                    }
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(error) => {
+                        self.shut(s, Some(error.to_string()), true);
+                        return;
+                    }
+                }
+            }
+            if stream.state.lock().unwrap().suspended {
                 return;
             }
             if !(self.send)(Pipe::Ack {
                 s,
                 n: chunk.len() as u64,
             }) {
+                if stream.state.lock().unwrap().suspended || stream.resume.is_some() {
+                    return;
+                }
                 self.shut(s, None, false);
                 return;
             }
@@ -663,5 +1151,121 @@ mod tests {
             serde_json::json!({"shut": {"s": 2}})
         );
         assert!(serde_json::from_value::<Pipe>(serde_json::json!({"ack": {"s": 1}})).is_err());
+    }
+
+    #[test]
+    fn a_resumable_pipe_survives_link_suspension_and_resumption() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slow-echo.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let pair1 = pair();
+        let (client, near_end) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        let s1 = pair1
+            .near
+            .open_resumable("pipe-1".into(), "host".into(), "claude.sock".into())
+            .unwrap();
+        pair1
+            .far
+            .accept_resumable(s1, "pipe-1".into(), "host".into(), "claude.sock".into())
+            .unwrap();
+        pair1.near.start(s1, near_end);
+        let far_end = UnixStream::connect(&path).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        pair1.far.start(s1, far_end);
+
+        // First half of the stream before suspension.
+        let part1 = pattern(11, 400 * 1024);
+        (&client).write_all(&part1).unwrap();
+        let mut echoed1 = vec![0u8; part1.len()];
+        let echo_thread = vendetta_instance::spawn(move || {
+            let mut buf = [0u8; 32 * 1024];
+            loop {
+                match server.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if server.write_all(&buf[..n]).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+            let _ = server.shutdown(std::net::Shutdown::Write);
+        });
+        (&client).read_exact(&mut echoed1).unwrap();
+        assert_eq!(echoed1, part1);
+
+        // Start sending part2 while suspending both ends mid-flight.
+        let part2 = pattern(22, 512 * 1024);
+        let mut writer = client.try_clone().unwrap();
+        let part2_send = part2.clone();
+        let writing = vendetta_instance::spawn(move || {
+            writer.write_all(&part2_send).unwrap();
+            writer.shutdown(std::net::Shutdown::Write).unwrap();
+        });
+        // Wait until some bytes of part2 have entered the pipe before suspending.
+        wait_until("part2 bytes entered pipe", || {
+            pair1
+                .near
+                .streams
+                .lock()
+                .unwrap()
+                .get(&s1)
+                .is_some_and(|st| st.state.lock().unwrap().tx_offset > part1.len() as u64)
+        });
+        pair1.cut.store(true, Ordering::Release);
+        let mut near_suspended = pair1.near.suspend_all();
+        let mut far_suspended = pair1.far.suspend_all();
+        assert_eq!(near_suspended.len(), 1);
+        assert_eq!(far_suspended.len(), 1);
+
+        // Resume on a brand-new Pipes pair (even through into_parts/from_parts!).
+        let (near_meta, near_sock) = near_suspended.pop().unwrap().into_parts();
+        let near_restored = SuspendedPipe::from_parts(near_meta, near_sock).unwrap();
+        let (far_meta, far_sock) = far_suspended.pop().unwrap().into_parts();
+        let far_restored = SuspendedPipe::from_parts(far_meta, far_sock).unwrap();
+
+        let pair2 = pair();
+        let s2 = pair2.near.open_resuming(near_restored).unwrap();
+        let near_rx = pair2
+            .near
+            .streams
+            .lock()
+            .unwrap()
+            .get(&s2)
+            .unwrap()
+            .state
+            .lock()
+            .unwrap()
+            .rx_written;
+        let near_weof = pair2
+            .near
+            .streams
+            .lock()
+            .unwrap()
+            .get(&s2)
+            .unwrap()
+            .state
+            .lock()
+            .unwrap()
+            .wrote_eof;
+        let (far_rx, far_weof) = pair2
+            .far
+            .resume_accept(s2, far_restored, near_rx, near_weof)
+            .unwrap();
+        pair2.far.start_resumed_accept(s2, near_weof);
+        pair2.near.finish_resume_open(s2, far_rx, far_weof);
+
+        writing.join().unwrap();
+        let mut echoed2 = Vec::new();
+        (&client).read_to_end(&mut echoed2).unwrap();
+        assert_eq!(echoed2.len(), part2.len());
+        assert!(echoed2 == part2, "resumed stream corrupted bytes");
+        echo_thread.join().unwrap();
+        wait_until("resumed pipes finished", || {
+            pair2.near.is_empty() && pair2.far.is_empty()
+        });
     }
 }

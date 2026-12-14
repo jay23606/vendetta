@@ -8,10 +8,13 @@
 //! skill passes through here but as the plugins' own MCP.
 use anyhow::{Context, Result, ensure};
 use std::{
-    io::Read,
-    os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+    io::{ErrorKind, Read},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
+            net::{UnixListener, UnixStream},
+        },
     },
     path::PathBuf,
     sync::{
@@ -42,15 +45,51 @@ use vendetta_people::people::sharing::reported::valid_provider;
 
 struct Listening {
     stop: Arc<AtomicBool>,
+    wake: Option<UnixStream>,
+    thread: Option<thread::JoinHandle<Option<UnixListener>>>,
 }
 
 vendetta_instance::instance_local! {
     static SERVED: Mutex<Option<Listening>> = Mutex::new(None);
 }
+vendetta_instance::instance_local! {
+    static STOP_SERVING: AtomicBool = AtomicBool::new(false);
+}
+
+/// Adopts an existing `coordinator/tools.sock` listener across a worker restart.
+pub fn adopt(listener: UnixListener) {
+    if STOP_SERVING.load(Ordering::Acquire) {
+        return;
+    }
+    let mut served = SERVED.lock().unwrap();
+    if served.is_some() {
+        return;
+    }
+    match spawn_accept(listener) {
+        Ok(listening) => *served = Some(listening),
+        Err(error) => eprintln!("Fleet tools: adopt: {error:#}"),
+    }
+}
+
+/// Stops accepting on `coordinator/tools.sock` and returns the open listener
+/// without removing the socket file, for handover across a worker restart.
+pub fn stop_for_handover() -> Option<UnixListener> {
+    STOP_SERVING.store(true, Ordering::Release);
+    let mut listening = SERVED.lock().unwrap().take()?;
+    listening.stop.store(true, Ordering::Release);
+    drop(listening.wake.take());
+    listening
+        .thread
+        .take()
+        .and_then(|thread| thread.join().ok().flatten())
+}
 
 /// Serves `coordinator/tools.sock` while this worker is joined, and takes it
 /// away once not. Called on each pass of the link's thread.
 pub fn sync() {
+    if STOP_SERVING.load(Ordering::Acquire) {
+        return;
+    }
     let joined = vendetta_base::enrollment::enrolled();
     let mut served = SERVED.lock().unwrap();
     match (joined, served.is_some()) {
@@ -59,15 +98,35 @@ pub fn sync() {
             Err(error) => eprintln!("Fleet tools: {error:#}"),
         },
         (false, true) => {
-            if let Some(listening) = served.take() {
+            if let Some(mut listening) = served.take() {
                 listening.stop.store(true, Ordering::Release);
-                // Wakes its accept, which then ends.
-                let _ = UnixStream::connect(socket());
+                drop(listening.wake.take());
+                if let Some(thread) = listening.thread.take() {
+                    let _ = thread.join();
+                }
                 let _ = std::fs::remove_file(socket());
             }
         }
         _ => {}
     }
+}
+
+fn spawn_accept(listener: UnixListener) -> Result<Listening> {
+    listener.set_nonblocking(true)?;
+    let (wake_r, wake_w) = UnixStream::pair().context("Create fleet tools wakeup")?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread = {
+        let stop = stop.clone();
+        vendetta_instance::Builder::new()
+            .name("fleet tools".into())
+            .spawn(move || accept(listener, &wake_r, &stop))
+            .context("Start the fleet tools' thread")?
+    };
+    Ok(Listening {
+        stop,
+        wake: Some(wake_w),
+        thread: Some(thread),
+    })
 }
 
 fn bind() -> Result<Listening> {
@@ -87,15 +146,7 @@ fn bind() -> Result<Listening> {
     }
     let listener = UnixListener::bind(&path).with_context(|| format!("Bind {}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let stop = stop.clone();
-        vendetta_instance::Builder::new()
-            .name("fleet tools".into())
-            .spawn(move || accept(&listener, &stop))
-            .context("Start the fleet tools' thread")?;
-    }
-    Ok(Listening { stop })
+    spawn_accept(listener)
 }
 
 /// One line of at most [`MAX_HEADER`] bytes, read a byte at a time.
@@ -117,16 +168,38 @@ fn header(stream: &mut UnixStream) -> Result<serde_json::Value> {
 
 /// Carries each connection to the provider it names over the link, or
 /// ends it while there is none.
-fn accept(listener: &UnixListener, stop: &AtomicBool) {
+fn accept(listener: UnixListener, wake: &UnixStream, stop: &AtomicBool) -> Option<UnixListener> {
     // SAFETY: getuid has no failure mode.
     let me = unsafe { libc::getuid() };
-    for stream in listener.incoming() {
-        if stop.load(Ordering::Acquire) {
-            return;
-        }
-        let Ok(mut stream) = stream else {
-            thread::sleep(Duration::from_millis(100));
-            continue;
+    let listen_fd = listener.as_raw_fd();
+    let wake_fd = wake.as_raw_fd();
+    while !stop.load(Ordering::Acquire) {
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                stream
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let mut fds = [
+                    libc::pollfd {
+                        fd: listen_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                    libc::pollfd {
+                        fd: wake_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                ];
+                // SAFETY: two valid pollfds.
+                unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+                continue;
+            }
+            Err(_) => {
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
         };
         // This account's processes only: its tools plugin.
         if !vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
@@ -154,6 +227,7 @@ fn accept(listener: &UnixListener, stop: &AtomicBool) {
             eprintln!("Fleet tools: {error}");
         }
     }
+    Some(listener)
 }
 
 /// The other gateways a picker here shows: each linked worker whose tools

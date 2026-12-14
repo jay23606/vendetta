@@ -33,6 +33,9 @@ pub enum Own {
         /// The proxies this coordinator runs for its workers (`proxies.rs`).
         #[serde(default)]
         proxies: Proxies,
+        /// Negotiated link protocol version (omitted when answering a protocol 6 worker).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<u32>,
     },
     /// Worker to coordinator: pipe `s` of the worker's, joined to `socket`
     /// (`claude.sock`, `git.sock`, or `shared/mcp/NAME.sock`) in the folder
@@ -41,6 +44,21 @@ pub enum Own {
         s: u32,
         target: String,
         socket: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+    },
+    /// Worker to coordinator: resume pipe `id` on this new link as `s`.
+    ResumePipe {
+        s: u32,
+        id: String,
+        rx_written: u64,
+        wrote_eof: bool,
+    },
+    /// Coordinator to worker: pipe `s` resumed, with the coordinator's received position.
+    ResumedPipe {
+        s: u32,
+        rx_written: u64,
+        wrote_eof: bool,
     },
     /// Coordinator to worker: the sockets and files the coordinator's
     /// proxies keep in each of its targets' folders, every one, whenever any

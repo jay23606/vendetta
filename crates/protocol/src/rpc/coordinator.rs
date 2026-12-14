@@ -8,14 +8,15 @@ use super::request;
 use crate::BuildInfo;
 use serde::{Deserialize, Serialize};
 
-/// The worker ↔ coordinator link's protocol. Every link of a coordinator
-/// speaks this one: a rollout updates the coordinator and all its workers
-/// together, so there is never a second. 2: the coordinator's proxies, as
-/// pipes (`connect`) and the welcome's `proxies`. 3: one proxy target per
-/// sandbox and host, each pipe naming its `target`, and `proxy_folders`.
-/// 5: a worker's `sandboxes`, and targets named `sandbox:`. 6: a worker's
-/// `plugins_state` and the coordinator's `installs`.
-pub const LINK_PROTOCOL: u32 = 6;
+/// The worker ↔ coordinator link's protocol. Every link speaks 6 or 7:
+/// 2: the coordinator's proxies, as pipes (`connect`) and the welcome's
+/// `proxies`. 3: one proxy target per sandbox and host, each pipe naming
+/// its `target`, and `proxy_folders`. 5: a worker's `sandboxes`, and
+/// targets named `sandbox:`. 6: a worker's `plugins_state` and the
+/// coordinator's `installs`. 7: resumable pipes across worker and
+/// coordinator restarts (`connect.id`, `resume_pipe`, `resumed_pipe`).
+pub const LINK_PROTOCOL_MIN: u32 = 6;
+pub const LINK_PROTOCOL: u32 = 7;
 
 /// A change that needs the coordinator while the link is down.
 pub const COORDINATOR_UNREACHABLE: &str = "coordinator_unreachable";

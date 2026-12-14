@@ -6,6 +6,8 @@ Type=exec
 ExecStart=%h/.local/bin/vendetta coordinator run
 Restart=always
 RestartSec=5
+# Draining proxy plugins and handover holders must survive coordinator restarts.
+KillMode=process
 TimeoutStopSec=15
 
 [Install]

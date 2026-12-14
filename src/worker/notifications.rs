@@ -7,9 +7,14 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs::{self, File, OpenOptions},
     io::Read,
-    os::unix::{
-        fs::{MetadataExt, OpenOptionsExt},
-        process::CommandExt,
+    net::{TcpListener, TcpStream},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::{
+            fs::{MetadataExt, OpenOptionsExt},
+            net::{UnixListener, UnixStream},
+            process::CommandExt,
+        },
     },
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
@@ -471,6 +476,8 @@ pub(crate) fn run(
                 crate::worker::credentials::install(server.publisher());
                 vendetta_people::secrets::worker()
                     .install_synced(std::sync::Arc::new(crate::worker::credentials::Page));
+                adopt_handover();
+                crate::worker::proxies::watch();
                 crate::worker::coordinator::start(
                     config_path.clone(),
                     server.publisher(),
@@ -827,12 +834,154 @@ pub(crate) fn run(
     // wait for an on-demand harness that will not start again.
     vendetta_agents::agents::harness_plugins::stopping();
     drop(supervisor);
+    handover_before_exit();
     drop(control);
     drop(guard);
     if let Some(reason) = restart {
         restart_worker(&reason)?;
     }
     Ok(())
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct WorkerHandoverMeta {
+    proxies: Vec<(String, String, PathBuf)>,
+    tools: bool,
+    login_bridge: Option<vendetta_people::login_bridge::Bridge>,
+    login_bridge_listener: bool,
+    login_bridge_conns: Vec<vendetta_people::login_bridge::HandoverConnState>,
+    pipes: Vec<vendetta_link::pipes::SuspendedPipeMeta>,
+}
+
+fn worker_handover_path() -> PathBuf {
+    vendetta_protocol::state_directory().join("h-wk.sock")
+}
+
+fn adopt_handover() {
+    let loaded = match vendetta_protocol::handover::connect_handover(&worker_handover_path()) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Worker handover: {error:#}");
+            return;
+        }
+    };
+    let (meta_bytes, fds) = loaded;
+    let Ok(meta) = serde_json::from_slice::<WorkerHandoverMeta>(&meta_bytes) else {
+        return;
+    };
+    let mut iter = fds.into_iter();
+    let mut proxies = Vec::with_capacity(meta.proxies.len());
+    for (target, socket, path) in meta.proxies {
+        let Some(fd) = iter.next() else {
+            return;
+        };
+        proxies.push((target, socket, path, UnixListener::from(fd)));
+    }
+    if !proxies.is_empty() {
+        crate::worker::proxies::adopt(proxies);
+    }
+    if meta.tools
+        && let Some(fd) = iter.next()
+    {
+        crate::tools::fleet::adopt(UnixListener::from(fd));
+    }
+    if let Some(bridge) = meta.login_bridge {
+        let listener = if meta.login_bridge_listener {
+            iter.next().map(TcpListener::from)
+        } else {
+            None
+        };
+        let mut connections = Vec::with_capacity(meta.login_bridge_conns.len());
+        for state in meta.login_bridge_conns {
+            let (Some(tcp), Some(unix)) = (iter.next(), iter.next()) else {
+                break;
+            };
+            connections.push(vendetta_people::login_bridge::HandoverConn {
+                tcp: TcpStream::from(tcp),
+                unix: UnixStream::from(unix),
+                state,
+            });
+        }
+        if let Err(error) =
+            vendetta_people::login_bridge::adopt(vendetta_people::login_bridge::Handover {
+                bridge,
+                listener,
+                connections,
+            })
+        {
+            eprintln!("Login bridge handover: {error:#}");
+        }
+    }
+    let mut pipes = Vec::with_capacity(meta.pipes.len());
+    for pipe_meta in meta.pipes {
+        let Some(fd) = iter.next() else {
+            break;
+        };
+        match vendetta_link::pipes::SuspendedPipe::from_parts(pipe_meta, UnixStream::from(fd)) {
+            Ok(pipe) => pipes.push(pipe),
+            Err(error) => eprintln!("Coordinator pipe handover: {error:#}"),
+        }
+    }
+    if !pipes.is_empty() {
+        crate::worker::coordinator::adopt_pipes(pipes);
+    }
+}
+
+fn handover_before_exit() {
+    if vendetta_instance::current().is_some() {
+        return;
+    }
+    let proxies = crate::worker::proxies::stop_for_handover();
+    let tools = crate::tools::fleet::stop_for_handover();
+    let bridge = vendetta_people::login_bridge::stop_for_handover();
+    let pipes = crate::worker::coordinator::suspend_for_handover();
+    if proxies.is_empty() && tools.is_none() && bridge.is_none() && pipes.is_empty() {
+        return;
+    }
+    let mut meta = WorkerHandoverMeta::default();
+    let mut fds: Vec<OwnedFd> = Vec::new();
+    for (target, socket, path, listener) in proxies {
+        meta.proxies.push((target, socket, path));
+        fds.push(OwnedFd::from(listener));
+    }
+    if let Some(listener) = tools {
+        meta.tools = true;
+        fds.push(OwnedFd::from(listener));
+    }
+    if let Some(handover) = bridge {
+        meta.login_bridge = Some(handover.bridge);
+        if let Some(listener) = handover.listener {
+            meta.login_bridge_listener = true;
+            fds.push(OwnedFd::from(listener));
+        }
+        meta.login_bridge_conns = handover
+            .connections
+            .iter()
+            .map(|conn| conn.state.clone())
+            .collect();
+        for conn in handover.connections {
+            fds.push(OwnedFd::from(conn.tcp));
+            fds.push(OwnedFd::from(conn.unix));
+        }
+    }
+    for pipe in pipes {
+        let (pipe_meta, stream) = pipe.into_parts();
+        meta.pipes.push(pipe_meta);
+        fds.push(OwnedFd::from(stream));
+    }
+    let Ok(meta_bytes) = serde_json::to_vec(&meta) else {
+        return;
+    };
+    let raw: Vec<_> = fds.iter().map(AsRawFd::as_raw_fd).collect();
+    if let Err(error) = vendetta_protocol::handover::spawn_holder(
+        &worker_handover_path(),
+        vendetta_protocol::handover::grace(),
+        &meta_bytes,
+        &raw,
+    ) {
+        eprintln!("Worker handover: {error:#}");
+    }
 }
 
 /// Reads the config file and applies it, or, when it is invalid or cannot be

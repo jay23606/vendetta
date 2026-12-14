@@ -220,6 +220,26 @@ impl Targets {
             targets.iter().any(|target| target["id"] == id)
         })
     }
+
+    pub(super) fn export_known(&self) -> HashMap<String, (Vec<Value>, Vec<Value>)> {
+        self.known
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), (v.claude.clone(), v.git.clone())))
+            .collect()
+    }
+
+    pub(super) fn import_known(&self, map: HashMap<String, (Vec<Value>, Vec<Value>)>) {
+        if map.is_empty() {
+            return;
+        }
+        let mut known = self.known.lock().unwrap();
+        for (worker, (claude, git)) in map {
+            known.entry(worker).or_insert_with(|| Known { claude, git });
+        }
+        self.changed();
+    }
 }
 
 /// The socket a worker's pipe joins: `socket` in the folder of one of its

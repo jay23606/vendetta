@@ -10,11 +10,14 @@ use anyhow::Result;
 use serde_json::json;
 use std::{
     io::{BufReader, Write},
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use vendetta_git_proxy::http::{
-    BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head,
+    BODY_READ, Framing, HEAD_READ, MAX_BODY, Upstream, discard, framing, header, read_head_until,
     read_response_head, relay, request_framing,
 };
 
@@ -110,6 +113,7 @@ pub struct Connection {
     pub head_idle: Duration,
     pub head_deadline: Duration,
     pub stats: Arc<Stats>,
+    pub draining: Arc<AtomicBool>,
 }
 
 fn respond(client: &mut impl Write, status: u16, reason: &str, message: &str) -> Result<()> {
@@ -133,7 +137,12 @@ pub fn serve<S: Service>(
     let mut reader = BufReader::with_capacity(64 * 1024, client);
     loop {
         reader.get_ref().set_read_timeout(Some(HEAD_READ))?;
-        let Some(request) = read_head(&mut reader, context.head_idle, context.head_deadline)?
+        let Some(request) = read_head_until(
+            &mut reader,
+            context.head_idle,
+            context.head_deadline,
+            Some(&context.draining),
+        )?
         else {
             return Ok(());
         };
@@ -305,7 +314,7 @@ pub fn serve<S: Service>(
             out.extend_from_slice(value);
             out.extend_from_slice(b"\r\n");
         }
-        if response_framing == Framing::Close {
+        if response_framing == Framing::Close || context.draining.load(Ordering::Acquire) {
             out.extend_from_slice(b"connection: close\r\n");
         }
         out.extend_from_slice(b"\r\n");
@@ -318,7 +327,7 @@ pub fn serve<S: Service>(
             .last_used_ms
             .store(crate::token::now_ms(), Ordering::Relaxed);
         log(status, bytes);
-        if response_framing == Framing::Close {
+        if response_framing == Framing::Close || context.draining.load(Ordering::Acquire) {
             return Ok(());
         }
     }
