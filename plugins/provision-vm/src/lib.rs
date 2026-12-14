@@ -247,7 +247,7 @@ impl Vms {
         let path = self.layout.disks(name).join("domain.xml");
         record::write_private(&path, self.domain_xml(name, record)?.as_bytes())?;
         if record.role == Role::Once {
-            self.network(name, record)?;
+            self.network(name, record, false)?;
             virsh.create(&path, self.left())
         } else {
             // libvirt takes a definition without the domain's uuid as another
@@ -260,24 +260,30 @@ impl Vms {
     }
 
     /// Starts `name`'s passt when it has a network.
-    fn network(&self, name: &str, record: &Record) -> Result<()> {
+    fn network(&self, name: &str, record: &Record, host_loopback: bool) -> Result<()> {
         if !record.network {
             return Ok(());
         }
         let passt =
             vendetta_provision::vm_settings::program(self.settings.passt.as_deref(), &["passt"]);
-        net::start(&passt, name, record.host_loopback)
+        net::start(&passt, name, record.role == Role::Host && host_loopback)
     }
 
     /// Starts a defined VM, its domain written again from its record and its
     /// network first, marked to start again after a crash or reboot.
-    fn start(&self, virsh: &Virsh, name: &str) -> Result<()> {
-        let record = Record::read(&self.layout, name)?.with_context(|| format!("No VM {name}"))?;
+    fn start(&self, virsh: &Virsh, name: &str, host_loopback: bool) -> Result<()> {
+        let mut record =
+            Record::read(&self.layout, name)?.with_context(|| format!("No VM {name}"))?;
+        let host_loopback = record.role == Role::Host && host_loopback;
+        if record.host_loopback != host_loopback {
+            record.host_loopback = host_loopback;
+            record.write(&self.layout, name)?;
+        }
         let running = virsh.state(name, self.left())? == Some(Status::Running);
         if !running {
             self.define(virsh, name, &record)?;
         }
-        self.network(name, &record)?;
+        self.network(name, &record, host_loopback)?;
         virsh.autostart(name, true, self.left())?;
         if !running {
             virsh.start(name, self.left())?;
@@ -362,7 +368,8 @@ impl Vms {
         if record.role == Role::Once {
             return self.wait_ready(name);
         }
-        self.start(&virsh, name)
+        let host_loopback = record.host_loopback;
+        self.start(&virsh, name, host_loopback)
     }
 
     fn sizes(&self, memory: &str, cpus: Option<f64>) -> Result<(u64, u32)> {
@@ -546,13 +553,16 @@ impl Vms {
                 self.create_host(spec)?;
                 null()
             }
-            HostRequest::Start { name } => {
+            HostRequest::Start {
+                name,
+                host_loopback,
+            } => {
                 let record = self.record(&name, Role::Host)?;
                 let virsh = self.virsh()?;
                 if virsh.state(&name, self.left())? != Some(Status::Running) {
                     self.forget_enrollment(&name, &record)?;
                 }
-                self.start(&virsh, &name)?;
+                self.start(&virsh, &name, host_loopback)?;
                 null()
             }
             HostRequest::Stop { name } => {
@@ -639,7 +649,7 @@ impl Vms {
         self.forget_enrollment(name, &record)?;
         self.define(&virsh, name, &record)?;
         if running {
-            self.start(&virsh, name)?;
+            self.start(&virsh, name, record.host_loopback)?;
         }
         Ok(())
     }
@@ -751,7 +761,7 @@ impl Backend for Vms {
     }
     fn start(&self, name: &str) -> Result<()> {
         self.record(name, Role::Sandbox)?;
-        Vms::start(self, &self.virsh()?, name)
+        Vms::start(self, &self.virsh()?, name, false)
     }
     fn stop(&self, name: &str) -> Result<()> {
         self.record(name, Role::Sandbox)?;

@@ -95,7 +95,7 @@ fn machine(root: &Path, name: &str, kind: Kind) -> Machine {
         hypervisor: None,
         passt: None,
         network: true,
-        host_loopback: false,
+        host_loopback: Some(false),
     }
 }
 
@@ -736,4 +736,66 @@ fn removing_an_image_prunes_the_bases_no_disk_backs() {
         })
         .unwrap();
     assert!(!base.exists(), "{} is left", base.display());
+}
+
+#[test]
+fn legacy_host_records_keep_loopback_until_start_sets_it_from_the_coordinator() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("vms");
+    let layout = Layout::new(&root);
+    let mut legacy = machine(&root, "lab", Kind::Host);
+    legacy.host_loopback = None;
+    let json = serde_json::to_value(&legacy).unwrap();
+    assert!(json.get("host_loopback").is_none(), "{json}");
+    let disk = layout.disks("lab").join(machine::RECORD);
+    std::fs::create_dir_all(disk.parent().unwrap()).unwrap();
+    std::fs::write(&disk, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+    let read = Machine::read(&layout, "lab").unwrap();
+    assert_eq!(read.host_loopback, None);
+    assert!(crate::cli::host_loopback(&read));
+
+    let mut sandbox = machine(&root, "sand", Kind::Sandbox);
+    sandbox.host_loopback = None;
+    assert!(!crate::cli::host_loopback(&sandbox));
+
+    // Starting the host writes the coordinator-derived flag onto its record.
+    std::fs::write(
+        folder.path().join("unitpath.txt"),
+        format!("{}\n", folder.path().join("units").display()),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.path().join("show.txt"),
+        "Id=vendetta-microvm@lab.service\nActiveState=active\nSubState=running\n",
+    )
+    .unwrap();
+    let mut tools = tools(folder.path());
+    tools.this = folder.path().join("ok");
+    let provisioner = CloudHypervisor { tools: Some(tools) };
+    // Make `wait_agent` see an immediate success via a stand-in `ok` binary and vsock.
+    std::fs::write(folder.path().join("ok"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(
+        folder.path().join("ok"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    std::fs::create_dir_all(read.runtime.clone()).unwrap();
+    std::fs::write(read.vsock(), "").unwrap();
+    let mut call_settings = settings(folder.path());
+    call_settings["min_free"] = json!("0");
+    for flag in [true, false] {
+        provisioner
+            .host(HostCall {
+                request: vendetta_provision::host::HostRequest::Start {
+                    name: "lab".into(),
+                    host_loopback: flag,
+                },
+                settings: Some(call_settings.clone()),
+                deadline_ms: 5_000,
+            })
+            .unwrap();
+        let updated = Machine::read(&layout, "lab").unwrap();
+        assert_eq!(updated.host_loopback, Some(flag));
+        assert_eq!(crate::cli::host_loopback(&updated), flag);
+    }
 }

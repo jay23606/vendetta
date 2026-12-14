@@ -11,7 +11,7 @@ Hosts a worker makes as VMs (`hosts`, docs/hosts.md). Read with `sandboxes.md` a
 - A provisioned worker is contained: left out of `seal_keys`, refused by `credential_put` for holder keys and by `coordinator_invite_for`; `lease_acquire` answers it the holder, so its plugins read standby. Only its parent invites, lists, and removes it.
 - Destroy is refused while any agent of its worker runs (`host_busy`).
 - Seeded config: `[plugins.terminal-tmux]`, `[claude] login = "coordinator"`, its tags, and `[sandboxes] runtime` `podman` on a `vm`, `none` on a `microvm`.
-- passt args: `vendetta_vm::net` only; `--no-map-gw` unless `HostSpec.host_loopback` (a loopback coordinator). Full VMs run their own passt unit (libvirt's can't drop the mapping).
+- passt args: `vendetta_vm::net` only; `--no-map-gw` unless `host_loopback` (worked out from `[coordinator] url` on create and start). Full VMs run their own passt unit (libvirt's can't drop the mapping).
 
 ## Tests
 

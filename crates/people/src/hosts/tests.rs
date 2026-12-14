@@ -261,6 +261,24 @@ fn a_coordinator_on_this_host_is_reached_through_the_vms_gateway() {
 }
 
 #[test]
+fn coordinator_loopback_matches_the_guest_url_check() {
+    let mut config = vendetta_base::config::Config::default();
+    assert!(!super::coordinator_loopback(&config));
+    for (url, expected) in [
+        ("http://127.0.0.1:8787", true),
+        ("http://localhost:8787/path", true),
+        ("http://127.0.0.5:8787", true),
+        ("https://coordinator.example", false),
+        ("http://10.0.0.5:8787", false),
+        ("http://[::1]:8787", false),
+    ] {
+        config.coordinator =
+            Some(vendetta_base::settings::coordinator::Settings { url: url.into() });
+        assert_eq!(super::coordinator_loopback(&config), expected, "{url}");
+    }
+}
+
+#[test]
 fn a_step_shorter_than_a_poll_is_still_said() {
     use super::cli::passed_steps;
     let steps = ["image", "disks", "boot", "enroll", "linked"];

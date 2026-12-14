@@ -673,7 +673,8 @@ no hosts answers `{"error":"not_supported: …"}`.
 | `describe` | | `{kinds, support: {available, reason?}, max_cpus, max_memory, budget: {used, total, free}}` |
 | `hosts` | | `{NAME: {status, cpus, memory, disk, disk_used, image, enrolled}}`, bytes; `status` as `containers` says it |
 | `create` | `spec` | `null`: its disks, its seed, and the VM, started |
-| `start`, `stop` | `name` | `null` |
+| `start` | `name`, `host_loopback`? | `null` |
+| `stop` | `name` | `null` |
 | `update` | `name`, `image` | `null`: a new OS disk from `image`, the host's home disk kept |
 | `destroy` | `name` | `null`: the VM and all its disks |
 | `exec_command` | `name`, `user`, `command`, `terminal` | `{argv}`: a command inside, `root` unless `user` names another |

@@ -83,6 +83,10 @@ pub enum HostRequest {
     },
     Start {
         name: String,
+        /// Whether the VM's gateway reaches this host's loopback: set only
+        /// for a host whose coordinator listens there.
+        #[serde(default)]
+        host_loopback: bool,
     },
     Stop {
         name: String,
@@ -212,6 +216,16 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<HostCall>(describe).unwrap().request,
             HostRequest::Describe
+        );
+        let legacy_start = r#"{"method":"start","params":{"name":"lab"},"deadline_ms":1}"#;
+        assert_eq!(
+            serde_json::from_str::<HostCall>(legacy_start)
+                .unwrap()
+                .request,
+            HostRequest::Start {
+                name: "lab".into(),
+                host_loopback: false,
+            }
         );
         let build = HostRequest::BuildCommand {
             tag: "vendetta-host:x".into(),

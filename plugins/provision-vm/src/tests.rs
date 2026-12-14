@@ -559,3 +559,48 @@ fn a_vms_passt_keeps_it_off_this_hosts_loopback_unless_it_is_a_host_reaching_its
         "{log}"
     );
 }
+
+#[test]
+fn host_start_passes_its_coordinator_loopback_flag_even_for_legacy_records() {
+    let dir = tempfile::tempdir().unwrap();
+    systemctl_stand_in(dir.path());
+    let program = stand_in(dir.path(), "lab");
+    virsh::TEST_PROGRAM.set(Some(program));
+    std::fs::write(dir.path().join("state"), "running\n").unwrap();
+    let vms = Vms::new(
+        Some(&settings(&dir.path().join("vms"))),
+        Duration::from_millis(0),
+    )
+    .unwrap();
+    // Write a pre-host_loopback record without the field: it reads as false,
+    // yet HostRequest::Start decides from the passed flag.
+    let mut legacy = serde_json::to_value(record(Role::Host, &[])).unwrap();
+    legacy.as_object_mut().unwrap().remove("host_loopback");
+    let path = Record::path(&vms.layout, "lab");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+    assert!(
+        !Record::read(&vms.layout, "lab")
+            .unwrap()
+            .unwrap()
+            .host_loopback
+    );
+
+    let units = dir.path().join("units");
+    for (flag, expect_no_map_gw) in [(true, false), (false, true)] {
+        // `wait_ready` exits with timeout since no guest agent runs; network is already written.
+        let _ = vms.host(HostRequest::Start {
+            name: "lab".into(),
+            host_loopback: flag,
+        });
+        let unit = std::fs::read_to_string(units.join("vendetta-vm-net@lab.service")).unwrap();
+        assert_eq!(unit.contains("--no-map-gw"), expect_no_map_gw, "{unit}");
+        assert_eq!(
+            Record::read(&vms.layout, "lab")
+                .unwrap()
+                .unwrap()
+                .host_loopback,
+            flag
+        );
+    }
+}
