@@ -116,9 +116,9 @@ async function refresh(user: Opened["user"]) {
 
 test("mutes and unmutes a chat from its row and its chat: a muted glyph, no notification or unread but its alerts, and none of the page's unread total", async () => {
   const { user } = await openApp("#/", { prefs: { notifications: "true" } });
-  // Resumed audit's manager started it, so it came muted (row and avatar dimmed, no bell).
+  // Resumed audit's manager started it, so it came muted (only its avatar picture dimmed, no bell).
   expect(row("Resumed audit")).toHaveClass("is-muted");
-  expect(row("Resumed audit").querySelector(".q-mark")).toHaveClass("is-dim");
+  expect(row("Resumed audit").querySelector(".q-mark")).toHaveClass("is-muted");
   expect(row("Resumed audit").querySelector(".muted-mark")).toBeNull();
   expect(row("Checkout copy")).not.toHaveClass("is-muted");
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
@@ -128,7 +128,7 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   await pick(user, "Mute");
   await toasted("Muted Checkout copy");
   await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-muted"));
-  expect(row("Checkout copy").querySelector(".q-mark")).toHaveClass("is-dim");
+  expect(row("Checkout copy").querySelector(".q-mark")).toHaveClass("is-muted");
   expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   await waitFor(() => expect(titleCount()).toBe(before - 2));
   // Over another chat, a reply in a muted chat notifies nothing; an unmuted chat's shows in the

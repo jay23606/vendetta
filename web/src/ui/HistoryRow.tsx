@@ -82,7 +82,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
           avatar={avatar}
           provider={!simple ? entry.provider : undefined}
           muted={entry.muted}
-          dim={!!entry.muted || entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
+          dim={entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
         />
         <span className="row__body">
           <span className="row__top">

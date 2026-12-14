@@ -29,14 +29,8 @@
   --mark-ground: color-mix(in oklab, var(--color-ink) 10%, var(--color-paper));
   background: var(--color-selected);
 }
-.switcher__option.is-exited .switcher__title,
-.switcher__option.is-muted .switcher__text,
-.switcher__option.is-muted .switcher__state {
+.switcher__option.is-exited .switcher__title {
   color: var(--color-muted);
-}
-.switcher__option.is-muted .switcher__text,
-.switcher__option.is-muted .switcher__state {
-  opacity: 0.6;
 }
 .switcher__text {
   flex: 1;

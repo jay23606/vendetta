@@ -37,10 +37,11 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(mgrRow.querySelector(".row__where")).toBeNull();
   expect(mgrRow.querySelector(".row__subtitle, .row__bottom, .row__time")).toBeNull();
 
-  // A muted chat dims its avatar and row; no muted bell on row or avatar.
+  // A muted chat dims only its avatar picture (not its ring or row); no muted bell on row or avatar.
   const muted = row("Resumed audit");
   expect(muted).toHaveClass("is-muted");
-  expect(muted.querySelector(".q-mark")).toHaveClass("is-dim");
+  expect(muted.querySelector(".q-mark")).toHaveClass("is-muted");
+  expect(muted.querySelector(".q-mark")).not.toHaveClass("is-dim");
   expect(muted.querySelector(".muted-mark")).toBeNull();
 
   // A checkout's branch is no longer on its row.

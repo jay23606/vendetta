@@ -177,9 +177,6 @@
   border-radius: 50%;
   background: var(--q-ink);
 }
-.q-unread-dot.is-muted {
-  background: var(--q-muted);
-}
 .q-inset {
   padding: var(--q-inset-pad);
   border-radius: var(--q-inset-radius);
@@ -302,6 +299,9 @@
 }
 .q-mark.chat-mark .q-mark__circle {
   background: var(--q-paper-2);
+}
+.q-mark.is-muted .q-mark__circle {
+  opacity: 0.42;
 }
 .q-mark.is-dim .q-mark__circle,
 .q-mark.is-dim .q-mark__ring,

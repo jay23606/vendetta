@@ -1185,7 +1185,7 @@ export function RowMark({ state, icon, dim, children, className, plain = false, 
 
 /**
  * A chat's row avatar status: coloured ring around the avatar for state, one small harness logo
- * chip at the bottom-right, and dimmed avatar when muted or inactive.
+ * chip at the bottom-right, dimmed picture when muted, and dimmed mark when inactive.
  */
 function RowStatusMark({
   state,
@@ -1211,7 +1211,7 @@ function RowStatusMark({
   const showRing = !!state || !!error;
   const showHarness = !!(provider && !simple);
   return (
-    <span className={cx("q-mark", "chat-mark", (dim || muted) && "is-dim", muted && "is-muted", showRing && `tone-${tone}`, className)}>
+    <span className={cx("q-mark", "chat-mark", dim && "is-dim", muted && "is-muted", showRing && `tone-${tone}`, className)}>
       <span className="q-mark__circle" aria-hidden>
         {children}
       </span>

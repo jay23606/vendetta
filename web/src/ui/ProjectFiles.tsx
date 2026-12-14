@@ -305,7 +305,7 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
         avatar={topic?.avatar}
         provider={!simple ? topic?.provider : undefined}
         muted={topic?.muted}
-        dim={!topic || !!topic.muted || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
+        dim={!topic || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
       />
       <span className="row__body">
         <span className="row__top">

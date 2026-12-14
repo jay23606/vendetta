@@ -692,7 +692,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                   avatar={c.topic.avatar}
                   provider={!simple ? provider : undefined}
                   muted={c.topic.muted}
-                  dim={!!c.topic.muted || !!awayOn || sandboxDown(c.topic.sandbox) || (!!c.topic.shared && c.topic.shared.state !== "linked")}
+                  dim={!!awayOn || sandboxDown(c.topic.sandbox) || (!!c.topic.shared && c.topic.shared.state !== "linked")}
                 />
                 <span className="switcher__text">
                   <span className="switcher__title">{c.title}</span>

@@ -178,13 +178,24 @@ test("folds a manager's team from its strip below the title area, shows member s
   await waitFor(() => expect(unfold()).toHaveAttribute("aria-expanded", "false"));
   expect(memberRows(group("vendetta"))).toHaveLength(0);
   parityGone();
-  // The collapsed strip shows one segment per member in team order: Resumed audit (starting/quiet) and Web client parity (running/live).
+  // The collapsed strip shows per-state counts at the end in project header order: Web client parity (running) then Resumed audit (starting).
   expect(folded()).toHaveClass("is-collapsed");
   expect(folded()).toHaveAttribute("title", "2 members hidden");
-  expect([...folded()!.querySelectorAll(".team-strip__seg")].map((s) => [...s.classList].find((c) => c.startsWith("tone-")))).toEqual(["tone-quiet", "tone-live"]);
-  // A hidden member asking turns its segment to asking amber on the strip.
+  const countItems = () => [...folded()!.querySelectorAll(".q-counts__item")].map((el) => ({
+    tone: [...el.classList].find((c) => c.startsWith("tone-")),
+    count: el.textContent,
+  }));
+  expect(countItems()).toEqual([
+    { tone: "tone-live", count: "1" },
+    { tone: "tone-quiet", count: "1" },
+  ]);
+  // A hidden member asking turns its count to asking amber at the front of the counts.
   await mock("/ask?topic=t1&question=release");
-  await waitFor(() => expect(folded()!.querySelector(".team-strip__seg.tone-ask")).not.toBeNull());
+  await waitFor(() => expect(folded()!.querySelector(".q-counts__item.tone-ask")).not.toBeNull());
+  expect(countItems()).toEqual([
+    { tone: "tone-ask", count: "1" },
+    { tone: "tone-quiet", count: "1" },
+  ]);
   expect(folded()).toHaveAttribute("title", "2 members hidden, 1 needs you");
   // This device remembers it.
   ({ user } = await reloadApp());

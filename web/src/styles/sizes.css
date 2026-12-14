@@ -43,6 +43,9 @@
   .row:has(> .row__more) .row__body {
     padding-right: 28px;
   }
+  .row--team:has(> .row__more) .team-strip {
+    margin-right: 34px;
+  }
 }
 @media (pointer: coarse) {
   .row__more,
@@ -59,6 +62,9 @@
   /* Its actions button always shows here: the row's words end before it. */
   .row:has(> .row__more) .row__body {
     padding-right: 28px;
+  }
+  .row--team:has(> .row__more) .team-strip {
+    margin-right: 34px;
   }
 }
 @media (max-width: 600px) {

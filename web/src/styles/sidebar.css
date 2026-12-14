@@ -343,10 +343,6 @@
 .row .q-mark__ring {
   transition: background-color var(--q-dur) var(--q-ease), border-color var(--q-dur) var(--q-ease), box-shadow var(--q-dur) var(--q-ease);
 }
-.row.is-muted .row__body,
-.row.is-muted .row__bottom {
-  opacity: 0.55;
-}
 /* A held press opens a chat's actions, so it is not also the browser's link preview. */
 .row {
   -webkit-touch-callout: none;
@@ -504,9 +500,6 @@
   box-shadow: none;
   color: var(--q-ink);
   font: 600 var(--q-count) / 1.3 var(--font-mono);
-}
-.row .badge.is-muted {
-  color: var(--q-muted);
 }
 .row .badge[data-count="1"] {
   position: absolute;
@@ -878,7 +871,7 @@ a.team-tag--member:hover {
 }
 /*
  * A manager's thin toggle strip directly below its title area: quiet neutral when expanded,
- * segmented by each team member's state colour when collapsed.
+ * and per-state member counts at the right end of the strip when collapsed.
  */
 .row--team {
   display: grid;
@@ -904,6 +897,7 @@ a.team-tag--member:hover {
   grid-row: 2;
   display: flex;
   align-items: center;
+  gap: 8px;
   margin: -3px 6px 0 calc(6px + var(--q-mark) + var(--q-mark-gap));
   padding: 2px 0 6px;
   border: 0;
@@ -915,31 +909,19 @@ a.team-tag--member:hover {
   cursor: default;
 }
 .team-strip__track {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
-  height: 3px;
+  flex: 1;
+  min-width: 12px;
+  height: 2px;
   border-radius: 999px;
   background: var(--q-rule-2);
   transition: background-color var(--q-dur) var(--q-ease);
 }
-.team-strip:hover:not(:disabled) .team-strip__track:not(.is-collapsed) {
+.team-strip:hover:not(:disabled) .team-strip__track {
   background: var(--q-muted);
 }
-.team-strip__track.is-collapsed {
-  height: 4px;
-  background: transparent;
-}
-.team-strip__seg {
-  flex: 1;
-  min-width: 3px;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--tone, var(--q-muted));
-}
-.team-strip__seg.is-running {
-  animation: q-pulse 1.8s var(--q-ease) infinite;
+.team-strip .q-counts {
+  flex: none;
+  column-gap: 6px;
 }
 .row.is-checked {
   background: var(--color-selected);

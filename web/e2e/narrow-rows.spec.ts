@@ -72,14 +72,18 @@ test("a row has its state ring, bottom-right harness chip, dimmed muted style, e
   const link = (await nested.locator(".row__link").boundingBox())!;
   const title = (await nested.locator(".row__title").boundingBox())!;
   expect(link.height).toBeLessThanOrEqual(52);
-  // State ring around the avatar, bottom-right harness chip, dimmed when muted (no bell), host icon at row end.
+  // State ring around the avatar, bottom-right harness chip; muted dims only the picture (no bell, normal row text/counts/host).
   await expect(nested.locator(".q-mark .q-mark__ring")).toBeVisible();
   await expect(nested.locator(".q-mark .q-mark__chip")).toBeVisible();
   await expect(nested.locator(".q-mark .q-mark__team")).toHaveCount(0);
   await expect(nested.locator(".q-mark .q-mark__state")).toHaveCount(0);
   await expect(nested.locator(".muted-mark")).toHaveCount(0);
   await expect(nested).toHaveClass(/is-muted/);
-  await expect(nested.locator(".q-mark")).toHaveClass(/is-dim/);
+  await expect(nested.locator(".q-mark")).toHaveClass(/is-muted/);
+  await expect(nested.locator(".q-mark")).not.toHaveClass(/is-dim/);
+  expect(await nested.locator(".q-mark__circle").evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(0.6);
+  expect(await nested.locator(".row__body").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  expect(await nested.locator(".row__end .row__host").evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
   await expect(nested.locator(".row__end .row__host")).toBeVisible();
   await expect(nested.locator(".row__where")).toHaveCount(0);
   // Bottom-right harness chip sits inside the avatar corner without clipping past the row.
@@ -104,7 +108,10 @@ test("a row has its state ring, bottom-right harness chip, dimmed muted style, e
   expect(stripBox.y).toBeGreaterThanOrEqual(unreadTitle.y + unreadTitle.height - 2);
   await strip.click();
   await expect(strip).toHaveClass(/is-collapsed/);
-  await expect(unread.locator(".team-strip__seg")).toHaveCount(1);
+  const stripCounts = strip.locator(".q-counts");
+  await expect(stripCounts).toBeVisible();
+  const countsBox = (await stripCounts.boundingBox())!;
+  expect(countsBox.x + countsBox.width).toBeGreaterThan(stripBox.x + stripBox.width - 6);
   // No last words, time, or branch.
   await expect(nested.locator(".row__subtitle, .row__time, .row__bottom")).toHaveCount(0);
 });
