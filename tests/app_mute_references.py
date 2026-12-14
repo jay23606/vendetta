@@ -177,11 +177,21 @@ def main():
             # Listed idle before its extension says it takes a prompt: wait for that too.
             control = owned_worker.Control(env)
             try:
+                last = {}
+
                 def ready():
                     listed = control.call('list_agents')['agents']
                     handle = next((found['id'] for found in listed if found['process_key'] == key), None)
-                    return handle and control.call('read_agent', {'id': handle, 'lines': 1, 'check_input': True})['input_ready']
-                wait_for(ready, 'OMP never took input', timeout=60)
+                    if not handle:
+                        return False
+                    # A handle the agent has just moved past is listed again on the next pass.
+                    frame = control.receive(control.send('read_agent', {'id': handle, 'lines': 1,
+                                                                        'check_input': True}), 60)
+                    last.update(frame=frame)
+                    return frame.get('error') is None and frame['result']['input_ready']
+                wait_for(ready, lambda: f'OMP never took input: {last}\n' + subprocess.run(
+                    tmux + ['capture-pane', '-p', '-t', 'owned-omp'], capture_output=True, text=True).stdout,
+                    timeout=60)
             finally:
                 control.close()
             # A chat comes once OMP names its conversation, after its first turn.
