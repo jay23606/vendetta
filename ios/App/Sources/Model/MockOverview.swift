@@ -142,21 +142,53 @@ extension MockSocket {
             let group = topic["group"].string ?? ""
             return Self.projects[group] ?? (group.hasPrefix("g-x-") ? String(group.dropFirst(4)) : "")
         }
+        func replyMsFromPeek(state: String, peek: [JSON]) -> Double? {
+            if let ts = peek.last(where: { $0["owner"] != true && $0["response"] != true && !($0["text"].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?["ts_ms"].number, ts > 0 {
+                return ts
+            }
+            if ["running", "starting", "team_working"].contains(state) { return nil }
+            return peek.last(where: { $0["owner"] != true && !($0["text"].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?["ts_ms"].number
+        }
+        func sortByLastReply(_ list: [JSON]) -> [JSON] {
+            func rank(_ agent: JSON) -> Double {
+                let state = agent["state"].string ?? ""
+                let reply = agent["last_reply_ms"].number
+                let updated = agent["updated_ms"].number ?? 0
+                switch state {
+                case "question", "approval": return max(reply ?? 0, updated)
+                case "exited": return reply ?? updated
+                case "running", "starting", "team_working": return reply ?? 0
+                default: return reply ?? ((agent["peek"].array?.isEmpty == false) ? 0 : updated)
+                }
+            }
+            return list.sorted { a, b in
+                let ra = rank(a), rb = rank(b)
+                if ra != rb { return ra > rb }
+                let ua = a["updated_ms"].number ?? 0, ub = b["updated_ms"].number ?? 0
+                if ua != ub { return ua > ub }
+                let ka = a["conversation_key"].string ?? a["id"].string ?? ""
+                let kb = b["conversation_key"].string ?? b["id"].string ?? ""
+                return ka < kb
+            }
+        }
         func agent(_ topic: JSON) -> JSON {
             let id = topic["id"].string ?? ""
+            let state = topic["state"].string ?? ""
             let extra = Self.extra(id)
             var value: [String: JSON] = [
                 "id": .string("h-\(id)"), "title": topic["master"] == true ? "Master" : topic["title"],
                 "provider": .string(Self.providers[id] ?? extra?.provider ?? "claude"),
                 "project": .string(project(topic)), "state": topic["state"],
-                "detail": .string(extra.map { Self.extraDetail($0, state: topic["state"].string ?? "") } ?? Self.details[id] ?? ""),
+                "detail": .string(extra.map { Self.extraDetail($0, state: state) } ?? Self.details[id] ?? ""),
                 "updated_ms": .number(now - (extra.map { Double($0.index % 50) * 47_000 } ?? 60_000)), "topic": .string(id),
                 "conversation_key": .string("conv-\(id)"), "kept": false, "ephemeral": false,
             ]
+            if Self.muted.contains(id) { value["muted"] = true }
             if topic["state"] == "idle" && id == "t-coach" { value["detail"] = "" }
-            let peek = Self.peek(id, now: now) + (extra.map { Self.extraPeek($0, state: topic["state"].string ?? "", now: now) } ?? [])
+            let peek = Self.peek(id, now: now) + (extra.map { Self.extraPeek($0, state: state, now: now) } ?? [])
             if !peek.isEmpty { value["peek"] = .array(peek) }
-            let running = ["running", "starting"].contains(topic["state"].string ?? "")
+            if let replyMs = replyMsFromPeek(state: state, peek: peek) { value["last_reply_ms"] = .number(replyMs) }
+            let running = ["running", "starting"].contains(state)
             if running, let todo = Self.todos[id] ?? extra.flatMap({ $0.index % 3 == 0 ? nil : (($0.index / 3) % 6, 5) }) {
                 value["todo"] = ["done": .number(Double(min(todo.done, todo.total))), "total": .number(Double(todo.total))]
             }
@@ -166,19 +198,21 @@ extension MockSocket {
             value["sandbox"] = Self.sandboxes[id]
             return Self.withKeep(.object(value))
         }
-        let attention = topics.filter { ["question", "approval"].contains($0["state"].string ?? "") }.map(agent)
-        let running = topics.filter { ["running", "starting", "team_working"].contains($0["state"].string ?? "") }.map(agent)
-        let ready = topics.filter { ["idle", "limited", "unknown"].contains($0["state"].string ?? "") }.map(agent)
+        let attention = sortByLastReply(topics.filter { ["question", "approval"].contains($0["state"].string ?? "") }.map(agent))
+        let running = sortByLastReply(topics.filter { ["running", "starting", "team_working"].contains($0["state"].string ?? "") }.map(agent))
+        let ready = sortByLastReply(topics.filter { ["idle", "limited", "unknown"].contains($0["state"].string ?? "") }.map(agent))
         let endedExtras: [JSON] = all.filter { $0["state"] == "exited" && Self.extra($0["id"].string ?? "") != nil }.map { topic in
             let id = topic["id"].string ?? ""
-            return [
+            var endedEntry: [String: JSON] = [
                 "id": .string("h-\(id)"), "title": topic["title"], "provider": .string(Self.extra(id)?.provider ?? "claude"),
                 "project": .string(project(topic)), "state": "exited", "detail": "",
                 "updated_ms": .number(now - Double((Self.extra(id)?.index ?? 0) % 20 + 1) * 1_800_000), "topic": .string(id),
                 "conversation_key": .string("conv-\(id)"), "kept": false, "ephemeral": false,
             ]
+            if Self.muted.contains(id) { endedEntry["muted"] = true }
+            return .object(endedEntry)
         }
-        let ended: [JSON] = [
+        let baseEnded: [JSON] = [
             ["id": "h-3", "title": "Personal coach", "provider": "claude", "project": "peak-coach", "state": "exited",
              "detail": "", "updated_ms": .number(now - 3 * 3_600_000), "conversation_key": "conv-coach", "kept": false, "ephemeral": false],
             ["id": "h-6", "title": "Docs pass", "provider": "claude", "project": "vendetta", "state": "exited", "detail": "",
@@ -186,7 +220,8 @@ extension MockSocket {
             ["id": "h-8", "title": "Pantry check", "provider": "claude", "project": "groceries", "state": "exited", "detail": "",
              "updated_ms": .number(now - 10 * 3_600_000), "topic": "t-pantry", "conversation_key": "conv-t-pantry", "kept": false, "ephemeral": false,
              "sandbox": Self.sandboxes["t-pantry"]!],
-        ].filter { !MockSocket.deleted.contains($0["id"].string ?? "") }.map(Self.withKeep) + endedExtras
+        ].filter { !MockSocket.deleted.contains($0["id"].string ?? "") }.map(Self.withKeep).map(Self.withMuted)
+        let ended = sortByLastReply(baseEnded + endedExtras)
         let names = Set(topics.map(project).filter { !$0.isEmpty })
         return [
             "as_of_ms": .number(now), "attention": .array(attention), "running": .array(running), "ready": .array(ready),

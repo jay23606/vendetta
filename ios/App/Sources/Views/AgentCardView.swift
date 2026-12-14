@@ -14,8 +14,28 @@ struct CardAction: Equatable {
     var label: String
     var symbol: String?
     var on: UiOn
+    var ask: UiAsk? = nil
     /// Its accessible name, the agent's title in place of `{title}`.
     var aria: String?
+}
+
+/// The agent's newest completed reply text from chat history, falling back to `overview`'s `peek`.
+private func latestFullReply(messages: [Message], agent: WireOverviewAgent) -> (text: String, fromMessagesOrPeek: Bool) {
+    for message in messages.reversed() where message.from == .agent && message.kind == .text {
+        let body: String
+        if let responses = message.responses {
+            let thinking = Set(message.thinking ?? [])
+            body = responses.enumerated().compactMap { thinking.contains($0.offset) ? nil : $0.element }
+                .joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            body = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if !body.isEmpty { return (body, true) }
+    }
+    if let peek = agent.peek?.last(where: { !$0.owner && !$0.response && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+        return (peek.text.trimmingCharacters(in: .whitespacesAndNewlines), true)
+    }
+    return (agent.cardLine, false)
 }
 
 // MARK: The card
@@ -37,6 +57,11 @@ struct DashboardCardView: View {
     @State private var stopNow = Date()
     /// A Restart the worker refused as busy, asking to force it.
     @State private var restartAsking: String?
+    @State private var replyExpanded = false
+    @State private var replying = false
+    @State private var replyDraft = ""
+    @State private var renaming = false
+    @State private var confirmDelete = false
 
     private var ended: Bool { agent.state == .exited }
 
@@ -44,6 +69,12 @@ struct DashboardCardView: View {
         let chat = agent.topic.flatMap { model.listing.topics[$0] }
         let answer = answers ? model.cardAnswer(agent) : nil
         let team = pluginActions.first
+        let pinned = agent.topic.map { model.pins.pinned(agent: $0) } ?? false
+        let muted = chat?.muted == true || agent.muted == true
+        let feedMessages = agent.topic.map { model.feed($0).messages } ?? []
+        let replyInfo = ![WireTopicState.question, .approval, .limited, .running, .starting].contains(agent.state)
+            ? latestFullReply(messages: feedMessages, agent: agent) : ("", false)
+        let deletion = chat.map { AgentDeletion.chat($0.id, title: agent.title) } ?? model.endedEntry(agent).map(AgentDeletion.init)
         CardBody(
             agent: agent, ended: ended, now: now,
             color: model.projectColor(agent.project),
@@ -51,6 +82,12 @@ struct DashboardCardView: View {
             answer: answers ? AnswerShown(answer) : nil,
             error: model.answerErrors[agent.cardKey],
             restarting: ended && model.resumingConversations.contains(agent.conversation_key),
+            pinned: pinned,
+            muted: muted,
+            fullReply: replyInfo.text,
+            hasReplyPeek: replyInfo.fromMessagesOrPeek,
+            replyExpanded: replyExpanded,
+            onToggleReply: { withAnimation(.quietMotion) { replyExpanded.toggle() } },
             answerWith: { button, message in Task { await model.answer(agent.cardKey, button, on: message) } },
             team: team.map { action in (action.aria.map { $0.replacingOccurrences(of: "{title}", with: agent.title) } ?? action.label) },
             showTeam: { if let team { perform(team) } }
@@ -58,9 +95,32 @@ struct DashboardCardView: View {
         .equatable()
         .contentShape(Rectangle())
         .onTapGesture { open(chat: chat) }
-        .contextMenu { menu(chat: chat) }
+        .contextMenu { menu(chat: chat, pinned: pinned, muted: muted, canExpand: replyInfo.fromMessagesOrPeek || replyInfo.text.count > 80 || replyInfo.text.contains("\n"), deletion: deletion) }
         .modifier(StopTicker(stoppingMs: chat?.stoppingMs, now: $stopNow))
         .modifier(RestartConfirmation(topic: $restartAsking))
+        .modifier(RenameAlert(topic: chat?.id ?? "", title: agent.title, isPresented: $renaming))
+        .alert("Reply to \(agent.title)", isPresented: $replying) {
+            TextField("Message", text: $replyDraft)
+            Button("Send") {
+                let text = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                replyDraft = ""
+                if !text.isEmpty, let topic = chat?.id {
+                    model.send(text: text, topic: topic)
+                }
+            }
+            Button("Cancel", role: .cancel) { replyDraft = "" }
+        }
+        .confirmationDialog(
+            deletion.map { AgentDeletion.question([$0]) } ?? "",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            if let deletion {
+                Button("Delete", role: .destructive) { Task { await model.delete([deletion]) } }
+            }
+        } message: {
+            if let deletion { Text(AgentDeletion.message([deletion])) }
+        }
         .accessibilityIdentifier("card-\(agent.cardKey)")
     }
 
@@ -74,31 +134,80 @@ struct DashboardCardView: View {
         }
     }
 
-    @ViewBuilder private func menu(chat: Topic?) -> some View {
+    @ViewBuilder private func menu(chat: Topic?, pinned: Bool, muted: Bool, canExpand: Bool, deletion: AgentDeletion?) -> some View {
+        let away = chat.map { model.unreachableWorker($0) != nil } ?? false
         if let chat {
             Button { model.push(.topic(chat.id)) } label: { Label("Open", systemImage: "bubble.left") }
+            if chat.state != .exited && chat.access.drives && !away {
+                Button { replying = true } label: { Label("Reply…", systemImage: "arrowshape.turn.up.left") }
+            }
+        }
+        if canExpand {
+            Button { withAnimation(.quietMotion) { replyExpanded.toggle() } } label: {
+                Label(replyExpanded ? "Hide Full Reply" : "Read Latest Reply", systemImage: replyExpanded ? "chevron.up" : "text.alignleft")
+            }
+        }
+        if let chat, chat.state == .running && chat.access.drives && !away {
+            Button { Task { await model.interrupt(topic: chat.id) } } label: {
+                Label("Interrupt", systemImage: "hand.raised")
+            }
+            .disabled(model.interrupting.contains(chat.id))
         }
         ForEach(pluginActions, id: \.item) { action in
             Button { perform(action) } label: { Label(action.label, systemImage: UiSymbol.system(action.symbol)) }
         }
+        if let chat {
+            Divider()
+            if !chat.master && !model.simple && chat.access.manages && !away {
+                Button { Task { await model.setPinned(topic: chat.id, !pinned) } } label: {
+                    Label(pinned ? ChatAction.unpin.title : ChatAction.pin.title, systemImage: pinned ? ChatAction.unpin.symbol : ChatAction.pin.symbol)
+                }
+            }
+            Button { Task { await model.setMuted(topic: chat.id, !muted) } } label: {
+                Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")
+            }
+            .disabled(model.muting.contains(chat.id))
+            if !chat.master && chat.declared == nil && chat.access.manages && !away {
+                Button { renaming = true } label: { Label("Rename…", systemImage: "pencil") }
+            }
+            if !away {
+                PluginMenuItems(topic: chat.id, live: chat.state != .exited)
+            }
+        }
         if ended, let entry = model.endedEntry(agent) {
             Button { actions.resume(entry) } label: { Label("Resume", systemImage: "arrow.clockwise") }
         } else if let chat, chat.state != .exited {
-            if chat.access.manages && !chat.starting && model.unreachableWorker(chat) == nil {
+            if let declared = chat.declared, declared.startable, !model.simple, !away {
+                Button { Task { await model.startDeclared(folder: declared.folder, id: declared.id) } } label: {
+                    Label(ChatAction.start.title, systemImage: ChatAction.start.symbol)
+                }
+            }
+            if chat.access.manages && !chat.starting && !away {
                 Button { requestRestart(chat.id, asking: $restartAsking, model: model) } label: {
                     Label(ChatAction.restart.title, systemImage: ChatAction.restart.symbol)
                 }
                 .disabled(model.restarting.contains(chat.id))
             }
             let control = stopControl(chat, now: stopNow)
-            Button(role: control.destructive || control.phase == "stop" ? .destructive : nil) { actions.stop(chat) } label: {
-                control.phase == "stop"
-                    ? Label(StopWording(chat).verb, systemImage: "stop.circle") : Label(control.label, systemImage: StopControlSymbol.of(control))
+            if chat.access.manages && !away {
+                Button(role: control.destructive || control.phase == "stop" ? .destructive : nil) { actions.stop(chat) } label: {
+                    control.phase == "stop"
+                        ? Label(StopWording(chat).verb, systemImage: "stop.circle") : Label(control.label, systemImage: StopControlSymbol.of(control))
+                }
+                .disabled(control.action == nil)
             }
-            .disabled(control.action == nil)
         }
         if !agent.project.isEmpty {
+            Divider()
+            Button { model.show(.project(agent.project)) } label: { Label("Open Project", systemImage: "folder") }
+            Button { model.newAgentAsk = NewAgentAsk(project: agent.project, draft: nil) } label: {
+                Label("New Agent in \(agent.project)", systemImage: "plus")
+            }
             ProjectColorMenu(project: agent.project)
+        }
+        if let deletion, chat?.master != true && (chat == nil || (chat?.access.manages == true && !away)) {
+            Divider()
+            Button(role: .destructive) { confirmDelete = true } label: { Label("Delete…", systemImage: "trash") }
         }
     }
 }
@@ -128,6 +237,12 @@ struct CardBody: View, Equatable {
     var answer: AnswerShown?
     var error: String?
     var restarting: Bool
+    var pinned = false
+    var muted = false
+    var fullReply = ""
+    var hasReplyPeek = false
+    var replyExpanded = false
+    var onToggleReply: () -> Void = {}
     var answerWith: (Choice, Message) -> Void
     /// The plugin's first action's accessible name, which a manager's team badge runs.
     var team: String?
@@ -136,7 +251,9 @@ struct CardBody: View, Equatable {
 
     static func == (a: CardBody, b: CardBody) -> Bool {
         a.agent == b.agent && a.ended == b.ended && a.ago == b.ago && a.color == b.color && a.badge == b.badge
-            && a.answer == b.answer && a.error == b.error && a.restarting == b.restarting && a.team == b.team
+            && a.answer == b.answer && a.error == b.error && a.restarting == b.restarting && a.pinned == b.pinned
+            && a.muted == b.muted && a.fullReply == b.fullReply && a.hasReplyPeek == b.hasReplyPeek
+            && a.replyExpanded == b.replyExpanded && a.team == b.team
     }
 
     private var ago: String { Overview.ago(agent.updated_ms, now: now) }
@@ -149,12 +266,22 @@ struct CardBody: View, Equatable {
                 Text(agent.title)
                     .font(Quiet.Fonts.rowTitle).foregroundStyle(ended ? Quiet.muted : Quiet.ink)
                     .lineLimit(1)
+                if pinned {
+                    Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(Quiet.muted)
+                        .accessibilityLabel("Pinned")
+                }
+                if muted {
+                    Image(systemName: "bell.slash").imageScale(.small).foregroundStyle(Quiet.muted)
+                        .accessibilityLabel("Muted")
+                }
                 Spacer(minLength: 8)
                 Text(ago).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
             }
             if !ended {
                 line
                 meta
+            } else if hasReplyPeek && !fullReply.isEmpty {
+                endedReply
             }
             if let answer { answerRow(answer) }
             if let error {
@@ -185,14 +312,34 @@ struct CardBody: View, Equatable {
                 .foregroundStyle(Quiet.limit)
                 .lineLimit(1)
         default:
-            let text = agent.cardLine
+            let collapsed = agent.cardLine
+            let text = replyExpanded && !fullReply.isEmpty ? fullReply : (collapsed.isEmpty ? fullReply : collapsed)
             if !text.isEmpty {
+                let expandable = replyExpanded || (!fullReply.isEmpty && fullReply != collapsed) || collapsed.count > 80 || collapsed.contains("\n")
                 Text(text)
                     .font(agent.cardLineIsCall ? Quiet.Fonts.time : Quiet.Fonts.rowSecondary)
                     .foregroundStyle(Quiet.ink2)
-                    .lineLimit(agent.state == .idle ? 2 : 1)
+                    .lineLimit(replyExpanded ? nil : (agent.state == .idle ? 2 : 1))
+                if expandable {
+                    Button(replyExpanded ? "Show Less" : "Read More", action: onToggleReply)
+                        .font(Quiet.Fonts.meta)
+                        .foregroundStyle(Quiet.muted)
+                        .buttonStyle(.plain)
+                }
             }
         }
+    }
+
+    @ViewBuilder private var endedReply: some View {
+        if replyExpanded {
+            Text(fullReply)
+                .font(Quiet.Fonts.rowSecondary)
+                .foregroundStyle(Quiet.ink2)
+        }
+        Button(replyExpanded ? "Hide Latest Reply" : "Read Latest Reply", action: onToggleReply)
+            .font(Quiet.Fonts.meta)
+            .foregroundStyle(Quiet.muted)
+            .buttonStyle(.plain)
     }
 
     private func kicked(_ kicker: String, tone: Color, mono: Bool, text: String? = nil) -> some View {
