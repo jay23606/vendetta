@@ -18,7 +18,7 @@ jobs:
           has() { for l in $LABELS; do case "$l" in $1) return 0;; esac; done; return 1; }
           if has 'bug' || has 'enhancement' || has 'test' || has 'docs' || has 'debt'; then t=1; else t=0; fi
           if has 'area:*'; then a=1; else a=0; fi
-          if has 'p[123]'; then p=1; else p=0; fi
+          if has '[pP][123]'; then p=1; else p=0; fi
           if [ "$t$a$p" = 111 ]; then
             has needs-triage && gh issue edit "$NUMBER" -R "$REPO" --remove-label needs-triage || true
           else

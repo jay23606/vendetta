@@ -51,5 +51,5 @@ rules the code and tests can't enforce: prefer a test over a sentence.
 
 File every GitHub issue triaged: one type (`bug`, `enhancement`, `test`, `docs`, `debt`), one or two
 `area:*` labels (a harness's issue names it: `area:harness-claude`, `area:harness-agy`, …) and a priority
-(`p1` breaks daily use or loses data, `p2` has a workaround, `p3` nice to have). `issue-triage.yml` marks one
+(`P1` breaks daily use or loses data, `P2` has a workaround, `P3` nice to have). `issue-triage.yml` marks one
 missing any of them `needs-triage`.
