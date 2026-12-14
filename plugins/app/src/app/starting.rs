@@ -339,6 +339,23 @@ impl State {
     }
 
     /// Deletes a starting chat at once, as a deleted topic goes.
+    /// The starting chats, failed ones too, for the owner's `starts`: each
+    /// with its name, group, and where its start is.
+    pub(crate) fn starts(&self) -> Vec<Value> {
+        self.persisted
+            .topics
+            .values()
+            .filter(|meta| !meta.deleted && (meta.start.is_some() || meta.launch.is_some()))
+            .map(|meta| {
+                let start = meta.start.as_ref();
+                json!({"topic": meta.id, "name": meta.name, "group": meta.group,
+                    "created_ms": meta.created_ms,
+                    "phase": start.map(|start| start.phase),
+                    "reason": start.and_then(|start| start.reason.clone())})
+            })
+            .collect()
+    }
+
     pub(crate) fn delete_starting(&mut self, topic: &str) -> Result<()> {
         let meta = self
             .persisted

@@ -342,9 +342,14 @@ fn orphaned_from(
     conversation: &str,
     source: &dyn Fn(&str) -> Result<Vec<BoundTopic>>,
 ) -> Result<Vec<Entry>> {
-    let (worker, own) = match vendetta_protocol::worker_identity(conversation) {
-        Some((worker, inner)) => (Some(worker), inner),
-        None => (None, conversation),
+    // Another worker's conversation, or a sandbox's: its chats here are
+    // bound to processes of that worker or sandbox.
+    let (worker, sandbox, own) = match vendetta_protocol::worker_identity(conversation) {
+        Some((worker, inner)) => (Some(worker), None, inner),
+        None => match vendetta_protocol::sandbox_identity(conversation) {
+            Some((sandbox, inner)) => (None, Some(sandbox), inner),
+            None => (None, None, conversation),
+        },
     };
     let session = match vendetta_protocol::conversation_identity(own) {
         Some((_, session)) => session,
@@ -354,11 +359,14 @@ fn orphaned_from(
     };
     let mut processes: Vec<String> = source(conversation)?
         .into_iter()
-        .filter_map(|topic| match worker {
-            Some(worker) => vendetta_protocol::worker_identity(&topic.process_key)
+        .filter_map(|topic| match (worker, sandbox) {
+            (Some(worker), _) => vendetta_protocol::worker_identity(&topic.process_key)
                 .filter(|(id, _)| *id == worker)
                 .map(|(_, inner)| inner.to_owned()),
-            None => Some(topic.process_key),
+            (None, Some(sandbox)) => vendetta_protocol::sandbox_identity(&topic.process_key)
+                .filter(|(name, _)| *name == sandbox)
+                .map(|(_, inner)| inner.to_owned()),
+            (None, None) => Some(topic.process_key),
         })
         .collect();
     processes.sort();
@@ -369,9 +377,13 @@ fn orphaned_from(
             let (boot, provider, pid, start) = vendetta_protocol::process_identity(process)?;
             let entry = Entry {
                 boot: boot.into(),
-                server: worker
-                    .map(|id| format!("{}{id}", vendetta_protocol::history::WORKER_SERVER))
-                    .unwrap_or_default(),
+                server: match (worker, sandbox) {
+                    (Some(id), _) => format!("{}{id}", vendetta_protocol::history::WORKER_SERVER),
+                    (None, Some(name)) => {
+                        format!("{}{name}", vendetta_protocol::history::SANDBOX_SERVER)
+                    }
+                    (None, None) => String::new(),
+                },
                 managed: false,
                 pane: String::new(),
                 tmux_session: String::new(),
@@ -665,6 +677,39 @@ mod tests {
         assert_eq!(super::process(&found[0]), process(&gone));
         // Not a conversation or process key: nothing is asked.
         assert!(orphaned_from("x", &|_| panic!("asked")).unwrap().is_empty());
+    }
+
+    /// A person's Master that ended before its first turn: its sandbox knows
+    /// nothing of it, and the chats bound to it here are its exited entries,
+    /// for the owner's `delete_agent` (#530).
+    #[test]
+    fn chats_of_a_sandboxs_gone_conversation_become_its_exited_entries() {
+        let mut gone = entry();
+        gone.pid = std::process::id();
+        gone.process_start = vendetta_protocol::process::process_start(gone.pid);
+        let wrap = |key: String| vendetta_protocol::sandbox_key("chats", &key).unwrap();
+        let conversation = wrap(conversation(&gone));
+        let bound = |process: String, thread: &str| BoundTopic {
+            process_key: process,
+            ..topic(thread, "app", "Owned")
+        };
+        let chats = vec![
+            bound(wrap(process(&gone)), "a"),
+            // Another sandbox's process under the same name is not its.
+            bound(
+                vendetta_protocol::sandbox_key("other", &process(&gone)).unwrap(),
+                "b",
+            ),
+        ];
+        let found = orphaned_from(&conversation, &|asked| {
+            assert_eq!(asked, conversation);
+            Ok(chats.clone())
+        })
+        .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].sandbox(), Some("chats"));
+        assert_eq!(super::conversation(&found[0]), conversation);
+        assert_eq!(super::process(&found[0]), wrap(process(&gone)));
     }
 
     #[test]
