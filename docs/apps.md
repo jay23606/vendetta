@@ -57,6 +57,14 @@ and declared rows — shows its status with this design:
   a quiet neutral strip while expanded, and when collapsed, the strip with per-state member
   counts (using the project header's glyphs and state colours) at its right end.
 
+The chat's top bar uses the same design: the state ring, picture, bottom-right harness chip,
+and muted picture dim on its avatar, the muted bell and host icon at the end of its title
+line, only the state word (no duplicate state, host, or harness icons) in its subtitle, and
+a manager's per-state team counts alongside it. Opening a chat from Cmd+K unfolds its project
+and manager teams and scrolls the sidebar tree so the project header sits at the top of the
+list with the chat visible below it, and Cmd+K ranks non-muted agents above muted ones for
+equally good matches and in the empty-query list.
+
 Nested team members indent `24px` at the first level (`20px` per level below) beside the
 vertical team rail so nested titles keep room. Project headers and project rows show no host
 icons, and collapsed project headers sit compactly together without extra vertical gaps. When
