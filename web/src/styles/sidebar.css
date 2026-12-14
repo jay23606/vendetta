@@ -228,14 +228,10 @@
 .sidebar__search .segmented {
   width: 100%;
 }
-/* Chats or History, and beside them how the chats are laid out. */
+/* Chats or History. */
 .sidebar__views {
   display: flex;
   gap: var(--space-xs);
-}
-.sidebar__views .segmented:last-child:not(:first-child) {
-  width: auto;
-  flex: none;
 }
 
 /* A project's agents by state: each count and its glyph in the state's tone; exited stays grey. */
@@ -275,33 +271,36 @@
 .state-count--exited {
   color: var(--q-faint);
 }
-/* The name keeps its room: the counts give up whole counts, exited first, then all but what needs the owner. */
+/* The name keeps its room: counts drop via fit, and badges/labels give way before the name shrinks. */
 .project__counts {
   margin-left: 0;
+}
+.project__counts:empty {
+  display: none;
 }
 .project__name {
   flex: 0 1 auto;
   min-width: 0;
 }
-/* The projects view: a project per row, opening to its agents. */
-.project-row__icon:not(.has-pc) {
-  color: var(--q-muted);
-}
-.project-row.needs-you .project-row__icon:not(.has-pc) {
-  color: var(--q-ink-2);
-}
-.project-row__counts {
-  flex: 1;
+.project__open > :is(.file-need, .project-status, .project__sandbox, .project__shared) {
+  flex: 0 10000 auto;
   min-width: 0;
+  overflow: hidden;
 }
-.project-row__new {
-  align-self: center;
+.project__open > .file-need {
+  display: block;
+  text-overflow: ellipsis;
 }
-.project--entered {
-  margin-top: var(--space-xs);
-  margin-bottom: var(--space-2xs);
+.project__open > :is(.project-status, .project__sandbox, .project__shared) svg {
+  flex: none;
+}
+.project__open :is(.project-status__text, .sandbox-mark__state, .shared-mark__by) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sidebar__list {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -328,6 +327,7 @@
  */
 .row {
   --row-ground: var(--q-paper);
+  --mark-ground: var(--row-ground);
   position: relative;
   display: flex;
   align-items: center;
@@ -337,9 +337,10 @@
   color: var(--q-muted);
   transition: background-color var(--q-dur) var(--q-ease);
 }
-.row .q-mark__state {
-  background: var(--row-ground);
-  transition: background-color var(--q-dur) var(--q-ease);
+.row .q-mark__state,
+.row .q-mark__chip,
+.row .q-mark__ring {
+  transition: background-color var(--q-dur) var(--q-ease), border-color var(--q-dur) var(--q-ease), box-shadow var(--q-dur) var(--q-ease);
 }
 /* A held press opens a chat's actions, so it is not also the browser's link preview. */
 .row {
@@ -351,7 +352,7 @@
 .row.is-selected {
   --row-ground: var(--q-paper-2);
 }
-.row.is-selected .q-mark:not(.is-plain) {
+.row.is-selected .q-mark:not(.is-plain):not(.q-tile) .q-mark__circle {
   background: var(--q-paper-3);
 }
 
@@ -499,9 +500,6 @@
   color: var(--q-ink);
   font: 600 var(--q-count) / 1.3 var(--font-mono);
 }
-.row .badge.is-muted {
-  color: var(--q-muted);
-}
 .row .badge[data-count="1"] {
   position: absolute;
   width: 1px;
@@ -509,7 +507,6 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
-.row__pin,
 .row__busy {
   color: var(--color-muted);
   flex: none;
@@ -530,6 +527,13 @@
   margin-left: 6px;
 }
 /* A project sandbox's agent: the sandbox's name as data; a sandbox that takes no input is dimmed, with its state. */
+.row__host {
+  color: var(--q-muted);
+}
+.row__host.is-down {
+  color: var(--q-faint);
+  opacity: 0.7;
+}
 .sandbox-mark {
   display: inline-flex;
   flex: none;
@@ -580,7 +584,14 @@
 .sandbox-mark__state::before {
   content: "· ";
 }
-.inspector__who h2 .sandbox-mark {
+.inspector__who h2 .row__host {
+  color: var(--q-muted);
+}
+.row__host.is-down {
+  color: var(--q-faint);
+  opacity: 0.7;
+}
+.sandbox-mark {
   margin-left: 6px;
 }
 /* How long a status has gone unreported: words, in the quiet ink. */
@@ -639,6 +650,7 @@
   min-width: 3ch;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .row__meta .row__provider {
   flex: none;
@@ -825,24 +837,23 @@ a.team-tag--member:hover {
   flex: 0 1 auto;
 }
 /*
- * Teams as iOS draws them: a member sits 44px in beneath its manager, 20px more per level
+ * Teams as iOS draws them: a member sits 24px in beneath its manager, 20px more per level
  * down to the fourth, with a smaller mark; each manager's rail, 2px in its colour, runs
  * down through the centre of that manager's mark. `--depth` is the row's level, `--level` a rail's.
  */
 .row {
-  --row-indent: calc(min(var(--depth, 0), 1) * 24px + min(var(--depth, 0), 4) * 20px);
+  --row-indent: calc(min(var(--depth, 0), 1) * 4px + min(var(--depth, 0), 4) * 20px);
 }
 .row--member {
+  --q-mark: var(--q-mark-nested);
+  --q-badge: 14px;
   margin-left: calc(var(--space-2xs) + var(--row-indent));
 }
-.row--member .q-mark {
-  --q-mark: var(--q-mark-nested);
-}
 .team-rail {
-  --rail-indent: calc(min(var(--level, 0), 1) * 24px + min(var(--level, 0), 4) * 20px);
+  --rail-indent: calc(min(var(--level, 0), 1) * 4px + min(var(--level, 0), 4) * 20px);
   --rail-mark: calc(var(--q-mark) - (var(--q-mark) - var(--q-mark-nested)) * min(var(--level, 0), 1));
   position: absolute;
-  left: calc(var(--rail-indent) - var(--row-indent) + var(--space-xs) + var(--rail-mark) / 2 - 1px);
+  left: calc(var(--rail-indent) - var(--row-indent) + 6px + var(--rail-mark) / 2 - 1px);
   top: 0;
   bottom: 0;
   width: 2px;
@@ -852,74 +863,63 @@ a.team-tag--member:hover {
 .team-rail.has-pc {
   background: var(--pc);
 }
-/* An open manager's rail starts under its mark. */
+/* An open manager's rail starts below its mark and ring. */
 .team-rail.is-start {
   top: calc(var(--q-row-pad) + var(--rail-mark) + 4px);
 }
-/* A manager's team control at its row's end: members, a waiting member's glyph while folded, and the chevron. */
-.row__fold {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  flex: none;
-  align-self: center;
-  min-width: 58px;
-  height: 26px;
-  margin-right: var(--space-xs);
-  padding: 0 8px;
-  border: var(--rule-hair) solid var(--q-rule-2);
-  border-radius: var(--q-chip-radius);
-  background: transparent;
-  color: var(--q-ink-2);
-  font: 500 var(--q-count) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-.row__fold.is-folded {
-  border-color: transparent;
-  background: var(--q-paper-3);
-}
-.row__fold:hover:not(:disabled) {
-  color: var(--q-ink);
-}
-.row__fold:disabled {
-  cursor: default;
-  opacity: 0.4;
-}
-.fold-chevron {
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.fold-chevron.is-folded {
-  transform: rotate(-90deg);
-}
-/* A team row's control ends its line; its hover actions sit before it. */
+/*
+ * A manager's thin toggle strip directly below its title area: quiet neutral when expanded,
+ * and per-state member counts at the right end of the strip when collapsed.
+ */
 .row--team {
-  --fold-w: 58px;
-  container: team-row / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+}
+.row--team > .row__link {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
 }
 .row--team > .row__more {
-  right: calc(var(--fold-w) + var(--space-xs) + 6px);
+  top: calc(var(--q-row-pad) + var(--q-mark) / 2);
+  right: 6px;
 }
 .row--team > .row__voice {
-  right: calc(var(--fold-w) + var(--space-xs) + 32px);
+  top: calc(var(--q-row-pad) + var(--q-mark) / 2);
+  right: 32px;
 }
-/* A narrow sidebar's team control keeps the count and chevron, so the title keeps its room. */
-@container team-row (max-width: 320px) {
-  .row__fold {
-    min-width: 40px;
-    padding: 0 5px;
-    gap: 2px;
-  }
-  .row__fold > svg:first-child {
-    display: none;
-  }
-  .row__more {
-    right: calc(40px + var(--space-xs) + 6px);
-  }
-  .row__voice {
-    right: calc(40px + var(--space-xs) + 32px);
-  }
+.team-strip {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -3px 6px 0 calc(6px + var(--q-mark) + var(--q-mark-gap));
+  padding: 2px 0 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+.team-strip:disabled {
+  cursor: default;
+}
+.team-strip__track {
+  flex: 1;
+  min-width: 12px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--q-rule-2);
+  transition: background-color var(--q-dur) var(--q-ease);
+}
+.team-strip:hover:not(:disabled) .team-strip__track {
+  background: var(--q-muted);
+}
+.team-strip .q-counts {
+  flex: none;
+  column-gap: 6px;
 }
 .row.is-checked {
   background: var(--color-selected);
@@ -966,24 +966,65 @@ a.team-tag--member:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-/* A project as a quiet section label: room above, a small semibold name, counts, and a hairline beneath. */
+/* A project as a quiet section label: compact room above, a small semibold name, counts, and a hairline beneath. */
 .project {
   position: relative;
   display: flex;
   align-items: center;
-  margin: var(--q-section-above) var(--space-xs) var(--space-2xs);
+  margin: 10px var(--space-xs) 2px;
   padding-bottom: 2px;
   border-bottom: var(--rule-hair) solid var(--q-rule);
 }
-.project__fold {
-  flex: none;
-  width: 20px;
-  height: 26px;
-  margin-left: -6px;
-  margin-right: -4px;
-  color: var(--q-faint);
+/* Collapsed project headers sit tight together without dead vertical space. */
+.project:last-child {
+  margin-bottom: 0;
 }
-.project__toggle {
+.group:first-child > .project,
+.row--master + .group > .project {
+  margin-top: 6px;
+}
+.group:has(> .project:last-child) + .group > .project {
+  margin-top: 4px;
+}
+/* The fold chevron keeps its 14 px icon in place while giving a 32x32 desktop (44x44 phone) hit box without shifting the header. */
+.project__fold {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 32px;
+  margin: -3px -7px -3px -8px;
+  padding: 0 0 0 5px;
+  border: 0;
+  border-radius: var(--radius-tag);
+  background: transparent;
+  color: var(--q-faint);
+  cursor: pointer;
+}
+.project__fold:hover {
+  color: var(--q-ink);
+}
+.project__fold:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 640px) {
+  .project__fold {
+    width: 44px;
+    height: 44px;
+    margin: -9px -19px -9px -8px;
+  }
+}
+@media (pointer: coarse) {
+  .project__fold {
+    width: 44px;
+    height: 44px;
+    margin: -9px -19px -9px -8px;
+  }
+}
+.project__open {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -991,7 +1032,8 @@ a.team-tag--member:hover {
   min-width: 0;
   overflow: hidden;
   min-height: 26px;
-  padding: 0 6px;
+  margin-left: -3px;
+  padding: 0 6px 0 3px;
   border: 0;
   border-radius: var(--radius-tag);
   background: transparent;
@@ -1001,15 +1043,17 @@ a.team-tag--member:hover {
   text-decoration: none;
   cursor: pointer;
 }
-.project__toggle:hover {
+.project__open:hover {
   color: var(--q-ink);
 }
 /* The project whose page is open. */
-.project.is-current .project__toggle {
+.project.is-current .project__open {
   color: var(--q-ink);
   background: var(--q-paper-2);
 }
 .project__chevron {
+  flex: none;
+  color: var(--q-faint);
   transition: transform var(--q-dur) var(--q-ease);
 }
 .project__chevron.is-folded {
@@ -1021,18 +1065,15 @@ a.team-tag--member:hover {
   white-space: nowrap;
 }
 .project__pin {
+  flex: none;
   color: var(--color-muted);
 }
 .project__more,
-.project__new,
-.project__back {
+.project__new {
   flex: none;
   width: 24px;
   height: 24px;
   color: var(--q-faint);
-}
-.project__back {
-  margin-right: 2px;
 }
 :root.js .project__more {
   opacity: 0;
@@ -1165,17 +1206,14 @@ a.team-tag--member:hover {
   top: calc(100% + 1px);
   left: 6px;
 }
-/* Each tab's and layout's letter sits under its own half. */
-:is(.hinted--views, .hinted--layout) :is(.chats-hint, .tree-hint) {
+/* Each tab's letter sits under its own half. */
+.hinted--views .chats-hint {
   left: 25%;
   transform: translateX(-50%);
 }
-:is(.hinted--views, .hinted--layout) :is(.history-hint, .projects-hint) {
+.hinted--views .history-hint {
   left: 75%;
   transform: translateX(-50%);
-}
-.hinted--layout .key-hint--caption {
-  top: calc(100% + 1px);
 }
 /* A chat's worker at a glance: its icon, named on hover. */
 .worker-icon {
@@ -1190,52 +1228,30 @@ a.team-tag--member:hover {
 }
 
 /*
- * A chat's row, as iOS keeps it: one line, its picture, its title cut with an ellipsis, and at its
- * end the unread count and where it runs, as icons: harness, then host. Its picture's corner carries the state.
+ * A chat's row: one line, its picture with a coloured state ring and bottom-right harness chip,
+ * its title cut with an ellipsis, and at its end the unread count and host icon; managers wear a
+ * thin team toggle strip directly below the title area.
  */
 .row--chat {
-  --q-mark: 28px;
-  --q-mark-nested: 24px;
-  --q-mark-gap: 10px;
+  --q-mark: 36px;
+  --q-mark-nested: 32px;
+  --q-badge: 15px;
+  --q-mark-gap: 8px;
   --q-row-pad: 6px;
 }
 .row--chat .row__link {
   align-items: center;
   min-height: 0;
+  padding: var(--q-row-pad) 6px;
 }
 .row--chat .row__body {
   display: flex;
   align-items: center;
   gap: 5px;
-  container: row-line / inline-size;
-}
-/* The title keeps its room first: on the narrowest lines, where it runs is the hover's alone. */
-@container row-line (max-width: 180px) {
-  .row--chat .row__where {
-    display: none;
-  }
 }
 .row--chat .row__end {
   height: auto;
-}
-.row--chat > .row__fold {
-  height: 24px;
-}
-.row__where {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--q-faint);
-}
-.row__where :is(.provider-icon, .place-mark, .worker-mark, .sandbox-mark) {
-  display: inline-flex;
-  align-items: center;
-}
-.row__where :is(.place-mark__name, .worker-mark__name, .sandbox-mark__name, .sandbox-mark__state) {
-  display: none;
-}
-.row__where :is(.worker-mark.is-down, .sandbox-mark.is-down) {
-  opacity: 0.5;
+  gap: 5px;
 }
 /* A drop lands before the row on its top half, after it on its bottom. */
 .row.is-drop-before {
@@ -1250,8 +1266,8 @@ a.team-tag--member:hover {
   --q-mark-nested: 18px;
   --q-row-pad: 2px;
 }
-:root.is-dragging-row .row--chat :is(.row__end, .row__busy, .q-unread-dot, .q-mark__state),
-:root.is-dragging-row .row--chat > :is(.row__fold, .row__more, .row__voice) {
+:root.is-dragging-row .row--chat :is(.row__end, .row__busy, .q-unread-dot, .q-mark__state, .q-mark__ring, .q-mark__chip),
+:root.is-dragging-row .row--chat > :is(.team-strip, .row__more, .row__voice) {
   display: none;
 }
 :root.is-dragging-row .row--chat .row__title {

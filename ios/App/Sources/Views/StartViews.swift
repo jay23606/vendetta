@@ -130,23 +130,19 @@ struct StartMark: View {
     }
 }
 
-/// A chat row's line while its agent starts: the start's title in its tone.
-struct StartLine: View {
+/// A chat row's mark while its agent starts, as its chat's start bar words it: a spinner in its
+/// tone, a red warning once it failed; the words are VoiceOver's.
+struct RowStartMark: View {
     @Environment(AppModel.self) private var model
     let topic: Topic
-    var lineLimit = 1
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: startTick)) { context in
             if let view = (model.feed(topic.id).topic ?? topic).startView(at: context.date) {
-                HStack(spacing: 6) {
-                    StartMark(view: view, size: 11)
-                    Text(view.title)
-                        .foregroundStyle(view.tone == .quiet ? Quiet.faint : view.tone.ink)
-                        .lineLimit(lineLimit)
-                }
-                .font(Quiet.Fonts.rowSecondary)
-                .accessibilityIdentifier("start-line-\(topic.id)")
+                StartMark(view: view, size: 11)
+                    .accessibilityHidden(false)
+                    .accessibilityLabel(view.detail.map { "\(view.title): \($0)" } ?? view.title)
+                    .accessibilityIdentifier("start-mark-\(topic.id)")
             }
         }
     }

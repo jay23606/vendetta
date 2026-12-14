@@ -193,6 +193,7 @@ impl Cause {
                 ("invalid:", Self::Invalid),
                 ("changed:", Self::Changed),
                 ("not_found:", Self::NotFound),
+                ("unknown_agent:", Self::UnknownAgent),
                 ("Unknown agent", Self::UnknownAgent),
             ] {
                 if text.starts_with(prefix) {
@@ -395,6 +396,10 @@ mod tests {
         );
         assert_eq!(worker("changed: PRIVATE_PATH moved"), "changed");
         assert_eq!(worker("Unknown agent PRIVATE_KEY"), "unknown_agent");
+        assert_eq!(
+            worker("unknown_agent: Unknown agent PRIVATE_KEY"),
+            "unknown_agent"
+        );
         assert_eq!(worker("PRIVATE words of no code"), "unclassified");
     }
 

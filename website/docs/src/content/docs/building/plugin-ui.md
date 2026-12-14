@@ -123,7 +123,7 @@ The worker checks these, that every key in `children`, `footer`, and `trailing` 
 | `lane` | `id`, `title`, `tab_title?`, `tab_count?` (`false`: no count on its narrow tab), `state` (`question`, `running`, `idle`, `exited`), `tone?`, `count` (`visible`, `none`), `empty`, `footer?` | A titled column |
 | `list` | `title?`, `empty?`, `style?` (`notices`) | Rows. Nothing when empty and no `empty` text is set |
 | `grid` | `min_width`, in characters | Cells, in fewer columns when narrow |
-| `sections`, `section` | `title`, `collapsed?`, `subtitle?`, `tone?`, `trailing?` (keys, such as compact `meter`s) | Titled groups; `collapsed` shows only the title line until opened on that device |
+| `sections`, `section` | `title`, `style?` (`card`), `provider?` (harness icon in the title), `collapsed?`, `subtitle?`, `tone?`, `trailing?` (keys, such as compact `meter`s) | Titled groups; `collapsed` shows only the title line until opened on that device |
 | `tabs`, `tab` | `title` | One shown at a time |
 
 ### Elements

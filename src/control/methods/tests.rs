@@ -644,22 +644,35 @@ fn a_handle_whose_process_exec_d_since_it_was_listed_is_stale() {
     assert!(error.downcast_ref::<Stale>().is_some(), "{error:#}");
 }
 
+/// A held handle names its conversation only while a scan still shows it
+/// whole: after /clear or /resume the same process runs another session,
+/// and the earlier conversation has no live agent.
 #[test]
-fn a_live_conversation_is_found_by_a_held_handle_without_a_scan() {
+fn a_held_handle_names_a_live_conversation_only_while_a_scan_shows_it() {
     vendetta_layers_testing::serve();
     let (_dir, mut control) = plugin_control(false);
     let pid = std::process::id();
-    let identity = Identity {
-        boot: vendetta_ui_common::process::boot_id().to_owned(),
-        server: String::new(),
-        pane: String::new(),
-        pane_pid: 0,
-        pane_start: String::new(),
-        pid,
-        start: discovery::process_start(pid),
+    let agent = |session: &str| Agent {
         provider: "fixture".parse().unwrap(),
-        session_id: "live".into(),
-        executable: vendetta_protocol::process::executable(pid).unwrap_or_default(),
+        title: String::new(),
+        pid,
+        session_id: session.into(),
+        state: State::Idle,
+        question_pending: false,
+        detail: String::new(),
+        updated_ms: 0,
+        source: String::new(),
+        cwd: String::new(),
+        bridge_stale_ms: None,
+        limit_resets_ms: None,
+        auth_failed: None,
+        background: None,
+        turn_started_ms: None,
+    };
+    let pane = |session: &str| Pane {
+        pid,
+        agents: vec![agent(session)],
+        ..crate::test_support::master_pane()
     };
     let key = |identity: &Identity| {
         conversation_key(
@@ -670,17 +683,26 @@ fn a_live_conversation_is_found_by_a_held_handle_without_a_scan() {
             &identity.session_id,
         )
     };
-    let id = control.handle(identity.clone());
-    assert_eq!(control.live_agent(&key(&identity)), Some((id, pid)));
-    assert!(control.recent.is_none(), "found without a scan");
-    // A handle whose process exec'd since it was listed names no live agent.
-    let stale = Identity {
-        session_id: "exec'd".into(),
-        executable: "/usr/bin/python3".into(),
-        ..identity
+    let shown = |control: &mut Control, session: &str| {
+        let mut scan = scan_at(std::time::Instant::now(), "own");
+        Arc::get_mut(&mut scan).unwrap().panes = vec![pane(session)];
+        control.recent = Some(scan);
     };
-    control.handle(stale.clone());
-    assert_eq!(control.live_agent(&key(&stale)), None);
+    let before = pane("before");
+    let identity = Control::identity(Some(&before), &before.agents[0]);
+    let id = control.handle(identity.clone());
+    shown(&mut control, "before");
+    assert_eq!(control.live_agent(&key(&identity)), Some((id, pid)));
+    // /clear: the same process, its pane, and its executable, another session.
+    shown(&mut control, "after");
+    assert_eq!(control.live_agent(&key(&identity)), None);
+    let after = pane("after");
+    let now = Control::identity(Some(&after), &after.agents[0]);
+    let found = control.live_agent(&key(&now)).unwrap();
+    assert!(
+        control.agents[&found.0] == now,
+        "the fresh handle is the new session's"
+    );
 }
 
 #[test]
@@ -1080,6 +1102,57 @@ fn listings_carry_the_first_sight_of_each_conversation() {
     assert_eq!(fresh[0]["created_ms"], 999);
 }
 
+/// A resumed conversation's live row is as old as its transcript, not its
+/// new process, as its history row is.
+#[test]
+fn a_live_conversation_was_created_when_its_transcript_was() {
+    vendetta_layers_testing::serve();
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join("session.jsonl");
+    std::fs::write(&transcript, "{}\n").unwrap();
+    let Some(born) =
+        vendetta_agents::agents::created::transcript_created(transcript.to_str().unwrap())
+    else {
+        return; // No creation times on this filesystem.
+    };
+    let entry: vendetta_agents::agents::history::Entry = serde_json::from_value(json!({
+        "boot": "b", "server": "", "pane": "", "tmux_session": "", "provider": "claude",
+        "pid": 1, "process_start": "1", "session_id": "resumed",
+        "session_file": transcript.to_str().unwrap(), "state": "idle", "updated_ms": 1,
+        "title": "", "project": "", "tab": "",
+    }))
+    .unwrap();
+    vendetta_agents::agents::history::save_before_idle_stop(&entry).unwrap();
+    // Its process started this boot, after the transcript.
+    let boot = vendetta_ui_common::process::boot_id();
+    let row = json!({"provider": "claude", "session_id": "resumed",
+        "process_key": format!("vendetta:process:v1/{}:{boot}/6:claude/1:1/13:9999999999999", boot.len())});
+    assert_eq!(super::agents::live_created(&row), Some(born));
+    // No transcript recorded: its process's start, when this boot's.
+    let fresh = json!({"provider": "claude", "session_id": "new", "process_key": "bad"});
+    assert_eq!(super::agents::live_created(&fresh), None);
+}
+
+/// `list_order` and its event read one way: the listings a client's own
+/// call has, the fleet's too on a coordinator.
+#[test]
+fn the_list_order_and_its_event_read_the_same_listings() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(false);
+    let agents = control.call("list_agents", json!({})).unwrap();
+    assert_eq!(
+        json!(control.list_reading(ListReading::Agents).unwrap()),
+        agents["agents"]
+    );
+    let history = control
+        .call("list_history", json!({"limit": 2000}))
+        .unwrap();
+    assert_eq!(
+        json!(control.list_reading(ListReading::History).unwrap()),
+        history["entries"]
+    );
+}
+
 #[test]
 fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order() {
     vendetta_layers_testing::serve();
@@ -1138,4 +1211,48 @@ fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order()
         ],
         "{shown}"
     );
+}
+
+/// A fleet's options place every linked worker, and still deny a harness
+/// with no login in this worker's sandbox (#528).
+#[test]
+fn every_placement_denies_a_harness_with_no_login_there() {
+    let provider = |id: &str| vendetta_protocol::rpc::agents::LaunchProvider {
+        provider: id.to_owned(),
+        ..Default::default()
+    };
+    let mut options = vendetta_protocol::rpc::agents::LaunchChoices {
+        providers: vec![provider("codex"), provider("claude")],
+        ..Default::default()
+    };
+    let places = ["host", "shared", "laptop", "laptop/shared"].map(str::to_owned);
+    super::agents::placed(&mut options, &places, |places, providers| {
+        places
+            .iter()
+            .filter(|place| place.as_str() == "shared")
+            .flat_map(|place| {
+                providers
+                    .iter()
+                    .filter(|provider| **provider == "codex")
+                    .map(move |provider| {
+                        (
+                            place.clone(),
+                            (*provider).to_owned(),
+                            "login_missing: none".to_owned(),
+                        )
+                    })
+            })
+            .collect()
+    });
+    let denied: Vec<(&str, &str)> = options
+        .placement
+        .iter()
+        .flat_map(|(place, verdicts)| {
+            verdicts
+                .iter()
+                .filter(|(_, verdict)| verdict.reason.is_some())
+                .map(move |(provider, _)| (place.as_str(), provider.as_str()))
+        })
+        .collect();
+    assert_eq!(denied, [("shared", "codex")]);
 }

@@ -133,7 +133,8 @@ Events (`type`):
   ([Workers](#workers)). `created_ms` is when the chat's conversation was created, as the
   worker's listings give it ([`created_ms`](protocol.md#methods)), else when the chat was made.
   A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
-  agent, never its name; Chats holds it beside the other chats. `title` is the agent's
+  agent, never its name, and stays once given, as a Master that exits before its first message
+  leaves the history nothing; Chats holds it beside the other chats. `title` is the agent's
   name without status symbols, icons, or the project. `state` is `running`, `idle`,
   `question`, `approval`, `starting`, `team_working`, `limited`, `unknown`, or `exited`; `limited`
   is an agent whose turn ended on its provider's usage limit, with `limit_resets_ms` when that
@@ -235,8 +236,7 @@ Events (`type`):
   Clients name where a chat's agent runs, its place, from `worker` and `sandbox`: before the
   folder on its row (beside its name without one) `WORKER`, `WORKER/SANDBOX`, or `SANDBOX`, and
   in its header and details `WORKER · sandbox SANDBOX`, which search matches too (the kit's
-  `place`). Off a coordinator a host's own chat names no place. A project's header names
-  the workers of its chats while they run on more than one.
+  `place`). Off a coordinator a host's own chat names no place.
   `shared` `{by,state}`, only for a chat of a project another person shares (see
   [Shares](#shares)): `by` their display name, `state` `linked` or `unreachable` (the
   last state reported, and no input). A shared project is full access: the chat works as
@@ -285,7 +285,8 @@ waits and its agent runs a turn, and the agent's harness has `delivers_now`,
 clients offer Send now: `press` with `data: "n:now"` on that owner message stops
 the turn (an interrupt) and what waits for it goes at once as the next turn; a
 toast says how it went. One the turn took meanwhile stops nothing: the turn goes on
-with it, and the toast says so. While one waits and Vendetta can still keep it from the
+with it, and the toast says so; nor does one still waiting in a turn that took an
+earlier message, which goes when that turn ends. While one waits and Vendetta can still keep it from the
 agent (it waits behind a question, or the agent's harness holds it, as Claude's
 does mid-turn), it carries `cancellable: true`, and clients offer Cancel beside
 Send now: `press` with `data: "n:cancel"` takes it back, never sent, and its
@@ -520,7 +521,7 @@ heard from the coordinator: while its link is down, every other worker reads `un
 A `workers` event carries the whole list again whenever it changes, as a worker links or
 drops off or its icon changes.
 
-Clients show each chat's worker at a glance by its icon, on its row and in its header, with
+Clients show each chat's worker at a glance by its icon, at its row's right-most end and in its header, with
 the worker's name on hover (web) or long press (iOS); Settings → Workers lists each worker
 with its name, OS, and icon. `workers {request, action: "set_icon", args: {id, icon}}`
 (`icon` null for the default) replies `workers_result {request, ok, message?, reason?}`,

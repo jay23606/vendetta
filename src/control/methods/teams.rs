@@ -195,12 +195,62 @@ fn set_pin(control: &mut Control, _name: &str, arguments: Value) -> Result<Value
 
 fn list_order(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: vendetta_protocol::rpc::teams::GetListOrder = serde_json::from_value(arguments)?;
-    let agents = control.listed_with_fleet("list_agents", json!({}))?;
-    let history = control.listed_with_fleet("list_history", json!({"limit": 2000}))?;
-    Ok(serde_json::to_value(list_order_of(
-        agents["agents"].as_array().map_or(&[], Vec::as_slice),
-        history["entries"].as_array().map_or(&[], Vec::as_slice),
-    ))?)
+    let agents = control.list_reading(ListReading::Agents)?;
+    let history = control.list_reading(ListReading::History)?;
+    Ok(serde_json::to_value(list_order_of(&agents, &history))?)
+}
+
+/// What the list order reads.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ListReading {
+    Agents,
+    History,
+}
+
+/// Whose entries of a listing: this worker's own, or the other workers'
+/// through the coordinator.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ListPart {
+    Own,
+    Fleet,
+}
+
+impl ListReading {
+    fn method(self) -> (&'static str, Value, &'static str) {
+        match self {
+            Self::Agents => ("list_agents", json!({}), "agents"),
+            Self::History => ("list_history", json!({"limit": 2000}), "entries"),
+        }
+    }
+}
+
+impl Control {
+    /// One listing the list order reads, as `list_order` and its event both
+    /// read it: on a coordinator with every worker's entries.
+    pub(crate) fn list_reading(&mut self, reading: ListReading) -> Result<Vec<Value>> {
+        let (method, args, field) = reading.method();
+        let mut listing = self.listed_with_fleet(method, args)?;
+        Ok(serde_json::from_value(listing[field].take()).unwrap_or_default())
+    }
+
+    /// One part of a listing [`Self::list_reading`] reads whole: the list
+    /// order's event reads again only the part that changed.
+    pub(crate) fn list_part(&mut self, reading: ListReading, part: ListPart) -> Result<Vec<Value>> {
+        let (method, args, field) = reading.method();
+        Ok(match part {
+            ListPart::Own => {
+                let mut listing = self.call_inner(method, args)?;
+                serde_json::from_value(listing[field].take()).unwrap_or_default()
+            }
+            ListPart::Fleet => crate::worker::fleet::others(
+                self,
+                method,
+                &args,
+                field,
+                matches!(reading, ListReading::History),
+            ),
+        })
+    }
 }
 
 /// The list order (docs/protocol.md, `list_order`) of `agents`, as

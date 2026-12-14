@@ -34,7 +34,6 @@ for (const size of sizes) {
       const home = within(sidebar());
       await home.findByRole("region", { name: "vendetta" });
       for (const gone of ["Chats", "History"]) expect(home.queryByRole("radio", { name: gone })).toBeNull();
-      expect(home.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
       expect(home.queryByRole("button", { name: /Overview|Tasks|Schedules|Calendar/ })).toBeNull();
       expect(home.queryByRole("button", { name: "Select agents" })).toBeNull();
       // A manager's members are chats of their own in their project: no team tags or nesting.
@@ -71,7 +70,7 @@ for (const size of sizes) {
       const ready = row("Checkout copy");
       // No "Ended" or "Exited", and the same mark as a ready agent's.
       expect(asleep).not.toHaveTextContent(/Ended|Exited/);
-      const mark = (el: HTMLElement) => { const m = el.querySelector(".q-mark")!; return m.className + "|" + m.innerHTML; };
+      const mark = (el: HTMLElement) => { const m = el.querySelector(".q-mark")!; return m.className + "|" + (m.querySelector(".q-mark__ring")?.className ?? ""); };
       expect(mark(asleep)).toBe(mark(ready));
       // No auto-delete countdown, no counts, and a running sandbox is not named in its header.
       expect(all(".deletes-in", sidebar())).toHaveLength(0);

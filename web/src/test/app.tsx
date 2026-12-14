@@ -169,6 +169,12 @@ export function fireAlert(topic: string, text: string, options: { sound?: string
 /** The sidebar's group of a project. */
 export const projectGroup = (name: string) => within(screen.getByRole("region", { name }));
 
+/** Opens a project's page from its sidebar header's menu: `within` is its group or header. */
+export async function openProject(user: Opened["user"], within: ParentNode) {
+  await user.click(within.querySelector<HTMLElement>(".project__more")!);
+  await user.click(await screen.findByRole("menuitem", { name: "Open project" }));
+}
+
 /** The new chat screen. */
 export const newChatScreen = () => within(screen.getByRole("dialog", { name: "New chat" }));
 

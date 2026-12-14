@@ -23,8 +23,8 @@ use std::{
     time::Duration,
 };
 use vendetta_harness::{
-    Command, HookStatus, Message, ParseContext, Plugin, Reported, ResumeTarget, SessionLayout,
-    TurnEvent, Unattended, UsageRecords, complete_line, owned,
+    Command, HookStatus, Message, ParseContext, Plugin, ProgressItem, Reported, ResumeTarget,
+    SessionLayout, TurnEvent, Unattended, UsageRecords, complete_line, owned,
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, ProviderId, Services,
@@ -204,6 +204,10 @@ impl Plugin for Agy {
         Some(screen::interrupt_step(screen))
     }
 
+    fn clear_key(&self, screen: &str) -> Option<String> {
+        blocker::clear_key(screen)
+    }
+
     fn typed(&self, screen: &str, text: &str) -> Option<vendetta_harness::native::Typed> {
         screen::typed(screen, text)
     }
@@ -331,6 +335,21 @@ impl Plugin for Agy {
         Some(Box::<usage::Usage>::default())
     }
 
+    fn live_limits(
+        &self,
+        live: &vendetta_harness::wire::LiveLimits,
+    ) -> vendetta_harness::wire::AccountLimits {
+        let mut merged = live.current.clone();
+        if let Some((text, at)) = usage::QUOTA.get() {
+            let now = chrono::Utc::now().timestamp_millis();
+            let limits = usage::limits(&text, at, now);
+            if !limits.is_empty() {
+                merged.limits = limits;
+            }
+        }
+        merged
+    }
+
     // Transcript records.
 
     fn user_text(&self, value: &Value) -> Option<String> {
@@ -382,6 +401,28 @@ impl Plugin for Agy {
         } else {
             TurnEvent::None
         }
+    }
+
+    fn progress_items<'v>(&self, value: &'v Value) -> Vec<ProgressItem<'v>> {
+        if value["type"] != "PLANNER_RESPONSE" || value["status"] != "DONE" {
+            return Vec::new();
+        }
+        let mut items = Vec::new();
+        if let Some(thinking) = value["thinking"].as_str()
+            && !thinking.trim().is_empty()
+        {
+            items.push(ProgressItem::Thinking(thinking));
+        }
+        let has_tools = value["tool_calls"]
+            .as_array()
+            .is_some_and(|calls| !calls.is_empty());
+        if has_tools
+            && let Some(content) = value["content"].as_str()
+            && !content.trim().is_empty()
+        {
+            items.push(ProgressItem::Commentary(content));
+        }
+        items
     }
 
     fn calls<'v>(&self, value: &'v Value) -> Vec<(Option<&'v str>, &'v str, &'v Value)> {

@@ -423,6 +423,37 @@ fn address_state(state: &str) -> wire::AddressState {
 }
 
 /// The admin's view: People, Everyone, and each project's list.
+/// How long the overview waits on an unlinked person's endpoint: every
+/// person's at once, well inside a stop's patience.
+const PROBE_WITHIN: Duration = Duration::from_millis(300);
+
+/// Whether each person not linked now still answers on their endpoint,
+/// asked of all at once; none while the worker stops, which would wait on
+/// them.
+fn unlinked_up(
+    instances: &[crate::people::members::registry::Instance],
+    peers: Option<&std::sync::Arc<crate::people::peers::Peers>>,
+) -> BTreeMap<String, bool> {
+    if vendetta_agents::agents::harness_plugins::is_stopping() {
+        return BTreeMap::new();
+    }
+    let unlinked: Vec<&crate::people::members::registry::Instance> = instances
+        .iter()
+        .filter(|instance| {
+            !peers
+                .and_then(|peers| peers.links.get(&instance.name))
+                .is_some_and(|link| link.state() == crate::people::peers::link::State::Linked)
+        })
+        .collect();
+    let ports: Vec<u16> = unlinked.iter().map(|instance| instance.port).collect();
+    let up = crate::people::members::system::endpoints_up(&ports, PROBE_WITHIN);
+    unlinked
+        .into_iter()
+        .zip(up)
+        .map(|(instance, up)| (instance.name.clone(), up))
+        .collect()
+}
+
 fn overview(control: &mut dyn Handle) -> Result<wire::AdminOverview> {
     let state = super::admin_state();
     let store = store::read(&state)?;
@@ -437,6 +468,7 @@ fn overview(control: &mut dyn Handle) -> Result<wire::AdminOverview> {
     let registry = crate::people::members::registry::Store::peek(&state)?;
     let tailnet = crate::people::tailnet::status();
     let mine = crate::people::sharing::installed_build();
+    let up = unlinked_up(&registry.instances, peers.as_ref());
     let mut people = Vec::new();
     for instance in &registry.instances {
         let name = &instance.name;
@@ -485,7 +517,7 @@ fn overview(control: &mut dyn Handle) -> Result<wire::AdminOverview> {
             .and_then(|link| link.build.lock().unwrap().clone())
             .is_some_and(|theirs| !mine.is_empty() && theirs != mine);
         let target = crate::people::tailnet::target(&tailnet, &format!("instance:{name}"));
-        let up = linked || crate::people::members::system::endpoint_up(instance.port);
+        let up = linked || up.get(name).copied().unwrap_or(false);
         let address = super::address::of(
             &display,
             &crate::people::members::address_in_use(instance),

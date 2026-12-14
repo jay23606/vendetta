@@ -1195,11 +1195,12 @@ export class NativeBridge {
     this.keepHeld = turnId;
     // Send now stops the turn only for prompts still held, and never a turn
     // that took one: stopping it would leave that prompt unanswered, so the
-    // turn goes on with it, and a command still held runs once it ends.
-    if (command.held === true && !await this.stillHeld(api, turnId)) {
+    // turn goes on with it, and what is still held goes once it ends.
+    const refused = command.held === true ? await this.sendNowRefused(api, turnId, command.prompt) : null;
+    if (refused) {
       if (this.keepHeld === turnId) this.keepHeld = null;
       if (this.pending === command) this.pending = null;
-      return this.settle(api, command, 'taken', socket);
+      return this.settle(api, command, refused, socket);
     }
     const running = [...this.tools.values()].filter(entry => entry.interrupt);
     let status = 'uncertain';
@@ -1227,15 +1228,17 @@ export class NativeBridge {
     await this.settle(api, command, status, socket);
     void this.publish(api);
   }
-  // Whether a prompt is still held and `turnId` took none, once a join
-  // already taking some has written.
-  async stillHeld(api, turnId) {
+  // Why Send now stops nothing, once a join already taking some has written:
+  // `taken` when its prompt (by command id; else any) is held no more,
+  // `after_turn` when it is but `turnId` took an earlier one; else null.
+  async sendNowRefused(api, turnId, prompt) {
     await this.joining;
-    if (this.joinedTurn === turnId) return false;
-    try {
-      const { value = [] } = await api.held.get();
-      return value.some(heldPrompt);
-    } catch { return true; }
+    let value = null;
+    try { ({ value = [] } = await api.held.get()); } catch {}
+    if (typeof prompt === 'string') {
+      if (value && !value.some(held => held?.id === prompt)) return 'taken';
+    } else if (this.joinedTurn === turnId || (value && !value.some(heldPrompt))) return 'taken';
+    return this.joinedTurn === turnId ? 'after_turn' : null;
   }
   // The owner's answer to the open permission dialog from Vendetta: the call
   // ends, which closes the dialog. Declined, it is refused; approved, it ends

@@ -54,6 +54,75 @@ pub(super) const LABEL_PERSON: &str = "dev.vendetta.person";
 /// listing shows as [`vendetta_protocol::CHATS`]. The admin's Chats is on the host.
 pub(crate) const CHATS_SANDBOX: &str = "chats";
 
+fn login_socket(provider: &str) -> Option<(&'static str, &'static str)> {
+    match provider {
+        "codex" => Some((vendetta_base::proxies::CODEX_SOCKET, "ChatGPT")),
+        "agy" => Some((vendetta_base::proxies::AGY_SOCKET, "Google")),
+        _ => None,
+    }
+}
+
+/// Why `provider` has no usable login in `sandbox`, for a start naming no
+/// harness and the clients' pickers: Codex and agy take the admin's login only
+/// while the sandbox is served its socket. A sign-in of their own there is
+/// theirs to pick by name; it is never the default.
+pub(crate) fn login_missing(sandbox: &Sandbox, provider: &str) -> Option<String> {
+    let (socket, login) = login_socket(provider)?;
+    let served = sandbox
+        .claude_dir
+        .as_ref()
+        .is_some_and(|dir| vendetta_base::proxies::granted(&dir.join(socket)));
+    (!served).then(|| {
+        format!(
+            "login_missing: no {login} login is shared to {}",
+            sandbox.name
+        )
+    })
+}
+
+/// [`login_missing`] across `sandboxes` and `providers`, loading the sandbox
+/// settings at most once and skipping the load unless Codex or agy is listed.
+/// Returns `(sandbox, provider, reason)` triples.
+pub fn logins_missing(sandboxes: &[String], providers: &[&str]) -> Vec<(String, String, String)> {
+    logins_missing_with(sandboxes, providers, || {
+        let context = cli::Sandboxes::load(None).ok()?;
+        Some(
+            sandboxes
+                .iter()
+                .filter(|name| context.settings.projects.contains_key(*name))
+                .filter_map(|name| context.sandbox(name).ok())
+                .collect(),
+        )
+    })
+}
+
+fn logins_missing_with(
+    sandboxes: &[String],
+    providers: &[&str],
+    load: impl FnOnce() -> Option<Vec<Sandbox>>,
+) -> Vec<(String, String, String)> {
+    let checked: Vec<&str> = providers
+        .iter()
+        .copied()
+        .filter(|provider| login_socket(provider).is_some())
+        .collect();
+    if sandboxes.is_empty() || checked.is_empty() {
+        return Vec::new();
+    }
+    let Some(loaded) = load() else {
+        return Vec::new();
+    };
+    let mut missing = Vec::new();
+    for sandbox in loaded {
+        for &provider in &checked {
+            if let Some(reason) = login_missing(&sandbox, provider) {
+                missing.push((sandbox.name.clone(), provider.to_owned(), reason));
+            }
+        }
+    }
+    missing
+}
+
 /// Whether `name` is a person's Chats sandbox, on a person's worker.
 pub(crate) fn is_chats(name: &str) -> bool {
     name == CHATS_SANDBOX && vendetta_base::settings::person::is_person()
@@ -543,5 +612,50 @@ mod tests {
         assert!(Sandbox::new(&settings, "other", Path::new("/state")).is_err());
         assert_eq!(instance(Path::new("/a")).len(), 16);
         assert_ne!(instance(Path::new("/a")), instance(Path::new("/b")));
+    }
+
+    #[test]
+    fn logins_missing_loads_once_and_skips_unrelated_providers() {
+        let mut settings = Settings::default();
+        for name in ["alpha", "beta"] {
+            settings.projects.insert(
+                name.into(),
+                Project {
+                    repo: format!("/r/{name}").into(),
+                    memory: None,
+                    on_host: None,
+                    tags: Vec::new(),
+                    attached: None,
+                    ..Default::default()
+                },
+            );
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let mut s = Sandbox::new(&settings, name, dir.path()).unwrap();
+            s.claude_dir = Some(dir.path().join(name));
+            s
+        };
+        let sandboxes = vec!["alpha".to_owned(), "beta".to_owned()];
+
+        // No sandboxes or no Codex/agy providers: loader never runs.
+        assert!(logins_missing_with(&[], &["codex", "agy"], || panic!("loaded")).is_empty());
+        assert!(
+            logins_missing_with(&sandboxes, &["claude", "omp"], || panic!("loaded")).is_empty()
+        );
+
+        // Multiple sandboxes and providers: loader runs once.
+        let mut loads = 0usize;
+        let missing = logins_missing_with(&sandboxes, &["claude", "codex", "agy"], || {
+            loads += 1;
+            Some(vec![make("alpha"), make("beta")])
+        });
+        assert_eq!(loads, 1);
+        assert_eq!(missing.len(), 4);
+        assert!(missing.iter().all(|(place, provider, reason)| {
+            (place == "alpha" || place == "beta")
+                && (provider == "codex" || provider == "agy")
+                && reason.starts_with("login_missing:")
+        }));
     }
 }

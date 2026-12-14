@@ -87,7 +87,17 @@ impl Launch for Settings {
     fn default_provider(&self) -> Result<vendetta_protocol::ProviderId> {
         match &self.default {
             Some(default) => Ok(default.clone()),
-            None => crate::agents::harness_link::first_launchable(),
+            None => {
+                let first = crate::agents::harness_link::first_launchable()?;
+                Ok(ready_default(
+                    first,
+                    vendetta_base::harnesses::launchable().map(|harness| harness.id().clone()),
+                    |id| {
+                        crate::agents::above::installed()
+                            .is_none_or(|above| above.default_ready(id))
+                    },
+                ))
+            }
         }
     }
 
@@ -185,6 +195,26 @@ pub fn resume_after_limit() -> bool {
 /// `[harnesses] restart_stale_when_idle`, as the worker last read it.
 pub fn restart_stale_when_idle() -> bool {
     settings().restart_stale_when_idle
+}
+
+/// With no `[harnesses] default`: the first launchable harness, unless it
+/// would not start (a sandbox, or a person's sandboxes, without its login),
+/// then Claude if it would, else the first that would; none would, the first.
+fn ready_default(
+    first: vendetta_protocol::ProviderId,
+    launchable: impl Iterator<Item = vendetta_protocol::ProviderId>,
+    ready: impl Fn(&str) -> bool,
+) -> vendetta_protocol::ProviderId {
+    if ready(first.as_str()) {
+        return first;
+    }
+    let ready: Vec<_> = launchable.filter(|id| ready(id.as_str())).collect();
+    ready
+        .iter()
+        .find(|id| id.as_str() == "claude")
+        .or(ready.first())
+        .cloned()
+        .unwrap_or(first)
 }
 
 pub fn default_provider() -> Result<vendetta_protocol::ProviderId> {
@@ -550,6 +580,21 @@ pub fn options() -> Result<vendetta_protocol::rpc::agents::LaunchChoices> {
 
 #[cfg(test)]
 mod tests {
+
+    /// A person's Master and chats name no harness: in a sandbox without a
+    /// ChatGPT login the default is never Codex, which it would refuse (#528).
+    #[test]
+    fn the_default_skips_a_harness_whose_launch_is_refused() {
+        let id = |name: &str| vendetta_protocol::ProviderId::new(name).unwrap();
+        let all = || [id("codex"), id("omp"), id("claude")].into_iter();
+        assert_eq!(ready_default(id("codex"), all(), |p| p == "omp"), id("omp"));
+        assert_eq!(
+            ready_default(id("codex"), all(), |p| p != "codex"),
+            id("claude")
+        );
+        assert_eq!(ready_default(id("codex"), all(), |_| true), id("codex"));
+        assert_eq!(ready_default(id("codex"), all(), |_| false), id("codex"));
+    }
     use super::*;
     use vendetta_base::config::Config;
 

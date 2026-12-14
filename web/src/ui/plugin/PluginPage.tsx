@@ -11,7 +11,7 @@ import { parseProviderNode } from "../../kit/providers";
 import { readLocal, writeLocal } from "../../model/storage";
 import { type UiTarget, pageKey, targetOf } from "../../model/slices/ui";
 import { routePath, store, useApp } from "../../model/store";
-import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, ProjectBar, SkeletonRows, StateGlyph, Spinner, Switch, cx, useMenu } from "../common";
+import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, ProjectBar, ProviderIcon, SkeletonRows, StateGlyph, Spinner, Switch, cx, useMenu } from "../common";
 import { NewChat } from "../NewChat";
 import { AgentCard, type CardAction } from "./AgentCard";
 import { type Facet, FilterBar, FilterSheetBody, SearchField, facetsOf, narrowsMore } from "./filters";
@@ -209,6 +209,14 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, settings = f
 
   const bar = page ? filterBarOf(page) : undefined;
   const facets = useMemo(() => facetsOf(bar?.facets), [bar]);
+  useEffect(() => {
+    if (!bar) return;
+    const known = new Set(facets.map((f) => f.id));
+    setFilter((current) => {
+      const kept = Object.entries(current.facets).filter(([id]) => known.has(id));
+      return kept.length === Object.keys(current.facets).length ? current : { ...current, facets: Object.fromEntries(kept) };
+    });
+  }, [bar, facets]);
   const lanesKey = page ? lanesOf(page, narrow) : undefined;
   const base = { plugin, pageId, narrow, vis, filter, answered } as const;
   const lanes = useMemo<LaneCards[]>(() => {
@@ -775,14 +783,22 @@ function SectionNode({ k, node }: { k: string; node: UiNode }) {
   ) : (
     <Children node={node} />
   );
-  if (subtitle || trailing.length || toneClass(node.tone)) return <SectionLine k={k} node={node} keys={keys} trailing={trailing} open={open} onToggle={() => setOpen((o) => !o)} body={body} />;
+  const card = node.style === "card";
+  const provider = text(node.provider);
+  const heading = (
+    <>
+      {provider && <ProviderIcon provider={provider} size={14} decorative />}
+      <span>{title}</span>
+    </>
+  );
+  if (!card && (subtitle || trailing.length || toneClass(node.tone))) return <SectionLine k={k} node={node} keys={keys} trailing={trailing} open={open} onToggle={() => setOpen((o) => !o)} body={body} />;
   if (node.collapsed === true && title) {
     return (
-      <section className={cx("ui-section", "is-collapsible", open && "is-open")} aria-label={title}>
+      <section className={cx("ui-section", card && "is-card", "is-collapsible", open && "is-open")} aria-label={title}>
         <h2 className="ui-section__title">
           <button type="button" className="ui-section__toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             <ChevronRight size={14} aria-hidden className="ui-section__chevron" />
-            {title}
+            {heading}
           </button>
         </h2>
         {open && body}
@@ -790,10 +806,10 @@ function SectionNode({ k, node }: { k: string; node: UiNode }) {
     );
   }
   return (
-    <section className="ui-section" aria-label={title || undefined}>
+    <section className={cx("ui-section", card && "is-card")} aria-label={title || undefined}>
       {title && (
         <h2 className="ui-section__title">
-          {title}
+          {heading}
           {node.count === "visible" && <span className="ui-section__count num">{c.vis.counts[k] ?? keys.length}</span>}
         </h2>
       )}
@@ -1372,8 +1388,12 @@ function ListNode({ node }: { node: UiNode }) {
 
 const actionsOf = (node: UiNode): CardAction[] =>
   (Array.isArray(node.actions) ? node.actions : []).flatMap((a, item): CardAction[] => {
-    const on = a && typeof a === "object" ? knownOn((a as Record<string, unknown>).on) : undefined;
-    return on && typeof a.label === "string" ? [{ label: a.label, icon: a.icon && typeof a.icon === "object" ? a.icon : typeof a.icon === "string" ? { symbol: a.icon } : undefined, on, item, ...(typeof a.aria === "string" ? { aria: a.aria } : {}) }] : [];
+    const raw = a && typeof a === "object" ? (a as Record<string, unknown>) : undefined;
+    const on = raw ? knownOn(raw.on) : undefined;
+    const ask = raw ? askOf(raw.ask) : undefined;
+    return on && typeof a.label === "string"
+      ? [{ label: a.label, icon: a.icon && typeof a.icon === "object" ? a.icon : typeof a.icon === "string" ? { symbol: a.icon } : undefined, on, ...(ask ? { ask } : {}), item, ...(typeof a.aria === "string" ? { aria: a.aria } : {}) }]
+      : [];
   });
 
 /**
@@ -1387,7 +1407,9 @@ function AgentNode({ k, node, path = k, above }: { k: string; node: UiNode; path
   const place = useContext(Place);
   const agent = node.agent as OverviewAgent | undefined;
   const actions = useMemo(() => actionsOf(node), [node]);
-  const onAction = useCallback((a: CardAction) => c.follow(a.on, k, a.item), [c.follow, k]);
+  const [asking, setAsking] = useState<{ ask: UiAsk; label: string; item: number }>();
+  const onAction = useCallback((a: CardAction) => (a.ask ? setAsking({ ask: a.ask, label: a.label, item: a.item }) : c.follow(a.on, k, a.item)), [c.follow, k]);
+  const onNewAgent = useCallback((project: string) => c.follow({ navigate: { new_agent: { project } } }, k), [c.follow, k]);
   // An answer hides the agent's card wherever it draws.
   const onAnswered = useCallback(() => c.onAnswered(k), [c.onAnswered, k]);
   const tree = useId();
@@ -1396,7 +1418,12 @@ function AgentNode({ k, node, path = k, above }: { k: string; node: UiNode; path
   const members = teamOf(c.page, node).filter((m) => !on.has(m) && shown(c, m) && !c.answered.has(m));
   const counts = c.vis.trees?.[k];
   const open = members.length > 0 && c.trees.has(k);
-  const card = <AgentCard agent={agent} cardKey={path} lane={place.lane} answers={node.answers === true} actions={actions} focused={c.focused === path} onFocus={c.onFocus} onConfirm={c.onConfirm} onAnswered={path === k ? c.onAnswered : onAnswered} onAction={onAction} />;
+  const card = (
+    <>
+      <AgentCard agent={agent} cardKey={path} lane={place.lane} answers={node.answers === true} actions={actions} focused={c.focused === path} onFocus={c.onFocus} onConfirm={c.onConfirm} onAnswered={path === k ? c.onAnswered : onAnswered} onAction={onAction} onNewAgent={onNewAgent} />
+      {asking && <AskDialog ask={asking.ask} title={asking.label} onClose={() => setAsking(undefined)} onChoose={(choice, fields) => c.follow(choice.on!, k, asking.item, choice.index, false, fields)} />}
+    </>
+  );
   // The disclosure shows while a member passes the filter.
   if (!members.length || !counts?.shown) return card;
   const words = treeWords(counts);

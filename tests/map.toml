@@ -259,6 +259,13 @@ paths = []
 note = "What a coordinator link costs a lone worker's listings, on an owned coordinator and worker, after cargo build --profile itest --locked; run before and after a change to the fleet route."
 
 [[test]]
+run = "python3 tests/list_order_burst.py"
+tier = "nightly"
+before = ["itest"]
+paths = ["src/control/server/list_order.rs", "src/control/server.rs", "src/control/load.rs", "src/worker/fleet.rs", "src/control/methods/teams.rs"]
+note = "A burst of Agents and History events on two linked workers: the list order recomputes at most every 2 s and reads the fleet's history only after its History events."
+
+[[test]]
 run = "python3 tests/app_pages_bench.py"
 tier = "nightly"
 paths = ["plugins/app/src/app_server/ui.rs", "tests/app_pages_bench.py"]
@@ -771,6 +778,14 @@ note = "The web e2e's core specs, on Chrome and WebKit."
 run = "cd web && bun test scripts/impact.test.ts scripts/e2e.test.ts"
 paths = ["web/scripts/impact*.ts", "web/scripts/e2e*.ts"]
 before = ["web"]
+
+[[test]]
+run = "cd web && bun run e2e e2e/person-sidebar.spec.ts --project=chrome"
+tier = "nightly"
+paths = ["web/mock/fixtures/person-sidebar.json"]
+before = ["web"]
+needs = "Chrome"
+note = "A person's sidebar as plugins/app's person_sidebar test built it, drawn after another world. E2E_SHOTS=DIR saves it."
 
 [[test]]
 run = "cd web && bun run e2e e2e/diff.spec.ts --project=chrome"
@@ -1364,9 +1379,19 @@ needs = "bwrap"
 note = "Nightly: the in-process `world::people_overview` covers every field and people_connect; this keeps `vendetta people list` and `connect` in the terminal. People's sandboxes' logic on the fake provisioner (VENDETTA_TEST_PEOPLE_RUNTIME): Masters, apps, labels, refusals, project files, proxies, sharing, removal."
 
 [[test]]
+run = "python3 tests/person_sidebar.py"
+tier = "nightly"
+paths = ["plugins/app/src/app.rs", "plugins/app/src/app/list.rs", "plugins/app/src/app/topics.rs", "plugins/app/src/app/starting.rs", "plugins/app/src/app/transport/chats.rs", "plugins/app/src/app_server/starting.rs", "crates/list-order/**", "crates/chat-router/src/regroup.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/chats.rs", "crates/people/src/people/sandboxes/**", "crates/people/src/people/peers/**", "crates/people/src/people/person.rs", "crates/agents/src/agents/harnesses.rs", "crates/people/src/proxies.rs", "web/src/ui/Sidebar.tsx", "web/src/ui/TopicRow.tsx", "tests/person_sidebar.py", "tests/person_sidebar_browser.mjs"]
+before = ["itest", "sandbox", "web"]
+needs = "Podman, Chrome, and Node"
+dirs = "real"  # rootless Podman
+timeout = 3600
+note = "A new person's sidebar in the real web client from their own endpoint: Chats and Master, an agent by \"+\" in a project the admin shares and one in their own, through a unit restart and a dead container brought back by `people update`. VENDETTA_TEST_SHOTS=DIR keeps its screenshots."
+
+[[test]]
 run = "python3 tests/sandboxes.py --runtime podman --people"
 tier = "nightly"
-paths = ["plugins/apps/**", "crates/agents/src/agents/harnesses.rs", "crates/people/src/people/person.rs", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "crates/people/src/people/members/**", "crates/people/src/people/sharing/resolve.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/git_proxy.rs", "crates/people/src/people/remote.rs", "crates/base/src/settings/claude.rs", "crates/base/src/settings/harnesses.rs", "crates/base/src/settings/person.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
+paths = ["tests/fixtures/podman_pause.py", "plugins/apps/**", "crates/agents/src/agents/harnesses.rs", "crates/people/src/people/person.rs", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "crates/people/src/people/members/**", "crates/people/src/people/sharing/resolve.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/git_proxy.rs", "crates/people/src/people/remote.rs", "crates/base/src/settings/claude.rs", "crates/base/src/settings/harnesses.rs", "crates/base/src/settings/person.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
 before = ["itest", "sandbox"]
 needs = "Podman"
 dirs = "real"  # rootless Podman
@@ -1407,7 +1432,7 @@ needs = "Docker or Podman"
 [[test]]
 run = "python3 tests/sandboxes_ssh.py"
 tier = "nightly"
-paths = ["crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-ssh/**", "crates/people/src/people/remote.rs", "crates/projects/src/projects/placing.rs", "crates/people/src/people/admin/mod.rs", "tests/sandboxes_ssh.py", "crates/base/src/settings/sandboxes.rs"]
+paths = ["tests/fixtures/podman_pause.py", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-ssh/**", "crates/people/src/people/remote.rs", "crates/projects/src/projects/placing.rs", "crates/people/src/people/admin/mod.rs", "tests/sandboxes_ssh.py", "crates/base/src/settings/sandboxes.rs"]
 before = ["itest", "sandbox"]
 needs = "Podman (Docker with --runtime docker, by hand: its builds run outside the tests slice), and sshd for the owned box"
 exclusive = "container-runtime"  # the box's own Podman storage beside the runtime's
@@ -1672,6 +1697,13 @@ before = ["itest"]
 note = "Agents by scope need systemd's user manager; skipped without."
 
 [[test]]
+run = "python3 tests/usage.py"
+tier = "nightly"
+paths = ["plugins/usage/**", "tests/usage.py"]
+before = ["itest"]
+note = "An owned worker supervises vendetta-usage; checks nav, Claude/omp caches, expired-window filtering, refresh, and zero leaked secrets."
+
+[[test]]
 run = "python3 tests/desktop_alerts.py"
 tier = "nightly"
 paths = ["plugins/desktop-alerts/**", "src/worker/alerts.rs", "src/worker/notifications.rs", "tests/desktop_alerts.py", "crates/base/src/settings/notifications.rs", "crates/base/src/files.rs", "crates/base/src/worker_state.rs"]
@@ -1853,7 +1885,7 @@ note = "Hosts, New Host, a host's page, and a new project's runtime in isim; eac
 [[test]]
 run = "python3 tests/vms_sandbox.py --kind microvm"
 tier = "nightly"
-paths = ["crates/people/src/people/sandboxes/**", "plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_sandbox.py", "crates/base/src/settings/sandboxes.rs"]
+paths = ["tests/fixtures/podman_pause.py", "crates/people/src/people/sandboxes/**", "plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_sandbox.py", "crates/base/src/settings/sandboxes.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, cloud-hypervisor-static, ch-remote-static, passt, rootless Podman, a systemd user manager (skipped without them); builds the guest image once"
 exclusive = "kvm"
@@ -1863,7 +1895,7 @@ note = "A sandbox project in a micro VM through the core, its own [vms] dir (12 
 [[test]]
 run = "python3 tests/vms_sandbox.py --kind vm"
 tier = "nightly"
-paths = ["crates/people/src/people/sandboxes/**", "plugins/provision-vm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_sandbox.py", "crates/base/src/settings/sandboxes.rs"]
+paths = ["tests/fixtures/podman_pause.py", "crates/people/src/people/sandboxes/**", "plugins/provision-vm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_sandbox.py", "crates/base/src/settings/sandboxes.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, virsh with a libvirt session, passt, rootless Podman (skipped without them); builds the guest image once"
 exclusive = "kvm"
@@ -1873,7 +1905,7 @@ note = "As vms_sandbox.py --kind microvm, in a full VM of the libvirt session."
 [[test]]
 run = "python3 tests/vms_host.py --kind microvm"
 tier = "nightly"
-paths = ["crates/people/src/hosts/**", "crates/coordinator/src/coordinator/**", "src/control/methods/hosts.rs", "plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_host.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
+paths = ["tests/fixtures/podman_pause.py", "crates/people/src/hosts/**", "crates/coordinator/src/coordinator/**", "src/control/methods/hosts.rs", "plugins/provision-microvm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_host.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, cloud-hypervisor-static, ch-remote-static, passt, rootless Podman, a systemd user manager, a default route (skipped without them); builds the host image once"
 exclusive = "kvm"
@@ -1883,7 +1915,7 @@ note = "A host made as a micro VM on an owned coordinator on loopback, reached f
 [[test]]
 run = "python3 tests/vms_host.py --kind vm"
 tier = "nightly"
-paths = ["crates/people/src/hosts/**", "crates/coordinator/src/coordinator/**", "src/control/methods/hosts.rs", "plugins/provision-vm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_host.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
+paths = ["tests/fixtures/podman_pause.py", "crates/people/src/hosts/**", "crates/coordinator/src/coordinator/**", "src/control/methods/hosts.rs", "plugins/provision-vm/**", "crates/vm/**", "crates/provision/**", "integrations/sandbox/Dockerfile", "integrations/sandbox/guest/**", "tests/vms_host.py", "crates/base/src/settings/coordinator.rs", "crates/base/src/settings/coordinator_file.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, virsh with a libvirt session, passt, rootless Podman, a default route (skipped without them); builds the host image once"
 exclusive = "kvm"

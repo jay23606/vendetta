@@ -1,7 +1,7 @@
 ---
 title: "Sandboxes"
 description: "A project can run its agents in a sandbox: one container per project, on a private clone of the project, never your checkout."
-lastUpdated: 2026-12-11
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -197,10 +197,10 @@ project already has it, which the refusal names.
 | `vendetta sandbox image build` | Gets [this install's image](#the-image). |
 | `vendetta sandbox image build --local [--claude VERSION]` | Builds it here with this install's Vendetta. |
 | `vendetta sandbox update-all [--wait]` | [Moves every sandbox onto this install's image](#updates): what the worker does by itself after an install. |
-| `vendetta sandbox image refresh` | Gets it again when this install's differs from the last one (keeping a pinned Claude), and recreates stopped sandboxes onto it; running ones are named, never stopped. |
+| `vendetta sandbox image refresh` | Gets it again when this install's differs from the last one (keeping a pinned Claude), and recreates stopped sandboxes onto it, counting one whose runtime calls it running as stopped when this host proves its process gone (never for a runtime on another host or in a VM); running ones are named, never stopped. On a person's worker, it waits up to 15 minutes for that worker to move its running sandboxes itself as their agents finish, and fails, so `people update` does, only for one still on an old image then. |
 | `vendetta sandbox create NAME` | For a listed project: clones the repo, creates the volumes, and starts the container. |
 | `vendetta sandbox start NAME` / `stop NAME` | Stopping ends every agent; they show as exited and resume later. |
-| `vendetta sandbox recreate NAME [--stop]` | Moves a stopped sandbox onto the current image, keeping its login, history, and clone. With `--stop`, a running one is stopped first, and every conversation that was running in it resumes after, on the same conversation; an agent that had no turn yet has nothing to resume and is named as not restored. |
+| `vendetta sandbox recreate NAME [--stop]` | Moves a stopped sandbox onto the current image, keeping its login, history, and clone. With `--stop`, a running one is stopped first, and every conversation that was running in it resumes after, on the same conversation; an agent that had no turn yet has nothing to resume and is named as not restored. A person's Master that ran starts again, turn or not. |
 | `vendetta sandbox remove NAME [--purge [--force]]` | Removes the container. `--purge` also deletes its volumes (login, transcripts, history) and the clone; branches not yet fetched need `--force`. |
 | `vendetta sandbox status [NAME] [--json]` | State (as your worker reads it while it runs, with why a sandbox cannot be reached), image (current only when it is what this install builds), memory, link, agents, and unfetched branches. |
 | `vendetta sandbox login NAME` | Runs `claude` inside, for `/login`: only for a project that does not have your Claude ([sharing](/running/people/#sharing)). |
@@ -286,7 +286,8 @@ so a sandbox's Claude starts without waiting on it. Everything else is refused.
   `vendetta share PROJECT --codex --agy`. The link then serves `codex.sock` and `agy.sock`
   beside `claude.sock`, and the sandbox's worker starts them on a loopback bridge to those
   sockets with a placeholder key, and omp's Codex and Antigravity models on the sockets. Not granted, each keeps its own
-  login, signed in inside the sandbox.
+  login, signed in inside the sandbox. Codex with neither is not started: the start fails
+  with `login_missing` instead of waiting at Codex's sign-in.
 - `sandbox image build` checks that the image's Claude, omp, and Codex still work with the proxy:
   each, with no network, must answer through a stand-in socket. If a Claude version
   breaks socket mode, the build fails and says so. Build with an older `--claude`, or set
@@ -400,7 +401,8 @@ What differs from a container sandbox:
 - Nothing of this host is mounted. The clone is a disk of the VM's, made from your repo
   and moved as bundles, as on an [SSH host](#on-another-host).
 - The link, the attach pane, and shells reach it over vsock through its guest agent, never
-  its network, which reaches the internet only. Your Claude and git logins stay outside.
+  its network, which reaches the internet only: nothing listening on this machine's
+  loopback is reachable from it. Your Claude and git logins stay outside.
 - `--memory` is its RAM, `--cpus` its vCPUs, `--disk` the cap on its OS disk. Every VM
   counts against [`[vms] budget`](/running/hosts/#the-vm-folder).
 - It restarts after a crash, and after a reboot unless you stopped it.

@@ -616,24 +616,12 @@ extension TreeSection {
         rows.flatMap { [($0.topic, depth, $0.managedBy, $0.elsewhere, $0.band)] + flat($0.team, depth: depth + 1) }
     }
 
-    /// Top-level `rows` in runs a manual reorder keeps to, in order: each
-    /// run's rows are one band's siblings (the kit's `listSiblings`), so a
-    /// row moves only among its own run.
-    public static func reorderRuns(_ rows: [TreeRow]) -> [[TreeRow]] {
-        let kit = flat(rows).map { KitSiblingRow(depth: UInt32($0.depth), band: $0.band) }
-        var runs: [[TreeRow]] = []
-        var at = 0
-        var previous: Int?
-        for row in rows {
-            if let previous, listSiblings(rows: kit, at: UInt32(at)).contains(UInt32(previous)) {
-                runs[runs.count - 1].append(row)
-            } else {
-                runs.append([row])
-            }
-            previous = at
-            at += 1 + Self.flat(row.team).count
-        }
-        return runs
+    /// The chats a manual reorder may move `lines[at]` among, in order, itself included: its
+    /// level's rows beneath the same manager, in its group (the kit's `listSiblings`). A
+    /// manager's own members are never among them.
+    public static func siblings(_ lines: [TeamLine], at: Int) -> [String] {
+        let kit = lines.map { KitSiblingRow(depth: UInt32($0.depth), band: $0.row.band) }
+        return listSiblings(rows: kit, at: UInt32(at)).map { lines[Int($0)].row.id }
     }
 
     /// Its rows as the kit reads them, with their topics and, by the same

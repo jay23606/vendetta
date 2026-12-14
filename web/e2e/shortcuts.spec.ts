@@ -57,7 +57,7 @@ test.describe("on a computer", () => {
     const first = switcher.getByRole("option").first();
     await expect(first).toContainText("Checkout copy");
     await expect(first).toContainText("acme-art.shop");
-    await expect(first).toContainText("Claude");
+    await expect(first).toContainText("OMP");
     await expect(first).toContainText("Ready");
     await expect(first).toHaveAttribute("aria-selected", "true");
     // A project's name finds its chats too; the arrows choose and Enter opens.
@@ -76,6 +76,59 @@ test.describe("on a computer", () => {
     await expect(page.getByRole("dialog", { name: "Search" })).toContainText("Nothing matches.");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Search" })).toHaveCount(0);
+  });
+
+  test("opening a chat from Cmd+K unfolds its project and team and scrolls the project header to the top", async ({ page }) => {
+    // Use a height where the tree overflows so scrolling docs-site to the top is measurable.
+    await page.setViewportSize({ width: 1280, height: 680 });
+    await open(page, "#/topic/t4");
+    const docsGroup = page.locator('.sidebar section.group[aria-label="docs-site"]');
+    await docsGroup.locator(".team-strip").first().click();
+    await docsGroup.locator(".project__fold").click();
+    await expect(row(page, "Endpoint examples")).toHaveCount(0);
+    await page.locator(".sidebar__list").evaluate((el) => (el.scrollTop = 0));
+
+    await page.keyboard.press("Control+k");
+    const switcher = page.getByRole("dialog", { name: "Search" });
+    await switcher.getByRole("combobox", { name: "Chat, project, or message" }).fill("Endpoint examples");
+    await expect(switcher.getByRole("option").first()).toContainText("Endpoint examples");
+    await switcher.getByRole("combobox", { name: "Chat, project, or message" }).press("Enter");
+
+    await expect(page.getByRole("main", { name: "Endpoint examples" })).toBeVisible();
+    await settled(page);
+    const listBox = (await page.locator(".sidebar__list").boundingBox())!;
+    const headerBox = (await docsGroup.locator(".project").boundingBox())!;
+    const targetRow = row(page, "Endpoint examples");
+    await expect(targetRow).toBeVisible();
+    const rowBox = (await targetRow.boundingBox())!;
+    expect(Math.abs(headerBox.y - listBox.y)).toBeLessThan(3);
+    expect(rowBox.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height - 1);
+    expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(listBox.y + listBox.height + 2);
+  });
+
+  test("Cmd+K ranks non-muted agents above muted ones in empty-query and on equally good matches", async ({ page }) => {
+    await open(page, "#/topic/t4");
+    // Empty query: Resumed audit (t6, newest activity at now-1m) is muted so unmuted chats rank above it.
+    await page.keyboard.press("Control+k");
+    const switcher = page.getByRole("dialog", { name: "Search" });
+    const titles = () => switcher.getByRole("option").locator(".switcher__title").allTextContents();
+    await expect.poll(async () => {
+      const list = await titles();
+      return list.indexOf("Release notes") < list.indexOf("Resumed audit");
+    }).toBe(true);
+
+    // Equal-tier query ("lead"): muted API reference lead (t13) gets a fresh message yet ranks below unmuted Docs lead & Billing lead.
+    await page.keyboard.press("Escape");
+    await fetch(`${MOCK}/say?topic=t13&text=${encodeURIComponent("Ping")}`);
+    await page.keyboard.press("Control+k");
+    await switcher.getByRole("combobox", { name: "Chat, project, or message" }).fill("lead");
+    await expect.poll(async () => {
+      const list = await titles();
+      return list.includes("API reference lead")
+        && list.indexOf("Docs lead") < list.indexOf("API reference lead")
+        && list.indexOf("Billing lead") < list.indexOf("API reference lead");
+    }).toBe(true);
+    await page.keyboard.press("Escape");
   });
 
   test("the old Alt keys and the leader are gone: M goes to the Master alone", async ({ page }) => {

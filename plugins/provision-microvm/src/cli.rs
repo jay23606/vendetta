@@ -181,6 +181,10 @@ fn boot_args(arguments: &[String]) -> Result<(PathBuf, String)> {
     }
 }
 
+pub(crate) fn host_loopback(machine: &Machine) -> bool {
+    machine.kind == machine::Kind::Host && machine.host_loopback.unwrap_or(true)
+}
+
 fn run_boot(dir: &Path, name: &str) -> Result<i32> {
     let layout = Layout::new(dir);
     let machine = Machine::read(&layout, machine::valid_name(name)?)?;
@@ -189,8 +193,10 @@ fn run_boot(dir: &Path, name: &str) -> Result<i32> {
     let mut passt = if machine.network {
         Some(
             Command::new(&passt_path)
-                .args(["--vhost-user", "--foreground", "--quiet", "--socket"])
-                .arg(machine.passt_socket())
+                .args(vendetta_vm::net::passt_args(
+                    &machine.passt_socket(),
+                    host_loopback(&machine),
+                ))
                 .spawn()
                 .context("Start passt")?,
         )

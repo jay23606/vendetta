@@ -15,7 +15,7 @@ final class AgentCardTests: XCTestCase {
         WireOverviewAgent(
             id: "h", title: "T", provider: "claude", project: "p", state: state, detail: detail, updated_ms: 0, topic: nil,
             conversation_key: "c", kept: false, ephemeral: false, deletes_ms: nil, sandbox: nil, declared: nil, shared: nil, peek: peek,
-            todo: nil, schedule: nil)
+            todo: nil, schedule: nil, muted: nil, last_reply_ms: nil)
     }
 
     func testACardsLineIsTheLastReplyWhenReadyAndMonoForACall() {

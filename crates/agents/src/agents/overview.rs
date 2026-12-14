@@ -68,11 +68,6 @@ pub fn build(
     let mut attention = section(&["question", "approval"]);
     let mut running = section(&["running", "starting", "team_working"]);
     let mut ready = section(&["limited", "idle", "unknown"]);
-    // The longest wait first; the newest activity first otherwise.
-    attention.sort_by_key(|agent| agent.updated_ms);
-    for list in [&mut running, &mut ready] {
-        list.sort_by_key(|agent| std::cmp::Reverse(agent.updated_ms));
-    }
     let mut ended: Vec<OverviewAgent> = history["entries"]
         .as_array()
         .into_iter()
@@ -115,6 +110,7 @@ pub fn build(
     ended.sort_by_key(|entry| std::cmp::Reverse(entry.updated_ms));
     ended.truncate(ENDED_LIMIT);
     for list in [&mut attention, &mut running, &mut ready, &mut ended] {
+        sort_list(list);
         for agent in list.iter_mut().filter(|agent| agent.master) {
             agent.title = "Master".into();
         }
@@ -131,6 +127,46 @@ pub fn build(
         tasks,
         project_files: Vec::new(),
         replaced_binary: None,
+    }
+}
+
+fn sort_key(agent: &OverviewAgent) -> (std::cmp::Reverse<i64>, std::cmp::Reverse<i64>, &str) {
+    let key = if agent.conversation_key.is_empty() {
+        agent.id.as_str()
+    } else {
+        agent.conversation_key.as_str()
+    };
+    let last_reply_ms = agent.last_reply_ms.filter(|ts| *ts > 0).or_else(|| {
+        let peek = agent.peek.as_ref()?;
+        vendetta_protocol::overview::reply_ms_from_peek(
+            &agent.state,
+            peek.iter()
+                .map(|m| (m.owner, m.response, m.text.as_str(), m.ts_ms)),
+        )
+    });
+    vendetta_protocol::overview::order_key(
+        &agent.state,
+        last_reply_ms,
+        agent.peek.is_some(),
+        agent.updated_ms,
+        key,
+    )
+}
+
+fn sort_list(list: &mut [OverviewAgent]) {
+    list.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
+}
+
+/// Sorts each overview lane by last reply/finished turn, newest first,
+/// breaking ties by last activity (`updated_ms`), newest first.
+pub fn sort(dashboard: &mut Dashboard) {
+    for list in [
+        &mut dashboard.attention,
+        &mut dashboard.running,
+        &mut dashboard.ready,
+        &mut dashboard.ended,
+    ] {
+        sort_list(list);
     }
 }
 
@@ -410,10 +446,10 @@ mod tests {
         let ids = |list: &[OverviewAgent]| -> Vec<String> {
             list.iter().map(|item| item.id.clone()).collect()
         };
-        assert_eq!(ids(&overview.attention), ["approval-early", "asked-late"]);
-        assert_eq!(overview.attention[0].title, "Master");
-        assert_eq!(overview.attention[1].title, "asked-late");
-        assert_eq!(overview.attention[1].state, "question");
+        assert_eq!(ids(&overview.attention), ["asked-late", "approval-early"]);
+        assert_eq!(overview.attention[0].title, "asked-late");
+        assert_eq!(overview.attention[0].state, "question");
+        assert_eq!(overview.attention[1].title, "Master");
         assert_eq!(ids(&overview.running), ["running", "lead", "loading"]);
         assert_eq!(overview.running[0].detail, "");
         assert_eq!(overview.running[1].state, "team_working");
@@ -492,5 +528,106 @@ mod tests {
         assert_eq!(schedules.problems[0].schedule.id, "failed");
         assert_eq!(schedules.problems[0].status, "failed");
         assert_eq!(schedules.problems.len(), 1);
+    }
+
+    #[test]
+    fn agents_sort_by_last_reply_newest_first_without_jumping_on_activity() {
+        use vendetta_protocol::rpc::overview::PeekMessage;
+        let msg = |owner: bool, response: bool, text: &str, ts_ms: i64| PeekMessage {
+            owner,
+            response,
+            text: text.into(),
+            ts_ms,
+        };
+        let mut earlier_reply_later_poll = OverviewAgent {
+            id: "earlier".into(),
+            conversation_key: "c-earlier".into(),
+            state: "idle".into(),
+            updated_ms: 900,
+            peek: Some(vec![msg(false, false, "First reply", 100)]),
+            ..OverviewAgent::default()
+        };
+        let newer_reply = OverviewAgent {
+            id: "newer".into(),
+            conversation_key: "c-newer".into(),
+            state: "idle".into(),
+            updated_ms: 200,
+            peek: Some(vec![msg(false, false, "Newer reply", 200)]),
+            ..OverviewAgent::default()
+        };
+        let fresh_no_reply = OverviewAgent {
+            id: "fresh".into(),
+            conversation_key: "c-fresh".into(),
+            state: "idle".into(),
+            updated_ms: 1_000,
+            peek: Some(vec![msg(true, false, "Starting prompt", 1_000)]),
+            ..OverviewAgent::default()
+        };
+        let tied_a = OverviewAgent {
+            id: "tied-a".into(),
+            conversation_key: "c-tied-a".into(),
+            state: "idle".into(),
+            updated_ms: 300,
+            peek: Some(vec![msg(false, false, "Tied A", 150)]),
+            ..OverviewAgent::default()
+        };
+        let tied_b = OverviewAgent {
+            id: "tied-b".into(),
+            conversation_key: "c-tied-b".into(),
+            state: "idle".into(),
+            updated_ms: 350,
+            peek: Some(vec![msg(false, false, "Tied B", 150)]),
+            ..OverviewAgent::default()
+        };
+        let mut working_with_step = OverviewAgent {
+            id: "working-step".into(),
+            conversation_key: "c-working-step".into(),
+            state: "running".into(),
+            updated_ms: 800,
+            last_reply_ms: Some(120),
+            // Intermediate response while running must not jump ahead of newer final reply.
+            peek: Some(vec![msg(false, true, "Running tool...", 800)]),
+            ..OverviewAgent::default()
+        };
+        let working_newer_reply = OverviewAgent {
+            id: "working-newer".into(),
+            conversation_key: "c-working-newer".into(),
+            state: "running".into(),
+            updated_ms: 400,
+            peek: Some(vec![
+                msg(false, false, "Done with part 1", 300),
+                msg(true, false, "Now do part 2", 400),
+            ]),
+            ..OverviewAgent::default()
+        };
+        let mut dashboard = Dashboard {
+            ready: vec![
+                earlier_reply_later_poll.clone(),
+                fresh_no_reply,
+                tied_a,
+                tied_b,
+                newer_reply,
+            ],
+            running: vec![working_with_step.clone(), working_newer_reply],
+            ..Dashboard::default()
+        };
+        sort(&mut dashboard);
+        let ready_ids: Vec<&str> = dashboard.ready.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ready_ids, ["newer", "tied-b", "tied-a", "earlier", "fresh"]);
+        let running_ids: Vec<&str> = dashboard.running.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(running_ids, ["working-newer", "working-step"]);
+
+        // Once a new final reply lands, that agent moves to the top.
+        earlier_reply_later_poll.peek = Some(vec![msg(false, false, "Updated reply", 500)]);
+        dashboard.ready[3] = earlier_reply_later_poll;
+        sort(&mut dashboard);
+        assert_eq!(dashboard.ready[0].id, "earlier");
+
+        // Intermediate response while working doesn't jump; final reply does.
+        working_with_step.peek = Some(vec![msg(false, false, "Finished turn", 950)]);
+        working_with_step.last_reply_ms = Some(950);
+        dashboard.running[1] = working_with_step;
+        sort(&mut dashboard);
+        assert_eq!(dashboard.running[0].id, "working-step");
     }
 }

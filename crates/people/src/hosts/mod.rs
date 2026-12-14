@@ -366,14 +366,8 @@ pub fn create(args: HostCreate) -> Result<Job> {
     Ok(job)
 }
 
-/// The coordinator's URL as the VM reaches it. A coordinator listens on
-/// loopback; one on this host is reached from the VM through passt, which
-/// gives the guest this host's default gateway and takes the guest's
-/// connections to it to this host's loopback.
-fn guest_url(url: &str, gateway: Option<std::net::Ipv4Addr>) -> Result<String> {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return Ok(url.to_owned());
-    };
+fn parse_url(url: &str) -> Option<(&str, &str, Option<&str>, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
     let authority_end = rest.find('/').unwrap_or(rest.len());
     let (authority, path) = rest.split_at(authority_end);
     let (host, port) = match authority.rsplit_once(':') {
@@ -382,28 +376,53 @@ fn guest_url(url: &str, gateway: Option<std::net::Ipv4Addr>) -> Result<String> {
         }
         _ => (authority, None),
     };
+    Some((scheme, host, port, path))
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host == "localhost"
+        || host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+/// Whether `[coordinator] url` listens on this host's IPv4 loopback.
+fn coordinator_loopback(config: &vendetta_base::config::Config) -> bool {
+    config
+        .coordinator
+        .as_ref()
+        .and_then(|coordinator| parse_url(&coordinator.url))
+        .is_some_and(|(_, host, _, _)| is_loopback_host(host))
+}
+
+/// The coordinator's URL as the VM reaches it, and whether that is through
+/// this host's loopback. A coordinator listens on loopback; one on this host
+/// is reached from the VM through passt, which gives the guest this host's
+/// default gateway and, for such a host only, takes the guest's connections
+/// to it to this host's loopback.
+fn guest_url(url: &str, gateway: Option<std::net::Ipv4Addr>) -> Result<(String, bool)> {
+    let Some((scheme, host, port, path)) = parse_url(url) else {
+        return Ok((url.to_owned(), false));
+    };
     // passt maps the IPv4 gateway to 127.0.0.1, never to ::1.
     if host == "[::1]" {
         bail!(
             "{HOST_NEEDS_COORDINATOR}: the coordinator is at {url}, which a VM cannot reach; give it a 127.0.0.1 address"
         );
     }
-    let loopback = host == "localhost"
-        || host
-            .parse::<std::net::Ipv4Addr>()
-            .is_ok_and(|address| address.is_loopback());
-    if !loopback {
-        return Ok(url.to_owned());
+    if !is_loopback_host(host) {
+        return Ok((url.to_owned(), false));
     }
     let gateway = gateway.with_context(|| {
         format!(
             "{HOST_NEEDS_COORDINATOR}: the coordinator is at {url} on this host, which a VM reaches through this host's default gateway, and there is none"
         )
     })?;
-    Ok(match port {
+    let url = match port {
         Some(port) => format!("{scheme}://{gateway}:{port}{path}"),
         None => format!("{scheme}://{gateway}{path}"),
-    })
+    };
+    Ok((url, true))
 }
 
 /// The IPv4 default gateway in `/proc/net/route`'s text.
@@ -437,7 +456,7 @@ fn make(
         .as_ref()
         .map(|coordinator| coordinator.url.clone())
         .with_context(|| format!("{HOST_NEEDS_COORDINATOR}: no [coordinator] url"))?;
-    let url = guest_url(
+    let (url, host_loopback) = guest_url(
         &url,
         std::fs::read_to_string("/proc/net/route")
             .ok()
@@ -466,6 +485,7 @@ fn make(
             worker_name: name.to_owned(),
             tags: made.tags.clone(),
         },
+        host_loopback,
     )?;
     step("boot");
     step("enroll");
@@ -488,6 +508,7 @@ fn create_vm(
     made: &made::Made,
     image: String,
     enroll: Enroll,
+    host_loopback: bool,
 ) -> Result<()> {
     made::update(state, |records| {
         records.insert(name.to_owned(), made.clone());
@@ -501,6 +522,7 @@ fn create_vm(
         disk: made.disk.clone(),
         config: guest_config(&made.kind, &made.tags),
         enroll,
+        host_loopback,
     };
     let created = driver.host::<Value>(HostRequest::Create { spec }, CREATE_DEADLINE);
     if let Err(error) = created {
@@ -599,12 +621,18 @@ pub fn start(name: &str) -> Result<Job> {
     require_admin("host_start")?;
     refuse_busy(name)?;
     let (context, made) = record(name)?;
+    let host_loopback = coordinator_loopback(&context.config);
     let job = jobs::begin(Kind::HostStart, None, name, &START_STEPS)?;
     let host = name.to_owned();
     run_job(&job, host.clone(), move |step| {
         step("start");
-        vms::driver(context.vms(), &made.kind)?
-            .host::<Value>(HostRequest::Start { name: host.clone() }, CREATE_DEADLINE)?;
+        vms::driver(context.vms(), &made.kind)?.host::<Value>(
+            HostRequest::Start {
+                name: host.clone(),
+                host_loopback,
+            },
+            CREATE_DEADLINE,
+        )?;
         if made.worker_id.is_some() && vendetta_base::link::linked() {
             linked(&host, step)?;
         }
@@ -690,6 +718,7 @@ pub fn update(name: &str) -> Result<Job> {
     refuse_busy(name)?;
     let (context, made) = record(name)?;
     refuse_running_agents(name, &made)?;
+    let host_loopback = coordinator_loopback(&context.config);
     let job = jobs::begin(Kind::HostUpdate, None, name, &UPDATE_STEPS)?;
     let host = name.to_owned();
     run_job(&job, host.clone(), move |step| {
@@ -714,7 +743,13 @@ pub fn update(name: &str) -> Result<Job> {
         )?;
         step("start");
         if running {
-            driver.host::<Value>(HostRequest::Start { name: host }, CREATE_DEADLINE)?;
+            driver.host::<Value>(
+                HostRequest::Start {
+                    name: host,
+                    host_loopback,
+                },
+                CREATE_DEADLINE,
+            )?;
         }
         Ok(None)
     })?;

@@ -137,7 +137,7 @@
       },
       "tui": {
        "level": "full",
-       "how": "`f` filters, `/` search, `t` All agents vs Top level, `c` cycles provider view in the tree"
+       "how": "`f` filters, `/` search, `t` Hide muted vs Show muted, `c` cycles provider view in the tree"
       },
       "chat": {
        "level": "no",
@@ -2112,7 +2112,7 @@
       },
       "tui": {
        "level": "full",
-       "how": "Space folds (`▸3`); `↳ Lead, Docs +1` tags; overview Top level tree"
+       "how": "Space folds (`▸3`); `↳ Lead, Docs +1` tags; overview team tree"
       },
       "chat": {
        "level": "partial",

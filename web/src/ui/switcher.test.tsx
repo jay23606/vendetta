@@ -42,7 +42,7 @@ test("a project is listed, opens its page, and unfolds in the chat list", async 
   await user.keyboard("{Enter}");
   await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
   await screen.findByRole("main", { name: "acme-art.shop" });
-  await waitFor(() => expect(document.querySelector('.sidebar .project[data-project="acme-art.shop"] .project__toggle')).toHaveAttribute("aria-current", "page"));
+  await waitFor(() => expect(document.querySelector('.sidebar .project[data-project="acme-art.shop"]')).toHaveClass("is-current"));
   await waitFor(() => row("Checkout copy"));
   // Visited, it is listed first with nothing typed, after the one shown now.
   await open(user);
@@ -65,17 +65,6 @@ test("a chat opened inside a folded project and team is shown selected in the li
   await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-selected"));
 });
 
-test("the projects layout enters the shown chat's project", async () => {
-  const { user } = await openApp("#/topic/t4", { prefs: { chatsLayout: JSON.stringify("projects") } });
-  await waitFor(() => expect(row("Checkout copy")).toHaveClass("is-selected"));
-  await open(user);
-  await user.keyboard("web client");
-  await waitFor(() => expect(titles()[0]).toBe("Web client parity"));
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(row("Web client parity")).toHaveClass("is-selected"));
-  expect(absent("Checkout copy")).toBe(true);
-});
-
 const { getItem, setItem } = Storage.prototype;
 afterEach(() => Object.assign(Storage.prototype, { getItem, setItem }));
 
@@ -92,4 +81,26 @@ test("the switcher works with storage that throws", async () => {
   await openRow(user, "Checkout copy");
   await open(user);
   await waitFor(() => expect(titles().slice(0, 2)).toEqual(["Product photos", "Checkout copy"]));
+});
+
+test("a Cmd+K jump whose row the sidebar cannot find still marks the jump done so History stays open", async () => {
+  const { user } = await openApp("#/topic/t4");
+  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await user.type(screen.getByRole("searchbox", { name: "Search chats" }), "zzzz-no-match");
+  expect(absent("Web client parity")).toBe(true);
+
+  await open(user);
+  await user.keyboard("web client");
+  await waitFor(() => expect(titles()[0]).toBe("Web client parity"));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
+  expect(absent("Web client parity")).toBe(true);
+
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  await user.click(screen.getByRole("radio", { name: "History" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "History" })).toBeChecked());
+  // Give the effect a chance to run and snap back if the jump were still pending.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(screen.getByRole("radio", { name: "History" })).toBeChecked();
 });

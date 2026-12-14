@@ -99,7 +99,12 @@ struct PictureImage<Placeholder: View>: View {
             if let url, let image = Thumbnails.image(url, pixels: Self.pixels) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                placeholder
+                // Something to draw while it loads, though the placeholder be empty (a ring
+                // carries the state): with nothing drawn, the loader's task never runs.
+                ZStack {
+                    Color.clear
+                    placeholder
+                }
             }
         }
     }

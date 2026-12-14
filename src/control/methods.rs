@@ -289,6 +289,9 @@ pub(crate) struct Control {
     /// The overview's peeks at live agents' transcripts by agent handle, or
     /// when one was last not found.
     peeks: HashMap<String, Result<transcripts::Peek, std::time::Instant>>,
+    /// Newest seen final reply timestamp per agent (`lane_key`), kept so
+    /// subsequent prompts/tool steps don't lose the reply sort position.
+    last_replies: HashMap<String, i64>,
     resumed: std::collections::HashSet<String>,
     next: u64,
     namespace: String,
@@ -616,6 +619,7 @@ impl Control {
             archive_ids: HashMap::new(),
             transcript_paths: HashMap::new(),
             peeks: HashMap::new(),
+            last_replies: HashMap::new(),
             resumed: std::collections::HashSet::new(),
             next: 0,
             namespace,
@@ -2787,7 +2791,7 @@ impl Control {
             None if !vendetta_agents::agents::lifecycle::orphaned(key)?.is_empty() => {
                 key.to_owned()
             }
-            None => bail!("Unknown agent {key}"),
+            None => bail!("unknown_agent: Unknown agent {key}"),
         };
         if let Some(caller) = &caller {
             if !teams.manages(caller, &conversation) {
@@ -3487,15 +3491,6 @@ impl Control {
                 &identity.session_id,
             )
         };
-        let held: Vec<(String, u32)> = self
-            .agents
-            .iter()
-            .filter(|(_, identity)| key(identity) == conversation)
-            .map(|(id, identity)| (id.clone(), identity.pid))
-            .collect();
-        if let Some(found) = held.into_iter().find(|(id, _)| self.still(id).is_ok()) {
-            return Some(found);
-        }
         let (panes, unplaced) = match self.recent_scan(recent_read()) {
             Some(scan) => (scan.panes.clone(), scan.unplaced.clone()),
             None => {
@@ -3503,6 +3498,18 @@ impl Control {
                 (panes, self.unplaced.clone())
             }
         };
+        // A held handle only while a scan still shows it whole: after /clear
+        // or /resume its process lives on under another session.
+        let held = self.agents.iter().find(|(_, identity)| {
+            key(identity) == conversation
+                && Self::find(identity, &panes, &unplaced).is_ok_and(|found| found.is_some())
+        });
+        if let Some((id, identity)) = held {
+            let found = (id.clone(), identity.pid);
+            if self.still(&found.0).is_ok() {
+                return Some(found);
+            }
+        }
         // Only the agents the key can name cost a read of their processes.
         let named = vendetta_protocol::conversation_identity(conversation);
         let pid = process_identity(conversation).map(|(_, _, pid, _)| pid);
@@ -3816,6 +3823,11 @@ impl Control {
                 && inspection
                     .as_ref()
                     .is_some_and(|inspection| inspection.text_supported));
+        // What holds an idle prompt and decides nothing (agy's feedback
+        // survey) is cleared by its harness's key first.
+        if !native {
+            vendetta_agents::agents::dialogs::clear_prompt(&agent, pane.as_ref(), &*self.terminals);
+        }
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree); native input goes.
         if !native
@@ -4564,12 +4576,18 @@ impl Control {
         for agents in lists {
             for agent in agents.iter_mut() {
                 let id = agent.id.clone();
+                let reply_key = if agent.conversation_key.is_empty() {
+                    id.clone()
+                } else {
+                    agent.conversation_key.clone()
+                };
                 let cached = self.peeks.remove(&id);
                 // A transcript not found is searched for again only after a while.
                 if let Some(Err(missed)) = cached
                     && missed.elapsed() < PEEK_RETRY
                 {
                     peeks.insert(id, Err(missed));
+                    agent.last_reply_ms = self.last_replies.get(&reply_key).copied();
                     continue;
                 }
                 let found = self
@@ -4584,8 +4602,28 @@ impl Control {
                     });
                 let Ok(Some(peek)) = found else {
                     peeks.insert(id, Err(std::time::Instant::now()));
+                    agent.last_reply_ms = self.last_replies.get(&reply_key).copied();
                     continue;
                 };
+                let final_reply = peek
+                    .messages
+                    .iter()
+                    .filter(|m| !m.owner && !m.response && !m.text.trim().is_empty() && m.ts_ms > 0)
+                    .map(|m| m.ts_ms)
+                    .next_back();
+                if let Some(ts) = final_reply {
+                    self.last_replies.insert(reply_key, ts);
+                    agent.last_reply_ms = Some(ts);
+                } else if let Some(&ts) = self.last_replies.get(&reply_key) {
+                    agent.last_reply_ms = Some(ts);
+                } else {
+                    agent.last_reply_ms = vendetta_protocol::overview::reply_ms_from_peek(
+                        &agent.state,
+                        peek.messages
+                            .iter()
+                            .map(|m| (m.owner, m.response, m.text.as_str(), m.ts_ms)),
+                    );
+                }
                 agent.peek = Some(
                     peek.messages
                         .iter()
@@ -4731,6 +4769,10 @@ impl Control {
     }
 
     pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        if self.depth == 0 && self.coordinator_link {
+            use crate::control::load;
+            load::count(load::Count::Answered(load::method(name)));
+        }
         // Only a caller's own call: one the worker makes while serving another stays here.
         if self.depth == 0 && !self.local_only && !self.coordinator_link {
             match crate::worker::fleet::route(self, name, &arguments) {
@@ -4749,6 +4791,7 @@ impl Control {
     /// [`Self::call`] without other workers: this worker's own answer with
     /// its people's and sandboxes', what the fleet route builds on.
     pub(crate) fn call_inner(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        let _within = crate::control::server::Within::enter(name);
         self.depth += 1;
         let result = if self.depth == 1 && !self.local_only && !self.without_peers {
             match vendetta_people::people::peers::route::route(self, name, &arguments) {
@@ -4776,6 +4819,7 @@ impl Control {
     /// This person's own answer, sandboxes merged, without other people's:
     /// what the peers route builds on.
     pub(crate) fn call_local(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        let _within = crate::control::server::Within::enter(name);
         if !self.local_only {
             match vendetta_people::people::admin::route(self, name, &arguments) {
                 Ok(Some(result)) => return Ok(result),
@@ -5131,7 +5175,7 @@ mod resources;
 mod restart;
 mod schedules;
 mod teams;
-pub(crate) use teams::list_order_of;
+pub(crate) use teams::{ListPart, ListReading, list_order_of};
 mod uploads;
 mod workflows;
 

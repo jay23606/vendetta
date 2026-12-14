@@ -55,22 +55,22 @@ struct ProjectView: View {
             ForEach(files) { ProjectFileSection(file: $0) }
                 .listRowBackground(Color.clear)
             Group {
-                // All project chats in one unified list (live and exited together), with manual drag reorder.
+                // All project chats in one unified list (live and exited together), each moved by dragging it among its siblings.
                 if !allRows.isEmpty {
                     Section {
-                        // Each group's rows move only among themselves: pinned, declared, live, exited.
-                        ForEach(TreeSection.reorderRuns(allRows), id: \.first?.id) { run in
-                            ForEach(run) { team($0) }
-                                .onMove { from, to in
-                                    // A declared agent with no chat yet has no place in the order.
-                                    guard run.allSatisfy({ !$0.topic.isPlaceholder }) else { return }
-                                    var ids = run.map(\.id)
-                                    ids.move(fromOffsets: from, toOffset: to)
-                                    Task { await model.reorderAgents(ids) }
-                                }
+                        // A dragged manager's team folds until the drop.
+                        let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
+                        let lines = allRows.flatMap { $0.lines(folded: folds, searching: false) }
+                        let moves = query.trimmingCharacters(in: .whitespaces).isEmpty
+                        ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
+                            // A declared agent with no chat yet has no place in the order.
+                            team(line, folds: folds, siblings: moves ? {
+                                let placeholders = Set(lines.filter(\.topic.isPlaceholder).map(\.row.id))
+                                return TreeSection.siblings(lines, at: at).filter { !placeholders.contains($0) }
+                            } : nil)
                         }
                     } header: {
-                        label("Agents", rows: allRows, counts: true)
+                        label("Agents", rows: allRows, counts: true, first: sharedLine == nil && files.isEmpty)
                             .accessibilityIdentifier("project-agents")
                     }
                 }
@@ -114,6 +114,8 @@ struct ProjectView: View {
         .listStyle(.plain)
         .listSectionSpacing(0)
         .environment(\.defaultMinListHeaderHeight, 0)
+        // The list starts right under the bar.
+        .contentMargins(.top, 0, for: .scrollContent)
         .quietListSurface()
         .navigationTitle(project)
         .modifier(FloatingMenu(items: menuItems, identifier: "project-menu", select: choose))
@@ -236,26 +238,23 @@ struct ProjectView: View {
         .accessibilityIdentifier("project-view")
     }
 
-    /// A chat, and its team's members beneath it, at any depth.
+    /// A chat's line: a manager's with its team's fold, a declared agent's before its chat.
     @ViewBuilder
-    private func team(_ row: TreeRow) -> some View {
-        let folds = FoldedTeams(foldedRaw)
-        ForEach(row.lines(folded: folds, searching: false)) { line in
-            let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id)) {
-                Haptics.select()
-                var folds = FoldedTeams(foldedRaw)
-                folds.toggle(line.row.id)
-                withAnimation(.quietMotion) { foldedRaw = folds.raw }
-            }
-            if line.topic.isPlaceholder {
-                DeclaredAgentRow(topic: line.topic, depth: line.depth, ancestors: line.ancestors, team: fold)
-            } else {
-                ChatListRow(
-                    topic: line.topic, title: line.topic.title, depth: line.depth, ancestors: line.ancestors, team: fold,
-                    managedBy: line.row.managedBy, elsewhere: line.row.elsewhere, pinned: line.row.pinned
-                ) {
-                    stopping = $0
-                }
+    private func team(_ line: TeamLine, folds: FoldedTeams, siblings: (() -> [String])?) -> some View {
+        let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id)) {
+            Haptics.select()
+            var folds = FoldedTeams(foldedRaw)
+            folds.toggle(line.row.id)
+            withAnimation(.quietMotion) { foldedRaw = folds.raw }
+        }
+        if line.topic.isPlaceholder {
+            DeclaredAgentRow(topic: line.topic, depth: line.depth, ancestors: line.ancestors, team: fold)
+        } else {
+            ChatListRow(
+                topic: line.topic, title: line.topic.title, depth: line.depth, ancestors: line.ancestors, team: fold,
+                pinned: line.row.pinned, siblings: siblings
+            ) {
+                stopping = $0
             }
         }
     }
@@ -287,14 +286,15 @@ struct ProjectView: View {
     }
 
     /// A quiet section label: the section's name, its agents by state, and how many.
-    private func label(_ title: String, rows: [TreeRow], counts: Bool = false) -> some View {
+    /// `first`: right under the bar, with little room above.
+    private func label(_ title: String, rows: [TreeRow], counts: Bool = false, first: Bool = false) -> some View {
         let agents = rows.flatMap { [$0.topic] + $0.members }.once
         let byState = counts
             ? AgentState.allCases.filter { $0 != .exited }.map { state in
                 StateCount(state: state, count: agents.filter { $0.state == state }.count)
             }
             : []
-        return SectionLabel(title: title, counts: byState) {
+        return SectionLabel(title: title, counts: byState, above: first ? 4 : Quiet.Metrics.sectionAbove) {
             Text("\(agents.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
         }
         .modifier(QuietHeader())
@@ -416,7 +416,7 @@ struct DeclaredAgentRow: View {
         let agent = model.projectFiles.agent(topic.declared)
         let pending = file?.pending.first { $0.kind == "agent" && $0.id == agent?.id }
         HStack(alignment: .center, spacing: Quiet.Metrics.markGap) {
-            RowMark(state: topic.state, size: depth > 0 ? Quiet.Metrics.markNested : Quiet.Metrics.mark,
+            RowMark(state: topic.state, size: TopicRow.mark(nested: depth > 0, shrunk: false),
                     dimmed: topic.state == .exited, bare: true)
             VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                 HStack(alignment: .center, spacing: 6) {
@@ -437,10 +437,17 @@ struct DeclaredAgentRow: View {
             } else if let file, let pending {
                 ApproveButton(file: file, item: pending)
             }
-            if let team { TeamFoldButton(team: team) }
         }
         .padding(.vertical, Quiet.Metrics.rowPad)
         .frame(minHeight: Quiet.Metrics.row2)
+        .overlay(alignment: .bottom) {
+            if let team {
+                TeamStrip(team: team)
+                    .padding(.leading, TopicRow.mark(nested: depth > 0, shrunk: false) + Quiet.Metrics.markGap)
+                    .padding(.bottom, -8)
+            }
+        }
+        .padding(.bottom, team == nil ? 0 : 8)
         .accessibilityElement(children: .contain)
         .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
         .accessibilityIdentifier("declared-\(agent?.id ?? topic.id)")

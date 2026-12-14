@@ -59,6 +59,7 @@ export const groups: Group[] = [
       ["webhooks", "Webhooks"],
       ["tasks", "Tasks"],
       ["changes", "Changes"],
+      ["usage", "Usage"],
       ["secrets", "Secrets"],
       ["master", "Master, managers, teams"],
       ["workflows", "Workflows"],

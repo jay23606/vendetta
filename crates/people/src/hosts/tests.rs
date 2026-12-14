@@ -167,6 +167,7 @@ fn the_enrollment_code_reaches_the_create_call_alone() {
         &made_vm(),
         "img".into(),
         enroll("CODE-1234"),
+        true,
     )
     .unwrap();
     let calls = std::fs::read_to_string(root.path().join("calls")).unwrap();
@@ -174,6 +175,7 @@ fn the_enrollment_code_reaches_the_create_call_alone() {
     assert_eq!(argv, "host -", "never an argument");
     assert!(request.contains("\"method\":\"create\""), "{request}");
     assert!(request.contains("CODE-1234"), "{request}");
+    assert!(request.contains("\"host_loopback\":true"), "{request}");
     let record = std::fs::read_to_string(state.join("hosts/made.json")).unwrap();
     assert!(!record.contains("CODE-1234"), "{record}");
     assert!(made::read(&state).unwrap().contains_key("lab"));
@@ -192,6 +194,7 @@ fn a_failed_create_keeps_no_record_and_no_code_in_its_error() {
         &made_vm(),
         "img".into(),
         enroll("CODE-1234"),
+        false,
     )
     .unwrap_err();
     let text = format!("{error:#}");
@@ -217,13 +220,22 @@ fn destroy_is_refused_naming_the_running_agents() {
 #[test]
 fn a_coordinator_on_this_host_is_reached_through_the_vms_gateway() {
     let gateway = Some(std::net::Ipv4Addr::new(192, 168, 1, 1));
-    for (url, expected) in [
-        ("http://127.0.0.1:8787", "http://192.168.1.1:8787"),
-        ("http://localhost:8787/x", "http://192.168.1.1:8787/x"),
-        ("https://box.example.ts.net", "https://box.example.ts.net"),
-        ("http://10.0.0.5:8787", "http://10.0.0.5:8787"),
+    // Only a coordinator on this host's loopback gives the VM a way there.
+    for (url, expected, loopback) in [
+        ("http://127.0.0.1:8787", "http://192.168.1.1:8787", true),
+        ("http://localhost:8787/x", "http://192.168.1.1:8787/x", true),
+        (
+            "https://box.example.ts.net",
+            "https://box.example.ts.net",
+            false,
+        ),
+        ("http://10.0.0.5:8787", "http://10.0.0.5:8787", false),
     ] {
-        assert_eq!(super::guest_url(url, gateway).unwrap(), expected, "{url}");
+        assert_eq!(
+            super::guest_url(url, gateway).unwrap(),
+            (expected.to_owned(), loopback),
+            "{url}"
+        );
     }
     // passt takes the IPv4 gateway to 127.0.0.1 only.
     let six = super::guest_url("http://[::1]:8787", gateway).unwrap_err();
@@ -246,6 +258,24 @@ fn a_coordinator_on_this_host_is_reached_through_the_vms_gateway() {
         super::default_gateway("Iface\tDestination\tGateway\n"),
         None
     );
+}
+
+#[test]
+fn coordinator_loopback_matches_the_guest_url_check() {
+    let mut config = vendetta_base::config::Config::default();
+    assert!(!super::coordinator_loopback(&config));
+    for (url, expected) in [
+        ("http://127.0.0.1:8787", true),
+        ("http://localhost:8787/path", true),
+        ("http://127.0.0.5:8787", true),
+        ("https://coordinator.example", false),
+        ("http://10.0.0.5:8787", false),
+        ("http://[::1]:8787", false),
+    ] {
+        config.coordinator =
+            Some(vendetta_base::settings::coordinator::Settings { url: url.into() });
+        assert_eq!(super::coordinator_loopback(&config), expected, "{url}");
+    }
 }
 
 #[test]

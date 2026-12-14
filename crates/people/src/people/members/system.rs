@@ -205,12 +205,32 @@ pub fn listening(table: &str) -> HashSet<u16> {
 
 /// Whether an HTTP server answers on loopback `port`.
 pub(crate) fn endpoint_up(port: u16) -> bool {
+    endpoint_answers(port, Duration::from_secs(1), Duration::from_secs(2))
+}
+
+/// Whether HTTP servers answer on loopback `ports`, asked at once, each
+/// given `within` to connect and as long to answer: a read that a stop
+/// waits on is done well inside it, however many people there are.
+pub(crate) fn endpoints_up(ports: &[u16], within: Duration) -> Vec<bool> {
+    std::thread::scope(|scope| {
+        let probes: Vec<_> = ports
+            .iter()
+            .map(|&port| scope.spawn(move || endpoint_answers(port, within, within)))
+            .collect();
+        probes
+            .into_iter()
+            .map(|probe| probe.join().unwrap_or(false))
+            .collect()
+    })
+}
+
+fn endpoint_answers(port: u16, connect: Duration, answer: Duration) -> bool {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_secs(1)) else {
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, connect) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_read_timeout(Some(answer));
+    let _ = stream.set_write_timeout(Some(answer));
     if stream
         .write_all(b"GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
         .is_err()

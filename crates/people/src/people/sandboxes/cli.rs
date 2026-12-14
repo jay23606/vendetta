@@ -1242,8 +1242,10 @@ pub(super) fn pinned_claude(tag: &str) -> Option<&str> {
 
 /// After an install: the image built again when it is not this install's
 /// (keeping a pinned Claude), then every stopped sandbox on another image
-/// recreated onto it. A running one is named and left alone: its agents may
-/// be working, and only its owner recreates it.
+/// recreated onto it (one whose process is gone counts as stopped). A
+/// running one is named and left alone: its agents may be working, and only
+/// its owner recreates it. A person's left on an old image fails the
+/// refresh, so the admin's `people update` says so.
 fn refresh(context: &Sandboxes) -> Result<()> {
     if context.settings.projects.is_empty() {
         println!("No sandboxes");
@@ -1251,6 +1253,7 @@ fn refresh(context: &Sandboxes) -> Result<()> {
     }
     let images = current_images(context)?;
     let mut failed = Vec::new();
+    let mut old = Vec::new();
     for name in context.settings.projects.keys() {
         let sandbox = context.sandbox(name)?;
         let Some((_, built)) = images.get(&image_runtime(&context.settings, &sandbox)) else {
@@ -1275,14 +1278,94 @@ fn refresh(context: &Sandboxes) -> Result<()> {
                     failed.push(name.clone());
                 }
             }
-            _ => println!(
-                "{name} runs on an old image: recreate it once its agents are done \
-                 (vendetta sandbox recreate {name} --stop)"
-            ),
+            _ => {
+                println!(
+                    "{name} runs on an old image: recreate it once its agents are done \
+                     (vendetta sandbox recreate {name} --stop)"
+                );
+                old.push(name.clone());
+            }
         }
     }
+    let person = vendetta_base::settings::person::is_person();
+    if person && !old.is_empty() {
+        // A person's worker moves its running sandboxes itself once their
+        // agents are done (`updates`): waited for, bounded.
+        let within = vendetta_protocol::deadline("PERSON_IMAGE_WAIT", PERSON_IMAGE_WAIT);
+        println!(
+            "Waiting up to {} min for this worker to move {} onto the new image as their agents finish",
+            within.as_secs().div_ceil(60),
+            old.join(", ")
+        );
+        old = wait_moved(
+            old,
+            within,
+            vendetta_protocol::timer("PERSON_IMAGE_POLL", PERSON_IMAGE_POLL),
+            |names| {
+                names
+                    .iter()
+                    .filter(|name| !runs_current(context, &images, name))
+                    .cloned()
+                    .collect()
+            },
+        );
+    }
     super::updates::prune(context);
+    refreshed(&failed, &old, person)
+}
+
+/// How long a person's refresh waits for their worker to move its running
+/// sandboxes onto the new image, and how often it looks.
+const PERSON_IMAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+const PERSON_IMAGE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `old` once `still_old` names none of them, or as it last named them after `within`.
+fn wait_moved(
+    mut old: Vec<String>,
+    within: std::time::Duration,
+    every: std::time::Duration,
+    mut still_old: impl FnMut(&[String]) -> Vec<String>,
+) -> Vec<String> {
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        old = still_old(&old);
+        if old.is_empty() || std::time::Instant::now() >= deadline {
+            return old;
+        }
+        std::thread::sleep(
+            every.min(deadline.saturating_duration_since(std::time::Instant::now())),
+        );
+    }
+}
+
+/// Whether `name`'s container runs this install's image now; one gone or
+/// unreadable is not on an old one.
+fn runs_current(
+    context: &Sandboxes,
+    images: &std::collections::BTreeMap<String, (Sandboxes, Built)>,
+    name: &str,
+) -> bool {
+    let Ok(sandbox) = context.sandbox(name) else {
+        return true;
+    };
+    let Some((_, built)) = images.get(&image_runtime(&context.settings, &sandbox)) else {
+        return true;
+    };
+    match context.owned(&sandbox) {
+        Ok(Some(container)) => context.runs_built(&sandbox, &container, built),
+        Ok(None) | Err(_) => true,
+    }
+}
+
+/// How a refresh ends: failing for any sandbox not recreated, and on a
+/// person's worker for any left on an old image.
+fn refreshed(failed: &[String], old: &[String], person: bool) -> Result<()> {
     ensure!(failed.is_empty(), "Not recreated: {}", failed.join(", "));
+    ensure!(
+        !person || old.is_empty(),
+        "Left on an old image: {} (vendetta sandbox recreate NAME --stop)",
+        old.join(", ")
+    );
     Ok(())
 }
 
@@ -2352,14 +2435,55 @@ pub(super) fn recreate(context: &Sandboxes, sandbox: &Sandbox, stop: bool) -> Re
     // Before anything goes: a missing image would leave no container at all.
     context.images_for(sandbox)?.image()?;
     let _updating = Updating::begin(sandbox)?;
-    if container.status == Status::Running {
-        ensure!(stop, "{} runs: stop it first, or pass --stop", sandbox.name);
-        context.on(sandbox)?.stop(&sandbox.container)?;
-    }
-    context.on(sandbox)?.remove(&sandbox.container, false)?;
+    let running = container.status == Status::Running;
+    ensure!(
+        !running || stop,
+        "{} runs: stop it first, or pass --stop",
+        sandbox.name
+    );
+    let runtime = context.on(sandbox)?;
+    take_down(
+        running,
+        container.lost,
+        || runtime.stop(&sandbox.container),
+        || {
+            context
+                .owned(sandbox)
+                .is_ok_and(|now| now.is_none_or(|now| now.status == Status::Stopped))
+        },
+        || runtime.remove(&sandbox.container, false),
+    )?;
     context.run(sandbox)?;
     println!("Recreated {}", sandbox.name);
     Ok(())
+}
+
+/// A container gone for a recreate, in one go. Its runtime may still call it
+/// running though this host proved its process gone (`lost`, its conmon
+/// killed): then its stop fails ("conmon exited prematurely") yet leaves it
+/// stopped, and only after a stop does the runtime remove it. Nothing else
+/// is stopped unless `running` (the owner's `--stop`): a runtime refusing to
+/// remove one read stopped may run it where this host cannot see.
+fn take_down(
+    running: bool,
+    lost: bool,
+    stop: impl Fn() -> Result<()>,
+    stopped: impl Fn() -> bool,
+    remove: impl Fn() -> Result<()>,
+) -> Result<()> {
+    if running && let Err(error) = stop() {
+        ensure!(stopped(), error);
+    }
+    let Err(refused) = remove() else {
+        return Ok(());
+    };
+    if running || !lost {
+        return Err(refused);
+    }
+    // Its process proven gone, running as its runtime sees it: a stop
+    // settles the runtime's record, whatever it answers.
+    let _ = stop();
+    remove().map_err(|_| refused)
 }
 
 /// Branches in the clone whose commits the owner's repo does not have:
@@ -2542,10 +2666,11 @@ fn update(context: &Sandboxes, sandbox: &Sandbox, reference: Option<&str>) -> Re
 pub fn remove(context: &Sandboxes, sandbox: &Sandbox, purge: bool, force: bool) -> Result<()> {
     let container = context.owned(sandbox)?;
     if purge {
-        // Stopped first, so nothing commits after the check.
+        // Stopped first, so nothing commits after the check: one whose
+        // process is gone too, as its runtime still calls it running.
         if container
             .as_ref()
-            .is_some_and(|container| container.status != Status::Stopped)
+            .is_some_and(|container| container.status != Status::Stopped || container.lost)
         {
             context.on(sandbox)?.stop(&sandbox.container)?;
         }
@@ -2723,6 +2848,85 @@ fn status_print(entries: &[serde_json::Value]) {
 
 #[cfg(test)]
 mod tests {
+
+    /// A person's refresh that leaves a sandbox on an old image fails, so
+    /// the admin's people update does; the admin's own only says so.
+    /// A container whose process is gone goes in one recreate: a stop that
+    /// fails yet leaves it stopped, or a remove the runtime refuses until a
+    /// stop settles it.
+    #[test]
+    fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
+        use std::cell::{Cell, RefCell};
+        let calls = RefCell::new(Vec::new());
+        let settled = Cell::new(false);
+        let stop = || {
+            calls.borrow_mut().push("stop");
+            settled.set(true);
+            anyhow::bail!("conmon exited prematurely")
+        };
+        let remove = || {
+            calls.borrow_mut().push("remove");
+            ensure!(settled.get(), "container is running");
+            Ok(())
+        };
+        // The runtime said running; this host proved its process gone.
+        take_down(false, true, stop, || true, remove).unwrap();
+        assert_eq!(*calls.borrow(), ["remove", "stop", "remove"]);
+        // Read stopped with nothing proven (a runtime in a VM or on another
+        // host): a refused remove is the error, and nothing is stopped.
+        calls.borrow_mut().clear();
+        settled.set(false);
+        let refused = take_down(false, false, stop, || true, remove).unwrap_err();
+        assert_eq!(refused.to_string(), "container is running");
+        assert_eq!(*calls.borrow(), ["remove"]);
+        // Running as both see it, with --stop: its failed stop left it stopped.
+        calls.borrow_mut().clear();
+        take_down(true, false, stop, || settled.get(), remove).unwrap();
+        assert_eq!(*calls.borrow(), ["stop", "remove"]);
+        // A stop that failed and left it running is the error.
+        let still = take_down(
+            true,
+            false,
+            || anyhow::bail!("refused"),
+            || false,
+            || Ok(()),
+        );
+        assert_eq!(still.unwrap_err().to_string(), "refused");
+    }
+
+    #[test]
+    fn a_persons_refresh_waits_for_their_worker_to_move_its_sandboxes() {
+        use std::time::Duration;
+        let old = vec!["chats".to_owned(), "shop".to_owned()];
+        // Moved one at a time: done once neither is left.
+        let mut looks = 0;
+        let left = wait_moved(
+            old.clone(),
+            Duration::from_secs(5),
+            Duration::ZERO,
+            |names| {
+                looks += 1;
+                names.iter().skip(1).cloned().collect()
+            },
+        );
+        assert!(left.is_empty());
+        assert_eq!(looks, 2);
+        // Never moved: what is left once the wait is over.
+        let left = wait_moved(old.clone(), Duration::ZERO, Duration::ZERO, |names| {
+            names.to_vec()
+        });
+        assert_eq!(left, old);
+    }
+
+    #[test]
+    fn a_persons_sandbox_left_on_an_old_image_fails_the_refresh() {
+        let old = vec!["chats".to_owned()];
+        assert!(refreshed(&[], &[], true).is_ok());
+        assert!(refreshed(&[], &old, false).is_ok());
+        let error = refreshed(&[], &old, true).unwrap_err().to_string();
+        assert!(error.contains("chats"), "{error}");
+        assert!(refreshed(&old, &[], false).is_err());
+    }
 
     #[test]
     fn only_a_runtime_refusing_the_images_files_is_checked_again() {

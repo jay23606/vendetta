@@ -30,18 +30,22 @@ then exited ones; a new agent shows at the top of its group. Rows stay put as me
 arrive and states change: only pinning, reordering, and an agent starting, exiting, being
 created, or deleted move one. Pin or unpin a project or a chat from its menu; pins are the
 same on every device and in the chooser. On the web, Edit pins in the More menu reorders
-pinned projects, and a dragged chat moves only among its group's rows: a dragged manager
+pinned projects. A dragged chat moves only among its group's rows: a dragged manager
 moves among its peers with its team folded, and while dragging every row shows only its
-picture and title. A project stays listed once all its chats are gone; open it to see its
-history and start a New Agent there. A manager's team folds under it (the team button at
-the end of its row), remembered on the device; folded, it marks any member waiting on a
-question or approval. A member of several managers shows beneath each. On the iPhone, a
-member's row names its other managers ("also Docs lead"); tapping the mark opens that
-manager's chat.
+picture and title. Clicking a project's header opens it (on the web, expanding its rows, or
+folding and unfolding the open project on another click); its chevron folds or unfolds it on
+its own. A project stays listed once all its chats are gone; open it to see its
+history and start a New Agent there. A manager's team folds under it: tap the thin strip
+under its row, remembered on the device. Folded, the strip ends with its members' counts
+by state, as a project's header counts its agents. A member of several managers shows beneath each.
 
-On the web each chat's row is one line: its picture, whose corner shows the state, its
-title, and at the end its unread count, a bell when muted, and its harness and host as
-icons (named on hover). Its menu and its chat hold the rest.
+Each chat's row is one line: its picture, its title, and at the end its unread count and its
+host's icon (dimmed when out of reach or its sandbox is down). A ring around the picture
+shows its state in the state's colour, and a small chip at its bottom corner its harness's
+logo. A muted chat's picture is dimmed. Its menu and its chat hold the rest. A chat's top
+bar shows its avatar the same way, its host at the end of its name, and below, its state
+and, for a manager, its team's counts by state. On the web, opening a chat from Cmd+K scrolls its project to the top
+of the list with the chat below it, and Cmd+K lists chats that aren't muted first.
 
 On the iPhone and iPad, the home screen's and a project's options sit behind one round
 button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
@@ -73,7 +77,7 @@ bubble says what the agent did with it:
 
 - **Waiting**: the agent has not taken it yet, as while Claude holds it for its running
   turn. While a Claude or omp agent works, **Send now** stops the turn and sends what waits
-  as its next turn; if the turn took the message meanwhile, it goes on with it. A message sent while a question is open waits for the answer. While
+  as its next turn; if the turn took the message meanwhile, it goes on with it, and if it took an earlier one, this one goes when the turn ends. A message sent while a question is open waits for the answer. While
   it can still be kept from the agent, **Cancel** takes it back.
 - **Read**: it started a turn or joined the running one.
 - **Not delivered**: the agent will never read it, as when Escape in Claude's terminal

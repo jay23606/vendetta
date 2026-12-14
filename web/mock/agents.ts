@@ -220,29 +220,77 @@ export function peekOf(e: J): J[] {
 /** Projects with live agents, as the worker gives them their first colours. */
 const liveProjects = () => [...new Set(historyEntries().filter((e) => e.state !== "exited").map((e) => e.project))];
 
+/** Newest non-owner completed reply timestamp from an agent's `peek`, matching `vendetta_protocol::overview::reply_ms_from_peek`. */
+function replyMsFromPeek(state: string, peek: J[]): number | undefined {
+  for (let i = peek.length - 1; i >= 0; i--) {
+    const m = peek[i];
+    if (!m.owner && !m.response && String(m.text ?? "").trim() && (m.ts_ms ?? 0) > 0) return m.ts_ms;
+  }
+  if (state === "running" || state === "starting" || state === "team_working") return undefined;
+  for (let i = peek.length - 1; i >= 0; i--) {
+    const m = peek[i];
+    if (!m.owner && String(m.text ?? "").trim() && (m.ts_ms ?? 0) > 0) return m.ts_ms;
+  }
+  return undefined;
+}
+
+/** Sorts an overview lane newest last reply / finished turn first, ties broken by `updated_ms` then key. */
+function sortByLastReply(list: J[]): J[] {
+  const rank = (a: J): number => {
+    const state = String(a.state ?? "");
+    const reply = typeof a.last_reply_ms === "number" && a.last_reply_ms > 0 ? a.last_reply_ms : undefined;
+    const updated = Number(a.updated_ms ?? 0);
+    if (state === "question" || state === "approval") return Math.max(reply ?? 0, updated);
+    if (state === "exited") return reply ?? updated;
+    if (state === "running" || state === "starting" || state === "team_working") return reply ?? 0;
+    return reply !== undefined ? reply : a.peek?.length ? 0 : updated;
+  };
+  return list.sort((a, b) => {
+    const dReply = rank(b) - rank(a);
+    if (dReply !== 0) return dReply;
+    const dUpd = Number(b.updated_ms ?? 0) - Number(a.updated_ms ?? 0);
+    if (dUpd !== 0) return dUpd;
+    const ka = String(a.conversation_key || a.id || "");
+    const kb = String(b.conversation_key || b.id || "");
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  });
+}
+
 /** The overview as the server derives it from the same agents, schedules, and tasks. */
 export function overview(): J {
   const entries = historyEntries();
-  const agent = (e: J) => ({
-    id: e.id,
-    title: e.title,
-    provider: e.provider,
-    project: e.project,
-    state: e.state,
-    detail: topics[e.topic]?.detail ?? details[e.state] ?? "",
-    updated_ms: e.updated_ms,
-    topic: e.topic,
-    conversation_key: e.conversation_key,
-    kept: kept.has(e.conversation_key),
-    ephemeral: ephemeral.has(e.conversation_key),
-    ...sandboxOf(e.topic),
-    ...(e.shared ? { shared: e.shared, sandbox: e.sandbox } : {}),
-    ...(e.state !== "exited" && todos[e.topic] ? { todo: todos[e.topic] } : {}),
-    ...(e.state !== "exited" && startedBy[e.topic] ? { schedule: startedBy[e.topic] } : {}),
-  });
-  const peek = peekOf;
+  const agent = (e: J, peek: J[]) => {
+    const last_reply_ms = replyMsFromPeek(e.state, peek);
+    return {
+      id: e.id,
+      title: e.title,
+      provider: e.provider,
+      project: e.project,
+      state: e.state,
+      detail: topics[e.topic]?.detail ?? details[e.state] ?? "",
+      updated_ms: e.updated_ms,
+      ...(last_reply_ms !== undefined ? { last_reply_ms } : {}),
+      ...(e.muted === true ? { muted: true } : {}),
+      topic: e.topic,
+      conversation_key: e.conversation_key,
+      kept: kept.has(e.conversation_key),
+      ephemeral: ephemeral.has(e.conversation_key),
+      ...sandboxOf(e.topic),
+      ...(e.shared ? { shared: e.shared, sandbox: e.sandbox } : {}),
+      ...(e.state !== "exited" && todos[e.topic] ? { todo: todos[e.topic] } : {}),
+      ...(e.state !== "exited" && startedBy[e.topic] ? { schedule: startedBy[e.topic] } : {}),
+    };
+  };
   const live = entries.filter((e) => e.state !== "exited");
-  const pick = (states: string[]) => live.filter((e) => states.includes(e.state)).map((e) => ({ ...agent(e), peek: peek(e) }));
+  const pick = (states: string[]) =>
+    sortByLastReply(
+      live
+        .filter((e) => states.includes(e.state))
+        .map((e) => {
+          const peek = peekOf(e);
+          return { ...agent(e, peek), peek };
+        }),
+    );
   const today = day(0);
   const items = tasks
     .filter((t) => t.status !== "done" && t.status !== "canceled" && !(t.snoozed_until && Date.parse(t.snoozed_until) > Date.now()))
@@ -257,13 +305,18 @@ export function overview(): J {
   const schedule = (r: J) => ({ id: r.schedule.id, provider: r.schedule.provider ?? "codex", project: r.schedule.tmux_session, prompt: r.schedule.prompt, reminder: false, ...(r.schedule.source ? { file: true } : {}) });
   return {
     as_of_ms: Date.now(),
-    attention: pick(["question", "approval"]).sort((a, b) => a.updated_ms - b.updated_ms),
+    attention: pick(["question", "approval"]),
     running: pick(["running", "starting", "team_working"]),
     ready: pick(["idle", "unknown"]),
     // Those that exited in the last day: the fixtures' few, and any chat's agent that exited since.
-    ended: entries
-      .filter((e) => e.id === "history-coach" || e.id === "history-seed" || e.topic === "t10" || (e.state === "exited" && e.topic && stoppedMs[e.topic] > now))
-      .map((e) => ({ ...agent(e), updated_ms: e.topic && stoppedMs[e.topic] > now ? stoppedMs[e.topic] : now - 3 * 3_600_000 })),
+    ended: sortByLastReply(
+      entries
+        .filter((e) => e.id === "history-coach" || e.id === "history-seed" || e.topic === "t10" || (e.state === "exited" && e.topic && stoppedMs[e.topic] > now))
+        .map((e) => {
+          const updated_ms = e.topic && stoppedMs[e.topic] > now ? stoppedMs[e.topic] : now - 3 * 3_600_000;
+          return { ...agent({ ...e, updated_ms }, peekOf(e)), updated_ms };
+        }),
+    ),
     schedules: {
       available: true,
       worker_running: schedulerRunning,

@@ -1006,12 +1006,45 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
             .get(&args.id)
             .context("Agent identity unavailable")?
             .start;
-        match vendetta_agents::agents::interactive::interrupt(&agent, start, args.held) {
+        use vendetta_agents::agents::interactive::{self, SendNow};
+        // Send now names its prompt to a Mod, which tells one still held
+        // from one the turn took.
+        let mut command = None;
+        if let Some(prompt) = &args.held {
+            match control
+                .prompts
+                .as_ref()
+                .map(|prompts| prompts.lock().unwrap().withdrawable(prompt))
+            {
+                Some(Err(vendetta_agents::agents::prompts::NotWithdrawn::Read)) => {
+                    return reject(InputBlockReason::Taken);
+                }
+                Some(Ok((target, held)))
+                    if target.pid == agent.pid
+                        && vendetta_agents::agents::harness::capabilities(
+                            agent.provider.as_str(),
+                        )
+                        .has_mod =>
+                {
+                    command = Some(held);
+                }
+                _ => {}
+            }
+        }
+        let send_now = match (&args.held, &command) {
+            (None, _) => SendNow::No,
+            (Some(_), None) => SendNow::Held,
+            (Some(_), Some(command)) => SendNow::Prompt(command),
+        };
+        match interactive::interrupt(&agent, start, send_now) {
             Ok(()) => {}
-            Err(error) if error.is::<vendetta_agents::agents::interactive::Taken>() => {
+            Err(error) if error.is::<interactive::Taken>() => {
                 return reject(InputBlockReason::Taken);
             }
-            Err(error) if vendetta_agents::agents::interactive::rejected(&error) => {
+            Err(error) if error.is::<interactive::AfterTurn>() => {
+                return reject(InputBlockReason::AfterTurn);
+            }
+            Err(error) if interactive::rejected(&error) => {
                 return reject(InputBlockReason::Unavailable);
             }
             Err(error) => {
@@ -1026,16 +1059,25 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
         let Some(pane) = pane else {
             return reject(InputBlockReason::NoTerminal);
         };
-        let input = control.terminals.pin(&pane)?;
+        use vendetta_agents::agents::screen_input::{self, Stop};
         // A harness that reads its screen types its own stop, key by key
         // (agy: Esc, then its background tasks killed); others take Ctrl+C.
-        if !vendetta_agents::agents::screen_input::interrupt(
+        match screen_input::interrupt(
             &agent,
             &pane,
-            &*control.terminals,
-            &*input,
+            control.terminals.clone(),
+            control.terminals.pin(&pane)?,
         )? {
-            input.key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+            Stop::Sent => {}
+            // Nothing typed: the caller settles at once, nothing uncertain.
+            Stop::Refused(why) => {
+                eprintln!("vendetta: interrupt of {} refused: {why}", args.id);
+                return reject(InputBlockReason::Unavailable);
+            }
+            Stop::Leaves => control
+                .terminals
+                .pin(&pane)?
+                .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?,
         }
     }
     Ok(serde_json::to_value(Interrupted {

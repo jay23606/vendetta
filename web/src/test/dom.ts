@@ -11,8 +11,10 @@ import { createInterface } from "node:readline";
 import { afterAll, afterEach } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
 
-// As Playwright's expect: a wait gives up after 5 s.
-configure({ asyncUtilTimeout: 5000 });
+// A wait gives up after 15 s: the mock answers each request after 400 ms, and a loaded host (a
+// deploy's gate beside other builds) runs a step several times slower than an idle one. Only a
+// failing wait ever takes that long.
+configure({ asyncUtilTimeout: 15_000 });
 
 const mock = spawn("bun", ["mock/server.ts", "--port", "0"], { env: { ...process.env, MOCK_QUIET: "1" }, stdio: ["ignore", "pipe", "inherit"] });
 const port = await new Promise<number>((resolve, reject) => {

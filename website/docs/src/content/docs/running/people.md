@@ -1,7 +1,7 @@
 ---
 title: "People"
 description: "A person is a Vendetta of their own on this host: their own worker, Master, schedules, address, and paired devices, running under your account."
-lastUpdated: 2026-12-09
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -61,7 +61,9 @@ command that failed finishes it; `list` shows an unfinished one as setting up, w
   projects (`home/projects`), and the Claude and git folders of their sandboxes.
 - Their workers: `vendetta-person-schedule@ana` and `vendetta-person-notify@ana`, your
   user units, which run `vendetta person ana …` in their folder. A person runs your
-  installed Vendetta.
+  installed Vendetta. Their sandboxes run in Podman's own scopes, never in these units, so
+  restarting a worker never stops one; `podman-restart.service`, which starts them after a
+  reboot, gets a drop-in (`podman-restart.service.d/vendetta-scopes.conf`) for the same.
 - A config you own (`people/ana/config/vendetta/config.toml`): the next free app port
   from 8744 (`--port`), their address on your tailnet host (this host's, as the
   Tailscale plugin reports it, else your own app address's, or `--tailnet-host`), their
@@ -168,6 +170,20 @@ their projects. Their Chats sandbox stops; their other chats there can be resume
 the old Master's chat shows only in their history. `--master on` starts a new Master in
 their Chats, as `add` does. `[people] master = false` gives no one a Master, or a Chats,
 whatever each person's setting says.
+
+Their Master starts with the harness `[master.start]` names, else one their Chats has a
+login for: Claude when you share only Claude. A `sandbox recreate` or update starts it
+again if it ran.
+
+## Cleaning up their chats
+
+You delete a person's chats from your side, without their device, as the app's Delete does:
+
+```sh
+vendetta person ana agent delete KEY                      # a chat with an agent, gone or not
+vendetta person ana service call app starts '{}'          # their starting and failed chats
+vendetta person ana service call app delete_start '{"topic": "t…"}'
+```
 
 ## Their address
 

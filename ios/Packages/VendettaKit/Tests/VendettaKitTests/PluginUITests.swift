@@ -143,28 +143,30 @@ final class PluginUITests: XCTestCase {
         XCTAssertFalse(UiFilter(query: "  ").narrows)
     }
 
-    func testTopLevelShowsTeamNodesOnlyAndTreesCountTheirMembers() throws {
+    func testMutedToggleHidesMutedNodesAndTreesCountTheirMembers() throws {
         let page = try XCTUnwrap(UiPage.parse(try JSON.parse(
             """
             {"rev": 1, "title": "Overview", "root": "lane", "nodes": {
               "lane": {"kind": "lane", "count": "visible", "children": ["agent:lead", "agent:sub"]},
-              "agent:lead": {"kind": "agent", "agent": {"state": "team_working"}, "facets": {"level": ["top"], "project": ["web"]},
+              "agent:lead": {"kind": "agent", "agent": {"state": "team_working"}, "facets": {"muted": ["show"], "project": ["web"]},
                 "team": ["team:lead:sub"]},
-              "agent:sub": {"kind": "agent", "agent": {"state": "idle"}, "facets": {"project": ["web"]}, "team": ["team:sub:dev"]},
-              "team:lead:sub": {"kind": "agent", "agent": {"state": "idle"}, "only": {"level": ["top"]},
-                "facets": {"project": ["web"]}, "team": ["team:sub:dev"]},
-              "team:sub:dev": {"kind": "agent", "agent": {"state": "running"}, "only": {"level": ["top"]}, "facets": {"project": ["api"]}}
+              "agent:sub": {"kind": "agent", "agent": {"state": "idle"}, "only": {"muted": ["show"]},
+                "facets": {"muted": ["show"], "project": ["web"]}, "team": ["team:sub:dev"]},
+              "team:lead:sub": {"kind": "agent", "agent": {"state": "idle"}, "only": {"muted": ["show"]},
+                "facets": {"muted": ["show"], "project": ["web"]}, "team": ["team:sub:dev"]},
+              "team:sub:dev": {"kind": "agent", "agent": {"state": "running"}, "only": {"muted": ["show"]},
+                "facets": {"muted": ["show"], "project": ["api"]}}
             }}
             """)))
-        let all = page.visible(UiFilter())
-        XCTAssertEqual(all.hidden, ["team:lead:sub", "team:sub:dev"], "team nodes show in Top level alone")
-        XCTAssertEqual(all.counts["lane"], 2)
-        XCTAssertEqual(all.trees["agent:lead"], UiVisible.Tree(members: 2, working: 1, shown: false), "no disclosure in All agents")
-        let top = page.visible(UiFilter(facets: ["level": ["top"]]))
-        XCTAssertEqual(top.hidden, ["agent:sub"])
-        XCTAssertEqual(top.counts["lane"], 1)
-        XCTAssertEqual(top.trees["agent:lead"], UiVisible.Tree(members: 2, working: 1, shown: true))
-        let api = page.visible(UiFilter(facets: ["level": ["top"], "project": ["api"]]))
+        let hideMuted = page.visible(UiFilter())
+        XCTAssertEqual(hideMuted.hidden, ["agent:sub", "team:lead:sub", "team:sub:dev"], "muted nodes stay hidden by default")
+        XCTAssertEqual(hideMuted.counts["lane"], 1)
+        XCTAssertEqual(hideMuted.trees["agent:lead"], UiVisible.Tree(members: 2, working: 1, shown: false), "no disclosure when all members are muted")
+        let showMuted = page.visible(UiFilter(facets: ["muted": ["show"]]))
+        XCTAssertTrue(showMuted.hidden.isEmpty)
+        XCTAssertEqual(showMuted.counts["lane"], 2)
+        XCTAssertEqual(showMuted.trees["agent:lead"], UiVisible.Tree(members: 2, working: 1, shown: true))
+        let api = page.visible(UiFilter(facets: ["muted": ["show"], "project": ["api"]]))
         XCTAssertEqual(api.trees["agent:lead"]?.shown, true, "a member deeper down passes")
         XCTAssertEqual(api.hidden, ["agent:lead", "agent:sub", "team:lead:sub"])
     }

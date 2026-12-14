@@ -98,7 +98,7 @@ test.describe("on a computer", () => {
     await expect(page).toHaveURL(/#\/topic\/t4$/);
   });
 
-  test("Backspace and Alt+← go back: out of a project in the list first, then off the screen", async ({ page }) => {
+  test("Backspace and Alt+← go back off the screen", async ({ page }) => {
     await open(page, "#/settings");
     await page.keyboard.press("Backspace");
     await expect(page).toHaveURL(/#\/$/);
@@ -106,22 +106,6 @@ test.describe("on a computer", () => {
     await expect(page).toHaveURL(/#\/tasks$/);
     await page.keyboard.press("Alt+ArrowLeft");
     await expect(page).toHaveURL(/#\/$/);
-    // The projects layout: a project's key enters it, Backspace leaves it.
-    await page.keyboard.press("p");
-    await expect(page.locator(".sidebar .hinted--layout").getByRole("radio", { name: "Projects" })).toBeChecked();
-    await expect(badges(page).first()).toHaveAttribute("data-key-badge", "1");
-    // vendetta's key, wherever the list puts it.
-    const project = page.locator('.sidebar__list button.row__link[aria-label^="vendetta:"]');
-    for (const k of (await project.getAttribute("data-key-badge"))!) await page.keyboard.press(k.toLowerCase());
-    const back = page.getByRole("button", { name: "Back to projects" });
-    await expect(back).toBeVisible();
-    // Inside, the project's agents are numbered from 1 again.
-    await expect(badges(page).first()).toHaveAttribute("data-key-badge", "1");
-    if (SHOTS) await page.locator(".sidebar").screenshot({ path: `${SHOTS}/project.png` });
-    await page.keyboard.press("Backspace");
-    await expect(back).toHaveCount(0);
-    await page.keyboard.press("u");
-    await expect(page.locator(".sidebar .hinted--layout").getByRole("radio", { name: "Tree" })).toBeChecked();
   });
 
   test("every list numbers its rows 1–9, then A1–A9: a digit opens a row, a page's letter waits for one", async ({ page }) => {

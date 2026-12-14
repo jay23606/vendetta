@@ -851,3 +851,74 @@ fn many_merged_changes_publish_quietly_and_a_refused_page_never_stops_the_plugin
         .unwrap();
     assert_eq!(answered["changes"].as_array().unwrap().len(), MANY + 2);
 }
+
+#[test]
+fn a_pass_over_many_changes_yields_to_the_main_loop_and_keeps_what_it_checked() {
+    let mut rig = rig(tempfile::tempdir().unwrap());
+    let (project, _) = project(&rig.root);
+    let common = project.join(".git");
+    let process = AgentProcess(
+        Command::new("sleep")
+            .arg("60")
+            .current_dir(&project)
+            .spawn()
+            .unwrap(),
+    );
+    rig.set_agent(agent(process.0.id(), "idle"));
+    rig.plugin.read_context().unwrap();
+    let opened = rig
+        .plugin
+        .command("open", &json!({"title": "One"}), &caller(&project))
+        .unwrap();
+    let id = opened["id"].as_str().unwrap().to_owned();
+    // Three open changes on the branch, as a busy repo has hundreds.
+    for n in 2..=3 {
+        let mut copy = rig.plugin.store.changes[&id].clone();
+        copy.id = format!("{id}{n}");
+        rig.plugin.store.changes.insert(copy.id.clone(), copy);
+    }
+    let checked = |plugin: &Plugin| {
+        let main = git::Mirror::open(&plugin.root.join("mirrors"), &common)
+            .unwrap()
+            .resolve("refs/heads/main")
+            .unwrap();
+        plugin
+            .store
+            .changes
+            .values()
+            .filter(|c| c.checked.as_ref().is_some_and(|(_, base)| *base == main))
+            .count()
+    };
+    assert_eq!(checked(&rig.plugin), 3);
+    // The base moves: every change is checked against it again.
+    git(&project, &["checkout", "-q", "main"]);
+    commit(&project, "other.rs", "x\n", "Elsewhere");
+    git(&project, &["checkout", "-q", "retry"]);
+    // Past its time, a pass yields after one change; the repo waits for the next turn.
+    rig.plugin.pass = Duration::ZERO;
+    rig.plugin.refresh_repo(&common).unwrap();
+    assert_eq!(checked(&rig.plugin), 1);
+    assert!(rig.plugin.unfinished.contains_key(&common));
+    // What it checked is saved though nothing else changed: a restart goes on from there.
+    let saved = Store::load(&rig.plugin.store_path()).unwrap();
+    let main = rig
+        .plugin
+        .mirror(&common)
+        .unwrap()
+        .resolve("refs/heads/main")
+        .unwrap();
+    assert_eq!(
+        saved
+            .changes
+            .values()
+            .filter(|c| c.checked.as_ref().is_some_and(|(_, base)| *base == main))
+            .count(),
+        1
+    );
+    // The next turns go on from where it stopped, one change each, to the end.
+    rig.plugin.resume_repo(&common).unwrap();
+    assert_eq!(checked(&rig.plugin), 2);
+    rig.plugin.resume_repo(&common).unwrap();
+    assert_eq!(checked(&rig.plugin), 3);
+    assert!(rig.plugin.unfinished.is_empty());
+}

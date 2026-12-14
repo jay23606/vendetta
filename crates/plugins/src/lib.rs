@@ -230,7 +230,7 @@ const KEYS: Manifest = Manifest {
     ..HOST_ONLY
 };
 
-const SHIPPED: [(&str, Manifest); 35] = [
+const SHIPPED: [(&str, Manifest); 36] = [
     (
         APP,
         Manifest {
@@ -336,6 +336,8 @@ const SHIPPED: [(&str, Manifest); 35] = [
     ("voice-brain", HOST_ONLY),
     // Resources: this host's figures, read where the worker runs.
     ("resources", HOST_ONLY),
+    // Usage: provider quotas, shared-login splits, and top-consumer agents.
+    ("usage", NONE),
     (
         "forges",
         Manifest {

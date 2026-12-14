@@ -21,8 +21,6 @@ pub enum ActionId {
     Master,
     Chats,
     History,
-    Tree,
-    Projects,
     Back,
     SearchChats,
     Switcher,
@@ -100,8 +98,6 @@ pub const ACTIONS: &[Action] = {
         a(Master, "master", "Master", "Go to", &["M"]),
         a(Chats, "chats", "Chats", "Go to", &["L"]),
         a(History, "history", "History", "Go to", &["H"]),
-        a(Tree, "tree", "Tree layout", "Go to", &["U"]),
-        a(Projects, "projects", "Projects layout", "Go to", &["P"]),
         a(
             Back,
             "back",
@@ -778,7 +774,7 @@ mod tests {
 
     #[test]
     fn the_table_binds_every_action_without_conflicts() {
-        assert_eq!(ACTIONS.len(), 30);
+        assert_eq!(ACTIONS.len(), 28);
         for (i, a) in ACTIONS.iter().enumerate() {
             assert_eq!(ActionId::from_name(a.name), Some(a.id));
             assert_eq!(a.id.as_str(), a.name);
@@ -867,7 +863,7 @@ mod tests {
         let taken = bound_letters(&Overrides::new(), false);
         assert_eq!(
             taken.iter().map(String::as_str).collect::<String>(),
-            "abcehklmnopqrstuvwxyz"
+            "abcehklmnoqrstvwxyz"
         );
         let first = nav_letters(&[nav("nav:diff/changes", "Changes", None)], &taken, &none());
         assert_eq!(first["nav:diff/changes"], "g");
@@ -891,7 +887,7 @@ mod tests {
             ("g", "i")
         );
         let last = nav_letters(&[nav("nav:x/y", "Ochstr", None)], &taken, &none());
-        assert_eq!(last["nav:x/y"], "j");
+        assert_eq!(last["nav:x/y"], "u");
         let asked = nav_letters(
             &[
                 nav("nav:a/files", "Files", None),

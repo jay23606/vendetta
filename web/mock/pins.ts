@@ -49,7 +49,7 @@ export function renamePinned(from: string, to: string) {
 }
 
 /** `set_pin` for one agent or one project: the error, or whether it changed. */
-function setPin(kind: "agents" | "projects", args: J): { error: string } | { changed: boolean } {
+export function setPin(kind: "agents" | "projects", args: J): { error: string } | { changed: boolean } {
   if (typeof args.pinned !== "boolean") return { error: "Missing pinned" };
   if (kind === "agents") {
     const topic = args.topic;

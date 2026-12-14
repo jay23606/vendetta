@@ -1041,9 +1041,36 @@ button.ui-line__nums:focus-visible {
   border-bottom: 0;
   font-size: var(--q-meta);
 }
-/* On a phone a grid has one column: its tiles join into a ruled list. */
+/* A card section: one framed login card inside a grid or list, never a ruled tile row. */
+.ui-section.is-card {
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: var(--rule-hair) solid var(--q-rule);
+  border-radius: var(--q-inset-radius);
+  background: var(--q-paper);
+}
+.ui-scroll .ui-section.is-card > .ui-section__title,
+.ui-section.is-card > .ui-section__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  color: var(--q-ink);
+}
+.ui-grid:has(> .ui-section.is-card) {
+  gap: var(--space-md);
+  align-items: stretch;
+}
+.ui-grid:has(> .ui-section.is-card) > .ui-section.is-card {
+  height: 100%;
+}
+/* On a phone a grid has one column: its tiles join into a ruled list; cards keep their frame and gap. */
 .dash.is-phone .ui-grid {
   gap: 0;
+}
+.dash.is-phone .ui-grid:has(> .ui-section.is-card) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
 }
 .dash.is-phone .ui-grid > .ui-row,
 .dash.is-phone .ui-grid > .ui-row--actions {

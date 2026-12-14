@@ -2290,6 +2290,10 @@ export interface OverviewAgent {
 	todo?: TodoProgress;
 	/** The schedule that started this live agent. */
 	schedule?: string;
+	/** Muted chats are hidden in Overview unless "Show muted" is active. */
+	muted?: boolean;
+	/** When this agent last replied or finished a turn, when known. */
+	last_reply_ms?: number;
 }
 
 export interface OverviewTask {

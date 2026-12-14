@@ -67,9 +67,38 @@ pub fn notifications_directory() -> PathBuf {
     state_directory().join("notifications")
 }
 
-/// Create a state directory if needed and require that it is private, owned by
-/// the caller, and not a symlink.
+/// Vendetta's state root and, where there is one, the runtime folder's
+/// `vendetta`, each made this user's and 0700: created so when missing, and
+/// one of this user's that others can open is closed again. The worker runs
+/// it as it starts.
+pub fn keep_state_private() -> Result<()> {
+    private_state_directory(&state_directory())?;
+    if let Some(runtime) = runtime_directory() {
+        private_state_directory(&runtime.join("vendetta"))?;
+    }
+    Ok(())
+}
+
+/// Makes `dir` private: created 0700 when missing, set back to 0700 when it
+/// is this user's but others can open it. A link, a file, or another user's
+/// folder is refused, naming what is wrong.
 pub fn private_state_directory(dir: &Path) -> Result<()> {
+    match make_private(dir)? {
+        Some(problem) => anyhow::bail!("State folder {} {problem}", dir.display()),
+        None => Ok(()),
+    }
+}
+
+/// [`private_state_directory`], refused with `refusal`.
+pub fn private_directory(dir: &Path, refusal: &str) -> Result<()> {
+    ensure!(make_private(dir)?.is_none(), "{refusal}");
+    Ok(())
+}
+
+/// Creates `dir` 0700 when missing and closes one of this user's to others:
+/// what keeps it from being private, if anything is left.
+fn make_private(dir: &Path) -> Result<Option<String>> {
+    use std::os::unix::fs::PermissionsExt;
     match fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -80,12 +109,19 @@ pub fn private_state_directory(dir: &Path) -> Result<()> {
         }
         _ => {}
     }
-    let meta = fs::symlink_metadata(dir)
+    let mut meta = fs::symlink_metadata(dir)
         .with_context(|| format!("Read state folder {}", dir.display()))?;
-    match not_private(&meta) {
-        Some(problem) => anyhow::bail!("State folder {} {problem}", dir.display()),
-        None => Ok(()),
+    if is_ours(&meta) && meta.mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("Make state folder {} private", dir.display()))?;
+        meta = fs::symlink_metadata(dir)
+            .with_context(|| format!("Read state folder {}", dir.display()))?;
     }
+    Ok(not_private(&meta))
+}
+
+fn is_ours(meta: &fs::Metadata) -> bool {
+    meta.is_dir() && !meta.file_type().is_symlink() && meta.uid() == crate::process::uid()
 }
 
 /// What keeps a state folder from being private, if anything.
@@ -105,25 +141,6 @@ fn not_private(meta: &fs::Metadata) -> Option<String> {
     } else {
         None
     }
-}
-
-/// Makes `dir` 0700 when missing, then requires it private, this user's,
-/// and no link: `refusal` when it is not.
-pub fn private_directory(dir: &Path, refusal: &str) -> Result<()> {
-    match fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
-    {
-        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error.into()),
-        _ => {}
-    }
-    let meta = fs::symlink_metadata(dir)?;
-    ensure!(
-        meta.is_dir() && meta.uid() == crate::process::uid() && meta.mode() & 0o077 == 0,
-        "{refusal}"
-    );
-    Ok(())
 }
 
 /// Open a private regular file in a state directory without following links.
@@ -407,7 +424,6 @@ mod tests {
 
     #[test]
     fn a_private_directory_is_made_once_and_accepted_on_every_later_run() {
-        use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("a/b");
         private_directory(&dir, "refused").unwrap();
@@ -420,10 +436,7 @@ mod tests {
         fs::write(&file, "").unwrap();
         let link = temp.path().join("link");
         std::os::unix::fs::symlink(&dir, &link).unwrap();
-        let open = temp.path().join("open");
-        fs::create_dir(&open).unwrap();
-        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
-        for refused in [&file, &link, &open] {
+        for refused in [&file, &link] {
             let error = private_directory(refused, "refused").unwrap_err();
             assert_eq!(error.to_string(), "refused", "{}", refused.display());
         }
@@ -431,7 +444,6 @@ mod tests {
 
     #[test]
     fn a_refused_state_folder_is_named_with_what_is_wrong() {
-        use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("state");
         private_state_directory(&dir).unwrap();
@@ -439,13 +451,9 @@ mod tests {
         fs::write(&file, "").unwrap();
         let link = temp.path().join("link");
         std::os::unix::fs::symlink(&dir, &link).unwrap();
-        let open = temp.path().join("open");
-        fs::create_dir(&open).unwrap();
-        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
         for (refused, problem) in [
             (&file, "is not a folder"),
             (&link, "is a symlink; it must be a real folder"),
-            (&open, "has mode 0755; it must be private: chmod 700 it"),
         ] {
             let error = private_state_directory(refused).unwrap_err();
             assert_eq!(
@@ -453,6 +461,35 @@ mod tests {
                 format!("State folder {} {problem}", refused.display())
             );
         }
+    }
+
+    #[test]
+    fn a_state_folder_others_can_open_is_made_private_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let open = temp.path().join("open");
+        fs::create_dir(&open).unwrap();
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).unwrap();
+        private_state_directory(&open).unwrap();
+        assert_eq!(fs::metadata(&open).unwrap().mode() & 0o7777, 0o700);
+        let other = temp.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::set_permissions(&other, fs::Permissions::from_mode(0o750)).unwrap();
+        private_directory(&other, "refused").unwrap();
+        assert_eq!(fs::metadata(&other).unwrap().mode() & 0o7777, 0o700);
+    }
+
+    #[test]
+    fn the_state_root_a_plain_create_left_open_is_private_after_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = state_directory();
+        // What any folder made under the state root with the default umask leaves.
+        fs::create_dir_all(root.join("made-elsewhere")).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        keep_state_private().unwrap();
+        assert_eq!(fs::metadata(&root).unwrap().mode() & 0o7777, 0o700);
+        let runtime = runtime_directory().unwrap().join("vendetta");
+        assert_eq!(fs::metadata(&runtime).unwrap().mode() & 0o7777, 0o700);
     }
 
     #[test]

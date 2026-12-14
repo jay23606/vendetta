@@ -29,13 +29,16 @@
   gap: 6px;
   min-width: 0;
 }
-.chat__place.place-mark {
-  color: inherit;
-  font: inherit;
-}
-/* At the title line's end, where it always is. */
-.chat__muted {
+/* At the title line's end: muted bell and host icon. */
+.chat__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
   margin-left: auto;
+}
+.chat__end:empty {
+  display: none;
 }
 .chat__busy {
   flex: none;
@@ -66,7 +69,7 @@
 .chat__state.tone-limit-text {
   color: var(--tone-limit);
 }
-.chat__title p > :is(.chat__project, .chat__place, .chat__stale, .chat__update, .chat__deletes, .chat__shared, .chat__provider):not(:first-child)::before {
+.chat__title p > :is(.chat__project, .chat__stale, .chat__update, .chat__deletes, .chat__shared, .q-counts):not(:first-child)::before {
   content: "·";
   display: inline;
   width: auto;

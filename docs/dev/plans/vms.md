@@ -128,10 +128,9 @@ guest agent, never the guest's network:
   is ever added.
 
 The guest's network is only for the internet (package installs, what agents fetch):
-passt, rootless, for both VMMs (libvirt session's `<interface type='user'><backend
-type='passt'/>`; Cloud Hypervisor `--net vhost_user=true,socket=…` to `passt
---vhost-user`). Its connections leave from host sockets, so a host VM reaches the
-coordinator on the tailnet, MagicDNS included, with no tailnet node of its own.
+`passt --vhost-user --no-map-gw` for both VMMs (dev/hosts.md). Its connections leave from
+host sockets, so a host VM reaches the coordinator on the tailnet, MagicDNS included, with
+no tailnet node of its own.
 
 ## Sandboxes in VMs (#59, #60)
 

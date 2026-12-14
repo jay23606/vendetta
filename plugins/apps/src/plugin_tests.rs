@@ -846,6 +846,7 @@ fn the_apps_page_shows_every_official_app_its_previews_and_what_is_in_use() {
     assert!(
         entry["slot"] == "nav"
             && entry["label"] == "Apps"
+            && entry["key"] == "j"
             && entry["on"] == json!({"page": "apps"}),
         "{entry}"
     );

@@ -746,7 +746,12 @@ fn delete_member(
     } else {
         false
     };
-    let result = forward_keys(control, links, "delete_agent", args, fields, led)?;
+    let result = match forward_keys(control, links, "delete_agent", args, fields, led) {
+        // One its sandbox no longer knows, such as a Master that ended before
+        // its first turn, whose chats remain here: the host deletes those.
+        Err(error) if !led && is_unknown_agent(&error) => return Ok(None),
+        result => result?,
+    };
     if let Some(deleted) = &result
         && deleted["deleted"] == true
     {
@@ -759,6 +764,12 @@ fn delete_member(
         vendetta_agents::agents::relay::acted(None, std::slice::from_ref(&key));
     }
     Ok(result)
+}
+
+fn is_unknown_agent(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.to_string().starts_with("unknown_agent:"))
 }
 
 /// A sandbox's prompt, `NAME:<id>` as `prompts` lists it, withdrawn in its
@@ -2449,5 +2460,21 @@ mod tests {
         ]});
         assert_eq!(read_anchors("read_agent_history", &history), ["a1"]);
         assert!(read_anchors("read_agent_messages", &json!({})).is_empty());
+    }
+
+    #[test]
+    fn delete_member_only_falls_back_on_unknown_agent_reason_code() {
+        assert!(is_unknown_agent(&anyhow::anyhow!(
+            "unknown_agent: Unknown agent k"
+        )));
+        assert!(is_unknown_agent(
+            &anyhow::anyhow!("unknown_agent: gone").context("call failed")
+        ));
+        assert!(!is_unknown_agent(&anyhow::anyhow!(
+            "Unknown agent handle; call list_agents first"
+        )));
+        assert!(!is_unknown_agent(&anyhow::anyhow!(
+            "Unknown agent conversation c"
+        )));
     }
 }

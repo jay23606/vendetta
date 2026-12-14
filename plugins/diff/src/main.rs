@@ -120,6 +120,12 @@ struct Plugin {
     /// Whether the worker asked this plugin to end: a pass over many changes
     /// stops between them, as the worker kills a plugin not gone in 20 s.
     stopping: fn() -> bool,
+    /// The longest one pass over a repo's changes runs before it yields to the
+    /// main loop, which beats its heartbeat and goes on with the rest next turn.
+    pass: Duration,
+    /// Repos whose last pass yielded before reading every change: the change
+    /// it goes on from.
+    unfinished: BTreeMap<PathBuf, String>,
     root: PathBuf,
     store: Store,
     mirrors: HashMap<PathBuf, git::Mirror>,
@@ -165,12 +171,17 @@ struct Plugin {
 /// How long after a prompt an owner's transcript is read for marks: a
 /// message sent while the agent works lands in it later.
 const MARKS_FOR: Duration = Duration::from_secs(10 * 60);
+/// A pass's share of the heartbeat's 120 s: a new base checks every open
+/// change against it, about a second each, so a repo's pass spans turns.
+const PASS: Duration = Duration::from_secs(20);
 
 impl Plugin {
     fn new(client: Client, root: PathBuf, store: Store) -> Self {
         Plugin {
             client,
             stopping: vendetta_protocol::terminating,
+            pass: PASS,
+            unfinished: BTreeMap::new(),
             root,
             store,
             mirrors: HashMap::new(),
@@ -230,30 +241,64 @@ impl Plugin {
         bail!("No base branch found: name one with --base")
     }
 
-    /// Fetches a repo into its mirror and reads its open changes again.
+    /// Fetches a repo into its mirror and reads its open changes again, for
+    /// at most [`PASS`]: the rest wait in `unfinished` for the next turn.
     /// Whether any changed.
     fn refresh_repo(&mut self, common: &Path) -> Result<bool> {
+        self.refresh_repo_from(common, None, None)
+    }
+
+    /// [`Self::refresh_repo`], reading change `first` before the others.
+    fn refresh_repo_first(&mut self, common: &Path, first: &str) -> Result<bool> {
+        self.refresh_repo_from(common, Some(first), None)
+    }
+
+    /// A pass that yielded, going on from the change it stopped at.
+    fn resume_repo(&mut self, common: &Path) -> Result<bool> {
+        let from = self.unfinished.get(common).cloned();
+        self.refresh_repo_from(common, None, from.as_deref())
+    }
+
+    fn refresh_repo_from(
+        &mut self,
+        common: &Path,
+        first: Option<&str>,
+        from: Option<&str>,
+    ) -> Result<bool> {
+        let started = Instant::now();
         let mirror = self.mirror(common)?;
         mirror.fetch(common)?;
         mirror.maintain();
         self.cache.fetched();
         let now = now_ms();
-        let ids: Vec<String> = self
+        let mut ids: Vec<String> = self
             .store
             .changes
             .values()
             .filter(|c| c.repo.common == common && c.state != State::Closed)
+            .filter(|c| from.is_none_or(|from| c.id.as_str() >= from))
             .map(|c| c.id.clone())
             .collect();
+        ids.sort_by_key(|id| Some(id.as_str()) != first);
+        self.unfinished.remove(common);
         let mut changed = false;
-        for id in ids {
+        // A pair checked is kept even when nothing else changed, so a pass
+        // cut short is not checked again from the start.
+        let mut checked = false;
+        for (n, id) in ids.into_iter().enumerate() {
             if (self.stopping)() {
+                break;
+            }
+            if n > 0 && started.elapsed() >= self.pass {
+                self.unfinished.insert(common.to_path_buf(), id);
                 break;
             }
             let mirror = self.mirrors.get_mut(common).expect("opened above");
             let change = self.store.changes.get_mut(&id).expect("listed above");
             let before = change.revisions.len();
+            let was = change.checked.clone();
             let refreshed = change.refresh(mirror, now);
+            checked |= change.checked != was;
             if let Ok(moved) = &refreshed {
                 changed |= moved;
             }
@@ -266,7 +311,7 @@ impl Plugin {
                 }
             }
         }
-        if changed {
+        if changed || checked {
             self.save()?;
         }
         Ok(changed)
@@ -1048,7 +1093,7 @@ impl Plugin {
             "update" => {
                 let id = self.named(args, caller)?;
                 let common = self.store.changes[&id].repo.common.clone();
-                self.refresh_repo(&common)?;
+                self.refresh_repo_first(&common, &id)?;
                 if let Some(title) = args["title"].as_str().filter(|t| !t.trim().is_empty()) {
                     ensure!(
                         self.may_change_id(caller, &id),
@@ -1388,7 +1433,9 @@ fn run() -> Result<()> {
     while heartbeat.running(&plugin.client)? {
         let mut events = Vec::new();
         // Idle, nothing wakes the loop but events and moved refs.
-        let wait = if !plugin.watch.works() {
+        let wait = if !plugin.unfinished.is_empty() {
+            Duration::ZERO
+        } else if !plugin.watch.works() {
             Duration::from_millis(250)
         } else if plugin.watch.pending() {
             Duration::from_millis(100)
@@ -1459,6 +1506,18 @@ fn run() -> Result<()> {
                 Err(error) => eprintln!("vendetta-diff: {}: {error:#}", common.display()),
             }
             plugin.watch.watch(&plugin.watched());
+        }
+        // A pass that yielded goes on, one repo a turn, between beats.
+        if let Some(common) = plugin.unfinished.keys().next().cloned()
+            && !(plugin.stopping)()
+        {
+            match plugin.resume_repo(&common) {
+                Ok(moved) => dirty |= moved,
+                Err(error) => {
+                    plugin.unfinished.remove(&common);
+                    eprintln!("vendetta-diff: {}: {error:#}", common.display());
+                }
+            }
         }
         if !plugin.watch.works() && polled.elapsed() >= POLL {
             polled = Instant::now();

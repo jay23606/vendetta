@@ -74,6 +74,11 @@ pub struct Machine {
     /// It has a network: passt beside it.
     #[serde(default = "yes")]
     pub network: bool,
+    /// Its gateway reaches this host's loopback: a host whose coordinator
+    /// listens there. `None` only in records written before the flag was
+    /// added, when every host mapped loopback. Never a sandbox's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_loopback: Option<bool>,
 }
 
 fn yes() -> bool {

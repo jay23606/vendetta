@@ -177,9 +177,6 @@
   border-radius: 50%;
   background: var(--q-ink);
 }
-.q-unread-dot.is-muted {
-  background: var(--q-muted);
-}
 .q-inset {
   padding: var(--q-inset-pad);
   border-radius: var(--q-inset-radius);
@@ -277,53 +274,109 @@
   position: relative;
   display: grid;
   place-items: center;
+  flex: none;
   width: var(--q-mark);
   height: var(--q-mark);
   border-radius: 50%;
-  background: var(--q-paper-2);
   color: var(--q-ink-2);
 }
-/* Nothing to hold: the glyph alone, in the same width. */
-/* A manager's team badge at the bottom corner: in its colour, green while its team works; the state then takes the top corner. */
-.q-mark__team {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
+.q-mark.chat-mark {
+  box-sizing: border-box;
+  padding: 3px;
+}
+.q-mark__circle {
+  position: relative;
   display: grid;
   place-items: center;
-  width: max(15px, 42%);
-  height: max(15px, 42%);
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
-  background: var(--q-muted);
-  color: var(--q-paper);
-  box-shadow: 0 0 0 2px var(--row-ground, var(--q-paper));
+  overflow: hidden;
+  background: var(--q-paper-2);
 }
-.q-mark__team.has-pc {
-  background: var(--pc);
-}
-.q-mark__team.is-team-working {
-  background: var(--tone-work, var(--color-ok, #22c55e));
-}
-.q-mark__state.is-top {
-  top: -3px;
-  bottom: auto;
-}
-.avatar .q-mark__team {
-  width: max(11px, 42%);
-  height: max(11px, 42%);
-  right: -2px;
-  bottom: -2px;
-  box-shadow: 0 0 0 2px var(--avatar-ground, var(--color-paper));
-}
-.avatar.has-team .state-dot {
-  top: -4px;
-  bottom: auto;
-}
-.q-mark.is-plain {
+.q-mark.is-plain .q-mark__circle {
   background: transparent;
 }
-.q-mark.is-dim {
-  opacity: 0.55;
+.q-mark.chat-mark .q-mark__circle {
+  background: var(--q-paper-2);
+}
+.q-mark.is-muted .q-mark__circle {
+  opacity: 0.42;
+}
+.q-mark.is-dim .q-mark__circle,
+.q-mark.is-dim .q-mark__ring,
+.q-mark.is-dim .q-mark__chip > * {
+  opacity: 0.45;
+}
+.q-mark.q-tile.has-pc .q-mark__circle {
+  color: var(--pc);
+  background: color-mix(in srgb, var(--pc) var(--q-tint), var(--q-paper));
+}
+.chat-mark.has-picture .q-mark__circle {
+  background: var(--q-paper-2);
+}
+.chat-mark.is-master .q-mark__circle {
+  color: var(--q-ink);
+}
+.chat-mark .avatar__initials {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: calc(var(--q-mark) * 0.31);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+/* Coloured state ring around the avatar. */
+.q-mark__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--tone, var(--q-muted));
+  pointer-events: none;
+  transition: border-color var(--q-dur) var(--q-ease);
+}
+.q-mark__ring.is-running,
+.q-mark__ring.is-team-working {
+  animation: q-pulse 1.8s var(--q-ease) infinite;
+}
+.q-mark__ring.is-starting {
+  border-right-color: transparent;
+  animation: spin 1.1s linear infinite;
+}
+/* Small harness logo chip at the avatar's bottom-right. */
+.q-mark__chip {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: var(--q-badge, 15px);
+  height: var(--q-badge, 15px);
+  border-radius: 50%;
+  background: var(--q-paper-2);
+  color: var(--q-ink-2);
+  box-shadow: 0 0 0 2px var(--mark-ground, var(--row-ground, var(--q-paper)));
+}
+.q-mark__chip .provider-icon__generic {
+  color: var(--q-ink-2);
+}
+/* Manager team badge on Avatar pickers in dialogs. */
+.q-mark__team {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: max(11px, 42%);
+  height: max(11px, 42%);
+  border-radius: 50%;
+  background: var(--tone, var(--q-muted));
+  color: var(--q-paper);
+  box-shadow: 0 0 0 2px var(--avatar-ground, var(--color-paper));
+  transition: background-color var(--q-dur) var(--q-ease);
+}
+.q-mark__team.is-running,
+.q-mark__team.is-starting {
+  animation: q-pulse 1.8s var(--q-ease) infinite;
 }
 .q-mark__state {
   position: absolute;
@@ -331,9 +384,13 @@
   bottom: -3px;
   display: grid;
   place-items: center;
-  padding: 2px;
+  width: var(--q-badge, 15px);
+  height: var(--q-badge, 15px);
   border-radius: 50%;
-  background: var(--q-paper);
+  background: var(--mark-ground, var(--row-ground, var(--q-paper)));
+}
+.q-mark__state .state-dot.tone-quiet::before {
+  inset: 14%;
 }
 
 /* MARK: Colour that means something: a project's board colour, a manager's own (COLOR-DECISIONS.md) */
@@ -373,7 +430,7 @@
 .q-tile {
   color: var(--q-ink-2);
 }
-.q-tile.has-pc {
+.q-tile.has-pc:not(.q-mark) {
   color: var(--pc);
   background: color-mix(in srgb, var(--pc) var(--q-tint), var(--q-paper));
 }

@@ -173,7 +173,13 @@ install_launch_agent() (
 PLIST
     "$binary" "$name" stop >/dev/null 2>&1 || true
     launchctl bootout "$domain/$label" >/dev/null 2>&1 || true
-    launchctl bootstrap "$domain" "$plist"
+    # bootout returns before the job is gone; a bootstrap then fails with 5 (Input/output error).
+    local tries
+    for tries in $(seq 50); do
+        launchctl print "$domain/$label" >/dev/null 2>&1 || break
+        sleep 0.1
+    done
+    launchctl bootstrap "$domain" "$plist" || { sleep 1; launchctl bootstrap "$domain" "$plist"; }
     printf 'Started %s on the installed binary.\n' "$label"
 )
 

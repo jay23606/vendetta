@@ -137,7 +137,8 @@ impl Shown<'_> {
     /// it, or its spinner shows above the prompt.
     fn working(&self) -> bool {
         self.footer.starts_with("esc to cancel")
-            || compact(&self.footer).contains("editqueuedmessages")
+            // "Press up to edit queued message", whatever their number.
+            || compact(&self.footer).contains("editqueuedmessage")
             || self.above.iter().rev().take(4).any(|line| is_spinner(line))
     }
 
@@ -295,8 +296,13 @@ pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
         }
         text.starts_with(&wanted)
     };
-    if (0..above.len()).any(|at| queued(above, at, &wanted)) {
-        return Some(Typed::Queued);
+    let rows = (0..above.len())
+        .filter(|&at| queued(above, at, &wanted))
+        .count();
+    if rows > 0 {
+        return Some(Typed::Queued {
+            rows: u32::try_from(rows).unwrap_or(u32::MAX),
+        });
     }
     let newest = (0..above.len())
         .rev()
@@ -322,9 +328,10 @@ pub(crate) fn typed(screen: &str, text: &str) -> Option<Typed> {
     Some(Typed::Absent)
 }
 
-/// Whether the `▸` row at `at` is the prompt starting `wanted`: its text,
-/// with the lines it wraps onto, starts with it, or, cut short with `...` to
-/// fit a narrow pane, is the start of it.
+/// Whether the `▸` row at `at` could be the prompt starting `wanted`: its
+/// text, with the lines it wraps onto, starts with it, or, cut short with
+/// `...` to fit a narrow pane, is the start of it. A row cut too short to
+/// tell prompts apart counts too: the caller compares counts.
 fn queued(above: &[&str], at: usize, wanted: &str) -> bool {
     let Some(first) = above[at].strip_prefix("\u{25b8} ") else {
         return false;
@@ -345,10 +352,7 @@ fn queued(above: &[&str], at: usize, wanted: &str) -> bool {
     let shown = row
         .strip_suffix("...")
         .or_else(|| row.strip_suffix('\u{2026}'));
-    // Too little shown to tell prompts apart reads as not this one.
-    shown.is_some_and(|shown| {
-        shown.chars().count() >= wanted.chars().count().min(12) && wanted.starts_with(shown)
-    })
+    shown.is_some_and(|shown| !shown.is_empty() && wanted.starts_with(shown))
 }
 
 /// Whether one of the lines the newest prompt (`> ` at `at`) wraps onto
@@ -639,6 +643,29 @@ mod tests {
         );
     }
 
+    /// agy 1.5.30 at 33 columns, its turn running with prompts queued: its
+    /// footer says so, however many queued rows and wrapped tip lines push
+    /// its spinner up out of view.
+    #[test]
+    fn queued_prompts_read_as_working() {
+        let two = include_str!("screens/n33-queued-two.txt");
+        assert_eq!(screen_status(two), None);
+        let three = two.replacen(
+            "\u{25b8} second queued question about...",
+            "\u{25b8} second queued question about...\n\u{25b8} third queued question about ...",
+            1,
+        );
+        assert_ne!(three, two);
+        assert_eq!(screen_status(&three), None);
+        let tip = two.replacen(
+            "\u{2514} Tip: Use /btw to ask a question",
+            "\u{2514} Tip: Use /btw to ask a quick\n  side question without stopping",
+            1,
+        );
+        assert_ne!(tip, two);
+        assert_eq!(screen_status(&tip), None);
+    }
+
     /// agy 1.5.30 at 33 columns: prompts queued mid-turn cut short with
     /// `...`, and, as the turn ends, run as one prompt joined line by line.
     #[test]
@@ -647,10 +674,11 @@ mod tests {
         let two = include_str!("screens/n33-queued-two.txt");
         let first = "first queued question about the weather today";
         let second = "second queued question about voices";
-        assert_eq!(typed(one, first), Some(Typed::Queued));
+        let queued = |rows| Some(Typed::Queued { rows });
+        assert_eq!(typed(one, first), queued(1));
         assert_eq!(typed(one, second), Some(Typed::Absent));
-        assert_eq!(typed(two, first), Some(Typed::Queued));
-        assert_eq!(typed(two, second), Some(Typed::Queued));
+        assert_eq!(typed(two, first), queued(1));
+        assert_eq!(typed(two, second), queued(1));
         // A prompt the shown start does not begin is not this one.
         assert_eq!(
             typed(two, "first queued remark about the weather today"),
@@ -666,14 +694,17 @@ mod tests {
             Some(Typed::Submitted)
         );
         assert_eq!(typed(joined, "something never sent"), Some(Typed::Absent));
-        // Too little shown to tell.
+        // Cut too short to tell apart, at 19 columns: each row that could be
+        // it counts, so one more than before the send is it.
         let short = screen(
-            "> essay\n\u{28bf}  Generating...\n\u{25b8} are...",
+            "> essay\n\u{28bf}  Generating...\n\u{25b8} One more from ...\n\u{25b8} Also from ...\n\u{25b8} One more ...",
             ">",
             &[],
             "  Press up to edit queued messages",
         );
-        assert_eq!(typed(&short, "are u using it"), Some(Typed::Absent));
+        assert_eq!(typed(&short, "One more from the owner, add it"), queued(2));
+        assert_eq!(typed(&short, "Also from the owner: dead space"), queued(1));
+        assert_eq!(typed(&short, "Something else"), Some(Typed::Absent));
         // A long multi-line prompt, queued in a wide pane, wrapped.
         let long = "Please look at the voice model we use for the ad and compare it with the others\nsecond line";
         let wide = screen(
@@ -682,7 +713,7 @@ mod tests {
             &[],
             "  Press up to edit queued messages",
         );
-        assert_eq!(typed(&wide, long), Some(Typed::Queued));
+        assert_eq!(typed(&wide, long), queued(1));
     }
 
     /// agy 1.5.30's answer to `/model` naming no model: a long list.
@@ -740,7 +771,7 @@ mod tests {
                 ),
                 text
             ),
-            Some(Typed::Queued)
+            Some(Typed::Queued { rows: 1 })
         );
         assert_eq!(
             typed(&screen("> hi", ">", &["sleep 300 running"], CONFIRM), text),

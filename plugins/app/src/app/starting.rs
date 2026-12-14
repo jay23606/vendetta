@@ -209,6 +209,7 @@ impl State {
             worker: None,
             picture: None,
             unread: Vec::new(),
+            master: false,
         };
         self.persisted.topics.insert(id.clone(), topic.clone());
         self.save()?;
@@ -338,6 +339,23 @@ impl State {
     }
 
     /// Deletes a starting chat at once, as a deleted topic goes.
+    /// The starting chats, failed ones too, for the owner's `starts`: each
+    /// with its name, group, and where its start is.
+    pub(crate) fn starts(&self) -> Vec<Value> {
+        self.persisted
+            .topics
+            .values()
+            .filter(|meta| !meta.deleted && (meta.start.is_some() || meta.launch.is_some()))
+            .map(|meta| {
+                let start = meta.start.as_ref();
+                json!({"topic": meta.id, "name": meta.name, "group": meta.group,
+                    "created_ms": meta.created_ms,
+                    "phase": start.map(|start| start.phase),
+                    "reason": start.and_then(|start| start.reason.clone())})
+            })
+            .collect()
+    }
+
     pub(crate) fn delete_starting(&mut self, topic: &str) -> Result<()> {
         let meta = self
             .persisted
@@ -420,6 +438,51 @@ pub(super) fn restarted_starts(topics: &mut BTreeMap<String, TopicMeta>) {
         }
         if let Some(launch) = meta.launch.as_mut() {
             launch.in_flight = false;
+        }
+    }
+}
+
+/// A start in a project shared with this person whose chat an older build
+/// opened in a group of its own keyed by the project's name, which no agent
+/// of theirs binds: it moves to the shared project's group, as a start opens
+/// now, and the group it leaves empty goes.
+pub(super) fn misplaced_starts(persisted: &mut super::Persisted) {
+    let mut emptied = std::collections::BTreeSet::new();
+    for meta in persisted.topics.values_mut() {
+        let Some(start) = meta.start.as_ref() else {
+            continue;
+        };
+        let (Some(person), Some(project)) = (
+            start.choices["person"].as_str(),
+            start.choices["project"].as_str(),
+        ) else {
+            continue;
+        };
+        let Some(group) = meta.group.clone() else {
+            continue;
+        };
+        if persisted.groups.get(&group).map(String::as_str) != Some(project) {
+            continue;
+        }
+        let shared = crate::shared_project(person, project);
+        let Some(into) = persisted
+            .groups
+            .iter()
+            .find(|(_, key)| **key == shared)
+            .map(|(id, _)| id.clone())
+        else {
+            continue;
+        };
+        meta.group = Some(into);
+        emptied.insert(group);
+    }
+    for group in emptied {
+        let held = persisted
+            .topics
+            .values()
+            .any(|meta| meta.group.as_deref() == Some(group.as_str()));
+        if !held && !persisted.group_names.contains_key(&group) {
+            persisted.groups.remove(&group);
         }
     }
 }

@@ -226,7 +226,7 @@ function RejectedMark({ message }: { message: Message }) {
     );
   }
   return (
-    <span className="refused" ref={ref} onDoubleClick={(event) => event.stopPropagation()}>
+    <span className="refused" ref={ref}>
       <button
         ref={button}
         type="button"
@@ -709,9 +709,6 @@ export const MessageRow = memo(function MessageRow({
       onContextMenu={(event) => {
         // A held or right-clicked link gets the browser's own menu for that link.
         if (!preview && !(event.target as HTMLElement).closest("a[href]")) menu.fromContext(event);
-      }}
-      onDoubleClick={(event) => {
-        if (!preview && onReply && !(event.target as HTMLElement).closest("button, a, input, iframe, pre, .md-table")) onReply(message);
       }}
     >
       <div className="message__stack">

@@ -125,8 +125,6 @@ const KIT: &[(ActionId, ChatAction)] = &[
     (ActionId::Master, Master),
     (ActionId::Chats, Chats),
     (ActionId::History, History),
-    (ActionId::Tree, Tree),
-    (ActionId::Projects, Projects),
     (ActionId::Back, Back),
     (ActionId::SearchChats, SearchChats),
     (ActionId::Switcher, Switcher),
@@ -159,6 +157,8 @@ const ADDED: &[(ActionId, &[&str])] = &[
 /// The terminal's own actions: ID, label, default keys.
 const TERMINAL: &[(&str, ChatAction, &str, &[&str])] = &[
     ("toggleView", ToggleView, "Switcher or Chats", &["Ctrl+g"]),
+    ("tree", Tree, "Tree layout", &["u"]),
+    ("projects", Projects, "Projects layout", &["p"]),
     (
         "openPane",
         OpenPane,

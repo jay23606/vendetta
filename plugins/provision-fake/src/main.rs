@@ -135,6 +135,7 @@ impl Fake {
             },
             image: made.image,
             labels: made.spec.labels.into_iter().collect(),
+            lost: false,
         }))
     }
 

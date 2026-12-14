@@ -65,3 +65,18 @@ test("a leading or whole-word match ranks above letters scattered", () => {
   expect(rankSwitcher(entries, "web", 60).map((i) => names[i])).toEqual(["web-shortcuts", "shared web tools"]);
   expect(rankSwitcher(entries, "wbsc", 60).map((i) => names[i])).toEqual(["web-shortcuts"]);
 });
+
+test("ranks non-muted agents above muted ones in empty-query and for equally good matches", () => {
+  const emptyEntries = [
+    chat("Muted active", "p", 100, { muted: true }),
+    chat("Unmuted quiet", "p", 5, { muted: false }),
+  ];
+  expect(rankSwitcher(emptyEntries, "", 60)).toEqual([1, 0]);
+
+  // Equally good matches (same match tier): non-muted beats muted even with lower activity.
+  const tiedEntries = [
+    chat("Deploy API", "p", 100, { muted: true }),
+    chat("Deploy web", "p", 5, { muted: false }),
+  ];
+  expect(rankSwitcher(tiedEntries, "deploy", 60)).toEqual([1, 0]);
+});

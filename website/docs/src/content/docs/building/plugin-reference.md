@@ -1,7 +1,7 @@
 ---
 title: "Writing a plugin"
 description: "A plugin is a program the worker starts, keeps running, and stops with itself; it reaches Vendetta only through the worker's control socket (Control protocol)."
-lastUpdated: 2026-12-12
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -606,7 +606,7 @@ goes to the caller's. Nothing is retried.
 | `setup` | `person` | `null`: what the runtime needs once per project, such as Podman's restart unit (never for a person) |
 | `image_user` | | `{uid, gid}`, the image's user inside |
 | `describe` | | `{os, arch, no_binds?, vm?}`: what its sandboxes run, in Go's names (`linux`, `amd64`, `arm64`); an SSH host answers for itself. A VM runtime adds `no_binds: true` (its `spec.binds` stay empty and the core copies in what it would bind, as for an SSH host, keeping this host's image) and `vm: {available, reason?}` |
-| `containers` | `names` | `{NAME: {status, image, labels}}` for those that exist; `status` is `running`, `stopped`, or `busy` |
+| `containers` | `names` | `{NAME: {status, image, labels, lost}}` for those that exist; `status` is `running`, `stopped`, or `busy`; `lost` is true when the runtime says running but this host proved its process gone, `status` then `stopped` |
 | `stats` | `running`, `sized` | `{NAME: {cpu?, memory?, memory_limit?, disk?}}`: each running one's CPU in cores busy and memory and its limit in bytes, and each sized one's writable layer in bytes; one it cannot read is left out |
 | `create` | `spec` | `null`: makes and starts the container `spec` describes |
 | `start`, `stop` | `name` | `null` |
@@ -673,7 +673,8 @@ no hosts answers `{"error":"not_supported: …"}`.
 | `describe` | | `{kinds, support: {available, reason?}, max_cpus, max_memory, budget: {used, total, free}}` |
 | `hosts` | | `{NAME: {status, cpus, memory, disk, disk_used, image, enrolled}}`, bytes; `status` as `containers` says it |
 | `create` | `spec` | `null`: its disks, its seed, and the VM, started |
-| `start`, `stop` | `name` | `null` |
+| `start` | `name`, `host_loopback`? | `null` |
+| `stop` | `name` | `null` |
 | `update` | `name`, `image` | `null`: a new OS disk from `image`, the host's home disk kept |
 | `destroy` | `name` | `null`: the VM and all its disks |
 | `exec_command` | `name`, `user`, `command`, `terminal` | `{argv}`: a command inside, `root` unless `user` names another |
@@ -683,7 +684,9 @@ A `spec` is `name` (also the hostname), `image`, `cpus`, `memory`, `disk`, `conf
 worker's `config.toml`, written inside before its first start), and `enroll`: `url`,
 `code`, `worker_name`, and `tags`, which the host's first boot passes to `vendetta
 coordinator join` and then deletes. The code is single use; it goes on a disk only the VM
-reads, never in an argv, an environment, or a log. Each call carries `[vms]` as
+reads, never in an argv, an environment, or a log. `host_loopback` is true only when that
+coordinator listens on this machine's loopback: the VM's default gateway then reaches
+this machine's loopback; otherwise, as for every sandbox, nothing on it does. Each call carries `[vms]` as
 `settings`. A host's image is otherwise handled through the same program's sandbox calls
 (`image`, `image_tag`, `pull_command`, `image_remove`): only its build differs.
 

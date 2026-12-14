@@ -169,7 +169,7 @@ fn node_key(prefix: &str, name: &str) -> String {
 
 /// Each manager's tree: its card's `team` lists `team:MANAGER:MEMBER` nodes,
 /// one per direct member with a card, in lane order, each its card's copy
-/// shown only in Top level, with its own `team` when it manages one.
+/// (keeping `muted` filter rules), with its own `team` when it manages one.
 fn trees(
     nodes: &mut serde_json::Map<String, Value>,
     carded: &[(String, bool)],
@@ -208,8 +208,10 @@ fn trees(
                 "agent": card["agent"],
                 "facets": card["facets"],
                 "search": card["search"],
-                "only": {"level": ["top"]},
             });
+            if let Some(only) = card.get("only") {
+                node["only"] = only.clone();
+            }
             if card["answers"] == true {
                 node["answers"] = json!(true);
             }
@@ -232,9 +234,41 @@ fn team_key(manager: &str, member: &str) -> String {
     node_key("team", &format!("{manager}:{member}"))
 }
 
+fn push_file_notices(
+    overview: &Value,
+    nodes: &mut serde_json::Map<String, Value>,
+    notices: &mut Vec<String>,
+) {
+    for file in list(overview, "project_files") {
+        let name = text(&file["project"]);
+        let error = file["error"].as_str().is_some_and(|e| !e.is_empty());
+        let key = node_key("notice:file", text(&file["folder"]));
+        if nodes.contains_key(&key) {
+            continue;
+        }
+        nodes.insert(
+            key.clone(),
+            json!({"kind": "notice", "kicker": name, "text": file_line(file),
+                "tone": if error { "alarm" } else { "ask" },
+                "on": {"navigate": {"project": {"name": name}}}}),
+        );
+        notices.push(key);
+    }
+}
+
 /// The page for the worker's `overview`, with every chat's managers by
 /// conversation key (the worker's `teams`).
+#[cfg(test)]
 pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built {
+    build_with(overview, managers, &Value::Null)
+}
+
+/// The Overview page with project count summary from `list_projects`.
+pub fn build_with(
+    overview: &Value,
+    managers: &HashMap<String, Vec<String>>,
+    projects_list: &Value,
+) -> Built {
     let mut nodes = serde_json::Map::new();
     let mut managers = managers.clone();
     for (_, name, ..) in LANES {
@@ -262,20 +296,19 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
     let mut leaders: Vec<(String, String)> = Vec::new();
     // Every card in lane order: its key, and whether it needs the owner.
     let mut carded: Vec<(String, bool)> = Vec::new();
-    let has_card: HashSet<String> = [&shown.needs, &shown.working, &shown.ready, &shown.ended]
-        .into_iter()
-        .flatten()
-        .map(|agent| key(agent))
-        .collect();
     for (id, name, lane_title, tab_title, state, empty) in LANES {
         let mut cards = Vec::new();
-        let lane = match name {
-            "attention" => &shown.needs,
-            "running" => &shown.working,
-            "ready" => &shown.ready,
-            _ => &shown.ended,
+        let mut lane: Vec<&Value> = match name {
+            "attention" => shown.needs.clone(),
+            "running" => shown.working.clone(),
+            "ready" => shown.ready.clone(),
+            _ => shown.ended.clone(),
         };
-        for agent in lane.iter().copied() {
+        lane.sort_by(|a, b| {
+            vendetta_protocol::overview::json_order_key(a)
+                .cmp(&vendetta_protocol::overview::json_order_key(b))
+        });
+        for agent in lane {
             let card = key(agent);
             let needs = id == "needs";
             let agent_project = text(&agent["project"]).to_owned();
@@ -300,18 +333,15 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
                     "project": [agent_project],
                     "provider": [provider],
                     "team": team(&card, &managers),
+                    "muted": ["show"],
                 },
                 "search": [name, text(&agent["detail"]), text(&agent["project"]), text(&agent["provider"])],
             });
             if needs {
                 node["answers"] = json!(true);
             }
-            // Top level: no manager with a card here, or it needs the owner.
-            let led = managers
-                .get(&card)
-                .is_some_and(|above| above.iter().any(|m| m != &card && has_card.contains(m)));
-            if !led || needs {
-                node["facets"]["level"] = json!(["top"]);
+            if agent["muted"] == true {
+                node["only"] = json!({"muted": ["show"]});
             }
             carded.push((card.clone(), needs));
             if agent["manager"] == true || leading.contains(&card) {
@@ -372,8 +402,8 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
     nodes.insert(
         "filters".into(),
         json!({"kind": "filter_bar", "facets": [
-            {"id": "level", "label": "All agents", "style": "toggle",
-                "options": [{"value": "top", "label": "Top level"}]},
+            {"id": "muted", "label": "Hide muted", "style": "toggle",
+                "options": [{"value": "show", "label": "Show muted"}]},
             {"id": "project", "label": "Project", "style": "chips", "options": project_options},
             {"id": "provider", "label": "Provider", "style": "menu", "options": provider_options},
             {"id": "team", "label": "Team", "style": "menu", "icon": {"symbol": "team"}, "options": team_options},
@@ -385,7 +415,12 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
         "head".into(),
         json!({"kind": "header", "title": "Overview",
             "subtitle": verdict(shown.needs.len(), shown.working.len()),
-            "search": true, "search_label": "Search agents", "trailing": ["new"]}),
+            "search": true, "search_label": "Search agents", "trailing": ["projects_btn", "new"]}),
+    );
+    nodes.insert(
+        "projects_btn".into(),
+        json!({"kind": "button", "label": "Projects", "icon": {"symbol": "cards"},
+            "style": "secondary", "on": {"page": "projects"}}),
     );
     nodes.insert(
         "new".into(),
@@ -422,21 +457,7 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
         nodes.insert(key.clone(), notice);
         notices.push(key);
     }
-    for file in list(overview, "project_files") {
-        let name = text(&file["project"]);
-        let error = file["error"].as_str().is_some_and(|e| !e.is_empty());
-        let key = node_key("notice:file", text(&file["folder"]));
-        if nodes.contains_key(&key) {
-            continue;
-        }
-        nodes.insert(
-            key.clone(),
-            json!({"kind": "notice", "kicker": name, "text": file_line(file),
-                "tone": if error { "alarm" } else { "ask" },
-                "on": {"navigate": {"project": {"name": name}}}}),
-        );
-        notices.push(key);
-    }
+    push_file_notices(overview, &mut nodes, &mut notices);
     nodes.insert(
         "notices".into(),
         json!({"kind": "list", "style": "notices", "children": notices}),
@@ -502,9 +523,59 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
         nodes.insert(key.clone(), row);
         coming.push(key);
     }
+    let total_projects = {
+        let mut seen: BTreeSet<String> = projects
+            .iter()
+            .filter(|(_, p)| !p.is_empty())
+            .map(|(_, p)| p.clone())
+            .collect();
+        for item in list(projects_list, "projects") {
+            let name = text(&item["record"]["name"]);
+            if !name.is_empty() {
+                seen.insert(name.to_owned());
+            }
+        }
+        seen.len()
+    };
+    let active_projects = projects.iter().filter(|(_, p)| !p.is_empty()).count();
+    let projects_text = if total_projects == 0 {
+        "No projects".to_owned()
+    } else if active_projects > 0 {
+        format!(
+            "{total_projects} {} · {active_projects} active",
+            if total_projects == 1 {
+                "project"
+            } else {
+                "projects"
+            }
+        )
+    } else {
+        format!(
+            "{total_projects} {}",
+            if total_projects == 1 {
+                "project"
+            } else {
+                "projects"
+            }
+        )
+    };
+    nodes.insert(
+        "coming:projects".into(),
+        json!({"kind": "row", "title": "Projects",
+            "spans": [{"text": projects_text, "faint": true}],
+            "on": {"page": "projects"}}),
+    );
+    coming.push("coming:projects".into());
     nodes.insert(
         "coming".into(),
         json!({"kind": "list", "title": "Coming up", "show": "narrow", "children": coming}),
+    );
+
+    nodes.insert(
+        "strip:projects".into(),
+        json!({"kind": "row", "kicker": "Projects", "label": "Projects",
+            "spans": [{"text": projects_text, "faint": total_projects == 0}],
+            "on": {"page": "projects"}}),
     );
 
     let mut next_spans = Vec::new();
@@ -550,7 +621,7 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
     nodes.insert(
         "strip".into(),
         json!({"kind": "stack", "axis": "row", "style": "strip", "show": "wide", "title": "Coming up",
-            "children": ["strip:next", "strip:today", "usage"]}),
+            "children": ["strip:projects", "strip:next", "strip:today", "usage"]}),
     );
     nodes.insert(
         "top".into(),
@@ -560,6 +631,206 @@ pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built
         page: json!({"page": PAGE, "title": "Overview", "root": "top", "nodes": nodes}),
         needs: counts["needs"],
     }
+}
+
+/// The Projects management page (`projects`): every known project with its
+/// live agent counts, pin state, and quick actions (Open project, New agent
+/// here, Pin/Unpin project).
+pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> Value {
+    let mut nodes = serde_json::Map::new();
+    let shown = vendetta_protocol::overview::lanes(overview);
+
+    #[derive(Default)]
+    struct Counts {
+        needs: usize,
+        working: usize,
+        ready: usize,
+        ended: usize,
+        default_place: String,
+    }
+
+    let mut by_name: HashMap<String, Counts> = HashMap::new();
+    for item in list(projects_list, "projects") {
+        let name = text(&item["record"]["name"]);
+        if name.is_empty() {
+            continue;
+        }
+        let entry = by_name.entry(name.to_owned()).or_default();
+        let place = text(&item["record"]["default_place"]);
+        if !place.is_empty() {
+            entry.default_place = place.to_owned();
+        }
+    }
+    for (slot, list) in [
+        ("needs", &shown.needs),
+        ("working", &shown.working),
+        ("ready", &shown.ready),
+        ("ended", &shown.ended),
+    ] {
+        for agent in list {
+            let name = text(&agent["project"]);
+            if name.is_empty() {
+                continue;
+            }
+            let entry = by_name.entry(name.to_owned()).or_default();
+            match slot {
+                "needs" => entry.needs += 1,
+                "working" => entry.working += 1,
+                "ready" => entry.ready += 1,
+                _ => entry.ended += 1,
+            }
+        }
+    }
+
+    let pinned_order: Vec<&str> = list(pins, "projects")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut ordered: Vec<(String, Counts)> = by_name.into_iter().collect();
+    ordered.sort_by_key(|(name, counts)| {
+        let pin_idx = pinned_order
+            .iter()
+            .position(|p| p == name)
+            .unwrap_or(usize::MAX);
+        (
+            name != vendetta_protocol::CHATS,
+            pin_idx == usize::MAX,
+            pin_idx,
+            counts.needs == 0,
+            counts.working == 0,
+            counts.ready == 0,
+            name.clone(),
+        )
+    });
+
+    let mut children = Vec::new();
+    for (name, counts) in &ordered {
+        let is_chats = name == vendetta_protocol::CHATS;
+        let pinned = !is_chats && pinned_order.iter().any(|p| p == name);
+        let mut spans = Vec::new();
+        if pinned {
+            spans.push(json!({"text": "Pinned", "tone": "accent"}));
+        }
+        if counts.needs > 0 {
+            spans.push(json!({
+                "text": format!("{} {}", counts.needs, if counts.needs == 1 { "needs you" } else { "need you" }),
+                "tone": "ask"
+            }));
+        }
+        if counts.working > 0 {
+            spans.push(json!({"text": format!("{} working", counts.working), "tone": "ok"}));
+        }
+        if counts.ready > 0 {
+            spans.push(json!({"text": format!("{} ready", counts.ready)}));
+        }
+        if counts.needs == 0 && counts.working == 0 && counts.ready == 0 {
+            if counts.ended > 0 {
+                spans.push(json!({"text": format!("{} ended today", counts.ended), "faint": true}));
+            } else {
+                spans.push(json!({"text": "No live agents", "faint": true}));
+            }
+        }
+        if !counts.default_place.is_empty() && counts.default_place != "host" {
+            spans.push(json!({"text": counts.default_place, "faint": true, "mono": true}));
+        }
+        let mut actions = vec![json!({
+            "label": "New agent here",
+            "icon": {"symbol": "plus"},
+            "on": {"navigate": {"new_agent": {"project": name}}}
+        })];
+        if !is_chats {
+            actions.push(json!({
+                "label": if pinned { "Unpin project" } else { "Pin project" },
+                "icon": {"symbol": "pin"},
+                "on": {"action": "pin_project", "args": {"project": name, "pinned": !pinned}}
+            }));
+        }
+        actions.push(json!({
+            "label": "Open project",
+            "on": {"navigate": {"project": {"name": name}}}
+        }));
+        let key = node_key("project", name);
+        nodes.insert(
+            key.clone(),
+            json!({
+                "kind": "row",
+                "project": project(name),
+                "title": name,
+                "spans": spans,
+                "search": [name, counts.default_place],
+                "on": {"navigate": {"project": {"name": name}}},
+                "actions": actions,
+            }),
+        );
+        children.push(key);
+    }
+
+    let mut notices = Vec::new();
+    push_file_notices(overview, &mut nodes, &mut notices);
+    nodes.insert(
+        "notices".into(),
+        json!({"kind": "list", "style": "notices", "children": notices}),
+    );
+
+    let active = ordered
+        .iter()
+        .filter(|(_, c)| c.needs + c.working + c.ready > 0)
+        .count();
+    let subtitle = if ordered.is_empty() {
+        "No projects yet".to_owned()
+    } else if active > 0 {
+        format!(
+            "{} {} · {active} active",
+            ordered.len(),
+            if ordered.len() == 1 {
+                "project"
+            } else {
+                "projects"
+            }
+        )
+    } else {
+        format!(
+            "{} {}",
+            ordered.len(),
+            if ordered.len() == 1 {
+                "project"
+            } else {
+                "projects"
+            }
+        )
+    };
+    nodes.insert(
+        "head".into(),
+        json!({"kind": "header", "title": "Projects", "subtitle": subtitle,
+            "search": true, "search_label": "Search projects", "trailing": ["back", "new"]}),
+    );
+    nodes.insert(
+        "back".into(),
+        json!({"kind": "button", "label": "Overview", "back": true,
+            "style": "ghost", "on": {"page": PAGE}}),
+    );
+    nodes.insert(
+        "new".into(),
+        json!({"kind": "button", "label": "New agent", "icon": {"symbol": "plus"},
+            "style": "primary", "on": {"navigate": {"new_agent": {}}}}),
+    );
+    if children.is_empty() {
+        nodes.insert(
+            "list".into(),
+            json!({"kind": "empty", "title": "No projects yet",
+                "text": "Start an agent in a folder to track its project here."}),
+        );
+    } else {
+        nodes.insert(
+            "list".into(),
+            json!({"kind": "grid", "min_width": 36, "children": children}),
+        );
+    }
+    nodes.insert(
+        "top".into(),
+        json!({"kind": "stack", "children": ["head", "notices", "list"]}),
+    );
+    json!({"page": "projects", "title": "Projects", "root": "top", "nodes": nodes})
 }
 
 /// The nav entry that opens the page, with the count needing the owner.
@@ -657,11 +928,17 @@ mod tests {
                 .map(|o| o["value"].as_str().unwrap())
                 .collect()
         };
+        assert_eq!(facets[0]["id"], "muted");
+        assert_eq!(facets[0]["label"], "Hide muted");
         assert_eq!(facets[0]["style"], "toggle");
-        assert_eq!(values(0), ["top"]);
+        assert_eq!(values(0), ["show"]);
         assert_eq!(values(1), ["web", "api"]);
         assert_eq!(values(2), ["claude", "codex", "omp"]);
         assert_eq!(values(3), ["lead", "sub"]);
+        assert_eq!(nodes["head"]["trailing"], json!(["projects_btn", "new"]));
+        assert_eq!(nodes["projects_btn"]["on"], json!({"page": "projects"}));
+        assert_eq!(nodes["strip:projects"]["on"], json!({"page": "projects"}));
+        assert_eq!(nodes["coming:projects"]["on"], json!({"page": "projects"}));
     }
 
     /// An agent's card moves from Ready to Needs you under the same key when
@@ -747,19 +1024,17 @@ mod tests {
     }
 
     #[test]
-    fn top_level_cards_open_their_teams_as_trees() {
+    fn muted_agents_and_team_members_are_hidden_by_default_and_shown_when_toggled() {
         let mut overview = overview();
-        overview["ready"]
-            .as_array_mut()
-            .unwrap()
-            .push(agent("solo", "web", "omp", "idle"));
+        let mut solo = agent("solo", "web", "omp", "idle");
+        solo["muted"] = json!(true);
+        overview["ready"].as_array_mut().unwrap().push(solo);
+        // Mark sub and member as muted team members.
+        overview["ready"][0]["muted"] = json!(true);
+        overview["attention"][0]["muted"] = json!(true);
+
         let built = build(&overview, &HashMap::new());
         let nodes = nodes(&built);
-        let level = |key: &str| nodes[key]["facets"]["level"].clone();
-        assert_eq!(level("agent:lead"), json!(["top"]));
-        assert_eq!(level("agent:solo"), json!(["top"]));
-        assert!(level("agent:sub").is_null(), "led by a manager with a card");
-        assert_eq!(level("agent:member"), json!(["top"]), "it needs the owner");
         assert_eq!(
             nodes["agent:lead"]["team"],
             json!([team_key("lead", "sub")])
@@ -768,26 +1043,39 @@ mod tests {
             nodes["agent:sub"]["team"],
             json!([team_key("sub", "member")])
         );
-        assert!(nodes["agent:solo"]["team"].is_null());
-        let sub = &nodes[&team_key("lead", "sub")];
-        assert_eq!(sub["only"], json!({"level": ["top"]}));
-        assert_eq!(sub["team"], json!([team_key("sub", "member")]));
-        assert_eq!(sub["facets"], nodes["agent:sub"]["facets"]);
-        assert_eq!(sub["agent"]["conversation_key"], "sub");
+        assert_eq!(nodes["agent:solo"]["only"], json!({"muted": ["show"]}));
+        assert_eq!(nodes["agent:sub"]["only"], json!({"muted": ["show"]}));
+        assert_eq!(
+            nodes[&team_key("lead", "sub")]["only"],
+            json!({"muted": ["show"]})
+        );
         assert_eq!(nodes[&team_key("sub", "member")]["answers"], true);
-        assert!(nodes[&team_key("sub", "member")]["team"].is_null());
         // Tree nodes are no layout's children.
         for lane in ["lane:needs", "lane:working", "lane:ready", "lane:ended"] {
             assert!(!nodes[lane]["children"].to_string().contains("team:"));
         }
-        // In Top level, sub shows only in lead's tree; with All agents, as its card.
+
+        // Default filter hides all muted agents (including team members and team trees).
         let page: vendetta_kit::ui::Page = serde_json::from_value(built.page.clone()).unwrap();
-        let top = vendetta_kit::ui::Filter {
-            facets: [("level".to_owned(), vec!["top".to_owned()])].into(),
+        let default_shown = vendetta_kit::ui::visible(&page, &vendetta_kit::ui::Filter::default());
+        assert!(default_shown.hidden.contains(&"agent:solo".to_owned()));
+        assert!(default_shown.hidden.contains(&"agent:sub".to_owned()));
+        assert!(default_shown.hidden.contains(&"agent:member".to_owned()));
+        assert!(default_shown.hidden.contains(&team_key("lead", "sub")));
+        assert!(!default_shown.hidden.contains(&"agent:lead".to_owned()));
+        assert!(!default_shown.trees["agent:lead"].shown);
+        assert_eq!(default_shown.counts["lane:needs"], 0);
+        assert_eq!(default_shown.counts["lane:ready"], 0);
+
+        // Toggling Show muted reveals muted agents and their team trees.
+        let show_muted = vendetta_kit::ui::Filter {
+            facets: [("muted".to_owned(), vec!["show".to_owned()])].into(),
             query: String::new(),
         };
-        let shown = vendetta_kit::ui::visible(&page, &top);
-        assert!(shown.hidden.contains(&"agent:sub".to_owned()));
+        let shown = vendetta_kit::ui::visible(&page, &show_muted);
+        assert!(!shown.hidden.contains(&"agent:solo".to_owned()));
+        assert!(!shown.hidden.contains(&"agent:sub".to_owned()));
+        assert!(!shown.hidden.contains(&"agent:member".to_owned()));
         assert!(!shown.hidden.contains(&team_key("lead", "sub")));
         assert_eq!(
             shown.trees["agent:lead"],
@@ -797,10 +1085,78 @@ mod tests {
                 shown: true
             }
         );
-        let all = vendetta_kit::ui::visible(&page, &vendetta_kit::ui::Filter::default());
-        assert!(!all.hidden.contains(&"agent:sub".to_owned()));
-        assert!(all.hidden.contains(&team_key("lead", "sub")));
-        assert!(!all.trees["agent:lead"].shown);
+    }
+
+    #[test]
+    fn agents_in_lanes_sort_by_last_reply_newest_first() {
+        let mut older_reply = agent("older", "web", "claude", "idle");
+        older_reply["updated_ms"] = json!(900);
+        older_reply["last_reply_ms"] = json!(100);
+        older_reply["peek"] =
+            json!([{"owner": false, "response": false, "text": "Old", "ts_ms": 100}]);
+
+        let mut newer_reply = agent("newer", "web", "claude", "idle");
+        newer_reply["updated_ms"] = json!(250);
+        newer_reply["peek"] =
+            json!([{"owner": false, "response": false, "text": "New", "ts_ms": 200}]);
+
+        let mut q_old = agent("q-old", "web", "codex", "question");
+        q_old["updated_ms"] = json!(100);
+        let mut q_new = agent("q-new", "web", "codex", "approval");
+        q_new["updated_ms"] = json!(300);
+
+        let built = build(
+            &json!({
+                "attention": [q_old, q_new],
+                "ready": [older_reply, newer_reply],
+            }),
+            &HashMap::new(),
+        );
+        let nodes = nodes(&built);
+        assert_eq!(
+            nodes["lane:needs"]["children"],
+            json!(["agent:q-new", "agent:q-old"])
+        );
+        assert_eq!(
+            nodes["lane:ready"]["children"],
+            json!(["agent:newer", "agent:older"])
+        );
+    }
+
+    #[test]
+    fn projects_page_lists_projects_counts_pins_and_actions() {
+        let overview = overview();
+        let projects_list = json!({"projects": [
+            {"record": {"id": "p1", "name": "api", "default_place": "host"}},
+            {"record": {"id": "p2", "name": "web", "default_place": "sandbox-1"}},
+            {"record": {"id": "p3", "name": "idle-repo", "default_place": "host"}},
+        ]});
+        let pins = json!({"agents": [], "projects": ["api"]});
+        let page = build_projects(&overview, &projects_list, &pins);
+        let nodes = page["nodes"].as_object().unwrap();
+        assert_eq!(page["page"], "projects");
+        assert_eq!(
+            nodes["list"]["children"],
+            json!(["project:api", "project:web", "project:idle-repo"])
+        );
+        assert_eq!(
+            nodes["project:api"]["on"],
+            json!({"navigate": {"project": {"name": "api"}}})
+        );
+        assert_eq!(
+            nodes["project:api"]["actions"][0]["on"],
+            json!({"navigate": {"new_agent": {"project": "api"}}})
+        );
+        assert_eq!(nodes["project:api"]["actions"][1]["label"], "Unpin project");
+        assert_eq!(
+            nodes["project:api"]["actions"][1]["on"],
+            json!({"action": "pin_project", "args": {"project": "api", "pinned": false}})
+        );
+        assert_eq!(nodes["project:web"]["actions"][1]["label"], "Pin project");
+        assert_eq!(
+            nodes["project:web"]["actions"][1]["on"],
+            json!({"action": "pin_project", "args": {"project": "web", "pinned": true}})
+        );
     }
 
     #[test]
@@ -852,8 +1208,9 @@ mod tests {
         );
         assert_eq!(
             nodes["coming"]["children"],
-            json!(["run:nightly", "task:t1"])
+            json!(["run:nightly", "task:t1", "coming:projects"])
         );
+        assert_eq!(nodes["coming:projects"]["on"], json!({"page": "projects"}));
         assert_eq!(nodes["task:t1"]["spans"][0]["zone"], "Europe/Athens");
         assert_eq!(nodes["strip:today"]["spans"][1]["text"], "1 overdue");
     }

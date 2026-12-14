@@ -9,6 +9,8 @@
 import { type J, sockets } from "./base";
 import { emit, emitted, out } from "./engine";
 import { overview } from "./agents";
+import { pinnedField, setPin, setPins } from "./pins";
+import { projectChoices } from "./projects";
 import { connections, features, topics } from "./world";
 import { custom } from "./custom";
 import { diffAction, diffContributions, diffHooks, diffPage, diffRoute, resetDiff } from "./diff";
@@ -19,6 +21,7 @@ import { pluginsAct, pluginsContributions, pluginsPage, pluginsRoute } from "./p
 import { resetTools, toolsAct, toolsContributions, toolsHooks, toolsPage, toolsRoute } from "./tools";
 import { appsAction, appsContributions, appsPageOf, resetApps } from "./apps";
 import { resetResources, resourcesContributions, resourcesHooks, resourcesOverview, resourcesPage, resourcesRoute } from "./resources";
+import { resetUsage, usageAction, usageContributions, usageHooks, usagePage, usageRoute } from "./usage";
 
 const PROBLEM: Record<string, string> = { failed: "Last run failed", uncertain: "Last run uncertain", recovery: "Needs recovery" };
 const LANES = [
@@ -51,6 +54,7 @@ export function resetUi() {
   resetTools();
   resetApps();
   resetResources();
+  resetUsage();
 }
 
 const keyOf = (a: J): string => a.conversation_key || a.id;
@@ -107,13 +111,13 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
       // Its own conversation and every manager's above it: picking a team shows its manager too.
       const team = [key, ...(a.topic ? above(a.topic).map(keyOfChat) : [])];
       if (manages) managers.push({ key, title: a.title });
-      // Top level: no manager, or it needs the owner.
-      const top = !(a.topic && (topics[a.topic]?.managers ?? []).some((m: string) => topics[m])) || lane.id === "needs";
+      const muted = a.muted === true;
       nodes[node] = {
         kind: "agent",
         style: "card",
         agent: a,
-        facets: { project: [a.project], provider: [a.provider], team, ...(top ? { level: ["top"] } : {}) },
+        facets: { project: [a.project], provider: [a.provider], team, muted: ["show"] },
+        ...(muted ? { only: { muted: ["show"] } } : {}),
         search: [a.title, a.detail, a.project, a.provider],
         ...(lane.id === "needs" ? { answers: true } : {}),
         ...(manages ? { actions: [{ label: "Show team", aria: "Show the team of {title}", icon: { symbol: "team" }, on: { filter: { team: [key] } } }] } : {}),
@@ -122,7 +126,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
     }
   }
 
-  // Each manager's direct members as `team:MANAGER:MEMBER` nodes, drawn only in Top level; a member with no card is left out.
+  // Each manager's direct members as `team:MANAGER:MEMBER` nodes; muted members stay hidden unless "Show muted" is active.
   const cardOf = new Map<string, string>();
   for (const a of Object.values(lanes).flat()) if (nodes[a].agent.topic) cardOf.set(nodes[a].agent.topic, a);
   const membersOf = (topic: string) => Object.values(topics).filter((t: J) => (t.managers ?? []).includes(topic) && cardOf.has(t.id)).map((t: J) => t.id as string);
@@ -134,7 +138,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
     for (const m of members) {
       const { team: _, ...member } = nodes[cardOf.get(m)!];
       const own = membersOf(m);
-      nodes[teamKey(topic, m)] = { ...member, only: { level: ["top"] }, ...(own.length ? { team: own.map((o) => teamKey(m, o)) } : {}) };
+      nodes[teamKey(topic, m)] = { ...member, ...(own.length ? { team: own.map((o) => teamKey(m, o)) } : {}) };
     }
   }
 
@@ -153,7 +157,8 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
   managers.sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
 
   nodes.top = { kind: "stack", children: ["head", "filters", "notices", "lanes", "strip"] };
-  nodes.head = { kind: "header", title: "Overview", subtitle: verdict(o), search: true, search_label: "Search agents", trailing: ["new"] };
+  nodes.head = { kind: "header", title: "Overview", subtitle: verdict(o), search: true, search_label: "Search agents", trailing: ["projects_btn", "new"] };
+  nodes.projects_btn = { kind: "button", label: "Projects", icon: { symbol: "cards" }, style: "secondary", on: { page: "projects" } };
   nodes.new = { kind: "button", label: "New agent", icon: { symbol: "plus" }, style: "primary", show: "wide", on: { navigate: { new_agent: {} } } };
   const notices: string[] = [];
   // The resources plugin's warnings lead, as plugins/dashboard puts them (mock/resources.ts).
@@ -180,7 +185,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
   nodes.filters = {
     kind: "filter_bar",
     facets: [
-      { id: "level", label: "All agents", style: "toggle", options: [{ value: "top", label: "Top level" }] },
+      { id: "muted", label: "Hide muted", style: "toggle", options: [{ value: "show", label: "Show muted" }] },
       { id: "project", label: "Project", style: "chips", options: projects.filter((p) => p.name).map((p) => ({ value: p.name, label: p.name, project: { name: p.name } })) },
       { id: "provider", label: "Provider", style: "menu", options: providers.map((p) => ({ value: p, label: p, provider: p })) },
       { id: "team", label: "Team", style: "menu", icon: { symbol: "team" }, options: managers.map((m) => ({ value: m.key, label: m.title })) },
@@ -206,8 +211,16 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
     nodes[key] = { kind: "row", title: t.title, ...(t.overdue ? { tone: "alarm" } : {}), spans: [{ time: t.due_ms, style: "due", all_day: t.all_day, zone, ...(t.overdue ? { tone: "alarm" } : {}) }], on: { navigate: { task: { id: t.id } } } };
     coming.push(key);
   }
+  const knownProjects = new Set(projects.filter((p) => p.name).map((p) => p.name));
+  for (const r of projectChoices(false).projects) if (r.name) knownProjects.add(r.name);
+  const totalProjects = knownProjects.size;
+  const activeProjects = projects.filter((p) => p.name).length;
+  const projectsText = totalProjects === 0 ? "No projects" : activeProjects > 0 ? `${totalProjects} ${totalProjects === 1 ? "project" : "projects"} · ${activeProjects} active` : `${totalProjects} ${totalProjects === 1 ? "project" : "projects"}`;
+  nodes["coming:projects"] = { kind: "row", title: "Projects", spans: [{ text: projectsText, faint: true }], on: { page: "projects" } };
+  coming.push("coming:projects");
   nodes.coming = { kind: "list", title: "Coming up", show: "narrow", children: coming };
-  nodes.strip = { kind: "stack", axis: "row", style: "strip", show: "wide", title: "Coming up", children: ["strip:next", "strip:today", ...hosts.strip.map(([key]) => key), "usage"] };
+  nodes.strip = { kind: "stack", axis: "row", style: "strip", show: "wide", title: "Coming up", children: ["strip:projects", "strip:next", "strip:today", ...hosts.strip.map(([key]) => key), "usage"] };
+  nodes["strip:projects"] = { kind: "row", kicker: "Projects", label: "Projects", spans: [{ text: projectsText, faint: totalProjects === 0 }], on: { page: "projects" } };
   for (const [key, node] of hosts.strip) nodes[key] = node;
   nodes["strip:next"] = {
     kind: "row",
@@ -239,7 +252,7 @@ export function dashboardPage(o: J): { title: string; root: string; nodes: Recor
 
 /** Every contribution, each with its plugin. */
 /** The letters the worker gives these pages with the web's default keys (src/plugins/page_letters.rs). */
-const LETTERS: Record<string, string> = { "apps/apps": "j", "diff/changes": "g", "forges/forges": "i", "resources/resources": "f" };
+const LETTERS: Record<string, string> = { "apps/apps": "j", "diff/changes": "g", "forges/forges": "i", "resources/resources": "f", "usage/usage": "d" };
 
 export function contributions(): J[] {
   return listed().map((c) => (LETTERS[`${c.plugin}/${c.id}`] && c.slot === "nav" ? { ...c, letter: LETTERS[`${c.plugin}/${c.id}`] } : c));
@@ -259,6 +272,7 @@ function listed(): J[] {
     ...pluginsContributions(),
     ...toolsContributions(),
     ...resourcesContributions(),
+    ...usageContributions(),
     ...(custom.contributions?.() ?? []),
   ];
 }
@@ -282,6 +296,7 @@ function builtPage(plugin: string, page: string) {
   if (plugin === "forges") return forgesPage(page);
   if (plugin === "apps") return appsPageOf(page);
   if (plugin === "resources") return resourcesPage(page);
+  if (plugin === "usage") return usagePage(page);
   // The worker's own Settings page (mock/secrets.ts).
   if (plugin === "vendetta" && page === "secrets") return secretsPage();
   if (plugin === "vendetta" && page === "workflows") return workflowsPage();
@@ -290,7 +305,78 @@ function builtPage(plugin: string, page: string) {
   // The worker's MCP gateway pages (mock/tools.ts).
   if (plugin === "vendetta" && toolsPage(page)) return toolsPage(page);
   if (connections.owns(plugin)) return connections.page(plugin, page);
+  if (plugin === "dashboard" && page === "projects" && uiWorld.dashboard) return projectsPage(overview());
   return plugin === "dashboard" && page === "overview" && uiWorld.dashboard ? dashboardPage(overview()) : undefined;
+}
+
+/** The Projects management page (`projects`), matching plugins/dashboard/src/page.rs. */
+export function projectsPage(o: J): { title: string; root: string; nodes: Record<string, J> } {
+  const nodes: Record<string, J> = {};
+  const byName = new Map<string, { needs: number; working: number; ready: number; ended: number; default_place: string }>();
+  const ensure = (name: string) => {
+    let entry = byName.get(name);
+    if (!entry) byName.set(name, (entry = { needs: 0, working: 0, ready: 0, ended: 0, default_place: "" }));
+    return entry;
+  };
+  for (const r of projectChoices(false).projects) {
+    if (!r.name) continue;
+    const entry = ensure(r.name);
+    if (r.default_place) entry.default_place = r.default_place;
+  }
+  const slotMap: Record<string, "needs" | "working" | "ready" | "ended"> = { attention: "needs", running: "working", ready: "ready", ended: "ended" };
+  for (const [list, slot] of Object.entries(slotMap)) {
+    for (const a of o[list] ?? []) {
+      if (!a.project) continue;
+      ensure(a.project)[slot] += 1;
+    }
+  }
+  const pinnedOrder = pinnedField().pinned.projects;
+  const ordered = [...byName.entries()].sort(([na, ca], [nb, cb]) => {
+    if ((na === "Chats") !== (nb === "Chats")) return na === "Chats" ? -1 : 1;
+    const pa = pinnedOrder.indexOf(na);
+    const pb = pinnedOrder.indexOf(nb);
+    if ((pa >= 0) !== (pb >= 0)) return pa >= 0 ? -1 : 1;
+    if (pa >= 0 && pb >= 0 && pa !== pb) return pa - pb;
+    if ((ca.needs > 0) !== (cb.needs > 0)) return ca.needs > 0 ? -1 : 1;
+    if ((ca.working > 0) !== (cb.working > 0)) return ca.working > 0 ? -1 : 1;
+    if ((ca.ready > 0) !== (cb.ready > 0)) return ca.ready > 0 ? -1 : 1;
+    return na < nb ? -1 : na > nb ? 1 : 0;
+  });
+  const children: string[] = [];
+  for (const [name, counts] of ordered) {
+    const isChats = name === "Chats";
+    const pinned = !isChats && pinnedOrder.includes(name);
+    const spans: J[] = [];
+    if (pinned) spans.push({ text: "Pinned", tone: "accent" });
+    if (counts.needs > 0) spans.push({ text: `${counts.needs} ${counts.needs === 1 ? "needs you" : "need you"}`, tone: "ask" });
+    if (counts.working > 0) spans.push({ text: `${counts.working} working`, tone: "ok" });
+    if (counts.ready > 0) spans.push({ text: `${counts.ready} ready` });
+    if (counts.needs === 0 && counts.working === 0 && counts.ready === 0) {
+      spans.push(counts.ended > 0 ? { text: `${counts.ended} ended today`, faint: true } : { text: "No live agents", faint: true });
+    }
+    if (counts.default_place && counts.default_place !== "host") spans.push({ text: counts.default_place, faint: true, mono: true });
+    const actions: J[] = [{ label: "New agent here", icon: { symbol: "plus" }, on: { navigate: { new_agent: { project: name } } } }];
+    if (!isChats) actions.push({ label: pinned ? "Unpin project" : "Pin project", icon: { symbol: "pin" }, on: { action: "pin_project", args: { project: name, pinned: !pinned } } });
+    actions.push({ label: "Open project", on: { navigate: { project: { name } } } });
+    const key = `project:${name}`;
+    nodes[key] = { kind: "row", project: { name }, title: name, spans, search: [name, counts.default_place], on: { navigate: { project: { name } } }, actions };
+    children.push(key);
+  }
+  const notices: string[] = [];
+  for (const f of o.project_files ?? []) {
+    const key = `notice:file:${f.folder}`;
+    nodes[key] = { kind: "notice", kicker: f.project, text: fileLine(f), tone: f.error ? "alarm" : "ask", on: { navigate: { project: { name: f.project } } } };
+    notices.push(key);
+  }
+  nodes.notices = { kind: "list", style: "notices", children: notices };
+  const active = ordered.filter(([, c]) => c.needs + c.working + c.ready > 0).length;
+  const subtitle = ordered.length === 0 ? "No projects yet" : active > 0 ? `${ordered.length} ${ordered.length === 1 ? "project" : "projects"} · ${active} active` : `${ordered.length} ${ordered.length === 1 ? "project" : "projects"}`;
+  nodes.head = { kind: "header", title: "Projects", subtitle, search: true, search_label: "Search projects", trailing: ["back", "new"] };
+  nodes.back = { kind: "button", label: "Overview", style: "ghost", back: true, on: { page: "overview" } };
+  nodes.new = { kind: "button", label: "New agent", icon: { symbol: "plus" }, style: "primary", on: { navigate: { new_agent: {} } } };
+  nodes.list = { kind: "list", title: "Projects", empty: "No projects yet", children };
+  nodes.top = { kind: "stack", children: ["head", "notices", "list"] };
+  return { title: "Projects", root: "top", nodes };
 }
 
 const openOn = (ws: any): Set<string> => (ws.data.ui ??= new Set<string>());
@@ -347,6 +433,7 @@ connections.hooks.changed = worldChanged;
 secretsHooks.changed = worldChanged;
 toolsHooks.changed = worldChanged;
 resourcesHooks.changed = worldChanged;
+usageHooks.changed = worldChanged;
 
 /** The `on` a `ui_action` runs: the node's (a page's) or the contribution's, its `actions[item]`, then its `ask.choices[choice]`. */
 function publishedOn(frame: J): J | undefined {
@@ -386,6 +473,10 @@ export function handleUi(ws: any, frame: J): boolean {
       }
       if (frame.plugin === "forges") {
         out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...forgesAction(frame) }));
+        return true;
+      }
+      if (frame.plugin === "usage") {
+        out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...usageAction(frame) }));
         return true;
       }
       if (frame.plugin === "apps") {
@@ -436,6 +527,21 @@ export function handleUi(ws: any, frame: J): boolean {
         void Promise.resolve(connections.act(frame.plugin, frame.page, on.action, on.args ?? {}, frame.context ?? {})).then((body) => setTimeout(() => reply(body), 100));
         return true;
       }
+      if (frame.plugin === "dashboard" && frame.page === "projects") {
+        const on = publishedOn(frame);
+        const reply = (body: J) => out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...body }));
+        if (on?.action === "pin_project") {
+          const result = setPin("projects", on.args ?? {});
+          if ("error" in result) return reply({ ok: false, message: result.error }), true;
+          if (result.changed) setPins(pinnedField().pinned);
+          setTimeout(() => {
+            reply({ ok: true, notice: on.args?.pinned ? "Pinned project" : "Unpinned project" });
+            worldChanged();
+          }, 100);
+          return true;
+        }
+        return reply({ ok: false, message: "No such action" }), true;
+      }
       if (frame.plugin === "backup") {
         out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ok: true, notice: "Saved" }));
         return true;
@@ -475,6 +581,10 @@ export function uiRoute(url: URL): Response | undefined {
   const diff = diffRoute(url);
   if (diff) return diff;
   if (resourcesRoute(url)) {
+    worldChanged();
+    return new Response("ok");
+  }
+  if (usageRoute(url)) {
     worldChanged();
     return new Response("ok");
   }

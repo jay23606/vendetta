@@ -14,7 +14,8 @@ use std::{
 };
 use vendetta_provision::{
     Argv, Bind, Call, Container, Description, Endpoint, ImageEntry, ImageInfo, ImageUser,
-    Provisioner, Ran, Request, Spec, Status, VolumeInfo, arch_name, bounded, find_on_path, strings,
+    Inspected, Provisioner, Ran, Request, Spec, Status, VolumeInfo, arch_name, bounded,
+    find_on_path, strings,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,7 +94,16 @@ fn status(text: &str) -> Status {
     vendetta_provision::container_status(text)
 }
 
-const INSPECT_FORMAT: &str = "{{.Name}}\t{{.State.Status}}\t{{.Image}}\t{{json .Config.Labels}}";
+/// What systemd sets in a service's processes, by which Podman keeps a
+/// container's conmon in the calling service (see [`Runtime::own_scopes`]).
+const SERVICE_MARK: &str = "INVOCATION_ID";
+
+const INSPECT_FORMAT: &str =
+    "{{.Name}}\t{{.Id}}\t{{.State.Status}}\t{{.State.Pid}}\t{{.Image}}\t{{json .Config.Labels}}";
+
+/// How many other running containers are inspected to prove this runtime's
+/// processes are this host's (see [`vendetta_provision::mark_lost`]).
+const PROOF_PEERS: usize = 4;
 
 fn labels(text: &str) -> Option<BTreeMap<String, String>> {
     match serde_json::from_str::<Option<BTreeMap<String, String>>>(text.trim()) {
@@ -103,16 +113,30 @@ fn labels(text: &str) -> Option<BTreeMap<String, String>> {
 }
 
 /// One inspect line: the container's name (Docker writes it with a leading
-/// slash) and what it is doing.
-fn parse_inspect(text: &str) -> Option<(String, Container)> {
-    let mut fields = text.trim_end_matches('\n').splitn(4, '\t');
+/// slash), its id, what it is doing, and its process on the runtime's host.
+fn parse_inspect(text: &str) -> Option<(String, Inspected)> {
+    let mut fields = text.trim_end_matches('\n').splitn(6, '\t');
     let name = fields.next()?.trim_start_matches('/').to_owned();
+    let id = fields.next()?.to_owned();
+    let status = status(fields.next()?);
+    let pid = fields.next()?.trim().parse().ok();
     let container = Container {
-        status: status(fields.next()?),
+        status,
         image: fields.next()?.to_owned(),
         labels: labels(fields.next()?)?,
+        lost: false,
     };
-    Some((name, container))
+    Some((name, Inspected { container, id, pid }))
+}
+
+/// `ID\tPID` lines, each with a process.
+fn parse_pids(text: &str) -> Vec<(String, u32)> {
+    text.lines()
+        .filter_map(|line| {
+            let (id, pid) = line.trim().split_once('\t')?;
+            Some((id.to_owned(), pid.parse().ok().filter(|pid| *pid > 0)?))
+        })
+        .collect()
 }
 
 fn parse_description(text: &str) -> Option<Description> {
@@ -152,7 +176,19 @@ impl Runtime {
         if let Some(directory) = self.session_runtime() {
             command.env("XDG_RUNTIME_DIR", directory);
         }
+        if self.own_scopes() {
+            command.env_remove(SERVICE_MARK);
+        }
         command
+    }
+
+    /// Rootless Podman run from a systemd service (`INVOCATION_ID` set, as
+    /// in a worker's unit) leaves each container's conmon in that service,
+    /// so a stop or restart of the unit kills it and the container is left
+    /// "running" with no process. Without the mark it gives each conmon a
+    /// scope of its own, which outlives any unit.
+    fn own_scopes(&self) -> bool {
+        self.kind == Kind::Podman && self.ssh.is_none()
     }
 
     /// Rootless Podman keeps its containers' state (runc's included) under
@@ -178,11 +214,15 @@ impl Runtime {
             return ssh.argv(&self.program, &arguments, terminal);
         }
         let mut command = Vec::new();
-        if let Some(directory) = self.session_runtime() {
-            command.extend([
-                "/usr/bin/env".to_owned(),
-                format!("XDG_RUNTIME_DIR={}", directory.display()),
-            ]);
+        let runtime = self.session_runtime();
+        if runtime.is_some() || self.own_scopes() {
+            command.push("/usr/bin/env".to_owned());
+        }
+        if self.own_scopes() {
+            command.extend(["-u".to_owned(), SERVICE_MARK.to_owned()]);
+        }
+        if let Some(directory) = runtime {
+            command.push(format!("XDG_RUNTIME_DIR={}", directory.display()));
         }
         command.push(self.program.display().to_string());
         command.extend(arguments);
@@ -452,11 +492,19 @@ impl Runtime {
         let mut arguments = strings(&["container", "inspect", "--format", INSPECT_FORMAT]);
         arguments.extend(names.iter().cloned());
         let output = self.output(&arguments, deadline)?;
-        let found: HashMap<String, Container> = output
+        let (names_found, mut inspected): (Vec<String>, Vec<Inspected>) = output
             .stdout
             .lines()
             .filter_map(parse_inspect)
             .filter(|(name, _)| names.contains(name))
+            .unzip();
+        // Over SSH its process is on that host: the runtime's word stands.
+        if self.ssh.is_none() {
+            vendetta_provision::mark_lost(&mut inspected, || self.running_pids(deadline));
+        }
+        let found: HashMap<String, Container> = names_found
+            .into_iter()
+            .zip(inspected.into_iter().map(|one| one.container))
             .collect();
         if !output.success() {
             let error = output.stderr.to_ascii_lowercase();
@@ -473,6 +521,44 @@ impl Runtime {
             );
         }
         Ok(found)
+    }
+
+    /// A few running containers' ids and processes, to prove this runtime's
+    /// processes this host's; none when the runtime cannot say.
+    fn running_pids(&self, deadline: Duration) -> Vec<(String, u32)> {
+        let listed = self.output(
+            &strings(&[
+                "container",
+                "ps",
+                "--no-trunc",
+                "-q",
+                "--filter",
+                "status=running",
+            ]),
+            deadline,
+        );
+        let Ok(listed) = listed else {
+            return Vec::new();
+        };
+        let mut arguments = strings(&[
+            "container",
+            "inspect",
+            "--format",
+            "{{.Id}}\t{{.State.Pid}}",
+        ]);
+        arguments.extend(
+            listed
+                .stdout
+                .split_whitespace()
+                .take(PROOF_PEERS)
+                .map(str::to_owned),
+        );
+        if arguments.len() == 4 {
+            return Vec::new();
+        }
+        self.output(&arguments, deadline)
+            .map(|output| parse_pids(&output.stdout))
+            .unwrap_or_default()
     }
 
     /// Each running container's CPU and memory, and the writable layer of

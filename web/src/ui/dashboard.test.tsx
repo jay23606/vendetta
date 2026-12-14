@@ -15,6 +15,8 @@ const cardEl = (title: string) => dash().getByRole("group", { name: title });
 const count = (name: string) => laneEl(name).querySelector(".dash-lane__head .dash-count__in");
 const texts = (selector: string, root: ParentNode) => all(selector, root).map((el) => el.textContent?.trim());
 const active = () => dash().queryByRole("group", { name: "Active filters" });
+const mutedToggle = () => within(dash().getByRole("radiogroup", { name: "Hide muted or Show muted" }));
+const laneCardNames = (name: string) => all(".dash-card__title", laneEl(name)).map((el) => el.textContent?.trim());
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -53,13 +55,29 @@ describe("desktop", () => {
     expect(parity.querySelector(".dash-todo")).toHaveTextContent(/^2\/5$/);
     expect(parity.querySelector(".dash-team")).toHaveTextContent(/^↳ Fix the HUD resize$/);
     expect(cardEl("Fix the HUD resize").querySelector(".dash-team")).toHaveTextContent(/^Manages 2$/);
-    expect(cardEl("Resumed audit").querySelector(".dash-schedule")).toHaveTextContent(/^⏱ daily-health-check$/);
+    // Muted agents (such as Resumed audit) are hidden by default until Show muted is selected.
+    expect(card("Resumed audit")).toBeNull();
     // The project's colour square is coloured.
     expect(parity.querySelectorAll(".dash-square.has-pc")).toHaveLength(1);
 
     // The todo moves on.
     await mock("/todo?topic=t1&done=4&total=5");
     await waitFor(() => expect(cardEl("Web client parity").querySelector(".dash-todo")).toHaveTextContent(/^4\/5$/));
+  });
+
+  test("hides muted agents by default and reveals them when Show muted is toggled", async () => {
+    const { user } = await openDash();
+    await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Hide muted" })).toHaveAttribute("aria-checked", "true"));
+    expect(card("Resumed audit")).toBeNull();
+    expect(card("Changelog sweep")).toBeNull();
+    await user.click(mutedToggle().getByRole("radio", { name: "Show muted" }));
+    await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(card("Resumed audit")).not.toBeNull());
+    expect(cardEl("Resumed audit").querySelector(".dash-schedule")).toHaveTextContent(/^⏱ daily-health-check$/);
+    // Toggled state is remembered per device.
+    await reloadApp();
+    await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(card("Resumed audit")).not.toBeNull());
   });
 
   test("answers a question on its card through its button, and the card leaves Needs you", async () => {
@@ -208,6 +226,7 @@ describe("desktop", () => {
     const { user } = await openDash();
     const filters = () => within(dash().getByRole("toolbar", { name: "Filters" }));
     expect(active()).toBeNull();
+    await user.click(await waitFor(() => mutedToggle().getByRole("radio", { name: "Show muted" })));
     await user.click(await waitFor(() => filters().getByRole("button", { name: "Any team" })));
     await user.click(await screen.findByRole("menuitemradio", { name: "Docs lead" }));
     // Docs lead, its members, and its sub-manager's members, in any project.
@@ -222,6 +241,7 @@ describe("desktop", () => {
     expect(within(active()!).getByText("Project: docs-site")).toBeInTheDocument();
     // Kept on this device.
     await reloadApp();
+    await waitFor(() => expect(mutedToggle().getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true"));
     await waitFor(() => expect(within(active()!).getByText("Team: Docs lead")).toBeInTheDocument());
     await waitFor(() => expect(card("Endpoint examples")).not.toBeNull());
     expect(card("Changelog sweep")).toBeNull();
@@ -242,6 +262,7 @@ describe("desktop", () => {
 
   test("a manager's card shows its team", async () => {
     const { user } = await openDash();
+    await user.click(await waitFor(() => mutedToggle().getByRole("radio", { name: "Show muted" })));
     const lead = await waitFor(() => cardEl("API reference lead"));
     await user.hover(lead);
     await user.click(within(lead).getByRole("button", { name: "Show the team of API reference lead" }));
@@ -256,6 +277,135 @@ describe("desktop", () => {
     await waitFor(() => expect(screen.queryAllByRole("menuitem")).toHaveLength(0));
     await user.pointer({ keys: "[MouseRight]", target: cardEl("API reference lead") });
     await screen.findByRole("menuitem", { name: "Show team" });
+  });
+
+  test("sorts agents by last reply newest first without jumping on non-reply activity", async () => {
+    await openDash();
+    await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
+    const base = Date.now();
+    await mock(`/say?topic=t4&ts=${base + 100}&text=Older%20finished%20reply`);
+    await mock(`/say?topic=t5&ts=${base + 200}&text=Newer%20finished%20reply`);
+    await waitFor(() => {
+      const order = laneCardNames("Ready");
+      expect(order.indexOf("Product photos")).toBeLessThan(order.indexOf("Checkout copy"));
+    });
+
+    // Updating Checkout copy's non-reply activity (todo) does not jump it over Product photos.
+    await mock("/todo?topic=t4&done=2&total=3");
+    await waitFor(() => expect(cardEl("Checkout copy").querySelector(".dash-todo")).toHaveTextContent(/^2\/3$/));
+    const afterActivity = laneCardNames("Ready");
+    expect(afterActivity.indexOf("Product photos")).toBeLessThan(afterActivity.indexOf("Checkout copy"));
+
+    // Once Checkout copy lands a newer reply, it moves to the top of Ready.
+    await mock(`/say?topic=t4&ts=${base + 300}&text=Brand%20new%20copy%20draft%20ready`);
+    await waitFor(() => {
+      const order = laneCardNames("Ready");
+      expect(order[0]).toBe("Checkout copy");
+    });
+  });
+
+  test("prunes stale filter keys, expands latest reply inline, and sends an inline reply", async () => {
+    localStorage.setItem("ui:dashboard:overview:filter", JSON.stringify({ query: "", facets: { level: ["top"] } }));
+    const sends = sentFrames(["send"]);
+    const { user } = await openDash();
+    // Stale `"level"` key from older client versions does not hide cards.
+    await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
+
+    // Long reply gets a Read more toggle that expands and collapses in place.
+    const longReply = "Updated the hero headline, pricing comparison copy, and checkout guarantee badge so customers immediately see free returns.";
+    await mock(`/say?topic=t4&text=${encodeURIComponent(longReply)}`);
+    await waitFor(() => expect(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" })).toBeInTheDocument());
+    await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Read more" }));
+    expect(cardEl("Checkout copy").querySelector(".dash-card__line")).toHaveClass("is-expanded");
+    await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Show less" }));
+    expect(cardEl("Checkout copy").querySelector(".dash-card__line")).not.toHaveClass("is-expanded");
+
+    // Inline reply composer sends to that agent's topic without leaving Overview.
+    await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Reply to Checkout copy" }));
+    const input = await within(cardEl("Checkout copy")).findByRole("textbox", { name: "Message to Checkout copy" });
+    await user.type(input, "Ship that headline");
+    await user.click(within(cardEl("Checkout copy")).getByRole("button", { name: "Send" }));
+    await poll(() => sends.length, (n) => expect(n).toBe(1));
+    expect(sends[0]).toMatchObject({ type: "send", topic: "t4", text: "Ship that headline" });
+    expect(location.hash).toMatch(/^#\/?$/);
+  });
+
+  test("manages agents from Overview cards (pin, mute, rename, restart, delete, open project, new agent)", async () => {
+    const agentsFrames = sentFrames(["agents"]);
+    const { user } = await openDash();
+    const openMenu = async (title: string) => {
+      await user.click(await waitFor(() => within(cardEl(title)).getByRole("button", { name: `Actions for ${title}` })));
+      return screen.findByRole("menu");
+    };
+
+    // Pin Checkout copy -> mark shows on card and set_pin request is sent.
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Pin" }));
+    await poll(() => agentsFrames.some((f) => f.action === "pin"), (ok) => expect(ok).toBe(true));
+    await waitFor(() => expect(cardEl("Checkout copy").querySelector('[aria-label="Pinned"]')).not.toBeNull());
+
+    // Mute Checkout copy -> disappears under Hide muted, returns when Show muted is picked.
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Mute" }));
+    await poll(() => agentsFrames.some((f) => f.action === "mute"), (ok) => expect(ok).toBe(true));
+    await waitFor(() => expect(card("Checkout copy")).toBeNull());
+    await user.click(mutedToggle().getByRole("radio", { name: "Show muted" }));
+    await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Unmute" }));
+    await waitFor(() => expect(cardEl("Checkout copy").querySelector('[aria-label="Muted"]')).toBeNull());
+
+    // Rename dialog opens from card menu.
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Rename" }));
+    await screen.findByRole("dialog", { name: "Rename agent" });
+    await user.keyboard("{Escape}");
+
+    // Restart offers confirmation for a running agent (Web client parity), or acts directly for idle ones.
+    await user.click(within(await openMenu("Web client parity")).getByRole("menuitem", { name: /^Restart/ }));
+    await screen.findByRole("dialog", { name: "Restart this agent?" });
+    await user.keyboard("{Escape}");
+
+    // Ended card Delete conversation confirmation.
+    await user.click(within(await openMenu("Personal coach")).getByRole("menuitem", { name: "Delete conversation" }));
+    await screen.findByRole("dialog", { name: "Delete Personal coach?" });
+    await user.keyboard("{Escape}");
+
+    // New agent in project opens New chat dialog with project selected.
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "New agent in acme-art.shop" }));
+    const newChatDialog = await screen.findByRole("dialog", { name: "New chat" });
+    await waitFor(() => expect(newChatDialog).toHaveTextContent("acme-art.shop"));
+    await user.keyboard("{Escape}");
+
+    // Open project navigates to the agent's project.
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Open project" }));
+    await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
+  });
+
+  test("opens Projects management subpage and pins, opens, or starts an agent in a project", async () => {
+    const actions = sentFrames(["ui_action"]);
+    const { user } = await openDash();
+    await user.click(await waitFor(() => dash().getAllByRole("button", { name: "Projects" })[0]));
+    await waitFor(() => expect(location.hash).toBe("#/p/dashboard/projects"));
+    const page = () => screen.getByRole("main", { name: "Projects" });
+    await waitFor(() => expect(within(page()).getByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument());
+    const shopRow = () => within(page()).getByRole("button", { name: /^acme-art\.shop / });
+    const shopActions = () => within(page()).getByRole("button", { name: "Actions for acme-art.shop" });
+    expect(shopRow()).toBeInTheDocument();
+
+    // Pin acme-art.shop on Projects subpage.
+    await user.click(shopActions());
+    await user.click(await screen.findByRole("menuitem", { name: "Pin project" }));
+    await poll(() => actions.some((f) => f.plugin === "dashboard" && f.page === "projects"), (ok) => expect(ok).toBe(true));
+    await waitFor(() => expect(shopRow()).toHaveTextContent("Pinned"));
+
+    // Start new agent in acme-art.shop from Projects row actions.
+    await user.click(shopActions());
+    await user.click(await screen.findByRole("menuitem", { name: "New agent here" }));
+    const projectNewChat = await screen.findByRole("dialog", { name: "New chat" });
+    await waitFor(() => expect(projectNewChat).toHaveTextContent("acme-art.shop"));
+    await user.keyboard("{Escape}");
+
+    // Open project from Projects row.
+    await user.click(shopActions());
+    await user.click(await screen.findByRole("menuitem", { name: "Open project" }));
+    await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
   });
 });
 
@@ -307,6 +457,7 @@ describe("phone", () => {
     const { user } = await openOverview();
     await user.click(await waitFor(() => dash().getByRole("button", { name: "Filter" })));
     const sheet = () => within(screen.getByRole("dialog", { name: "Filter" }));
+    await user.click(await waitFor(() => sheet().getByRole("radio", { name: "Show muted" })));
     await user.click(await waitFor(() => sheet().getByRole("button", { name: "Any team" })));
     await user.click(await screen.findByRole("menuitemradio", { name: "Docs lead" }));
     await user.click(await waitFor(() => sheet().getByRole("button", { name: "docs-site" })));
@@ -322,6 +473,7 @@ describe("phone", () => {
     await user.click(dash().getByRole("button", { name: "Filter" }));
     await user.click(await waitFor(() => within(sheet().getByRole("group", { name: "Active filters" })).getByRole("button", { name: "Clear" })));
     await waitFor(() => expect(sheet().queryByRole("group", { name: "Active filters" })).toBeNull());
+    await user.click(await waitFor(() => sheet().getByRole("radio", { name: "Show muted" })));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filter" })).toBeNull());
     await user.click(tabs().getByRole("tab", { name: /Ready/ }));

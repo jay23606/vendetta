@@ -38,9 +38,12 @@ impl Vms<'_> {
                 self.create_host(spec)?;
                 Value::Null
             }
-            HostRequest::Start { name } => {
+            HostRequest::Start {
+                name,
+                host_loopback,
+            } => {
                 self.host_machine(&name)?;
-                self.start(&name)?;
+                self.start_with(&name, Some(host_loopback))?;
                 Value::Null
             }
             HostRequest::Stop { name } => {
@@ -203,6 +206,7 @@ impl Vms<'_> {
                 hypervisor: None,
                 passt: None,
                 network: true,
+                host_loopback: Some(spec.host_loopback),
             }
             .write(&self.layout, &name)
         })();

@@ -271,6 +271,25 @@ impl State {
         }
     }
 
+    /// A chat a listing marked the Master's stays the Master's once its
+    /// conversation is listed no more, as one that exited before its first
+    /// message, which leaves the history nothing: `masters` gains each kept
+    /// mark, and each new mark is saved.
+    fn remember_masters(&mut self, masters: &mut HashSet<String>) {
+        let mut changed = false;
+        for meta in self.persisted.topics.values_mut() {
+            if masters.contains(&meta.id) && !meta.master {
+                meta.master = true;
+                changed = true;
+            } else if meta.master {
+                masters.insert(meta.id.clone());
+            }
+        }
+        if changed && let Err(error) = self.save() {
+            eprintln!("app: a Master's chat was not saved: {error:#}");
+        }
+    }
+
     /// Each chat keeps the picture shown for it, saved once it changes.
     fn remember_pictures(&mut self) {
         let mut changed = false;
@@ -440,6 +459,55 @@ impl State {
         Ok(())
     }
 
+    /// Group `id` is Chats, as the router keeps it: one keyed otherwise (a
+    /// person's Chats sandbox's record from before it was Chats) takes Chats'
+    /// key and drops the name it had; another group keyed Chats gives it its
+    /// chats and goes. Devices are told what changed.
+    pub(crate) fn become_chats(&mut self, id: &str) -> Result<()> {
+        let chats = vendetta_protocol::CHATS;
+        let renamed = self.persisted.group_names.remove(id).is_some();
+        let rekeyed = self
+            .persisted
+            .groups
+            .insert(id.to_owned(), chats.to_owned())
+            .is_some_and(|before| before != chats);
+        let others: Vec<String> = self
+            .persisted
+            .groups
+            .iter()
+            .filter(|(other, project)| other.as_str() != id && project.as_str() == chats)
+            .map(|(other, _)| other.clone())
+            .collect();
+        if !renamed && !rekeyed && others.is_empty() {
+            return Ok(());
+        }
+        let mut moved = Vec::new();
+        for topic in self.persisted.topics.values_mut() {
+            if topic
+                .group
+                .as_deref()
+                .is_some_and(|g| others.iter().any(|o| o == g))
+            {
+                topic.group = Some(id.to_owned());
+                moved.push(topic.clone());
+            }
+        }
+        for other in &others {
+            self.persisted.groups.remove(other);
+            self.persisted.group_names.remove(other);
+        }
+        self.save()?;
+        let group = self.wire_group(id, chats);
+        self.emit(json!({"type": "group", "group": group}));
+        for topic in moved.iter().filter(|topic| !topic.deleted) {
+            self.emit_topic(topic);
+        }
+        for other in others {
+            self.emit(json!({"type": "group_removed", "id": other}));
+        }
+        Ok(())
+    }
+
     /// Every group the apps list, a project with no chats left included, so it
     /// stays on their projects view. Left out: a shared project whose share
     /// ended and that has no chats, which would read as a project of one's own.
@@ -599,6 +667,7 @@ impl State {
                 deletes.insert(chat.topic, at);
             }
         }
+        self.remember_masters(&mut masters);
         let mut changed: HashSet<String> = self
             .muted
             .symmetric_difference(&muted)

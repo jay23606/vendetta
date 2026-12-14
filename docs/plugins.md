@@ -34,6 +34,7 @@ plugin can ask but never decide.
 | `dashboard` | The apps' Overview: lanes of agents by what they need, filters, notices, and what comes up, as a [plugin page](plugin-authoring.md#pages-in-the-apps) | `[plugins.dashboard]` | [Overview](overview.md#in-the-apps) |
 | `pictures` | A picture for each conversation, live or in the history, which the apps show in its row and chat where you set none; drawn once per conversation and kept by the worker | `[plugins.pictures]`, in the example config | [Roles](#roles) |
 | `resources` | The apps' Resources page: CPU, memory, disks, network, agents, and sandboxes of this host and every worker linked to your coordinator, with a live figure in the sidebar and a Hosts row and warnings on the Overview | `[plugins.resources]` | [Resources](#resources) |
+| `usage` | The apps' Usage page: one card per login for Claude, Antigravity, Codex, and omp quotas | `[plugins.usage]` | [Usage](usage.md) |
 | `apps` | The marketplace: apps agents use instead of writing a page, their sources, and the Apps screen | `[plugins.apps]` | [Marketplace](marketplace.md) |
 | `diff` | Changes: each agent's committed work on its branches, by revision, with merged state, commit links, and the owner's line comments, as [plugin pages](plugin-authoring.md#pages-in-the-apps) | `[plugins.diff]` | [Changes](changes.md) |
 | `forges` | Issues and pull requests from GitHub, GitLab, and Forgejo for your projects' repositories, beside the Overview: filter, copy a link, send one to an agent, or start an agent on it | `[plugins.forges]` and its `hosts` | [Forges](#forges) |
@@ -46,7 +47,7 @@ plugin can ask but never decide.
 | `harness-codex` | Codex's agents, their state from their rollouts and the hooks `vendetta install codex` adds, their conversations, usage, and launches | On when installed and `codex` is on `PATH` (looked for at start and at each config reload); with a `[plugins.harness-codex]` table, whatever `PATH` holds; `[plugins.harness-codex] enabled = false` turns it off | [Provider integrations](install.md#provider-integrations) |
 
 `install.sh` builds the core (the harnesses, `desktop-alerts`, `scopes`, `diff`, `apps`,
-and `resources`) and the groups you pick ([Install](install.md#choose-plugins)), and puts
+`resources`, and `usage`) and the groups you pick ([Install](install.md#choose-plugins)), and puts
 them beside `vendetta`. A plugin whose binary is not installed does not run, and its
 table stays. Add or remove a group later:
 
@@ -109,6 +110,16 @@ plugin reads "Resources off", and one that left the fleet "Unreachable since" th
 went. A host warns when a disk has under 30 GiB free, memory is over 90% used, or the
 5-minute load passes its core count; the Overview shows the warnings and a Hosts row.
 macOS hosts list their sandboxes only for now.
+
+### Usage
+
+```toml
+[plugins.usage]
+```
+
+Turns on the **Usage** page in the apps and chooser (key `U` on the web): one card per login
+showing Claude, Antigravity, Codex, and omp quota meters with percentages used and reset times.
+Refreshes on live events without reading or storing credentials or prompts. See [Usage](usage.md).
 
 ### Claude proxy
 

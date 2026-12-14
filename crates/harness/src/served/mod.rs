@@ -281,6 +281,10 @@ impl Harness for Served {
         Ok(self.kit.interrupt_step(screen))
     }
 
+    fn clear_key(&self, screen: &str) -> Result<Option<String>> {
+        Ok(self.kit.clear_key(screen))
+    }
+
     fn typed(&self, screen: &str, text: &str) -> Result<Option<crate::native::Typed>> {
         Ok(self.kit.typed(screen, text))
     }

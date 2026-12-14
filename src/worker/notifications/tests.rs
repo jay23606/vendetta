@@ -1062,3 +1062,140 @@ fn a_hook_record_without_a_title_is_named_as_the_agent_is_listed() {
         "Implement #506"
     );
 }
+
+/// agy's Stop at 14:10:24.3 as it started the two prompts queued behind its
+/// turn, the joined prompt written at 14:10:24 (its transcript times to the
+/// second): the turn's reply, from 14:10:04, is the one before that prompt.
+#[test]
+fn a_turn_ends_with_its_reply_though_the_next_prompt_came_as_it_ended() {
+    let started = 1_797_250_200_500;
+    let reply = 1_797_250_204_000;
+    let prompt = 1_797_250_224_000;
+    let ended = 1_797_250_224_300;
+    assert_eq!(
+        turn_reply(&[(true, 0), (false, reply)], ended, Some(started), true),
+        Some(1)
+    );
+    assert_eq!(
+        turn_reply(
+            &[(false, reply), (true, prompt)],
+            ended,
+            Some(started),
+            true
+        ),
+        Some(0)
+    );
+    assert_eq!(
+        turn_reply(
+            &[(false, reply), (true, prompt), (true, prompt + 500)],
+            ended,
+            Some(started),
+            true,
+        ),
+        Some(0)
+    );
+    // When worker restarted mid-turn (`started_ms == None`), agy's queued prompt is still skipped.
+    assert_eq!(
+        turn_reply(&[(false, reply), (true, prompt)], ended, None, true),
+        Some(0)
+    );
+    // Same-second reply and turn start (truncated transcript time): kept.
+    assert_eq!(
+        turn_reply(
+            &[(false, 1_797_250_223_000), (true, prompt)],
+            ended,
+            Some(1_797_250_223_500),
+            true,
+        ),
+        Some(0)
+    );
+    // A prompt from well before the turn ended was the turn's own: it ended
+    // with no reply.
+    assert_eq!(
+        turn_reply(
+            &[(false, reply), (true, reply + 1_000)],
+            ended,
+            Some(started),
+            true,
+        ),
+        None
+    );
+    assert_eq!(
+        turn_reply(&[(true, prompt)], ended, Some(started), true),
+        None
+    );
+    assert_eq!(turn_reply(&[], ended, Some(started), true), None);
+    // Read with no end, the newest entry decides.
+    assert_eq!(
+        turn_reply(&[(false, reply), (true, prompt)], i64::MAX, None, true),
+        None
+    );
+}
+
+#[test]
+fn a_quick_turn_with_no_reply_never_repeats_the_previous_turns_reply() {
+    let old_reply = 1_797_250_204_000;
+    let prompt = 1_797_250_223_000;
+    let ended = 1_797_250_224_300;
+    // Other harnesses never write the next turn's prompt as the turn ends.
+    assert_eq!(
+        turn_reply(&[(false, old_reply), (true, prompt)], ended, None, false),
+        None
+    );
+    // Even for agy, a quick turn that started at `prompt` never returns an
+    // earlier turn's reply.
+    assert_eq!(
+        turn_reply(
+            &[(false, old_reply), (true, prompt)],
+            ended,
+            Some(prompt + 100),
+            true,
+        ),
+        None
+    );
+    // Even if the previous turn's reply was just one second before this turn started.
+    assert_eq!(
+        turn_reply(
+            &[(false, prompt - 1_000), (true, prompt)],
+            ended,
+            Some(prompt + 500),
+            true,
+        ),
+        None
+    );
+}
+
+#[test]
+fn scanner_tracks_turn_start_across_working_and_completed_hooks() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let journal = dir.path().join("hook-fixture-42-100.json");
+    let mut scanner = Scanner::new(1000);
+    let entries = vec![
+        entry(Some(Activity::Working), 990),
+        entry(Some(Activity::Completed), 995),
+        entry(Some(Activity::Working), 1002),
+        entry(Some(Activity::Working), 1004),
+        entry(Some(Activity::Completed), 1006),
+    ];
+    fs::write(&journal, serde_json::to_vec(&entries).unwrap()).unwrap();
+    let mut seen = Vec::new();
+    scanner
+        .scan_with(dir.path(), 1010, |entry, _, started| {
+            seen.push((entry.activity.unwrap(), entry.updated_ms, started))
+        })
+        .unwrap();
+    assert_eq!(seen, vec![(Activity::Completed, 1006, Some(1002))]);
+
+    // A later turn without a Working hook gets None, not the earlier turn's start.
+    let mut next = entries;
+    next.push(entry(Some(Activity::Completed), 1012));
+    fs::write(&journal, serde_json::to_vec(&next).unwrap()).unwrap();
+    seen.clear();
+    scanner
+        .scan_with(dir.path(), 1015, |entry, _, started| {
+            seen.push((entry.activity.unwrap(), entry.updated_ms, started))
+        })
+        .unwrap();
+    assert_eq!(seen, vec![(Activity::Completed, 1012, None)]);
+}

@@ -13,15 +13,17 @@ async function searchFor(page: Page, text: string) {
 /** A chat the search found, by its exact title. */
 const found = (page: Page, title: string) => page.getByRole("dialog", { name: "Search" }).getByRole("option").filter({ has: page.locator(".switcher__title", { hasText: new RegExp(`^${title}$`) }) });
 
-test("a manager's name keeps its row's first line at 1280 wide, its avatar's team badge and its team control marking it", async ({ page }) => {
+test("a manager's name keeps its row's first line at 1280 wide, its avatar's state ring and team strip below it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
   await fetch(`${MOCK}/retitle?topic=t2&title=${encodeURIComponent("Review team agents")}`);
   const manager = page.locator(".sidebar .row").filter({ has: page.locator(".row__title", { hasText: /^Review team agents$/ }) });
-  await expect(manager.locator(".chat-mark .q-mark__team")).toBeVisible();
+  await expect(manager.locator(".chat-mark .q-mark__ring")).toBeVisible();
+  await expect(manager.locator(".q-mark__team")).toHaveCount(0);
   await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
-  // As on iOS: the name keeps one line, cut with an ellipsis before the team control at the line's end.
-  await expect(manager.locator(".row__fold")).toBeVisible();
+  // No right-side collapse button; instead a thin strip directly below the title area.
+  await expect(manager.locator(".row__fold")).toHaveCount(0);
+  await expect(manager.locator(".team-strip")).toBeVisible();
   const title = await manager.locator(".row__title").evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow }));
   expect(title.height).toBeLessThan(title.line * 1.5);
   expect(title.overflow).toBe("ellipsis");
@@ -42,12 +44,17 @@ test("a chat header keeps a member's tag beside a name that fits, and moves it b
   await expect(head.locator(".chat__name .team-tag--member")).toContainText("Fix the HUD resize");
 });
 
-test("a manager's chat header draws its row's avatar, team badge and all, and its muted bell at the title line's end", async ({ page }) => {
+test("a manager's chat header draws its row's avatar, state ring and all, and its muted bell at the title line's end", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, "#/topic/t13");
   const head = page.locator(".chat__head");
-  await expect(head.locator(".chat-mark .q-mark__team")).toBeVisible();
+  await expect(head.locator(".chat-mark .q-mark__ring")).toBeVisible();
+  await expect(head.locator(".chat-mark.is-muted")).toBeVisible();
   await expect(head.locator(".team-tag--manager")).toHaveCount(0);
+  // Manager header subtitle keeps state word (or team counts for managers), dropping duplicate icons.
+  await expect(head.locator("p > .state-dot")).toHaveCount(0);
+  await expect(head.locator("p .provider-icon")).toHaveCount(0);
+  await expect(head.locator("p .q-counts")).toBeVisible();
   // The bell sits at the line's end, right of the name and its tag.
   const bell = head.locator(".chat__name .muted-mark");
   await expect(bell).toBeVisible();

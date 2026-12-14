@@ -19,6 +19,10 @@ the matching `docs/dev/` file first: `agents.md` (agents, control methods, proje
 `worker.md` (worker, plugins, protocol, secrets, alerts), `chooser*.md`, `apps*.md` (`plugins/app`, `web/`,
 `ios/`), `plugin-ui*.md`, `people.md`, `forges*.md`, `coordinator*.md`, `hosts.md`, `workflows.md`,
 `instances.md`, `dev-hooks.md` (`.claude/`, `.githooks/`). Timers, scans, caches, redraws: `PERFORMANCE.md`.
+Folders ruled from elsewhere: `crates/{tmux,terminal}`, `plugins/{terminal-*,shortcuts}` →
+`crates/terminal/AGENTS.md`; `crates/hyprland-ui` → `plugins/hud/`; `crates/{dictation,transcription,voice}`,
+`plugins/speech` → `plugins/dictation/`; `crates/git-proxy` → `plugins/git-proxy/`; `marketplace/` →
+`plugins/apps/`; `agents::native` → `plugins/harness-claude/`.
 
 ## Invariants
 
@@ -44,3 +48,8 @@ Keep changes focused. When public behavior or defaults change, update `docs/`, t
 config; update `integrations/skills/` when what agents send the owner changes. No compatibility shims or
 migrations unless asked. Remove a merged branch's worktree. New rules go in the area's file, and only
 rules the code and tests can't enforce: prefer a test over a sentence.
+
+File every GitHub issue triaged: one type (`bug`, `enhancement`, `test`, `docs`, `debt`), one or two
+`area:*` labels (a harness's issue names it: `area:harness-claude`, `area:harness-agy`, …) and a priority
+(`P1` breaks daily use or loses data, `P2` has a workaround, `P3` nice to have). `issue-triage.yml` marks one
+missing any of them `needs-triage`.

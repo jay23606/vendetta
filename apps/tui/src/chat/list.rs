@@ -12,7 +12,7 @@ use vendetta_kit::chat_list::{self, SearchChat};
 use vendetta_kit::models::{AgentState, Topic};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
-/// How the list lays its chats out (web: Tree and Projects layouts).
+/// How the list lays its chats out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Layout {
     #[default]

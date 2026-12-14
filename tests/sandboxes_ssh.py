@@ -30,7 +30,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_proxy  # noqa: E402
-from fixtures import reaper  # noqa: E402
+from fixtures import podman_pause, reaper  # noqa: E402
 import owned_worker  # noqa: E402
 from sandboxes import (BINARY, RELAY, Owner, git_fixture, sandbox_agents, proxy_fixture,  # noqa: E402
                       run, wait)
@@ -399,8 +399,11 @@ listen = "{relay_socket}"
             remote.podman('volume', 'prune', '--force', check=False)
             remote.podman('rmi', '--all', '--force', check=False)
             remote.stop()
-            # Its storage holds files of the user namespace's ids.
+            # Its storage holds files of the user namespace's ids; its pause process, named in the
+            # runtime folder that goes with it, is stopped once nothing runs Podman there.
+            pauses = podman_pause.found(remote.env['XDG_RUNTIME_DIR']) if 'XDG_RUNTIME_DIR' in remote.env else []
             remote.podman('unshare', 'rm', '-rf', str(remote.root / 'podman'), check=False)
+            podman_pause.stop(pauses)
         if model is not None:
             model.kill()
         run(['tmux', '-S', str(tmux_socket), 'kill-server'], check=False)

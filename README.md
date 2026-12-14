@@ -48,7 +48,7 @@ network.
 - **Schedules and webhooks.** Every run is recorded, and a failed one waits for you.
 - **People and machines.** Share a project with someone on your computer, run agents in
   sandboxes, and link several hosts.
-- **Plugins.** Telegram, Discord, the desktop HUD, and terminals are plugins, and you can
+- **Plugins.** Overview, Resources, Usage, Telegram, Discord, the desktop HUD, and terminals are plugins, and you can
   write your own in any language.
 
 Each feature, with screenshots: [vendetta.sh](https://vendetta.sh/#features).
@@ -140,7 +140,8 @@ on TestFlight: [vendetta.sh/install](https://vendetta.sh/install).
       ▼                   ▼                   ▼
   Chooser            Plugins it supervises    Master
   and overview       app (web, iPhone)        an agent you trust,
-  in your terminal   Telegram, Discord        through vendetta agent
+  in your terminal   Overview, Resources,     through vendetta agent
+                     Usage, Telegram, Discord
                      tmux, Kitty, HUD, dictation
 ```
 

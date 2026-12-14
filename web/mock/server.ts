@@ -11,6 +11,7 @@ const port = portArg >= 0 ? Number(process.argv[portArg + 1]) : 8797;
 const TOKEN = "mock-token";
 const CODE = "MOCKMOCKMOCKMOCKMOCK";
 
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { custom } from "./custom";
 import { handlePush, pushFrames, pushRoute } from "./push";
@@ -227,6 +228,19 @@ const served = Bun.serve({
       emptyWorld();
       resetLink();
       return new Response("empty");
+    }
+    if (url.pathname === "/fixture") {
+      // `?name=NAME`: a person's chats as the server built them (mock/fixtures/NAME.json: its snapshot's
+      // `groups`, `topics`, and `list`), on a fresh instance of theirs, the list sent as given.
+      const name = url.searchParams.get("name") ?? "";
+      if (!/^[a-z-]+$/.test(name)) return new Response("name", { status: 400 });
+      const fixture = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8")) as J;
+      emptyWorld();
+      groups.push(...(fixture.groups as typeof groups));
+      for (const topic of fixture.topics as J[]) topics[topic.id] = { provider: null, ...topic };
+      setList(fixture.list);
+      resetLink();
+      return new Response("fixture");
     }
     if (url.pathname === "/list") {
       // The chat list the server sends. `?set=JSON` (`{master?, sections}`) sends that list as given, whatever
@@ -511,7 +525,8 @@ const served = Bun.serve({
     }
     if (url.pathname === "/say") {
       // An agent's Markdown reply, as a live event.
-      const message = addLive({ topic: url.searchParams.get("topic") ?? "t4", from: "agent", ts: Date.now(), text: url.searchParams.get("text") ?? "" });
+      const ts = Number(url.searchParams.get("ts")) || Date.now();
+      const message = addLive({ topic: url.searchParams.get("topic") ?? "t4", from: "agent", ts, text: url.searchParams.get("text") ?? "" });
       emit({ type: "message", message });
       return new Response(message.id);
     }

@@ -189,6 +189,10 @@ struct PluginPageScreen: View {
             }
             .onAppear { model.openUiPage(plugin, page) }
             .onDisappear { model.closeUiPage(plugin, page) }
+            .onChange(of: bar?.node, initial: true) { _, node in
+                guard let facets = node?["facets"].array else { return }
+                model.pruneUiFilter(plugin, page, known: Set(facets.compactMap { $0["id"].string }))
+            }
             // The same screen showing another of the plugin's pages, as a view of a change does.
             .onChange(of: page) { old, new in
                 model.closeUiPage(plugin, old)
@@ -775,11 +779,12 @@ struct UiGrid: View {
                     .environment(\.uiNarrowCards, gallery && narrow)
                     .padding(.vertical, 4)
                 } else {
-                    // One column, as on a phone: the tiles join into a ruled list; figures, whose bars rule them, stack.
+                    // One column, as on a phone: tiles join into a ruled list; figures and cards stack on their own.
                     let figures = keys.allSatisfy { ["meter", "sparkline"].contains(scope.node($0)["kind"].string ?? "") }
-                    VStack(alignment: .leading, spacing: 0) {
+                    let cards = keys.allSatisfy { scope.node($0)["style"] == "card" }
+                    VStack(alignment: .leading, spacing: cards ? spacing : 0) {
                         ForEach(Array(keys.enumerated()), id: \.element) { index, key in
-                            if index > 0, !figures { Hairline() }
+                            if index > 0, !figures, !cards { Hairline() }
                             UiNodeView(key: key, scope: scope)
                         }
                     }
@@ -864,12 +869,16 @@ struct UiSections: View {
         // A child layout with nothing left to draw counts as hidden.
         let keys = scope.shown(node).filter { scope.draws($0) }
         let title = node["kind"] == "section" ? node["title"].string : nil
-        let rich = title != nil && UiSectionHead.rich(node)
+        let card = node["kind"] == "section" && node["style"] == "card"
+        let provider = node["provider"].string
+        let rich = !card && title != nil && UiSectionHead.rich(node)
         // One with nothing to open (a host that only says it is unreachable) is its title line alone.
         let collapsible = node["collapsed"] == true && title != nil && (!keys.isEmpty || !rich)
         if !keys.isEmpty || scope.page.keys(node).isEmpty || (rich && node["subtitle"].string != nil) {
             VStack(alignment: .leading, spacing: 0) {
-                if let title, rich {
+                if card {
+                    cardView(title: title, provider: provider, keys: keys)
+                } else if let title, rich {
                     // Its dot, subtitle, and gauges on the title line, whether open or not.
                     let head = UiSectionHead(
                         node: node, scope: scope, depth: depth, open: collapsible ? open : nil, dotColumn: scope.dotColumn(key),
@@ -900,7 +909,7 @@ struct UiSections: View {
                         .padding(.bottom, 16)
                     }
                 } else {
-                    plain(title: title, keys: keys, collapsible: collapsible)
+                    plain(title: title, provider: provider, keys: keys, collapsible: collapsible)
                 }
             }
             .environment(\.uiSectionDepth, node["kind"] == "section" ? depth + 1 : depth)
@@ -908,8 +917,32 @@ struct UiSections: View {
         }
     }
 
+    /// One framed login card inside a grid or list.
+    @ViewBuilder private func cardView(title: String?, provider: String?, keys: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let title {
+                HStack(spacing: 6) {
+                    if let provider, !provider.isEmpty {
+                        ProviderIcon(provider: provider)
+                    }
+                    Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.ink)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Hairline()
+            }
+            ForEach(keys, id: \.self) { UiNodeView(key: $0, scope: scope) }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Quiet.paper)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Quiet.rule, lineWidth: Quiet.Metrics.hairline))
+    }
+
     /// A section headed by its title alone.
-    @ViewBuilder private func plain(title: String?, keys: [String], collapsible: Bool) -> some View {
+    @ViewBuilder private func plain(title: String?, provider: String?, keys: [String], collapsible: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
                 if collapsible {
@@ -921,6 +954,9 @@ struct UiSections: View {
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
                                 .rotationEffect(.degrees(open ? 90 : 0))
+                            if let provider, !provider.isEmpty {
+                                ProviderIcon(provider: provider)
+                            }
                             Text(title)
                             Spacer(minLength: 0)
                         }
@@ -935,9 +971,17 @@ struct UiSections: View {
                     .accessibilityValue(open ? "Open" : "Closed")
                     .accessibilityIdentifier("ui-section-\(title)")
                 } else {
-                    Text(title).font(depth > 0 ? Quiet.Fonts.meta : Quiet.Fonts.section).foregroundStyle(Quiet.muted)
-                        .padding(.top, depth > 0 ? 4 : 16)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 6) {
+                        if let provider, !provider.isEmpty {
+                            ProviderIcon(provider: provider)
+                        }
+                        Text(title)
+                    }
+                    .font(depth > 0 ? Quiet.Fonts.meta : Quiet.Fonts.section)
+                    .foregroundStyle(Quiet.muted)
+                    .padding(.top, depth > 0 ? 4 : 16)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
                 }
                 if depth == 0 { Hairline() }
             }
@@ -1475,12 +1519,13 @@ struct UiAgent: View {
     var key: String
     var node: JSON
     var scope: UiScope
+    @State private var asking: UiAsking?
 
     var body: some View {
         if let agent = scope.page.agents[key] {
             let actions = (node["actions"].array ?? []).enumerated().compactMap { item, action -> CardAction? in
                 guard let label = action["label"].string, let on = UiOn(action["on"]) else { return nil }
-                return CardAction(item: item, label: label, symbol: action["icon"]["symbol"].string, on: on, aria: action["aria"].string)
+                return CardAction(item: item, label: label, symbol: action["icon"]["symbol"].string, on: on, ask: UiAsk(action["ask"]), aria: action["aria"].string)
             }
             VStack(alignment: .leading, spacing: 6) {
                 DashboardCardView(
@@ -1490,11 +1535,18 @@ struct UiAgent: View {
                     UiTeamTree(key: key, node: node, tree: tree, title: agent.title, scope: scope)
                 }
             }
+            .uiAsk($asking) { choice, item, context in
+                Task { await model.uiChoice(choice, plugin: scope.plugin, node: key, page: scope.pageID, item: item, context: context) }
+            }
         }
     }
 
     private func perform(_ action: CardAction) {
         Haptics.select()
+        if let ask = action.ask {
+            asking = UiAsking(ask: ask, item: action.item)
+            return
+        }
         switch action.on {
         case .filter(let picks): scope.setFilter(scope.filter.adding(picks))
         case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID, item: action.item) }

@@ -62,8 +62,10 @@ pub enum InterruptStep {
 pub enum Typed {
     /// Still in its prompt, unsent.
     InPrompt,
-    /// Taken, waiting behind the running turn.
-    Queued,
+    /// Taken, waiting behind the running turn: how many queued rows could
+    /// be it, as a narrow pane cuts each short. One more than before it was
+    /// typed is it.
+    Queued { rows: u32 },
     /// Taken as the newest prompt.
     Submitted,
     /// Nowhere on the screen.

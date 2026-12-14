@@ -1299,3 +1299,89 @@ fn list_order_answers_any_client() {
         json!({"sections": []})
     );
 }
+
+#[test]
+fn a_call_under_way_is_named_until_it_is_answered() {
+    let pid = std::process::id();
+    {
+        let _call = UnderWay::begin(u64::MAX, "slow_method", pid);
+        let named = under_way();
+        assert!(
+            named
+                .iter()
+                .any(|call| call.starts_with(&format!("slow_method from pid {pid} ("))),
+            "{named:?}"
+        );
+        // The calls it makes in turn are named under it, innermost last, while they run;
+        // the call itself, entered on its way in, is not one of them.
+        {
+            let _itself = super::Within::enter("slow_method");
+            let _outer = super::Within::enter("list_sandboxes");
+            let _inner = super::Within::enter("list_agents");
+            let named = under_way();
+            assert!(
+                named.iter().any(|call| call.starts_with("slow_method")
+                    && call.ends_with(", in list_sandboxes > list_agents")),
+                "{named:?}"
+            );
+        }
+        let named = under_way();
+        assert!(
+            named
+                .iter()
+                .any(|call| call.starts_with("slow_method") && !call.contains(", in ")),
+            "{named:?}"
+        );
+    }
+    assert!(
+        !under_way()
+            .iter()
+            .any(|call| call.starts_with("slow_method"))
+    );
+}
+
+#[test]
+fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
+    let pid = std::process::id();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = Arc::new(Mutex::new(released));
+    let call = |connection: u64, method: &'static str| {
+        let released = released.clone();
+        thread::spawn(move || {
+            let _call = UnderWay::begin(connection, method, pid);
+            let _ = released.lock().unwrap().recv();
+        })
+    };
+    let wait_until = |named: &str| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !under_way().iter().any(|call| call.starts_with(named)) {
+            assert!(std::time::Instant::now() < deadline, "{named} never began");
+            thread::yield_now();
+        }
+    };
+    let read = call(u64::MAX - 1, "people_overview");
+    wait_until("people_overview");
+    // A read alone: the stop does not wait for it.
+    end_connections(vec![read]);
+    assert!(
+        under_way()
+            .iter()
+            .any(|call| call.starts_with("people_overview"))
+    );
+    // A change: the stop waits until it is answered.
+    let change = call(u64::MAX - 2, "send_message");
+    wait_until("send_message");
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopper = {
+        let ended = ended.clone();
+        thread::spawn(move || {
+            end_connections(vec![change]);
+            ended.store(true, Ordering::Release);
+        })
+    };
+    assert!(!stopper.is_finished() && !ended.load(Ordering::Acquire));
+    release.send(()).unwrap();
+    release.send(()).unwrap();
+    stopper.join().unwrap();
+    assert!(ended.load(Ordering::Acquire));
+}

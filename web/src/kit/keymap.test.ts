@@ -230,7 +230,7 @@ describe("plugin screens' letters", () => {
   const taken = boundLetters({}, false);
 
   test("keep clear of every bound letter and every list page", () => {
-    expect([...taken].sort().join("")).toBe("abcehklmnopqrstuvwxyz");
+    expect([...taken].sort().join("")).toBe("abcehklmnoqrstvwxyz");
   });
 
   test("take the first free letter of the title, else the last free one, and keep it as more arrive", () => {
@@ -246,8 +246,8 @@ describe("plugin screens' letters", () => {
     expect(both).toEqual({ "nav:a/a": "g", "nav:z/b": "i" });
     expect(navLetters([{ id: "nav:a/a", title: "Ga" }, { id: "nav:z/b", title: "Gi" }], taken)).toEqual(both);
     // A title with no free letter takes the alphabet's last free one.
-    expect(navLetters([{ id: "nav:x/y", title: "Ochstr" }], taken)["nav:x/y"]).toBe("j");
-    const apps = navLetters([{ id: "nav:diff/changes", title: "Changes" }, { id: "nav:forges/forges", title: "Issues" }, { id: "nav:apps/apps", title: "Apps" }], taken);
+    expect(navLetters([{ id: "nav:x/y", title: "Ochstr" }], taken)["nav:x/y"]).toBe("u");
+    const apps = navLetters([{ id: "nav:diff/changes", title: "Changes" }, { id: "nav:forges/forges", title: "Issues" }, { id: "nav:apps/apps", title: "Apps", key: "j" }], taken);
     expect(apps).toEqual({ "nav:diff/changes": "g", "nav:forges/forges": "i", "nav:apps/apps": "j" });
   });
 
@@ -259,12 +259,12 @@ describe("plugin screens' letters", () => {
     // A key another binding has falls back to the title's rule.
     expect(navLetters([{ id: "nav:x/x", title: "Graphs", key: "o" }], taken)).toEqual({ "nav:x/x": "g" });
     // A letter kept for another entry stays its.
-    expect(navLetters([{ id: "nav:a/files", title: "Files" }, { id: "nav:resources/resources", title: "Resources", key: "f" }], taken, { "nav:a/files": "f" })["nav:resources/resources"]).toBe("j");
+    expect(navLetters([{ id: "nav:a/files", title: "Files" }, { id: "nav:resources/resources", title: "Resources", key: "f" }], taken, { "nav:a/files": "f" })["nav:resources/resources"]).toBe("u");
   });
 
   test("a kept letter the owner binds elsewhere moves", () => {
     const owner = boundLetters(rebind({}, "switcher", ["G"], false), false);
-    expect(navLetters([{ id: "nav:diff/changes", title: "Changes" }], owner, { "nav:diff/changes": "g" })).toEqual({ "nav:diff/changes": "j" });
+    expect(navLetters([{ id: "nav:diff/changes", title: "Changes" }], owner, { "nav:diff/changes": "g" })).toEqual({ "nav:diff/changes": "u" });
   });
 
   test("resolve as the screen's key, unless the owner set one", () => {

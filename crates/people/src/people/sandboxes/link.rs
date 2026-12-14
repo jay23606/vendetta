@@ -788,13 +788,16 @@ impl Link {
     /// The harness a launch naming none takes here: `preferred` when the image
     /// has it and it is made for sandboxes, else Claude, else the image's first
     /// that is.
+    /// The harness a start naming none takes here: `preferred`, else Claude,
+    /// else the first the image runs, each made for sandboxes and with a
+    /// usable login here.
     pub fn sandbox_provider(&self, preferred: &str) -> Option<String> {
         sandbox_provider(self.providers(), preferred, |id| {
             vendetta_base::harnesses::get(id).is_some_and(|harness| {
                 harness
                     .declaration
                     .has(vendetta_protocol::Capability::Sandboxes)
-            })
+            }) && super::login_missing(&self.sandbox, id).is_none()
         })
     }
 
@@ -1722,6 +1725,39 @@ mod tests {
             no_binds: false,
             disk: None,
         }
+    }
+
+    /// A shared project's "+" names no harness: it never takes Codex where no
+    /// ChatGPT login is shared, only Claude (#528).
+    #[test]
+    fn a_harness_with_no_login_here_is_never_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut box_ = sandbox("shop");
+        box_.claude_dir = Some(dir.path().to_owned());
+        let missing = crate::people::sandboxes::login_missing(&box_, "codex").unwrap();
+        assert!(missing.starts_with("login_missing:"), "{missing}");
+        assert_eq!(
+            crate::people::sandboxes::login_missing(&box_, "claude"),
+            None
+        );
+        let usable = |id: &str| crate::people::sandboxes::login_missing(&box_, id).is_none();
+        let image = vec!["codex".to_owned(), "omp".to_owned(), "claude".to_owned()];
+        assert_eq!(
+            super::sandbox_provider(image.clone(), "codex", usable).as_deref(),
+            Some("claude")
+        );
+        let _served = std::os::unix::net::UnixListener::bind(
+            dir.path().join(vendetta_base::proxies::CODEX_SOCKET),
+        )
+        .unwrap();
+        assert_eq!(
+            crate::people::sandboxes::login_missing(&box_, "codex"),
+            None
+        );
+        assert_eq!(
+            super::sandbox_provider(image, "codex", usable).as_deref(),
+            Some("codex")
+        );
     }
 
     #[test]

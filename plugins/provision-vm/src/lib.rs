@@ -6,6 +6,7 @@
 
 pub mod domain;
 pub mod exec;
+pub mod net;
 pub mod record;
 pub mod setup;
 pub mod virsh;
@@ -205,6 +206,7 @@ impl Vms {
         let seed = folder.join("seed.img");
         let console = folder.join("console.log");
         let home = folder.join(HOME_FILE);
+        let socket = net::socket(name);
         let volumes: Vec<(PathBuf, String)> = record
             .volumes
             .iter()
@@ -233,27 +235,57 @@ impl Vms {
             os: &os,
             seed: &seed,
             disks,
-            network: record.network,
+            network: record.network.then_some(socket.as_path()),
             console: &console,
         }
         .xml())
     }
 
-    /// Writes `name`'s domain and defines it (or starts it, transient).
+    /// Writes `name`'s domain and defines it, replacing a stopped one (or
+    /// starts it, transient, its network first).
     fn define(&self, virsh: &Virsh, name: &str, record: &Record) -> Result<()> {
         let path = self.layout.disks(name).join("domain.xml");
         record::write_private(&path, self.domain_xml(name, record)?.as_bytes())?;
         if record.role == Role::Once {
+            self.network(name, record, false)?;
             virsh.create(&path, self.left())
         } else {
+            // libvirt takes a definition without the domain's uuid as another
+            // domain: one defined, and stopped, is replaced.
+            if virsh.state(name, self.left())?.is_some() {
+                virsh.undefine(name, self.left())?;
+            }
             virsh.define(&path, self.left())
         }
     }
 
-    /// Starts a defined VM, marked to start again after a crash or reboot.
-    fn start(&self, virsh: &Virsh, name: &str) -> Result<()> {
+    /// Starts `name`'s passt when it has a network.
+    fn network(&self, name: &str, record: &Record, host_loopback: bool) -> Result<()> {
+        if !record.network {
+            return Ok(());
+        }
+        let passt =
+            vendetta_provision::vm_settings::program(self.settings.passt.as_deref(), &["passt"]);
+        net::start(&passt, name, record.role == Role::Host && host_loopback)
+    }
+
+    /// Starts a defined VM, its domain written again from its record and its
+    /// network first, marked to start again after a crash or reboot.
+    fn start(&self, virsh: &Virsh, name: &str, host_loopback: bool) -> Result<()> {
+        let mut record =
+            Record::read(&self.layout, name)?.with_context(|| format!("No VM {name}"))?;
+        let host_loopback = record.role == Role::Host && host_loopback;
+        if record.host_loopback != host_loopback {
+            record.host_loopback = host_loopback;
+            record.write(&self.layout, name)?;
+        }
+        let running = virsh.state(name, self.left())? == Some(Status::Running);
+        if !running {
+            self.define(virsh, name, &record)?;
+        }
+        self.network(name, &record, host_loopback)?;
         virsh.autostart(name, true, self.left())?;
-        if virsh.state(name, self.left())? != Some(Status::Running) {
+        if !running {
             virsh.start(name, self.left())?;
         }
         self.wait_ready(name)
@@ -264,7 +296,8 @@ impl Vms {
     fn stop(&self, virsh: &Virsh, name: &str) -> Result<()> {
         ensure!(virsh.state(name, self.left())?.is_some(), "No VM {name}");
         virsh.autostart(name, false, self.left())?;
-        self.power_off(virsh, name)
+        self.power_off(virsh, name)?;
+        net::stop(name)
     }
 
     fn power_off(&self, virsh: &Virsh, name: &str) -> Result<()> {
@@ -294,6 +327,7 @@ impl Vms {
     fn remove(&self, virsh: &Virsh, name: &str) -> Result<()> {
         virsh.destroy(name, self.left())?;
         virsh.undefine(name, self.left())?;
+        net::remove(name)?;
         if self.layout.disks(name).exists() {
             disk::remove(&self.layout, name)?;
         }
@@ -334,7 +368,8 @@ impl Vms {
         if record.role == Role::Once {
             return self.wait_ready(name);
         }
-        self.start(&virsh, name)
+        let host_loopback = record.host_loopback;
+        self.start(&virsh, name, host_loopback)
     }
 
     fn sizes(&self, memory: &str, cpus: Option<f64>) -> Result<(u64, u32)> {
@@ -389,6 +424,7 @@ impl Vms {
             disk: bytes(&self.settings.disk)?,
             volumes: spec.volumes.iter().map(|v| v.volume.clone()).collect(),
             network: true,
+            host_loopback: false,
             seed: seed.clone(),
         };
         self.make(&spec.name, record, &seed, &spec.labels)
@@ -415,6 +451,7 @@ impl Vms {
                     status: *status,
                     image: record.image,
                     labels: disk::labels(&self.layout, name)?,
+                    lost: false,
                 },
             );
         }
@@ -516,13 +553,16 @@ impl Vms {
                 self.create_host(spec)?;
                 null()
             }
-            HostRequest::Start { name } => {
+            HostRequest::Start {
+                name,
+                host_loopback,
+            } => {
                 let record = self.record(&name, Role::Host)?;
                 let virsh = self.virsh()?;
                 if virsh.state(&name, self.left())? != Some(Status::Running) {
                     self.forget_enrollment(&name, &record)?;
                 }
-                self.start(&virsh, &name)?;
+                self.start(&virsh, &name, host_loopback)?;
                 null()
             }
             HostRequest::Stop { name } => {
@@ -588,6 +628,7 @@ impl Vms {
             disk: bytes(&spec.disk)?,
             volumes: Vec::new(),
             network: true,
+            host_loopback: spec.host_loopback,
             seed: seed.clone(),
         };
         self.make(&spec.name, record, &seed, &[])
@@ -608,7 +649,7 @@ impl Vms {
         self.forget_enrollment(name, &record)?;
         self.define(&virsh, name, &record)?;
         if running {
-            self.start(&virsh, name)?;
+            self.start(&virsh, name, record.host_loopback)?;
         }
         Ok(())
     }
@@ -720,7 +761,7 @@ impl Backend for Vms {
     }
     fn start(&self, name: &str) -> Result<()> {
         self.record(name, Role::Sandbox)?;
-        Vms::start(self, &self.virsh()?, name)
+        Vms::start(self, &self.virsh()?, name, false)
     }
     fn stop(&self, name: &str) -> Result<()> {
         self.record(name, Role::Sandbox)?;
@@ -804,6 +845,7 @@ impl Backend for Vms {
             disk: bytes(&self.settings.disk)?,
             volumes: volumes.iter().map(|v| v.volume.clone()).collect(),
             network,
+            host_loopback: false,
             seed: seed.clone(),
         };
         self.make(name, record, &seed, &[])

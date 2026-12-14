@@ -674,3 +674,70 @@ fn an_agent_outside_tmux_is_titled_from_the_transcript_it_holds_open() {
     assert!(!titled.multiplexed);
     assert_eq!(titled.agent.title, "Install Helix");
 }
+
+/// An agent reporting to another state directory, as an owned test's
+/// fixture does, is never watched by this worker's harness: its status
+/// record would land in this worker's state and its history would journal
+/// it, as every real worker's did for the tests' stand-in Codexes. The one
+/// of this worker's beside it is watched.
+#[test]
+fn another_workers_agent_is_never_watched_so_no_record_of_it_lands_here() {
+    vendetta_layers_testing::serve();
+    vendetta_base::serving();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let other = dir.path().join("other");
+    let idle = idler(dir.path(), Some("watched-agent"));
+    let spawn = |name: &str, foreign: bool| {
+        let transcript = dir.path().join(format!("watched-{name}.jsonl"));
+        fs::write(
+            &transcript,
+            format!("{{\"id\":\"{name}\"}}\n{{\"state\":\"running\"}}\n"),
+        )
+        .unwrap();
+        let mut command = vendetta_instance::command(idle.get_program());
+        command.args(idle.get_args());
+        for (key, value) in idle.get_envs() {
+            match value {
+                Some(value) => command.env(key, value),
+                None => command.env_remove(key),
+            };
+        }
+        command.stdin(fs::File::open(&transcript).unwrap());
+        if foreign {
+            command.env("XDG_STATE_HOME", &other);
+        }
+        let child = command.spawn().unwrap();
+        environment(&child);
+        child
+    };
+    let mut ours = spawn("ours", false);
+    let mut theirs = spawn("theirs", true);
+    let state = crate::agents::hooks::directory();
+    let record = |pid: u32, id: &str| state.join(format!("{pid}-{id}.json"));
+    let mut monitor = Monitor::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    // The harness writes each newly watched agent's record before its watch
+    // call returns: once ours is written, theirs would have been too.
+    while !record(ours.id(), "ours").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "our agent was never watched"
+        );
+        monitor.all_agents();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let leaked: Vec<_> = fs::read_dir(&state)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(&format!("{}-", theirs.id())))
+        .collect();
+    for child in [&mut ours, &mut theirs] {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    assert!(
+        leaked.is_empty(),
+        "another worker's agent was watched here: {leaked:?}"
+    );
+}

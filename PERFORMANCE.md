@@ -117,6 +117,12 @@ The worker, scheduler, and plugins exit when a loop's `Heartbeat` stays quiet pa
 such a loop has a timeout below that limit, and a pass does a bounded amount of work: page large
 reads, cap batch sizes, and move slow calls to their own connection or thread.
 
+A stop waits for the changes under way, never for a read (`reads_recent_scan`): the stop ends the
+read's connection, so its answer has no one to reach. A read the stop itself set off, such as the
+app's `people_overview` as its links dropped, held every worker restart about 10 s; a held stop
+logs each call it waits on and the calls that call makes in turn. `people_overview` also probes
+unlinked people's endpoints all at once within 300 ms, and none once the worker stops.
+
 ## Allocate less on hot paths
 
 Every process with a heartbeat uses one glibc arena (`few_arenas`), so its threads share one
@@ -124,6 +130,21 @@ malloc lock. That keeps the worker's heap small (arena max 1: bench anon 23.7 �
 thread that allocates in a tight loop makes the others wait: live, 5,126 futex calls in 3 s on
 that lock, from the threads doing full scans (#349). Reuse buffers in loops; avoid building
 large intermediate collections per call.
+
+## Read through the coordinator only what another worker changed
+
+A linked worker's listing holds every other worker's entries, read through the coordinator.
+The fleet's answer to a listing is kept until another worker's event of that listing, or 10 s
+(`src/worker/fleet.rs`, `KEPT`); a read caused by this worker's own change reuses it. A scan
+publishes `agents` for this worker's own change only: another worker's came as its own event,
+and echoing it back made that worker ask again. The list order reads its own and the fleet's
+listings apart, once a burst pauses (200 ms, or 2 s at most). `tests/list_order_burst.py`, two
+linked workers, 20 status writes and history changes a second for 10 s:
+
+- Status writes on one worker: relayed `list_agents` 10.7 → 0.8 a second; list order recomputes
+  1.3 → 0.5, its relayed history reads 1.2 → 0.4.
+- A client reading `list_agents`, `list_history` and `overview` after each of its worker's own
+  changes, 58 reads each: 58 → 1 relayed asks of each.
 
 ## Keep JSON as text
 
@@ -148,6 +169,8 @@ text.
   --claude-records 12` (`--claude-beat` sets the helpers' rewrite interval), `--seconds 240`
   or more for CPU windows. `--strace THREAD` counts a thread's syscalls; `--perf THREAD`
   samples it (itest build). Compare a base build with a change in the same load, interleaved.
+- The worker logs `Load over N s: …` once a minute while any count moved: list order
+  recomputes and reads, and calls asked of and answered for the fleet, per method and a second.
 - Per thread on a live process: read `/proc/PID/task/TID/stat` ticks over 20–30 s for CPU, and
   `sudo strace -c -p TID` for syscall counts. Attribute calls to a method by the last request
   read on that connection's thread.

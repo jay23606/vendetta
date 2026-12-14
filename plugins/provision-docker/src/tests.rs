@@ -254,11 +254,14 @@ fn builds_carry_the_image_user_first() {
 #[test]
 fn inspect_output_is_normalized() {
     let (name, parsed) = parse_inspect(
-        "/m\trunning\tsha256:1\t{\"dev.vendetta.instance\":\"abc\",\"dev.vendetta.machine\":\"groceries\"}\n",
+        "/m\tabc123\trunning\t4216\tsha256:1\t{\"dev.vendetta.instance\":\"abc\",\"dev.vendetta.machine\":\"groceries\"}\n",
     )
     .unwrap();
     assert_eq!(name, "m");
+    assert_eq!((parsed.id.as_str(), parsed.pid), ("abc123", Some(4216)));
+    let parsed = parsed.container;
     assert_eq!(parsed.status, Status::Running);
+    assert!(!parsed.lost);
     assert_eq!(parsed.labels["dev.vendetta.machine"], "groceries");
     for (text, expected) in [
         ("exited", Status::Stopped),
@@ -269,9 +272,13 @@ fn inspect_output_is_normalized() {
     ] {
         assert_eq!(status(text), expected);
     }
-    let (_, unlabeled) = parse_inspect("m\texited\tsha256:1\tnull").unwrap();
-    assert!(unlabeled.labels.is_empty());
-    assert_eq!(parse_inspect("m\trunning\tx"), None);
+    let (_, unlabeled) = parse_inspect("m\tabc\texited\t0\tsha256:1\tnull").unwrap();
+    assert!(unlabeled.container.labels.is_empty());
+    assert!(parse_inspect("m\tabc\trunning\t1\tx").is_none());
+    assert_eq!(
+        parse_pids("abc\t42\ndef\t0\nbad\n"),
+        [("abc".to_owned(), 42)]
+    );
 }
 
 #[test]
@@ -418,5 +425,42 @@ fn stats_and_sizes_read_both_runtimes_output() {
             ("vendetta-groceries".to_owned(), 3_100_000_000),
             ("other".to_owned(), 0)
         ]
+    );
+}
+
+/// Podman here never sees the worker's service mark, so each conmon gets a
+/// scope of its own and a unit stop or restart cannot kill it; Docker's
+/// daemon owns its containers, and over SSH the mark is that host's.
+#[test]
+fn podman_here_runs_outside_the_callers_service() {
+    let podman = Runtime {
+        kind: Kind::Podman,
+        program: "/usr/bin/podman".into(),
+        ssh: None,
+    };
+    let command = podman.command(&strings(&["start", "m"]));
+    assert!(
+        command
+            .get_envs()
+            .any(|(key, value)| key == "INVOCATION_ID" && value.is_none()),
+        "{command:?}"
+    );
+    let argv = podman.argv(strings(&["exec", "m", "true"]), false);
+    assert_eq!(argv[..3], strings(&["/usr/bin/env", "-u", "INVOCATION_ID"]));
+    assert!(argv.contains(&"/usr/bin/podman".to_owned()), "{argv:?}");
+    let docker = Runtime {
+        kind: Kind::Docker,
+        program: "/usr/bin/docker".into(),
+        ssh: None,
+    };
+    assert!(
+        docker
+            .command(&strings(&["start", "m"]))
+            .get_envs()
+            .all(|(key, _)| key != "INVOCATION_ID")
+    );
+    assert_eq!(
+        docker.argv(strings(&["ps"]), false),
+        strings(&["/usr/bin/docker", "ps"])
     );
 }

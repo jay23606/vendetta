@@ -95,14 +95,24 @@ extension AppModelTests {
         XCTAssertFalse(cards.isEmpty)
         XCTAssertTrue(cards.allSatisfy { page.agents[$0]?.project == "atlas-api" })
         XCTAssertEqual(atlas.counts["lane:needs"], cards.filter { lane(of: String($0.dropFirst(6)), model) == "needs" }.count)
-        let search = page.visible(UiFilter(query: "scheduler"))
-        XCTAssertEqual(page.agents.keys.filter { !search.hidden.contains($0) }, ["agent:conv-t-running"])
-        // Top level: members leave the lanes for their managers' trees.
-        let top = page.visible(UiFilter(facets: ["level": ["top"]]))
-        XCTAssertTrue(top.hidden.contains("agent:conv-t-running"))
-        XCTAssertFalse(top.hidden.contains("team:conv-t-lead:conv-t-running"))
-        XCTAssertEqual(top.trees["agent:conv-t-lead"]?.shown, true)
-        XCTAssertEqual(top.trees["agent:conv-t-lead"]?.working, 1)
+        // Fix flaky tests (t-running) is muted: hidden by default, its card and its tree copy shown with Show muted.
+        let showMuted = UiFilter(facets: ["muted": ["show"]])
+        let search = page.visible(UiFilter(facets: showMuted.facets, query: "scheduler"))
+        XCTAssertEqual(
+            Set(page.agents.keys.filter { !search.hidden.contains($0) }),
+            ["agent:conv-t-running", "team:conv-t-lead:conv-t-running"])
+        let defaultVis = page.visible(UiFilter())
+        XCTAssertTrue(defaultVis.hidden.contains("agent:conv-t-running"))
+        XCTAssertTrue(defaultVis.hidden.contains("team:conv-t-lead:conv-t-running"))
+        XCTAssertFalse(defaultVis.hidden.contains("team:conv-t-lead:conv-t-approval"), "unmuted members stay in the tree")
+        XCTAssertEqual(defaultVis.trees["agent:conv-t-lead"]?.shown, true)
+        let shown = page.visible(showMuted)
+        XCTAssertFalse(shown.hidden.contains("agent:conv-t-running"))
+        XCTAssertFalse(shown.hidden.contains("team:conv-t-lead:conv-t-running"))
+        XCTAssertEqual(shown.trees["agent:conv-t-lead"]?.working, 1)
+        model.setUiFilter("dashboard", "overview", UiFilter(facets: ["level": ["top"]]))
+        model.pruneUiFilter("dashboard", "overview", known: ["muted", "project", "provider", "team"])
+        XCTAssertEqual(model.uiFilter("dashboard", "overview"), UiFilter())
     }
 
     func testTeamBadgesComeFromTheChatsAndShowTeamNarrowsToTheWholeTeam() async throws {
@@ -120,8 +130,8 @@ extension AppModelTests {
         XCTAssertEqual(model.uiFilter("dashboard", "overview").picked("team"), ["conv-t-x2"])
         let team = page.visible(filter)
         XCTAssertEqual(
-            Set(page.agents.keys.filter { !team.hidden.contains($0) }),
-            ["agent:conv-t-x2", "agent:conv-t-x3", "agent:conv-t-x4", "agent:conv-t-x5"])
+            Set(page.agents.keys.filter { $0.hasPrefix("agent:") && !team.hidden.contains($0) }),
+            ["agent:conv-t-x2", "agent:conv-t-x3", "agent:conv-t-x4", "agent:conv-t-x5"], "the team's lane cards")
         // It combines with search.
         let none = page.visible(UiFilter(facets: filter.facets, query: "scheduler"))
         XCTAssertTrue(page.agents.keys.allSatisfy(none.hidden.contains))

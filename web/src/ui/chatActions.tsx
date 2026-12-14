@@ -334,6 +334,15 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
   return {
     swipes,
+    items,
+    dialogs: (
+      <>
+        {recording && <QuickVoiceNote topic={topic.id} title={title} onClose={closeRecording} />}
+        {picture && <ChatPictureDialog topic={topic.id} onClose={closePicture} />}
+        {usage && <UsageDialog topic={topic.id} onClose={closeUsage} />}
+        {teamChoices && <TeamChoicesDialog topic={topic.id} onClose={closeTeamChoices} />}
+      </>
+    ),
     onContextMenu: menu.fromContext,
     /** Opens the menu on a press held on the row. */
     onPointerDown: menu.fromHold,

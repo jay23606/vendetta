@@ -283,6 +283,9 @@ pub struct SandboxProject {
     /// Its branches not yet fetched into `repo`.
     pub unfetched: Vec<String>,
     pub shares: Vec<ProjectShare>,
+    /// A person's Chats sandbox: listed as Chats, never a project of its own.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chats: bool,
 }
 
 /// A share of a project: its id and the person it is shared with.

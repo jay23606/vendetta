@@ -74,7 +74,7 @@ Press Enter to install those, or type names or numbers to switch some first. The
 (Discord, the HUD, voice calls, sandboxes and people, Tailscale, GitHub, forges, Proton
 Pass, ntfy, webhooks, Personal Hub) stay off until you pick them. A group that needs
 another adds it and says so. The core always comes: the worker, every agent harness,
-desktop alerts, scopes, changes, the marketplace, and resources.
+desktop alerts, scopes, changes, the marketplace, resources, and usage.
 
 ```sh
 bash install.sh --yes                       # the defaults, without asking
@@ -153,7 +153,9 @@ unknown and it takes no remote input. Codex falls back to its rollout files.
   read from `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
   Its questions and permission prompts are answered from the apps. agy runs only Google
   models, on its own login. Agents Vendetta launches have their folder added to agy's
-  `trustedWorkspaces`.
+  `trustedWorkspaces`, and its feedback survey turned off (`showFeedbackSurvey: false`) unless
+  you set it. If agy shows it anyway, a message skips it once the turn has ended; mid-turn the
+  message waits and says why.
 
 `vendetta uninstall NAME` takes one out again: its hooks, extension, or Mod. The
 provider's other hooks and settings stay.

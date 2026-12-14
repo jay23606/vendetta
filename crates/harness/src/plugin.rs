@@ -281,6 +281,13 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// The key that clears what holds the agent's idle prompt on `screen`
+    /// (plain text) before input is typed, where pressing it decides nothing
+    /// for the owner (agy's feedback survey: `0` skips it); `None` otherwise.
+    fn clear_key(&self, _screen: &str) -> Option<String> {
+        None
+    }
+
     /// Where `text`, just typed into the agent's prompt and submitted, is on
     /// `screen` (plain text); `None` when the harness cannot tell, and the
     /// worker trusts the keys took.
@@ -548,6 +555,38 @@ pub trait Plugin: Send + Sync {
 
     fn progress_blocks<'v>(&self, _value: &'v Value) -> Option<ProgressBlocks<'v>> {
         None
+    }
+
+    /// Readable thinking and interim assistant commentary from a record, in
+    /// order. Harnesses whose blocks live in an array override
+    /// [`Self::progress_blocks`]; those with top-level text fields override
+    /// this directly.
+    fn progress_items<'v>(&self, value: &'v Value) -> Vec<ProgressItem<'v>> {
+        let Some(ProgressBlocks {
+            blocks,
+            text_type,
+            thinking_type,
+            thinking_field,
+            commentary,
+        }) = self.progress_blocks(value)
+        else {
+            return Vec::new();
+        };
+        let mut items = Vec::with_capacity(blocks.len());
+        for block in blocks {
+            if !thinking_type.is_empty() && block["type"] == thinking_type {
+                if let Some(part) = block[thinking_field].as_str() {
+                    items.push(ProgressItem::Thinking(part));
+                }
+            } else if commentary
+                && !text_type.is_empty()
+                && block["type"] == text_type
+                && let Some(part) = block["text"].as_str()
+            {
+                items.push(ProgressItem::Commentary(part));
+            }
+        }
+        items
     }
 
     /// The sub-agents session `session_id`, whose transcript is `transcript`,

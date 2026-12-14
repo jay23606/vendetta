@@ -29,6 +29,85 @@ pub fn lane_key(agent: &Value) -> &str {
 /// The overview's lists, `attention`, `running`, `ready`, and `ended`.
 pub const LISTS: [&str; 4] = ["attention", "running", "ready", "ended"];
 
+/// The newest reply timestamp from an agent's `peek` messages: prefers a
+/// completed final reply (`!owner && !response`), and when the agent is not
+/// actively running falls back to any non-owner message with a timestamp.
+pub fn reply_ms_from_peek<'a>(
+    state: &str,
+    messages: impl Iterator<Item = (bool, bool, &'a str, i64)> + Clone,
+) -> Option<i64> {
+    let final_reply = messages
+        .clone()
+        .filter(|(owner, response, text, ts)| {
+            !owner && !response && !text.trim().is_empty() && *ts > 0
+        })
+        .map(|(_, _, _, ts)| ts)
+        .last();
+    if final_reply.is_some() {
+        return final_reply;
+    }
+    if matches!(state, "running" | "starting" | "team_working") {
+        return None;
+    }
+    messages
+        .filter(|(owner, _, text, ts)| !owner && !text.trim().is_empty() && *ts > 0)
+        .map(|(_, _, _, ts)| ts)
+        .last()
+}
+
+/// Sort key for an overview agent within its lane: newest last reply or
+/// finished turn first, then newest activity (`updated_ms`), then `key`.
+pub fn order_key<'a>(
+    state: &str,
+    last_reply_ms: Option<i64>,
+    has_peek: bool,
+    updated_ms: i64,
+    key: &'a str,
+) -> (std::cmp::Reverse<i64>, std::cmp::Reverse<i64>, &'a str) {
+    let reply_or_finish = match state {
+        "question" | "approval" => last_reply_ms.unwrap_or(0).max(updated_ms),
+        "exited" => last_reply_ms.unwrap_or(updated_ms),
+        "running" | "starting" | "team_working" => last_reply_ms.unwrap_or(0),
+        _ => match last_reply_ms {
+            Some(ts) => ts,
+            None if has_peek => 0,
+            None => updated_ms,
+        },
+    };
+    (
+        std::cmp::Reverse(reply_or_finish),
+        std::cmp::Reverse(updated_ms),
+        key,
+    )
+}
+
+/// Sort key for a JSON overview agent entry (`dashboard` plugin and helpers).
+pub fn json_order_key(agent: &Value) -> (std::cmp::Reverse<i64>, std::cmp::Reverse<i64>, &str) {
+    let state = agent["state"].as_str().unwrap_or_default();
+    let peek = agent["peek"].as_array();
+    let last_reply_ms = agent["last_reply_ms"]
+        .as_i64()
+        .filter(|ts| *ts > 0)
+        .or_else(|| {
+            let messages = peek.into_iter().flatten().map(|m| {
+                (
+                    m["owner"] == true,
+                    m["response"] == true,
+                    m["text"].as_str().unwrap_or_default(),
+                    m["ts_ms"].as_i64().unwrap_or_default(),
+                )
+            });
+            reply_ms_from_peek(state, messages)
+        });
+    order_key(
+        state,
+        last_reply_ms,
+        peek.is_some(),
+        agent["updated_ms"].as_i64().unwrap_or_default(),
+        lane_key(agent),
+    )
+}
+
 pub fn lanes(overview: &Value) -> Lanes<'_> {
     let mut seen = HashSet::new();
     let mut lanes = Lanes::default();

@@ -719,6 +719,11 @@ struct ChatMenu: View {
             let access = info?.access ?? ChatAccess(nil)
             // Its worker out of reach: read-only, its menu keeps what reads it, and the owner's mute and read marker.
             let away = model.unreachableWorker(info) != nil
+            // A waiting update, which the ⋯ button counts, leads the menu with the same count.
+            if let topic, let info, restartable(info), model.updateLine(info) != nil {
+                restartButton(topic, update: true)
+                Divider()
+            }
             // Always first in an agent's chat, so it never moves; only a running turn can end.
             if let topic, access.drives, !model.simple, !away {
                 Button { Task { await model.interrupt(topic: topic) } } label: {
@@ -835,17 +840,8 @@ struct ChatMenu: View {
                     .accessibilityIdentifier("chat-start-declared")
                 }
                 // Restart: it stops and resumes its conversation on the newest build; Advanced's.
-                if let info, info.state != .exited, !info.starting, info.access.manages, !model.simple,
-                    model.unreachableWorker(info) == nil
-                {
-                    let hasUpdate = model.updateLine(info) != nil
-                    Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
-                        Label(
-                            hasUpdate ? "Restart · Update Available" : ChatAction.restart.title,
-                            systemImage: ChatAction.restart.symbol)
-                    }
-                    .disabled(model.restarting.contains(topic))
-                    .accessibilityIdentifier("chat-restart")
+                if let info, restartable(info), model.updateLine(info) == nil {
+                    restartButton(topic, update: false)
                 }
                 // Simple stops an agent only while it works, as the composer's Stop.
                 if model.unreachableWorker(info) == nil, model.simple
@@ -872,10 +868,7 @@ struct ChatMenu: View {
                 }
             }
         } label: {
-            let updateBadge = info.map {
-                model.updateLine($0) != nil && $0.state != .exited && !$0.starting && $0.access.manages && !model.simple
-                    && model.unreachableWorker($0) == nil
-            } ?? false
+            let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "ellipsis.circle")
                 if updateBadge {
@@ -891,6 +884,24 @@ struct ChatMenu: View {
             }
         }
         .accessibilityIdentifier("chat-actions")
+    }
+}
+
+extension ChatMenu {
+    /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach, Advanced.
+    private func restartable(_ info: Topic) -> Bool {
+        info.state != .exited && !info.starting && info.access.manages && !model.simple
+            && model.unreachableWorker(info) == nil
+    }
+
+    /// Restart, or with `update` the waiting update's restart, its icon the ⋯ button's "1":
+    /// a menu item draws no badge of its own.
+    private func restartButton(_ topic: String, update: Bool) -> some View {
+        Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
+            Label(update ? "Restart · Update Available" : ChatAction.restart.title, systemImage: update ? "1.circle.fill" : ChatAction.restart.symbol)
+        }
+        .disabled(model.restarting.contains(topic))
+        .accessibilityIdentifier("chat-restart")
     }
 }
 
@@ -924,31 +935,22 @@ struct ChatTitle: View {
             .accessibilityIdentifier("chat-title")
     }
 
-    /// The chat's avatar, name, and, below it, its state, host, and harness icon.
+    /// The chat's avatar as its row draws it (state ring, harness chip, dimmed while muted),
+    /// its name, and its host; below, its state, and a manager's team by state.
     @ViewBuilder
     private func chatTitle(_ title: String) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                // The avatar its row draws (`AgentMark`), a manager's with its team badge.
-                if let info, AgentMark.drawn(info, symbol: masterSymbol) {
-                    AgentMark(topic: info, state: avatarState(info), symbol: masterSymbol, size: 26)
+            HStack(spacing: 8) {
+                if let info {
+                    AgentMark(
+                        topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, bare: false,
+                        badges: AvatarBadges(provider: model.simple ? "" : provider(info), muted: info.muted))
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
                     if typeSize.isAccessibilitySize { ManagerLink(topic: info) }
                     ReloadMark(topic: info)
                     DeclaredMark(declared: info.declared, state: false)
-                    SandboxMark(sandbox: info.sandbox, name: false, state: typeSize.isAccessibilitySize)
-                    // Accessibility sizes have no line below: the place goes here.
-                    if typeSize.isAccessibilitySize, model.unreachableWorker(info) == nil, let place = model.place(of: info) {
-                        PlaceMark(place: place, symbol: place.sandbox)
-                    }
-                    // Its state, Unreachable, shows on the line below.
-                    if let away = model.unreachableWorker(info) {
-                        WorkerMark(
-                            name: away.name, icon: model.listedWorkerIcon(away.id), unreachable: true,
-                            state: typeSize.isAccessibilitySize, symbol: false)
-                    }
                     // Beside the name only at accessibility sizes, which have no line below.
                     if typeSize.isAccessibilitySize { SharedMark(shared: info.shared) }
                 }
@@ -964,11 +966,11 @@ struct ChatTitle: View {
                         .accessibilityLabel(busy)
                 }
             }
-            // The muted mark keeps the line's end, its room on both sides so the name stays centred.
+            // The host keeps the line's end, its room on both sides so the name stays centred.
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, info?.muted == true ? 20 : 0)
+            .padding(.horizontal, 20)
             .overlay(alignment: .trailing) {
-                if let info { MutedMark(topic: info) }
+                if let info { HostIcon(topic: info) }
             }
             if let info, !typeSize.isAccessibilitySize {
                 // A sub-manager's tag may leave no room for the state's
@@ -982,6 +984,25 @@ struct ChatTitle: View {
         }
     }
 
+    /// Its harness, for its avatar's chip.
+    private func provider(_ info: Topic) -> String {
+        info.provider ?? model.history.first { $0.topic == info.id }?.provider ?? ""
+    }
+
+    /// A manager's team, everyone beneath it at any depth, by state, as its folded row counts them.
+    private func team(_ info: Topic) -> [StateCount] {
+        guard info.manager else { return [] }
+        func find(_ rows: [TreeRow]) -> TreeRow? {
+            for row in rows {
+                if row.id == info.id { return row }
+                if let found = find(row.team) { return found }
+            }
+            return nil
+        }
+        let row = model.listing.tree().sections.lazy.compactMap { find($0.rows) }.first
+        return StateCount.of(row?.members.map(\.state) ?? [])
+    }
+
     /// The Master's crown, as its row draws it.
     private var masterSymbol: String? { info?.master == true ? "crown" : nil }
 
@@ -992,8 +1013,9 @@ struct ChatTitle: View {
         return model.simple ? SimpleState.shown(raw) : raw
     }
 
-    /// Below the chat's name: its state (omitted when the avatar's green team badge already
-    /// signifies team working), host, harness icon, and member link. Project name is omitted.
+    /// Below the chat's name: its state (omitted for a manager whose team works: its counts
+    /// say so), a manager's team by state, and its member link. The avatar and the title's
+    /// end show its harness and host.
     private func stateLine(_ info: Topic, label: Bool, meta: Bool) -> some View {
         let raw = model.shownState(info)
         // Simple: working, or needing the person, or nothing; idle and exited alike.
@@ -1001,8 +1023,7 @@ struct ChatTitle: View {
         let quiet = (model.simple && state == .idle) || (info.manager && !model.simple && state == .teamWorking)
         let word = model.simple ? (raw == .starting ? AgentState.starting.label : state == .running ? "Working" : state.label)
             : info.declared?.stateLabel ?? state.label
-        let place = meta && model.unreachableWorker(info) == nil ? model.place(of: info) : nil
-        let provider = meta ? (info.provider ?? model.history.first { $0.topic == info.id }?.provider ?? "") : ""
+        let team = meta && !model.simple ? team(info) : []
         return HStack(spacing: 4) {
             // A new agent's start stands in for its state, worded and toned as the start bar.
             if model.unreachableWorker(info) != nil {
@@ -1016,14 +1037,9 @@ struct ChatTitle: View {
                     .accessibilityHidden(label)
                 if label { Text(word) }
             }
-            if let place {
+            if !team.isEmpty {
                 if !quiet || info.starting { Text("·") }
-                PlaceMark(place: place, symbol: place.sandbox, ink: Quiet.muted)
-            }
-            // The provider as its icon, its name for VoiceOver.
-            if !provider.isEmpty {
-                if place != nil || (label && !quiet) { Text("·") }
-                ProviderIcon(provider: provider)
+                GlyphCounts(counts: team).accessibilityIdentifier("chat-team-counts")
             }
             // A sub-manager names its own manager here too.
             if !info.managers.isEmpty { ManagerLink(topic: info, separated: true) }

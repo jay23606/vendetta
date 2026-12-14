@@ -495,23 +495,27 @@ struct Prompt {
 
 /// A card's actions, in the apps' order with Interrupt first: the chooser's
 /// own, each its key's action, then the plugin's.
-const MENU: [(Action, &str); 9] = [
+const MENU: [(Action, &str); 11] = [
     (Action::Interrupt, "Interrupt"),
     (Action::Confirm, "Open its pane"),
     (Action::Prompt, "Message"),
     (Action::Rename, "Rename"),
     (Action::Schedule, "Schedule"),
     (Action::ProjectColor, "Project color…"),
+    (Action::Pin, "Pin or unpin"),
     (Action::Mute, "Mute or unmute"),
+    (Action::Restart, "Restart"),
     (Action::Stop, "Stop"),
     (Action::Close, "Close its terminal"),
 ];
 
-/// A menu item: the chooser's action, or the plugin's by its place among
-/// the node's `actions`.
+/// A menu item: the chooser's action, an agent's project action, or the
+/// plugin's by its place among the node's `actions`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Item {
     Own(Action),
+    OpenProject(String),
+    NewAgent(String),
     Plugin(usize, On),
     /// A plugin's `chat_menu` item, by its place in the screen's list.
     Chat(usize),
@@ -2738,6 +2742,20 @@ impl Screen {
             .into_iter()
             .map(|(action, label, enabled)| (Item::Own(action), label.to_owned(), enabled))
             .collect();
+        if let Some(agent) = &agent
+            && !agent.project.is_empty()
+        {
+            items.push((
+                Item::OpenProject(agent.project.clone()),
+                "Open project".to_owned(),
+                true,
+            ));
+            items.push((
+                Item::NewAgent(agent.project.clone()),
+                format!("New agent in {}", agent.project),
+                true,
+            ));
+        }
         let node = self.view.as_ref().and_then(|view| view.node(&key));
         for (index, action) in node
             .map(|node| list(&node["actions"]))
@@ -2835,6 +2853,11 @@ impl Screen {
         let key = self.menu.take().map(|menu| menu.key);
         match item {
             Item::Own(action) => self.act(action),
+            Item::OpenProject(project) => Outcome::Project(project),
+            Item::NewAgent(project) => Outcome::NewAgent {
+                project: Some(project),
+                draft: None,
+            },
             Item::Plugin(index, on) => {
                 let plugin = self.shown.as_ref().map(|shown| shown.plugin.clone());
                 let (Some(plugin), Some(key)) = (plugin, key) else {
@@ -2916,7 +2939,13 @@ impl Screen {
                     selected: current,
                 });
             }
-            Action::Stop | Action::Close | Action::Rename | Action::Schedule | Action::Mute => {
+            Action::Pin
+            | Action::Restart
+            | Action::Stop
+            | Action::Close
+            | Action::Rename
+            | Action::Schedule
+            | Action::Mute => {
                 if let Some(entry) = self.entry() {
                     return Outcome::Act(action, entry);
                 }
@@ -4273,7 +4302,9 @@ fn draw_menu(frame: &mut Frame, keys: &Keys, menu: &Menu, title: &str) -> Rect {
         .iter()
         .map(|(item, _, _)| match item {
             Item::Own(action) => keys.label(*action),
-            Item::Plugin(..) | Item::Chat(_) => String::new(),
+            Item::OpenProject(_) | Item::NewAgent(_) | Item::Plugin(..) | Item::Chat(_) => {
+                String::new()
+            }
         })
         .collect();
     let label_width = menu

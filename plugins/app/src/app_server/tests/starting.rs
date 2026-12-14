@@ -727,6 +727,59 @@ fn a_create_with_no_project_starts_a_chat_in_chats() {
 /// A create by a project's record opens its chat in the record's group, named
 /// as `projects` listed it, and starts it on the place chosen; a place
 /// without a record is refused.
+/// A start in a project shared with this person opens in that project's
+/// group, where its agents list, never in a new unshared one of its name.
+#[test]
+fn a_create_in_a_shared_project_opens_in_its_shared_group() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let calls = fake_control(socket_path.clone(), move |method, params| match method {
+        "create_agent" if params["check_only"] == true => Some(Ok(json!({"checked":true}))),
+        "create_agent" => Some(Ok(json!({"process_key":"proc-1","provider":"claude",
+                "server_key":"server","pane":"%9","target":"qa:@1.%9"}))),
+        _ => None,
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    seed_harnesses(&fixture);
+    let shared = crate::shared_project("test", "qa-hello");
+    let group = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone())
+        .create_group(&shared, "qa-hello")
+        .unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"c","action":"create","args":{"project":"qa-hello",
+            "cwd":"","group":group,"provider":"claude"}}),
+    );
+    let reply = next_of(&mut socket, "agents_result");
+    assert_eq!(reply["ok"], true, "{reply}");
+    let created: wire::CreatedAgent = serde_json::from_value(reply["value"].clone()).unwrap();
+    let opened = fixture
+        .hub
+        .lock()
+        .topic(&created.topic)
+        .cloned()
+        .unwrap()
+        .group;
+    assert_eq!(opened.as_deref(), Some(group.as_str()));
+    // The worker starts it at the sharer's.
+    let launched = || {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(method, params)| method == "create_agent" && params["check_only"] != true)
+            .map(|(_, params)| params.clone())
+    };
+    wait_until("the launch", || launched().is_some());
+    let create = launched().unwrap();
+    assert_eq!(
+        (create["person"].as_str(), create["project"].as_str()),
+        (Some("test"), Some("qa-hello")),
+        "{create}"
+    );
+}
+
 #[test]
 fn a_create_by_project_id_opens_in_its_records_group() {
     const ID: &str = "git:https://git.example.dev/o/api";

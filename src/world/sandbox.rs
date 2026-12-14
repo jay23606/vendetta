@@ -392,6 +392,7 @@ impl Boxes {
             },
             image: made.image.clone(),
             labels: made.spec.labels.iter().cloned().collect(),
+            lost: false,
         })
     }
 

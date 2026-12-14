@@ -43,6 +43,8 @@ The owner's rules: change them only when asked; add new ones here.
 - A terminal plugin restarting must not read as agents moving or ending.
 - Managed tmux panes start with the desktop's display, never the SSH variables a phone's
   attach left.
+- tmux commands never target an agent outside tmux; a process naming another tmux server
+  uses no tmux; no key names a tmux socket.
 
 ### OSC 7501 under tmux
 
@@ -67,9 +69,6 @@ The owner's rules: change them only when asked; add new ones here.
   tab-number or separator color); keep the theme's active and inactive backgrounds.
 
 ## Validation
-
-Integration tests run at Deploy, not in the gate: `python3 tests/run.py --tier deploy
-FILE...` lists those a change needs; run them by hand through `tests/slot --integration`.
 
 - Never use the owner's desktop: shortcuts tests use `tests/stand_in_hyprland.py` or a
   stand-in Mac app; Kitty tests isolate `XDG_CONFIG_HOME` and run an owned

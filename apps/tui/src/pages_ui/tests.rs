@@ -385,6 +385,16 @@ fn the_menu_offers_interrupt_only_while_it_runs_and_ended_ones_restore() {
             .iter()
             .any(|(action, _, on)| *action == Action::Interrupt && *on)
     );
+    assert!(
+        running
+            .iter()
+            .any(|(action, _, on)| *action == Action::Pin && *on)
+    );
+    assert!(
+        running
+            .iter()
+            .any(|(action, _, on)| *action == Action::Restart && *on)
+    );
     let idle = menu_items("idle");
     assert!(
         idle.iter()
@@ -403,6 +413,34 @@ fn the_menu_offers_interrupt_only_while_it_runs_and_ended_ones_restore() {
             .iter()
             .any(|(action, _, on)| *action == Action::Prompt && !*on)
     );
+    assert!(
+        ended
+            .iter()
+            .any(|(action, _, on)| *action == Action::Pin && !*on)
+    );
+
+    // Persisted stale facets (e.g. retired `level`) are pruned once a page arrives.
+    let page: Page = serde_json::from_value(json!({
+        "rev": 1,
+        "title": "Overview",
+        "root": "top",
+        "nodes": {
+            "top": {"kind": "stack", "children": ["filters", "lane"]},
+            "filters": {"kind": "filter_bar", "facets": [
+                {"id": "muted", "label": "Hide muted", "style": "toggle", "options": [{"value": "show", "label": "Show muted"}]}
+            ]},
+            "lane": {"kind": "lane", "children": ["agent:a"]},
+            "agent:a": {"kind": "agent", "agent": {"title": "Alpha", "state": "idle"}, "facets": {"muted": ["show"]}}
+        }
+    }))
+    .unwrap();
+    let stale = Filter {
+        facets: [("level".to_owned(), vec!["top".to_owned()])].into(),
+        query: String::new(),
+    };
+    let view = crate::plugin_page::View::new(page, stale);
+    assert!(view.filter.facets.is_empty());
+    assert!(!view.hidden.contains("agent:a"));
 }
 
 #[test]

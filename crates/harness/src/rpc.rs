@@ -56,6 +56,7 @@ pub enum Request {
     Blocker { screen: String },
     ScreenStatus { screen: String },
     InterruptStep { screen: String },
+    ClearKey { screen: String },
     Typed { screen: String, text: String },
     Watch { agents: Vec<Watched> },
     Launch(LaunchRequest),
@@ -99,6 +100,7 @@ impl Request {
             Self::Blocker { .. } => "blocker",
             Self::ScreenStatus { .. } => "screen_status",
             Self::InterruptStep { .. } => "interrupt_step",
+            Self::ClearKey { .. } => "clear_key",
             Self::Typed { .. } => "typed",
             Self::Watch { .. } => "watch",
             Self::Launch(_) => "launch",
@@ -140,6 +142,7 @@ impl Request {
             Self::Blocker { .. } => limits(256 * KIB, 16 * KIB, 2),
             Self::ScreenStatus { .. } => limits(256 * KIB, KIB, 2),
             Self::InterruptStep { .. } => limits(256 * KIB, KIB, 2),
+            Self::ClearKey { .. } => limits(256 * KIB, 64, 2),
             Self::Typed { .. } => limits(320 * KIB, KIB, 2),
             Self::Watch { .. } => limits(256 * KIB, 64, 2),
             Self::Launch(_)
@@ -355,6 +358,7 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
         Request::Blocker { screen } => json(harness.blocker(&screen)?),
         Request::ScreenStatus { screen } => json(harness.screen_status(&screen)?),
         Request::InterruptStep { screen } => json(harness.interrupt_step(&screen)?),
+        Request::ClearKey { screen } => json(harness.clear_key(&screen)?),
         Request::Typed { screen, text } => json(harness.typed(&screen, &text)?),
         Request::Watch { agents } => json(harness.watch(&agents)?),
         Request::Launch(launch) => json(harness.launch(&launch)?),
@@ -609,6 +613,11 @@ macro_rules! by_requests {
         }
         fn interrupt_step(&self, screen: &str) -> Result<Option<crate::native::InterruptStep>> {
             self.call(&Request::InterruptStep {
+                screen: screen.to_owned(),
+            })
+        }
+        fn clear_key(&self, screen: &str) -> Result<Option<String>> {
+            self.call(&Request::ClearKey {
                 screen: screen.to_owned(),
             })
         }

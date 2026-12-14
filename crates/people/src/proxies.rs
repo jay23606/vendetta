@@ -408,6 +408,57 @@ fn sandbox_login_environment(provider: &str, proxy: &str) -> Vec<String> {
     }
 }
 
+/// In a sandbox, whether `provider` can start signed in: Codex takes the
+/// admin's login while the project is granted it, else its own, signed in
+/// there. With neither it would wait at its sign-in, never taking input.
+pub fn launch_ready(provider: &str) -> Result<()> {
+    if provider != "codex" || !vendetta_base::settings::sandboxes::inside() {
+        return Ok(());
+    }
+    let granted = granted(&Path::new(vendetta_base::proxies::LINK).join(CODEX_SOCKET));
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")));
+    codex_signed_in(granted, home.as_deref())
+}
+
+/// Whether `provider` may be the default harness here (`[harnesses]
+/// default` unset): in a sandbox, one [`launch_ready`] starts; on a person's
+/// worker, whose agents all run in their sandboxes, Codex and agy only while
+/// one of those is served the admin's login for it; else any.
+pub fn default_ready(provider: &str) -> bool {
+    if vendetta_base::settings::sandboxes::inside() {
+        return launch_ready(provider).is_ok();
+    }
+    let Some(person) = vendetta_base::settings::person::current() else {
+        return true;
+    };
+    let socket = match provider {
+        "codex" => CODEX_SOCKET,
+        "agy" => AGY_SOCKET,
+        _ => return true,
+    };
+    served_in(person.sandbox_target("chats").parent(), socket)
+}
+
+/// Whether any sandbox folder in `targets` holds a live `socket`.
+fn served_in(targets: Option<&Path>, socket: &str) -> bool {
+    targets
+        .and_then(|targets| std::fs::read_dir(targets).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| granted(&entry.path().join(socket)))
+}
+
+fn codex_signed_in(granted: bool, codex_home: Option<&Path>) -> Result<()> {
+    anyhow::ensure!(
+        granted || codex_home.is_some_and(|home| home.join("auth.json").is_file()),
+        "login_missing: this sandbox has no ChatGPT login, so Codex would wait at its sign-in; the admin shares one (`vendetta share PROJECT --codex`), or start another harness"
+    );
+    Ok(())
+}
+
 /// In a sandbox, the bridge for `provider`'s login while the link serves its
 /// socket, that is while the project is granted it.
 fn sandbox_bridge(provider: &str) -> Option<Bridge> {
@@ -434,6 +485,36 @@ pub fn host_login() -> vendetta_base::logins::Login {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A person's default is Codex only while a sandbox of theirs is
+    /// served the admin's ChatGPT login (#528).
+    #[test]
+    fn a_login_served_to_a_sandbox_makes_its_harness_a_default() {
+        let targets = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(targets.path().join("chats")).unwrap();
+        assert!(!served_in(Some(targets.path()), CODEX_SOCKET));
+        let _listener =
+            std::os::unix::net::UnixListener::bind(targets.path().join("chats").join(CODEX_SOCKET))
+                .unwrap();
+        assert!(served_in(Some(targets.path()), CODEX_SOCKET));
+        assert!(!served_in(Some(targets.path()), AGY_SOCKET));
+        assert!(!served_in(None, CODEX_SOCKET));
+    }
+
+    /// Codex in a sandbox with neither the admin's login nor its own would
+    /// sit at its sign-in: its start is refused instead.
+    #[test]
+    fn codex_starts_in_a_sandbox_only_signed_in() {
+        let home = tempfile::tempdir().unwrap();
+        let refused = codex_signed_in(false, Some(home.path()))
+            .unwrap_err()
+            .to_string();
+        assert!(refused.starts_with("login_missing:"), "{refused}");
+        assert!(codex_signed_in(false, None).is_err());
+        assert!(codex_signed_in(true, Some(home.path())).is_ok());
+        std::fs::write(home.path().join("auth.json"), "{}").unwrap();
+        assert!(codex_signed_in(false, Some(home.path())).is_ok());
+    }
 
     #[test]
     fn omp_in_a_sandbox_takes_its_claude_sock_unless_it_has_its_own_login() {

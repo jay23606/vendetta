@@ -254,6 +254,12 @@ struct QuietPulse: ViewModifier {
 struct StateCount: Hashable {
     var state: AgentState
     var count: Int
+
+    /// How many of `states` are in each state, in the states' order, none for a state none is in.
+    static func of(_ states: [AgentState]) -> [StateCount] {
+        AgentState.allCases.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
+            .filter { $0.count > 0 }
+    }
 }
 
 /// Mono numbers beside their glyphs, both in the state's tone; exited and unknown stay grey.
@@ -284,6 +290,8 @@ struct GlyphCounts: View {
 struct SectionLabel<Trailing: View>: View {
     var title: String
     var counts: [StateCount] = []
+    /// The room above it: less for a screen's first section, right under its bar.
+    var above = Quiet.Metrics.sectionAbove
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -301,7 +309,7 @@ struct SectionLabel<Trailing: View>: View {
             }
             Hairline()
         }
-        .padding(.top, Quiet.Metrics.sectionAbove)
+        .padding(.top, above)
     }
 }
 
@@ -774,6 +782,8 @@ private struct MarkLabel: ViewModifier {
 /// An agent's avatar, the same in its row and its chat's header: its picture (the owner's,
 /// else the one Vendetta drew), else the Master's crown, else its state; a manager's on its
 /// colour's tile, with the team badge at the bottom corner, green while its team works.
+/// With `badges`, as a row draws it (`AvatarBadgesView`): its state as a ring, its harness
+/// as a chip, and no team badge.
 struct AgentMark: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
@@ -785,6 +795,8 @@ struct AgentMark: View {
     var dimmed = false
     /// With nothing but its state to draw, that glyph alone, with no circle.
     var bare = true
+    var badges: AvatarBadges? = nil
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     /// Whether it draws more than a bare state glyph: the header shows it only then.
     static func drawn(_ topic: Topic, symbol: String?) -> Bool {
@@ -796,14 +808,62 @@ struct AgentMark: View {
         let manager = topic.manager
         let teamWorking = manager && state == .teamWorking
         let color = manager ? model.managerColor(topic) : nil
-        RowMark(
-            // The badge's green says its team works; a picture's corner says nothing more.
-            state: teamWorking && (picture != nil || symbol != nil) ? nil : state,
-            symbol: symbol, picture: picture, size: size, dimmed: dimmed, bare: bare,
-            tile: color.map(Quiet.tile),
-            team: manager ? (teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project) ?? Quiet.muted) : nil,
-            label: manager ? (teamWorking ? "Manager, team working" : "Manager") : nil)
+        if let badges {
+            // The ring says the state: the middle keeps it only with nothing else to draw.
+            RowMark(
+                state: picture != nil || symbol != nil ? nil : state,
+                symbol: symbol, picture: picture, size: size, dimmed: dimmed || badges.muted, bare: false,
+                tile: color.map(Quiet.tile), label: manager ? "Manager" : nil)
+                .overlay { AvatarBadgesView(badges: badges, state: state, size: size * min(scale, 1.6)) }
+        } else {
+            RowMark(
+                // The badge's green says its team works; a picture's corner says nothing more.
+                state: teamWorking && (picture != nil || symbol != nil) ? nil : state,
+                symbol: symbol, picture: picture, size: size, dimmed: dimmed, bare: bare,
+                tile: color.map(Quiet.tile),
+                team: manager ? (teamWorking ? AgentState.teamWorking.tone : color.map(Quiet.project) ?? Quiet.muted) : nil,
+                label: manager ? (teamWorking ? "Manager, team working" : "Manager") : nil)
+        }
     }
+}
+
+/// How a row's avatar shows its status; the one place that decides it: its state as a ring
+/// around it in the state's colour, and its harness as a small logo chip at the bottom
+/// trailing corner.
+struct AvatarBadgesView: View {
+    var badges: AvatarBadges
+    var state: AgentState?
+    /// The avatar's side, scaled.
+    var size: CGFloat
+
+    var body: some View {
+        let side = size * 0.42
+        let line = max(2, size * 0.065)
+        ZStack(alignment: .bottomTrailing) {
+            if let state, state != .unknown {
+                Circle()
+                    .strokeBorder(state.tone, lineWidth: line)
+                    .padding(-line - 1)
+            }
+            if !badges.provider.isEmpty {
+                ProviderIcon(provider: badges.provider, size: side * 0.68)
+                    .frame(width: side, height: side)
+                    .background(Circle().fill(Quiet.paper))
+                    .overlay(Circle().stroke(Quiet.rule2, lineWidth: 0.5))
+                    .offset(x: size * 0.12, y: size * 0.12)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What a row's avatar carries besides its picture: its harness's logo, and whether its
+/// chat is muted, which dims the picture.
+struct AvatarBadges: Equatable {
+    /// The harness's logo; empty for none.
+    var provider: String
+    var muted = false
 }
 
 // MARK: - Floating menu

@@ -2147,6 +2147,12 @@ impl App {
             }
             Action::Schedule => self.open_schedules(socket),
             // Only this agent, whatever rows are tagged.
+            Action::Pin => self.toggle_pin(socket),
+            Action::Restart => {
+                let tags = std::mem::take(&mut self.tags);
+                self.restart_mode();
+                self.tags = tags;
+            }
             Action::Mute => self.toggle_mark(Mark::Mute, socket, false),
             Action::Keep => self.toggle_mark(Mark::Keep, socket, false),
             // The agent's own name, which every app shows.

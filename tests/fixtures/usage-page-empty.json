@@ -1,0 +1,36 @@
+{
+  "nodes": {
+    "empty": {
+      "kind": "empty",
+      "text": "Claude, Antigravity, Codex, and omp limits appear here once a session or local cache reports them.",
+      "title": "No usage recorded yet"
+    },
+    "head": {
+      "kind": "header",
+      "subtitle": "As of 10:00",
+      "title": "Usage",
+      "trailing": [
+        "refresh"
+      ]
+    },
+    "refresh": {
+      "kind": "button",
+      "label": "Refresh",
+      "on": {
+        "action": "refresh"
+      },
+      "style": "secondary"
+    },
+    "top": {
+      "axis": "column",
+      "children": [
+        "head",
+        "empty"
+      ],
+      "kind": "stack"
+    }
+  },
+  "page": "usage",
+  "root": "top",
+  "title": "Usage"
+}

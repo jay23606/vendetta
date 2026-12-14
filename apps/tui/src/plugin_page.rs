@@ -413,7 +413,7 @@ pub(crate) struct View {
     drawn: RefCell<Vec<(String, Rect)>>,
     narrow: std::cell::Cell<bool>,
     visible: Visible,
-    hidden: HashSet<String>,
+    pub(crate) hidden: HashSet<String>,
     /// In a document, the focused node's item: a hunk's line, a tree's
     /// file, a control's option.
     pub cursor: Option<usize>,
@@ -489,9 +489,25 @@ impl View {
     }
 
     fn refilter(&mut self) {
+        self.prune_filter();
         self.visible = vendetta_kit::ui::visible(&self.page, &self.filter);
         self.hidden = self.visible.hidden.iter().cloned().collect();
         self.changed();
+    }
+
+    /// Drops persisted filter facet keys no longer offered by this page's `filter_bar`.
+    fn prune_filter(&mut self) {
+        if self.filter.facets.is_empty()
+            || !self
+                .page
+                .nodes
+                .values()
+                .any(|node| node["kind"] == "filter_bar")
+        {
+            return;
+        }
+        let known: HashSet<String> = self.facets().into_iter().map(|facet| facet.id).collect();
+        self.filter.facets.retain(|id, _| known.contains(id));
     }
 
     /// Whether `key` has the focus, as drawn: never while the document's
@@ -850,14 +866,23 @@ impl View {
             "sections" => self.draw_column(buf, area, node, look),
             "section" => {
                 let title = Rect { height: 1, ..area };
-                render(
-                    buf,
-                    Paragraph::new(Line::styled(
+                let provider = text(&node["provider"]);
+                let line = if provider.is_empty() {
+                    Line::styled(
                         text(&node["title"]).to_owned(),
                         Style::default().fg(FG).bold(),
-                    )),
-                    title,
-                );
+                    )
+                } else {
+                    let (badge, color) = look.icons.badge(provider);
+                    Line::from(vec![
+                        Span::styled(format!("{badge} "), Style::default().fg(color)),
+                        Span::styled(
+                            text(&node["title"]).to_owned(),
+                            Style::default().fg(FG).bold(),
+                        ),
+                    ])
+                };
+                render(buf, Paragraph::new(line), title);
                 let rest = Rect {
                     y: area.y + 1,
                     height: area.height.saturating_sub(1),

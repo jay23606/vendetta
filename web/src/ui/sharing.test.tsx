@@ -4,7 +4,7 @@
 // projects are shared, in full. The Sharing lists, pickers, and project screens
 // read the shared fixture (fixtures/kit/people_overview.json, mock/people.ts).
 import { describe, expect, test } from "vitest";
-import { agentsSent, all, go, mock, openApp, poll, row, screen, sentFrames, waitFor, within, type OpenOptions } from "../test/app";
+import { agentsSent, all, go, mock, openApp, openProject, poll, row, screen, sentFrames, waitFor, within, type OpenOptions } from "../test/app";
 
 /** Opens the app with sharing on, after the mock paths in `setup`. */
 const open = (route = "#/", setup: string[] = [], options: OpenOptions = {}) =>
@@ -52,22 +52,21 @@ describe("a project shared before any agent ran in it", () => {
 });
 
 describe("a project shared with this person", () => {
-  test("is one project in the projects view, its exited conversations history alone lists counted there", async () => {
+  test("is one project in the tree, its exited conversations history alone lists counted there", async () => {
     const { user } = await open();
-    await user.click(within(screen.getByRole("radiogroup", { name: "Layout" })).getByRole("radio", { name: "Projects" }));
-    // A project's row: its own name, with its sharer's mark beside it when another person shares it, as on iOS.
-    const names = (name: string, by?: string) =>
-      all(".sidebar .project-row").filter((row) => row.querySelector(".row__title")?.textContent === name && (row.querySelector(".shared-mark__by")?.textContent ?? undefined) === by);
-    await waitFor(() => expect(names("trip", "Boris")).toHaveLength(1));
+    // A project's header: its own name, with its sharer's mark beside it when another person shares it.
+    const headers = (name: string, by?: string) =>
+      all(".sidebar .project").filter((el) => el.querySelector(".project__name")?.textContent === name && (el.querySelector(".shared-mark__by")?.textContent ?? undefined) === by);
+    await waitFor(() => expect(headers("trip", "Boris")).toHaveLength(1));
     // History loaded: this person's own recipes, only history knows, stays apart from Ana's.
-    await waitFor(() => expect(names("recipes")).toHaveLength(1));
-    expect(names("recipes", "Ana")).toHaveLength(1);
-    expect(names("trip")).toHaveLength(0);
-    const trip = names("trip", "Boris")[0];
+    await waitFor(() => expect(headers("recipes")).toHaveLength(1));
+    expect(headers("recipes", "Ana")).toHaveLength(1);
+    expect(headers("trip")).toHaveLength(0);
+    const trip = headers("trip", "Boris")[0];
     await waitFor(() => expect(trip.querySelector(".state-counts")).toHaveAttribute("aria-label", expect.stringMatching(/1 exited$/)));
-    // Entered, its exited conversation is there to resume.
-    await user.click(trip.querySelector<HTMLElement>(".row__link")!);
-    await waitFor(() => expect(within(document.querySelector<HTMLElement>(".sidebar")!).getByText("Book the hostel")).toBeInTheDocument());
+    // Opened, its exited conversation is there to resume.
+    await openProject(user, trip);
+    await waitFor(() => expect(within(screen.getByRole("main")).getByText("Book the hostel")).toBeInTheDocument());
   });
 });
 

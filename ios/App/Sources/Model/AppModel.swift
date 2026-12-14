@@ -625,10 +625,16 @@ final class AppModel {
     @ObservationIgnored private var blobWaiters: [String: [CheckedContinuation<URL?, Never>]] = [:]
     /// Each pending fetch's try, so a reply lost to a reconnect fails it, never a later fetch of the same attachment.
     @ObservationIgnored private var fetchTries: [String: Int] = [:]
-    /// Attachments a view gave up fetching: offered again only on reconnect (or a new blob ID).
+    /// Attachments a view gave up fetching: offered again after a pause, then on reconnect (or a new blob ID).
     @ObservationIgnored private var unfetched: Set<String> = []
+    /// Each given-up attachment's pending offer after a pause, and how many it had since the last reconnect.
+    @ObservationIgnored private var fetchLater: [String: (timer: Task<Void, Never>?, offers: Int)] = [:]
+    /// The first pause before a given-up attachment is offered again; the second is four times it.
+    static var fetchAgainPause: Double = 30
     /// How often each given-up attachment was offered again: a view showing it fetches once more when this grows.
     private(set) var fetchRounds: [String: Int] = [:]
+    /// The chat row a drag holds, and the rows it may land among (`RowReorder`).
+    var rowDrag: RowDrag?
     @ObservationIgnored private var localUploads: [String: [OutgoingAttachment]] = [:]
     /// Pending `media` requests by blob, and the grants this device holds.
     @ObservationIgnored var mediaWaiters: [String: [CheckedContinuation<MediaGrant, Never>]] = [:]
@@ -1512,6 +1518,7 @@ final class AppModel {
             case .blob(let id, let mime, let data, _):
                 let url = blobs.store(id: id, data: data, mime: mime)
                 unfetched.remove(id)
+                forgetFetchLater(id)
                 blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: url) }
             case .tasks(let list):
                 tasks = list
@@ -2531,14 +2538,34 @@ final class AppModel {
         blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: nil) }
     }
 
-    /// A view stopped trying to fetch `id`: stays failed until a reconnect (or a new blob ID).
+    /// A view stopped trying to fetch `id`: offered again after 30 s, then after 2 minutes, as a
+    /// failure on a connection that stays up passes; past those, it stays failed until a reconnect
+    /// (or a new blob ID).
     func gaveUpFetch(_ id: String) {
         unfetched.insert(id)
+        var later = fetchLater[id] ?? (timer: nil, offers: 0)
+        let pauses = [Self.fetchAgainPause, Self.fetchAgainPause * 4]
+        guard later.timer == nil, later.offers < pauses.count else { return }
+        let pause = pauses[later.offers]
+        later.offers += 1
+        later.timer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.fetchLater[id]?.timer = nil
+            guard self.unfetched.remove(id) != nil else { return }
+            self.fetchRounds[id, default: 0] += 1
+        }
+        fetchLater[id] = later
     }
 
-    /// Offers again each attachment given up on before a reconnect.
+    private func forgetFetchLater(_ id: String) {
+        fetchLater.removeValue(forKey: id)?.timer?.cancel()
+    }
+
+    /// Offers again each attachment given up on before a reconnect, whose pauses start over.
     private func offerFetchesAgain() {
         for id in unfetched {
+            forgetFetchLater(id)
             fetchRounds[id, default: 0] += 1
         }
         unfetched.removeAll()

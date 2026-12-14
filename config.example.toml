@@ -77,7 +77,7 @@ keep_finished = 20
 # The id of a harness that launches: codex, omp, claude, opencode, or another
 # harness plugin's. Preselected for TUI new agents and schedules, used by
 # `vendetta agent create` without --provider, and listed first in Telegram.
-# Unset, the first launchable harness.
+# Unset, the first launchable harness that would start (in a sandbox, one it has a login for).
 default = "claude"
 # An agent whose turn ended on its provider's usage limit shows as limited, with when the
 # limit resets where its harness knows. true: once that time has passed, the worker prompts
@@ -148,6 +148,10 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # of this host and every worker linked to your coordinator, with a card on the
 # Overview. See docs/plugins.md#resources.
 # [plugins.resources]
+
+# Optional: the apps' Usage page: one card per login showing Claude, Antigravity,
+# Codex, and omp quota windows and reset times. See docs/plugins.md#usage.
+# [plugins.usage]
 # [plugins.forges]
 # Issues and pull requests from your projects' repositories, beside the Overview.
 # See docs/plugins.md#forges.

@@ -151,7 +151,7 @@ mod tests {
             json!({"plugin": "resources", "id": "resources", "slot": "nav", "label": "Resources", "key": "f", "on": {"page": "resources"}}),
             json!({"plugin": "forges", "id": "forges", "slot": "nav", "label": "Issues", "on": {"page": "forges"}}),
             json!({"plugin": "diff", "id": "changes", "slot": "nav", "label": "Changes", "on": {"page": "changes"}}),
-            json!({"plugin": "apps", "id": "apps", "slot": "nav", "label": "Apps", "on": {"page": "apps"}}),
+            json!({"plugin": "apps", "id": "apps", "slot": "nav", "label": "Apps", "key": "j", "on": {"page": "apps"}}),
             json!({"plugin": "web", "id": "w", "slot": "nav", "label": "Elsewhere", "on": {"navigate": {"x": {}}}}),
         ];
         let mut kept = Kept::default();

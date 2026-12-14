@@ -19,9 +19,10 @@ import owned_worker
 from fixtures import build, waiting  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
-# The link protocol this build speaks (vendetta_protocol::rpc::coordinator::LINK_PROTOCOL).
-LINK_PROTOCOL = int(re.search(r'LINK_PROTOCOL: u32 = (\d+);', (Path(__file__).resolve().parents[1]
-                              / 'crates/protocol/src/rpc/coordinator.rs').read_text()).group(1))
+# The coordinator's link protocol, as crates/protocol/src/rpc/coordinator.rs says it.
+LINK_PROTOCOL = int(re.search(
+    r'pub const LINK_PROTOCOL: u32 = (\d+);',
+    (Path(__file__).resolve().parents[1] / 'crates/protocol/src/rpc/coordinator.rs').read_text()).group(1))
 
 
 def coordinator_socket(env):

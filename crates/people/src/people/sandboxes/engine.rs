@@ -70,46 +70,104 @@ pub fn containers(
     socket: &Path,
     names: &[String],
 ) -> Result<std::collections::HashMap<String, vendetta_provision::Container>> {
-    let mut found = std::collections::HashMap::new();
+    let mut found = Vec::new();
+    let mut inspected = Vec::new();
     for name in names {
         ensure!(valid_name(name), "Not a container name: {name}");
-        let mut connection = connect(socket)?;
-        let (status, body) = request(
-            &mut connection,
-            "GET",
-            &format!("/containers/{name}/json"),
-            "",
-            &[],
-        )?;
-        if status == 404 {
+        let Some(one) = inspect(socket, name)? else {
             continue;
-        }
-        ensure!(
-            status == 200,
-            "The runtime refused to inspect {name} ({status}): {}",
-            String::from_utf8_lossy(&body).trim()
-        );
-        found.insert(name.clone(), inspected(&body)?);
+        };
+        found.push(name.clone());
+        inspected.push(one);
     }
-    Ok(found)
+    // The socket may be a VM's or another host's runtime's, forwarded here.
+    vendetta_provision::mark_lost(&mut inspected, || running_pids(socket));
+    Ok(found
+        .into_iter()
+        .zip(inspected.into_iter().map(|one| one.container))
+        .collect())
 }
 
-/// A container's state, image, and labels from the runtime's inspect answer.
-fn inspected(body: &[u8]) -> Result<vendetta_provision::Container> {
+/// Container `name` as the runtime inspects it, or none when it knows none.
+fn inspect(socket: &Path, name: &str) -> Result<Option<vendetta_provision::Inspected>> {
+    let mut connection = connect(socket)?;
+    let (status, body) = request(
+        &mut connection,
+        "GET",
+        &format!("/containers/{name}/json"),
+        "",
+        &[],
+    )?;
+    if status == 404 {
+        return Ok(None);
+    }
+    ensure!(
+        status == 200,
+        "The runtime refused to inspect {name} ({status}): {}",
+        String::from_utf8_lossy(&body).trim()
+    );
+    inspected(&body).map(Some)
+}
+
+/// How many other running containers are inspected to prove this runtime's
+/// processes are this host's (see [`vendetta_provision::mark_lost`]).
+const PROOF_PEERS: usize = 2;
+
+/// A few running containers' ids and processes; none when the runtime
+/// cannot say.
+fn running_pids(socket: &Path) -> Vec<(String, u32)> {
+    let listed = connect(socket).and_then(|mut connection| {
+        request(
+            &mut connection,
+            "GET",
+            // filters={"status":["running"]}
+            "/containers/json?filters=%7B%22status%22%3A%5B%22running%22%5D%7D",
+            "",
+            &[],
+        )
+    });
+    let Ok((200, body)) = listed else {
+        return Vec::new();
+    };
+    let ids: Vec<String> = serde_json::from_slice::<Vec<serde_json::Value>>(&body)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|one| one["Id"].as_str().map(str::to_owned))
+        .filter(|id| valid_name(id))
+        .take(PROOF_PEERS)
+        .collect();
+    ids.iter()
+        .filter_map(|id| {
+            let one = inspect(socket, id).ok()??;
+            Some((one.id, one.pid.filter(|pid| *pid > 0)?))
+        })
+        .collect()
+}
+
+/// A container's state, image, labels, id, and process from the runtime's
+/// inspect answer.
+fn inspected(body: &[u8]) -> Result<vendetta_provision::Inspected> {
     let answer: serde_json::Value =
         serde_json::from_slice(body).context("The runtime's inspect answer is not JSON")?;
     let state = answer["State"]["Status"]
         .as_str()
         .context("The runtime's inspect answer has no state")?;
-    Ok(vendetta_provision::Container {
-        status: vendetta_provision::container_status(state),
-        image: answer["Image"].as_str().unwrap_or_default().to_owned(),
-        labels: answer["Config"]["Labels"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
-            .collect(),
+    Ok(vendetta_provision::Inspected {
+        container: vendetta_provision::Container {
+            status: vendetta_provision::container_status(state),
+            image: answer["Image"].as_str().unwrap_or_default().to_owned(),
+            labels: answer["Config"]["Labels"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                .collect(),
+            lost: false,
+        },
+        id: answer["Id"].as_str().unwrap_or_default().to_owned(),
+        pid: answer["State"]["Pid"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok()),
     })
 }
 
@@ -300,9 +358,14 @@ mod tests {
     #[test]
     fn an_inspect_answer_gives_the_state_image_and_labels_containers_does() {
         let answer =
-            br#"{"Name":"/vendetta-home","Image":"sha256:88cb","State":{"Status":"exited"},
+            br#"{"Name":"/vendetta-home","Id":"88ab","Image":"sha256:88cb","State":{"Status":"exited","Pid":0},
             "Config":{"Labels":{"dev.vendetta.machine":"home","n":7}}}"#;
-        let container = inspected(answer).unwrap();
+        let inspected_one = inspected(answer).unwrap();
+        assert_eq!(
+            (inspected_one.id.as_str(), inspected_one.pid),
+            ("88ab", Some(0))
+        );
+        let container = inspected_one.container;
         assert_eq!(container.status, vendetta_provision::Status::Stopped);
         assert_eq!(container.image, "sha256:88cb");
         assert_eq!(

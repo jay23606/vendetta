@@ -1035,6 +1035,7 @@ pub fn listing(
                     .and_then(|sandbox| cli::unfetched(&sandbox).ok())
                     .unwrap_or_default(),
                 shares,
+                chats: super::is_chats(&name),
                 name,
             }
         })

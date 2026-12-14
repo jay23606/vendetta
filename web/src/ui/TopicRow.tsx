@@ -1,11 +1,11 @@
 // An agent's row in the chat lists, with its team's rails, and a starting agent's row.
-import { Check, ChevronDown, Users } from "lucide-react";
+import { Check } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentPlace, type AgentState, type Topic, sandboxDown, simpleSandbox, topicPlace, unreachableWorker, simpleState } from "../kit/models";
-import { type TeamFold, count, isManager } from "../kit/teams";
+import { type AgentState, type Topic, sandboxDown, simpleSandbox, topicPlace, unreachableWorker, simpleState } from "../kit/models";
+import { type TeamFold, count } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, StateDot, PlaceMark, ProviderIcon, SandboxMark, WorkerMark, MutedMark, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, teamStateCounts, useManagerColor } from "./common";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -28,10 +28,10 @@ export function highlight(text: string, query: string) {
 export interface TeamProps {
   /** Members listed beneath the manager; only a manager with some can fold them. */
   team?: number;
+  /** Comma-separated states of all members in the team, in display order. */
+  states?: string;
   /** Its members are hidden beneath it. */
   folded?: boolean;
-  /** The most urgent state among hidden members needing the owner. */
-  urgent?: AgentState;
   /** How many hidden members need the owner. */
   attention?: number;
   /** Folding is off while a search shows every match. */
@@ -45,7 +45,7 @@ export function siblingsOf(list: readonly chat.TreeRow[], at: number): string[] 
 
 /** A manager row's team props from its fold; none for other rows. */
 export function teamProps(fold: TeamFold | undefined, foldable: boolean): TeamProps {
-  return fold ? { team: fold.members, folded: fold.folded, urgent: fold.urgent, attention: fold.attention, foldable } : {};
+  return fold ? { team: fold.members, states: fold.states.join(","), folded: fold.folded, attention: fold.attention, foldable } : {};
 }
 
 /**
@@ -72,40 +72,26 @@ function TeamRail({ manager, level = 0, start = false }: { manager: string; leve
 }
 
 /**
- * A manager's team control at its row's end, as iOS draws it: how many members, and while folded,
- * the state of the most urgent one waiting on the owner. Bordered while open, filled while folded.
+ * A manager's thin strip directly beneath its title area: quiet neutral while expanded, with
+ * per-state counts at the end of the strip while collapsed. Clicking toggles the team.
  */
-function TeamPill({ topic, title, team, folded, urgent, attention, foldable }: { topic: string; title: string; team: number; folded: boolean; urgent?: AgentState; attention: number; foldable: boolean }) {
-  const summary = folded ? `${count(team, "member")} hidden${attention ? `, ${attention} need${attention === 1 ? "s" : ""} you` : ""}` : count(team, "member");
+function TeamStrip({ topic, title, team, states = "", folded, attention, foldable }: { topic: string; title: string; team: number; states?: string; folded: boolean; attention: number; foldable: boolean }) {
+  const members = states ? (states.split(",") as AgentState[]) : [];
+  const counts = teamStateCounts(members);
+  const summary = folded ? `${count(team, "member")} hidden${attention ? `, ${attention} need${attention === 1 ? "s" : ""} you` : ""}` : `Hide ${count(team, "member")}`;
   return (
     <button
       type="button"
-      className={cx("row__fold", folded && "is-folded")}
+      className={cx("team-strip", folded && "is-collapsed")}
       aria-expanded={!folded}
       aria-label={folded ? `Show ${title}’s team` : `Hide ${title}’s team`}
       title={foldable ? summary : "A search shows every match"}
       disabled={!foldable}
       onClick={() => store.toggleTeam(topic)}
     >
-      <Users size={13} aria-hidden />
-      <span className="num">{team}</span>
-      {folded && urgent && <StateDot state={urgent} size={7} />}
-      <ChevronDown size={13} className={cx("fold-chevron", folded && "is-folded")} aria-hidden />
+      <span className="team-strip__track" aria-hidden />
+      {folded && counts.length > 0 && <GlyphCounts counts={counts} label={summary} />}
     </button>
-  );
-}
-
-/**
- * Where its agent runs, as icons at the row's end: its harness, then its host (or, out of reach,
- * its worker, dimmed; a sandbox that is down, dimmed). Names are their hovers.
- */
-function RowWhere({ place, provider, away, sandbox }: { place?: AgentPlace; provider?: string; away?: { id: string; name: string }; sandbox?: Topic["sandbox"] }) {
-  if (!place && !provider && !away && !sandboxDown(sandbox)) return null;
-  return (
-    <span className="row__where">
-      {provider && <ProviderIcon provider={provider} size={13} className="row__where-provider" />}
-      {away ? <WorkerMark workers={[away]} unreachable className="row__where-place" /> : sandboxDown(sandbox) ? <SandboxMark sandbox={sandbox} named={false} className="row__where-place" /> : place && <PlaceMark place={place} symbol={place.sandbox} className="row__where-place" />}
-    </span>
   );
 }
 
@@ -134,8 +120,8 @@ export const TopicRow = memo(function TopicRow({
   depth = 0,
   onPick,
   team,
+  states,
   folded = false,
-  urgent,
   attention = 0,
   foldable = true,
   onOpen,
@@ -189,16 +175,23 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      {/* Its avatar, as its chat's header draws it: its corner carries the state. */}
-      <ChatMark state={topic.state} master={topic.master} avatar={topic.avatar} team={isManager(topic)} topic={topic.id} dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")} />
+      {/* State ring around the avatar, bottom-right harness chip; muted dims only the picture. */}
+      <ChatMark
+        state={topic.state}
+        name={title}
+        master={topic.master}
+        avatar={topic.avatar}
+        provider={!simple ? provider : undefined}
+        muted={topic.muted}
+        dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")}
+      />
       <span className="row__body">
         {unreadCount > 0 && <UnreadDot muted={topic.muted} />}
         <span className="row__title" title={title}>{highlight(title, query)}</span>
         {topic.start ? <StartIcon start={topic.start} className="row__busy" /> : busy && <Spinner size={12} label={busy} className="row__busy" />}
         <span className="row__end">
           <UnreadBadge count={unreadCount} muted={topic.muted} />
-          {topic.muted && <MutedMark className="row__muted" />}
-          <RowWhere place={place} provider={!simple ? provider : undefined} away={awayOn} sandbox={topic.sandbox} />
+          <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
         </span>
       </span>
     </>
@@ -206,7 +199,7 @@ export const TopicRow = memo(function TopicRow({
   return (
     <div
       // While choosing, only the chosen rows stand out.
-      className={cx("row", "row--chat", selected && !selecting && "is-selected", unreadCount > 0 && "is-unread", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
+      className={cx("row", "row--chat", selected && !selecting && "is-selected", unreadCount > 0 && "is-unread", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
       ref={swipe.ref}
       style={depth > 0 ? { ...swipe.style, "--depth": depth } as React.CSSProperties : swipe.style}
       data-depth={depth || undefined}
@@ -271,7 +264,7 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
-      {team !== undefined && <TeamPill topic={topic.id} title={title} team={team} folded={folded} urgent={urgent} attention={attention} foldable={foldable} />}
+      {team !== undefined && <TeamStrip topic={topic.id} title={title} team={team} states={states} folded={folded} attention={attention} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}
       {actions.layers}

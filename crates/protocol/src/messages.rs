@@ -188,6 +188,10 @@ pub enum InputBlockReason {
     /// Send now found the message already taken into the running turn, which
     /// goes on with it; nothing was interrupted.
     Taken,
+    /// Send now found the message still waiting, but the running turn already
+    /// took an earlier one: it goes when that turn ends; nothing was
+    /// interrupted.
+    AfterTurn,
 }
 
 impl InputBlockReason {
@@ -219,6 +223,9 @@ impl InputBlockReason {
             }
             Self::Taken => {
                 "The agent already took this message into its turn, which goes on with it."
+            }
+            Self::AfterTurn => {
+                "This turn already took an earlier message; this one goes when it ends."
             }
             Self::TerminalOnly => {
                 "This command opens a panel in the agent's terminal; run it there."

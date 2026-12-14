@@ -20,8 +20,6 @@ export type ActionId =
   | "master"
   | "chats"
   | "history"
-  | "tree"
-  | "projects"
   | "back"
   | "searchChats"
   | "switcher"

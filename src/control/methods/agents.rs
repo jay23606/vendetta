@@ -91,8 +91,24 @@ fn launch_options(_control: &mut Control, _name: &str, arguments: Value) -> Resu
     Ok(serde_json::to_value(options)?)
 }
 
-/// Sets `options`' `placement` for `places`.
+/// Sets `options`' `placement` for `places`: what rules deny, and each
+/// harness with no usable login in one of this worker's sandboxes, saying
+/// why, so a picker never offers it as the default (#528).
 pub(crate) fn placement(options: &mut LaunchChoices, places: &[String]) {
+    placed(
+        options,
+        places,
+        vendetta_people::people::sandboxes::logins_missing,
+    );
+}
+
+/// [`placement`], with `missing` saying which `(place, provider)` pairs have
+/// no login there.
+pub(super) fn placed(
+    options: &mut LaunchChoices,
+    places: &[String],
+    missing: impl FnOnce(&[String], &[&str]) -> Vec<(String, String, String)>,
+) {
     let providers: Vec<&str> = options
         .providers
         .iter()
@@ -102,6 +118,15 @@ pub(crate) fn placement(options: &mut LaunchChoices, places: &[String]) {
         places.iter().map(String::as_str),
         providers.iter().copied(),
     );
+    for (place, provider, reason) in missing(places, &providers) {
+        let verdict = options
+            .placement
+            .entry(place)
+            .or_default()
+            .entry(provider)
+            .or_default();
+        verdict.reason.get_or_insert(reason);
+    }
 }
 
 /// Every harness, as clients show it.
@@ -293,13 +318,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         .flatten();
     mark_master(&mut agents, control.master_project(), moved);
     place_in_teams(&mut agents);
-    mark_created(&mut agents, |agent| {
-        let (boot, _, _, start) =
-            vendetta_protocol::process_identity(agent["process_key"].as_str()?)?;
-        (boot == vendetta_ui_common::process::boot_id())
-            .then(|| vendetta_protocol::process::started_ms(start))
-            .flatten()
-    });
+    mark_created(&mut agents, live_created);
     let working: std::collections::HashSet<String> = agents
         .iter()
         .filter(|agent| vendetta_agents::agents::teams::works(agent))
@@ -826,6 +845,26 @@ fn place_in_teams(agents: &mut [Value]) {
     for agent in agents {
         place(&teams, &mutes, &kept, agent);
     }
+}
+
+/// When a live agent's conversation was created, as `list_history` reads it:
+/// its transcript's creation first, as a resumed conversation's is long
+/// before its process, else its process's start.
+pub(super) fn live_created(agent: &Value) -> Option<i64> {
+    let transcript = history::session_file_of(
+        agent["provider"].as_str().unwrap_or_default(),
+        agent["session_id"].as_str().unwrap_or_default(),
+    );
+    transcript
+        .as_deref()
+        .and_then(vendetta_agents::agents::created::transcript_created)
+        .or_else(|| {
+            let (boot, _, _, start) =
+                vendetta_protocol::process_identity(agent["process_key"].as_str()?)?;
+            (boot == vendetta_ui_common::process::boot_id())
+                .then(|| vendetta_protocol::process::started_ms(start))
+                .flatten()
+        })
 }
 
 /// Each row's `created_ms`, by its conversation: the time kept for it, else

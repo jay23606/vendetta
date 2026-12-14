@@ -39,6 +39,128 @@ vendetta_instance::instance_local! {
     /// Numbers each connection, so the one that reported a dictation owns it.
     static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 }
+vendetta_instance::instance_local! {
+    /// The call each connection is answering, with its caller's pid and when
+    /// it began: a stop held up by one names it.
+    static UNDER_WAY: Mutex<BTreeMap<u64, UnderWayCall>> =
+        Mutex::new(BTreeMap::new());
+}
+thread_local! {
+    /// The connection whose call this thread answers, while it does.
+    static ANSWERING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+/// A call under way.
+struct UnderWayCall {
+    method: String,
+    /// The caller's.
+    pid: u32,
+    since: Instant,
+    /// The calls it makes in turn, innermost last.
+    within: Vec<String>,
+    /// The connection's thread, answering it.
+    thread: thread::ThreadId,
+}
+/// How long a stop waits on the control server before it names the calls
+/// still under way.
+const SLOW_STOP: Duration = Duration::from_secs(1);
+
+/// A call under way on `connection`, listed until it is answered.
+struct UnderWay(u64);
+
+impl UnderWay {
+    fn begin(connection: u64, method: &str, pid: u32) -> Self {
+        UNDER_WAY.lock().unwrap().insert(
+            connection,
+            UnderWayCall {
+                method: method.to_owned(),
+                pid,
+                since: Instant::now(),
+                within: Vec::new(),
+                thread: thread::current().id(),
+            },
+        );
+        ANSWERING.set(Some(connection));
+        Self(connection)
+    }
+}
+
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        ANSWERING.set(None);
+        UNDER_WAY.lock().unwrap().remove(&self.0);
+    }
+}
+
+/// A call the worker makes while answering one, listed under it until it
+/// returns: a stop held up names where the call waits.
+pub(crate) struct Within(Option<u64>);
+
+impl Within {
+    pub(crate) fn enter(method: &str) -> Self {
+        let mut calls = UNDER_WAY.lock().unwrap();
+        // The answered call itself, entered on its way in, is not one it makes.
+        let call = ANSWERING.get().and_then(|connection| {
+            calls
+                .get_mut(&connection)
+                .filter(|call| !(call.within.is_empty() && call.method == method))
+                .map(|call| (connection, call))
+        });
+        Self(call.map(|(connection, call)| {
+            call.within.push(method.to_owned());
+            connection
+        }))
+    }
+}
+
+impl Drop for Within {
+    fn drop(&mut self) {
+        if let Some(connection) = self.0
+            && let Some(call) = UNDER_WAY.lock().unwrap().get_mut(&connection)
+        {
+            call.within.pop();
+        }
+    }
+}
+
+/// Whether `thread` is answering a read: one a stop need not wait on, as its
+/// caller, whose connection the stop ended, can no longer hear the answer.
+fn reading(thread: thread::ThreadId) -> bool {
+    UNDER_WAY.lock().unwrap().values().any(|call| {
+        call.thread == thread && crate::control::methods::reads_recent_scan(&call.method)
+    })
+}
+
+/// Each call under way: its method, its caller's pid and program, and for how long.
+fn under_way() -> Vec<String> {
+    UNDER_WAY
+        .lock()
+        .unwrap()
+        .values()
+        .map(
+            |UnderWayCall {
+                 method,
+                 pid,
+                 since,
+                 within,
+                 ..
+             }| {
+                let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+                format!(
+                    "{method} from pid {pid} {}for {:.1} s{}",
+                    match program.trim() {
+                        "" => String::new(),
+                        program => format!("({program}) "),
+                    },
+                    since.elapsed().as_secs_f64(),
+                    match within.as_slice() {
+                        [] => String::new(),
+                        within => format!(", in {}", within.join(" > ")),
+                    }
+                )
+            },
+        )
+        .collect()
+}
 /// Files are stat'ed every tick, and as soon as a live agent's transcript or
 /// a status record is written (see [`vendetta_base::file_wake`]), at most once
 /// per [`WAKE_GAP`]. Native helpers rewrite their records several times a
@@ -146,6 +268,8 @@ struct Hub {
     running: std::collections::BTreeMap<String, vendetta_protocol::AgentLifecycle>,
     /// The list order last published, and what changed since.
     list: list_order::ListState,
+    /// Another worker's agents changed since the scan last read them.
+    fleet_agents: bool,
 }
 
 /// The connections of plugins that show agents' replies, holding alerts until
@@ -196,17 +320,26 @@ impl Hub {
         {
             self.fleet_tap = None;
         }
-        self.deliver_event(event);
+        self.deliver_to(event, false);
     }
 
     /// Delivers an event to this worker's subscribers only: another
     /// worker's, from the coordinator, which never goes back up.
     fn deliver_event(&mut self, event: &Event) {
+        self.deliver_to(event, true);
+    }
+
+    /// Delivers an event to this worker's subscribers: of another worker's
+    /// with `fleet`.
+    fn deliver_to(&mut self, event: &Event, fleet: bool) {
         PUBLISHED.fetch_add(1, Ordering::AcqRel);
         if matches!(event, Event::Tasks) {
             TASKS_PUBLISHED.fetch_add(1, Ordering::AcqRel);
         }
-        self.list.heard(event);
+        self.list.heard(event, fleet);
+        if fleet && matches!(event, Event::Agents) {
+            self.fleet_agents = true;
+        }
         let topic = event.topic();
         self.subscribers.retain(|_, subscriber| {
             if !subscriber.topics.contains(&topic) {
@@ -684,7 +817,19 @@ impl Drop for Server {
         for (_, stream) in self.connections.lock().unwrap().drain() {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
+        let started = std::time::Instant::now();
+        let mut named = false;
         for thread in self.threads.drain(..) {
+            while !named && !thread.is_finished() {
+                if started.elapsed() >= SLOW_STOP {
+                    named = true;
+                    for call in under_way() {
+                        eprintln!("Stopping: waiting on the control call {call}");
+                    }
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
             let _ = thread.join();
         }
         let _ = fs::remove_file(&self.path);
@@ -759,8 +904,19 @@ fn accept_loop(
     for (_, stream) in connections.lock().unwrap().drain() {
         let _ = stream.shutdown(std::net::Shutdown::Both);
     }
+    end_connections(threads);
+}
+
+/// Waits for each connection's thread to end, but for one answering a read:
+/// that is left to end on its own (a stop once waited 10 s on an overview).
+fn end_connections(threads: Vec<JoinHandle<()>>) {
     for thread in threads {
-        let _ = thread.join();
+        while !thread.is_finished() && !reading(thread.thread().id()) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
     }
 }
 
@@ -1074,6 +1230,7 @@ fn serve_connection(
             let Frame::Request { id, method, params } = frame else {
                 bail!("Control clients may only send requests");
             };
+            let _under_way = UnderWay::begin(connection, &method, peer.pid);
             // The coordinator's proxies ask what this worker's own would,
             // answered as theirs (docs/dev/coordinator-proxies.md).
             let (method, params, as_proxy) = if method == "proxy_call" {
@@ -3151,7 +3308,12 @@ struct Transcript {
 #[derive(Default)]
 struct Observed {
     agents: Option<u64>,
+    /// This worker's own agents as last scanned: a change is its Agents event.
+    own_agents: Option<u64>,
     listing: Option<Listing>,
+    /// The other workers' agents as the scan last read them through the
+    /// coordinator: none until read, or after their change.
+    fleet_agents: Option<Vec<Value>>,
     transcripts: HashMap<String, Transcript>,
     history: Option<u64>,
     history_changes: vendetta_base::file_wake::Changes,
@@ -3235,6 +3397,9 @@ fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBool) {
                         .map(|host| (Control::new(host.clone()).publishing_scans(scans), host));
             }
             if let Some((control, host)) = control.as_mut() {
+                if std::mem::take(&mut hub.lock().unwrap().fleet_agents) {
+                    observed.fleet_agents = None;
+                }
                 let written = wake.written();
                 let events = if full {
                     scan(control, host.as_ref(), &mut observed)
@@ -3641,23 +3806,46 @@ fn agent_lifecycle(agent: &Value) -> Option<vendetta_protocol::AgentLifecycle> {
     })
 }
 
-fn scan_agents(
-    control: &mut Control,
-    host: &Terminals,
-    observed: &mut Observed,
-    events: &mut Vec<Event>,
-) {
-    let Ok(listing) = control.call("list_agents", json!({})) else {
-        return;
-    };
-    let mut agents: Vec<Value> = listing["agents"].as_array().cloned().unwrap_or_default();
-    // Handles are per connection; everything else is observable state.
+/// `agents` as observable state, in one order: handles are per connection.
+fn without_handles(agents: &[Value]) -> Vec<Value> {
+    let mut agents = agents.to_vec();
     for agent in &mut agents {
         if let Some(agent) = agent.as_object_mut() {
             agent.remove("id");
         }
     }
     agents.sort_by_key(|agent| agent["process_key"].as_str().unwrap_or("").to_owned());
+    agents
+}
+
+fn scan_agents(
+    control: &mut Control,
+    host: &Terminals,
+    observed: &mut Observed,
+    events: &mut Vec<Event>,
+) {
+    // This worker's own agents afresh; the fleet's, read through the
+    // coordinator, only after another worker's Agents event: a status
+    // record written here changes none of theirs.
+    let Ok(listing) = control.call_inner("list_agents", json!({})) else {
+        return;
+    };
+    let mut agents: Vec<Value> = listing["agents"].as_array().cloned().unwrap_or_default();
+    // Its own change is this worker's Agents event, which its fleet hears;
+    // another worker's change reached them as that worker's own.
+    let own = fingerprint(&(
+        serde_json::to_string(&without_handles(&agents)).unwrap_or_default(),
+        host.input_revisions(),
+    ));
+    if changed(&mut observed.own_agents, own) {
+        events.push(Event::Agents);
+    }
+    if observed.fleet_agents.is_none() {
+        use crate::control::methods::{ListPart, ListReading};
+        observed.fleet_agents = control.list_part(ListReading::Agents, ListPart::Fleet).ok();
+    }
+    agents.extend(observed.fleet_agents.iter().flatten().cloned());
+    let agents = without_handles(&agents);
     // Typed terminal input resets inactivity without touching a transcript.
     let revisions = host.input_revisions();
     if changed(
@@ -3667,7 +3855,6 @@ fn scan_agents(
             revisions,
         )),
     ) {
-        events.push(Event::Agents);
         observed.listing = Some(Arc::new(agents.clone()));
     }
     let live: HashSet<_> = agents

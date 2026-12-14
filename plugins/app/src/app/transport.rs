@@ -663,8 +663,8 @@ impl Transport for App {
         self.create_group(project, name)
     }
 
-    fn arrange_group(&mut self, group: &str, name: &str, rename: bool, _first: bool) -> Result<()> {
-        self.arrange_group(group, name, rename)
+    fn arrange_group(&mut self, group: &str, name: &str, rename: bool, first: bool) -> Result<()> {
+        App::arrange_group(self, group, name, rename, first)
     }
 
     fn move_chats(&mut self, from: &str, into: &str, threads: Option<&[String]>) -> Result<bool> {

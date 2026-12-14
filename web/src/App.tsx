@@ -164,13 +164,11 @@ export function App() {
           : route.kind === "page_view" && pageViewFrom
             ? { href: pageViewFrom, label: "Back" }
             : { href: "#/", label: "Chats" };
-  // Back, from the keyboard: the screen's own back button, then the list's project, then where the back link goes.
+  // Back, from the keyboard: the screen's own back button, then where the back link goes.
   useShortcut("back", () => {
     const seen = (el: Element | null) => !!el && el.getClientRects().length > 0;
     const own = [...document.querySelectorAll<HTMLElement>(".shell__main :is(.page-back, [data-back])")].find(seen);
     if (own) return void own.click();
-    const project = document.querySelector<HTMLElement>(".sidebar .project__back");
-    if (seen(project)) return void project!.click();
     if (route.kind === "home") return false;
     location.hash = back.href;
   });

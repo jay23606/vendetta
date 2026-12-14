@@ -361,6 +361,7 @@ impl<'a> Vms<'a> {
                 hypervisor: None,
                 passt: None,
                 network: made.network,
+                host_loopback: Some(false),
             }
             .write(&self.layout, &name)
         })();
@@ -417,6 +418,7 @@ impl<'a> Vms<'a> {
                         .unwrap_or(Status::Stopped),
                     image: machine.image,
                     labels: disk::labels(&self.layout, &name)?,
+                    lost: false,
                 },
             );
         }
@@ -473,15 +475,26 @@ impl<'a> Vms<'a> {
 
     /// Writes the unit, starts it, and waits for the guest agent.
     pub fn start(&self, name: &str) -> Result<()> {
+        self.start_with(name, None)
+    }
+
+    pub(crate) fn start_with(&self, name: &str, host_loopback: Option<bool>) -> Result<()> {
         let name = machine::valid_name(name)?;
         let mut machine = Machine::read(&self.layout, name)?;
-        // `boot` runs what this call's `[vms]` names.
+        let host_loopback = host_loopback.filter(|_| machine.kind == Kind::Host);
+        // `boot` runs what this call's `[vms]` names, and the host's current
+        // coordinator-loopback flag.
         let programs = (
             Some(self.tools.hypervisor.clone()),
             Some(self.tools.passt.clone()),
         );
-        if (machine.hypervisor.clone(), machine.passt.clone()) != programs {
+        if (machine.hypervisor.clone(), machine.passt.clone()) != programs
+            || host_loopback.is_some_and(|flag| machine.host_loopback != Some(flag))
+        {
             (machine.hypervisor, machine.passt) = programs;
+            if let Some(flag) = host_loopback {
+                machine.host_loopback = Some(flag);
+            }
             machine.write(&self.layout, name)?;
         }
         {

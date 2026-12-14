@@ -496,8 +496,6 @@ export class AppStore {
   collapsed: string[] = readLocal("collapsed", []);
   /** The chat list's folded project sections, by group: two projects may share a name. */
   collapsedProjects: string[] = readLocal("collapsedProjects", []);
-  /** Projects whose every agent the list shows, past Agents per project, since See all. */
-  expandedProjects: string[] = readLocal("expandedProjects", []);
   /** Managers whose teams are folded beneath them on this device, by chat. */
   foldedTeams: string[] = readLocal("foldedTeams", []);
   /** When this device last showed each chat and project page, the newest few: the jump dialog's order. */
@@ -893,6 +891,18 @@ export class AppStore {
     if (!key) return;
     this.visits = withVisit(this.visits, key, Date.now());
     writeLocal("visits", this.visits);
+  }
+
+  /** Set when a chat is opened from the Cmd+K palette so the sidebar scrolls its project header to the top. */
+  jumped?: { topic: string; seq: number };
+  private jumpSeq = 0;
+
+  /** Opens a chat from the Cmd+K palette, unfolding its project/team and marking it for top-aligned scroll. */
+  openFromSwitcher(topic: string) {
+    this.reveal(topic);
+    this.jumped = { topic, seq: ++this.jumpSeq };
+    this.show({ kind: "topic", topic });
+    this.changed();
   }
 
   /** Unfolds the chat list where it lists a chat: its projects and every team above it. */
@@ -2235,13 +2245,6 @@ export class AppStore {
   setFileFolded(folder: string, folded: boolean) {
     this.foldedFiles = { ...this.foldedFiles, [folder]: folded };
     writeLocal("foldedFiles", this.foldedFiles);
-    this.changed();
-  }
-
-  /** Lists every agent of a project past the limit, or with `on` false the limit again; remembered. */
-  expandProject(name: string, on: boolean) {
-    this.expandedProjects = on ? [...new Set([...this.expandedProjects, name])].sort() : this.expandedProjects.filter((x) => x !== name);
-    writeLocal("expandedProjects", this.expandedProjects);
     this.changed();
   }
 

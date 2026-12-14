@@ -162,6 +162,15 @@ extension AppModel {
         }
     }
 
+    /// Drops persisted filter facet keys no longer offered by `page`'s `filter_bar`.
+    func pruneUiFilter(_ plugin: String, _ page: String, known: Set<String>) {
+        let current = uiFilter(plugin, page)
+        let kept = current.facets.filter { known.contains($0.key) }
+        if kept.count != current.facets.count {
+            setUiFilter(plugin, page, UiFilter(facets: kept, query: current.query))
+        }
+    }
+
     // MARK: Team trees
 
     static func treeKey(_ plugin: String, _ page: String, _ node: String) -> String { "\(uiKey(plugin, page))#\(node)" }

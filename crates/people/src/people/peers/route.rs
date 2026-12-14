@@ -116,6 +116,20 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             Ok(Some(result))
         }
         "create_agent" if args["person"].is_string() => create(control, &peers, args).map(Some),
+        // A new agent's first message, to one started in a project shared with
+        // this worker: its sharer delivers it.
+        "deliver_first" => {
+            let Some((person, inner)) = args["agent"].as_str().and_then(peer_identity) else {
+                return Ok(None);
+            };
+            let mut forwarded = args.clone();
+            forwarded["agent"] = json!(inner);
+            let link = link_of(&peers, person)?;
+            let mut result = link.call(&peers, name, forwarded, timeout(name, args))?;
+            wrap(person, &mut result);
+            link.wake_now();
+            Ok(Some(result))
+        }
         "agent_info" | "agent_commands" if args.get("id").is_none() => {
             let Some((person, inner)) = args["conversation_key"].as_str().and_then(peer_identity)
             else {
@@ -330,6 +344,21 @@ fn forward(
     Ok(result)
 }
 
+/// What a create across a share carries, onto `base`: its harness, name,
+/// model, and effort, and whether it is only a check, which starts nothing
+/// at the sharer's either.
+pub(super) fn shared_create(args: &Value, mut base: Value) -> Value {
+    for field in ["provider", "name", "model", "effort"] {
+        if let Some(value) = args.get(field).filter(|value| value.is_string()) {
+            base[field] = value.clone();
+        }
+    }
+    if args["check_only"] == true {
+        base["check_only"] = json!(true);
+    }
+    base
+}
+
 fn create(control: &mut dyn Handle, peers: &Peers, args: &Value) -> Result<Value> {
     let person = text(args, "person");
     let project = text(args, "project");
@@ -340,12 +369,7 @@ fn create(control: &mut dyn Handle, peers: &Peers, args: &Value) -> Result<Value
         .iter()
         .any(|share| share["project"] == project);
     ensure!(shared, "share_none: {project} is not shared with you");
-    let mut forwarded = json!({"project": project});
-    for field in ["provider", "name", "model", "effort"] {
-        if let Some(value) = args.get(field).filter(|value| value.is_string()) {
-            forwarded[field] = value.clone();
-        }
-    }
+    let forwarded = shared_create(args, json!({"project": project}));
     let _ = control;
     let mut receipt = link.call(
         peers,
@@ -819,6 +843,23 @@ fn leave(args: wire::LeaveShare) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The app checks a start in a shared project before it makes the chat:
+    /// the check reaches the sharer as a check, and starts nothing there.
+    #[test]
+    fn a_create_across_a_share_carries_its_check() {
+        let args = json!({"person": "ana", "project": "atlas", "provider": "claude",
+            "check_only": true, "cwd": "/x", "group": "g1"});
+        assert_eq!(
+            shared_create(&args, json!({"project": "atlas"})),
+            json!({"project": "atlas", "provider": "claude", "check_only": true})
+        );
+        let real = json!({"project": "atlas", "check_only": false});
+        assert_eq!(
+            shared_create(&real, json!({"project": "atlas"})),
+            json!({"project": "atlas"})
+        );
+    }
 
     #[test]
     fn chats_is_never_shared() {
