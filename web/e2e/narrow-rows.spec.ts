@@ -126,12 +126,29 @@ test("collapsed projects sit tightly together without host icons, and See all op
   const projectHead = (await page.locator(".screen--project .screen__head").boundingBox())!;
   const projectAgents = (await page.locator('.screen--project .project-group[aria-label="Agents"] h2').boundingBox())!;
   expect(projectAgents.y - (projectHead.y + projectHead.height)).toBeLessThan(120);
-  // Collapse two adjacent project groups and verify their vertical gap is compact.
+  // At 1280px, a project name keeps its full width before badges/labels like "toml invalid" or "stopped" shrink.
+  const gardenName = page.locator('.sidebar section.group[aria-label="garden"] .project__name');
+  await expect(gardenName).toBeVisible();
+  expect(await gardenName.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  // Collapse two adjacent project groups by their chevrons without opening them, and verify their vertical gap is compact.
   const firstGroup = page.locator('.sidebar section.group[aria-label="peak-coach"]');
   const secondGroup = page.locator('.sidebar section.group[aria-label="groceries"]');
-  await firstGroup.locator(".project__toggle").click();
-  await secondGroup.locator(".project__toggle").click();
+  const foldBox = (await firstGroup.locator(".project__fold").boundingBox())!;
+  expect(foldBox.width).toBeGreaterThanOrEqual(32);
+  expect(foldBox.height).toBeGreaterThanOrEqual(32);
+  await firstGroup.locator(".project__fold").click();
+  await secondGroup.locator(".project__fold").click();
+  await expect(page).toHaveURL(/#\/project\/vendetta$/);
   const first = (await firstGroup.locator(".project").boundingBox())!;
   const second = (await secondGroup.locator(".project").boundingBox())!;
   expect(second.y - (first.y + first.height)).toBeLessThanOrEqual(8);
+  // At phone widths the chevron hit area grows to at least 44x44 without shifting the project header height.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/");
+  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: 20_000 });
+  const phoneFold = (await page.locator('.sidebar section.group[aria-label="peak-coach"] .project__fold').boundingBox())!;
+  expect(phoneFold.width).toBeGreaterThanOrEqual(44);
+  expect(phoneFold.height).toBeGreaterThanOrEqual(44);
+  const phoneHead = (await page.locator('.sidebar section.group[aria-label="peak-coach"] .project').boundingBox())!;
+  expect(phoneHead.height).toBeLessThanOrEqual(32);
 });
