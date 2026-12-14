@@ -1083,16 +1083,7 @@ fn conversation_from(
     keys: &[&str],
     now: i64,
 ) -> Vec<Entry> {
-    let mut entries = refresh_journals(
-        dir,
-        panes,
-        unplaced,
-        usize::MAX,
-        usize::MAX,
-        now,
-        Window::Any,
-        Some(keys),
-    );
+    let mut entries = refresh_journals(dir, panes, unplaced, now, Refresh::Conversations(keys));
     // Inside the week a record resumes as the history lists it; past it, only
     // while its transcript is kept.
     entries.retain(|entry| {
@@ -1143,6 +1134,11 @@ fn save_before_idle_stop_at(dir: &Path, entry: &Entry) -> Result<()> {
     Ok(())
 }
 
+enum Refresh<'a> {
+    Week { limit: usize },
+    Conversations(&'a [&'a str]),
+}
+
 fn refresh_from(
     dir: &Path,
     panes: &[Pane],
@@ -1150,28 +1146,20 @@ fn refresh_from(
     limit: usize,
     now: i64,
 ) -> Vec<Entry> {
-    refresh_journals(
-        dir,
-        panes,
-        unplaced,
-        LISTED_JOURNALS,
-        limit,
-        now,
-        Window::Week,
-        None,
-    )
+    refresh_journals(dir, panes, unplaced, now, Refresh::Week { limit })
 }
 
 fn refresh_journals(
     dir: &Path,
     panes: &[Pane],
     unplaced: &[Discovered],
-    journals: usize,
-    limit: usize,
     now: i64,
-    window: Window,
-    only_conversations: Option<&[&str]>,
+    scope: Refresh<'_>,
 ) -> Vec<Entry> {
+    let (journals, limit, window, only_conversations) = match scope {
+        Refresh::Week { limit } => (LISTED_JOURNALS, limit, Window::Week, None),
+        Refresh::Conversations(keys) => (usize::MAX, usize::MAX, Window::Any, Some(keys)),
+    };
     let mut saved: Vec<Entry> = Vec::new();
     let mut positions = std::collections::HashMap::new();
     for entry in load_newest(dir, now, journals, window) {
