@@ -102,8 +102,11 @@ fn documents_keep_bytes_private_and_names_generated_across_restart() {
 fn document_size_and_shared_capacity_fail_without_partial_files() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("cache");
-    let mut cache = Cache::new(path.clone()).unwrap();
-    let payload = vec![0x5a; super::super::MAX_DOCUMENT_BYTES];
+    let max_doc = 4096usize;
+    let max_bytes = 8192u64;
+    let max_files = 6usize;
+    let mut cache = Cache::with_limits(path.clone(), max_bytes, max_files, max_doc).unwrap();
+    let payload = vec![0x5a; max_doc];
     let stored = cache.put_document(&payload, Some("boundary.zip")).unwrap();
     assert_eq!(fs::read(&stored).unwrap(), payload);
     assert!(
@@ -115,18 +118,18 @@ fn document_size_and_shared_capacity_fail_without_partial_files() {
     fixture(
         &path,
         0,
-        MAX_BYTES - payload.len() as u64,
+        max_bytes - payload.len() as u64,
         SystemTime::now(),
     );
     assert!(cache.put_document(b"x", None).is_err());
     assert!(cache.put(&png()).is_err());
     assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
     // Empty files consume the shared file quota even when the byte quota is full.
-    for _ in 2..MAX_FILES {
+    for _ in 2..max_files {
         cache.put_document(&[], None).unwrap();
     }
     assert!(cache.put_document(&[], None).is_err());
-    assert_eq!(fs::read_dir(&path).unwrap().count(), MAX_FILES);
+    assert_eq!(fs::read_dir(&path).unwrap().count(), max_files);
     assert_eq!(fs::read(stored).unwrap(), payload);
 }
 
@@ -196,6 +199,9 @@ fn cleanup_expires_only_images_at_least_24_hours_old() {
     let cache = Cache {
         path,
         owner: vendetta_protocol::process::uid(),
+        max_bytes: MAX_BYTES,
+        max_files: MAX_FILES,
+        max_document_bytes: super::super::MAX_DOCUMENT_BYTES,
     };
     let directory = cache.directory(false).unwrap().unwrap();
     assert_eq!(cache.clean(&directory, now).unwrap(), (2, 20));
