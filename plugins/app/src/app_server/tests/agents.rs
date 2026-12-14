@@ -1191,6 +1191,7 @@ fn pin_names_a_chats_conversation_or_a_project_to_the_worker() {
         "set_pin" if params.get("agent").is_some() => Some(Ok(
             json!({"agents": [params["agent"], "conv-elsewhere"], "projects": []}),
         )),
+        "set_pin" if params["project"] == "garbled" => Some(Ok(json!("garbled"))),
         "set_pin" => Some(Ok(json!({"agents": [], "projects": [params["project"]]}))),
         _ => None,
     });
@@ -1229,6 +1230,15 @@ fn pin_names_a_chats_conversation_or_a_project_to_the_worker() {
         json!({"agents": [], "projects": ["web"]}),
         "{reply}"
     );
+    // A worker reply it cannot read is the request's error, never "nothing
+    // pinned" on every device.
+    write(
+        &mut socket,
+        json!({"type":"projects","request":"g","action":"pin","args":{"project":"garbled","pinned":true}}),
+    );
+    let reply = next_of(&mut socket, "projects_result");
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert_eq!(fixture.hub.lock().topic_pins().projects, ["web"]);
     // A chat with no conversation behind it is refused before the worker.
     write(
         &mut socket,
@@ -1246,6 +1256,10 @@ fn pin_names_a_chats_conversation_or_a_project_to_the_worker() {
             (
                 "set_pin".to_owned(),
                 json!({"project": "web", "pinned": true, "before": "ios"})
+            ),
+            (
+                "set_pin".to_owned(),
+                json!({"project": "garbled", "pinned": true, "before": null})
             ),
         ]
     );

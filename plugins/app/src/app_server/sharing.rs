@@ -60,7 +60,7 @@ pub(super) fn request(
             PEER_TIMEOUT
         };
         let value = client(worker)?.call_timeout(method, arguments, timeout)?;
-        let mut value = result(worker, &shape.0, &shape.1, value);
+        let mut value = result(worker, &shape.0, &shape.1, value)?;
         // Which worker's hosts these are, for a client asking every worker.
         if shape.0 == "hosts"
             && matches!(shape.1.as_str(), "options" | "list")
@@ -262,8 +262,9 @@ fn store_admin(shared: &Shared, people: &Value) -> bool {
 
 /// A worker reply as the app takes it: people marked with this device's
 /// person, plans as opaque text, received shares with their groups here.
-fn result(shared: &Shared, kind: &str, action: &str, value: Value) -> Value {
-    match (kind, action) {
+/// A reply it cannot read is the request's error, never an empty answer.
+fn result(shared: &Shared, kind: &str, action: &str, value: Value) -> Result<Value> {
+    Ok(match (kind, action) {
         ("people", "list") => people(&value),
         ("people", "overview") => overview(&value),
         (_, "remove_plan") => {
@@ -278,12 +279,13 @@ fn result(shared: &Shared, kind: &str, action: &str, value: Value) -> Value {
         }
         ("shares", "list") => shares(shared, &value),
         ("projects", "list") => projects(shared, value),
-        ("projects", "pin") => {
-            super::pinned(shared, serde_json::from_value(value).unwrap_or_default())
-        }
+        ("projects", "pin") => super::pinned(
+            shared,
+            serde_json::from_value(value).context("Unreadable pins from the worker")?,
+        ),
         ("jobs", "list") => jobs(&value),
         _ => value,
-    }
+    })
 }
 
 /// `sandbox_projects` as the app lists it: each share by its person's
