@@ -1251,7 +1251,7 @@ note = "The plugin's stand-in microphone; `--pipewire` records a real source."
 
 [[test]]
 run = "python3 tests/dictation.py --pipewire"
-tier = "deploy"
+tier = "nightly"
 paths = ["plugins/dictation/**", "crates/dictation/src/recorder.rs", "crates/dictation/src/session.rs"]
 before = ["itest"]
 needs = "PipeWire"

@@ -195,7 +195,7 @@ def budget_cases():
     entries = [e for e in config['test'] if e.get('tier', 'gate') == 'gate' and 'budget' in e]
     check('budgets are on gate checks only', all(isinstance(e['budget'], (int, float)) for e in entries) and run.check(config) == 0)
     text = run.over_budget_message([('python3 tests/x.py', 31.0, 20.0)])
-    check('the check budget failure says how to move it to Deploy', 'tier = "deploy"' in text and '31.0 s of 20 s' in text, text)
+    check('the check budget failure says how to move it to nightly', 'tier = "nightly"' in text and '31.0 s of 20 s' in text, text)
 
 
 def trend_cases():

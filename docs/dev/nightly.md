@@ -5,7 +5,7 @@
 Each Deploy round runs `tests/run.py --tier deploy --changed LAST --run` on the owner's host, where LAST is
 the commit the round before installed (`~/.local/bin/.vendetta-commit`). It runs the gate's checks for the
 round's diff, less those with `deploy = false` (`tests/rust-tests`: each branch ran it in its gate), and
-the deploy smoke the diff reaches:
+every round, the deploy smoke:
 
 | Check | Why it gates a ship |
 | --- | --- |

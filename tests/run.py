@@ -14,7 +14,8 @@
 
 Each map entry has a `tier`: `gate` (the default), `deploy`, or `nightly`. Paths select from the
 gate, or with `--tier deploy` from the gate and deploy tiers; `--tier nightly` adds every tier.
-With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. Deploy leaves out
+With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. With paths, Deploy
+runs every deploy check, those with `hosted = false` only when their paths match, and leaves out
 checks with `deploy = false` (the gate ran them on each branch). `--hosted` leaves out those with
 `hosted = false`, which need the owner's host; `--group` keeps one nightly job's checks (run.py's
 GROUPS), `--shard K/N` the Kth of N parts of them by name. The gate and Deploy skip
@@ -661,6 +662,12 @@ def main():
     else:
         selected = [(entry, why) for entry, why in select(paths, config)
                     if (entry['paths'] or set(test_files(entry)) & set(paths)) and in_tier(entry)]
+        if tier == 'deploy':
+            # The deploy smoke runs every round; the host-only checks when their files change.
+            chosen = {entry['run'] for entry, _ in selected}
+            selected += [(entry, ['the deploy smoke']) for entry in config['test']
+                         if entry.get('tier') == 'deploy' and entry['paths'] and entry.get('hosted') is not False
+                         and entry['run'] not in chosen]
         skipped = [entry['run'] for entry, _ in selected if tier != 'nightly' and entry['run'] in quarantined]
         selected = [(entry, why) for entry, why in selected if entry['run'] not in skipped]
         for run_ in skipped:
