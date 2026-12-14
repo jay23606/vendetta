@@ -343,9 +343,10 @@ struct CachedReplyLinks {
 const REPLY_LINKS_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 const MAX_CACHED_REPLY_LINKS: usize = 32;
 
-static REPLY_LINKS_CACHE: std::sync::OnceLock<
-    std::sync::Mutex<HashMap<ReplyLinksKey, CachedReplyLinks>>,
-> = std::sync::OnceLock::new();
+vendetta_instance::instance_local! {
+    static REPLY_LINKS_CACHE: std::sync::Mutex<HashMap<ReplyLinksKey, CachedReplyLinks>> =
+        std::sync::Mutex::new(HashMap::new());
+}
 
 #[cfg(test)]
 pub(super) static REPLY_LINK_LOOKUPS: std::sync::atomic::AtomicUsize =
@@ -370,10 +371,7 @@ fn resolve_reply_link_kind(
     };
     let now = std::time::Instant::now();
     {
-        let mut cache = REPLY_LINKS_CACHE
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap();
+        let mut cache = REPLY_LINKS_CACHE.lock().unwrap();
         cache.retain(|_, entry| now.duration_since(entry.cached_at) < REPLY_LINKS_TTL);
         if let Some(entry) = cache.get(&key) {
             return entry
@@ -401,10 +399,7 @@ fn resolve_reply_link_kind(
         .iter()
         .find(|(path, _)| path == requested)
         .map(|(_, kind)| *kind);
-    let mut cache = REPLY_LINKS_CACHE
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap();
+    let mut cache = REPLY_LINKS_CACHE.lock().unwrap();
     if cache.len() >= MAX_CACHED_REPLY_LINKS
         && let Some(oldest) = cache
             .iter()
@@ -1727,10 +1722,7 @@ mod tests {
         };
         let target = std::path::PathBuf::from("/wt/docs/a.md");
         {
-            let mut cache = REPLY_LINKS_CACHE
-                .get_or_init(Default::default)
-                .lock()
-                .unwrap();
+            let mut cache = REPLY_LINKS_CACHE.lock().unwrap();
             cache.insert(
                 key.clone(),
                 CachedReplyLinks {
@@ -1740,7 +1732,7 @@ mod tests {
             );
         }
         let found = {
-            let cache = REPLY_LINKS_CACHE.get().unwrap().lock().unwrap();
+            let cache = REPLY_LINKS_CACHE.lock().unwrap();
             cache.get(&key).and_then(|entry| {
                 entry
                     .links
@@ -1754,5 +1746,30 @@ mod tests {
             extract_reply_links("Read [a](file:///wt/docs/../docs/a.md).", "/wt"),
             vec![(target, vendetta_media::video::Linked::File)]
         );
+    }
+
+    #[test]
+    fn reply_links_cache_is_isolated_per_instance() {
+        let first = vendetta_instance::Instance::new("first");
+        let second = vendetta_instance::Instance::new("second");
+        let key = ReplyLinksKey {
+            provider: "fixture".into(),
+            session_id: "s-isolated".into(),
+            conversation: "c-isolated".into(),
+            cwd: "/wt".into(),
+            anchor: "anchor-isolated".into(),
+        };
+        let target = std::path::PathBuf::from("/wt/docs/a.md");
+        first.run(|| {
+            REPLY_LINKS_CACHE.lock().unwrap().insert(
+                key.clone(),
+                CachedReplyLinks {
+                    cached_at: std::time::Instant::now(),
+                    links: vec![(target.clone(), vendetta_media::video::Linked::File)],
+                },
+            );
+        });
+        assert!(first.run(|| REPLY_LINKS_CACHE.lock().unwrap().contains_key(&key)));
+        assert!(!second.run(|| REPLY_LINKS_CACHE.lock().unwrap().contains_key(&key)));
     }
 }
