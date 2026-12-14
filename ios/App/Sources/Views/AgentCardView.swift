@@ -73,7 +73,7 @@ struct DashboardCardView: View {
         let muted = chat?.muted == true || agent.muted == true
         let feedMessages = agent.topic.map { model.feed($0).messages } ?? []
         let replyInfo = ![WireTopicState.question, .approval, .limited, .running, .starting].contains(agent.state)
-            ? latestFullReply(messages: feedMessages, agent: agent) : ("", false)
+            ? latestFullReply(messages: feedMessages, agent: agent) : (text: "", fromMessagesOrPeek: false)
         let deletion = chat.map { AgentDeletion.chat($0.id, title: agent.title) } ?? model.endedEntry(agent).map(AgentDeletion.init)
         CardBody(
             agent: agent, ended: ended, now: now,
