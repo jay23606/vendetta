@@ -79,6 +79,8 @@ pub enum Refusal {
     UnsupportedFile,
     /// A file past what the chat service takes.
     TooLargeHere,
+    /// Remote files in one reply exceeded the cross-machine fetch cap.
+    RemoteTooLarge,
 }
 
 impl Refusal {
@@ -98,6 +100,7 @@ impl Refusal {
             Self::FileTooLarge => "file_too_large",
             Self::UnsupportedFile => "unsupported_file",
             Self::TooLargeHere => "too_large_here",
+            Self::RemoteTooLarge => "remote_too_large",
         }
     }
 
@@ -116,6 +119,7 @@ impl Refusal {
             Self::FileTooLarge,
             Self::UnsupportedFile,
             Self::TooLargeHere,
+            Self::RemoteTooLarge,
         ]
         .into_iter()
         .find(|refusal| refusal.code() == code)
@@ -140,6 +144,7 @@ impl std::fmt::Display for Refusal {
             Self::FileTooLarge => "larger than 64 MiB",
             Self::UnsupportedFile => "its contents are not what its name says",
             Self::TooLargeHere => "larger than this chat service takes",
+            Self::RemoteTooLarge => "too large to fetch from another machine (50 MiB per reply)",
         })
     }
 }
@@ -251,6 +256,30 @@ pub fn media_reference_path(target: &str) -> Option<(Linked, PathBuf)> {
         return None;
     }
     Some((kind, path.to_owned()))
+}
+
+/// Collapses `.` and `..` components lexically for path comparison and deduplication.
+pub fn normalize_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => match out.last() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(Component::RootDir) => {}
+                _ => out.push(Component::ParentDir),
+            },
+            other => out.push(other),
+        }
+    }
+    if out.is_empty() {
+        PathBuf::from(".")
+    } else {
+        out.iter().collect()
+    }
 }
 
 /// What a file's extension makes it a candidate for, if anything.
@@ -960,5 +989,22 @@ pub(crate) mod tests {
             open(&dir.path().join("missing.mp4")).unwrap_err(),
             Refusal::Unreadable
         );
+    }
+
+    #[test]
+    fn normalizes_dot_and_dotdot_lexically() {
+        assert_eq!(
+            normalize_path(Path::new("/a/./b/../c/d.md")),
+            PathBuf::from("/a/c/d.md")
+        );
+        assert_eq!(
+            normalize_path(Path::new("/../../a/b.md")),
+            PathBuf::from("/a/b.md")
+        );
+        assert_eq!(
+            normalize_path(Path::new("../out/./demo.mp4")),
+            PathBuf::from("../out/demo.mp4")
+        );
+        assert_eq!(normalize_path(Path::new("./a/../.")), PathBuf::from("."));
     }
 }

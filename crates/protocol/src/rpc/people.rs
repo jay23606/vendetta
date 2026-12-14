@@ -976,13 +976,22 @@ pub struct AgentFileImage {
     pub image: crate::MessageImage,
 }
 
-/// Reads a piece of a linked file at `path`, an absolute path where the agent
-/// runs (on its worker), at `offset`. Pieces are at most [`MAX_STAGED_PIECE`]
-/// raw bytes; `max_bytes` bounds the file's size. Never retried.
+/// Reads a piece of a linked file from the agent's reply identified by `anchor`
+/// (and optional `message_id` / `cursor`) at `path` on the agent's worker, at
+/// `offset`. Pieces are at most [`MAX_STAGED_PIECE`] raw bytes; `max_bytes`
+/// bounds the file's size. Never retried.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadAgentFile {
     pub id: String,
+    /// Anchor of the reply that links the file.
+    pub anchor: String,
+    /// Transcript message ID of that reply, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    /// Transcript cursor before that reply, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
     pub path: String,
     #[serde(default)]
     pub offset: u64,
