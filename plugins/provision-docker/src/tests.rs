@@ -421,3 +421,40 @@ fn stats_and_sizes_read_both_runtimes_output() {
         ]
     );
 }
+
+/// Podman here never sees the worker's service mark, so each conmon gets a
+/// scope of its own and a unit stop or restart cannot kill it; Docker's
+/// daemon owns its containers, and over SSH the mark is that host's.
+#[test]
+fn podman_here_runs_outside_the_callers_service() {
+    let podman = Runtime {
+        kind: Kind::Podman,
+        program: "/usr/bin/podman".into(),
+        ssh: None,
+    };
+    let command = podman.command(&strings(&["start", "m"]));
+    assert!(
+        command
+            .get_envs()
+            .any(|(key, value)| key == "INVOCATION_ID" && value.is_none()),
+        "{command:?}"
+    );
+    let argv = podman.argv(strings(&["exec", "m", "true"]), false);
+    assert_eq!(argv[..3], strings(&["/usr/bin/env", "-u", "INVOCATION_ID"]));
+    assert!(argv.contains(&"/usr/bin/podman".to_owned()), "{argv:?}");
+    let docker = Runtime {
+        kind: Kind::Docker,
+        program: "/usr/bin/docker".into(),
+        ssh: None,
+    };
+    assert!(
+        docker
+            .command(&strings(&["start", "m"]))
+            .get_envs()
+            .all(|(key, _)| key != "INVOCATION_ID")
+    );
+    assert_eq!(
+        docker.argv(strings(&["ps"]), false),
+        strings(&["/usr/bin/docker", "ps"])
+    );
+}

@@ -93,6 +93,10 @@ fn status(text: &str) -> Status {
     vendetta_provision::container_status(text)
 }
 
+/// What systemd sets in a service's processes, by which Podman keeps a
+/// container's conmon in the calling service (see [`Runtime::own_scopes`]).
+const SERVICE_MARK: &str = "INVOCATION_ID";
+
 const INSPECT_FORMAT: &str =
     "{{.Name}}\t{{.State.Status}}\t{{.State.Pid}}\t{{.Image}}\t{{json .Config.Labels}}";
 
@@ -155,7 +159,19 @@ impl Runtime {
         if let Some(directory) = self.session_runtime() {
             command.env("XDG_RUNTIME_DIR", directory);
         }
+        if self.own_scopes() {
+            command.env_remove(SERVICE_MARK);
+        }
         command
+    }
+
+    /// Rootless Podman run from a systemd service (`INVOCATION_ID` set, as
+    /// in a worker's unit) leaves each container's conmon in that service,
+    /// so a stop or restart of the unit kills it and the container is left
+    /// "running" with no process. Without the mark it gives each conmon a
+    /// scope of its own, which outlives any unit.
+    fn own_scopes(&self) -> bool {
+        self.kind == Kind::Podman && self.ssh.is_none()
     }
 
     /// Rootless Podman keeps its containers' state (runc's included) under
@@ -181,11 +197,15 @@ impl Runtime {
             return ssh.argv(&self.program, &arguments, terminal);
         }
         let mut command = Vec::new();
-        if let Some(directory) = self.session_runtime() {
-            command.extend([
-                "/usr/bin/env".to_owned(),
-                format!("XDG_RUNTIME_DIR={}", directory.display()),
-            ]);
+        let runtime = self.session_runtime();
+        if runtime.is_some() || self.own_scopes() {
+            command.push("/usr/bin/env".to_owned());
+        }
+        if self.own_scopes() {
+            command.extend(["-u".to_owned(), SERVICE_MARK.to_owned()]);
+        }
+        if let Some(directory) = runtime {
+            command.push(format!("XDG_RUNTIME_DIR={}", directory.display()));
         }
         command.push(self.program.display().to_string());
         command.extend(arguments);
