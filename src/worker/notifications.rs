@@ -651,10 +651,10 @@ pub(crate) fn run(
             feed: feed.as_ref(),
         };
         if history_changes.maybe(&directory) {
-            scanner.scan(
+            scanner.scan_with(
                 &directory,
                 chrono::Utc::now().timestamp_millis(),
-                |entry, remaining| {
+                |entry, remaining, turn_started_ms| {
                     let Some(activity) = entry.activity else {
                         return;
                     };
@@ -694,6 +694,7 @@ pub(crate) fn run(
                         detail: &entry.detail,
                         updated_ms: entry.updated_ms,
                         expiry: remaining,
+                        turn_started_ms,
                         background: entry
                             .background
                             .iter()
@@ -736,6 +737,7 @@ pub(crate) fn run(
                 detail: &entry.text,
                 updated_ms: entry.at_ms,
                 expiry: EXPIRY,
+                turn_started_ms: None,
                 background: 0,
                 muted,
             };
@@ -783,6 +785,7 @@ pub(crate) fn run(
                     detail: &alert.detail,
                     updated_ms: alert.updated_ms,
                     expiry: EXPIRY,
+                    turn_started_ms: alert.turn_started_ms,
                     background: alert.background,
                     muted: alert.muted,
                 },
@@ -960,11 +963,36 @@ impl Fingerprint {
     }
 }
 
+#[derive(Hash, PartialEq, Eq, Clone)]
+struct TurnKey {
+    boot: String,
+    provider: String,
+    pid: u32,
+    process_start: String,
+    session_id: String,
+}
+
+fn turn_key(entry: &Entry) -> TurnKey {
+    TurnKey {
+        boot: entry.boot.clone(),
+        provider: entry.provider.clone(),
+        pid: entry.pid,
+        process_start: entry.process_start.clone(),
+        session_id: entry.session_id.clone(),
+    }
+}
+
 struct Scanner {
     baseline: i64,
     files: HashMap<PathBuf, (Fingerprint, u64)>,
     generation: u64,
     seen: HashMap<Identity, i64>,
+    /// Earliest `Working` timestamp seen since the last finished turn, per
+    /// conversation, so a quick turn with no reply never borrows an older one.
+    started: HashMap<TurnKey, i64>,
+    /// Latest `Completed`/`Error` timestamp seen per conversation, so re-reading
+    /// a journal never re-applies an earlier turn's `Working` entry.
+    completed: HashMap<TurnKey, i64>,
 }
 
 impl Scanner {
@@ -974,11 +1002,43 @@ impl Scanner {
             files: HashMap::new(),
             generation: 0,
             seen: HashMap::new(),
+            started: HashMap::new(),
+            completed: HashMap::new(),
         }
     }
 
+    #[cfg(test)]
     fn accept(&mut self, entry: &Entry, now: i64) -> Option<Duration> {
+        self.accept_with_start(entry, now)
+            .map(|(remaining, _)| remaining)
+    }
+
+    fn accept_with_start(&mut self, entry: &Entry, now: i64) -> Option<(Duration, Option<i64>)> {
         let activity = entry.activity?;
+        if activity == Activity::Working {
+            let key = turn_key(entry);
+            let past = self.completed.get(&key).copied().unwrap_or(i64::MIN);
+            if entry.updated_ms > past
+                && now.saturating_sub(entry.updated_ms) < 24 * 60 * 60 * 1000
+                && (self.started.len() < MAX_SEEN || self.started.contains_key(&key))
+            {
+                self.started.entry(key).or_insert(entry.updated_ms);
+            }
+            return None;
+        }
+        let turn_started = if matches!(activity, Activity::Completed | Activity::Error) {
+            let key = turn_key(entry);
+            if self.completed.len() < MAX_SEEN || self.completed.contains_key(&key) {
+                let slot = self
+                    .completed
+                    .entry(key.clone())
+                    .or_insert(entry.updated_ms);
+                *slot = (*slot).max(entry.updated_ms);
+            }
+            self.started.remove(&key)
+        } else {
+            None
+        };
         // A hook can be written after this poll captured `now`. Give that race one
         // poll of clock grace rather than caching the file and losing its event.
         let age = now.saturating_sub(entry.updated_ms);
@@ -1026,17 +1086,36 @@ impl Scanner {
             return None;
         }
         self.seen.insert(identity, entry.updated_ms);
-        Some(EXPIRY - Duration::from_millis(age.max(0) as u64))
+        Some((
+            EXPIRY - Duration::from_millis(age.max(0) as u64),
+            turn_started,
+        ))
     }
 
+    #[cfg(test)]
     fn scan(
         &mut self,
         directory: &Path,
         now: i64,
         mut receive: impl FnMut(Entry, Duration),
     ) -> Result<()> {
+        self.scan_with(directory, now, |entry, remaining, _| {
+            receive(entry, remaining)
+        })
+    }
+
+    fn scan_with(
+        &mut self,
+        directory: &Path,
+        now: i64,
+        mut receive: impl FnMut(Entry, Duration, Option<i64>),
+    ) -> Result<()> {
         self.seen
             .retain(|_, updated| now.saturating_sub(*updated) < EXPIRY.as_millis() as i64);
+        self.started
+            .retain(|_, started| now.saturating_sub(*started) < 24 * 60 * 60 * 1000);
+        self.completed
+            .retain(|_, completed| now.saturating_sub(*completed) < 24 * 60 * 60 * 1000);
         self.generation = self.generation.wrapping_add(1);
         let entries = match fs::read_dir(directory) {
             Ok(entries) => entries,
@@ -1106,8 +1185,8 @@ impl Scanner {
                 continue;
             }
             for entry in entries {
-                if let Some(remaining) = self.accept(&entry, now) {
-                    receive(entry, remaining);
+                if let Some((remaining, turn_started)) = self.accept_with_start(&entry, now) {
+                    receive(entry, remaining, turn_started);
                 }
             }
         }
@@ -1143,6 +1222,9 @@ struct Running {
 struct Transitions {
     /// The previous listing's state and pending question, by process.
     states: Option<HashMap<String, (String, bool)>>,
+    /// When each running process's current turn started, from `turn_started_ms`
+    /// or the first poll that saw it running.
+    started: HashMap<String, i64>,
     /// The previous listing's agents, as an exit reports them, by process.
     listed: HashMap<String, Observed>,
     /// Agents whose process ended since the last call to `exits`.
@@ -1170,6 +1252,7 @@ struct Observed {
     pane: String,
     /// The listing's time, which the app reports once it shows it.
     updated_ms: i64,
+    turn_started_ms: Option<i64>,
     /// A manager's turn a team update started, which alerts nobody.
     quiet: bool,
     /// A finished turn's background work still running.
@@ -1275,6 +1358,7 @@ impl Transitions {
     fn observe(&mut self, listing: &[serde_json::Value], now: Instant) {
         let mut states = HashMap::new();
         let mut listed = HashMap::new();
+        let now_ms = chrono::Utc::now().timestamp_millis();
         for agent in listing {
             let (Some(process), Some(provider), Some(key)) = (
                 agent["process_key"].as_str(),
@@ -1304,6 +1388,13 @@ impl Transitions {
             };
             let question = agent["question_pending"].as_bool().unwrap_or(false);
             let previous = self.states.as_ref().and_then(|states| states.get(process));
+            if state == "running" {
+                if let Some(at) = agent["turn_started_ms"].as_i64() {
+                    self.started.insert(process.to_owned(), at);
+                } else if previous.is_some_and(|(was, _)| was != "running") {
+                    self.started.entry(process.to_owned()).or_insert(now_ms);
+                }
+            }
             // Unknown, as while a helper or the worker restarts, is no change:
             // the last known state holds, so a turn that ends meanwhile is told.
             if state == "unknown"
@@ -1328,6 +1419,14 @@ impl Transitions {
                     }
                     _ => None,
                 };
+                let turn_started_ms = if activity == Some(Activity::Completed) {
+                    self.started.remove(process)
+                } else {
+                    if !matches!(state.as_str(), "running" | BACKGROUND) {
+                        self.started.remove(process);
+                    }
+                    None
+                };
                 // A sandbox's agent: the sandbox's activity feed tells it
                 // (`take_activity`). Told here too, a manager heard its turn twice,
                 // once under each project name, whenever the feed came after the hold.
@@ -1346,6 +1445,7 @@ impl Transitions {
                             detail: agent["detail"].as_str().unwrap_or("").to_owned(),
                             pane: agent["pane"].as_str().unwrap_or("").to_owned(),
                             updated_ms: agent["updated_ms"].as_i64().unwrap_or(0),
+                            turn_started_ms,
                             quiet: agent["quiet"] == true,
                             background: if state == BACKGROUND {
                                 jobs.unwrap_or(1).max(1) as usize
@@ -1357,6 +1457,8 @@ impl Transitions {
                         },
                     ));
                 }
+            } else if !matches!(state.as_str(), "running" | BACKGROUND | "unknown") {
+                self.started.remove(process);
             }
             states
                 .entry(process.to_owned())
@@ -1375,6 +1477,7 @@ impl Transitions {
                     detail: String::new(),
                     pane: agent["pane"].as_str().unwrap_or("").to_owned(),
                     updated_ms: 0,
+                    turn_started_ms: None,
                     quiet: false,
                     background: 0,
                     muted: muted_there(agent),
@@ -1382,9 +1485,9 @@ impl Transitions {
             );
         }
         // An agent no longer listed exited only once its process is gone.
-        let now_ms = chrono::Utc::now().timestamp_millis();
         for (process, mut agent) in std::mem::replace(&mut self.listed, listed) {
             if !states.contains_key(&process) && process_gone(&process) {
+                self.started.remove(&process);
                 agent.updated_ms = now_ms;
                 self.exited.push(agent);
             }
@@ -1594,23 +1697,25 @@ const SANDBOX_REPLY_WAIT: Duration = Duration::from_secs(4);
 /// one written in the last few minutes.
 #[cfg(test)]
 fn last_reply(provider: &str, session_id: &str, hint: Option<&Path>) -> Option<String> {
-    last_final(provider, session_id, hint, i64::MAX).map(|(text, _)| text)
+    last_final(provider, session_id, hint, i64::MAX, None).map(|(text, _)| text)
 }
 
 /// [`last_reply`] with its reference anchor, over all its text.
-/// The turn ending at `ended_ms`: prompts written about then or after are the
-/// next turn's (agy runs its turn's end as it starts the prompts queued
+/// The turn ending at `ended_ms`: for agy, prompts written about then or after
+/// are the next turn's (agy runs its turn's end as it starts the prompts queued
 /// behind it), not what the turn ended with.
 fn last_final(
     provider: &str,
     session_id: &str,
     hint: Option<&Path>,
     ended_ms: i64,
+    started_ms: Option<i64>,
 ) -> Option<(String, String)> {
     if session_id.is_empty() {
         return None;
     }
     // This loop waits on no harness: its own thread reads, for at most a while.
+    let skip_queued = provider == "agy";
     let (provider, session_id, hint) = (
         provider.to_owned(),
         session_id.to_owned(),
@@ -1630,7 +1735,7 @@ fn last_final(
         .iter()
         .map(|entry| (entry.owner, entry.ts_ms))
         .collect();
-    let last = &entries[turn_reply(&shape, ended_ms)?];
+    let last = &entries[turn_reply(&shape, ended_ms, started_ms, skip_queued)?];
     if chrono::Utc::now().timestamp_millis() - last.ts_ms > 5 * 60 * 1000 {
         return None;
     }
@@ -1649,14 +1754,45 @@ const NEXT_PROMPTS: usize = 3;
 const NEXT_PROMPT_SLACK_MS: i64 = 2_000;
 
 /// Which of `entries` (whether the owner wrote it, and when, oldest first)
-/// a turn ending at `ended_ms` ended with: the newest, or the newest before
-/// the prompts written as it ended; none when a prompt came before it.
-fn turn_reply(entries: &[(bool, i64)], ended_ms: i64) -> Option<usize> {
+/// a turn ending at `ended_ms` ended with: the newest, or for `skip_queued`
+/// (`agy`, which writes queued prompts as its turn ends) the newest before
+/// those prompts when it belongs to this turn (`started_ms`, when known);
+/// none when a prompt came before it.
+fn turn_reply(
+    entries: &[(bool, i64)],
+    ended_ms: i64,
+    started_ms: Option<i64>,
+    skip_queued: bool,
+) -> Option<usize> {
+    if !skip_queued || ended_ms == i64::MAX {
+        return entries
+            .last()
+            .is_some_and(|&(owner, _)| !owner)
+            .then(|| entries.len() - 1);
+    }
     let next = ended_ms.saturating_sub(NEXT_PROMPT_SLACK_MS);
     let index = entries
         .iter()
         .rposition(|&(owner, ts_ms)| !(owner && ts_ms >= next))?;
-    (!entries[index].0).then_some(index)
+    let &(owner, reply_ts) = &entries[index];
+    if owner {
+        return None;
+    }
+    if index + 1 < entries.len() {
+        // agy's transcript times are whole seconds; floor `started_ms` to the
+        // second so a reply in the same second stays while an earlier turn's
+        // reply is rejected.
+        if started_ms.is_some_and(|start| reply_ts < start - start.rem_euclid(1_000)) {
+            return None;
+        }
+        if entries[index + 1..]
+            .iter()
+            .any(|&(_, prompt_ts)| prompt_ts < reply_ts)
+        {
+            return None;
+        }
+    }
+    Some(index)
 }
 
 /// The start of a conversation's newest final reply as one plain paragraph.
@@ -1797,6 +1933,8 @@ struct Happened<'a> {
     updated_ms: i64,
     /// How long its alert stays worth sending.
     expiry: Duration,
+    /// When this turn started, if a `Working` hook or running poll saw it.
+    turn_started_ms: Option<i64>,
     /// A finished turn's background work still running, servers aside: only
     /// its managers hear of it now; the owner when that work ends.
     background: usize,
@@ -1975,6 +2113,7 @@ impl Router<'_> {
                         happened.session,
                         happened.session_file,
                         happened.updated_ms,
+                        happened.turn_started_ms,
                     ),
                 },
             )
