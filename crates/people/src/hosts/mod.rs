@@ -366,13 +366,14 @@ pub fn create(args: HostCreate) -> Result<Job> {
     Ok(job)
 }
 
-/// The coordinator's URL as the VM reaches it. A coordinator listens on
-/// loopback; one on this host is reached from the VM through passt, which
-/// gives the guest this host's default gateway and takes the guest's
-/// connections to it to this host's loopback.
-fn guest_url(url: &str, gateway: Option<std::net::Ipv4Addr>) -> Result<String> {
+/// The coordinator's URL as the VM reaches it, and whether that is through
+/// this host's loopback. A coordinator listens on loopback; one on this host
+/// is reached from the VM through passt, which gives the guest this host's
+/// default gateway and, for such a host only, takes the guest's connections
+/// to it to this host's loopback.
+fn guest_url(url: &str, gateway: Option<std::net::Ipv4Addr>) -> Result<(String, bool)> {
     let Some((scheme, rest)) = url.split_once("://") else {
-        return Ok(url.to_owned());
+        return Ok((url.to_owned(), false));
     };
     let authority_end = rest.find('/').unwrap_or(rest.len());
     let (authority, path) = rest.split_at(authority_end);
@@ -393,17 +394,18 @@ fn guest_url(url: &str, gateway: Option<std::net::Ipv4Addr>) -> Result<String> {
             .parse::<std::net::Ipv4Addr>()
             .is_ok_and(|address| address.is_loopback());
     if !loopback {
-        return Ok(url.to_owned());
+        return Ok((url.to_owned(), false));
     }
     let gateway = gateway.with_context(|| {
         format!(
             "{HOST_NEEDS_COORDINATOR}: the coordinator is at {url} on this host, which a VM reaches through this host's default gateway, and there is none"
         )
     })?;
-    Ok(match port {
+    let url = match port {
         Some(port) => format!("{scheme}://{gateway}:{port}{path}"),
         None => format!("{scheme}://{gateway}{path}"),
-    })
+    };
+    Ok((url, true))
 }
 
 /// The IPv4 default gateway in `/proc/net/route`'s text.
@@ -437,7 +439,7 @@ fn make(
         .as_ref()
         .map(|coordinator| coordinator.url.clone())
         .with_context(|| format!("{HOST_NEEDS_COORDINATOR}: no [coordinator] url"))?;
-    let url = guest_url(
+    let (url, host_loopback) = guest_url(
         &url,
         std::fs::read_to_string("/proc/net/route")
             .ok()
@@ -466,6 +468,7 @@ fn make(
             worker_name: name.to_owned(),
             tags: made.tags.clone(),
         },
+        host_loopback,
     )?;
     step("boot");
     step("enroll");
@@ -488,6 +491,7 @@ fn create_vm(
     made: &made::Made,
     image: String,
     enroll: Enroll,
+    host_loopback: bool,
 ) -> Result<()> {
     made::update(state, |records| {
         records.insert(name.to_owned(), made.clone());
@@ -501,6 +505,7 @@ fn create_vm(
         disk: made.disk.clone(),
         config: guest_config(&made.kind, &made.tags),
         enroll,
+        host_loopback,
     };
     let created = driver.host::<Value>(HostRequest::Create { spec }, CREATE_DEADLINE);
     if let Err(error) = created {

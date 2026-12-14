@@ -8,6 +8,10 @@ Notes for `people::sandboxes`, `crates/provision`, `plugins/provision-*`, and `c
 - `plugins/provision-fake` (`runtime = "fake"`) is tests only: bwrap namespaces over this host's read-only root. Only the `test-hooks` features take it, and only the itest build (`tests/fixtures/build.py`) enables them. Image, network, ownership, and limits are checked only on a real runtime.
 - `provision-ssh` writes nothing to `~/.ssh`: it uses the owner's agent and known hosts, its master connection in the runtime folder.
 
+## VM networks
+
+- passt's arguments come from `vendetta_vm::net` alone: `--no-map-gw` unless a host's coordinator is on this host's loopback. A full VM runs its own passt (`vendetta-vm-net@NAME.service`) over vhost-user, never libvirt's passt backend, which cannot turn the mapping off. `tests/vms_sandbox.py` probes the gateway from the guest.
+
 ## Mounts and images
 
 - Every copy-in, clone-volume, and fetch path asks `Sandbox::mounts()` (false on an SSH host and for `no_binds` runtimes, the VMs); image copies and `save`/`load` ask `remote()`.

@@ -32,6 +32,10 @@ pub struct Record {
     #[serde(default)]
     pub volumes: Vec<String>,
     pub network: bool,
+    /// Its gateway reaches this host's loopback: a host whose coordinator
+    /// listens there. Never a sandbox's.
+    #[serde(default)]
+    pub host_loopback: bool,
     /// The seed, its `enroll` always `None` here.
     pub seed: Seed,
 }

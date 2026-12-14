@@ -189,8 +189,10 @@ fn run_boot(dir: &Path, name: &str) -> Result<i32> {
     let mut passt = if machine.network {
         Some(
             Command::new(&passt)
-                .args(["--vhost-user", "--foreground", "--quiet", "--socket"])
-                .arg(machine.passt_socket())
+                .args(vendetta_vm::net::passt_args(
+                    &machine.passt_socket(),
+                    machine.host_loopback,
+                ))
                 .spawn()
                 .context("Start passt")?,
         )

@@ -683,7 +683,9 @@ A `spec` is `name` (also the hostname), `image`, `cpus`, `memory`, `disk`, `conf
 worker's `config.toml`, written inside before its first start), and `enroll`: `url`,
 `code`, `worker_name`, and `tags`, which the host's first boot passes to `vendetta
 coordinator join` and then deletes. The code is single use; it goes on a disk only the VM
-reads, never in an argv, an environment, or a log. Each call carries `[vms]` as
+reads, never in an argv, an environment, or a log. `host_loopback` is true only when that
+coordinator listens on this machine's loopback: the VM's default gateway then reaches
+this machine's loopback; otherwise, as for every sandbox, nothing on it does. Each call carries `[vms]` as
 `settings`. A host's image is otherwise handled through the same program's sandbox calls
 (`image`, `image_tag`, `pull_command`, `image_remove`): only its build differs.
 

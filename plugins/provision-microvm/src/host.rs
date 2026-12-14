@@ -203,6 +203,7 @@ impl Vms<'_> {
                 hypervisor: None,
                 passt: None,
                 network: true,
+                host_loopback: spec.host_loopback,
             }
             .write(&self.layout, &name)
         })();
