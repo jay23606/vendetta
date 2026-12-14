@@ -45,6 +45,8 @@ pub trait Above: Send + Sync {
     ) -> Vec<String>;
     /// Refuses a launch of `provider` that could only wait at its sign-in.
     fn launch_ready(&self, provider: &str) -> anyhow::Result<()>;
+    /// Whether `provider` may be the default harness: one that would start.
+    fn default_ready(&self, provider: &str) -> bool;
 }
 
 static ABOVE: OnceLock<&'static dyn Above> = OnceLock::new();
@@ -102,6 +104,9 @@ pub fn stand_in() {
         }
         fn launch_ready(&self, _: &str) -> anyhow::Result<()> {
             Ok(())
+        }
+        fn default_ready(&self, _: &str) -> bool {
+            true
         }
     }
     static ONCE: std::sync::Once = std::sync::Once::new();

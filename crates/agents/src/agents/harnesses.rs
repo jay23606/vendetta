@@ -92,7 +92,7 @@ impl Launch for Settings {
                 Ok(ready_default(
                     first,
                     vendetta_base::harnesses::launchable().map(|harness| harness.id().clone()),
-                    |id| crate::agents::above::above().launch_ready(id).is_ok(),
+                    |id| crate::agents::above::above().default_ready(id),
                 ))
             }
         }
@@ -194,9 +194,9 @@ pub fn restart_stale_when_idle() -> bool {
     settings().restart_stale_when_idle
 }
 
-/// With no `[harnesses] default`: the first launchable harness, unless its
-/// launch would be refused (a sandbox without its login), then the first
-/// that would start; none would, the first.
+/// With no `[harnesses] default`: the first launchable harness, unless it
+/// would not start (a sandbox, or a person's sandboxes, without its login),
+/// then the first that would; none would, the first.
 fn ready_default(
     first: vendetta_protocol::ProviderId,
     launchable: impl Iterator<Item = vendetta_protocol::ProviderId>,

@@ -84,6 +84,9 @@ impl vendetta_agents::agents::above::Above for Areas {
     fn launch_ready(&self, provider: &str) -> anyhow::Result<()> {
         vendetta_people::proxies::launch_ready(provider)
     }
+    fn default_ready(&self, provider: &str) -> bool {
+        vendetta_people::proxies::default_ready(provider)
+    }
 }
 
 impl vendetta_people::people::above::Above for Areas {
