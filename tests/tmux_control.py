@@ -235,6 +235,10 @@ def main():
 tty.setraw(0)
 with open(received, 'ab', buffering=0) as log:
     os.write(1, b'\\x1b[2J\\x1b[?2004h\\x1b[HRAW FIXTURE READY')
+    # agy's screen holds its terminal until it draws its prompt box.
+    if provider == 'agy':
+        rule = '\\u2500' * 40
+        os.write(1, f'\\r\\n{rule}\\r\\n> \\r\\n{rule}\\r\\n'.encode())
     while True:
         data = os.read(0, 4096)
         if not data:
