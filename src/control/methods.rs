@@ -1960,7 +1960,10 @@ impl Control {
 
     /// Sends a new agent its first message once, through `send_message`'s
     /// guards: photos natively where the provider takes images, else as
-    /// private files the prompt names.
+    /// private files the prompt names. A harness that takes input before it
+    /// records its conversation (Codex) may record it meanwhile, which moves
+    /// its process to a new handle: refused as unavailable, nothing typed,
+    /// the message goes to the process's new handle.
     fn send_first(
         &mut self,
         id: &str,
@@ -1968,7 +1971,46 @@ impl Control {
         provider: &str,
         images: &[vendetta_media::Image],
     ) -> std::result::Result<(), String> {
-        let prompt = &workflows::with_preamble(self, id, prompt);
+        let prompt = workflows::with_preamble(self, id, prompt);
+        let mut id = id.to_owned();
+        for _ in 0..3 {
+            match self.send_first_once(&id, &prompt, provider, images) {
+                Err(reason)
+                    if json!(reason) == json!(InputBlockReason::Unavailable)
+                        && self.resolve(&id).is_err() =>
+                {
+                    match self.rehandled(&id) {
+                        Some(next) => id = next,
+                        None => return Err(reason),
+                    }
+                }
+                sent => return sent,
+            }
+        }
+        self.send_first_once(&id, &prompt, provider, images)
+    }
+
+    /// The listed handle of the process `id` named, once its handle went
+    /// stale (it recorded its conversation).
+    fn rehandled(&mut self, id: &str) -> Option<String> {
+        let (_, process) = self.identity_keys(id).ok()?;
+        let listing = self.call("list_agents", json!({})).ok()?;
+        listing["agents"]
+            .as_array()?
+            .iter()
+            .find(|agent| agent["process_key"] == process.as_str())?["id"]
+            .as_str()
+            .filter(|next| *next != id)
+            .map(str::to_owned)
+    }
+
+    fn send_first_once(
+        &mut self,
+        id: &str,
+        prompt: &str,
+        provider: &str,
+        images: &[vendetta_media::Image],
+    ) -> std::result::Result<(), String> {
         let sent = if images.is_empty()
             || vendetta_agents::agents::harness::capabilities(provider).native_images
         {

@@ -177,10 +177,17 @@ def main():
 
                 created = rpc.call('create_agent', {'provider': 'codex', 'cwd': str(workdir),
                                                     'project': 'work', 'prompt': 'First task'}, timeout=90)
+
+                def untyped():
+                    listed_now = [agent for agent in rpc.call('list_agents')['agents']
+                                  if agent.get('pane') == created['pane']]
+                    said = [line for line in log.read_text(errors='replace').splitlines()
+                            if 'first message' in line or 'panicked' in line]
+                    return (f'The first prompt was not typed: {typed(created["pane"])!r}; {created}: '
+                            f'{argv_of(created)}; listed now: {listed_now}; worker: {said[-5:]}')
+
                 first = wait_for(lambda: 'First task' in typed(created['pane']) and typed(created['pane']),
-                                 lambda: f'The first prompt was not typed: {typed(created["pane"])!r}; '
-                                 f'{created}: {argv_of(created)}',
-                                 timeout=90)
+                                 untyped, timeout=90)
                 assert first.count('AGENT RULES') == 1, first
                 assert first.index('AGENT RULES') < first.index('First task'), first
                 assert not launched(created), 'too long for a launch, yet carried'
