@@ -230,30 +230,67 @@ interface Saved {
 /** Each chat's saved form, while its list is the same. */
 const savedChats = new WeakMap<Message[], string>();
 
-/** The state as saved: the engine's own form, each chat saved again only once it changed. */
-export function saveState(state: ChatState): Saved {
-  const engine = engineOf(state);
-  const chats: Record<string, string> = {};
-  for (const [k, list] of Object.entries(state.messages)) {
-    let saved = savedChats.get(list);
-    if (saved === undefined) {
-      saved = engine.saveChat(k);
-      savedChats.set(list, saved);
-    }
-    chats[k] = saved;
-  }
-  return { version: STATE_VERSION, meta: engine.saveMeta(), chats, people: state.people, shares: state.shares, jobs: state.jobs };
+/** The engine's metadata as saved JSON. */
+export function saveMeta(state: ChatState): string {
+  return engineOf(state).saveMeta();
 }
 
-export function restoreState(value: unknown): ChatState {
+/** One chat's messages as saved JSON, memoized while its `Message[]` reference is unchanged. */
+export function saveChat(state: ChatState, key: string, list: Message[] | undefined = state.messages[key]): string {
+  if (!list) return "[]";
+  let saved = savedChats.get(list);
+  if (saved === undefined) {
+    saved = engineOf(state).saveChat(key);
+    savedChats.set(list, saved);
+  }
+  return saved;
+}
+
+/** Whether every metadata field on `a` and `b` is identical by value (scalars) or reference (objects). */
+export function sameMeta(a: ChatState, b: ChatState): boolean {
+  return (
+    a.epoch === b.epoch &&
+    a.seq === b.seq &&
+    a.rootRead === b.rootRead &&
+    a.device === b.device &&
+    a.personalHub === b.personalHub &&
+    a.narration === b.narration &&
+    a.narrationRewrite === b.narrationRewrite &&
+    a.transcription === b.transcription &&
+    a.voiceMaxSeconds === b.voiceMaxSeconds &&
+    a.webPushKey === b.webPushKey &&
+    a.admin === b.admin &&
+    a.groups === b.groups &&
+    a.topics === b.topics &&
+    a.queues === b.queues &&
+    a.progress === b.progress &&
+    a.droppedQueues === b.droppedQueues &&
+    a.list === b.list &&
+    a.pinned === b.pinned
+  );
+}
+
+/** The state as saved: the engine's own form, each chat saved again only once it changed. */
+export function saveState(state: ChatState): Saved {
+  const chats: Record<string, string> = {};
+  for (const [k, list] of Object.entries(state.messages)) chats[k] = saveChat(state, k, list);
+  return { version: STATE_VERSION, meta: saveMeta(state), chats, people: state.people, shares: state.shares, jobs: state.jobs };
+}
+
+/** Restores a saved state, or undefined when the version or metadata cannot be read. */
+export function tryRestoreState(value: unknown): ChatState | undefined {
   const saved = obj(value) as Partial<Saved>;
+  if (saved.version !== STATE_VERSION || typeof saved.meta !== "string") return undefined;
   const state = emptyState();
-  if (saved.version !== STATE_VERSION || typeof saved.meta !== "string") return state;
   const engine = engineOf(state);
-  if (!engine.loadMeta(saved.meta)) return state;
+  if (!engine.loadMeta(saved.meta)) return undefined;
   for (const [k, chat] of Object.entries(obj(saved.chats))) if (typeof chat === "string") engine.loadChat(k, chat);
   const [restored] = call(state, (e) => e.everything());
   return own(engine, { ...restored, people: saved.people, shares: saved.shares, jobs: saved.jobs });
+}
+
+export function restoreState(value: unknown): ChatState {
+  return tryRestoreState(value) ?? emptyState();
 }
 
 /** The reply to a schedule, task, agents, queue, narration, or page request. */

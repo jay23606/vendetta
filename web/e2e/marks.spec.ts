@@ -239,10 +239,29 @@ test("a marked send survives a reload before it is accepted", async ({ page }) =
           };
           request.onerror = () => resolve(undefined);
         });
-      // The chat engine's saved form: each chat's messages as JSON.
-      const state = (await read("vendetta-state", "kv", "chat")) as { chats?: Record<string, string> } | undefined;
+      // The chat engine's saved form: each chat's messages as JSON under `chat:<id>`.
+      const chats = await new Promise<{ marks?: unknown[]; delivery?: string }[][]>((resolve) => {
+        const request = indexedDB.open("vendetta-state");
+        request.onsuccess = () => {
+          const store = request.result.transaction("kv").objectStore("kv");
+          const keysReq = store.getAllKeys();
+          const valsReq = store.getAll();
+          Promise.all([
+            new Promise<IDBValidKey[]>((r) => (keysReq.onsuccess = () => r(keysReq.result))),
+            new Promise<unknown[]>((r) => (valsReq.onsuccess = () => r(valsReq.result))),
+          ]).then(([keys, vals]) =>
+            resolve(
+              keys.flatMap((k, i) =>
+                typeof k === "string" && k.startsWith("chat:") && typeof vals[i] === "string"
+                  ? [JSON.parse(vals[i] as string) as { marks?: unknown[]; delivery?: string }[]]
+                  : [],
+              ),
+            ),
+          );
+        };
+        request.onerror = () => resolve([]);
+      });
       const sends = await read("vendetta-marks", "kv", "sends");
-      const chats = Object.values(state?.chats ?? {}).map((chat) => JSON.parse(chat) as { marks?: unknown[]; delivery?: string }[]);
       return !!sends && chats.some((list) => list.some((m) => m.marks?.length && m.delivery === "failed"));
     });
   await expect.poll(saved).toBe(true);

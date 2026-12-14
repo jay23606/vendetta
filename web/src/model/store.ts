@@ -585,6 +585,7 @@ export class AppStore {
   private listeners = new Set<Listener>();
   private session?: Session;
   private saveTimer?: ReturnType<typeof setTimeout>;
+  private saveDeadline = Infinity;
   /** Requests waiting for their reply; `again`, one sent again once, under its own ID, should its connection drop first. */
   private requests = new Map<string, { resolve: (o: RequestOutcome) => void; timer: ReturnType<typeof setTimeout>; part?: (part: NarrationPart) => void; again?: { frame: Record<string, unknown>; sent: boolean } }>();
   /**
@@ -1188,6 +1189,7 @@ export class AppStore {
     this.session?.stop();
     this.session = undefined;
     credentials.clear();
+    this.cancelSave();
     await persistence.clear();
     await this.blobs.clear();
     this.media.clear();
@@ -1356,6 +1358,7 @@ export class AppStore {
   /** Drops the state held, here and in storage, and has the server send everything again. */
   private startOver(error: unknown) {
     console.warn("Vendetta: starting over from the server's state", error);
+    this.cancelSave();
     void persistence.clear();
     this.state = chat.emptyState();
     this.changed();
@@ -1366,6 +1369,7 @@ export class AppStore {
     // A batch's events are applied in one pass, so views redraw once.
     const events = frame.type === "events" && Array.isArray(frame.events) ? (frame.events as Record<string, unknown>[]) : [frame];
     for (const event of events) this.observeInspection(event);
+    const stateBefore = this.state;
     const sharesBefore = this.state.shares;
     const jobsBefore = this.state.jobs;
     const topicsBefore = this.state.topics;
@@ -1585,18 +1589,27 @@ export class AppStore {
     });
     webPush.closeShown(clears).catch(() => {});
     this.updateBadge();
-    this.scheduleSave();
+    if (this.state !== stateBefore) this.scheduleSave(3000, 15_000);
     this.changed();
   }
 
-  private scheduleSave() {
+  private cancelSave() {
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => persistence.save(this.state), 800);
+    this.saveTimer = undefined;
+    this.saveDeadline = Infinity;
+  }
+
+  private scheduleSave(delayMs = 800, maxWaitMs = delayMs) {
+    const now = Date.now();
+    this.saveDeadline = Math.min(this.saveDeadline, now + maxWaitMs);
+    const wait = Math.max(0, Math.min(now + delayMs, this.saveDeadline) - now);
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.flush(), wait);
   }
 
   flush() {
-    clearTimeout(this.saveTimer);
-    persistence.save(this.state);
+    this.cancelSave();
+    void persistence.save(this.state);
   }
 
   sendFrame(frame: unknown): boolean {
