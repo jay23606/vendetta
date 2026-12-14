@@ -225,7 +225,8 @@ def run(temp, env, shop):
              timeout=120)
     lead, member, solo, always = (seen[id] for id in ('lead', 'member', 'solo', 'always'))
     wait_for(lambda: 'SOLO BRIEF' in typed(solo['session_id']), 'solo got no brief')
-    wait_for(lambda: 'MEMBER BRIEF' in typed(member['session_id']), 'The member got no brief')
+    wait_for(lambda: 'MEMBER BRIEF' in typed(member['session_id']),
+             lambda: f'The member got no brief: {declared("member")}; its status {states().get("member")}; typed for {sorted(p.name for p in temp.glob("input-*"))}')
     wait_for(lambda: (declared('member') or {}).get('managers') == [lead['conversation_key']],
              'The member is not in its manager\'s team')
 

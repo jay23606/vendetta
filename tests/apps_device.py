@@ -33,7 +33,7 @@ from fixtures import build, omp_extension, openai_model  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_transport  # noqa: E402
 import owned_worker  # noqa: E402
-from fixtures import git_env, strangers  # noqa: E402
+from fixtures import git_env, settle, strangers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = build.BIN / 'vendetta'
@@ -327,6 +327,7 @@ def main():
         finally:
             model.shutdown()
             subprocess.run([*tmux, 'kill-server'], env=env, capture_output=True)
+            settle.wait(temp)
     print('apps device passed')
 
 

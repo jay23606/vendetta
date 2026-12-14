@@ -1469,15 +1469,24 @@ impl Reconciler {
                 note = receipt["brief_error"].as_str().map(str::to_owned);
             }
         } else if let Some(brief) = briefing {
-            // Its first prompt, once it takes input.
-            match await_agent(control, &receipt, &spec.provider, true, claim, heartbeat) {
-                Ok(ready) => {
-                    heartbeat.beat();
-                    note = brief_note(control.send_as_worker(&ready.id, brief, "Project brief"));
-                    heartbeat.beat();
-                    return Ok(ready.started(note));
+            // Its first prompt, once it takes input: again on the handle
+            // it moved to when it named its conversation meanwhile.
+            for attempt in 0..BRIEF_TRIES {
+                match await_agent(control, &receipt, &spec.provider, true, claim, heartbeat) {
+                    Ok(ready) => {
+                        heartbeat.beat();
+                        let sent = control.send_as_worker(&ready.id, brief, "Project brief");
+                        heartbeat.beat();
+                        if moved(&sent) && attempt + 1 < BRIEF_TRIES {
+                            continue;
+                        }
+                        return Ok(ready.started(brief_note(sent)));
+                    }
+                    Err(error) => {
+                        note = Some(format!("its brief was not sent: {error:#}"));
+                        break;
+                    }
                 }
-                Err(error) => note = Some(format!("its brief was not sent: {error:#}")),
             }
         }
         Ok(found.started(note))
@@ -1579,22 +1588,30 @@ impl Reconciler {
                 note = receipt["brief_error"].as_str().map(str::to_owned);
             }
         } else if let Some(brief) = &spec.brief {
-            match await_listed(
-                control,
-                &ours,
-                true,
-                false,
-                SANDBOX_STARTUP,
-                claim,
-                heartbeat,
-            ) {
-                Ok(ready) => {
-                    heartbeat.beat();
-                    note = brief_note(control.send_as_worker(&ready.id, brief, "Project brief"));
-                    heartbeat.beat();
-                    return Ok(ready.started(note));
+            for attempt in 0..BRIEF_TRIES {
+                match await_listed(
+                    control,
+                    &ours,
+                    true,
+                    false,
+                    SANDBOX_STARTUP,
+                    claim,
+                    heartbeat,
+                ) {
+                    Ok(ready) => {
+                        heartbeat.beat();
+                        let sent = control.send_as_worker(&ready.id, brief, "Project brief");
+                        heartbeat.beat();
+                        if moved(&sent) && attempt + 1 < BRIEF_TRIES {
+                            continue;
+                        }
+                        return Ok(ready.started(brief_note(sent)));
+                    }
+                    Err(error) => {
+                        note = Some(format!("its brief was not sent: {error:#}"));
+                        break;
+                    }
                 }
-                Err(error) => note = Some(format!("its brief was not sent: {error:#}")),
             }
         }
         Ok(found.started(note))
@@ -1656,22 +1673,30 @@ impl Reconciler {
         );
         let mut note = None;
         if let Some(brief) = spec.brief.as_ref().filter(|_| !spec.manager) {
-            match await_listed(
-                control,
-                &ours,
-                true,
-                false,
-                SANDBOX_STARTUP,
-                claim,
-                heartbeat,
-            ) {
-                Ok(ready) => {
-                    heartbeat.beat();
-                    note = brief_note(control.send_as_worker(&ready.id, brief, "Project brief"));
-                    heartbeat.beat();
-                    return Ok(ready.started(note));
+            for attempt in 0..BRIEF_TRIES {
+                match await_listed(
+                    control,
+                    &ours,
+                    true,
+                    false,
+                    SANDBOX_STARTUP,
+                    claim,
+                    heartbeat,
+                ) {
+                    Ok(ready) => {
+                        heartbeat.beat();
+                        let sent = control.send_as_worker(&ready.id, brief, "Project brief");
+                        heartbeat.beat();
+                        if moved(&sent) && attempt + 1 < BRIEF_TRIES {
+                            continue;
+                        }
+                        return Ok(ready.started(brief_note(sent)));
+                    }
+                    Err(error) => {
+                        note = Some(format!("its brief was not sent: {error:#}"));
+                        break;
+                    }
                 }
-                Err(error) => note = Some(format!("its brief was not sent: {error:#}")),
             }
         }
         Ok(found.started(note))
@@ -2529,6 +2554,24 @@ fn sandbox_failure(error: anyhow::Error) -> Failed {
         Failed::Uncertain(error)
     } else {
         Failed::Certain(error)
+    }
+}
+
+/// How many times a brief goes to an agent that moved to a new handle
+/// before it was typed.
+const BRIEF_TRIES: usize = 3;
+
+/// Whether a brief was refused before anything was typed because the agent
+/// moved to a new handle, naming its conversation: it is found again.
+fn moved(sent: &Result<Value>) -> bool {
+    let stale = vendetta_agents::agents::listed::Stale.to_string();
+    match sent {
+        Ok(sent) => {
+            sent["submitted"] != true
+                && sent["prompt"].is_null()
+                && matches!(sent["reason"].as_str(), Some(reason) if reason == "unavailable" || reason == stale)
+        }
+        Err(error) => format!("{error:#}").contains(&stale),
     }
 }
 
