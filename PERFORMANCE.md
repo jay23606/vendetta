@@ -125,6 +125,18 @@ thread that allocates in a tight loop makes the others wait: live, 5,126 futex c
 that lock, from the threads doing full scans (#349). Reuse buffers in loops; avoid building
 large intermediate collections per call.
 
+## Read through the coordinator only what another worker changed
+
+A linked worker's listing holds every other worker's entries, read through the coordinator. A
+read caused by this worker's own change reuses the fleet's part as last read; the fleet's part
+is read again only after another worker's event of that listing, and a burst is read once it
+pauses (200 ms, or 2 s at most). The scan behind every status record write asked the other
+worker for its agents each time, and the list order re-read both workers' 2,000-entry history
+after any change, up to four times a second (`src/control/server/list_order.rs`, `scan_agents`). `tests/list_order_burst.py`,
+two linked workers, 20 status writes and history changes a second for 10 s: relayed
+`list_agents` 10.7 → 0.9 a second, list order recomputes 1.3 → 0.5, its relayed history reads
+1.2 → 0.4.
+
 ## Keep JSON as text
 
 A `serde_json::Value` object costs a 640-byte B-tree leaf however small it is. Plugin pages kept
@@ -148,6 +160,8 @@ text.
   --claude-records 12` (`--claude-beat` sets the helpers' rewrite interval), `--seconds 240`
   or more for CPU windows. `--strace THREAD` counts a thread's syscalls; `--perf THREAD`
   samples it (itest build). Compare a base build with a change in the same load, interleaved.
+- The worker logs `Load over N s: …` once a minute while any count moved: list order
+  recomputes and reads, and calls asked of and answered for the fleet, per method and a second.
 - Per thread on a live process: read `/proc/PID/task/TID/stat` ticks over 20–30 s for CPU, and
   `sudo strace -c -p TID` for syscall counts. Attribute calls to a method by the last request
   read on that connection's thread.

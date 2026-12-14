@@ -323,6 +323,9 @@ fn listed(link: &Arc<Link>, method: &str, args: &Value) -> Result<Listed> {
     {
         return Ok(Default::default());
     }
+    crate::control::load::count(crate::control::load::Count::Asked(
+        crate::control::load::method(method),
+    ));
     let answer = ask(
         link,
         "fleet_list",
@@ -527,14 +530,7 @@ fn listing(
     history: bool,
 ) -> Result<Value> {
     let mut listing = control.call_inner(method, args.clone())?;
-    let mut added = Vec::new();
-    let mut answered = Vec::new();
-    for (id, name, result) in fleet(link, method, args) {
-        for entry in result[list].as_array().cloned().unwrap_or_default() {
-            added.push(adopt(control, &id, &name, entry, history));
-        }
-        answered.push(id);
-    }
+    let (added, answered) = adopted(control, link, method, args, list, history);
     // A whole history of a worker that answered names all its conversations:
     // pictures this worker drew for others of its are of deleted ones.
     if history && whole_history(args) {
@@ -549,6 +545,45 @@ fn listing(
         sort_history(&mut listing);
     }
     Ok(listing)
+}
+
+/// The other workers' entries of `method`'s `list`, as this worker lists
+/// them, and which workers answered.
+fn adopted(
+    control: &mut Control,
+    link: &Arc<Link>,
+    method: &str,
+    args: &Value,
+    list: &str,
+    history: bool,
+) -> (Vec<Value>, Vec<String>) {
+    let mut added = Vec::new();
+    let mut answered = Vec::new();
+    for (id, name, result) in fleet(link, method, args) {
+        for entry in result[list].as_array().cloned().unwrap_or_default() {
+            added.push(adopt(control, &id, &name, entry, history));
+        }
+        answered.push(id);
+    }
+    (added, answered)
+}
+
+/// The other workers' entries of a listing alone, as [`listing`] adds them
+/// to this worker's: none while this worker is not linked.
+pub(crate) fn others(
+    control: &mut Control,
+    method: &str,
+    args: &Value,
+    list: &str,
+    history: bool,
+) -> Vec<Value> {
+    let Some(link) = link() else {
+        return Vec::new();
+    };
+    let mut entries = adopted(control, &link, method, args, list, history).0;
+    // Pictures this worker draws, as `Control::call` marks the routed listing.
+    vendetta_agents::agents::pictures::mark(&mut entries);
+    entries
 }
 
 /// This worker's sandboxes, then each other linked worker's, marked with it.

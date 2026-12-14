@@ -194,6 +194,8 @@ struct Hub {
     running: std::collections::BTreeMap<String, vendetta_protocol::AgentLifecycle>,
     /// The list order last published, and what changed since.
     list: list_order::ListState,
+    /// Another worker's agents changed since the scan last read them.
+    fleet_agents: bool,
 }
 
 /// The connections of plugins that show agents' replies, holding alerts until
@@ -244,17 +246,26 @@ impl Hub {
         {
             self.fleet_tap = None;
         }
-        self.deliver_event(event);
+        self.deliver_to(event, false);
     }
 
     /// Delivers an event to this worker's subscribers only: another
     /// worker's, from the coordinator, which never goes back up.
     fn deliver_event(&mut self, event: &Event) {
+        self.deliver_to(event, true);
+    }
+
+    /// Delivers an event to this worker's subscribers: of another worker's
+    /// with `fleet`.
+    fn deliver_to(&mut self, event: &Event, fleet: bool) {
         PUBLISHED.fetch_add(1, Ordering::AcqRel);
         if matches!(event, Event::Tasks) {
             TASKS_PUBLISHED.fetch_add(1, Ordering::AcqRel);
         }
-        self.list.heard(event);
+        self.list.heard(event, fleet);
+        if fleet && matches!(event, Event::Agents) {
+            self.fleet_agents = true;
+        }
         let topic = event.topic();
         self.subscribers.retain(|_, subscriber| {
             if !subscriber.topics.contains(&topic) {
@@ -3213,6 +3224,9 @@ struct Transcript {
 struct Observed {
     agents: Option<u64>,
     listing: Option<Listing>,
+    /// The other workers' agents as the scan last read them through the
+    /// coordinator: none until read, or after their change.
+    fleet_agents: Option<Vec<Value>>,
     transcripts: HashMap<String, Transcript>,
     history: Option<u64>,
     history_changes: vendetta_base::file_wake::Changes,
@@ -3296,6 +3310,9 @@ fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBool) {
                         .map(|host| (Control::new(host.clone()).publishing_scans(scans), host));
             }
             if let Some((control, host)) = control.as_mut() {
+                if std::mem::take(&mut hub.lock().unwrap().fleet_agents) {
+                    observed.fleet_agents = None;
+                }
                 let written = wake.written();
                 let events = if full {
                     scan(control, host.as_ref(), &mut observed)
@@ -3708,10 +3725,18 @@ fn scan_agents(
     observed: &mut Observed,
     events: &mut Vec<Event>,
 ) {
-    let Ok(listing) = control.call("list_agents", json!({})) else {
+    // This worker's own agents afresh; the fleet's, read through the
+    // coordinator, only after another worker's Agents event: a status
+    // record written here changes none of theirs.
+    let Ok(listing) = control.call_inner("list_agents", json!({})) else {
         return;
     };
     let mut agents: Vec<Value> = listing["agents"].as_array().cloned().unwrap_or_default();
+    if observed.fleet_agents.is_none() {
+        use crate::control::methods::{ListPart, ListReading};
+        observed.fleet_agents = control.list_part(ListReading::Agents, ListPart::Fleet).ok();
+    }
+    agents.extend(observed.fleet_agents.iter().flatten().cloned());
     // Handles are per connection; everything else is observable state.
     for agent in &mut agents {
         if let Some(agent) = agent.as_object_mut() {

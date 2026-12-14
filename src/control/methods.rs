@@ -4663,6 +4663,10 @@ impl Control {
     }
 
     pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        if self.depth == 0 && self.coordinator_link {
+            use crate::control::load;
+            load::count(load::Count::Answered(load::method(name)));
+        }
         // Only a caller's own call: one the worker makes while serving another stays here.
         if self.depth == 0 && !self.local_only && !self.coordinator_link {
             match crate::worker::fleet::route(self, name, &arguments) {
@@ -5063,7 +5067,7 @@ mod resources;
 mod restart;
 mod schedules;
 mod teams;
-pub(crate) use teams::{ListReading, list_order_of};
+pub(crate) use teams::{ListPart, ListReading, list_order_of};
 mod uploads;
 mod workflows;
 
