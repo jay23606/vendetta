@@ -137,6 +137,12 @@ def main():
                 rest = rest[int(length):]
             return teams.argv(int(parts[2]))
 
+        def argv_of(created):
+            try:
+                return cmdline(created)
+            except (OSError, IndexError, ValueError) as error:
+                return repr(error)
+
         def launched(created):
             """The developer_instructions the agent's launch carried."""
             return next((argument.split('=', 1)[1] for argument in cmdline(created)
@@ -172,7 +178,9 @@ def main():
                 created = rpc.call('create_agent', {'provider': 'codex', 'cwd': str(workdir),
                                                     'project': 'work', 'prompt': 'First task'}, timeout=90)
                 first = wait_for(lambda: 'First task' in typed(created['pane']) and typed(created['pane']),
-                                 lambda: f'The first prompt was not typed: {typed(created["pane"])!r}', timeout=90)
+                                 lambda: f'The first prompt was not typed: {typed(created["pane"])!r}; '
+                                 f'{created}: {argv_of(created)}',
+                                 timeout=90)
                 assert first.count('AGENT RULES') == 1, first
                 assert first.index('AGENT RULES') < first.index('First task'), first
                 assert not launched(created), 'too long for a launch, yet carried'
