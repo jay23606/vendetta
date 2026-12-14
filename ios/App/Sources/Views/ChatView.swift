@@ -1181,13 +1181,15 @@ extension ChatView {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 held += Self.filling(messages, from: held, text: Self.growingText)
-                let rows = rowsFrom(max(0, messages.count - held))
-                puller.layOutAbove {
-                    withTransaction(transaction) { shown = min(Self.page, max(window + 1, rows)) }
+                let next = min(Self.page, max(window + 1, rowsFrom(max(0, messages.count - held))))
+                // Once a step, and only one that lays out more rows.
+                if next > window {
+                    puller.layOutAbove { withTransaction(transaction) { shown = next } }
                 }
                 try? await Task.sleep(nanoseconds: 40_000_000)
             }
-            puller.layOutAbove { shown = max(window, Self.page) }
+            // Every row is held by now, or a page of them: a larger window draws no more.
+            shown = max(window, Self.page)
             try? await Task.sleep(nanoseconds: 300_000_000)
             growing = false
             puller.growingAbove = false
@@ -1696,9 +1698,13 @@ final class PullTracker {
     /// size-change anchor or the tracker's move after the layout put it back: rows a few
     /// screens above, for a frame (#244). Laid out here at once, the end is set once that
     /// layout has ended, before any frame shows it, and the lazy stack hears of it.
+    /// Only for a chat still opening at its end, on screen and left alone: anywhere else
+    /// the layout waits for its frame, as every other does.
     func layOutAbove(_ change: () -> Void) {
         change()
-        guard following, let scroll = scrollView else { return }
+        guard growingAbove, following, !covered, let scroll = scrollView, scroll.window != nil,
+            !scroll.isDragging, !scroll.isDecelerating, Date.now >= heldUntil
+        else { return }
         layOutNow(scroll)
         place(scroll)
     }

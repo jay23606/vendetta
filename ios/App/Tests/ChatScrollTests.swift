@@ -752,6 +752,12 @@ final class ChatScrollTests: XCTestCase {
                 let chat = LazyChat(rows: 6, estimate: 300, heights: Self.tall, stale: true)
                 chat.opened()
                 XCTAssertTrue(chat.atEnd, label)
+                // On screen: a chat out of its window is laid out with its frame.
+                // Its insets as before: the stand-in has no bars.
+                chat.scroll.contentInsetAdjustmentBehavior = .never
+                let window = UIWindow(frame: chat.scroll.frame)
+                window.addSubview(chat.scroll)
+                XCTAssertEqual(chat.scroll.adjustedContentInset, .zero, label)
                 var nextTurn: [() -> Void] = []
                 chat.tracker.afterLayout = { nextTurn.append($0) }
                 chat.tracker.layOutNow = { [unowned chat] _ in chat.layOut(sizeFirst: sizeFirst) }
