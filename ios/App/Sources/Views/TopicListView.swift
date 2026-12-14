@@ -12,8 +12,6 @@ struct TopicListView: View {
     /// The messages the search found, once typing paused.
     @State private var found = MessageResults()
     @AppStorage("homeTab") private var tab = HomeTab.chats
-    /// The chats as a tree or as a list of projects, remembered on this device.
-    @AppStorage(ChatsLayout.storageKey) private var layout = ChatsLayout.tree
     @State private var newAgent: NewAgentTarget?
     /// Simple mode: projects showing all their chats, not only the newest.
     @State private var expandedChats: Set<String> = []
@@ -66,7 +64,7 @@ struct TopicListView: View {
     /// Chats or History, as the home screen shows them.
     @ViewBuilder private var lists: some View {
         Group {
-            // Simple has one home: chats by project, no History, no other layout.
+            // Simple has one home: chats by project, no History.
             switch model.simple ? .chats : tab {
             case .chats:
                 List {
@@ -74,7 +72,7 @@ struct TopicListView: View {
                         if model.simple {
                             simpleRows
                         } else {
-                            HomeTabs(tab: $tab, layout: $layout, command: model.listing.transcription ? { model.enterCommand() } : nil)
+                            HomeTabs(tab: $tab, command: model.listing.transcription ? { model.enterCommand() } : nil)
                             rows
                         }
                     }
@@ -121,8 +119,8 @@ struct TopicListView: View {
     }
 
     /// The search field opens the one search over the chats, as the web's does:
-    /// History, the Projects layout, and choosing agents filter in place.
-    private var pops: Bool { (model.simple || (tab == .chats && layout == .tree)) && !selecting }
+    /// History and choosing agents filter in place.
+    private var pops: Bool { (model.simple || tab == .chats) && !selecting }
 
     var body: some View {
         framed
@@ -144,11 +142,6 @@ struct TopicListView: View {
             if !on { selected = [] }
         }
         .onChange(of: tab) { _, _ in selecting = false }
-        .onChange(of: layout) { _, _ in selecting = false }
-        .task(id: layout) {
-            // The projects list counts exited conversations history keeps.
-            if layout == .projects && model.history.isEmpty { await model.refreshHistory() }
-        }
         // A manager for the chats chosen keeps its sheet, with its team; every other new chat is the full screen.
         .sheet(item: Binding(get: { newAgent.flatMap { $0.forTeam ? $0 : nil } }, set: { newAgent = $0 })) { target in
             NewAgentSheet(project: target.project, manager: target.manager, members: target.members, here: target.here) {
@@ -253,9 +246,6 @@ struct TopicListView: View {
                 .accessibilityIdentifier("topic-master")
                 .modifier(ChatActions(topic: master, title: "Master", stop: { stopping = $0 }))
             }
-            if layout == .projects {
-                ProjectList(query: titles ? query : "", newAgent: { newAgent = .init(project: $0, here: true) })
-            } else {
             // Each project's agents by state, exited ones counted too.
             let summaries = Dictionary(
                 ProjectSummary.list(tree: listing.tree(exited: true, starting: model.resumingTopics), history: model.history)
@@ -369,7 +359,6 @@ struct TopicListView: View {
                     .quietHeaderSurface(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 4, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
                     .contextMenu { projectMenu(section.title, group: section.id) }
                 }
-            }
             }
         }
         // The list ends with a new project, empty or not: a person's first one included.
@@ -2805,42 +2794,6 @@ struct QuickActions: View {
 }
 
 
-/// How the Chats list shows the agents: as the tree of projects and their
-/// chats, or as projects alone, each opening onto its agents.
-enum ChatsLayout: String, CaseIterable, Identifiable {
-    case tree, projects
-    var id: Self { self }
-
-    static let storageKey = "chatsLayout"
-
-    var title: String { self == .tree ? "Tree" : "Projects" }
-    var symbol: String { self == .tree ? "list.bullet.indent" : "folder" }
-}
-
-/// One tap between the tree and the projects; it shows the layout it moves to.
-struct ChatsLayoutToggle: View {
-    @Binding var layout: ChatsLayout
-
-    var body: some View {
-        let next: ChatsLayout = layout == .tree ? .projects : .tree
-        Button {
-            Haptics.select()
-            withAnimation(.quietMotion) { layout = next }
-        } label: {
-            Image(systemName: next.symbol)
-                .font(.body.weight(.medium))
-                .foregroundStyle(Quiet.ink2)
-                .frame(width: 44, height: 32)
-                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("Show \(next.title)")
-        .accessibilityValue(layout.title)
-        .accessibilityIdentifier("chats-layout")
-    }
-}
-
 /// A project's agents counted by state, each count before its state's icon,
 /// only the states it has, then its exited conversations.
 struct ProjectCounts: View {
@@ -2896,136 +2849,6 @@ struct NewAgentHere: View {
         .buttonStyle(.borderless)
         .accessibilityLabel("New agent in \(project)")
         .accessibilityIdentifier("project-new-\(project)")
-    }
-}
-
-/// The projects layout's list: one row per project, in home's order, as
-/// the tree layout lists them.
-struct ProjectList: View {
-    @Environment(AppModel.self) private var model
-    /// Filters the projects by name.
-    var query: String
-    var newAgent: (String) -> Void
-
-    var body: some View {
-        let tree = model.listing.home(sandboxes: model.sandboxProjects[""] ?? [], jobs: model.jobs, starting: model.resumingTopics)
-        let statuses = Dictionary(tree.sections.compactMap { s in s.status.map { (s.title, $0) } }, uniquingKeysWith: { first, _ in first })
-        // Each row counts what entering its project shows: its section.
-        let projects = ProjectSummary.list(tree: tree, history: model.history, query: query)
-        Section {
-            ForEach(projects) { summary in
-                ProjectRow(summary: summary, pinned: model.pins.pinned(project: summary.name), status: statuses[summary.name]) {
-                    newAgent(summary.name)
-                }
-            }
-            if projects.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("No project matches “\(query.trimmingCharacters(in: .whitespaces))”.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-/// A project in the projects layout: its name, its agents by state, its
-/// unread messages, and a new agent here. Tapping it opens its agents.
-struct ProjectRow: View {
-    @Environment(AppModel.self) private var model
-    var summary: ProjectSummary
-    var pinned = false
-    /// A sandbox project with no agents yet: how its sandbox is.
-    var status: ProjectStatus? = nil
-    var newAgent: () -> Void
-
-    var body: some View {
-        // Muted chats' messages wait unannounced, as the app badge has them.
-        let unread = UnreadTotal.of(summary.chats.map { (model.feed($0).unread, model.listing.topics[$0]?.muted ?? false) })
-        let attention = summary.attention
-        HStack(spacing: 6) {
-            RouteLink(route: .project(summary.name), button: true) {
-                HStack(alignment: .top, spacing: Quiet.Metrics.markGap) {
-                    // What waits on the owner here sits at the mark's corner, as on a chat's.
-                    let color = model.projectColor(summary.name)
-                    RowMark(
-                        state: attention, symbol: color == nil ? "folder" : "folder.fill", dimmed: summary.live == 0,
-                        tint: color.map(Quiet.project), tile: color.map(Quiet.tile))
-                    VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                        HStack(spacing: 6) {
-                            if unread > 0 { UnreadDot() }
-                            if pinned {
-                                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Quiet.faint)
-                                    .accessibilityLabel("Pinned")
-                            }
-                            Text(summary.name)
-                                .font(unread > 0 ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-                                .foregroundStyle(summary.live > 0 || unread > 0 ? Quiet.ink : Quiet.muted)
-                                .lineLimit(1)
-                            if let need = model.projectFiles.need(project: summary.name) { FileNeedTag(need: need) }
-                            if let status { ProjectStatusTag(status: status) }
-                            GroupMark(project: summary.name)
-                            Spacer(minLength: 4)
-                            UnreadCount(count: unread)
-                        }
-                        if summary.counts.isEmpty && summary.exited == 0 {
-                            Text("No agents").font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.faint)
-                        } else {
-                            ProjectCounts(summary: summary)
-                        }
-                    }
-                }
-                .padding(.vertical, Quiet.Metrics.rowPad)
-                .frame(minHeight: Quiet.Metrics.row2, alignment: .top)
-            }
-            if model.startsAgents(in: summary.name) {
-                NewAgentHere(project: summary.name, action: newAgent)
-            }
-        }
-        .listRowInsets(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("project-row-\(summary.name)")
-    }
-}
-
-/// A chat row's folder and branch: the folder cut from its start a folder at
-/// a time until the line fits, down to its last folder; the branch whole.
-struct CheckoutLineText: View {
-    var line: CheckoutLine
-    /// Where its agent runs, leading the line whole: the folder gives way first.
-    var place: AgentPlace? = nil
-
-    var body: some View {
-        // Without a place the line is the folders alone: a stack around them costs every row a
-        // layout pass more.
-        Group {
-            if let place {
-                HStack(spacing: 4) {
-                    PlaceMark(place: place, separated: true)
-                    folders
-                }
-            } else {
-                folders
-            }
-        }
-        .font(Quiet.Fonts.meta)
-        .foregroundStyle(Quiet.faint)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(MetaLine(place.map { "On \($0.full)" }, line.text()).text)
-        .accessibilityIdentifier("checkout-line")
-    }
-
-    private var folders: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(line.folders.indices.dropLast(), id: \.self) { folder in
-                Text(line.text(folder: folder)).lineLimit(1).fixedSize()
-            }
-            // The last folder, then cut itself, beside the whole branch.
-            HStack(spacing: 0) {
-                if let last = line.folders.last {
-                    Text(last).lineLimit(1).truncationMode(.head)
-                    if line.branch != nil { Text(" · ").fixedSize() }
-                }
-                if let branch = line.branch { Text(branch).lineLimit(1).fixedSize() }
-            }
-        }
     }
 }
 

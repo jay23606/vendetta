@@ -24,7 +24,7 @@ Pick **Search in chat** from the chat's menu. In the web client in Advanced ther
 
 ## Search across chats
 
-Use the search field above the chat list. It opens one search over the chats: in the web client with a keyboard, the field, <kbd>/</kbd>, and :kbd[Ctrl+K]; in the iPhone app, the field, and :kbd[Cmd+K] on a hardware keyboard. What you type carries over. With nothing typed, it lists the chats and projects you opened last first. On History, in the Projects layout, and while selecting agents, the field filters the list in place, as it does on a phone in the web client.
+Use the search field above the chat list. It opens one search over the chats: in the web client with a keyboard, the field, <kbd>/</kbd>, and :kbd[Ctrl+K]; in the iPhone app, the field, and :kbd[Cmd+K] on a hardware keyboard. What you type carries over. With nothing typed, it lists the chats and projects you opened last first. On History and while selecting agents, the field filters the list in place, as it does on a phone in the web client.
 
 | Scope | Finds |
 | --- | --- |

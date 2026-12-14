@@ -46,9 +46,9 @@ unfinished() {
   look unfinished; to "shot $out/unfinished.png"
 }
 picker() {
-  until_says Master; to "tapid chats-layout"
-  until_has new-sandbox-project
-  to "tapid new-sandbox-project"
+  until_says Master; to "tapid home-more"
+  until_has "menu-New Project"
+  to "tapid menu-New Project"
   until_has sandbox-host-picker
   look picker; to "shot $out/picker.png; taptext This host"
   until_has menu-studio
