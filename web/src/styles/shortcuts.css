@@ -177,6 +177,10 @@
 :is(.shows-keys, [data-list-page]) .sidebar__list .row__bottom[data-key-line]::after {
   margin-left: 8px;
 }
+/* A one-line chat row's, outside its link's padding. */
+:is(.shows-keys, [data-list-page]) .sidebar__list .row--chat[data-key-line]::after {
+  margin-right: calc(2 * var(--space-xs) - var(--space-2xs));
+}
 /* A message hit is a block of lines: its key sits at its right, centred. */
 :is(.shows-keys, [data-list-page]) .hit[data-key-line] {
   position: relative;

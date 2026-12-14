@@ -516,11 +516,9 @@
 }
 /* A muted agent: a bell struck through, in the quiet ink, beside its name wherever it shows. */
 /* A kept conversation: a bookmark, in the same quiet ink, which auto-delete never removes. */
-/* A chat whose session reloads for new tools once idle: a quiet glyph, never a state; in words in Simple's row. */
 .muted-mark,
 .kept-mark,
-.ephemeral-mark,
-.reload-mark {
+.ephemeral-mark {
   display: inline-flex;
   flex: none;
   color: var(--color-muted);
@@ -585,26 +583,12 @@
 .inspector__who h2 .sandbox-mark {
   margin-left: 6px;
 }
-.reload-mark--words {
-  align-items: center;
-  gap: 4px;
-  font: 400 var(--text-2xs) / 1 var(--font-body);
-  white-space: nowrap;
-  vertical-align: 0;
-}
 /* How long a status has gone unreported: words, in the quiet ink. */
 .stale-for {
   flex: none;
   color: var(--color-muted);
   font: 400 var(--text-2xs) / 1 var(--font-body);
   white-space: nowrap;
-}
-/* Its agent runs an older build: shortened before the row's time. */
-.row__update {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 /* When auto-delete removes a stopped conversation: data, in the quiet ink. */
 .deletes-in {
@@ -638,68 +622,6 @@
 }
 .row__bottom {
   align-items: baseline;
-}
-.row__bottom > .row__status {
-  flex: 1;
-  line-height: 1.4;
-}
-/* Where its agent works, folder · branch: a narrow row cuts the folder from its start, keeping its last folder and the branch. */
-.row__where {
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: var(--q-meta);
-  line-height: 1.4;
-  color: var(--q-faint);
-}
-.row__where-head {
-  flex: 0 1 auto;
-  min-width: 1.2ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  /* The ellipsis takes the folder's start. */
-  direction: rtl;
-}
-.row__where-last,
-.row__where-dot,
-.row__where-branch {
-  flex: none;
-  white-space: pre;
-}
-/* Where it runs leads the line whole, as quiet as the folder. */
-.row__where .place-mark {
-  flex: none;
-  font: inherit;
-  color: inherit;
-}
-.row__where .place-mark__name {
-  max-width: none;
-}
-/* What a row needing the owner waits on, when the client has it: the question, or the call to approve. */
-.row__ask {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  margin: 4px 0 2px;
-  font-size: var(--q-row-secondary);
-  line-height: 1.45;
-  color: var(--q-ink-2);
-  overflow-wrap: anywhere;
-}
-/* It opens in place as the row comes to need the owner: opacity only, 150 ms. */
-.row__ask {
-  animation: q-open var(--q-dur) var(--q-ease);
-}
-.row__ask.is-call {
-  font: 400 var(--q-meta) / 1.5 var(--font-mono);
-}
-.row.is-selected .row__ask {
-  background: var(--q-paper-3);
-}
-.row__draft {
-  color: var(--color-accent-2);
 }
 .row__provider::before,
 .row__subtitle .row__lead::before {
@@ -784,15 +706,6 @@ span.row__delete {
 .row:hover .row__time {
   opacity: 0;
 }
-.row.is-drag-over {
-  box-shadow: inset 0 2px 0 var(--color-accent);
-}
-.row__where-provider {
-  display: inline-flex;
-  align-items: center;
-  margin-right: 4px;
-  vertical-align: -1px;
-}
 .manager-mark.is-team-working {
   color: var(--tone-work, var(--color-ok, #22c55e));
   background: color-mix(in srgb, var(--tone-work, var(--color-ok, #22c55e)) 16%, transparent);
@@ -866,26 +779,6 @@ span.row__delete {
 a.team-tag--member:hover {
   color: var(--color-ink-2);
   text-decoration: underline;
-}
-/* "Managed by" stays whole, as the kit shortens it; the words after it clip instead. */
-.team-tag--member.managed-by {
-  flex: none;
-  max-width: none;
-}
-/* A member's own project, on its row beneath a manager in another one: its colour's bar, then its name. */
-.elsewhere-tag {
-  gap: 4px;
-  max-width: 45%;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-muted);
-}
-.elsewhere-tag .q-pbar.is-small {
-  height: 10px;
-}
-.elsewhere-tag .team-tag__names {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 /* Leading a row's second line, so the name keeps the first: "Manager  Approval required". */
 .team-tag.line-tag {
@@ -1000,23 +893,11 @@ a.team-tag--member:hover {
 .fold-chevron.is-folded {
   transform: rotate(-90deg);
 }
-/* A team row's control sits at the end of its title line; the line below keeps the row's width, so its time and key badge stand in the list's column. */
+/* A team row's control ends its line; its hover actions sit before it. */
 .row--team {
   --fold-w: 58px;
   container: team-row / inline-size;
 }
-.row--team > .row__fold {
-  position: absolute;
-  top: calc(var(--q-row-pad) + var(--q-row-title) * 1.35 / 2 - 13px);
-  right: var(--space-xs);
-  margin-right: 0;
-}
-.row--team .row__top {
-  padding-right: calc(var(--fold-w) + 6px);
-  /* Its marks give way to the line's room beside the control. */
-  container: row / inline-size;
-}
-/* Its hover actions sit before its team control. */
 .row--team > .row__more {
   right: calc(var(--fold-w) + var(--space-xs) + 6px);
 }
@@ -1032,9 +913,6 @@ a.team-tag--member:hover {
   }
   .row__fold > svg:first-child {
     display: none;
-  }
-  .row--team .row__top {
-    padding-right: calc(40px + 6px);
   }
   .row__more {
     right: calc(40px + var(--space-xs) + 6px);
@@ -1309,4 +1187,76 @@ a.team-tag--member:hover {
 }
 .worker-glyph__emoji {
   line-height: 1;
+}
+
+/*
+ * A chat's row, as iOS keeps it: one line, its picture, its title cut with an ellipsis, and at its
+ * end the unread count and where it runs, as icons: harness, then host. Its picture's corner carries the state.
+ */
+.row--chat {
+  --q-mark: 28px;
+  --q-mark-nested: 24px;
+  --q-mark-gap: 10px;
+  --q-row-pad: 6px;
+}
+.row--chat .row__link {
+  align-items: center;
+  min-height: 0;
+}
+.row--chat .row__body {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  container: row-line / inline-size;
+}
+/* The title keeps its room first: on the narrowest lines, where it runs is the hover's alone. */
+@container row-line (max-width: 180px) {
+  .row--chat .row__where {
+    display: none;
+  }
+}
+.row--chat .row__end {
+  height: auto;
+}
+.row--chat > .row__fold {
+  height: 24px;
+}
+.row__where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--q-faint);
+}
+.row__where :is(.provider-icon, .place-mark, .worker-mark, .sandbox-mark) {
+  display: inline-flex;
+  align-items: center;
+}
+.row__where :is(.place-mark__name, .worker-mark__name, .sandbox-mark__name, .sandbox-mark__state) {
+  display: none;
+}
+.row__where :is(.worker-mark.is-down, .sandbox-mark.is-down) {
+  opacity: 0.5;
+}
+/* A drop lands before the row on its top half, after it on its bottom. */
+.row.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--color-accent);
+}
+.row.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+/* While a row is dragged, every row is its picture and title, so more of the list fits. */
+:root.is-dragging-row .row--chat {
+  --q-mark: 20px;
+  --q-mark-nested: 18px;
+  --q-row-pad: 2px;
+}
+:root.is-dragging-row .row--chat :is(.row__end, .row__busy, .q-unread-dot, .q-mark__state),
+:root.is-dragging-row .row--chat > :is(.row__fold, .row__more, .row__voice) {
+  display: none;
+}
+:root.is-dragging-row .row--chat .row__title {
+  font-size: var(--q-row-secondary);
+}
+.row--chat.is-dragged {
+  opacity: 0.5;
 }

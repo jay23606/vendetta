@@ -69,3 +69,14 @@ export function StartStatus({ start, className }: { start: Wire.Start; className
     </span>
   );
 }
+
+/** A one-line row's mark while its agent starts: the start's mark in its tone, its words on hover and to a screen reader. */
+export function StartIcon({ start, className }: { start: Wire.Start; className?: string }) {
+  const view = useStartView(start);
+  if (!view) return null;
+  return (
+    <span className={cx("start-icon", `tone-${startTone[view.tone]}`, className)} data-phase={view.phase} role="status" aria-label={view.title} title={view.detail ? `${view.title}: ${view.detail}` : view.title}>
+      <StartMark view={view} size={12} />
+    </span>
+  );
+}

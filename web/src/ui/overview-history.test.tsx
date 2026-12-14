@@ -69,7 +69,6 @@ test("shows an agent still starting with a loader in its row, chat, history, and
   const { user } = await openApp();
   const starting = await waitFor(() => row("Resumed audit"));
   await waitFor(() => expect(starting.querySelector(".state-dot.is-starting")).not.toBeNull());
-  expect(starting.querySelector(".row__subtitle")).toHaveTextContent(/^Starting…$/);
   await waitFor(() => expect(overview().getByRole("group", { name: "Resumed audit" }).querySelector(".dash-card__head .state-dot.is-starting")).not.toBeNull());
   await user.click(starting.querySelector<HTMLElement>(".row__link") ?? starting);
   const chatEl = await screen.findByRole("main", { name: "Resumed audit" });
@@ -127,9 +126,8 @@ test("shows a resumed conversation starting in history and its chat before Vende
   expect(history("Product photos")?.querySelector(".row__state")).toHaveTextContent(/^Starting…$/);
   expect(history("Product photos")?.querySelector(".row__bottom .state-dot.is-starting")).not.toBeNull();
   await showChats(user);
-  // Its dot says it is starting; its line keeps the chat's newest message, as on iOS.
+  // Its dot says it is starting.
   await waitFor(() => expect(row("Product photos").querySelector(".state-dot.is-starting")).not.toBeNull());
-  expect(row("Product photos").querySelector(".row__subtitle")).toHaveTextContent(/^products\.csv$/);
   await waitFor(() => expect(toast()).toHaveTextContent("Resuming Product photos"));
   // The agent comes up in the same chat.
   await waitFor(() => expect(row("Product photos").querySelector(".state-dot.is-starting")).toBeNull(), { timeout: 10_000 });

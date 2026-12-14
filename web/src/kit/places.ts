@@ -119,15 +119,3 @@ export function createArgs(project: ProjectSession, chosen?: string): { project?
   return { project_id: project.id, ...(place && place !== project.defaultPlace ? { place } : {}) };
 }
 
-/**
- * Where a chat's agent works, as its row shows it: its folder, cut to its head and last folder so a
- * narrow row cuts the head from its start, and its branch, never cut. None with no checkout, or one
- * naming neither.
- */
-export function rowWhere(checkout: Wire.TopicCheckout | undefined): { head: string; last: string; branch?: string } | undefined {
-  if (!checkout || (!checkout.cwd && !checkout.branch)) return undefined;
-  const cwd = (checkout.cwd ?? "").replace(/(?<=.)\/+$/, "");
-  const cut = cwd.length > 1 ? cwd.lastIndexOf("/", cwd.length - 2) + 1 : 0;
-  return { head: cwd.slice(0, cut), last: cwd.slice(cut), ...(checkout.branch ? { branch: checkout.branch } : {}) };
-}
-

@@ -104,9 +104,8 @@ describe("desktop", () => {
       if (!found) throw new Error("no Docs lead row");
       return found;
     };
-    // Its avatar's team badge turns green; its second line keeps the manager's own words.
+    // Its avatar's team badge turns green.
     await waitFor(() => expect(lead().querySelector(".q-mark__team.is-team-working")).toHaveAccessibleName("Manager, team working"));
-    expect(lead().querySelector(".row__status")?.textContent ?? "").not.toMatch(/^Team working$/);
     await user.click(lead().querySelector<HTMLElement>(".row__link") ?? lead());
     // The header draws the same avatar, its green badge standing for the state's words.
     await waitFor(() => expect(document.querySelector(".chat__head .q-mark__team.is-team-working")).not.toBeNull());

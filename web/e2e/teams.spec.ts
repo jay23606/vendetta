@@ -20,7 +20,6 @@ test("a manager's name keeps its row's first line at 1280 wide, its avatar's tea
   const manager = page.locator(".sidebar .row").filter({ has: page.locator(".row__title", { hasText: /^Review team agents$/ }) });
   await expect(manager.locator(".chat-mark .q-mark__team")).toBeVisible();
   await expect(manager.locator(".team-tag--manager")).toHaveCount(0);
-  await expect(manager.locator(".row__top .team-tag")).toHaveCount(0);
   // As on iOS: the name keeps one line, cut with an ellipsis before the team control at the line's end.
   await expect(manager.locator(".row__fold")).toBeVisible();
   const title = await manager.locator(".row__title").evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: getComputedStyle(el).textOverflow }));
@@ -58,7 +57,7 @@ test("a manager's chat header draws its row's avatar, team badge and all, and it
   expect(Math.abs(at.x + at.width - (line!.x + line!.width))).toBeLessThan(1);
 });
 
-test("tags that are no buttons look like none: declared and a project file's states are plain labels", async ({ page }) => {
+test("tags that are no buttons look like none: a project file's states are plain labels", async ({ page }) => {
   await open(page, "#/");
   const plain = async (selector: string) => {
     const el = page.locator(selector).first();
@@ -70,7 +69,6 @@ test("tags that are no buttons look like none: declared and a project file's sta
     expect(style, selector).toEqual({ shadow: "none", border: true, background: "rgba(0, 0, 0, 0)" });
   };
   await page.evaluate(() => (location.hash = "#/project/billing"));
-  await plain(".declared-mark");
   await plain(".project-file__state");
 });
 

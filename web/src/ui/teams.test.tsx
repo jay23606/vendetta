@@ -106,21 +106,16 @@ test("New agent in team starts one in the manager's project and team, beneath it
   expect(created()[0]).toHaveClass("row--member");
 });
 
-test("tags managers wherever their names show, and members wherever they are not beneath their manager", async () => {
+test("tags managers wherever their names show, and members in History and their chats; a list row is its title alone", async () => {
   const { user } = await openApp();
   await waitFor(() => expect(managerTag(byTitle("Docs lead"))).toHaveAccessibleName(/^Manager/));
-  // Beneath its manager, from another project, a member wears no member tag, only its own project.
-  const docsSweep = one(group("docs-site"), "Changelog sweep");
-  expect(docsSweep).toHaveClass("row--member");
-  expect(docsSweep.querySelector(".team-tag--member")).toBeNull();
-  expect(docsSweep.querySelector(".elsewhere-tag")).toHaveTextContent(/^acme-art\.shop$/);
-  expect(all(".sidebar .row--member .team-tag--member")).toHaveLength(0);
-  // In its own project it heads its own row, managed by its manager elsewhere.
-  expect(one(group("acme-art.shop"), "Changelog sweep").querySelector(".managed-by")).toHaveTextContent(/^Managed by Docs lead$/);
-  // The search lists it once, with its manager's name.
+  // Beneath its manager, from another project, a member is nested; in its own project it heads its own row. Neither wears a tag.
+  expect(one(group("docs-site"), "Changelog sweep")).toHaveClass("row--member");
+  expect(one(group("acme-art.shop"), "Changelog sweep")).not.toHaveClass("row--member");
+  expect(all(".sidebar .row--chat .team-tag")).toHaveLength(0);
+  // The search lists it once.
   await searchFor(user, "sweep");
   await waitFor(() => expect(found("Changelog sweep")).toHaveLength(1));
-  expect(found("Changelog sweep")[0].querySelector(".team-tag--member")).toHaveTextContent("Docs lead");
   await user.keyboard("{Escape}");
   // History lists every agent away from its manager.
   await user.click(screen.getByRole("radio", { name: "History" }));
@@ -367,9 +362,9 @@ test("adds agents to a manager from another project, and warns when it was not t
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to Manager" })).toBeNull());
   await waitFor(() => expect(toast()).toHaveTextContent(/^Added 1 agent to Fix the HUD resize$/));
   expect(bar()).toBeNull();
-  // It shows beneath its manager, and in its own project managed by it.
+  // It shows beneath its manager, and in its own project on its own.
   await waitFor(() => expect(one(group("vendetta"), "Checkout copy")).toHaveClass("row--member"));
-  expect(one(group("acme-art.shop"), "Checkout copy").querySelector(".managed-by")).toHaveTextContent(/^Managed by Fix the HUD resize$/);
+  expect(one(group("acme-art.shop"), "Checkout copy")).not.toHaveClass("row--member");
   expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 3 agents"]`)).not.toBeNull();
   // A manager that was not told still has its new member.
   await mock(`/fail?request=notice&message=${encodeURIComponent("It is waiting on an approval")}`);

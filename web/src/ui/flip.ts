@@ -67,7 +67,11 @@ export function useFlip(ref: RefObject<HTMLElement | null>) {
         if (!seen) continue;
         // Mid-glide, it goes on from where it shows now.
         const from = own + (shown.get(el) ?? 0);
-        for (const running of el.getAnimations()) running.cancel();
+        // A cancelled glide rejects its `finished`, which nothing waits on.
+        for (const running of el.getAnimations()) {
+          running.finished.catch(() => {});
+          running.cancel();
+        }
         el.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], { duration: FLIP_MS, easing: EASING });
         carried.set(el, above + own);
       }

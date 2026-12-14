@@ -380,8 +380,9 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   const filtering = !!query.trim();
   // A project's chats beneath it, whatever checkout or worktree each runs in.
   const shownRows = useMemo(
-    () => new Map(tree.sections.map((section) => [section.id, foldTeams(section.rows, filtering ? [] : s.foldedTeams)])),
-    [tree, filtering, s.foldedTeams],
+    () => new Map(tree.sections.map((section) => [section.id, foldTeams(section.rows, filtering ? [] : s.foldsNow())])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tree, filtering, s.foldedTeams, s.dragging],
   );
   const rowsOf = (section: chat.TreeSection) => shownRows.get(section.id)?.rows ?? section.rows;
   const expanded = (section: chat.TreeSection) => s.expandedProjects.includes(section.title);
@@ -436,7 +437,7 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
                   return visible
                     .map((r) => ({ ...r, key: chat.rowKey(r) }))
                     .map((r, at) => {
-                      const { topic, depth, above, managedBy, elsewhere, key } = r;
+                      const { topic, depth, above, key } = r;
                       const siblings = !filtering ? siblingsOf(visible, at) : undefined;
                       return (
                         <TopicRow
@@ -448,9 +449,7 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
                           onConfirm={onConfirm}
                           query={query}
                           depth={depth}
-                          managedBy={managedBy}
-                          elsewhere={elsewhere}
-                          siblings={siblings}
+                                                          siblings={siblings}
                           // Its project's header marks the sandbox: a member from another project keeps its own.
                           onPick={pick}
                           {...teamProps(shownRows.get(section.id)?.teams.get(topic.id), !filtering)}
@@ -548,13 +547,13 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
   const matches = (title: string) => !q || title.toLowerCase().includes(q);
   const rows = chat.keepRows(summary.section?.rows ?? [], (t) => matches(t.title));
   const filtering = !!q;
-  const allShown = foldTeams(rows, filtering ? [] : s.foldedTeams);
+  const allShown = foldTeams(rows, filtering ? [] : s.foldsNow());
   // Exited conversations of this project without a chat here, ready to resume.
   const resumable = (s.history ?? []).filter((e) => e.exited && entryProject(e) === summary.name && !(e.topic && s.state.topics[e.topic]) && matches(e.title)).map((e) => shownEntry(e, s.resuming, s.state.topics));
   const row =
     (teams: typeof allShown.teams, list: readonly chat.TreeRow[]) =>
     (r: chat.TreeRow) => {
-      const { topic, depth, above, managedBy, elsewhere } = r;
+      const { topic, depth, above } = r;
       const siblings = !filtering ? siblingsOf(list, list.indexOf(r)) : undefined;
       return (
         <TopicRow
@@ -566,8 +565,6 @@ function ProjectsList({ query, entered, onEnter, onNewAgent, onResume, onConfirm
           onConfirm={onConfirm}
           query={query}
           depth={depth}
-          managedBy={managedBy}
-          elsewhere={elsewhere}
           siblings={siblings}
           onPick={pick}
           {...teamProps(teams.get(topic.id), !filtering)}

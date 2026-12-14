@@ -1,6 +1,6 @@
 import { settled, test, online } from "./helpers";
 // A chat whose session reloads for new tools once it is idle (`reload_pending`): a quiet
-// mark on its row and in its header, never a state of its own; plain words in Simple.
+// chip in its header, never a state of its own, and nothing on its one-line row; plain words in Simple.
 // The mock's Release notes waits on approval with it set. RELOAD_SHOTS names a folder for pictures.
 import { type Page, expect } from "@playwright/test";
 
@@ -39,27 +39,22 @@ test.afterEach(async () => {
   await fetch(`${MOCK}/reset`);
 });
 
-test("Advanced: a glyph beside the name on the row and a chip in the header, the status untouched, gone once it reloads", async ({ page }) => {
+test("Advanced: a chip in the header, the status untouched, gone once it reloads; the row stays one line", async ({ page }) => {
   await open(page, false);
   const notes = row(page, "Release notes");
-  const mark = notes.getByRole("img", { name: "Updating tools when idle" });
-  await expect(mark).toBeVisible();
-  await expect(mark).toHaveAttribute("title", /reloads for the new tools/);
-  // Never a state: the row still says it needs approval.
-  await expect(notes.locator(".row__status")).toHaveText("Approval required");
-  await expect(row(page, "Checkout copy").getByRole("img", { name: "Updating tools when idle" })).toHaveCount(0);
+  await expect(notes).toBeVisible();
+  await expect(notes.getByRole("img", { name: "Updating tools when idle" })).toHaveCount(0);
   await notes.click();
   const head = page.getByRole("main", { name: "Release notes" }).locator(".chat__head");
-  await expect(head.getByRole("img", { name: "Updating tools when idle" })).toContainText("Updating tools");
+  const chip = head.getByRole("img", { name: "Updating tools when idle" });
+  await expect(chip).toContainText("Updating tools");
+  await expect(chip).toHaveAttribute("title", /reloads for the new tools/);
+  // Never a state: the header still says it needs approval.
   await expect(head.locator(".chat__state")).toHaveText("Approval required");
-  await shot(page, "advanced-row-header", mark);
-  // Reloaded: both go.
+  await shot(page, "advanced-header", chip);
+  // Reloaded: it goes.
   await fetch(`${MOCK}/reload-pending?topic=t3&off`);
-  await expect(mark).toHaveCount(0);
-  await expect(head.getByRole("img", { name: "Updating tools when idle" })).toHaveCount(0);
-  // And a working chat that starts waiting shows it at once.
-  await fetch(`${MOCK}/reload-pending?topic=t4`);
-  await expect(row(page, "Checkout copy").getByRole("img", { name: "Updating tools when idle" })).toBeVisible();
+  await expect(chip).toHaveCount(0);
 });
 
 const sizes = [
@@ -70,19 +65,16 @@ const sizes = [
 for (const size of sizes) {
   test.describe(size.name, () => {
     test.use(size.use);
-    test(`Simple says "Updating tools" in plain words on the row and in the header (${size.name})`, async ({ page }) => {
+    test(`Simple says "Updating tools" in plain words in the header (${size.name})`, async ({ page }) => {
       await open(page, true);
       const notes = row(page, "Release notes");
-      await expect(notes.getByText("Updating tools", { exact: true })).toBeVisible();
-      // No jargon: the words and their tooltip never say idle, pending, or asleep.
-      await expect(notes.locator(".reload-mark")).not.toHaveAttribute("title", /idle|pending|asleep/i);
-      await expect(notes.getByRole("img", { name: "Updating tools when idle" })).toHaveCount(0);
-      await shot(page, `simple-row-${size.name}`);
+      await expect(notes).toBeVisible();
       if (size.name === "phone") await notes.tap();
       else await notes.click();
       const head = page.getByRole("main", { name: "Release notes" }).locator(".chat__head");
       const chip = head.getByRole("img", { name: "Updating tools", exact: true });
       await expect(chip).toContainText("Updating tools");
+      // No jargon: the words and their tooltip never say idle, pending, or asleep.
       await expect(chip).not.toHaveAttribute("title", /idle|pending|asleep/i);
       await shot(page, `simple-header-${size.name}`, chip);
     });
