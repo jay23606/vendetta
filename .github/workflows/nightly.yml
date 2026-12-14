@@ -244,6 +244,9 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1920x1080x24' \
             python3 tests/run.py --tier nightly --hosted --group "${{ matrix.group }}" --shard "${{ matrix.shard }}" --run
+      - name: VM journals
+        if: failure() && matrix.group == 'vm'
+        run: journalctl --user --no-pager -n 300 -u 'vendetta-microvm@*' -u 'vendetta-vm*' || true
 
   # The iOS app: VendettaKit's tests, the unsigned IPA, and the unit and UI tests on a simulator.
   ios:
