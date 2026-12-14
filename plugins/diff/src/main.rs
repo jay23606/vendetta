@@ -117,6 +117,9 @@ impl Caller {
 
 struct Plugin {
     client: Client,
+    /// Whether the worker asked this plugin to end: a pass over many changes
+    /// stops between them, as the worker kills a plugin not gone in 20 s.
+    stopping: fn() -> bool,
     root: PathBuf,
     store: Store,
     mirrors: HashMap<PathBuf, git::Mirror>,
@@ -167,6 +170,7 @@ impl Plugin {
     fn new(client: Client, root: PathBuf, store: Store) -> Self {
         Plugin {
             client,
+            stopping: vendetta_protocol::terminating,
             root,
             store,
             mirrors: HashMap::new(),
@@ -243,6 +247,9 @@ impl Plugin {
             .collect();
         let mut changed = false;
         for id in ids {
+            if (self.stopping)() {
+                break;
+            }
             let mirror = self.mirrors.get_mut(common).expect("opened above");
             let change = self.store.changes.get_mut(&id).expect("listed above");
             let before = change.revisions.len();
@@ -283,6 +290,9 @@ impl Plugin {
     fn poll(&mut self) -> bool {
         let mut changed = false;
         for common in self.watched() {
+            if (self.stopping)() {
+                break;
+            }
             let stamp = git::refs_stamp(&common);
             if self.stamps.get(&common) == Some(&stamp) {
                 continue;
@@ -299,6 +309,9 @@ impl Plugin {
     fn recheck(&mut self) -> bool {
         let mut changed = false;
         for common in self.watched() {
+            if (self.stopping)() {
+                break;
+            }
             match self.refresh_repo(&common) {
                 Ok(moved) => changed |= moved,
                 Err(error) => eprintln!("vendetta-diff: {}: {error:#}", common.display()),
@@ -1438,6 +1451,9 @@ fn run() -> Result<()> {
         }
         // Moved refs, once a burst of moves settles: one fetch each.
         for common in plugin.watch.settled(REFS_SETTLE) {
+            if (plugin.stopping)() {
+                break;
+            }
             match plugin.refresh_repo(&common) {
                 Ok(moved) => dirty |= moved,
                 Err(error) => eprintln!("vendetta-diff: {}: {error:#}", common.display()),
