@@ -72,9 +72,9 @@ busy() {
   look busy; to "shot $out/busy.png"
 }
 runtime() {
-  until_says Master; to "tapid chats-layout"
-  until_has new-sandbox-project
-  to "tapid new-sandbox-project"
+  until_says Master; to "tapid home-more"
+  until_has "menu-New Project"
+  to "tapid menu-New Project"
   until_has sandbox-runtime-picker
   look runtimes; to "shot $out/runtimes.png; taptext Container"
   until_has "menu-Micro VM"
@@ -83,9 +83,9 @@ runtime() {
   look micro; to "shot $out/runtime.png"
 }
 nokvm() {
-  until_says Master; to "tapid chats-layout"
-  until_has new-sandbox-project
-  to "tapid new-sandbox-project"
+  until_says Master; to "tapid home-more"
+  until_has "menu-New Project"
+  to "tapid menu-New Project"
   until_says "can't run here"
   look nokvm-project; to "shot $out/nokvm-project.png; taptext Cancel"
   to "openurl vendetta://hosts"

@@ -61,15 +61,11 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
             exited: ended, chats: topics.map(\.id))
     }
 
-    /// Every project, in the tree's order, the server's; with a `query`, only
-    /// those whose name holds it. `tree` should list exited chats, so they
-    /// count. Each counts its section's chats: what entering it shows, its
-    /// members away from their manager included.
-    public static func list(tree: Tree, history: [HistoryEntry], query: String = "") -> [ProjectSummary] {
-        let summaries = tree.sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
-        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !needle.isEmpty else { return summaries }
-        return summaries.filter { $0.name.lowercased().contains(needle) }
+    /// Every project, in the tree's order, the server's. `tree` should list
+    /// exited chats, so they count. Each counts its section's chats: what
+    /// entering it shows, its members away from their manager included.
+    public static func list(tree: Tree, history: [HistoryEntry]) -> [ProjectSummary] {
+        tree.sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
     }
 }
 

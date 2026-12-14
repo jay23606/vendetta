@@ -8,11 +8,9 @@ enum HomeTab: String, CaseIterable, Identifiable {
 }
 
 /// Chats and History, under the search field at the top of each list; on
-/// Chats, beside them, command mode's headset and whether the chats show as
-/// a tree or as projects.
+/// Chats, beside them, command mode's headset.
 struct HomeTabs: View {
     @Binding var tab: HomeTab
-    var layout: Binding<ChatsLayout>? = nil
     /// Opens command mode, where Vendetta transcribes.
     var command: (() -> Void)? = nil
 
@@ -40,7 +38,6 @@ struct HomeTabs: View {
                 .accessibilityLabel("Command Mode")
                 .accessibilityIdentifier("command-enter")
             }
-            if let layout, tab == .chats { ChatsLayoutToggle(layout: layout) }
         }
         .listRowSeparator(.hidden)
         // Even with the search field above and the first row below: their own margins make the gap.

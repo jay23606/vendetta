@@ -78,13 +78,6 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history).last?.counts, [])
     }
 
-    /// Search finds projects by name, whatever the case.
-    func testSearchFiltersProjectsByName() {
-        let history = [entry("h1", project: "Shopfront", state: .exited)]
-        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history, query: " SHOP ").map(\.name), ["shop", "Shopfront"])
-        XCTAssertEqual(ProjectSummary.list(tree: tree(), history: history, query: "nothing"), [])
-    }
-
     /// Inside a project, search finds agents by name, never by the project's:
     /// a matching manager keeps its team, otherwise its matching members show
     /// beneath it.
