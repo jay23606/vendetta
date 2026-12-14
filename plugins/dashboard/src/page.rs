@@ -258,6 +258,7 @@ fn push_file_notices(
 
 /// The page for the worker's `overview`, with every chat's managers by
 /// conversation key (the worker's `teams`).
+#[cfg(test)]
 pub fn build(overview: &Value, managers: &HashMap<String, Vec<String>>) -> Built {
     build_with(overview, managers, &Value::Null)
 }
