@@ -59,8 +59,7 @@ try {
     const shown = page.url().match(/#\/topic\/([^/?]+)/);
     console.log(JSON.stringify({ topic: shown ? decodeURIComponent(shown[1]) : null, dialog: opened, frames }));
   } else if (action === "read") {
-    // What the last frames drew, settled.
-    await page.waitForTimeout(1500);
+    // What is drawn now: the test reads again until it settles.
     const drawn = await sidebar.evaluate((nav) => {
       const row = (a) => ({ topic: decodeURIComponent(a.getAttribute("href").slice("#/topic/".length)), text: a.innerText.replace(/\s+/g, " ").trim() });
       const rows = [...nav.querySelectorAll('a[href^="#/topic/"]')];
