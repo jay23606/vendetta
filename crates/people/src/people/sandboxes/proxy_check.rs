@@ -224,6 +224,11 @@ pub struct Stand {
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
+/// Whom each check runs its harness as: a sandbox's agents' user, also in a
+/// VM's image, whose own user is root (and whose root has no home to unpack
+/// omp's native addon into).
+const AGENT: Option<&str> = Some("agent");
+
 impl Stand {
     pub fn start(scratch: &Path) -> Result<Self> {
         std::fs::create_dir_all(scratch)?;
@@ -267,7 +272,8 @@ impl Stand {
             ProxyMode::Socket => (CLAUDE, vec!["-p", "ok"]),
             ProxyMode::Token => ("/bin/sh", vec!["-c", &forward]),
         };
-        let output = runtime.run_once(
+        let output = runtime.run_once_as(
+            AGENT,
             tag,
             entrypoint,
             &args,
@@ -302,7 +308,8 @@ impl Stand {
             environment.join(" ")
         );
         self.seen.lock().unwrap().clear();
-        let output = runtime.run_once(
+        let output = runtime.run_once_as(
+            AGENT,
             tag,
             "/bin/sh",
             &["-c", &script],
@@ -369,7 +376,8 @@ impl Stand {
             quote(&crate::login_bridge::codex_login_arguments(&bridge)),
         );
         self.seen.lock().unwrap().clear();
-        let output = runtime.run_once(
+        let output = runtime.run_once_as(
+            AGENT,
             tag,
             "/bin/sh",
             &["-c", &script],

@@ -478,6 +478,24 @@ impl Runtime {
         network: bool,
         deadline: Duration,
     ) -> Result<Output> {
+        self.run_once_as(
+            None, image, entrypoint, args, binds, volumes, network, deadline,
+        )
+    }
+
+    /// [`Self::run_once`] as `user`, or the image's own when `None`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn run_once_as(
+        &self,
+        user: Option<&str>,
+        image: &str,
+        entrypoint: &str,
+        args: &[&str],
+        binds: Vec<Bind>,
+        volumes: Vec<Volume>,
+        network: bool,
+        deadline: Duration,
+    ) -> Result<Output> {
         self.driver.call(
             Request::RunOnce {
                 image: image.into(),
@@ -486,7 +504,7 @@ impl Runtime {
                 binds,
                 volumes,
                 network,
-                user: None,
+                user: user.map(Into::into),
             },
             deadline,
         )
