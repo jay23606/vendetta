@@ -82,3 +82,25 @@ test("the switcher works with storage that throws", async () => {
   await open(user);
   await waitFor(() => expect(titles().slice(0, 2)).toEqual(["Product photos", "Checkout copy"]));
 });
+
+test("a Cmd+K jump whose row the sidebar cannot find still marks the jump done so History stays open", async () => {
+  const { user } = await openApp("#/topic/t4");
+  await user.click(screen.getByRole("button", { name: "Select agents" }));
+  await user.type(screen.getByRole("searchbox", { name: "Search chats" }), "zzzz-no-match");
+  expect(absent("Web client parity")).toBe(true);
+
+  await open(user);
+  await user.keyboard("web client");
+  await waitFor(() => expect(titles()[0]).toBe("Web client parity"));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(location.hash).toBe("#/topic/t1"));
+  expect(absent("Web client parity")).toBe(true);
+
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  await user.click(screen.getByRole("radio", { name: "History" }));
+  await waitFor(() => expect(screen.getByRole("radio", { name: "History" })).toBeChecked());
+  // Give the effect a chance to run and snap back if the jump were still pending.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(screen.getByRole("radio", { name: "History" })).toBeChecked();
+});

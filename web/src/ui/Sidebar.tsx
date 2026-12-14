@@ -676,9 +676,19 @@ export function Sidebar() {
   const jumpSeq = useApp((s) => s.jumped?.seq ?? 0);
   const jumpedTopic = useApp((s) => s.jumped?.topic);
   const lastJump = useRef(0);
+  const scrollJump = useRef(0);
   useEffect(() => {
-    const isJump = jumpSeq !== lastJump.current && (!jumpedTopic || jumpedTopic === shownTopic);
-    if (isJump && tab !== "chats") setTab("chats");
+    const newJump = jumpSeq !== lastJump.current && (!jumpedTopic || jumpedTopic === shownTopic);
+    if (newJump) {
+      lastJump.current = jumpSeq;
+      scrollJump.current = jumpSeq;
+      if (tab !== "chats") {
+        setTab("chats");
+        return;
+      }
+    }
+    if (tab !== "chats") scrollJump.current = 0;
+    const isJump = scrollJump.current === jumpSeq && jumpSeq !== 0 && (!jumpedTopic || jumpedTopic === shownTopic);
     if (!hasShownTopic) return;
     if (shownTopic) {
       lastShown.current = shownTopic;
@@ -687,6 +697,7 @@ export function Sidebar() {
     const chatId = shownTopic ?? (route.kind === "home" ? lastShown.current : undefined);
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
+        if (isJump) scrollJump.current = 0;
         const box = list.current;
         // A phone's list is hidden while a chat is open.
         if (!box || !box.getClientRects().length) return;
@@ -697,7 +708,6 @@ export function Sidebar() {
             : null;
         if (!target) return;
         if (isJump) {
-          lastJump.current = jumpSeq;
           const header = target.closest("section.group")?.querySelector<HTMLElement>(".project");
           if (header) {
             let nextTop = offsetIn(header, box);
