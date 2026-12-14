@@ -41,7 +41,7 @@ import threading
 import time
 
 from app_transport import Client, free_port, png, wait_for
-from fixtures import build, omp_extension  # noqa: E402
+from fixtures import build, omp_extension, strangers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / 'fixtures/media/tiny.mp4'
@@ -249,7 +249,8 @@ def main():
             client.close()
             client, _ = connect()
 
-            agent = wait_for(lambda: next((a for a in cli('list')['agents']
+            agent = wait_for(lambda: next((a for a in strangers.mine(cli('list')['agents'],
+                                                                     lambda a: a['provider'] == 'omp')
                                            if a['state'] in ('idle', 'input')), None),
                              'OMP did not become ready', timeout=60)
             key = agent['process_key']
