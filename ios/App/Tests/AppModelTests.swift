@@ -2890,19 +2890,15 @@ extension AppModelTests {
         XCTAssertEqual(model.draft("t-thinking"), "Kept across the switch")
     }
 
-    /// Simple mode's project header names the workers its chats run on, as the full one does:
-    /// a project on one worker marks none of its rows, so the header is where it shows.
-    func testSimpleProjectHeadersNameTheirWorkers() async throws {
+    /// A project's header names no host: its chats' rows each end with theirs.
+    func testSimpleProjectHeadersNameNoWorkers() async throws {
         let model = await fleetModel()
         let section = try XCTUnwrap(model.state.tree().sections.first { model.workerNames($0.topics) == ["vm"] })
-        // The same header with no chats names no worker: the mark is what it adds.
         var bare = section
         bare.rows = []
-        let mark = Self.drawn(WorkerMark(workers: model.workerMarks(section.topics)).environment(model)).width
-        XCTAssertGreaterThan(mark, 5, "vm's icon")
         let named = Self.drawn(SimpleProjectHeader(section: section).environment(model)).width
         let unnamed = Self.drawn(SimpleProjectHeader(section: bare).environment(model)).width
-        XCTAssertEqual(named - unnamed, mark + 6, accuracy: 1, "the header draws the worker mark")
+        XCTAssertEqual(named, unnamed, accuracy: 1, "the header draws no worker mark")
     }
 
     /// The size a view draws at, as it would take it with all the room it wants.

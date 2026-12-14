@@ -72,7 +72,7 @@ final class VendettaUITests: XCTestCase {
     }
 
     /// Whether a member's rows show beneath `count` managers, scrolling the home list from its
-    /// top: each names the others, and its managers may be a screen or more apart.
+    /// top: each names its manager, and its managers may be a screen or more apart.
     func beneath(_ app: XCUIApplication, _ rows: XCUIElementQuery, count: Int) -> Bool {
         let list = app.collectionViews.firstMatch
         for _ in 0..<15 where !app.buttons["topic-master"].isHittable { list.swipeDown(velocity: .fast) }

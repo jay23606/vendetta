@@ -995,8 +995,15 @@ struct ChatListRow: View {
         } else {
             // A button rather than a link on the phone too: no disclosure chevron.
             RouteLink(route: .topic(topic.id), button: true) { row }
+                .accessibilityLabel(spoken)
                 .accessibilityIdentifier("topic-\(topic.id)")
         }
+    }
+
+    /// Its title; beneath a manager, whose team it is listed in, as the row no longer says it.
+    private var spoken: String {
+        guard let manager = ancestors.last.flatMap({ model.listing.topics[$0] }) else { return title }
+        return "\(title), in \(manager.title)'s team"
     }
 }
 
