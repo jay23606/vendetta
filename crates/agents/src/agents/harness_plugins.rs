@@ -317,6 +317,12 @@ pub fn stopping() {
     }
 }
 
+/// Whether the worker is stopping ([`stopping`]): a read that would wait on
+/// something outside the worker answers without it.
+pub fn is_stopping() -> bool {
+    REGISTRY.lock().unwrap().stopping
+}
+
 /// `plugin` exited: its harnesses are down.
 pub fn exited(plugin: &str) {
     let mut registry = REGISTRY.lock().unwrap();

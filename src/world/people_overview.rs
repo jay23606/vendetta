@@ -345,3 +345,62 @@ fn people_overview_shows_each_person_their_address_and_how_to_connect() {
         "{refused:#}"
     );
 }
+
+/// A person's endpoint that takes the connection and never answers, as one
+/// whose worker is stopping does: the overview asks every such endpoint at
+/// once and answers well inside a stop's patience (it once took 3 s each,
+/// and a stop waited on it).
+#[test]
+fn people_overview_never_waits_long_on_endpoints_that_do_not_answer() {
+    let (dir, instance) = super::worker::folders("admin");
+    let state = instance.run(vendetta_protocol::state_directory);
+    private(&state);
+    let names = ["ana", "boris", "cleo", "dana", "eve"];
+    // Bound, listening, never accepting: a connect succeeds and a read waits.
+    let silent: Vec<std::net::TcpListener> = names
+        .iter()
+        .map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+        .collect();
+    let people: Vec<Value> = names
+        .iter()
+        .zip(&silent)
+        .map(|(name, listener)| {
+            let port = listener.local_addr().unwrap().port();
+            json!({"name": name, "port": port, "public_url": format!("wss://host.example.ts.net:{port}/v1"),
+                   "state": "ready", "created": "2026-11-22T00:00:00Z", "display_name": name, "master": false})
+        })
+        .collect();
+    std::fs::write(
+        state.join("instances.json"),
+        json!({ "instances": people }).to_string(),
+    )
+    .unwrap();
+    let path = dir.path().to_path_buf();
+    let config = format!(
+        "[people]\nmaster = false\n{}exposes = true\n",
+        super::worker_agents::scripted_plugin(&instance, &path)
+    );
+    let worker = Worker::start_in(instance, &path, Some(dir), &config, None).unwrap();
+    let owner = worker.owner();
+    // The people's links come up a moment after the worker.
+    wait("people are available", || {
+        worker
+            .as_agent(&owner, "people_overview", json!({}))
+            .is_ok()
+    });
+    let started = std::time::Instant::now();
+    let listed = worker
+        .as_agent(&owner, "people_overview", json!({}))
+        .unwrap();
+    let took = started.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(1),
+        "people_overview took {took:?}"
+    );
+    let listed = listed["people"].as_array().unwrap();
+    assert_eq!(listed.len(), names.len(), "{listed:?}");
+    assert!(
+        listed.iter().all(|person| person["status"] == "offline"),
+        "{listed:?}"
+    );
+}
