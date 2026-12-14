@@ -165,28 +165,30 @@ export function Project({ project }: { project: string }) {
             <Search size={15} aria-hidden />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))} placeholder={`Search ${project}`} aria-label={`Search ${project}`} />
           </span>
-          <nav className="shortcuts-row" aria-label="Project shortcuts">
-            {state.personalHub && !simple && (
-              <a className="project-shortcut" href={`#/tasks/${encodeURIComponent(project)}`}>
-                <ListChecks size={18} aria-hidden />
-                <span>Tasks</span>
-                {tasks > 0 && <> <span className="project-shortcut__count">{tasks}</span></>}
-              </a>
-            )}
-            {!sharedBy && !simple && (
-              <a className="project-shortcut" href={`#/schedules/${encodeURIComponent(project)}`}>
-                <CalendarClock size={18} aria-hidden />
-                <span>Schedules</span>
-                {schedules > 0 && <> <span className="project-shortcut__count">{schedules}</span></>}
-              </a>
-            )}
-            {newHere && (
-              <button type="button" className="project-shortcut project-shortcut--new" onClick={newHere}>
-                <Plus size={18} aria-hidden />
-                <span>New agent</span>
-              </button>
-            )}
-          </nav>
+          {((state.personalHub && !simple) || (!sharedBy && !simple) || newHere) && (
+            <nav className="shortcuts-row" aria-label="Project shortcuts">
+              {state.personalHub && !simple && (
+                <a className="project-shortcut" href={`#/tasks/${encodeURIComponent(project)}`}>
+                  <ListChecks size={18} aria-hidden />
+                  <span>Tasks</span>
+                  {tasks > 0 && <> <span className="project-shortcut__count">{tasks}</span></>}
+                </a>
+              )}
+              {!sharedBy && !simple && (
+                <a className="project-shortcut" href={`#/schedules/${encodeURIComponent(project)}`}>
+                  <CalendarClock size={18} aria-hidden />
+                  <span>Schedules</span>
+                  {schedules > 0 && <> <span className="project-shortcut__count">{schedules}</span></>}
+                </a>
+              )}
+              {newHere && (
+                <button type="button" className="project-shortcut project-shortcut--new" onClick={newHere}>
+                  <Plus size={18} aria-hidden />
+                  <span>New agent</span>
+                </button>
+              )}
+            </nav>
+          )}
           {!simple && files.map((file) => <ProjectFileCard key={file.folder} file={file} onConfirm={setConfirm} />)}
           {placed.length > 0 && (
             <section className="project-group" aria-label={simple ? "Chats" : "Agents"}>

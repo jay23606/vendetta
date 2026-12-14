@@ -26,12 +26,13 @@ test("on a fleet every chat names where it runs, search finds it by that, and sa
   await user.keyboard("vm");
   await within(search).findByText("Checkout copy");
   await user.keyboard("{Escape}");
-  // Two acme-art.shop projects: one on vm, one on desk.
+  // Two acme-art.shop projects: one on vm, one on desk; project headers carry no host icons.
   const shops = screen.getAllByRole("region", { name: "acme-art.shop" }).filter((el) => el.closest(".sidebar"));
   expect(shops).toHaveLength(2);
-  const on = (name: string) => shops.find((shop) => within(shop.querySelector<HTMLElement>(".project")!).queryByRole("img", { name }));
-  expect(on("On vm")).toBeTruthy();
-  const here = on("On desk")!;
+  for (const shop of shops) expect(shop.querySelector(".project .worker-mark")).toBeNull();
+  const on = (title: string) => shops.find((shop) => within(shop).queryByText(title));
+  expect(on("Checkout copy")).toBeTruthy();
+  const here = on("Product photos")!;
   expect(here).toBeTruthy();
   // Folding one leaves the other open, after a reload too.
   await user.click(within(here).getByRole("button", { name: "Hide acme-art.shop's agents" }));
@@ -40,7 +41,7 @@ test("on a fleet every chat names where it runs, search finds it by that, and sa
   await reloadApp();
   await waitFor(() => expect(rows("Checkout copy").length).toBeGreaterThan(0));
   expect(rows("Product photos")).toHaveLength(0);
-  // The header says it in full.
+  // The header carries the host icon at the title line's end.
   await user.click(rows("Checkout copy")[0].querySelector<HTMLElement>(".row__link")!);
-  await waitFor(() => expect(document.querySelector(".chat__head .chat__place")).toHaveTextContent(/^vm$/));
+  await waitFor(() => expect(document.querySelector(".chat__head .chat__name .row__host")).toHaveAccessibleName("On vm"));
 });

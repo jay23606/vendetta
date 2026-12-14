@@ -44,11 +44,11 @@
 .project-page {
   max-width: 780px;
   margin: 0 auto;
-  padding: var(--space-md) var(--space-lg) var(--space-2xl);
+  padding: var(--space-xs) var(--space-lg) var(--space-2xl);
   display: grid;
   /* One column no wider than the screen: no card or row widens the page past it. */
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-lg);
+  gap: var(--space-md);
 }
 /* A project's shortcuts as plain words in a row, as on iOS: a count is a small badge only when there is any; New agent sits at the right. */
 .shortcuts-row {

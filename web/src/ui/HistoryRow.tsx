@@ -1,11 +1,11 @@
 // An exited or live conversation in History, and the History list.
 import { Bookmark, BookmarkOff, MessageSquareText, MoreHorizontal, Play, Flame, Infinity as Lasting, Trash2 } from "lucide-react";
-import { useEffect } from "react";
-import { sandboxDown, stateLabel } from "../kit/models";
+import { useEffect, useMemo } from "react";
+import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
-import { isManager, memberTags } from "../kit/teams";
+import { memberTags } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, SandboxMark, MutedMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ProjectBar, ProviderIcon } from "./common";
+import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ProjectBar } from "./common";
 import { useSwipeActions } from "./touch";
 import { SharedMark } from "./Sharing";
 import { groupTitle } from "../kit/sharing";
@@ -13,12 +13,15 @@ import { highlight } from "./TopicRow";
 import { deleteConfirmation, withManagerItems } from "./chatActions";
 
 export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
-  const live = useApp((s) => !!entry.topic && !!s.state.topics[entry.topic]);
+  const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
+  const live = !!topicObj;
+  const simple = useApp((s) => s.simple);
+  const awayOn = useApp((s) => unreachableWorker(topicObj, s.endpoints));
+  const place = useMemo(() => (awayOn || !topicObj ? undefined : topicPlace(topicObj)), [awayOn, topicObj]);
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
-  const avatar = useApp((s) => (entry.topic && s.state.topics[entry.topic] ? s.state.topics[entry.topic].avatar : entry.avatar));
-  const manager = useApp((s) => isManager(entry.topic ? s.state.topics[entry.topic] : undefined));
+  const avatar = topicObj ? topicObj.avatar : entry.avatar;
   // The Master's conversation is never the owner's to keep.
-  const master = useApp((s) => !!entry.topic && !!s.state.topics[entry.topic]?.master);
+  const master = !!topicObj?.master;
   // A chat keeps and deletes by its chat; an entry without one by its conversation key.
   const chat = live ? entry.topic : undefined;
   const deleting = useApp((s) => s.deleting.has(chat ?? entry.conversationKey));
@@ -61,7 +64,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
   });
   return (
     <div
-      className={cx("row", "row--history", entry.exited && "is-exited", deleting && "is-deleting", swipe.className)}
+      className={cx("row", "row--history", entry.exited && "is-exited", entry.muted && "is-muted", deleting && "is-deleting", swipe.className)}
       aria-busy={deleting ? true : undefined}
       ref={swipe.ref}
       style={swipe.style}
@@ -73,7 +76,14 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
     >
       {swipe.layer}
       <button type="button" className="row__link" onClick={open} disabled={!!deleting || (!entry.exited && !live)} title={entry.exited ? "Resume this conversation" : live ? "Open its chat" : "No chat in the app"}>
-        <ChatMark state={entry.state} avatar={avatar} team={manager} topic={live ? entry.topic : undefined} dim={entry.exited || sandboxDown(entry.sandbox)} />
+        <ChatMark
+          state={entry.state}
+          name={entry.title}
+          avatar={avatar}
+          provider={!simple ? entry.provider : undefined}
+          muted={entry.muted}
+          dim={entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
+        />
         <span className="row__body">
           <span className="row__top">
             <span className="row__title">{highlight(entry.title, query)}</span>
@@ -85,8 +95,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
             </span>
             <span className="row__end">
               {entry.state === "starting" && <span className="row__state">{stateLabel.starting}</span>}
-              {/* At the line's end, as a chat row's. */}
-              {entry.muted && <MutedMark className="row__muted" />}
+              <RowHost place={place} away={awayOn} sandbox={topicObj?.sandbox ?? entry.sandbox} />
             </span>
           </span>
           <span className="row__bottom">
@@ -94,11 +103,6 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
               {/* A sandbox is named after its project: its badge stands where the project would. */}
               <ProjectBar project={entry.shared ? groupTitle({ name: entry.project, sharedBy: entry.shared.by }) : entry.project} small className="row__bar" />
               {entry.sandbox ? <SandboxMark sandbox={entry.sandbox} /> : <span className="row__project">{highlight(entry.project, query)}</span>}
-              {entry.provider && (
-                <span className="row__provider">
-                  <ProviderIcon provider={entry.provider} />
-                </span>
-              )}
               {/* Its manager on this line, so the name keeps the first. */}
               <TeamTags topic={live ? entry.topic : undefined} opens className="row__lead" />
             </span>

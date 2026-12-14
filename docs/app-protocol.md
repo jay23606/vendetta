@@ -236,8 +236,7 @@ Events (`type`):
   Clients name where a chat's agent runs, its place, from `worker` and `sandbox`: before the
   folder on its row (beside its name without one) `WORKER`, `WORKER/SANDBOX`, or `SANDBOX`, and
   in its header and details `WORKER · sandbox SANDBOX`, which search matches too (the kit's
-  `place`). Off a coordinator a host's own chat names no place. A project's header names
-  the workers of its chats while they run on more than one.
+  `place`). Off a coordinator a host's own chat names no place.
   `shared` `{by,state}`, only for a chat of a project another person shares (see
   [Shares](#shares)): `by` their display name, `state` `linked` or `unreachable` (the
   last state reported, and no input). A shared project is full access: the chat works as
@@ -522,7 +521,7 @@ heard from the coordinator: while its link is down, every other worker reads `un
 A `workers` event carries the whole list again whenever it changes, as a worker links or
 drops off or its icon changes.
 
-Clients show each chat's worker at a glance by its icon, on its row and in its header, with
+Clients show each chat's worker at a glance by its icon, at its row's right-most end and in its header, with
 the worker's name on hover (web) or long press (iOS); Settings → Workers lists each worker
 with its name, OS, and icon. `workers {request, action: "set_icon", args: {id, icon}}`
 (`icon` null for the default) replies `workers_result {request, ok, message?, reason?}`,

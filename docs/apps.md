@@ -42,7 +42,8 @@ host's icon (dimmed when out of reach or its sandbox is down). A ring around the
 shows its state in the state's colour, and a small chip at its bottom corner its harness's
 logo. A muted chat's picture is dimmed. Its menu and its chat hold the rest. A chat's top
 bar shows its avatar the same way, its host at the end of its name, and below, its state
-and, for a manager, its team's counts by state.
+and, for a manager, its team's counts by state. On the web, opening a chat from Cmd+K scrolls its project to the top
+of the list with the chat below it, and Cmd+K lists chats that aren't muted first.
 
 On the iPhone and iPad, the home screen's and a project's options sit behind one round
 button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
