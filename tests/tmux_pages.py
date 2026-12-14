@@ -569,10 +569,10 @@ with tempfile.TemporaryDirectory(prefix='vendetta-pages-') as temp:
 
         # Narrow, one lane shows at a time under tabs; Right switches it.
         tmux('resize-window', '-t', chooser, '-x', '80', '-y', '40')
-        wait_for(lambda: 'Pages first' not in screen() or 'Pages second' not in screen(),
-                 'narrow, the overview still shows every lane')
-        narrow = screen()
-        assert 'Needs you 1' in narrow and 'Working 1' in narrow, narrow
+        # Redrawn whole: a capture mid-redraw holds only its last lines.
+        narrow = wait_for(lambda: (shown := screen()) and ('Pages first' not in shown or 'Pages second' not in shown)
+                          and 'Needs you 1' in shown and 'Working 1' in shown and shown,
+                          'narrow, the overview did not show one lane under its tabs')
         key('Down')
         shown = screen()
         key('Right')
