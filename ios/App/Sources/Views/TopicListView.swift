@@ -34,9 +34,6 @@ struct TopicListView: View {
     @AppStorage("collapsedProjects") private var collapsedRaw = ""
     /// Managers whose teams are folded, one per line, remembered across launches.
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
-    /// Chats of exited agents show too; searching always finds them.
-    @AppStorage(TopicListView.showExitedKey) private var showExited = false
-    static let showExitedKey = "showExited"
     /// Chats a project shows here before "See all"; 0 shows them all.
     @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
     /// The width a project's label has, the same for every project, measured.
@@ -649,7 +646,6 @@ struct TopicListView: View {
 /// Search, title, tabs, toolbar, and refresh for the home screen.
 struct TopicListChrome: ViewModifier {
     @Environment(AppModel.self) private var model
-    @AppStorage(TopicListView.showExitedKey) private var showExited = false
     @Binding var query: String
     @Binding var scope: SearchScope
     @Binding var searchActive: Bool
