@@ -56,11 +56,16 @@ test("declutters header and rows and keeps live+exited unified", async () => {
     return h!;
   });
   expect(head.querySelector(".chat-mark .q-mark__ring.tone-ask")).not.toBeNull();
+  expect(head.querySelector(".chat-mark .q-mark__chip")).not.toBeNull();
   expect(head.querySelector(".team-tag--manager")).toBeNull();
   expect(head.querySelector(".chat__project")).toBeNull();
   expect(head.querySelector(".chat__update")).toBeNull();
   expect(head.querySelector(".chat__worker")).toBeNull();
-  expect(head.querySelector(".chat__place")?.textContent).toContain("desk");
+  expect(head.querySelector(".chat__name .row__host")).toHaveAccessibleName(/desk/);
+  expect(head.querySelector("p > .state-dot")).toBeNull();
+  expect(head.querySelector("p .provider-icon")).toBeNull();
+  expect(head.querySelector("p .q-counts")).not.toBeNull();
+  expect(head.querySelector(".chat__state")?.textContent).toBe("Question waiting");
 
   // Manager with team working + pending update: green ring + "1" badge on More button.
   const docsLead = await waitFor(() => {

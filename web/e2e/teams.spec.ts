@@ -49,7 +49,12 @@ test("a manager's chat header draws its row's avatar, state ring and all, and it
   await open(page, "#/topic/t13");
   const head = page.locator(".chat__head");
   await expect(head.locator(".chat-mark .q-mark__ring")).toBeVisible();
+  await expect(head.locator(".chat-mark.is-muted")).toBeVisible();
   await expect(head.locator(".team-tag--manager")).toHaveCount(0);
+  // Manager header subtitle keeps state word (or team counts for managers), dropping duplicate icons.
+  await expect(head.locator("p > .state-dot")).toHaveCount(0);
+  await expect(head.locator("p .provider-icon")).toHaveCount(0);
+  await expect(head.locator("p .q-counts")).toBeVisible();
   // The bell sits at the line's end, right of the name and its tag.
   const bell = head.locator(".chat__name .muted-mark");
   await expect(bell).toBeVisible();

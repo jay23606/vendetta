@@ -893,6 +893,18 @@ export class AppStore {
     writeLocal("visits", this.visits);
   }
 
+  /** Set when a chat is opened from the Cmd+K palette so the sidebar scrolls its project header to the top. */
+  jumped?: { topic: string; seq: number };
+  private jumpSeq = 0;
+
+  /** Opens a chat from the Cmd+K palette, unfolding its project/team and marking it for top-aligned scroll. */
+  openFromSwitcher(topic: string) {
+    this.reveal(topic);
+    this.jumped = { topic, seq: ++this.jumpSeq };
+    this.show({ kind: "topic", topic });
+    this.changed();
+  }
+
   /** Unfolds the chat list where it lists a chat: its projects and every team above it. */
   reveal(topic: string) {
     if (!this.state.topics[topic]) return;

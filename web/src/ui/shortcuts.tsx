@@ -566,12 +566,13 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
     onClose();
     if (pick.kind === "resume") return onConfirm(resumeConfirmation(pick.entry));
     if (pick.kind === "hit") {
-      store.show({ kind: "topic", topic: pick.hit.topic });
+      if (pick.hit.topic) store.openFromSwitcher(pick.hit.topic);
+      else store.show({ kind: "topic", topic: pick.hit.topic });
       return focusComposerSoon(true);
     }
     const choice = pick.choice;
     if (choice.kind === "project") return store.show({ kind: "project", project: choice.title });
-    store.show({ kind: "topic", topic: choice.topic.id });
+    store.openFromSwitcher(choice.topic.id);
     focusComposerSoon(true);
   };
   const optionId = (i: number) => `switcher-option-${i}`;

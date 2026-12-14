@@ -700,7 +700,7 @@ test("a sandbox agent carries its sandbox's badge in its project's header, chat,
   const head = () => screen.getByRole("main", { name: "Pantry sync" }).querySelector<HTMLElement>(".chat__head")!;
   await waitFor(() => expect(badge(head(), "Sandbox groceries, unreachable")).toBeInTheDocument());
   await mock("/sandbox?name=groceries&state=running");
-  await waitFor(() => expect(badge(head(), "Sandbox groceries")).toBeInTheDocument());
+  await waitFor(() => expect(badge(head(), "On sandbox groceries")).toBeInTheDocument());
   // Its project's own page names the project already: the row leaves the badge out.
   go("#/project/groceries");
   const listed = () => all(".row", screen.getByRole("main", { name: "groceries" })).find((r) => r.textContent?.includes("Pantry sync"));
@@ -751,7 +751,7 @@ test("Team model & effort says so when Vendetta lists no providers, and Try agai
 
 test("providers show as their own marks in the chat's header and the new chat's provider choice", async () => {
   const { user } = await openApp("#/topic/t1");
-  const header = screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__title")!;
+  const header = screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .chat-mark")!;
   await waitFor(() => expect(within(header).getByRole("img", { name: "Claude" })).toHaveAttribute("data-provider", "claude"));
   await user.click(screen.getAllByRole("button", { name: "New agent" })[0]);
   const chip = () => newChat().getByRole("button", { name: /^Provider: / });

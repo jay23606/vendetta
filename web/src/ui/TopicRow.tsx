@@ -3,10 +3,9 @@ import { Check } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentState, type Topic, sandboxDown, simpleSandbox, topicPlace, unreachableWorker, simpleState } from "../kit/models";
-import { COUNTED_STATES } from "../kit/projects";
 import { type TeamFold, count } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, type StateCount, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, teamStateCounts, useManagerColor } from "./common";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -70,15 +69,6 @@ function TeamRails({ topic, chain, open, depth }: { topic: string; chain: string
 function TeamRail({ manager, level = 0, start = false }: { manager: string; level?: number; start?: boolean }) {
   const color = useManagerColor(manager);
   return <span className={cx("team-rail", start && "is-start", ...colored(color))} style={{ ...colorStyle(color), "--level": level } as React.CSSProperties} aria-hidden />;
-}
-
-/** Group a team's member states into per-state counts, ordered like project header counts. */
-function teamStateCounts(states: readonly AgentState[]): StateCount[] {
-  const byState = new Map<AgentState, number>();
-  for (const state of states) byState.set(state, (byState.get(state) ?? 0) + 1);
-  return [...COUNTED_STATES, "exited" as const]
-    .filter((state) => byState.has(state))
-    .map((state) => ({ state, count: byState.get(state)! }));
 }
 
 /**

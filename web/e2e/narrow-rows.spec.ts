@@ -131,6 +131,9 @@ test("collapsed projects sit tightly together without host icons, and See all op
   await expect(seeAll).toHaveText(/^\s*See all \d+ agents$/);
   await seeAll.click();
   await expect(page).toHaveURL(/#\/project\/vendetta$/);
+  const projectHead = (await page.locator(".screen--project .screen__head").boundingBox())!;
+  const projectAgents = (await page.locator('.screen--project .project-group[aria-label="Agents"] h2').boundingBox())!;
+  expect(projectAgents.y - (projectHead.y + projectHead.height)).toBeLessThan(120);
   // Collapse two adjacent project groups and verify their vertical gap is compact.
   const firstGroup = page.locator('.sidebar section.group[aria-label="peak-coach"]');
   const secondGroup = page.locator('.sidebar section.group[aria-label="groceries"]');

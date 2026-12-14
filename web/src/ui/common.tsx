@@ -8,6 +8,7 @@ import { belowButton } from "../kit/press";
 import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
 import { memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
+import { COUNTED_STATES } from "../kit/projects";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
 import { type ReceivedShare, groupTitle } from "../kit/sharing";
@@ -1012,6 +1013,15 @@ export function StateGlyph({ state, size = 10, mono = false }: { state: AgentSta
 export interface StateCount {
   state: AgentState;
   count: number;
+}
+
+/** Group agent states into ordered per-state counts matching project header summaries. */
+export function teamStateCounts(states: readonly AgentState[]): StateCount[] {
+  const byState = new Map<AgentState, number>();
+  for (const state of states) byState.set(state, (byState.get(state) ?? 0) + 1);
+  return [...COUNTED_STATES, "exited" as const]
+    .filter((state) => byState.has(state))
+    .map((state) => ({ state, count: byState.get(state)! }));
 }
 
 /** Mono numbers beside their glyphs, both in the state's tone; exited stays grey. */

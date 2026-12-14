@@ -751,6 +751,17 @@ function Dock({ personalHub, openTasks, onNewAgent, simple }: { personalHub: boo
   );
 }
 
+/** Distance in layout pixels from the top of `root` to `el`, ignoring WAAPI transforms. */
+function offsetIn(el: HTMLElement, root: HTMLElement): number {
+  let y = 0;
+  let at: HTMLElement | null = el;
+  while (at && at !== root && root.contains(at)) {
+    y += at.offsetTop;
+    at = at.offsetParent as HTMLElement | null;
+  }
+  return y;
+}
+
 export function Sidebar() {
   const personalHub = useApp((s) => s.state.personalHub);
   const link = useApp((s) => s.link);
@@ -814,7 +825,12 @@ export function Sidebar() {
     return group && !topic.master ? groupTitle(group) : "";
   });
   const lastShown = useRef<string>(undefined);
+  const jumpSeq = useApp((s) => s.jumped?.seq ?? 0);
+  const jumpedTopic = useApp((s) => s.jumped?.topic);
+  const lastJump = useRef(0);
   useEffect(() => {
+    const isJump = jumpSeq !== lastJump.current && (!jumpedTopic || jumpedTopic === shownTopic);
+    if (isJump && tab !== "chats") setTab("chats");
     if (shownTopic && placeOf === undefined) return;
     if (shownTopic) {
       lastShown.current = shownTopic;
@@ -829,11 +845,24 @@ export function Sidebar() {
         // A phone's list is hidden while a chat is open.
         if (!box || !box.getClientRects().length) return;
         const target = shownProject
-          ? box.querySelector(`.project[data-project="${CSS.escape(shownProject)}"]`)
+          ? box.querySelector<HTMLElement>(`.project[data-project="${CSS.escape(shownProject)}"]`)
           : chatId
-            ? (box.querySelector(".row.is-selected") ?? box.querySelector(`.row[data-flip="${CSS.escape(chatId)}"], .row[data-flip$="/${CSS.escape(chatId)}"]`))
+            ? (box.querySelector<HTMLElement>(".row.is-selected") ?? box.querySelector<HTMLElement>(`.row[data-flip="${CSS.escape(chatId)}"], .row[data-flip$="/${CSS.escape(chatId)}"]`))
             : null;
         if (!target) return;
+        if (isJump) {
+          lastJump.current = jumpSeq;
+          const header = target.closest("section.group")?.querySelector<HTMLElement>(".project");
+          if (header) {
+            let nextTop = offsetIn(header, box);
+            const targetBottom = offsetIn(target, box) + target.offsetHeight;
+            if (targetBottom - nextTop > box.clientHeight) nextTop = targetBottom - box.clientHeight + 8;
+            box.scrollTop = Math.max(0, nextTop);
+          } else {
+            box.scrollTop = Math.max(0, offsetIn(target, box));
+          }
+          return;
+        }
         const outer = box.getBoundingClientRect();
         const inner = target.getBoundingClientRect();
         if (inner.top < outer.top) box.scrollTop += inner.top - outer.top - 8;
@@ -842,7 +871,7 @@ export function Sidebar() {
     });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownTopic, shownProject, placeOf, layout, tab, route.kind, simple]);
+  }, [shownTopic, shownProject, placeOf, layout, tab, route.kind, simple, jumpSeq, jumpedTopic]);
   const more = useMenu();
   const online = link.kind === "online";
   useEffect(() => {

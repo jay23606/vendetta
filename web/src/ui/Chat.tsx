@@ -1,5 +1,5 @@
 // One conversation: its messages, the bars beneath them, and the composer.
-import { isManager } from "../kit/teams";
+import { above, isManager } from "../kit/teams";
 import { ArrowDown, ArrowUpRight, ArrowLeftRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Share2, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
@@ -13,7 +13,7 @@ import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, LimitedWords, StateGlyph, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, PlaceMark, SandboxMark, Menu, ProviderIcon, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, WorkerMark, cx, separator, useMenu } from "./common";
+import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, teamStateCounts, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -152,7 +152,8 @@ function HistoryUnread({ topic, state, above }: { topic: string; state: Wire.Top
  * `beside`: a chat beside a page, with Open chat and, with `onClose`, a way to hide it.
  */
 export function Chat({ topic, inspector, inspectorRoom = inspector, command, beside }: { topic?: string; inspector: boolean; inspectorRoom?: boolean; command?: "column"; beside?: { onClose?: () => void } }) {
-  const info = useApp((s) => (topic ? s.view.topics[topic] : undefined));
+  const state = useApp((s) => s.view);
+  const info = topic ? state.topics[topic] : undefined;
   // Its start until the agent is ready; a chat Create replied with that has not arrived yet starts as one.
   const startView = useStartView(info?.start);
   const awaited = useApp((s) => !!topic && !info && s.opening.has(topic));
@@ -201,6 +202,14 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Simple mode: messages and replies, in-between responses folded, no thinking or tool calls.
   const simple = useApp((s) => s.simple);
   const foldResponses = useApp((s) => s.foldResponses) || simple;
+  const teamCounts = useMemo(() => {
+    if (!topic || !info || !isManager(info) || simple) return [];
+    return teamStateCounts(
+      Object.values(state.topics)
+        .filter((t) => t.id !== topic && above(state, t.id).includes(topic))
+        .map((t) => t.state),
+    );
+  }, [topic, info, simple, state]);
   const showThinking = useApp((s) => s.showThinking) && !simple;
   const showToolCalls = useApp((s) => s.showToolCalls) && !simple;
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
@@ -673,15 +682,20 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       }}
     >
       <header className="chat__head">
-        {/* The avatar its row draws: its state ring and picture/initials. */}
-        <ChatMark name={name} master={info?.master} state={info && simple ? simpleState(info.state) : info?.state} avatar={info?.avatar} dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")} />
+        {/* The avatar its row draws: state ring, picture/initials, bottom-right harness chip, muted picture dim. */}
+        <ChatMark
+          name={name}
+          master={info?.master}
+          state={info && simple ? simpleState(info.state) : info?.state}
+          avatar={info?.avatar}
+          provider={!simple ? provider : undefined}
+          muted={info?.muted}
+          dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")}
+        />
         <div className="chat__title">
           <div className="chat__name" ref={nameRow}>
             <h1 ref={title}>{name}</h1>
             {!tagBelow && <TeamTags topic={topic} opens className="chat__tag" />}
-            {/* Its place below names the sandbox. */}
-            <SandboxMark sandbox={simple ? simpleSandbox(info?.sandbox) : info?.sandbox} named={false} />
-            {away && <WorkerMark workers={[away]} unreachable symbol={false} />}
             <SharedMark shared={shared} />
             <DeclaredMark declared={info?.declared} />
             {info?.reloadPending && (
@@ -690,30 +704,27 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               </span>
             )}
             {busy && <Spinner size={13} label={busy} className="chat__busy" />}
-            {/* The muted mark keeps the line's end. */}
-            {info?.muted && <MutedMark className="chat__muted" />}
+            <span className="chat__end">
+              {info?.muted && <MutedMark className="chat__muted" />}
+              <RowHost place={place} away={away} sandbox={simple ? simpleSandbox(info?.sandbox) : info?.sandbox} />
+            </span>
           </div>
           <p>
             {tagBelow && <TeamTags topic={topic} opens className="chat__tag line-tag" />}
             {info ? (
               <>
                 {/* Simple says only that the agent works or needs you; ready and not running look alike.
-                    For a manager whose team is working, its avatar's green team badge says it. */}
+                    For a manager whose team is working, its green ring and team counts say it. */}
                 {away ? (
                   <span className="chat__state">Unreachable</span>
                 ) : info.start ? (
                   <StartStatus start={info.start} className="chat__state" />
                 ) : !(simple && simpleState(info.state) === "idle") && !(isManager(info) && !simple && info.state === "team_working") && (
-                  <>
-                    <StateGlyph state={simple ? simpleState(info.state) : info.state} size={8} />
-                    <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : simple && info.state === "starting" ? "Starting…" : stateLabel[simple ? simpleState(info.state) : info.state]}</span>
-                  </>
+                  <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : simple && info.state === "starting" ? "Starting…" : stateLabel[simple ? simpleState(info.state) : info.state]}</span>
                 )}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
-                {place && <PlaceMark place={place} symbol={place.sandbox} className="chat__place" />}
-                {/* The provider as its mark, as iOS's header shows it. */}
-                {provider && !simple && <ProviderIcon provider={provider} className="chat__provider" />}
+                {teamCounts.length > 0 && <GlyphCounts counts={teamCounts} />}
                 {shared ? <span className="chat__shared">Shared by {shared.by}</span> : sharedWith(info.shares) && <span className="chat__shared">{sharedWith(info.shares)}</span>}
               </>
             ) : (

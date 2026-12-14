@@ -41,7 +41,7 @@ test("on a fleet every chat names where it runs, search finds it by that, and sa
   await reloadApp();
   await waitFor(() => expect(rows("Checkout copy").length).toBeGreaterThan(0));
   expect(rows("Product photos")).toHaveLength(0);
-  // The header says it in full.
+  // The header carries the host icon at the title line's end.
   await user.click(rows("Checkout copy")[0].querySelector<HTMLElement>(".row__link")!);
-  await waitFor(() => expect(document.querySelector(".chat__head .chat__place")).toHaveTextContent(/^vm$/));
+  await waitFor(() => expect(document.querySelector(".chat__head .chat__name .row__host")).toHaveAccessibleName("On vm"));
 });
