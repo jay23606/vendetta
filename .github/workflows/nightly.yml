@@ -148,6 +148,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo udevadm trigger --name-match=vhost-vsock || true
+          # Ubuntu's AppArmor profile for passt writes its PID file only under the usual runtime
+          # folder; a test's VMs keep theirs in the test's own.
+          if [ -e /etc/apparmor.d/usr.bin.passt ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.bin.passt
+            sudo ln -sf /etc/apparmor.d/usr.bin.passt /etc/apparmor.d/disable/
+          fi
           mkdir -p "$HOME/.local/bin"
           gh release download --repo cloud-hypervisor/cloud-hypervisor -D "$HOME/.local/bin" \
             -p cloud-hypervisor-static -p ch-remote-static
