@@ -622,6 +622,15 @@ fn reset_times_match(a: &[LimitWindow], b: &[LimitWindow]) -> Option<bool> {
     Some(off <= SLACK_MS)
 }
 
+fn plans_equal_non_empty(a: Option<&str>, b: Option<&str>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return false;
+    };
+    let ta = plan_tokens(a);
+    let tb = plan_tokens(b);
+    !ta.is_empty() && ta == tb
+}
+
 fn same_account(a: &AccountReading, b: &AccountReading) -> bool {
     if a.source != b.source || a.person_label != b.person_label {
         return false;
@@ -637,7 +646,13 @@ fn same_account(a: &AccountReading, b: &AccountReading) -> bool {
     if !plans_compatible(a.plan.as_deref(), b.plan.as_deref()) {
         return false;
     }
-    reset_times_match(&a.limits, &b.limits).unwrap_or(true)
+    match reset_times_match(&a.limits, &b.limits) {
+        Some(matched) => matched,
+        None => {
+            (a.limits.is_empty() && b.limits.is_empty())
+                || plans_equal_non_empty(a.plan.as_deref(), b.plan.as_deref())
+        }
+    }
 }
 
 fn next_claude_identity(
@@ -737,7 +752,58 @@ fn merge_claude_reading(accounts: &mut Vec<ClaudeAccount>, reading: AccountReadi
     sort_claude_accounts(accounts);
 }
 
-fn group_claude_accounts(readings: Vec<AccountReading>) -> Vec<ClaudeAccount> {
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct ReadingOrder {
+    source_rank: u8,
+    person_label: Option<String>,
+    missing_account_hash: bool,
+    account_hash: Option<u128>,
+    missing_org_hash: bool,
+    org_hash: Option<u128>,
+    missing_plan: bool,
+    plan: Vec<String>,
+    no_limits: bool,
+    limits: Vec<(Option<u64>, Option<i64>, String)>,
+    harnesses: Vec<String>,
+}
+
+fn reading_sort_key(reading: &AccountReading) -> ReadingOrder {
+    let source_rank = match reading.source {
+        AccountSource::Own => 0,
+        AccountSource::Coordinator => 1,
+        AccountSource::Person => 2,
+    };
+    let plan = reading
+        .plan
+        .as_deref()
+        .map(plan_tokens)
+        .filter(|tokens| !tokens.is_empty());
+    let mut limits: Vec<_> = reading
+        .limits
+        .iter()
+        .map(|l| (l.window_minutes, l.resets_at_ms, l.name.clone()))
+        .collect();
+    limits.sort();
+    let mut harnesses = reading.harnesses.clone();
+    harnesses.sort();
+    ReadingOrder {
+        source_rank,
+        person_label: reading.person_label.clone(),
+        missing_account_hash: reading.account_key.account_hash.is_none(),
+        account_hash: reading.account_key.account_hash,
+        missing_org_hash: reading.account_key.org_hash.is_none(),
+        org_hash: reading.account_key.org_hash,
+        missing_plan: plan.is_none(),
+        plan: plan.unwrap_or_default(),
+        no_limits: reading.limits.is_empty(),
+        limits,
+        harnesses,
+    }
+}
+
+fn group_claude_accounts(mut readings: Vec<AccountReading>) -> Vec<ClaudeAccount> {
+    // Sort by (account_key, plan) so grouping is independent of agent order.
+    readings.sort_by_key(reading_sort_key);
     let mut accounts = Vec::new();
     for reading in readings {
         merge_claude_reading(&mut accounts, reading);
@@ -1617,5 +1683,137 @@ mod tests {
         assert_eq!(snapshot.claude_accounts[1].label, "Coordinator");
         assert_eq!(snapshot.claude_accounts[1].harnesses, vec!["omp"]);
         assert_eq!(snapshot.claude_accounts[1].limits[0].used_percent, 77.0);
+    }
+
+    #[test]
+    fn second_claude_login_without_limits_stays_separate_from_owner() {
+        let now = 1_800_000_000_000_i64;
+        let reset_own = now + 7_200_000;
+        let agents = json!({
+            "agents": [
+                {"id": "c1", "provider": "claude", "conversation_key": "k:owner"},
+                {"id": "o1", "provider": "omp", "conversation_key": "k:second"}
+            ]
+        });
+        let snapshot = assemble(
+            &agents,
+            None,
+            AgyUsage::default(),
+            |key, _| match key {
+                "k:owner" => Some(json!({
+                    "provider": "claude",
+                    "plan": "max 20x",
+                    "limits": [
+                        {"name": "5-hour", "used_percent": 32.0, "window_minutes": 300, "resets_at_ms": reset_own, "as_of_ms": now - 5_000}
+                    ],
+                    "login": {"provider": "claude", "source": "own"}
+                })),
+                "k:second" => Some(json!({
+                    "provider": "omp",
+                    "model": {"id": "claude-opus-4-6", "name": "Claude Opus", "provider": "anthropic"},
+                    "plan": "max",
+                    "limits": [],
+                    "logins": [{"provider": "claude", "source": "own"}]
+                })),
+                _ => None,
+            },
+            now,
+        );
+        assert_eq!(snapshot.claude_accounts.len(), 2);
+        assert_eq!(snapshot.claude_accounts[0].label, "Owner");
+        assert_eq!(snapshot.claude_accounts[1].label, "Owner 2");
+
+        // Neither having limits still merges when plans are compatible, and equal
+        // non-empty plans also merge without reset times.
+        let bare_a = AccountReading {
+            source: AccountSource::Own,
+            person_label: None,
+            plan: Some("max 20x".into()),
+            harnesses: vec!["Claude Code".into()],
+            account_key: AccountKey::default(),
+            limits: vec![],
+        };
+        let bare_b = AccountReading {
+            plan: Some("max".into()),
+            harnesses: vec!["omp".into()],
+            ..bare_a.clone()
+        };
+        assert!(same_account(&bare_a, &bare_b));
+        let limited_same_plan = AccountReading {
+            limits: vec![LimitWindow {
+                name: "5-hour".into(),
+                scope: None,
+                used_percent: 10.0,
+                window_minutes: Some(300),
+                resets_at_ms: Some(reset_own),
+                as_of_ms: None,
+            }],
+            ..bare_a.clone()
+        };
+        assert!(same_account(&bare_a, &limited_same_plan));
+    }
+
+    #[test]
+    fn claude_grouping_is_independent_of_agent_order() {
+        let now = 1_800_000_000_000_i64;
+        let reset_a = now + 7_200_000;
+        let reset_b = now + 10_800_000;
+        let info_for = |key: &str| match key {
+            "k:acct1" => Some(json!({
+                "provider": "claude",
+                "account_id": "acct-alpha",
+                "plan": "max 20x",
+                "limits": [
+                    {"name": "5-hour", "used_percent": 15.0, "window_minutes": 300, "resets_at_ms": reset_a}
+                ],
+                "login": {"provider": "claude", "source": "own"}
+            })),
+            "k:acct2" => Some(json!({
+                "provider": "claude",
+                "account_id": "acct-beta",
+                "plan": "max 20x",
+                "limits": [
+                    {"name": "5-hour", "used_percent": 65.0, "window_minutes": 300, "resets_at_ms": reset_b}
+                ],
+                "login": {"provider": "claude", "source": "own"}
+            })),
+            "k:unkeyed" => Some(json!({
+                "provider": "omp",
+                "model": {"id": "claude-opus-4-6", "name": "Claude Opus", "provider": "anthropic"},
+                "plan": "max 20x",
+                "limits": [],
+                "logins": [{"provider": "claude", "source": "own"}]
+            })),
+            _ => None,
+        };
+        let forward = assemble(
+            &json!({
+                "agents": [
+                    {"id": "a1", "provider": "claude", "conversation_key": "k:acct1", "sandbox": {"name": "s1"}},
+                    {"id": "a2", "provider": "claude", "conversation_key": "k:acct2", "sandbox": {"name": "s2"}},
+                    {"id": "o1", "provider": "omp", "conversation_key": "k:unkeyed"}
+                ]
+            }),
+            None,
+            AgyUsage::default(),
+            |key, _| info_for(key),
+            now,
+        );
+        let reverse = assemble(
+            &json!({
+                "agents": [
+                    {"id": "a2", "provider": "claude", "conversation_key": "k:acct2", "sandbox": {"name": "s2"}},
+                    {"id": "o1", "provider": "omp", "conversation_key": "k:unkeyed"},
+                    {"id": "a1", "provider": "claude", "conversation_key": "k:acct1", "sandbox": {"name": "s1"}}
+                ]
+            }),
+            None,
+            AgyUsage::default(),
+            |key, _| info_for(key),
+            now,
+        );
+
+        assert_eq!(forward.claude_accounts.len(), 2);
+        assert_eq!(forward.claude_accounts, reverse.claude_accounts);
     }
 }
