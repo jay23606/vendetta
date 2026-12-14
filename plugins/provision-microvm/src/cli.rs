@@ -184,11 +184,11 @@ fn boot_args(arguments: &[String]) -> Result<(PathBuf, String)> {
 fn run_boot(dir: &Path, name: &str) -> Result<i32> {
     let layout = Layout::new(dir);
     let machine = Machine::read(&layout, machine::valid_name(name)?)?;
-    let (hypervisor, passt) = programs(&machine);
+    let (hypervisor, passt_path) = programs(&machine);
     machine::prepare_runtime(&machine)?;
     let mut passt = if machine.network {
         Some(
-            Command::new(&passt)
+            Command::new(&passt_path)
                 .args(["--vhost-user", "--foreground", "--quiet", "--socket"])
                 .arg(machine.passt_socket())
                 .spawn()
@@ -201,6 +201,11 @@ fn run_boot(dir: &Path, name: &str) -> Result<i32> {
         let ready = Instant::now() + PASST_READY;
         while !machine.passt_socket().exists() {
             if let Some(status) = passt.try_wait()? {
+                ensure!(
+                    vhost_user(&passt_path),
+                    "{} has no --vhost-user, which a micro VM's network needs: passt 2024_11_21 or newer",
+                    passt_path.display()
+                );
                 bail!("passt exited before it was ready ({status})");
             }
             if Instant::now() > ready {
@@ -221,6 +226,17 @@ fn run_boot(dir: &Path, name: &str) -> Result<i32> {
         use std::os::unix::process::ExitStatusExt;
         128 + status.signal().unwrap_or(0)
     }))
+}
+
+/// Whether `passt` names `--vhost-user` in its help, as passt from
+/// 2024_11_21 does.
+fn vhost_user(passt: &Path) -> bool {
+    Command::new(passt)
+        .arg("--help")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("--vhost-user"))
 }
 
 /// The VMM and passt `boot` runs: the record's, else `PATH`'s.
