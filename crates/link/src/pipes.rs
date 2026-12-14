@@ -370,6 +370,30 @@ impl Pipes {
         self.spawn_loops(&stream, need_read, need_write);
     }
 
+    /// If opener pipe `s` is still awaiting resume and has never received any
+    /// bytes or peer acks, returns its `(id, target, socket_name)` so the
+    /// caller can re-open it as a fresh `Connect` and call [`Self::finish_resume_open`].
+    pub fn reopen_pending_resume(&self, s: u32) -> Option<(String, String, String)> {
+        let stream = self.streams.lock().unwrap().get(&s).cloned()?;
+        let info = stream.resume.as_ref()?;
+        let state = stream.state.lock().unwrap();
+        if state.pending_resume
+            && !state.shut
+            && !state.suspended
+            && state.tx_acked == 0
+            && state.rx_written == 0
+            && !state.wrote_eof
+        {
+            Some((
+                info.id.clone(),
+                info.target.clone(),
+                info.socket_name.clone(),
+            ))
+        } else {
+            None
+        }
+    }
+
     /// Registers a previously suspended acceptor pipe on `s` and returns our
     /// `(rx_written, wrote_eof)`. Call [`Self::start_resumed_accept`] after
     /// sending `ResumedPipe`.
@@ -1265,6 +1289,51 @@ mod tests {
         assert!(echoed2 == part2, "resumed stream corrupted bytes");
         echo_thread.join().unwrap();
         wait_until("resumed pipes finished", || {
+            pair2.near.is_empty() && pair2.far.is_empty()
+        });
+    }
+
+    #[test]
+    fn reopen_pending_resume_only_when_unstarted() {
+        let pair1 = pair();
+        let (mut client, near_sock) = UnixStream::pair().unwrap();
+        let s1 = pair1
+            .near
+            .open_resumable("pipe-unstarted".into(), "host".into(), "claude.sock".into())
+            .unwrap();
+        pair1.near.start(s1, near_sock);
+        client.write_all(b"POST /v1/messages").unwrap();
+        wait_until("unacked queued", || {
+            pair1
+                .near
+                .streams
+                .lock()
+                .unwrap()
+                .get(&s1)
+                .is_some_and(|st| st.state.lock().unwrap().tx_offset > 0)
+        });
+        pair1.cut.store(true, Ordering::Release);
+        let mut suspended = pair1.near.suspend_all();
+        assert_eq!(suspended.len(), 1);
+
+        let pair2 = pair();
+        let s2 = pair2.near.open_resuming(suspended.pop().unwrap()).unwrap();
+        assert_eq!(
+            pair2.near.reopen_pending_resume(s2),
+            Some(("pipe-unstarted".into(), "host".into(), "claude.sock".into()))
+        );
+        // Once resumed/reopened, pending_resume clears and it cannot reopen again.
+        pair2.far.accept(s2).unwrap();
+        let (far_sock, mut server) = UnixStream::pair().unwrap();
+        pair2.far.start(s2, far_sock);
+        pair2.near.finish_resume_open(s2, 0, false);
+        assert_eq!(pair2.near.reopen_pending_resume(s2), None);
+        let mut buf = [0u8; 32];
+        let n = server.read(&mut buf).unwrap();
+        assert_eq!(&buf[..n], b"POST /v1/messages");
+        drop(client);
+        drop(server);
+        wait_until("reopened pipe finished", || {
             pair2.near.is_empty() && pair2.far.is_empty()
         });
     }

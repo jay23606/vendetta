@@ -245,14 +245,31 @@ impl Link {
     /// proxy target `target`: a pipe of this end's, which the peer joins to
     /// its socket of that name or shuts. Refused, the stream ends.
     pub fn open_pipe(&self, target: &str, socket: &str, stream: UnixStream) -> Result<()> {
-        let (s, id) = if self.resumable_pipes() {
-            let id = vendetta_protocol::process::uuid()?;
-            let s = self
-                .pipes
-                .open_resumable(id.clone(), target.to_owned(), socket.to_owned())?;
-            (s, Some(id))
+        self.try_open_pipe(target, socket, stream)
+            .map_err(|(_, error)| error)
+    }
+
+    /// Like [`Self::open_pipe`], returning `stream` if the link could not send
+    /// the connect line so the caller can wait for a relink and retry.
+    pub fn try_open_pipe(
+        &self,
+        target: &str,
+        socket: &str,
+        stream: UnixStream,
+    ) -> std::result::Result<(), (UnixStream, anyhow::Error)> {
+        let opened = if self.resumable_pipes() {
+            vendetta_protocol::process::uuid().and_then(|id| {
+                let s =
+                    self.pipes
+                        .open_resumable(id.clone(), target.to_owned(), socket.to_owned())?;
+                Ok((s, Some(id)))
+            })
         } else {
-            (self.pipes.open()?, None)
+            self.pipes.open().map(|s| (s, None))
+        };
+        let (s, id) = match opened {
+            Ok(pair) => pair,
+            Err(error) => return Err((stream, error)),
         };
         let told = self.send(&Line::Other(Own::Connect {
             s,
@@ -262,7 +279,7 @@ impl Link {
         }));
         if let Err(error) = told {
             self.pipes.shut(s, None, false);
-            return Err(error);
+            return Err((stream, error));
         }
         self.pipes.start(s, stream);
         Ok(())
@@ -585,6 +602,27 @@ impl Link {
                 self.fail_channel(c, error.as_deref().unwrap_or("Channel closed"));
                 self.channels.reuse(c);
             }
+            Line::Pipe(Pipe::Shut { s, error }) => {
+                if self.resumable_pipes()
+                    && let Some((id, target, socket)) = self.pipes.reopen_pending_resume(s)
+                {
+                    if self
+                        .send(&Line::Other(Own::Connect {
+                            s,
+                            target,
+                            socket,
+                            id: Some(id),
+                        }))
+                        .is_ok()
+                    {
+                        self.pipes.finish_resume_open(s, 0, false);
+                    } else {
+                        self.pipes.shut(s, error, false);
+                    }
+                } else {
+                    self.pipes.receive(Pipe::Shut { s, error });
+                }
+            }
             Line::Pipe(pipe) => self.pipes.receive(pipe),
         }
         Ok(None)
@@ -744,6 +782,17 @@ fn drive_inner<S: Read + Write>(
     let result = (|| -> Result<()> {
         loop {
             if link.suspending.load(Ordering::Acquire) {
+                if stalled.is_none() {
+                    while let Some(line) = lines.try_recv() {
+                        if socket
+                            .write(Message::text(String::from_utf8(line)?))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    let _ = socket.flush();
+                }
                 return Ok(());
             }
             ensure!(!link.closed(), "The link was closed");

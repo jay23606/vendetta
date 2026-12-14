@@ -1106,6 +1106,183 @@ agy = "/bin/false"
         subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
 
 
+def test_steady_load_across_restarts(temp: Path, upstream: Server, no_refresh: Path):
+    environ = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX', 'GIT_'))}
+    timers = {
+        'VENDETTA_TEST_COORDINATOR_POLL_MS': '200',
+        'VENDETTA_TEST_CLAUDE_SOURCES_MS': '200',
+        'VENDETTA_TEST_HANDOVER_MS': '8000',
+        'VENDETTA_TEST_PIPE_TTL_MS': '20000',
+        'VENDETTA_TEST_PROXY_TOLD_MS': '15000',
+    }
+
+    def environment(name: str):
+        env = {
+            **environ,
+            **timers,
+            'XDG_STATE_HOME': str(temp / name / 'state'),
+            'XDG_CONFIG_HOME': str(temp / name / 'config'),
+            'DISABLE_AUTOUPDATER': '1',
+        }
+        (temp / name / 'config/vendetta').mkdir(parents=True, exist_ok=True)
+        return env
+
+    login = temp / 'sc/claude/.credentials.json'
+    login.parent.mkdir(parents=True)
+    proxy.credentials(login, CLAUDE_TOKEN, int(time.time() * 1000) + 8 * 3600 * 1000)
+    coord_env = environment('sc')
+    coord_env['HOME'] = str(temp / 'sc/home')
+    (temp / 'sc/home').mkdir()
+    port = waiting.free_port()
+    url = f'http://127.0.0.1:{port}'
+    (temp / 'sc/config/vendetta/coordinator.toml').write_text(f'''[coordinator]
+listen = "127.0.0.1:{port}"
+
+[plugins.claude-proxy]
+credentials = "{login}"
+claude = "{no_refresh}"
+upstream = "http://127.0.0.1:{upstream.server_address[1]}"
+''')
+
+    coord_log = temp / 'steady-coord.log'
+
+    def start_coordinator():
+        log_f = open(coord_log, 'ab')
+        proc = subprocess.Popen([str(BINARY), 'coordinator', 'run'], env=coord_env, stdout=log_f, stderr=log_f)
+        log_f.close()
+        waiting.wait(
+            lambda: 'Coordinator running' in coord_log.read_text().split('Coordinator: stopping')[-1],
+            lambda: f'coordinator failed to start:\n{coord_log.read_text()[-3000:]}',
+            30,
+        )
+        return proc
+
+    def stop_coordinator(proc: subprocess.Popen):
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=30)
+
+    coord_proc = start_coordinator()
+
+    env = environment('sw')
+    runtime = short_runtime('vsl-')
+    env['XDG_RUNTIME_DIR'] = str(runtime)
+    tmux = str(temp / 'sw/tmux.sock')
+    config = temp / 'sw/worker.toml'
+    env['VENDETTA_CONFIG'] = str(config)
+    config.write_text(owned_worker.tmux_table(tmux))
+    worker_log = temp / 'steady-worker.log'
+    sock_path = temp / 'sw/state/vendetta/coordinator/proxies/claude.sock'
+
+    worker_stack = None
+    try:
+        subprocess.run(
+            ['tmux', '-f', '/dev/null', '-S', tmux, 'new-session', '-d', '-s', 'sl'],
+            env=env,
+            check=True,
+        )
+        worker_stack = contextlib.ExitStack()
+        worker_stack.enter_context(owned_worker.worker(BINARY, tmux, config, env, worker_log))
+        control = owned_worker.Control(env, 'steady-worker')
+        invited = subprocess.run([str(BINARY), 'coordinator', 'invite'], env=coord_env,
+                                 capture_output=True, text=True, check=True, timeout=30)
+        base.cli(env, config, 'coordinator', 'join', url, invited.stdout.strip(), '--name', 'sw')
+        waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked', 'worker did not link', 30)
+        waiting.wait(lambda: sock_path.exists() and count_tokens(sock_path) == 200,
+                     lambda: f'claude.sock not ready:\n{worker_log.read_text()[-2000:]}', 30)
+
+        stop_probe = threading.Event()
+        first_sent = threading.Event()
+        failures: list[str] = []
+        ok_count = 0
+        phase = 'initial'
+        lock = threading.Lock()
+
+        def probe_loop():
+            nonlocal ok_count
+            while not stop_probe.is_set():
+                try:
+                    code, body = proxy.call(
+                        sock_path,
+                        'POST',
+                        '/v1/messages/count_tokens?beta=true',
+                        b'{}',
+                        {'authorization': 'Bearer ssh-placeholder', 'content-type': 'application/json'},
+                    )
+                    if code == 200 and b'input_tokens' in body:
+                        with lock:
+                            ok_count += 1
+                    else:
+                        with lock:
+                            failures.append(f'[{phase}] HTTP {code}: {body[:200]!r}')
+                except Exception as exc:
+                    with lock:
+                        failures.append(f'[{phase}] EXC {type(exc).__name__}: {exc}')
+                first_sent.set()
+
+        threads = [threading.Thread(target=probe_loop, daemon=True) for _ in range(3)]
+        for t in threads:
+            t.start()
+        assert first_sent.wait(timeout=10), 'probe never completed first request'
+
+        def wait_requests(delta: int):
+            with lock:
+                target = ok_count + delta
+            waiting.wait(lambda: ok_count >= target or bool(failures),
+                         f'probe stalled in phase {phase}: ok={ok_count} failures={failures[:3]}', 15)
+
+        wait_requests(15)
+
+        # 1) Restart coordinator while steady load runs.
+        phase = 'coord-restart'
+        stop_coordinator(coord_proc)
+        coord_proc = start_coordinator()
+        waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked',
+                     'worker did not re-link after coordinator restart', 30)
+        wait_requests(15)
+
+        # 2) Restart worker while steady load runs.
+        phase = 'worker-restart'
+        worker_stack.close()
+        worker_stack = contextlib.ExitStack()
+        worker_stack.enter_context(owned_worker.worker(BINARY, tmux, config, env, worker_log))
+        control = owned_worker.Control(env, 'steady-worker')
+        waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked',
+                     'restarted worker did not re-link', 30)
+        wait_requests(15)
+
+        # 3) Restart coordinator AND worker together (round 212/213 scenario).
+        phase = 'both-restart'
+        stop_coordinator(coord_proc)
+        worker_stack.close()
+        coord_proc = start_coordinator()
+        worker_stack = contextlib.ExitStack()
+        worker_stack.enter_context(owned_worker.worker(BINARY, tmux, config, env, worker_log))
+        control = owned_worker.Control(env, 'steady-worker')
+        waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked',
+                     'worker did not re-link after simultaneous restart', 30)
+        wait_requests(15)
+
+        stop_probe.set()
+        for t in threads:
+            t.join(timeout=15)
+
+        if failures:
+            print('--- steady-coord.log ---\n' + (coord_log.read_text(errors='replace')[-3000:] if coord_log.exists() else ''), file=sys.stderr)
+            print('--- steady-worker.log ---\n' + (worker_log.read_text(errors='replace')[-3000:] if worker_log.exists() else ''), file=sys.stderr)
+        assert not failures, (
+            f'steady load had {len(failures)} failures out of {ok_count + len(failures)} requests:\n'
+            + '\n'.join(failures[:20])
+        )
+        print(f'PASS steady load across worker + coordinator restarts: {ok_count}/{ok_count} OK, 0 failures')
+    finally:
+        if worker_stack is not None:
+            worker_stack.close()
+        stop_coordinator(coord_proc)
+        subprocess.run(['tmux', '-S', tmux, 'kill-server'], env=env, capture_output=True)
+        subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
+
+
 def main():
     for binary in (BINARY, PROXY_BIN):
         assert binary.exists(), f'Build first: cargo build --profile itest --locked ({binary.name})'
@@ -1122,6 +1299,7 @@ def main():
             test_failed_ack_keeps_listeners(temp, upstream, no_refresh)
             test_crashloop_past_drain_and_scoped_fallback(temp, upstream, no_refresh)
             test_relay_pipe_handover(temp, upstream, no_refresh)
+            test_steady_load_across_restarts(temp, upstream, no_refresh)
             test_v7_worker_to_v6_coordinator(temp)
         finally:
             upstream.shutdown()

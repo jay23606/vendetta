@@ -33,7 +33,7 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -170,6 +170,7 @@ pub fn folders(told: Vec<Folder>) {
     }
     *WANTED.lock().unwrap() = Some(wanted);
     sync();
+    wake_awaiting();
 }
 
 fn folder(path: &Path) -> Result<()> {
@@ -311,6 +312,21 @@ pub fn watch() {
         });
 }
 
+/// An in-flight connection waiting for the coordinator link or target word,
+/// handed over across a worker restart.
+pub struct AwaitingStream {
+    pub target: String,
+    pub socket: String,
+    pub remaining_ms: u64,
+    pub stream: UnixStream,
+}
+
+/// Listeners and awaiting connections handed over across a worker restart.
+pub struct Handover {
+    pub listeners: Vec<(String, String, PathBuf, UnixListener)>,
+    pub awaiting: Vec<AwaitingStream>,
+}
+
 /// Registers listeners handed over from the previous worker process before [`sync`].
 pub fn adopt(listeners: Vec<(String, String, PathBuf, UnixListener)>) {
     if STOP_SERVING.load(Ordering::Acquire) {
@@ -325,15 +341,27 @@ pub fn adopt(listeners: Vec<(String, String, PathBuf, UnixListener)>) {
     sync();
 }
 
+/// Resumes awaiting connections handed over from the previous worker process.
+pub fn adopt_awaiting(items: Vec<AwaitingStream>) {
+    if STOP_SERVING.load(Ordering::Acquire) {
+        return;
+    }
+    for item in items {
+        let timeout = Duration::from_millis(item.remaining_ms.max(1));
+        await_ready_with(&item.target, &item.socket, item.stream, timeout);
+    }
+}
+
 /// Stops accepting on all mirrored proxy sockets and returns the open listeners
-/// without removing their socket files, for handover across a worker restart.
-pub fn stop_for_handover() -> Vec<(String, String, PathBuf, UnixListener)> {
+/// and any awaiting connections without removing their socket files, for handover
+/// across a worker restart.
+pub fn stop_for_handover() -> Handover {
     STOP_SERVING.store(true, Ordering::Release);
     let drained = std::mem::take(&mut *SERVED.lock().unwrap());
     for listening in drained.values() {
         listening.stop.store(true, Ordering::Release);
     }
-    let mut out = Vec::with_capacity(drained.len());
+    let mut listeners = Vec::with_capacity(drained.len());
     for ((target, socket), mut listening) in drained {
         drop(listening.wake.take());
         if let Some(listener) = listening
@@ -341,14 +369,25 @@ pub fn stop_for_handover() -> Vec<(String, String, PathBuf, UnixListener)> {
             .take()
             .and_then(|thread| thread.join().ok().flatten())
         {
-            out.push((target, socket, listening.path, listener));
+            listeners.push((target, socket, listening.path, listener));
+        }
+    }
+    wake_awaiting();
+    let threads = std::mem::take(&mut *AWAIT_THREADS.lock().unwrap());
+    let mut awaiting = Vec::new();
+    for thread in threads {
+        if let Ok(Some(item)) = thread.join() {
+            awaiting.push(item);
         }
     }
     for (_, (path, listener)) in std::mem::take(&mut *ADOPTED.lock().unwrap()) {
         drop(listener);
         let _ = std::fs::remove_file(path);
     }
-    out
+    Handover {
+        listeners,
+        awaiting,
+    }
 }
 
 vendetta_instance::instance_local! {
@@ -603,31 +642,38 @@ fn accept(
         }
         let link = vendetta_base::link::link().filter(|link| !link.closed());
         let login_socket = !is_git(socket);
-        if link.is_none() && joined() && super::coordinator::linking() {
+        if link.is_none() {
+            if !login_socket {
+                // Unlinked: the client sees its connection end, and tries again later.
+                continue;
+            }
+            if !joined() {
+                refuse_soon(stream, socket, NOT_JOINED);
+                continue;
+            }
             await_ready(target, socket, stream);
             continue;
         }
-        let why = match &link {
-            _ if !login_socket => None,
-            _ if !joined() => Some(NOT_JOINED),
-            None => Some(UNREACHABLE),
-            Some(_) if !claude() => Some(NOT_OFFERED),
-            Some(_) => None,
+        let Some(link) = link else {
+            continue;
         };
-        if let Some(why) = why {
-            refuse_soon(stream, socket, why);
+        if login_socket && !joined() {
+            refuse_soon(stream, socket, NOT_JOINED);
             continue;
         }
-        let Some(link) = link else {
-            // Unlinked: the client sees its connection end, and tries again later.
+        if login_socket && !claude() {
+            refuse_soon(stream, socket, NOT_OFFERED);
             continue;
-        };
+        }
         if login_socket && !told_of(target, socket) {
             await_ready(target, socket, stream);
             continue;
         }
-        if let Err(error) = link.open_pipe(target, socket, stream) {
+        if let Err((stream, error)) = link.try_open_pipe(target, socket, stream) {
             eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
+            if login_socket && joined() {
+                await_ready(target, socket, stream);
+            }
         }
     }
     Some(listener)
@@ -637,12 +683,34 @@ vendetta_instance::instance_local! {
     /// Login connections waiting for the coordinator to link or serve their target.
     static AWAITING: AtomicUsize = AtomicUsize::new(0);
 }
+vendetta_instance::instance_local! {
+    static AWAIT_WAKE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+}
+vendetta_instance::instance_local! {
+    static AWAIT_THREADS: Mutex<Vec<thread::JoinHandle<Option<AwaitingStream>>>> =
+        Mutex::new(Vec::new());
+}
 /// The most that wait at once; the rest are refused at once.
 const MAX_AWAITING: usize = 64;
+
+/// How many login connections are currently waiting for the coordinator link.
+pub fn awaiting() -> usize {
+    AWAITING.load(Ordering::Acquire)
+}
+
+/// Wakes any waiting login connections so they can check the link or hand over.
+pub fn wake_awaiting() {
+    AWAIT_WAKE.1.notify_all();
+}
 
 /// Waits while the link is coming up or the coordinator has not yet told us
 /// about `target`/`socket`, then opens the pipe or refuses with why.
 fn await_ready(target: &str, socket: &str, stream: UnixStream) {
+    let timeout = vendetta_protocol::timer("PROXY_TOLD", Duration::from_secs(30));
+    await_ready_with(target, socket, stream, timeout);
+}
+
+fn await_ready_with(target: &str, socket: &str, mut stream: UnixStream, timeout: Duration) {
     let login_socket = !is_git(socket);
     if AWAITING.fetch_add(1, Ordering::AcqRel) >= MAX_AWAITING {
         AWAITING.fetch_sub(1, Ordering::AcqRel);
@@ -654,53 +722,88 @@ fn await_ready(target: &str, socket: &str, stream: UnixStream) {
     let (target, socket) = (target.to_owned(), socket.to_owned());
     let spawned = vendetta_instance::Builder::new()
         .name("login await".into())
-        .spawn(move || {
-            let deadline =
-                Instant::now() + vendetta_protocol::timer("PROXY_TOLD", Duration::from_secs(10));
-            let mut ready_link = None;
+        .spawn(move || -> Option<AwaitingStream> {
+            let deadline = Instant::now() + timeout;
             let mut why = Some(STARTING);
-            while Instant::now() < deadline {
+            loop {
+                if STOP_SERVING.load(Ordering::Acquire) {
+                    let remaining_ms = deadline
+                        .saturating_duration_since(Instant::now())
+                        .as_millis()
+                        .min(u64::MAX as u128) as u64;
+                    AWAITING.fetch_sub(1, Ordering::AcqRel);
+                    return Some(AwaitingStream {
+                        target,
+                        socket,
+                        remaining_ms,
+                        stream,
+                    });
+                }
+                if Instant::now() >= deadline {
+                    break;
+                }
                 if !joined() {
                     why = Some(NOT_JOINED);
                     break;
                 }
                 if let Some(link) = vendetta_base::link::link().filter(|link| !link.closed()) {
                     if !login_socket {
-                        ready_link = Some(link);
-                        why = None;
-                        break;
-                    }
-                    if !claude() {
+                        match link.try_open_pipe(&target, &socket, stream) {
+                            Ok(()) => {
+                                AWAITING.fetch_sub(1, Ordering::AcqRel);
+                                return None;
+                            }
+                            Err((returned, error)) => {
+                                eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
+                                stream = returned;
+                                why = Some(UNREACHABLE);
+                            }
+                        }
+                    } else if !claude() {
                         why = Some(NOT_OFFERED);
                         break;
+                    } else if told_of(&target, &socket) {
+                        match link.try_open_pipe(&target, &socket, stream) {
+                            Ok(()) => {
+                                AWAITING.fetch_sub(1, Ordering::AcqRel);
+                                return None;
+                            }
+                            Err((returned, error)) => {
+                                eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
+                                stream = returned;
+                                why = Some(UNREACHABLE);
+                            }
+                        }
+                    } else {
+                        why = Some(STARTING);
                     }
-                    if told_of(&target, &socket) {
-                        ready_link = Some(link);
-                        why = None;
-                        break;
-                    }
-                    why = Some(STARTING);
-                } else if !super::coordinator::linking() {
-                    why = Some(UNREACHABLE);
-                    break;
                 } else {
                     why = Some(UNREACHABLE);
                 }
-                thread::sleep(Duration::from_millis(50));
+                let wait = deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(50));
+                if !wait.is_zero() {
+                    let (lock, cv) = &*AWAIT_WAKE;
+                    let guard = lock.lock().unwrap();
+                    let _ = cv.wait_timeout(guard, wait);
+                }
             }
             AWAITING.fetch_sub(1, Ordering::AcqRel);
-            match (why, ready_link) {
-                (None, Some(link)) => {
-                    if let Err(error) = link.open_pipe(&target, &socket, stream) {
-                        eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
-                    }
-                }
-                (Some(why), _) if login_socket => refuse(stream, &login_why(&socket, why)),
-                _ => {}
+            if login_socket && let Some(why) = why {
+                refuse(stream, &login_why(&socket, why));
             }
+            None
         });
-    if spawned.is_err() {
-        AWAITING.fetch_sub(1, Ordering::AcqRel);
+    match spawned {
+        Ok(handle) => {
+            let mut threads = AWAIT_THREADS.lock().unwrap();
+            threads.retain(|thread| !thread.is_finished());
+            threads.push(handle);
+        }
+        Err(_) => {
+            AWAITING.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 
