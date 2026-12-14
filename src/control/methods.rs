@@ -3713,6 +3713,29 @@ impl Control {
         allow_running: bool,
         command: bool,
     ) -> Result<Option<Box<dyn Input>>, InputBlockReason> {
+        self.preflight_inner(id, allow_running, command, None)
+    }
+
+    /// As [`Self::prompt_preflight`], for a caller that will type into the
+    /// pane: acquires its typing lock and clears any dismissible idle blocker
+    /// first.
+    fn typing_preflight(
+        &mut self,
+        id: &str,
+        allow_running: bool,
+        command: bool,
+        typing_lock: &mut Option<vendetta_agents::agents::screen_input::TypingLock>,
+    ) -> Result<Option<Box<dyn Input>>, InputBlockReason> {
+        self.preflight_inner(id, allow_running, command, Some(typing_lock))
+    }
+
+    fn preflight_inner(
+        &mut self,
+        id: &str,
+        allow_running: bool,
+        command: bool,
+        typing_lock: Option<&mut Option<vendetta_agents::agents::screen_input::TypingLock>>,
+    ) -> Result<Option<Box<dyn Input>>, InputBlockReason> {
         let (pane, agent) = self
             .writable(id, allow_running)
             .map_err(InputBlockReason::from_error)?;
@@ -3752,10 +3775,18 @@ impl Control {
                 && inspection
                     .as_ref()
                     .is_some_and(|inspection| inspection.text_supported));
-        // What holds an idle prompt and decides nothing (agy's feedback
-        // survey) is cleared by its harness's key first.
-        if !native {
-            vendetta_agents::agents::dialogs::clear_prompt(&agent, pane.as_ref(), &*self.terminals);
+        // A caller about to type holds the pane's typing lock before touching
+        // or reading past any dismissible prompt blocker (agy's survey).
+        if !native && let Some(lock) = typing_lock {
+            if let Some(pane) = &pane {
+                vendetta_agents::agents::screen_input::ensure_pane_lock(lock, pane);
+            }
+            vendetta_agents::agents::dialogs::clear_prompt(
+                &agent,
+                pane.as_ref(),
+                &*self.terminals,
+                Some(lock),
+            );
         }
         // Typed input with a picker or dialog on screen would go to it, the
         // Enter picking (Codex's model picker, omp's /tree); native input goes.

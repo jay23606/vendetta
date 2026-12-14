@@ -6,7 +6,11 @@
 use crate::agents::discovery::Agent;
 use crate::terminals::terminal::{Input, Pane, Terminal};
 use anyhow::{Result, bail};
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Condvar, Mutex},
+    time::{Duration, Instant},
+};
 use vendetta_harness::native::{InterruptStep, Typed};
 use vendetta_terminal::KeyPress;
 
@@ -50,12 +54,85 @@ pub enum Stop {
     Sent,
 }
 
+/// Per-pane typing locks (`(server, pane_id)`): held from the first key of a
+/// screen interrupt until its `screen-interrupt` thread finishes, and taken by
+/// every path that types into a pane so no prompt, command, dialog answer, or
+/// second interrupt interleaves with `/tasks`, `k`, or `Esc`.
+#[derive(Default)]
+struct PaneLocks {
+    held: Mutex<HashSet<(String, String)>>,
+    freed: Condvar,
+}
+
+vendetta_instance::instance_local! {
+    static PANE_LOCKS: Arc<PaneLocks> = Arc::new(PaneLocks::default());
+}
+
+/// Owned RAII guard for one pane's typing lock; dropping it wakes any waiter.
+pub struct TypingLock {
+    locks: Arc<PaneLocks>,
+    key: (String, String),
+}
+
+impl Drop for TypingLock {
+    fn drop(&mut self) {
+        self.locks
+            .held
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&self.key);
+        self.locks.freed.notify_all();
+    }
+}
+
+fn pane_key(pane: &Pane) -> (String, String) {
+    (pane.server.clone(), pane.id.clone())
+}
+
+/// Acquires `pane`'s typing lock, waiting until any in-flight typing sequence
+/// on the same pane finishes.
+pub fn lock_pane(pane: &Pane) -> TypingLock {
+    let locks = PANE_LOCKS.clone();
+    let key = pane_key(pane);
+    let mut held = locks
+        .held
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    while !held.insert(key.clone()) {
+        held = locks
+            .freed
+            .wait(held)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+    }
+    drop(held);
+    TypingLock { locks, key }
+}
+
+/// Acquires `pane`'s typing lock if no other typing sequence holds it now.
+pub fn try_lock_pane(pane: &Pane) -> Option<TypingLock> {
+    let locks = PANE_LOCKS.clone();
+    let key = pane_key(pane);
+    let inserted = locks
+        .held
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(key.clone());
+    inserted.then(|| TypingLock { locks, key })
+}
+
+/// Acquires `pane`'s typing lock into `slot` if not already held by the caller.
+pub fn ensure_pane_lock(slot: &mut Option<TypingLock>, pane: &Pane) {
+    if slot.is_none() {
+        *slot = Some(lock_pane(pane));
+    }
+}
+
 /// Interrupts `agent` as its harness reads its screen, step by step. Only
 /// the first key is typed before this returns, so no caller waits on a stop
 /// that kills background tasks one by one; the steps after it run on their
-/// own thread until its harness reads nothing running, and one that cannot
-/// finish is logged with what was left running. A screen whose first step
-/// types nothing refuses the stop.
+/// own thread until its harness reads nothing running, holding the pane's
+/// typing lock until it finishes. A screen whose first step types nothing, or
+/// a pane already locked by another typing sequence, refuses the stop.
 pub fn interrupt(
     agent: &Agent,
     pane: &Pane,
@@ -65,8 +142,35 @@ pub fn interrupt(
     let Some(link) = harness(agent).filter(|_| crate::agents::dialogs::in_tmux(Some(pane))) else {
         return Ok(Stop::Leaves);
     };
+    let Some(lock) = try_lock_pane(pane) else {
+        return Ok(Stop::Refused(
+            "the pane is busy with another key sequence".into(),
+        ));
+    };
     let step_of = move |screen: &str| link.get().interrupt_step(screen).ok().flatten();
-    let screen = host.capture(pane, 0)?;
+    let (id, pane) = (
+        format!("{} pid {}", agent.provider.as_str(), agent.pid),
+        pane.clone(),
+    );
+    interrupt_locked(
+        id,
+        lock,
+        move || host.capture(&pane, 0),
+        step_of,
+        input,
+        (INTERRUPT_WAIT, STEP_WAIT, POLL),
+    )
+}
+
+fn interrupt_locked(
+    id: String,
+    lock: TypingLock,
+    capture: impl Fn() -> Result<String> + Send + 'static,
+    step_of: impl Fn(&str) -> Option<InterruptStep> + Send + 'static,
+    input: Box<dyn Input>,
+    waits: (Duration, Duration, Duration),
+) -> Result<Stop> {
+    let screen = capture()?;
     let Some(step) = step_of(&screen) else {
         return Ok(Stop::Leaves);
     };
@@ -76,20 +180,17 @@ pub fn interrupt(
         InterruptStep::Key { .. } | InterruptStep::Submit { .. } => {}
     }
     type_step(&*input, &step)?;
-    let (id, pane) = (
-        format!("{} pid {}", agent.provider.as_str(), agent.pid),
-        pane.clone(),
-    );
     vendetta_instance::Builder::new()
         .name("screen-interrupt".into())
         .spawn(move || {
+            let _lock = lock;
             let left = finish(
                 screen,
                 step,
-                || host.capture(&pane, 0),
+                capture,
                 step_of,
                 |step| type_step(&*input, step),
-                (INTERRUPT_WAIT, STEP_WAIT, POLL),
+                waits,
             );
             if let Err(error) = left {
                 eprintln!("vendetta: interrupting {id} left it running: {error:#}");
@@ -354,5 +455,185 @@ mod tests {
             QUICK,
         );
         assert!(deaf.unwrap_err().to_string().contains("did not answer"));
+    }
+
+    fn test_pane(server: &str, id: &str) -> Pane {
+        Pane {
+            server: server.into(),
+            session: "$0".into(),
+            session_name: "work".into(),
+            managed_project: None,
+            attached: false,
+            activity: 0,
+            window: "@0".into(),
+            window_index: 0,
+            window_name: "agy".into(),
+            window_active: true,
+            id: id.into(),
+            index: 0,
+            active: true,
+            pid: 42,
+            command: "agy".into(),
+            title: "agy".into(),
+            cwd: "/tmp".into(),
+            dead: false,
+            program: None,
+            agents: Vec::new(),
+        }
+    }
+
+    struct LogInput {
+        log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        stage: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Input for LogInput {
+        fn submit(&self, text: &str) -> Result<()> {
+            self.log.lock().unwrap().push(format!("submit:{text}"));
+            Ok(())
+        }
+        fn key(&self, key: KeyPress) -> Result<()> {
+            self.log.lock().unwrap().push(format!("key:{}", key.key));
+            self.stage.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn paste(&self, text: &str) -> Result<()> {
+            self.log.lock().unwrap().push(format!("paste:{text}"));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_pane_typing_lock_is_held_until_screen_interrupt_finishes_and_spares_other_panes() {
+        use std::sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+            mpsc,
+        };
+        let pane_a = test_pane("/tmp/t.sock,1,1,boot", "%1");
+        let pane_b = test_pane("/tmp/t.sock,1,1,boot", "%2");
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let stage = Arc::new(AtomicUsize::new(0));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let screens = ["turn", "task list", "task killed", "idle"];
+        let capture = {
+            let stage = stage.clone();
+            let release = release.clone();
+            let first = AtomicBool::new(true);
+            move || -> Result<String> {
+                if !first.swap(false, Ordering::SeqCst) {
+                    let _ = entered_tx.send(());
+                    let (done, cv) = &*release;
+                    let mut done = done.lock().unwrap();
+                    while !*done {
+                        done = cv.wait(done).unwrap();
+                    }
+                }
+                let out = screens[stage.load(Ordering::SeqCst).min(3)].to_owned();
+                Ok(out)
+            }
+        };
+        let lock = try_lock_pane(&pane_a).expect("initial pane lock");
+        let stop = interrupt_locked(
+            "agy pid 42".into(),
+            lock,
+            capture,
+            |screen| {
+                Some(match screen {
+                    "turn" => key("escape"),
+                    "task list" => key("k"),
+                    "task killed" => key("escape"),
+                    _ => InterruptStep::Done,
+                })
+            },
+            Box::new(LogInput {
+                log: log.clone(),
+                stage,
+            }),
+            (
+                Duration::from_secs(5),
+                Duration::from_millis(20),
+                Duration::from_millis(1),
+            ),
+        )
+        .unwrap();
+        assert_eq!(stop, Stop::Sent);
+
+        // Wait until the background screen-interrupt thread is actively running.
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            try_lock_pane(&pane_a).is_none(),
+            "same pane stays locked while screen-interrupt runs"
+        );
+        assert!(
+            try_lock_pane(&pane_b).is_some(),
+            "another pane is not blocked by pane A's lock"
+        );
+
+        let (waiter_started_tx, waiter_started_rx) = mpsc::channel();
+        let waiter_acquired = Arc::new(AtomicBool::new(false));
+        let waiter = {
+            let pane_a = pane_a.clone();
+            let log = log.clone();
+            let waiter_acquired = waiter_acquired.clone();
+            std::thread::spawn(move || {
+                waiter_started_tx.send(()).unwrap();
+                let _guard = lock_pane(&pane_a);
+                waiter_acquired.store(true, Ordering::SeqCst);
+                log.lock().unwrap().push("submit:follow-up".into());
+            })
+        };
+        waiter_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            !waiter_acquired.load(Ordering::SeqCst),
+            "typed send waits until screen-interrupt finishes"
+        );
+
+        // Let the screen-interrupt thread finish /tasks, k, Esc.
+        *release.0.lock().unwrap() = true;
+        release.1.notify_all();
+        waiter.join().unwrap();
+
+        let recorded = log.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            ["key:escape", "key:k", "key:escape", "submit:follow-up"]
+        );
+        // Once both finish, the lock is free again.
+        assert!(try_lock_pane(&pane_a).is_some());
+    }
+
+    #[test]
+    fn a_refused_or_delegated_interrupt_releases_the_pane_lock_at_once() {
+        let pane = test_pane("/tmp/t.sock,1,1,boot", "%9");
+        for step in [
+            None,
+            Some(InterruptStep::Done),
+            Some(InterruptStep::Stuck {
+                reason: "draft".into(),
+            }),
+        ] {
+            let lock = try_lock_pane(&pane).unwrap();
+            let result = interrupt_locked(
+                "agy pid 9".into(),
+                lock,
+                || Ok("screen".into()),
+                move |_| step.clone(),
+                Box::new(LogInput {
+                    log: Default::default(),
+                    stage: Default::default(),
+                }),
+                QUICK,
+            )
+            .unwrap();
+            assert_ne!(result, Stop::Sent);
+            assert!(
+                try_lock_pane(&pane).is_some(),
+                "lock released immediately when no thread spawned"
+            );
+        }
     }
 }

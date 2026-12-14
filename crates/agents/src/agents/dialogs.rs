@@ -93,11 +93,21 @@ pub fn settled_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) 
 /// Clears what holds the agent's idle prompt before input is typed, by the
 /// key its harness names for that screen, one that decides nothing for the
 /// owner (agy's feedback survey: `0` skips it); waits until its screen holds
-/// nothing. Whether a key was pressed.
-pub fn clear_prompt(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> bool {
+/// no clearable prompt. Whether a key was pressed.
+pub fn clear_prompt(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+    typing_lock: Option<&mut Option<crate::agents::screen_input::TypingLock>>,
+) -> bool {
+    if !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts {
+        return false;
+    }
     let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
         return false;
     };
+    let mut own_lock = None;
+    crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane);
     let clear_key = |screen: &str| {
         crate::agents::harness_link::link(agent.provider.as_str())
             .ok()?
@@ -106,23 +116,40 @@ pub fn clear_prompt(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> 
             .ok()
             .flatten()
     };
-    let Some(key) = host
-        .capture(pane, 0)
-        .ok()
-        .and_then(|screen| clear_key(&screen))
-    else {
-        return false;
-    };
-    if host
-        .pin(pane)
-        .and_then(|input| input.key(press(&key)))
-        .is_err()
-    {
+    clear_prompt_with(
+        || host.capture(pane, 0).ok(),
+        clear_key,
+        || host.pin(pane).ok(),
+        CLOSE_WAIT,
+        Duration::from_millis(100),
+    )
+}
+
+fn clear_prompt_with(
+    capture: impl Fn() -> Option<String>,
+    clear_key: impl Fn(&str) -> Option<String>,
+    pin: impl FnOnce() -> Option<Box<dyn crate::terminals::terminal::Input>>,
+    wait: Duration,
+    poll: Duration,
+) -> bool {
+    if capture().and_then(|screen| clear_key(&screen)).is_none() {
         return false;
     }
-    let deadline = Instant::now() + CLOSE_WAIT;
-    while pane_blocker(agent, Some(pane), host).is_some() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(100));
+    let Some(input) = pin() else {
+        return false;
+    };
+    // Re-read right after pinning so a survey that closed meanwhile never
+    // takes a stray key into the prompt box.
+    let Some(key) = capture().and_then(|screen| clear_key(&screen)) else {
+        return false;
+    };
+    if input.key(press(&key)).is_err() {
+        return false;
+    }
+    let deadline = Instant::now() + wait;
+    while capture().is_some_and(|screen| clear_key(&screen).is_some()) && Instant::now() < deadline
+    {
+        std::thread::sleep(poll);
     }
     true
 }
@@ -304,6 +331,13 @@ pub fn answer(
     dialog_id: &str,
     choice: &DialogChoice,
 ) -> Result<Outcome> {
+    let _typing_lock = match pane.filter(|_| in_tmux(pane)) {
+        Some(pane) => match crate::agents::screen_input::try_lock_pane(pane) {
+            Some(lock) => Some(lock),
+            None => return Ok(Outcome::Refused("not_on_screen")),
+        },
+        None => None,
+    };
     let read = || {
         open_dialog(agent, start, pane, host)
             .ok()
@@ -398,10 +432,13 @@ pub fn close_panel(
     start: &str,
     pane: Option<&Pane>,
     host: &dyn Terminal,
+    typing_lock: Option<&mut Option<crate::agents::screen_input::TypingLock>>,
 ) -> Result<Option<String>> {
     let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
         return Ok(None);
     };
+    let mut own_lock = None;
+    crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane);
     let panel = || match pane_blocker(agent, Some(pane), host) {
         Some(Blocker::Panel { name }) => Some(name),
         _ => None,
@@ -617,5 +654,144 @@ mod tests {
             remember_unclosed(&format!("{i:032}"));
         }
         assert!(!unclosed(&open.id), "only the newest are kept");
+    }
+
+    #[test]
+    fn clear_prompt_rechecks_before_pressing_and_stops_when_clear_key_leaves() {
+        use std::sync::{Arc, Mutex};
+        struct RecordingInput(Arc<Mutex<Vec<String>>>);
+        impl crate::terminals::terminal::Input for RecordingInput {
+            fn submit(&self, _: &str) -> Result<()> {
+                Ok(())
+            }
+            fn key(&self, key: KeyPress) -> Result<()> {
+                self.0.lock().unwrap().push(key.key);
+                Ok(())
+            }
+            fn paste(&self, _: &str) -> Result<()> {
+                Ok(())
+            }
+        }
+
+        // Survey disappears between initial read and post-pin re-read: no key typed.
+        let keys = Arc::new(Mutex::new(Vec::new()));
+        let screens = Mutex::new(vec!["prompt", "survey"]);
+        assert!(!clear_prompt_with(
+            || screens.lock().unwrap().pop().map(str::to_owned),
+            |s| (s == "survey").then(|| "0".into()),
+            || Some(Box::new(RecordingInput(keys.clone()))),
+            Duration::from_secs(6),
+            Duration::from_millis(1),
+        ));
+        assert!(keys.lock().unwrap().is_empty());
+
+        // After pressing, if survey closes (even if another blocker shows), wait ends at once.
+        let keys = Arc::new(Mutex::new(Vec::new()));
+        let screens = Mutex::new(vec!["other-blocker", "survey", "survey"]);
+        let started = Instant::now();
+        assert!(clear_prompt_with(
+            || screens.lock().unwrap().pop().map(str::to_owned),
+            |s| (s == "survey").then(|| "0".into()),
+            || Some(Box::new(RecordingInput(keys.clone()))),
+            Duration::from_secs(6),
+            Duration::from_millis(1),
+        ));
+        assert_eq!(*keys.lock().unwrap(), ["0"]);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn answer_refuses_when_pane_typing_lock_is_held() {
+        struct NeverHost;
+        impl Terminal for NeverHost {
+            fn socket(&self) -> &std::path::Path {
+                std::path::Path::new("/tmp/t.sock")
+            }
+            fn server_key(&self) -> Result<String> {
+                unreachable!()
+            }
+            fn panes(&self) -> Result<Vec<Pane>> {
+                unreachable!()
+            }
+            fn sessions(&self) -> Result<(String, Vec<crate::terminals::terminal::Session>)> {
+                unreachable!()
+            }
+            fn capture(&self, _: &Pane, _: u32) -> Result<String> {
+                panic!("must not capture while pane typing lock is held")
+            }
+            fn screen(&self, _: &Pane) -> Result<crate::terminals::terminal::Screen> {
+                unreachable!()
+            }
+            fn pane_viewers(&self, _: &Pane) -> Result<String> {
+                unreachable!()
+            }
+            fn input_revision(&self, _: &str, _: &str) -> Result<String> {
+                unreachable!()
+            }
+            fn input_revisions(&self) -> String {
+                unreachable!()
+            }
+            fn pin(&self, _: &Pane) -> Result<Box<dyn crate::terminals::terminal::Input>> {
+                panic!("must not pin while pane typing lock is held")
+            }
+            fn launch_project(
+                &self,
+                _: &crate::terminals::terminal::LaunchDestination<'_>,
+            ) -> Result<String> {
+                unreachable!()
+            }
+            fn place(
+                &self,
+                _: &str,
+                _: crate::terminals::terminal::LaunchDestination<'_>,
+                _: &[&str],
+            ) -> Result<crate::terminals::terminal::LaunchReceipt> {
+                unreachable!()
+            }
+            fn master_receipt(
+                &self,
+                _: &crate::terminals::terminal::TerminalRef,
+            ) -> Result<crate::agents::master_start::Receipt> {
+                unreachable!()
+            }
+        }
+        let agent: Agent = serde_json::from_value(serde_json::json!({
+            "provider": "agy", "title": "", "pid": 1, "session_id": "", "state": "input",
+            "question_pending": false, "detail": "", "updated_ms": 1, "source": "hook", "cwd": "/tmp"
+        }))
+        .unwrap();
+        let pane = Pane {
+            server: "/tmp/t.sock,1,1,boot".into(),
+            session: "$0".into(),
+            session_name: "work".into(),
+            managed_project: None,
+            attached: false,
+            activity: 0,
+            window: "@0".into(),
+            window_index: 0,
+            window_name: "agy".into(),
+            window_active: true,
+            id: "%77".into(),
+            index: 0,
+            active: true,
+            pid: 1,
+            command: "agy".into(),
+            title: "agy".into(),
+            cwd: "/tmp".into(),
+            dead: false,
+            program: None,
+            agents: Vec::new(),
+        };
+        let _lock = crate::agents::screen_input::lock_pane(&pane);
+        let outcome = answer(
+            &agent,
+            "1",
+            Some(&pane),
+            &NeverHost,
+            &"d".repeat(32),
+            &DialogChoice::Option(0),
+        )
+        .unwrap();
+        assert_eq!(outcome, Outcome::Refused("not_on_screen"));
     }
 }
