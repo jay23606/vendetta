@@ -183,10 +183,13 @@ final class AppModelTests: XCTestCase {
     func testARefusedPictureStaysFailedUntilReconnect() async throws {
         MockSocket.drawsPictures = true
         MockSocket.picturesWithheld = true
+        // Removing Training coach's picture below changes the mock's world: the next test gets it back.
+        let pictures = (MockSocket.pictures, MockSocket.ownerRemoved)
         defer {
             MockSocket.drawsPictures = false
             MockSocket.picturesWithheld = false
             MockSocket.resumes = false
+            (MockSocket.pictures, MockSocket.ownerRemoved) = pictures
         }
         let model = model()
         model.start()
