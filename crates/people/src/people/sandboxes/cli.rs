@@ -1242,8 +1242,10 @@ pub(super) fn pinned_claude(tag: &str) -> Option<&str> {
 
 /// After an install: the image built again when it is not this install's
 /// (keeping a pinned Claude), then every stopped sandbox on another image
-/// recreated onto it. A running one is named and left alone: its agents may
-/// be working, and only its owner recreates it.
+/// recreated onto it (one whose process is gone counts as stopped). A
+/// running one is named and left alone: its agents may be working, and only
+/// its owner recreates it. A person's left on an old image fails the
+/// refresh, so the admin's `people update` says so.
 fn refresh(context: &Sandboxes) -> Result<()> {
     if context.settings.projects.is_empty() {
         println!("No sandboxes");
@@ -1251,6 +1253,7 @@ fn refresh(context: &Sandboxes) -> Result<()> {
     }
     let images = current_images(context)?;
     let mut failed = Vec::new();
+    let mut old = Vec::new();
     for name in context.settings.projects.keys() {
         let sandbox = context.sandbox(name)?;
         let Some((_, built)) = images.get(&image_runtime(&context.settings, &sandbox)) else {
@@ -1275,14 +1278,28 @@ fn refresh(context: &Sandboxes) -> Result<()> {
                     failed.push(name.clone());
                 }
             }
-            _ => println!(
-                "{name} runs on an old image: recreate it once its agents are done \
-                 (vendetta sandbox recreate {name} --stop)"
-            ),
+            _ => {
+                println!(
+                    "{name} runs on an old image: recreate it once its agents are done \
+                     (vendetta sandbox recreate {name} --stop)"
+                );
+                old.push(name.clone());
+            }
         }
     }
     super::updates::prune(context);
+    refreshed(&failed, &old, vendetta_base::settings::person::is_person())
+}
+
+/// How a refresh ends: failing for any sandbox not recreated, and on a
+/// person's worker for any left on an old image.
+fn refreshed(failed: &[String], old: &[String], person: bool) -> Result<()> {
     ensure!(failed.is_empty(), "Not recreated: {}", failed.join(", "));
+    ensure!(
+        !person || old.is_empty(),
+        "Left on an old image: {} (vendetta sandbox recreate NAME --stop)",
+        old.join(", ")
+    );
     Ok(())
 }
 
@@ -2723,6 +2740,18 @@ fn status_print(entries: &[serde_json::Value]) {
 
 #[cfg(test)]
 mod tests {
+
+    /// A person's refresh that leaves a sandbox on an old image fails, so
+    /// the admin's people update does; the admin's own only says so.
+    #[test]
+    fn a_persons_sandbox_left_on_an_old_image_fails_the_refresh() {
+        let old = vec!["chats".to_owned()];
+        assert!(refreshed(&[], &[], true).is_ok());
+        assert!(refreshed(&[], &old, false).is_ok());
+        let error = refreshed(&[], &old, true).unwrap_err().to_string();
+        assert!(error.contains("chats"), "{error}");
+        assert!(refreshed(&old, &[], false).is_err());
+    }
 
     #[test]
     fn only_a_runtime_refusing_the_images_files_is_checked_again() {
