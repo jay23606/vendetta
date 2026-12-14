@@ -16,6 +16,10 @@ const MAX_TEXT: usize = 1800;
 const FOOTER: &str = "\u{2191}/\u{2193} Navigate";
 /// The slash-command list's footer: the prompt still takes text.
 const COMPLETION: &str = "tab Complete";
+/// agy's feedback survey (launches turn it off: `showFeedbackSurvey`).
+const SURVEY: &str = "How's the CLI experience so far?";
+pub(crate) const SURVEY_SHOWN: &str =
+    "agy's feedback survey holds its prompt: 1-3 answer it, 0 skips it";
 /// What a screen without agy's prompt box reads as: it has not drawn its
 /// prompt yet.
 pub(crate) const STARTING: &str = "Starting";
@@ -40,6 +44,14 @@ pub(crate) fn blocker(screen: &str) -> Option<Blocker> {
     else {
         if let Some(name) = crate::screen::view(&lines) {
             return Some(Blocker::Panel { name });
+        }
+        // Its feedback survey in place of the prompt box, in a turn or after
+        // one: digits answer it, so nothing is typed while it shows; never
+        // Esc, which would end the turn under it.
+        if lines[bottom..].iter().any(|line| line.contains(SURVEY)) {
+            return Some(Blocker::Unknown {
+                text: SURVEY_SHOWN.to_owned(),
+            });
         }
         return crate::screen::parse(&lines)
             .is_none()
@@ -204,6 +216,25 @@ mod tests {
 
     /// agy 1.5.28's start screen: the Auto-mode banner above an empty prompt,
     /// whose placeholder names the mode. Input goes to the prompt.
+    /// agy 1.5.30 at 45 columns: its feedback survey drawn in place of its
+    /// prompt box, mid-turn and after it, holds the screen as itself, never
+    /// a choice to put to the owner, a panel Esc would close, or "Starting".
+    #[test]
+    fn the_feedback_survey_holds_the_prompt() {
+        for screen in [
+            include_str!("screens/n45-survey-working.txt"),
+            include_str!("screens/n45-survey-idle.txt"),
+        ] {
+            assert_eq!(
+                blocker(screen),
+                Some(Blocker::Unknown {
+                    text: SURVEY_SHOWN.into()
+                })
+            );
+            assert_eq!(crate::screen::screen_status(screen), None);
+        }
+    }
+
     #[test]
     fn the_auto_mode_banner_holds_nothing() {
         let screen = format!(

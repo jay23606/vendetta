@@ -6,11 +6,10 @@ Rules for `plugins/harness-agy`: the Antigravity CLI (`agy`).
 
 - Transcripts: `~/.gemini/antigravity-cli/brain/ID/.system_generated/logs/transcript_full.jsonl`.
   They name no workspace or title: those come from `src/index.rs`, agy's SQLite index
-  (`conversation_summaries.db`), opened read-only, waiting at most 200 ms on agy's lock; a
-  missing, locked, or unreadable index reads as no entry. A title lands there after the last
-  transcript write, hence `index_titles`.
+  (`conversation_summaries.db`), read-only, waiting at most 200 ms on agy's lock. A
+  title lands there after the last transcript write, hence `index_titles`.
 - `src/install.rs`: `~/.gemini/config/plugins/vendetta/` (hooks, links into the tools plugin's
-  shared plugin) and the trust in agy's `settings.json` (`trustedWorkspaces`).
+  shared plugin); in agy's `settings.json`, `trustedWorkspaces` and no survey.
 - `src/screen.rs` reads agy's screen for what hooks never say; `src/blocker.rs` reads pickers;
   `screens/` holds real captures the tests read.
 - `src/cached.rs`: `agy usage` and `agy models`, run in the background; while agy's token file
@@ -41,6 +40,7 @@ The owner's rules: change them only when asked; add new ones here.
 - Questions and permission prompts are answered from the screen (`blocker`) by the owner
   alone, by the option's digit; `question_pending` stays false. agy has no permission event, so
   it declares `screen_prompts` (`docs/protocol.md`).
+- Its feedback survey holds sends; never Esc it (ends a turn).
 - An interrupt runs no hook: one mid-step leaves a `CANCELED` record; otherwise the pane read
   makes it idle once the footer shows no turn or task. agy may end a turn idle with a task
   running, so a quiet idle or waiting agent's pane is read every 10 s too.
