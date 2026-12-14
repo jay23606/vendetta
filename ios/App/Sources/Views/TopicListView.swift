@@ -225,6 +225,8 @@ struct TopicListView: View {
         // All agents (live and exited) in the server's order; status dot distinguishes them.
         let tree = listing.tree(filter: titles ? query : "", exited: true, starting: model.resumingTopics)
             .withStatuses(model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups)
+            // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
+            .once(dropEmpty: searching && titles)
         if searching && scope.findsMessages && !found.hits.isEmpty {
             Section("Messages") {
                 ForEach(found.hits) { hit in
@@ -408,6 +410,7 @@ struct TopicListView: View {
         let filter = query.trimmingCharacters(in: .whitespaces)
         let tree = listing.tree(filter: filter, exited: true, starting: model.resumingTopics)
             .withStatuses(model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups)
+            .once(dropEmpty: !filter.isEmpty)
         let sections = SimpleHome.sections(tree, activity: listing.lastActive)
         if let master = tree.master {
             RouteLink(route: .topic(master.id), highlight: false, button: true) {

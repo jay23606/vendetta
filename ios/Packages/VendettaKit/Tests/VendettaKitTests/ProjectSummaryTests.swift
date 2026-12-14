@@ -95,18 +95,37 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertTrue(TreeSection.matches("Docs pass", "pass"))
     }
 
-    /// The projects view counts what entering a project shows, its section: a
-    /// member that runs here under a manager elsewhere counts here, and with
-    /// its manager.
-    func testAMemberCountsWhereItRunsAndWithItsManager() {
+    /// A member that runs in shop under a manager in vendetta: the list shows it once,
+    /// beneath its manager, and the projects count it there alone.
+    func testAMemberBeneathAManagerElsewhereShowsAndCountsOnce() {
         var topics = topics
         topics["lead"] = Topic(id: "lead", title: "Lead", state: .idle, group: "g1", manager: true)
         topics["e"]?.managers = ["lead"]
+        topics["e"]?.manager = true
+        topics["s"] = Topic(id: "s", title: "Sub", state: .running, group: "g2", managers: ["e"])
+        // e manages s in shop; the server lists e beneath lead and at the top of shop, with s beneath each.
         let list = KitChatList.written(
-            master: "m", [("g1", "vendetta", ["lead", " e", "a"]), ("g2", "shop", ["e", "f"])], away: ["e": "lead"], elsewhere: ["e"])
-        let summaries = ProjectSummary.list(tree: tree(list, topics: topics), history: [])
-        XCTAssertEqual(summaries.first { $0.name == "shop" }?.attention, .approval, "the member heads its own project too")
-        XCTAssertEqual(summaries.first { $0.name == "vendetta" }?.attention, .approval)
+            master: "m", [("g1", "vendetta", ["lead", " e", "  s", "a"]), ("g2", "shop", ["e", " s", "f"]), ("g3", "legacy", ["g"])],
+            away: ["e": "lead"], elsewhere: ["e"])
+        let full = tree(list, topics: topics)
+        XCTAssertEqual(full.sections.first { $0.title == "shop" }?.rows.map(\.id), ["e", "f"], "the server's tree has it twice")
+        let once = full.once()
+        XCTAssertEqual(once.sections.map(\.title), ["vendetta", "shop", "legacy"])
+        XCTAssertEqual(once.sections[0].rows.map(\.id), ["lead", "a"])
+        XCTAssertEqual(once.sections[0].topics.map(\.id), ["lead", "e", "s", "a"])
+        XCTAssertEqual(once.sections[1].rows.map(\.id), ["f"], "its row, with its team, leaves shop's top level")
+        XCTAssertEqual(once.sections[2], full.sections[2])
+        XCTAssertEqual(once.once(), once)
+        let summaries = ProjectSummary.list(tree: full, history: [])
+        XCTAssertEqual(summaries.first { $0.name == "vendetta" }?.attention, .approval, "counted with its manager")
+        XCTAssertNotEqual(summaries.first { $0.name == "shop" }?.attention, .approval, "and not in shop too")
+        XCTAssertEqual(summaries.first { $0.name == "shop" }?.chats, ["f"])
+        // A section it empties stays listed, but goes while searching.
+        let alone = KitChatList.written(master: "m", [("g1", "vendetta", ["lead", " e"]), ("g2", "shop", ["e"])], away: ["e": "lead"], elsewhere: ["e"])
+        let emptied = tree(alone, topics: topics)
+        XCTAssertEqual(emptied.once().sections.map(\.title), ["vendetta", "shop"])
+        XCTAssertEqual(emptied.once().sections[1].rows, [])
+        XCTAssertEqual(emptied.once(dropEmpty: true).sections.map(\.title), ["vendetta"])
     }
 }
 

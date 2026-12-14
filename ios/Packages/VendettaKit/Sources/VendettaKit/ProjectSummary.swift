@@ -62,10 +62,11 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
     }
 
     /// Every project, in the tree's order, the server's. `tree` should list
-    /// exited chats, so they count. Each counts its section's chats: what
-    /// entering it shows, its members away from their manager included.
+    /// exited chats, so they count. Each counts its section's chats as the list
+    /// shows them, each once (`Tree.once`): a member beneath a manager in another
+    /// project counts with its manager, not in its own project too.
     public static func list(tree: Tree, history: [HistoryEntry]) -> [ProjectSummary] {
-        tree.sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
+        tree.once().sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
     }
 }
 
