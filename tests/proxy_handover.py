@@ -848,6 +848,264 @@ agy = "/bin/false"
         subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
 
 
+def test_failed_ack_keeps_listeners(temp: Path, upstream: Server, no_refresh: Path):
+    root = temp / 'fa'
+    repo = root / 'repo'
+    repo.mkdir(parents=True)
+    owned_worker.git_repo(repo)
+    state = root / 's'
+    runtime = short_runtime('vfa-')
+    creds = root / '.credentials.json'
+    proxy.credentials(creds, CLAUDE_TOKEN, int(time.time() * 1000) + 8 * 3600 * 1000)
+    tmux_socket = str(root / 'tmux.sock')
+    config = root / 'config.toml'
+    bad_ack_flag = root / 'bad-ack'
+    bad_ack_done = root / 'bad-ack.done'
+    gate_sock = root / 'gate.sock'
+    handover_sock = state / 'vendetta/h-cp.sock'
+    wrapper = root / 'proxy-wrap.sh'
+    wrapper.write_text(f'''#!/bin/sh
+if [ -e "{bad_ack_flag}" ]; then
+    rm -f "{bad_ack_flag}"
+    python3 - <<'PY'
+import array, os, socket, struct
+from pathlib import Path
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect("{handover_sock}")
+hdr = b""
+while len(hdr) < 8:
+    hdr += s.recv(8 - len(hdr))
+mlen, fdc = struct.unpack("<II", hdr)
+meta = b""
+while len(meta) < mlen:
+    meta += s.recv(mlen - len(meta))
+fds = []
+while len(fds) < fdc:
+    want = min(64, fdc - len(fds))
+    _, anc, _, _ = s.recvmsg(1, socket.CMSG_SPACE(want * 4))
+    for lvl, typ, data in anc:
+        if lvl == socket.SOL_SOCKET and typ == socket.SCM_RIGHTS:
+            arr = array.array("i")
+            arr.frombytes(data[:len(data) - (len(data) % arr.itemsize)])
+            fds.extend(arr)
+for fd in fds:
+    os.close(fd)
+# Send a non-ACK byte so sender must NOT mark handover done or drop listeners.
+s.sendall(b"\\x00")
+s.close()
+Path("{bad_ack_done}").write_text("sent")
+PY
+    python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.recv(1)' "{gate_sock}"
+fi
+exec "{PROXY_BIN}" "$@"
+''')
+    wrapper.chmod(0o755)
+
+    def write_cfg(codex_bin: str):
+        config.write_text(
+            owned_worker.tmux_table(tmux_socket)
+            + f'''
+[sandboxes]
+prefix = "vendetta-test-ack-"
+
+[plugins.claude-proxy]
+command = ["{wrapper}"]
+credentials = "{creds}"
+claude = "{no_refresh}"
+upstream = "http://127.0.0.1:{upstream.server_address[1]}"
+codex_auth = "{root / 'no-codex.json'}"
+codex = "{codex_bin}"
+agy_auth = "{root / 'no-agy'}"
+agy = "/bin/false"
+'''
+        )
+
+    write_cfg('/bin/false')
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX'))}
+    env.update(
+        XDG_STATE_HOME=str(state),
+        XDG_RUNTIME_DIR=str(runtime),
+        VENDETTA_CONFIG=str(config),
+        DISABLE_AUTOUPDATER='1',
+        VENDETTA_TEST_PROXY_RESYNC_MS='200',
+        VENDETTA_TEST_HANDOVER_MS='200',
+        VENDETTA_TEST_PROXY_DRAIN_MS='60000',
+    )
+    owned_worker.sandbox_projects(env, {'fixture': repo})
+    sock_path = state / 'vendetta/sandboxes/fixture/claude/claude.sock'
+    log = root / 'worker.log'
+    subprocess.run(['tmux', '-f', '/dev/null', '-S', tmux_socket, 'new-session', '-d', '-s', 'fa', '-c', str(repo)],
+                   env=env, check=True)
+    gate_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    gate_srv.bind(str(gate_sock))
+    gate_srv.listen(4)
+    try:
+        with owned_worker.worker(BINARY, tmux_socket, config, env, log) as worker_proc:
+            waiting.wait(sock_path.exists, lambda: f'No proxy socket:\n{log.read_text()[-3000:]}', 30)
+            old_pid = waiting.wait(lambda: proxy_pids_of(worker_proc.pid), 'proxy pid not found', 15)[0]
+            orig_ino = sock_path.stat().st_ino
+            conn, buf, release = open_gated_stream(sock_path, 'failed-ack')
+
+            bad_ack_flag.write_text('1')
+            write_cfg('/bin/true')
+            control = owned_worker.Control(env, 'failed-ack-proxy')
+            control.call('config_reload', {})
+            held_conn, _ = gate_srv.accept()
+            waiting.wait(bad_ack_done.exists, 'bad-ack probe did not send wrong ack byte', 15)
+
+            # Old proxy rejected the bad ack, kept its listeners, and keeps answering on the same socket.
+            assert count_tokens(sock_path) == 200
+            assert sock_path.stat().st_ino == orig_ino
+            assert Path(f'/proc/{old_pid}').exists()
+
+            # Releasing the wrapper runs the real replacement which sends real ACK and takes over.
+            held_conn.sendall(b'x')
+            held_conn.close()
+            new_pid = waiting.wait(
+                lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
+                'replacement proxy never started after bad-ack gate released',
+                15,
+            )[0]
+            assert sock_path.stat().st_ino == orig_ino, 'socket inode changed across handover'
+            assert count_tokens(sock_path) == 200
+            finish_gated_stream(conn, buf, 'failed-ack', release)
+            waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'old proxy never drained', 15)
+            assert new_pid in proxy_pids_of(worker_proc.pid)
+            print('PASS failed handover ack keeps listeners and serves next valid handover')
+    finally:
+        gate_srv.close()
+        subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], env=env, capture_output=True)
+        subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
+
+
+def test_crashloop_past_drain_and_scoped_fallback(temp: Path, upstream: Server, no_refresh: Path):
+    root = temp / 'cl'
+    repo = root / 'repo'
+    repo.mkdir(parents=True)
+    owned_worker.git_repo(repo)
+    state = root / 's'
+    runtime = short_runtime('vcl-')
+    fake_bin = root / 'bin'
+    fake_bin.mkdir()
+    probe_log = root / 'scope-probe.log'
+    scope_fail_log = root / 'scope-fail.log'
+    fake_systemd_run = fake_bin / 'systemd-run'
+    fake_systemd_run.write_text(f'''#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = "true" ]; then
+        echo probe >> "{probe_log}"
+        exit 0
+    fi
+done
+echo fail >> "{scope_fail_log}"
+exit 1
+''')
+    fake_systemd_run.chmod(0o755)
+
+    creds = root / '.credentials.json'
+    proxy.credentials(creds, CLAUDE_TOKEN, int(time.time() * 1000) + 8 * 3600 * 1000)
+    tmux_socket = str(root / 'tmux.sock')
+    config = root / 'config.toml'
+    crash_flag = root / 'crash-successor'
+    crash_log = root / 'crash-successor.log'
+    wrapper = root / 'proxy-wrap.sh'
+    wrapper.write_text(f'''#!/bin/sh
+if [ -e "{crash_flag}" ]; then
+    echo crash >> "{crash_log}"
+    exit 1
+fi
+exec "{PROXY_BIN}" "$@"
+''')
+    wrapper.chmod(0o755)
+
+    def write_cfg(codex_bin: str):
+        config.write_text(
+            owned_worker.tmux_table(tmux_socket)
+            + f'''
+[sandboxes]
+prefix = "vendetta-test-cl-"
+
+[plugins.claude-proxy]
+command = ["{wrapper}"]
+credentials = "{creds}"
+claude = "{no_refresh}"
+upstream = "http://127.0.0.1:{upstream.server_address[1]}"
+codex_auth = "{root / 'no-codex.json'}"
+codex = "{codex_bin}"
+agy_auth = "{root / 'no-agy'}"
+agy = "/bin/false"
+'''
+        )
+
+    write_cfg('/bin/false')
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX'))}
+    env.update(
+        PATH=f"{fake_bin}:{env.get('PATH', '')}",
+        INVOCATION_ID='vendetta-test-scope',
+        XDG_STATE_HOME=str(state),
+        XDG_RUNTIME_DIR=str(runtime),
+        VENDETTA_CONFIG=str(config),
+        DISABLE_AUTOUPDATER='1',
+        VENDETTA_TEST_PROXY_RESYNC_MS='150',
+        VENDETTA_TEST_HANDOVER_MS='150',
+        VENDETTA_TEST_PROXY_DRAIN_MS='600',
+    )
+    owned_worker.sandbox_projects(env, {'fixture': repo})
+    sock_path = state / 'vendetta/sandboxes/fixture/claude/claude.sock'
+    log = root / 'worker.log'
+    subprocess.run(['tmux', '-f', '/dev/null', '-S', tmux_socket, 'new-session', '-d', '-s', 'cl', '-c', str(repo)],
+                   env=env, check=True)
+    try:
+        with owned_worker.worker(BINARY, tmux_socket, config, env, log) as worker_proc:
+            waiting.wait(sock_path.exists, lambda: f'No proxy socket:\n{log.read_text()[-3000:]}', 30)
+            old_pid = waiting.wait(lambda: proxy_pids_of(worker_proc.pid), 'proxy pid not found', 15)[0]
+            assert probe_log.exists(), 'scopes_work probe never ran'
+            assert scope_fail_log.exists(), 'fake systemd-run never ran to trigger fallback'
+            stat_fields = Path(f'/proc/{old_pid}/stat').read_text().rsplit(')', 1)[1].split()
+            sid = int(stat_fields[3])
+            assert sid == old_pid, f'expected setsid session {old_pid}, got {sid}'
+            assert count_tokens(sock_path) == 200
+            print('PASS scoped spawn failure falls back cleanly to plain setsid')
+
+            orig_ino = sock_path.stat().st_ino
+            conn, buf, release = open_gated_stream(sock_path, 'crashloop')
+            crash_flag.write_text('1')
+            write_cfg('/bin/true')
+            control = owned_worker.Control(env, 'crashloop-proxy')
+            control.call('config_reload', {})
+            started_at = time.monotonic()
+
+            def kept_alive_past_drain() -> bool:
+                crashes = len(crash_log.read_text().splitlines()) if crash_log.exists() else 0
+                if crashes < 2 or time.monotonic() - started_at < 1.5:
+                    assert count_tokens(sock_path) == 200
+                    return False
+                assert count_tokens(sock_path) == 200
+                return True
+
+            waiting.wait(kept_alive_past_drain, 'old proxy stopped serving during crash-loop past PROXY_DRAIN', 15)
+            assert sock_path.stat().st_ino == orig_ino
+            assert Path(f'/proc/{old_pid}').exists(), 'old proxy exited before handover or second SIGTERM'
+            print('PASS crash-looping successor keeps old proxy serving past PROXY_DRAIN cap')
+
+            # Recover successor: handover finishes on same inode, and drain completes once stream ends.
+            crash_flag.unlink()
+            new_pid = waiting.wait(
+                lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
+                'recovered successor never started',
+                15,
+                every=0.05,
+            )[0]
+            assert sock_path.stat().st_ino == orig_ino
+            assert count_tokens(sock_path) == 200
+            finish_gated_stream(conn, buf, 'crashloop', release)
+            waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'old proxy never exited after late drain', 15)
+            assert new_pid in proxy_pids_of(worker_proc.pid)
+    finally:
+        subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], env=env, capture_output=True)
+        subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
+
+
 def main():
     for binary in (BINARY, PROXY_BIN):
         assert binary.exists(), f'Build first: cargo build --profile itest --locked ({binary.name})'
@@ -861,6 +1119,8 @@ def main():
         try:
             test_proxy_restart_handover(temp, upstream, no_refresh)
             test_grace_expiry_and_second_sigterm(temp, upstream, no_refresh)
+            test_failed_ack_keeps_listeners(temp, upstream, no_refresh)
+            test_crashloop_past_drain_and_scoped_fallback(temp, upstream, no_refresh)
             test_relay_pipe_handover(temp, upstream, no_refresh)
             test_v7_worker_to_v6_coordinator(temp)
         finally:
