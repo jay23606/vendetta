@@ -90,6 +90,7 @@ pub(crate) fn command(
         }
         Command::Memory { top, json } => memory(top, json),
         Command::Run { startup_id } => {
+            vendetta_protocol::keep_state_private()?;
             vendetta_protocol::heap::start();
             vendetta_protocol::exit_on_panic();
             let settings = Config::load(config.clone())?;
