@@ -22,6 +22,8 @@ pub(crate) enum ChatAction {
     Master,
     Chats,
     History,
+    Tree,
+    Projects,
     Back,
     SearchChats,
     Switcher,
@@ -155,6 +157,8 @@ const ADDED: &[(ActionId, &[&str])] = &[
 /// The terminal's own actions: ID, label, default keys.
 const TERMINAL: &[(&str, ChatAction, &str, &[&str])] = &[
     ("toggleView", ToggleView, "Switcher or Chats", &["Ctrl+g"]),
+    ("tree", Tree, "Tree layout", &["u"]),
+    ("projects", Projects, "Projects layout", &["p"]),
     (
         "openPane",
         OpenPane,
