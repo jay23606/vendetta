@@ -177,7 +177,7 @@ listen = "{relay_socket}"
         clone = scratch / 'state/vendetta/sandboxes' / name / name
         inside = boxes.enter(container)
         wait(lambda: run([*inside, 'tmux', '-L', 'vendetta', 'has-session', '-t', name],
-                         check=False).returncode == 0, 'the sandbox\'s tmux session')
+                         check=False).returncode == 0, lambda: f'the sandbox\'s tmux session; it is {boxes.state(container)!r}, its log ends:\n{boxes.logs(container)}')
         print('PASS owned sandbox created')
 
         tmux('-f', '/dev/null', 'new-session', '-d', '-s', name, '-x', '160', '-y', '45', '-c', str(repo))
