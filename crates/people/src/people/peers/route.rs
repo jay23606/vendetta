@@ -116,6 +116,20 @@ pub fn route(control: &mut dyn Handle, name: &str, args: &Value) -> Result<Optio
             Ok(Some(result))
         }
         "create_agent" if args["person"].is_string() => create(control, &peers, args).map(Some),
+        // A new agent's first message, to one started in a project shared with
+        // this worker: its sharer delivers it.
+        "deliver_first" => {
+            let Some((person, inner)) = args["agent"].as_str().and_then(peer_identity) else {
+                return Ok(None);
+            };
+            let mut forwarded = args.clone();
+            forwarded["agent"] = json!(inner);
+            let link = link_of(&peers, person)?;
+            let mut result = link.call(&peers, name, forwarded, timeout(name, args))?;
+            wrap(person, &mut result);
+            link.wake_now();
+            Ok(Some(result))
+        }
         "agent_info" | "agent_commands" if args.get("id").is_none() => {
             let Some((person, inner)) = args["conversation_key"].as_str().and_then(peer_identity)
             else {
