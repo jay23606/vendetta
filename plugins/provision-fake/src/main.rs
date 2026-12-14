@@ -277,6 +277,13 @@ impl Fake {
             "--dir".into(),
             "/run/vendetta-link".into(),
         ]);
+        // The image's /etc/gitconfig, its own: a host's (a CI runner has one) is
+        // root's, which no one here may write over.
+        let gitconfig = layer.join("etc/gitconfig");
+        if !gitconfig.exists() {
+            fs::create_dir_all(layer.join("etc"))?;
+            fs::write(&gitconfig, "")?;
+        }
         args.extend([
             "--overlay-src".into(),
             "/etc".into(),
