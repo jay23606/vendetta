@@ -22,6 +22,7 @@ fn on_disk(path: &Path) -> Value {
     serde_json::to_value(StateFile::open(path.to_owned()).unwrap().1.unwrap()).unwrap()
 }
 
+mod agy_sending;
 mod albums;
 mod chats_project;
 mod commits;

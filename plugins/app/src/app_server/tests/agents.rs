@@ -1350,3 +1350,89 @@ fn the_moved_list_comes_before_the_reorder_and_pin_replies() {
     assert_eq!(list["sections"][1]["rows"][0]["band"], "pinned");
     assert_eq!(order(&list)[0], first);
 }
+
+#[test]
+fn set_agent_choice_runs_on_its_own_control_connection() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket_path = directory.path().join("control.sock");
+    let calls = Arc::new(Mutex::new(Vec::<(u64, String, Value)>::new()));
+    let recorded = calls.clone();
+    serve_control(socket_path.clone(), move |connection, method, params| {
+        recorded
+            .lock()
+            .unwrap()
+            .push((connection, method.to_owned(), params.clone()));
+        match method {
+            "agent_info" => Some(Ok(json!({
+                "provider": "agy", "supported": true,
+                "model": {"id": "gemini-4", "name": "Gemini 4", "effort": "high"}
+            }))),
+            "list_agents" => Some(Ok(json!({
+                "agents": [{
+                    "id": format!("a-{connection}"),
+                    "provider": "agy",
+                    "conversation_key": "conv-agy",
+                    "process_key": "conv-agy",
+                    "state": "running",
+                }]
+            }))),
+            "interrupt_agent" => Some(Ok(json!({
+                "id": params["id"],
+                "interrupt_sent": true,
+            }))),
+            "set_agent_choice" => Some(Ok(json!({
+                "id": "a1", "changed": true,
+                "queued": false, "model": "gemini-4", "effort": "medium", "saved": true
+            }))),
+            _ => Some(Err("unexpected".into())),
+        }
+    });
+    let fixture = fixture_with(Some(socket_path.to_str().unwrap()));
+    let mut app = crate::app::App::with_hub(fixture.hub.clone(), fixture.stop.clone());
+    let topic = app.create("✓ project / Agy", None).unwrap().thread.unwrap();
+    std::fs::write(
+        fixture.directory.join("messaging-app-native-owner.json"),
+        json!({"topics":[{"conversation_key":"conv-agy","destination":{"channel":"app","thread":topic}}]}).to_string(),
+    )
+    .unwrap();
+    let (mut socket, _, _) = pair(&fixture);
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"c1","action":"set_choice","args":{"topic":topic,"effort":"medium"}}),
+    );
+    let choice_reply = next_of(&mut socket, "agents_result");
+    assert_eq!(choice_reply["ok"], true, "{choice_reply}");
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"int1","action":"interrupt","args":{"topic":topic}}),
+    );
+    let interrupt_reply = next_of(&mut socket, "agents_result");
+    assert_eq!(interrupt_reply["ok"], true, "{interrupt_reply}");
+    write(
+        &mut socket,
+        json!({"type":"agents","request":"i1","action":"info","args":{"topic":topic}}),
+    );
+    let info_reply = next_of(&mut socket, "agents_result");
+    assert_eq!(info_reply["ok"], true, "{info_reply}");
+
+    let calls = calls.lock().unwrap();
+    let choice_conn = calls
+        .iter()
+        .find(|(_, m, _)| m == "set_agent_choice")
+        .unwrap()
+        .0;
+    let interrupt_conn = calls
+        .iter()
+        .find(|(_, m, _)| m == "interrupt_agent")
+        .unwrap()
+        .0;
+    let info_conn = calls.iter().find(|(_, m, _)| m == "agent_info").unwrap().0;
+    assert_ne!(
+        choice_conn, info_conn,
+        "set_agent_choice must not share the app's shared control connection"
+    );
+    assert_ne!(
+        interrupt_conn, info_conn,
+        "interrupt_agent must not share the app's shared control connection"
+    );
+}

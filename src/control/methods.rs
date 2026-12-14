@@ -3784,6 +3784,29 @@ impl Control {
         allow_running: bool,
         command: bool,
     ) -> Result<Option<Box<dyn Input>>, InputBlockReason> {
+        self.preflight_inner(id, allow_running, command, None)
+    }
+
+    /// As [`Self::prompt_preflight`], for a caller that will type into the
+    /// pane: acquires its typing lock and clears any dismissible idle blocker
+    /// first.
+    fn typing_preflight(
+        &mut self,
+        id: &str,
+        allow_running: bool,
+        command: bool,
+        typing_lock: &mut Option<vendetta_agents::agents::screen_input::TypingLock>,
+    ) -> Result<Option<Box<dyn Input>>, InputBlockReason> {
+        self.preflight_inner(id, allow_running, command, Some(typing_lock))
+    }
+
+    fn preflight_inner(
+        &mut self,
+        id: &str,
+        allow_running: bool,
+        command: bool,
+        typing_lock: Option<&mut Option<vendetta_agents::agents::screen_input::TypingLock>>,
+    ) -> Result<Option<Box<dyn Input>>, InputBlockReason> {
         let (pane, agent) = self
             .writable(id, allow_running)
             .map_err(InputBlockReason::from_error)?;
@@ -3823,21 +3846,45 @@ impl Control {
                 && inspection
                     .as_ref()
                     .is_some_and(|inspection| inspection.text_supported));
-        // What holds an idle prompt and decides nothing (agy's feedback
-        // survey) is cleared by its harness's key first.
-        if !native {
-            vendetta_agents::agents::dialogs::clear_prompt(&agent, pane.as_ref(), &*self.terminals);
-        }
-        // Typed input with a picker or dialog on screen would go to it, the
-        // Enter picking (Codex's model picker, omp's /tree); native input goes.
-        if !native
-            && vendetta_agents::agents::dialogs::settled_blocker(
+        // A caller about to type holds the pane's typing lock before touching
+        // or reading past any dismissible prompt blocker (agy's survey);
+        // read-only callers ignore blockers that `clear_key` can dismiss
+        // without pressing keys.
+        let blocker = if !native && let Some(lock) = typing_lock {
+            if let Some(pane) = &pane {
+                vendetta_agents::agents::screen_input::ensure_pane_lock(lock, pane)
+                    .map_err(|_| InputBlockReason::Busy)?;
+            }
+            vendetta_agents::agents::dialogs::clear_prompt(
+                &agent,
+                pane.as_ref(),
+                &*self.terminals,
+                Some(lock),
+            )
+            .map_err(|_| InputBlockReason::Busy)?;
+            if lock
+                .as_ref()
+                .is_some_and(vendetta_agents::agents::screen_input::TypingLock::preempted)
+            {
+                return Err(InputBlockReason::Busy);
+            }
+            vendetta_agents::agents::dialogs::settled_blocker(
                 &agent,
                 pane.as_ref(),
                 &*self.terminals,
             )
-            .is_some()
-        {
+        } else if !native {
+            vendetta_agents::agents::dialogs::settled_undismissible_blocker(
+                &agent,
+                pane.as_ref(),
+                &*self.terminals,
+            )
+        } else {
+            None
+        };
+        // Typed input with a picker or dialog on screen would go to it, the
+        // Enter picking (Codex's model picker, omp's /tree); native input goes.
+        if blocker.is_some() {
             return Err(InputBlockReason::TerminalPrompt);
         }
         let target = match &pane {
@@ -4573,6 +4620,7 @@ impl Control {
         lists: impl IntoIterator<Item = &'a mut Vec<vendetta_protocol::rpc::overview::OverviewAgent>>,
     ) {
         let mut peeks = HashMap::new();
+        let mut seen_replies = std::collections::HashSet::new();
         for agents in lists {
             for agent in agents.iter_mut() {
                 let id = agent.id.clone();
@@ -4581,6 +4629,7 @@ impl Control {
                 } else {
                     agent.conversation_key.clone()
                 };
+                seen_replies.insert(reply_key.clone());
                 let cached = self.peeks.remove(&id);
                 // A transcript not found is searched for again only after a while.
                 if let Some(Err(missed)) = cached
@@ -4638,8 +4687,10 @@ impl Control {
                 peeks.insert(id, Ok(peek));
             }
         }
-        // Only agents still listed keep a cached peek.
+        // Only agents still listed keep a cached peek and reply timestamp.
         self.peeks = peeks;
+        self.last_replies
+            .retain(|key, _| seen_replies.contains(key));
     }
 
     /// The conversation of the agent calling, as the nearest agent among
