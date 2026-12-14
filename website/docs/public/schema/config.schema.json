@@ -4198,7 +4198,7 @@
         },
         "usage": {
           "additionalProperties": false,
-          "description": "The apps' Usage page: provider limits, quotas, shared login shares, and top token consumers.",
+          "description": "The apps' Usage page: limits and quotas per login.",
           "properties": {
             "command": {
               "default": null,

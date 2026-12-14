@@ -1,42 +1,35 @@
 # Usage
 
-The **Usage** screen brings together every provider quota, shared-login split, and
-session token figure Vendetta already knows or reads locally without any extra sign-in or
-credentials. Turn it on with `[plugins.usage]` in `config.toml`; the worker supervises
-`vendetta-usage`, and every app (**web**, **iPhone**, and the chooser's plugin tabs) shows
-the same page.
+The **Usage** screen lays out one card per login for every provider quota Vendetta reads from
+running sessions and local caches, with no extra sign-in or credentials. Turn it on with
+`[plugins.usage]` in `config.toml`; the worker supervises `vendetta-usage`, and every app
+(**web**, **iPhone**, and the chooser's plugin tabs) shows the same page.
 
-## What it shows
+## What each card shows
 
-- **Claude.** Every account seen across active agents, recent history, proxy sources,
-  and local non-secret metadata in `~/.claude.json`: plan tier (`Max 20x`, `Max 5x`, `Pro`),
-  5-hour and weekly percentage used, 7-day Sonnet/Opus sub-windows when present, reset
-  countdowns, and proxy holder/follower status and expiry. Accounts sharing a source or
-  reset window are merged so two agents on the same login do not double-count.
-- **Antigravity.** Per-model-tier quotas from `harness-agy` (`Gemini Models`, `Claude and GPT
-  models`, etc.) with 5-hour and weekly used fractions and reset timers.
-- **Codex / ChatGPT.** Plan and credit status alongside 5-hour and weekly limit windows
-  reported by active or recent Codex sessions.
-- **omp.** Provider rate-limit windows recorded by `harness-omp` in
+Each card pairs the harness icon with the account name and plan in the header, then lists its
+quota windows as meters showing percentage used and when each window resets:
+
+- **Claude.** One card per account seen across your local metadata (`~/.claude.json`), the
+  coordinator's shared login, and other people's or sandboxes' accounts: plan tier (`Max 20x`,
+  `Max 5x`, `Pro`), 5-hour and weekly meters, and model sub-windows (`Weekly · Opus`,
+  `Weekly · Sonnet`) when present.
+- **Antigravity.** A card of model-tier meters from `harness-agy` (`Gemini Models`, `Claude and
+  GPT models`, and other reported pools) with 5-hour and weekly usage and reset times.
+- **Codex / ChatGPT.** A card for the active Codex account with plan label and 5-hour and
+  weekly meters.
+- **omp.** One card per provider recorded by `harness-omp` in
   `$XDG_STATE_HOME/vendetta/omp-limits.json`, automatically dropping expired windows.
-- **Shared logins.** How the owner's Claude proxy logins (`own` and `coordinator` sources)
-  are shared across invited people and sandboxes: active requests, total tokens, percentage
-  share bar, state (`Active`, `Ready`, `Granted`, `Idle`), and last-used time.
-- **Top consumers.** A **Top now & today** leaderboard followed by per-project sections
-  naming each agent's provider, team/manager, model, context occupancy (`ctx 62%` or `92k`),
-  token breakdown (input, output, cache read, cache write, reasoning, cost when recorded),
-  and last-active time. Click or tap an agent row to open its chat.
 
-## Filtering and refresh
+Desktop lays the cards out in a responsive grid; on a phone they stack into a single column.
+A meter turns its warning colour when a window approaches or hits its limit; cards stay
+otherwise uniform, and the sidebar badge shows the highest percentage used across all windows.
 
-- Filter chips narrow providers (`Claude`, `Antigravity`, `Codex`, `omp`), projects, or
-  `Live only` agents; the header search box matches across providers, accounts, people,
-  teams, models, and session titles.
-- Every section and header shows an **as of** / **Updated** timestamp and updates only when
-  figures change (token counts are rounded to avoid unnecessary churn). The plugin subscribes
-  to agent, history, team, project, proxy, people, sharing, sandbox, coordinator, and harness
-  events (with a 60-second backstop for live sessions), and **Refresh** triggers an on-demand
-  re-read.
+## Refresh
+
+The header shows an **As of** timestamp and updates automatically as agents, proxy holders,
+people, sandboxes, coordinator links, or harnesses change (with a 60-second backstop while live
+sessions run). Select **Refresh** in the header to trigger an immediate re-read.
 
 ## Privacy and credentials
 

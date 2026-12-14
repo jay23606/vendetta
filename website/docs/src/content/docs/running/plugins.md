@@ -41,7 +41,7 @@ plugin can ask but never decide.
 | `dashboard` | The apps' Overview: lanes of agents by what they need, filters, notices, and what comes up, as a [plugin page](/building/plugin-reference/#pages-in-the-apps) | `[plugins.dashboard]` | [Overview](/using/overview/#in-the-apps) |
 | `pictures` | A picture for each conversation, live or in the history, which the apps show in its row and chat where you set none; drawn once per conversation and kept by the worker | `[plugins.pictures]`, in the example config | [Roles](#roles) |
 | `resources` | The apps' Resources page: CPU, memory, disks, network, agents, and sandboxes of this host and every worker linked to your coordinator, with a live figure in the sidebar and a Hosts row and warnings on the Overview | `[plugins.resources]` | [Resources](#resources) |
-| `usage` | The apps' Usage page: Claude, Antigravity, Codex, and omp quotas, shared-login splits across people, and top-consuming agents | `[plugins.usage]` | [Usage](/using/usage/) |
+| `usage` | The apps' Usage page: one card per login for Claude, Antigravity, Codex, and omp quotas | `[plugins.usage]` | [Usage](/using/usage/) |
 | `apps` | The marketplace: apps agents use instead of writing a page, their sources, and the Apps screen | `[plugins.apps]` | [Marketplace](/using/marketplace/) |
 | `diff` | Changes: each agent's committed work on its branches, by revision, with merged state, commit links, and the owner's line comments, as [plugin pages](/building/plugin-reference/#pages-in-the-apps) | `[plugins.diff]` | [Changes](/using/changes/) |
 | `forges` | Issues and pull requests from GitHub, GitLab, and Forgejo for your projects' repositories, beside the Overview: filter, copy a link, send one to an agent, or start an agent on it | `[plugins.forges]` and its `hosts` | [Forges](#forges) |
@@ -120,10 +120,13 @@ macOS hosts list their sandboxes only for now.
 
 ### Usage
 
-Turns on the **Usage** page in the apps and chooser: per-provider quotas (Claude 5-hour
-and weekly limits per account, Antigravity model tiers, Codex, omp), shared proxy login
-splits across people, and today's top consumer agents grouped by project and team. Refreshes
-on live events without reading or storing credentials or prompts. See [Usage](/using/usage/).
+```toml
+[plugins.usage]
+```
+
+Turns on the **Usage** page in the apps and chooser (key `U` on the web): one card per login
+showing Claude, Antigravity, Codex, and omp quota meters with percentages used and reset times.
+Refreshes on live events without reading or storing credentials or prompts. See [Usage](/using/usage/).
 
 ### Claude proxy
 
