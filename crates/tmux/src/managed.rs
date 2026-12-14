@@ -333,6 +333,26 @@ fn queue_os(args: &[std::ffi::OsString]) -> std::ffi::OsString {
     std::ffi::OsString::from_vec(output)
 }
 
+/// The size a detached project's Agents tab is made, and grown to.
+const DETACHED_WIDTH: &str = "160";
+const DETACHED_HEIGHT: &str = "44";
+
+/// The size an Agents tab no client shows grows to before another agent
+/// splits it, when it is smaller.
+fn detached_growth(attached: &str, width: &str, height: &str) -> Option<(String, String)> {
+    let (Ok(width), Ok(height)) = (width.parse::<u32>(), height.parse::<u32>()) else {
+        return None;
+    };
+    let (least_width, least_height): (u32, u32) =
+        (DETACHED_WIDTH.parse().ok()?, DETACHED_HEIGHT.parse().ok()?);
+    (attached == "0" && (width < least_width || height < least_height)).then(|| {
+        (
+            width.max(least_width).to_string(),
+            height.max(least_height).to_string(),
+        )
+    })
+}
+
 // window_layout describes the underlying (not zoomed) geometry. Split the
 // largest available leaf, not the selected/zoomed pane repeatedly. Keeping at
 // least three rows per pane leaves room for configured pane-border status.
@@ -465,17 +485,22 @@ pub(crate) fn launch(
             args.extend(["new-session", "-d", "-s"].map(std::ffi::OsString::from));
             args.push(name.replace('#', "##").into());
             args.extend(["-n", "Agents"].map(std::ffi::OsString::from));
+            // No client sizes a detached session: tmux's 80x24 leaves each
+            // agent a sliver once a few share the tab.
+            args.extend(
+                ["-x", DETACHED_WIDTH, "-y", DETACHED_HEIGHT].map(std::ffi::OsString::from),
+            );
         }
         LaunchDestination::Existing { session_id, .. } => {
             let windows = tmux.call(&[
                 "list-windows", "-t", session_id, "-F",
-                "#{window_id}\t#{window_index}\t#{@vendetta_agents}\t#{window_layout}\t#{window_linked_sessions}",
+                "#{window_id}\t#{window_index}\t#{@vendetta_agents}\t#{window_layout}\t#{window_linked_sessions}\t#{session_attached}\t#{window_width}\t#{window_height}",
             ])?;
             let mut owned = None;
             let mut zero = false;
             for line in windows.lines() {
                 let fields: Vec<_> = line.split('\t').collect();
-                ensure!(fields.len() == 5, "Invalid project window identity");
+                ensure!(fields.len() == 8, "Invalid project window identity");
                 zero |= fields[1] == "0";
                 if fields[2].is_empty() {
                     continue;
@@ -486,11 +511,41 @@ pub(crate) fn launch(
                 owned = Some(fields);
             }
             if let Some(fields) = owned {
-                let (pane, direction) = split_target(fields[3])
+                let mut layout = fields[3].to_owned();
+                if let Some((width, height)) = detached_growth(fields[5], fields[6], fields[7]) {
+                    // Grown for no client before it splits; resize-window
+                    // leaves the size set by hand, so a client showing it
+                    // again sizes it as before.
+                    layout = tmux
+                        .call(&[
+                            "resize-window",
+                            "-t",
+                            fields[0],
+                            "-x",
+                            &width,
+                            "-y",
+                            &height,
+                            ";",
+                            "set-option",
+                            "-wu",
+                            "-t",
+                            fields[0],
+                            "window-size",
+                            ";",
+                            "display-message",
+                            "-p",
+                            "-t",
+                            fields[0],
+                            "#{window_layout}",
+                        ])?
+                        .trim()
+                        .to_owned();
+                }
+                let (pane, direction) = split_target(&layout)
                     .context("Agents window has no room for another pane; enlarge the window")?;
                 owner = fields[2].into();
                 expected_window = Some(fields[0].to_owned());
-                zoom_singleton = !fields[3].contains(['{', '[']);
+                zoom_singleton = !layout.contains(['{', '[']);
                 args.extend(
                     ["split-window", "-d", "-Z", direction, "-t", &pane]
                         .map(std::ffi::OsString::from),
@@ -821,6 +876,67 @@ mod tests {
             assert!(!pane.dead);
         }
         assert_eq!(panes.len(), 2, "no other window or session: {panes:?}");
+    }
+
+    /// No client sizes a detached project: its Agents tab is made wide, and
+    /// one left at tmux's 80x24 grows before another agent splits it, so
+    /// each agent's pane stays wide enough to read its prompt.
+    #[test]
+    fn a_detached_projects_agents_tab_is_wide_enough_to_split() {
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path().to_str().unwrap().to_owned();
+        let tmux = Tmux {
+            socket: dir.path().join("tmux-test").join("default"),
+        };
+        let place = || {
+            launch(
+                &tmux,
+                &cwd,
+                "proj",
+                &LaunchDestination::New { name: "proj" },
+                &["sleep", "30"],
+            )
+        };
+        let size = |pane: &str| {
+            tmux.call(&[
+                "display-message",
+                "-p",
+                "-t",
+                pane,
+                "#{window_width}x#{window_height}",
+            ])
+            .map(|size| size.trim().to_owned())
+        };
+        let pane_of = |target: &str| target.rsplit_once('.').unwrap().1.to_owned();
+        let first = place().map(|launched| pane_of(&launched.target));
+        let made = first.as_ref().ok().map(|pane| size(pane));
+        // Left at tmux's default, as before this was made wide.
+        if let Ok(pane) = &first {
+            let _ = tmux.call(&["resize-window", "-t", pane, "-x", "80", "-y", "24"]);
+            let _ = tmux.call(&["set-option", "-wu", "-t", pane, "window-size"]);
+        }
+        let second = place().map(|launched| pane_of(&launched.target));
+        let grown = second.as_ref().ok().map(|pane| size(pane));
+        let manual = second
+            .as_ref()
+            .ok()
+            .map(|pane| tmux.call(&["show-options", "-wq", "-t", pane, "window-size"]));
+        let _ = tmux.command().arg("kill-server").status();
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(made.unwrap().unwrap(), "160x44");
+        assert_eq!(grown.unwrap().unwrap(), "160x44");
+        assert_eq!(
+            manual.unwrap().unwrap().trim(),
+            "",
+            "a client sizes it again"
+        );
+        assert_eq!(detached_growth("1", "80", "24"), None, "a client sizes it");
+        assert_eq!(detached_growth("0", "200", "50"), None);
+        assert_eq!(
+            detached_growth("0", "200", "24"),
+            Some(("200".into(), "44".into()))
+        );
     }
 
     const TOKEN: &str = "v1-12345678-1234-1234-1234-123456789abc";
