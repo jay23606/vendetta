@@ -325,7 +325,8 @@ listen = "{relay_socket}"
             assert (remote.root / 'loaded').exists(), \
                 f'no load crossed SSH; the remote ran: ' + '\n'.join(
                     line for line in (remote.root / "commands").read_text().splitlines()
-                    if 'load' in line or 'image' in line or 'pull' in line)
+                    if 'load' in line or 'image' in line or 'pull' in line) + \
+                f'\nits store: {remote.podman("info", "--format", "{{.Store.GraphRoot}} {{.Version.Version}}", check=False).stdout}'
             loads = [int(n) for n in (remote.root / 'loaded').read_text().split()]
             assert len(loads) == 2 and loads[1] < 50 << 20 and loads[0] > 20 * loads[1], loads
             grown = loads[1] // 1024
