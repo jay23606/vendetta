@@ -197,7 +197,11 @@ fn chat_project(arguments: &mut Value) -> Result<(String, Option<String>)> {
             given("place").is_none() && given("subdir").is_none(),
             "A place needs the project's id"
         );
-        return Ok((project, None));
+        // A project shared with this person: in its group, where its agents list.
+        return Ok(match given("person") {
+            Some(person) => (crate::shared_project(&person, &project), None),
+            None => (project, None),
+        });
     }
     ensure!(given("cwd").is_none(), "Missing project");
     if let Some(fields) = arguments.as_object_mut() {
