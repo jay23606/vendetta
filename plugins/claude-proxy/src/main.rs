@@ -8,8 +8,8 @@
 use vendetta_claude_proxy::{
     agy, codex, forward,
     listen::{
-        Handler, Limits, Listener, REFUSED_FOR, Slots, Spot, listen, quiet_error, raise_open_files,
-        remove_stale, stop_listener,
+        Handler, Limits, Listener, REFUSED_FOR, Slots, Spot, listen, listen_existing, quiet_error,
+        raise_open_files, remove_stale, stop_listener, stop_listener_handover,
     },
     login_proxy, token,
 };
@@ -18,16 +18,24 @@ mod status;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    os::unix::fs::PermissionsExt,
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::{fs::PermissionsExt, net::UnixListener},
+    },
     path::{Path, PathBuf},
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
-use vendetta_protocol::{Client, Event, Heartbeat, Topic};
+use vendetta_protocol::{
+    Client, Event, Heartbeat, Topic, handover, handover_ack, terminating_standby,
+};
 use vendetta_ui_common::plugin::plugin_table;
 
 const CLAUDE_LIMITS: Limits = Limits {
@@ -191,6 +199,21 @@ impl Target {
     }
 }
 
+type Adopted = BTreeMap<(String, String), (PathBuf, UnixListener)>;
+
+#[derive(Serialize, Deserialize)]
+struct HandoverSocket {
+    target: String,
+    socket: String,
+    path: PathBuf,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct HandoverMeta {
+    sockets: Vec<HandoverSocket>,
+    last_used: BTreeMap<String, u64>,
+}
+
 struct Live {
     target: Target,
     claude: Option<Listener>,
@@ -226,9 +249,29 @@ struct Shared {
     codex_upstream: vendetta_git_proxy::http::Upstream,
     codex: Arc<codex::login::Login>,
     agy: Arc<agy::Agy>,
+    draining: Arc<AtomicBool>,
 }
 
-fn start(target: Target, shared: &Arc<Shared>, last_used: u64) -> Live {
+fn listen_socket(
+    target: &Target,
+    socket: &str,
+    adopted: &mut Adopted,
+    slots: &Arc<Slots>,
+    busy: Option<&'static str>,
+    handler: Handler,
+) -> Result<Listener> {
+    let expected = target.dir.join(socket);
+    if let Some((path, unix)) = adopted.remove(&(target.id.clone(), socket.to_owned())) {
+        if path == expected {
+            return listen_existing(unix, &target.spot(), socket, slots, busy, handler);
+        }
+        drop(unix);
+        let _ = std::fs::remove_file(&path);
+    }
+    listen(&target.spot(), socket, slots, busy, handler)
+}
+
+fn start(target: Target, shared: &Arc<Shared>, last_used: u64, adopted: &mut Adopted) -> Live {
     let stats = Arc::new(forward::Stats::default());
     stats.last_used_ms.store(last_used, Ordering::Relaxed);
     let mut live = Live {
@@ -241,11 +284,12 @@ fn start(target: Target, shared: &Arc<Shared>, last_used: u64) -> Live {
     };
     let mut errors = Vec::new();
     if target.claude {
-        let (upstream, login, policy, stats, id) = (
+        let (upstream, login, policy, stats, draining, id) = (
             shared.upstream.clone(),
             shared.login.clone(),
             shared.policy.clone(),
             live.stats.clone(),
+            shared.draining.clone(),
             target.id.clone(),
         );
         let handler: Handler = Arc::new(move |stream| {
@@ -257,13 +301,14 @@ fn start(target: Target, shared: &Arc<Shared>, last_used: u64) -> Live {
                 login: login.clone(),
                 stats: stats.clone(),
                 policy: policy.clone(),
+                draining: draining.clone(),
             };
             if let Err(error) = forward::serve(stream, &context) {
                 quiet_error(&context.id, &error);
             }
         });
         let busy = r#"{"type":"error","error":{"type":"overloaded_error","message":"Vendetta's Claude proxy has too many connections"}}"#;
-        match listen(&target.spot(), SOCKET, &shared.slots, Some(busy), handler) {
+        match listen_socket(&target, SOCKET, adopted, &shared.slots, Some(busy), handler) {
             Ok(listener) => live.claude = Some(listener),
             Err(error) => errors.push(format!("{error:#}")),
         }
@@ -280,10 +325,17 @@ fn start(target: Target, shared: &Arc<Shared>, last_used: u64) -> Live {
         let served = [
             target
                 .codex
-                .then(|| serve_login(&target, shared, CODEX_SOCKET, codex, &live.stats)),
-            target
-                .agy
-                .then(|| serve_login(&target, shared, AGY_SOCKET, shared.agy.clone(), &live.stats)),
+                .then(|| serve_login(&target, shared, adopted, CODEX_SOCKET, codex, &live.stats)),
+            target.agy.then(|| {
+                serve_login(
+                    &target,
+                    shared,
+                    adopted,
+                    AGY_SOCKET,
+                    shared.agy.clone(),
+                    &live.stats,
+                )
+            }),
         ];
         let [codex, agy] = served;
         for (socket, served, slot) in [
@@ -315,31 +367,32 @@ fn start(target: Target, shared: &Arc<Shared>, last_used: u64) -> Live {
 fn serve_login<S: login_proxy::Service + Send + Sync + 'static>(
     target: &Target,
     shared: &Arc<Shared>,
+    adopted: &mut Adopted,
     socket: &'static str,
     service: Arc<S>,
     stats: &Arc<forward::Stats>,
 ) -> Result<Listener> {
-    let (stats, id) = (stats.clone(), target.id.clone());
-    {
-        let handler: Handler = Arc::new(move |stream| {
-            let context = login_proxy::Connection {
-                id: id.clone(),
-                head_idle: forward::HEAD_IDLE,
-                head_deadline: forward::HEAD_DEADLINE,
-                stats: stats.clone(),
-            };
-            if let Err(error) = login_proxy::serve(stream, &context, service.as_ref()) {
-                quiet_error(&context.id, &error);
-            }
-        });
-        listen(
-            &target.spot(),
-            socket,
-            &shared.slots,
-            Some(S::BUSY),
-            handler,
-        )
-    }
+    let (stats, draining, id) = (stats.clone(), shared.draining.clone(), target.id.clone());
+    let handler: Handler = Arc::new(move |stream| {
+        let context = login_proxy::Connection {
+            id: id.clone(),
+            head_idle: forward::HEAD_IDLE,
+            head_deadline: forward::HEAD_DEADLINE,
+            stats: stats.clone(),
+            draining: draining.clone(),
+        };
+        if let Err(error) = login_proxy::serve(stream, &context, service.as_ref()) {
+            quiet_error(&context.id, &error);
+        }
+    });
+    listen_socket(
+        target,
+        socket,
+        adopted,
+        &shared.slots,
+        Some(S::BUSY),
+        handler,
+    )
 }
 
 /// Stops a target's socket.
@@ -347,6 +400,133 @@ fn stop(live: Live) {
     for listener in [live.claude, live.codex, live.agy].into_iter().flatten() {
         stop_listener(listener);
     }
+}
+
+fn handover_path() -> PathBuf {
+    vendetta_protocol::state_directory().join("h-cp.sock")
+}
+
+fn load_handover() -> (Adopted, BTreeMap<String, u64>) {
+    let mut adopted = Adopted::new();
+    let Ok(Some((meta, fds))) = handover::connect_handover(&handover_path()) else {
+        return (adopted, BTreeMap::new());
+    };
+    let Ok(parsed) = serde_json::from_slice::<HandoverMeta>(&meta) else {
+        return (adopted, BTreeMap::new());
+    };
+    for (entry, fd) in parsed.sockets.into_iter().zip(fds) {
+        adopted.insert(
+            (entry.target, entry.socket),
+            (entry.path, UnixListener::from(fd)),
+        );
+    }
+    (adopted, parsed.last_used)
+}
+
+fn wait_drain(slots: &Slots) {
+    while slots.held().0 > 0 {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn drain_and_handover(
+    targets: BTreeMap<String, Live>,
+    mut last_used: BTreeMap<String, u64>,
+    slots: &Slots,
+    standby: bool,
+) {
+    let mut listeners = Vec::new();
+    for (id, live) in &targets {
+        let used = live.stats.last_used_ms.load(Ordering::Relaxed);
+        if used > 0 {
+            last_used.insert(id.clone(), used);
+        }
+        for listener in [&live.claude, &live.codex, &live.agy].into_iter().flatten() {
+            listener.handover.store(true, Ordering::Release);
+            listener.stop.store(true, Ordering::Release);
+        }
+    }
+    for (id, live) in targets {
+        for (socket, maybe) in [
+            (SOCKET, live.claude),
+            (CODEX_SOCKET, live.codex),
+            (AGY_SOCKET, live.agy),
+        ] {
+            let Some(listener) = maybe else {
+                continue;
+            };
+            let path = listener.path.clone();
+            let inode = handover::socket_inode(&path);
+            let (unix, _, _) = stop_listener_handover(listener);
+            if let Some(unix) = unix {
+                listeners.push((id.clone(), socket.to_owned(), path, inode, unix));
+            }
+        }
+    }
+    if standby {
+        for (_, _, path, inode, unix) in listeners {
+            drop(unix);
+            handover::remove_socket_if_inode(&path, inode);
+        }
+        if slots.held().0 > 0 {
+            handover_ack();
+            wait_drain(slots);
+        }
+        return;
+    }
+    if listeners.is_empty() {
+        if slots.held().0 > 0 {
+            handover_ack();
+            wait_drain(slots);
+        }
+        return;
+    }
+    let path = handover_path();
+    let Ok(handover_listener) = handover::bind_handover(&path) else {
+        for (_, _, sock_path, inode, unix) in listeners {
+            drop(unix);
+            handover::remove_socket_if_inode(&sock_path, inode);
+        }
+        if slots.held().0 > 0 {
+            handover_ack();
+            wait_drain(slots);
+        }
+        return;
+    };
+    let mut meta = HandoverMeta {
+        sockets: Vec::with_capacity(listeners.len()),
+        last_used,
+    };
+    let mut owned_fds: Vec<OwnedFd> = Vec::with_capacity(listeners.len());
+    let mut paths = Vec::with_capacity(listeners.len());
+    for (target, socket, sock_path, inode, unix) in listeners {
+        meta.sockets.push(HandoverSocket {
+            target,
+            socket,
+            path: sock_path.clone(),
+        });
+        paths.push((sock_path, inode));
+        owned_fds.push(OwnedFd::from(unix));
+    }
+    let meta_bytes = serde_json::to_vec(&meta).unwrap_or_default();
+    let raw_fds: Vec<_> = owned_fds.iter().map(AsRawFd::as_raw_fd).collect();
+    handover_ack();
+    let handed_over = handover::serve_handover(
+        handover_listener,
+        &path,
+        &meta_bytes,
+        &raw_fds,
+        handover::grace(),
+        None,
+    )
+    .unwrap_or(false);
+    drop(owned_fds);
+    if !handed_over {
+        for (sock_path, inode) in paths {
+            handover::remove_socket_if_inode(&sock_path, inode);
+        }
+    }
+    wait_drain(slots);
 }
 
 fn state_of(live: &Live, now: u64) -> &'static str {
@@ -610,11 +790,19 @@ fn run() -> Result<()> {
         } else {
             CLAUDE_LIMITS
         }),
+        draining: Arc::new(AtomicBool::new(false)),
     });
     client.subscribe(&[Topic::Proxy, Topic::Sandboxes, Topic::People])?;
     client.call("report_health", json!({"state": "running"}))?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
+    let (mut adopted, handed_used) = load_handover();
     let mut last_used = read_last_used();
+    for (id, ms) in handed_used {
+        last_used
+            .entry(id)
+            .and_modify(|current| *current = (*current).max(ms))
+            .or_insert(ms);
+    }
     let resync = vendetta_claude_proxy::timer("PROXY_RESYNC", RESYNC);
     let mut synced = Instant::now() - resync;
     let mut checked = Instant::now();
@@ -662,13 +850,17 @@ fn run() -> Result<()> {
                 match targets.entry(id) {
                     std::collections::btree_map::Entry::Vacant(entry) => {
                         let used = last_used.get(entry.key()).copied().unwrap_or(0);
-                        entry.insert(start(target, &shared, used));
+                        entry.insert(start(target, &shared, used, &mut adopted));
                     }
                     // New picks, same sockets.
                     std::collections::btree_map::Entry::Occupied(mut entry) => {
                         entry.get_mut().target = target;
                     }
                 }
+            }
+            for (_, (path, unix)) in std::mem::take(&mut adopted) {
+                drop(unix);
+                let _ = std::fs::remove_file(&path);
             }
         }
         // The login synced through the coordinator, when the owner synced it (#39).
@@ -709,9 +901,17 @@ fn run() -> Result<()> {
             }
         }
     }
-    for (_, live) in std::mem::take(&mut targets) {
-        stop(live);
-    }
+    shared.draining.store(true, Ordering::Release);
+    let standby = terminating_standby();
+    drop(heartbeat);
+    drop(client);
+    let _ = write_last_used(&targets);
+    drain_and_handover(
+        std::mem::take(&mut targets),
+        last_used,
+        &shared.slots,
+        standby,
+    );
     Ok(())
 }
 
@@ -854,6 +1054,7 @@ mod tests {
                     "/bin/false".into(),
                 )),
             }),
+            draining: Arc::new(AtomicBool::new(false)),
         });
         let target = Target {
             id: "sandbox:m".into(),
@@ -866,7 +1067,8 @@ mod tests {
             codex: true,
             agy: true,
         };
-        let live = start(target.clone(), &shared, 0);
+        let mut adopted = Adopted::new();
+        let live = start(target.clone(), &shared, 0, &mut adopted);
         assert!(live.error.is_none() && live.complete(), "{:?}", live.error);
         // The Codex and Antigravity logins beside it (#298, #299).
         assert!(target.dir.join(CODEX_SOCKET).exists() && target.dir.join(AGY_SOCKET).exists());
@@ -890,7 +1092,7 @@ mod tests {
             agy: false,
             ..target.clone()
         };
-        let live = start(claude_only, &shared, 0);
+        let live = start(claude_only, &shared, 0, &mut adopted);
         assert!(live.complete() && live.codex.is_none() && live.agy.is_none());
         assert!(target.dir.join(SOCKET).exists());
         assert!(!target.dir.join(CODEX_SOCKET).exists() && !target.dir.join(AGY_SOCKET).exists());
@@ -902,7 +1104,7 @@ mod tests {
             agy: false,
             ..target.clone()
         };
-        let live = start(shared_only, &shared, 0);
+        let live = start(shared_only, &shared, 0, &mut adopted);
         assert!(
             live.complete() && live.claude.is_none() && live.codex.is_none() && live.agy.is_none()
         );
@@ -917,7 +1119,7 @@ mod tests {
             agy: false,
             ..target.clone()
         };
-        let live = start(codex_only, &shared, 0);
+        let live = start(codex_only, &shared, 0, &mut adopted);
         assert!(live.complete() && live.claude.is_none() && live.codex.is_some());
         assert!(!target.dir.join(SOCKET).exists() && target.dir.join(CODEX_SOCKET).exists());
         stop(live);

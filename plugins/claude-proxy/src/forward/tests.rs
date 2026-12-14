@@ -67,6 +67,7 @@ fn connection(directory: &std::path::Path, idle: Duration, deadline: Duration) -
         login: Arc::new(Login::new(path, "/bin/false".into(), None)),
         stats: Arc::default(),
         policy: Arc::default(),
+        draining: Arc::default(),
     }
 }
 

@@ -6,13 +6,19 @@
 
 use super::{Line, Own, enroll::Invites, leases::Leases, registry::Registry};
 use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     io::{BufReader, ErrorKind},
     net::{TcpListener, TcpStream},
-    os::unix::net::{UnixListener, UnixStream},
+    os::{
+        fd::{AsRawFd, OwnedFd},
+        unix::net::{UnixListener, UnixStream},
+    },
+    path::PathBuf,
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Condvar, Mutex, Weak,
         atomic::{AtomicI32, AtomicU64, Ordering},
     },
     thread,
@@ -42,6 +48,25 @@ const MAX_LINKS: usize = 256;
 /// How often a link looks at its worker's proxy folders.
 const FOLDERS: Duration = Duration::from_secs(1);
 
+pub struct SuspendedPipeEntry {
+    pub pipe: vendetta_link::pipes::SuspendedPipe,
+    pub expires: Instant,
+}
+
+fn suspend_ttl() -> Duration {
+    vendetta_protocol::timer("PIPE_TTL", Duration::from_secs(30))
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct CoordinatorHandoverMeta {
+    pipes: Vec<(String, vendetta_link::pipes::SuspendedPipeMeta)>,
+    known: HashMap<String, (Vec<Value>, Vec<Value>)>,
+}
+
+fn coordinator_handover_path() -> PathBuf {
+    super::state_directory().join("h-co.sock")
+}
+
 pub struct Coordinator {
     pub registry: Registry,
     pub invites: Invites,
@@ -69,6 +94,10 @@ pub struct Coordinator {
     /// The `{ secret }` references `coordinator.toml`'s plugin tables name,
     /// told the worker each relayed connection goes to (`plugins.rs`).
     pub references: Vec<vendetta_protocol::secrets::ConfigReference>,
+    pub plugins_supervisor: Mutex<Option<vendetta_plugins::Supervisor>>,
+    pub suspended_pipes: Mutex<HashMap<(String, String), SuspendedPipeEntry>>,
+    pub pipe_ready: Condvar,
+    pub active_sessions: Mutex<(usize, HashMap<String, usize>)>,
 }
 
 impl Coordinator {
@@ -199,7 +228,12 @@ pub fn serve() -> Result<()> {
             config.shared.clone(),
             config.placement.clone(),
         ),
+        plugins_supervisor: Mutex::new(None),
+        suspended_pipes: Mutex::new(HashMap::new()),
+        pipe_ready: Condvar::new(),
+        active_sessions: Mutex::new((0, HashMap::new())),
     });
+    adopt_handover(&coordinator);
     {
         let coordinator = coordinator.clone();
         vendetta_instance::Builder::new()
@@ -237,8 +271,11 @@ pub fn serve() -> Result<()> {
         vendetta_instance::Builder::new()
             .name("coordinator plugins".into())
             .spawn(move || {
-                while coordinator.router.all().is_empty() {
+                while coordinator.router.all().is_empty() && stopping().is_none() {
                     thread::sleep(Duration::from_millis(100));
+                }
+                if stopping().is_some() {
+                    return;
                 }
                 // The app starts with the Master's worker's devices, if it tells them soon;
                 // without an app the plugins start at once.
@@ -247,12 +284,13 @@ pub fn serve() -> Result<()> {
                 } else {
                     Duration::ZERO
                 });
+                if stopping().is_some() {
+                    return;
+                }
                 match super::plugins::start(&config, &socket_path, &coordinator.supervision) {
-                    // Kept for the coordinator's life: dropping it ends them.
-                    Ok(supervisor) => loop {
-                        let _ = &supervisor;
-                        thread::park();
-                    },
+                    Ok(supervisor) => {
+                        *coordinator.plugins_supervisor.lock().unwrap() = Some(supervisor);
+                    }
                     Err(error) => {
                         eprintln!("Coordinator: its plugins did not start: {error:#}");
                         std::process::exit(1);
@@ -271,6 +309,8 @@ pub fn serve() -> Result<()> {
         if let Some(signal) = stopping() {
             // Said, so a coordinator that ended is never a mystery in its log.
             eprintln!("Coordinator: stopping on {signal}");
+            drop(coordinator.plugins_supervisor.lock().unwrap().take());
+            handover_on_stop(&coordinator);
             return Ok(());
         }
         coordinator.master.refresh();
@@ -1050,6 +1090,29 @@ fn session_loop(
         })
     };
     let (link, lines) = super::link::Link::new(vendetta_link::Side::Listener, accept, on_event);
+    struct SessionGuard<'a> {
+        coordinator: &'a Coordinator,
+        id: &'a str,
+    }
+    impl Drop for SessionGuard<'_> {
+        fn drop(&mut self) {
+            let mut active = self.coordinator.active_sessions.lock().unwrap();
+            active.0 = active.0.saturating_sub(1);
+            if let Some(count) = active.1.get_mut(self.id) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    active.1.remove(self.id);
+                }
+            }
+            self.coordinator.pipe_ready.notify_all();
+        }
+    }
+    {
+        let mut active = coordinator.active_sessions.lock().unwrap();
+        active.0 += 1;
+        *active.1.entry(id.to_owned()).or_insert(0) += 1;
+    }
+    let _session_guard = SessionGuard { coordinator, id };
     let mut told = 0;
     // The shared stores' versions this link last heard: none yet.
     let mut shared_told: [Option<u64>; 4] = [None; 4];
@@ -1061,6 +1124,27 @@ fn session_loop(
     let mut workers_told = coordinator.registry.version();
     coordinator.router.add(id, name, link.clone());
     super::proxies::linked(coordinator, id);
+    {
+        let now = Instant::now();
+        let mut map = coordinator.suspended_pipes.lock().unwrap();
+        map.retain(|_, entry| entry.expires > now);
+        let opener_keys: Vec<_> = map
+            .iter()
+            .filter(|((worker_id, _), entry)| {
+                worker_id == id
+                    && entry.pipe.target == super::tools::TARGET
+                    && entry.pipe.socket_name == super::tools::SOCKET
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        let opener_pipes: Vec<_> = opener_keys
+            .into_iter()
+            .filter_map(|key| map.remove(&key).map(|entry| entry.pipe))
+            .collect();
+        if !opener_pipes.is_empty() {
+            link.resume_pipes(opener_pipes);
+        }
+    }
     let mut folders_told = super::proxies::Told::default();
     let mut folders_at = Instant::now() - FOLDERS;
     // Every other worker rereads: this one's agents joined the fleet.
@@ -1069,7 +1153,7 @@ fn session_loop(
     }
     prepare(socket.get_ref())?;
     let fd = std::os::fd::AsRawFd::as_raw_fd(socket.get_ref());
-    let result = super::link::drive(
+    let (result, suspended) = super::link::drive_suspending(
         socket,
         fd,
         TICK,
@@ -1095,16 +1179,46 @@ fn session_loop(
                 Ok(())
             }
             // A connection to one of its own proxy targets, never another's.
-            Own::Connect { s, target, socket } => {
+            Own::Connect {
+                s,
+                target,
+                socket,
+                id: pipe_id,
+            } => {
                 match target.strip_prefix("tools:") {
                     // Another gateway's, this worker's tools plugin asking.
                     Some(provider) => {
                         super::tools::pipe(coordinator, id, &link, s, provider, &socket)
                     }
-                    None => {
-                        link.join_pipe(s, super::proxies::socket(coordinator, id, &target, &socket))
-                    }
+                    None => link.join_pipe_resumable(
+                        s,
+                        pipe_id,
+                        &target,
+                        &socket,
+                        super::proxies::socket(coordinator, id, &target, &socket),
+                    ),
                 }
+                Ok(())
+            }
+            Own::ResumePipe {
+                s,
+                id: pipe_id,
+                rx_written,
+                wrote_eof,
+            } => {
+                let entry = take_suspended_pipe(coordinator, id, &pipe_id);
+                match entry {
+                    Some(entry) => link.resume_accepted(s, entry.pipe, rx_written, wrote_eof),
+                    None => link.refuse_pipe(s, "Pipe timed out or ended before relink"),
+                }
+                Ok(())
+            }
+            Own::ResumedPipe {
+                s,
+                rx_written,
+                wrote_eof,
+            } => {
+                link.finish_resume_open(s, rx_written, wrote_eof);
                 Ok(())
             }
             other => bail!("Unexpected line from a linked worker: {other:?}"),
@@ -1183,9 +1297,19 @@ fn session_loop(
                 installs_told = Some(installs.version);
                 link.send(&Line::Other(Own::Installs(installs)))?;
             }
-            Ok(coordinator.registry.holds(id, session))
+            Ok(stopping().is_none() && coordinator.registry.holds(id, session))
         },
     );
+    if !suspended.is_empty() && coordinator.registry.holds(id, session) {
+        let expires = Instant::now() + suspend_ttl();
+        let mut map = coordinator.suspended_pipes.lock().unwrap();
+        map.retain(|_, entry| entry.expires > Instant::now());
+        for pipe in suspended {
+            let key = (id.to_owned(), pipe.id.clone());
+            map.insert(key, SuspendedPipeEntry { pipe, expires });
+        }
+    }
+    coordinator.pipe_ready.notify_all();
     coordinator.router.remove(id, &link);
     coordinator.proxy_targets.changed();
     // And again: its agents left the fleet.
@@ -1193,4 +1317,103 @@ fn session_loop(
         coordinator.router.event(id, event);
     }
     result
+}
+
+fn take_suspended_pipe(
+    coordinator: &Coordinator,
+    worker_id: &str,
+    pipe_id: &str,
+) -> Option<SuspendedPipeEntry> {
+    let deadline = Instant::now() + Duration::from_millis(500);
+    let key = (worker_id.to_owned(), pipe_id.to_owned());
+    loop {
+        let now = Instant::now();
+        {
+            let mut map = coordinator.suspended_pipes.lock().unwrap();
+            map.retain(|_, entry| entry.expires > now);
+            if let Some(entry) = map.remove(&key) {
+                return Some(entry);
+            }
+        }
+        let mut active = coordinator.active_sessions.lock().unwrap();
+        let sibling_running = active.1.get(worker_id).copied().unwrap_or(0) > 1;
+        if !sibling_running || Instant::now() >= deadline {
+            return None;
+        }
+        let wait = deadline.saturating_duration_since(Instant::now());
+        active = coordinator.pipe_ready.wait_timeout(active, wait).unwrap().0;
+        drop(active);
+    }
+}
+
+fn adopt_handover(coordinator: &Coordinator) {
+    let Ok(Some((meta_bytes, fds))) =
+        vendetta_protocol::handover::connect_handover(&coordinator_handover_path())
+    else {
+        return;
+    };
+    let Ok(meta) = serde_json::from_slice::<CoordinatorHandoverMeta>(&meta_bytes) else {
+        return;
+    };
+    coordinator.proxy_targets.import_known(meta.known);
+    let expires = Instant::now() + suspend_ttl();
+    let mut map = coordinator.suspended_pipes.lock().unwrap();
+    for ((worker_id, pipe_meta), fd) in meta.pipes.into_iter().zip(fds) {
+        let stream = UnixStream::from(fd);
+        match vendetta_link::pipes::SuspendedPipe::from_parts(pipe_meta, stream) {
+            Ok(pipe) => {
+                let key = (worker_id, pipe.id.clone());
+                map.insert(key, SuspendedPipeEntry { pipe, expires });
+            }
+            Err(error) => eprintln!("Coordinator handover pipe: {error:#}"),
+        }
+    }
+}
+
+fn handover_on_stop(coordinator: &Coordinator) {
+    for (_, _, link) in coordinator.router.all() {
+        link.request_suspend();
+    }
+    let deadline = Instant::now() + Duration::from_secs(2);
+    {
+        let mut active = coordinator.active_sessions.lock().unwrap();
+        while active.0 > 0 && Instant::now() < deadline {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            active = coordinator.pipe_ready.wait_timeout(active, wait).unwrap().0;
+        }
+    }
+    let now = Instant::now();
+    let drained: Vec<_> = coordinator
+        .suspended_pipes
+        .lock()
+        .unwrap()
+        .drain()
+        .filter(|(_, entry)| entry.expires > now)
+        .collect();
+    if drained.is_empty() {
+        return;
+    }
+    let known = coordinator.proxy_targets.export_known();
+    let mut meta = CoordinatorHandoverMeta {
+        pipes: Vec::with_capacity(drained.len()),
+        known,
+    };
+    let mut fds: Vec<OwnedFd> = Vec::with_capacity(drained.len());
+    for ((worker_id, _), entry) in drained {
+        let (pipe_meta, stream) = entry.pipe.into_parts();
+        meta.pipes.push((worker_id, pipe_meta));
+        fds.push(OwnedFd::from(stream));
+    }
+    let Ok(meta_bytes) = serde_json::to_vec(&meta) else {
+        return;
+    };
+    let raw: Vec<_> = fds.iter().map(AsRawFd::as_raw_fd).collect();
+    if let Err(error) = vendetta_protocol::handover::spawn_holder(
+        &coordinator_handover_path(),
+        vendetta_protocol::handover::grace(),
+        &meta_bytes,
+        &raw,
+    ) {
+        eprintln!("Coordinator handover: {error:#}");
+    }
 }

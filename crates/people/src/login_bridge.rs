@@ -14,11 +14,15 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{Read, Write},
+    collections::HashMap,
+    io::{ErrorKind, Read, Write},
     net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
-    os::unix::net::UnixStream,
+    os::{fd::AsRawFd, unix::net::UnixStream},
     path::PathBuf,
-    sync::Mutex,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -66,10 +70,27 @@ fn new_key(prefix: &str) -> Result<String> {
     ))
 }
 
+/// Open bridge listener and active connections handed over across a worker restart.
+pub struct Handover {
+    pub bridge: Bridge,
+    pub listener: Option<TcpListener>,
+    pub connections: Vec<(TcpStream, UnixStream)>,
+}
+
+type ConnMap = Arc<Mutex<HashMap<u64, thread::JoinHandle<Option<(TcpStream, UnixStream)>>>>>;
+
+struct Runtime {
+    bridge: Bridge,
+    stop: Arc<AtomicBool>,
+    wake_w: Option<UnixStream>,
+    accept_thread: Option<thread::JoinHandle<Option<TcpListener>>>,
+    conns: ConnMap,
+}
+
 vendetta_instance::instance_local! {
     /// The bridge this worker serves, started once: on the port it kept when it
     /// is free, else a new one.
-    static SERVING: Mutex<Option<Bridge>> = Mutex::new(None);
+    static SERVING: Mutex<Option<Runtime>> = Mutex::new(None);
 }
 
 /// The bridge agents launch with. In the worker, started if it is not
@@ -80,20 +101,72 @@ pub fn ensure() -> Option<Bridge> {
     }
     let mut serving = SERVING.lock().unwrap();
     if serving.is_none() {
-        match start(kept()) {
-            Ok(bridge) => *serving = Some(bridge),
+        match start(kept(), None, Vec::new()) {
+            Ok(runtime) => *serving = Some(runtime),
             Err(error) => eprintln!("Login bridge: {error:#}"),
         }
     }
-    serving.clone()
+    serving.as_ref().map(|runtime| runtime.bridge.clone())
 }
 
-fn start(kept: Option<Bridge>) -> Result<Bridge> {
-    let listener = kept
-        .as_ref()
-        .and_then(|bridge| TcpListener::bind((Ipv4Addr::LOCALHOST, bridge.port)).ok())
-        .map_or_else(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)), Ok)
-        .context("Bind the login bridge on loopback")?;
+/// Adopts a bridge listener and active connections handed over from an earlier worker.
+pub fn adopt(handover: Handover) -> Result<()> {
+    let mut serving = SERVING.lock().unwrap();
+    if serving.is_some() {
+        return Ok(());
+    }
+    let runtime = start(
+        Some(handover.bridge),
+        handover.listener,
+        handover.connections,
+    )?;
+    *serving = Some(runtime);
+    Ok(())
+}
+
+/// Stops accepting and pumping on the login bridge, returning the listening socket
+/// and any live connections for handover across a worker restart.
+pub fn stop_for_handover() -> Option<Handover> {
+    let mut runtime = SERVING.lock().unwrap().take()?;
+    runtime.stop.store(true, Ordering::Release);
+    drop(runtime.wake_w.take());
+    let listener = runtime
+        .accept_thread
+        .take()
+        .and_then(|thread| thread.join().ok().flatten());
+    let handles: Vec<_> = runtime
+        .conns
+        .lock()
+        .unwrap()
+        .drain()
+        .map(|(_, handle)| handle)
+        .collect();
+    let mut connections = Vec::new();
+    for handle in handles {
+        if let Ok(Some(pair)) = handle.join() {
+            connections.push(pair);
+        }
+    }
+    Some(Handover {
+        bridge: runtime.bridge,
+        listener,
+        connections,
+    })
+}
+
+fn start(
+    kept: Option<Bridge>,
+    existing: Option<TcpListener>,
+    resumed: Vec<(TcpStream, UnixStream)>,
+) -> Result<Runtime> {
+    let listener = match existing {
+        Some(listener) => listener,
+        None => kept
+            .as_ref()
+            .and_then(|bridge| TcpListener::bind((Ipv4Addr::LOCALHOST, bridge.port)).ok())
+            .map_or_else(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)), Ok)
+            .context("Bind the login bridge on loopback")?,
+    };
     let port = listener.local_addr()?.port();
     let bridge = match kept {
         Some(kept) => Bridge { port, ..kept },
@@ -117,28 +190,115 @@ fn start(kept: Option<Bridge>) -> Result<Bridge> {
             vendetta_base::proxies::AGY_SOCKET,
         ),
     ];
-    vendetta_instance::Builder::new()
+    let (wake_r, wake_w) = UnixStream::pair().context("Create login bridge wakeup")?;
+    let wake_r = Arc::new(wake_r);
+    let stop = Arc::new(AtomicBool::new(false));
+    let conns: ConnMap = Arc::new(Mutex::new(HashMap::new()));
+    let next_id = Arc::new(std::sync::atomic::AtomicU64::new(1));
+
+    for (tcp, unix) in resumed {
+        spawn_conn(&conns, &next_id, &stop, &wake_r, move |stop, wake_fd| {
+            pump_handed(tcp, unix, stop, wake_fd)
+        });
+    }
+
+    let (accept_stop, accept_wake, accept_conns, accept_next) =
+        (stop.clone(), wake_r.clone(), conns.clone(), next_id.clone());
+    let accept_thread = vendetta_instance::Builder::new()
         .name("login bridge".into())
-        .spawn(move || accept(&listener, &keys))
+        .spawn(move || {
+            accept(
+                listener,
+                &keys,
+                accept_stop,
+                accept_wake,
+                accept_conns,
+                accept_next,
+            )
+        })
         .context("Start the login bridge")?;
-    Ok(bridge)
+    Ok(Runtime {
+        bridge,
+        stop,
+        wake_w: Some(wake_w),
+        accept_thread: Some(accept_thread),
+        conns,
+    })
 }
 
-fn accept(listener: &TcpListener, keys: &[(String, &'static str); 2]) {
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else {
-            thread::sleep(Duration::from_millis(100));
-            continue;
-        };
-        let keys = keys.clone();
-        let _ = vendetta_instance::Builder::new()
-            .name("login bridge conn".into())
-            .spawn(move || {
-                if let Err(error) = serve(stream, &keys) {
-                    eprintln!("Login bridge: {error:#}");
-                }
-            });
+fn spawn_conn(
+    conns: &ConnMap,
+    next_id: &Arc<std::sync::atomic::AtomicU64>,
+    stop: &Arc<AtomicBool>,
+    wake_r: &Arc<UnixStream>,
+    work: impl FnOnce(&AtomicBool, i32) -> Option<(TcpStream, UnixStream)> + Send + 'static,
+) {
+    let id = next_id.fetch_add(1, Ordering::Relaxed);
+    let (stop_flag, wake, map) = (stop.clone(), wake_r.clone(), conns.clone());
+    if let Ok(handle) = vendetta_instance::Builder::new()
+        .name("login bridge conn".into())
+        .spawn(move || {
+            let handed = work(&stop_flag, wake.as_raw_fd());
+            if handed.is_none() {
+                map.lock().unwrap().remove(&id);
+            }
+            handed
+        })
+    {
+        conns.lock().unwrap().insert(id, handle);
     }
+}
+
+fn accept(
+    listener: TcpListener,
+    keys: &[(String, &'static str); 2],
+    stop: Arc<AtomicBool>,
+    wake: Arc<UnixStream>,
+    conns: ConnMap,
+    next_id: Arc<std::sync::atomic::AtomicU64>,
+) -> Option<TcpListener> {
+    let _ = listener.set_nonblocking(true);
+    let wake_fd = wake.as_raw_fd();
+    let listen_fd = listener.as_raw_fd();
+    while !stop.load(Ordering::Acquire) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                let keys = keys.clone();
+                spawn_conn(
+                    &conns,
+                    &next_id,
+                    &stop,
+                    &wake,
+                    move |stop, wake_fd| match serve(stream, &keys, stop, wake_fd) {
+                        Ok(handed) => handed,
+                        Err(error) => {
+                            eprintln!("Login bridge: {error:#}");
+                            None
+                        }
+                    },
+                );
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let mut fds = [
+                    libc::pollfd {
+                        fd: listen_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                    libc::pollfd {
+                        fd: wake_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                ];
+                // SAFETY: two valid pollfds.
+                unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+            }
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    Some(listener)
 }
 
 /// The value of header `name` in a request head, the first one.
@@ -174,7 +334,12 @@ fn answer(mut stream: TcpStream, status: &str, message: &str) {
     let _ = stream.shutdown(Shutdown::Both);
 }
 
-fn serve(mut stream: TcpStream, keys: &[(String, &'static str); 2]) -> Result<()> {
+fn serve(
+    mut stream: TcpStream,
+    keys: &[(String, &'static str); 2],
+    stop: &AtomicBool,
+    wake_fd: i32,
+) -> Result<Option<(TcpStream, UnixStream)>> {
     stream.set_read_timeout(Some(HEAD_TIME))?;
     let (mut head, mut buffer) = (Vec::new(), [0u8; 8192]);
     let end = loop {
@@ -184,7 +349,7 @@ fn serve(mut stream: TcpStream, keys: &[(String, &'static str); 2]) -> Result<()
         anyhow::ensure!(head.len() < MAX_HEAD, "a request head too large");
         let read = stream.read(&mut buffer)?;
         if read == 0 {
-            return Ok(());
+            return Ok(None);
         }
         head.extend_from_slice(&buffer[..read]);
     };
@@ -199,32 +364,171 @@ fn serve(mut stream: TcpStream, keys: &[(String, &'static str); 2]) -> Result<()
             "403 Forbidden",
             "Vendetta's login bridge takes only the agents this worker started",
         );
-        return Ok(());
+        return Ok(None);
     };
     let path = sockets().join(socket);
-    let Ok(upstream) = UnixStream::connect(&path) else {
+    let Ok(mut upstream) = UnixStream::connect(&path) else {
         answer(
             stream,
             "503 Service Unavailable",
             "Vendetta: this login comes from the coordinator, which does not serve it now",
         );
-        return Ok(());
+        return Ok(None);
     };
     stream.set_read_timeout(None)?;
-    let mut to_proxy = upstream.try_clone()?;
-    to_proxy.write_all(&head)?;
-    let mut from_client = stream.try_clone()?;
-    let pump = vendetta_instance::Builder::new()
-        .name("login bridge up".into())
-        .spawn(move || {
-            let _ = std::io::copy(&mut from_client, &mut to_proxy);
-            let _ = to_proxy.shutdown(Shutdown::Write);
-        })?;
-    let mut from_proxy = upstream;
-    let _ = std::io::copy(&mut from_proxy, &mut stream);
-    let _ = stream.shutdown(Shutdown::Both);
-    let _ = pump.join();
-    Ok(())
+    upstream.write_all(&head)?;
+    Ok(pump_handed(stream, upstream, stop, wake_fd))
+}
+
+fn pump_handed(
+    mut tcp: TcpStream,
+    mut unix: UnixStream,
+    stop: &AtomicBool,
+    wake_fd: i32,
+) -> Option<(TcpStream, UnixStream)> {
+    if tcp.set_nonblocking(true).is_err() || unix.set_nonblocking(true).is_err() {
+        return None;
+    }
+    let tcp_fd = tcp.as_raw_fd();
+    let unix_fd = unix.as_raw_fd();
+    let mut to_unix: Vec<u8> = Vec::new();
+    let mut to_unix_pos = 0usize;
+    let mut to_tcp: Vec<u8> = Vec::new();
+    let mut to_tcp_pos = 0usize;
+    let mut tcp_eof = false;
+    let mut unix_eof = false;
+    let mut buf = [0u8; 32 * 1024];
+
+    while !stop.load(Ordering::Acquire) {
+        while to_unix_pos < to_unix.len() {
+            match unix.write(&to_unix[to_unix_pos..]) {
+                Ok(0) => {
+                    unix_eof = true;
+                    to_unix.clear();
+                    to_unix_pos = 0;
+                    break;
+                }
+                Ok(n) => to_unix_pos += n,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
+        if to_unix_pos >= to_unix.len() && !to_unix.is_empty() {
+            to_unix.clear();
+            to_unix_pos = 0;
+            if tcp_eof {
+                let _ = unix.shutdown(Shutdown::Write);
+            }
+        }
+
+        while to_tcp_pos < to_tcp.len() {
+            match tcp.write(&to_tcp[to_tcp_pos..]) {
+                Ok(0) => {
+                    tcp_eof = true;
+                    to_tcp.clear();
+                    to_tcp_pos = 0;
+                    break;
+                }
+                Ok(n) => to_tcp_pos += n,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
+        if to_tcp_pos >= to_tcp.len() && !to_tcp.is_empty() {
+            to_tcp.clear();
+            to_tcp_pos = 0;
+            if unix_eof {
+                let _ = tcp.shutdown(Shutdown::Write);
+            }
+        }
+
+        if !tcp_eof && to_unix.is_empty() {
+            match tcp.read(&mut buf) {
+                Ok(0) => {
+                    tcp_eof = true;
+                    let _ = unix.shutdown(Shutdown::Write);
+                }
+                Ok(n) => {
+                    to_unix.extend_from_slice(&buf[..n]);
+                    continue;
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
+
+        if !unix_eof && to_tcp.is_empty() {
+            match unix.read(&mut buf) {
+                Ok(0) => {
+                    unix_eof = true;
+                    let _ = tcp.shutdown(Shutdown::Write);
+                }
+                Ok(n) => {
+                    to_tcp.extend_from_slice(&buf[..n]);
+                    continue;
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
+
+        if tcp_eof && to_unix.is_empty() && unix_eof && to_tcp.is_empty() {
+            let _ = tcp.shutdown(Shutdown::Both);
+            let _ = unix.shutdown(Shutdown::Both);
+            return None;
+        }
+
+        let mut tcp_events = 0i16;
+        if !tcp_eof && to_unix.is_empty() {
+            tcp_events |= libc::POLLIN;
+        }
+        if !to_tcp.is_empty() {
+            tcp_events |= libc::POLLOUT;
+        }
+        let mut unix_events = 0i16;
+        if !unix_eof && to_tcp.is_empty() {
+            unix_events |= libc::POLLIN;
+        }
+        if !to_unix.is_empty() {
+            unix_events |= libc::POLLOUT;
+        }
+        let mut fds = [
+            libc::pollfd {
+                fd: tcp_fd,
+                events: tcp_events,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: unix_fd,
+                events: unix_events,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        // SAFETY: three valid pollfds.
+        unsafe { libc::poll(fds.as_mut_ptr(), 3, -1) };
+    }
+
+    // Flush nothing destructive; hand both live sockets back to the caller.
+    if to_unix_pos < to_unix.len() {
+        let _ = unix.set_nonblocking(false);
+        let _ = unix.write_all(&to_unix[to_unix_pos..]);
+    }
+    if to_tcp_pos < to_tcp.len() {
+        let _ = tcp.set_nonblocking(false);
+        let _ = tcp.write_all(&to_tcp[to_tcp_pos..]);
+    }
+    let _ = tcp.set_nonblocking(false);
+    let _ = unix.set_nonblocking(false);
+    Some((tcp, unix))
 }
 
 /// Where the login sockets are: the link's folder in a sandbox, else the

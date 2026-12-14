@@ -15,8 +15,12 @@ use vendetta_coordinator::coordinator::client::{
 use vendetta_coordinator::coordinator::{now_ms, serve};
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -225,8 +229,127 @@ pub fn set_icon(set: &WorkerSetIcon) -> Result<()> {
     Ok(())
 }
 
+struct SuspendedPipeEntry {
+    pipe: vendetta_link::pipes::SuspendedPipe,
+    expires: Instant,
+}
+
+fn suspend_ttl() -> Duration {
+    vendetta_protocol::timer("PIPE_TTL", Duration::from_secs(30))
+}
+
 vendetta_instance::instance_local! {
     static STATUS: Mutex<Option<CoordinatorStatusReply>> = Mutex::new(None);
+}
+vendetta_instance::instance_local! {
+    static HANDOVER_STOP: AtomicBool = AtomicBool::new(false);
+}
+vendetta_instance::instance_local! {
+    static STOP_GATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+}
+vendetta_instance::instance_local! {
+    static CURRENT_LINK: Mutex<Option<Arc<vendetta_base::link::Link>>> = Mutex::new(None);
+}
+vendetta_instance::instance_local! {
+    static LINK_THREAD: Mutex<Option<thread::JoinHandle<()>>> = Mutex::new(None);
+}
+vendetta_instance::instance_local! {
+    static SUSPENDED_OPENED: Mutex<Vec<SuspendedPipeEntry>> = Mutex::new(Vec::new());
+}
+vendetta_instance::instance_local! {
+    static SUSPENDED_ACCEPTED: Mutex<HashMap<String, SuspendedPipeEntry>> = Mutex::new(HashMap::new());
+}
+
+fn wait_or_stop(duration: Duration) -> bool {
+    let (lock, cv) = &*STOP_GATE;
+    let mut stopped = lock.lock().unwrap();
+    if *stopped || HANDOVER_STOP.load(Ordering::Acquire) {
+        return true;
+    }
+    let (guard, _) = cv.wait_timeout(stopped, duration).unwrap();
+    stopped = guard;
+    *stopped || HANDOVER_STOP.load(Ordering::Acquire)
+}
+
+fn store_suspended(pipes: Vec<vendetta_link::pipes::SuspendedPipe>) {
+    if pipes.is_empty() {
+        return;
+    }
+    let expires = Instant::now() + suspend_ttl();
+    let mut opened = SUSPENDED_OPENED.lock().unwrap();
+    let mut accepted = SUSPENDED_ACCEPTED.lock().unwrap();
+    for pipe in pipes {
+        if pipe.target == crate::tools::fleet::TARGET
+            && pipe.socket_name == crate::tools::fleet::SOCKET
+        {
+            accepted.insert(pipe.id.clone(), SuspendedPipeEntry { pipe, expires });
+        } else {
+            opened.push(SuspendedPipeEntry { pipe, expires });
+        }
+    }
+}
+
+fn prune_suspended() -> bool {
+    let now = Instant::now();
+    let mut opened = SUSPENDED_OPENED.lock().unwrap();
+    opened.retain(|entry| entry.expires > now);
+    let mut accepted = SUSPENDED_ACCEPTED.lock().unwrap();
+    accepted.retain(|_, entry| entry.expires > now);
+    !opened.is_empty() || !accepted.is_empty()
+}
+
+fn clear_suspended() {
+    SUSPENDED_OPENED.lock().unwrap().clear();
+    SUSPENDED_ACCEPTED.lock().unwrap().clear();
+}
+
+/// Whether the coordinator link is currently dialing/connecting (including on startup).
+pub fn linking() -> bool {
+    let status = STATUS.lock().unwrap();
+    match status.as_ref().map(|reply| reply.state) {
+        Some(LinkState::Linking) => true,
+        None => vendetta_base::proxies::joined(),
+        Some(_) => false,
+    }
+}
+
+/// Adopts suspended pipes handed over from a previous worker process.
+pub fn adopt_pipes(pipes: Vec<vendetta_link::pipes::SuspendedPipe>) {
+    store_suspended(pipes);
+}
+
+/// Suspends active pipes and stops the coordinator link thread for worker handover.
+pub fn suspend_for_handover() -> Vec<vendetta_link::pipes::SuspendedPipe> {
+    HANDOVER_STOP.store(true, Ordering::Release);
+    {
+        let (lock, cv) = &*STOP_GATE;
+        *lock.lock().unwrap() = true;
+        cv.notify_all();
+    }
+    if let Some(link) = CURRENT_LINK.lock().unwrap().as_ref().cloned() {
+        link.request_suspend();
+    }
+    if let Some(thread) = LINK_THREAD.lock().unwrap().take() {
+        let _ = thread.join();
+    }
+    let now = Instant::now();
+    let mut out: Vec<_> = SUSPENDED_OPENED
+        .lock()
+        .unwrap()
+        .drain(..)
+        .filter(|entry| entry.expires > now)
+        .map(|entry| entry.pipe)
+        .collect();
+    out.extend(
+        SUSPENDED_ACCEPTED
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, entry)| entry)
+            .filter(|entry| entry.expires > now)
+            .map(|entry| entry.pipe),
+    );
+    out
 }
 
 /// `coordinator_status`.
@@ -281,38 +404,50 @@ pub fn start(config: Option<PathBuf>, publish: Publish, hooks: crate::worker::fl
     };
     // Before any plugin starts: a joined worker runs leased plugins only under their lease.
     super::leases::enrolled(target(&path).as_ref().map(|(_, e)| e.worker_id.as_str()));
-    vendetta_instance::Builder::new()
+    let thread = vendetta_instance::Builder::new()
         .name("coordinator".into())
         .spawn(move || supervise(&path, &publish, hooks))
         .expect("coordinator thread");
+    *LINK_THREAD.lock().unwrap() = Some(thread);
 }
 
 fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks) {
     let hooks = Arc::new(hooks);
     let heartbeat = vendetta_protocol::Heartbeat::new("Coordinator link", Duration::from_secs(120));
     let poll = vendetta_protocol::timer("COORDINATOR_POLL", Duration::from_secs(2));
+    let reconnect_poll = Duration::from_millis(100);
     let mut backoff = vendetta_link::Backoff::default();
     let mut last: Option<(String, Enrollment)> = None;
+    let mut fast_retry = false;
     loop {
+        if HANDOVER_STOP.load(Ordering::Acquire) {
+            break;
+        }
         heartbeat.beat();
         // The coordinator's proxies served while joined, gone once not;
         // and other workers' gateways reached through it.
         super::proxies::sync();
         crate::tools::fleet::sync();
+        let has_pipes = prune_suspended();
         let Some((url, enrolled)) = target(path) else {
             super::leases::enrolled(None);
             set(publish, LinkState::Off, None, None);
+            clear_suspended();
             last = None;
-            thread::sleep(poll);
+            fast_retry = false;
+            if wait_or_stop(poll) {
+                break;
+            }
             continue;
         };
         if last.as_ref() != Some(&(url.clone(), enrolled.clone())) {
             // Joined anew, or another coordinator: dial at once.
             backoff.reset();
             last = Some((url.clone(), enrolled.clone()));
+            fast_retry = false;
             super::leases::enrolled(Some(&enrolled.worker_id));
         }
-        if !backoff.ready() {
+        if !backoff.ready() && !fast_retry {
             if STATUS.lock().unwrap().as_ref().map(|s| s.state) != Some(LinkState::Unreachable) {
                 set(
                     publish,
@@ -321,16 +456,34 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
                     Some(&enrolled.worker_id),
                 );
             }
-            thread::sleep(poll.min(backoff.wait()));
+            let wait_for = if has_pipes {
+                reconnect_poll
+            } else {
+                poll.min(backoff.wait())
+            };
+            if wait_or_stop(wait_for) {
+                break;
+            }
+            if has_pipes {
+                backoff.reset();
+            }
             continue;
         }
-        set(
-            publish,
-            LinkState::Linking,
-            Some(&url),
-            Some(&enrolled.worker_id),
-        );
+        if fast_retry {
+            fast_retry = false;
+            backoff.reset();
+        }
+        if STATUS.lock().unwrap().as_ref().map(|s| s.state) != Some(LinkState::Unreachable) {
+            set(
+                publish,
+                LinkState::Linking,
+                Some(&url),
+                Some(&enrolled.worker_id),
+            );
+        }
+        let mut was_linked = false;
         let result = linked(path, &url, &enrolled, &heartbeat, publish, &hooks, || {
+            was_linked = true;
             backoff.reset();
             set(
                 publish,
@@ -342,6 +495,17 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
         super::leases::unlinked();
         if let Err(error) = &result {
             eprintln!("Coordinator link ({url}): {error:#}");
+        }
+        if HANDOVER_STOP.load(Ordering::Acquire) {
+            break;
+        }
+        let has_pipes = prune_suspended();
+        if was_linked && has_pipes {
+            fast_retry = true;
+            if wait_or_stop(Duration::from_millis(50)) {
+                break;
+            }
+            continue;
         }
         backoff.failed();
         if target(path).is_some() {
@@ -416,6 +580,7 @@ fn linked(
     };
     let (link, lines) =
         vendetta_base::link::Link::new(vendetta_link::Side::Dialer, accept, on_event);
+    *CURRENT_LINK.lock().unwrap() = Some(link.clone());
     // What happened while unlinked is the fleet's to reread, not to pass on.
     while hooks.events.lock().unwrap().try_recv().is_ok() {}
     vendetta_base::link::set_link(Some(link.clone()));
@@ -436,12 +601,25 @@ fn linked(
     WANT_WORKERS.store(false, std::sync::atomic::Ordering::Release);
     ask_workers(&link, hooks);
     up();
+    {
+        let now = Instant::now();
+        let to_resume: Vec<_> = SUSPENDED_OPENED
+            .lock()
+            .unwrap()
+            .drain(..)
+            .filter(|entry| entry.expires > now)
+            .map(|entry| entry.pipe)
+            .collect();
+        if !to_resume.is_empty() {
+            link.resume_pipes(to_resume);
+        }
+    }
     let check = vendetta_protocol::timer("COORDINATOR_POLL", Duration::from_secs(2));
     let mut checked = Instant::now();
     let mut devices_told = None;
     let mut reads_told = None;
     let fd = std::os::fd::AsRawFd::as_raw_fd(tcp(&socket)?);
-    let result = vendetta_base::link::drive(
+    let (result, suspended) = vendetta_base::link::drive_suspending(
         &mut socket,
         fd,
         IDLE,
@@ -501,18 +679,52 @@ fn linked(
                 Own::Installs(installs) => crate::plugins::install::auto::told(installs),
                 Own::ProxyFolders { folders } => super::proxies::folders(folders),
                 // The coordinator's pipe from another gateway to this one's.
-                Own::Connect { s, target, socket } => link.join_pipe(
+                Own::Connect {
                     s,
+                    target,
+                    socket,
+                    id,
+                } => link.join_pipe_resumable(
+                    s,
+                    id,
+                    &target,
+                    &socket,
                     (target == crate::tools::fleet::TARGET
                         && socket == crate::tools::fleet::SOCKET)
                         .then(crate::tools::fleet::provide_socket),
                 ),
+                Own::ResumePipe {
+                    s,
+                    id,
+                    rx_written,
+                    wrote_eof,
+                } => {
+                    let entry = {
+                        let now = Instant::now();
+                        let mut map = SUSPENDED_ACCEPTED.lock().unwrap();
+                        map.retain(|_, item| item.expires > now);
+                        map.remove(&id)
+                    };
+                    if let Some(entry) = entry {
+                        link.resume_accepted(s, entry.pipe, rx_written, wrote_eof);
+                    } else {
+                        link.refuse_pipe(s, "Pipe timed out before relink");
+                    }
+                }
+                Own::ResumedPipe {
+                    s,
+                    rx_written,
+                    wrote_eof,
+                } => link.finish_resume_open(s, rx_written, wrote_eof),
                 Own::Refused { error } => bail!("The coordinator ended the link: {error}"),
                 other => bail!("Unexpected line from the coordinator: {other:?}"),
             }
             Ok(())
         },
         || {
+            if HANDOVER_STOP.load(Ordering::Acquire) {
+                return Ok(false);
+            }
             heartbeat.beat();
             // Lease calls, each on a channel of its own; the answer is the
             // leases module's to take.
@@ -583,9 +795,15 @@ fn linked(
             Ok(true)
         },
     );
+    *CURRENT_LINK.lock().unwrap() = None;
     vendetta_base::link::set_link(None);
     vendetta_agents::agents::shared::unlinked();
     crate::worker::fleet::changed(hooks);
+    if HANDOVER_STOP.load(Ordering::Acquire)
+        || target(path).is_some_and(|(now, again)| now == url && again == *enrolled)
+    {
+        store_suspended(suspended);
+    }
     let _ = socket.close(None);
     let _ = socket.flush();
     result

@@ -23,9 +23,13 @@ use base64::Engine as _;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    os::unix::{
-        fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+    io::ErrorKind,
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
+            net::{UnixListener, UnixStream},
+        },
     },
     path::{Path, PathBuf},
     sync::{
@@ -225,6 +229,8 @@ struct Listening {
     /// never one this worker's own proxy bound there since.
     inode: (u64, u64),
     stop: Arc<AtomicBool>,
+    wake: Option<UnixStream>,
+    thread: Option<thread::JoinHandle<Option<UnixListener>>>,
 }
 
 vendetta_instance::instance_local! {
@@ -233,60 +239,116 @@ vendetta_instance::instance_local! {
     /// cannot is refused with why ([`refuse`]). Kept by [`watch`].
     static CLAUDE_SOCKETS: Mutex<Option<Wanted>> = Mutex::new(None);
 }
+vendetta_instance::instance_local! {
+    static ADOPTED: Mutex<BTreeMap<(String, String), (PathBuf, UnixListener)>> =
+        Mutex::new(BTreeMap::new());
+}
+vendetta_instance::instance_local! {
+    static STOP_SERVING: AtomicBool = AtomicBool::new(false);
+}
+vendetta_instance::instance_local! {
+    static WATCHED: AtomicBool = AtomicBool::new(false);
+}
+
+fn refresh_claude_sockets() {
+    let wanted: Wanted = vendetta_people::claude_proxy::current_targets()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|target| target.login == vendetta_base::logins::Login::Coordinator)
+        .flat_map(|target| {
+            // Codex's and agy's logins come from Claude's source, to
+            // the targets granted them (#298, #299, #341).
+            [
+                (CLAUDE_SOCKET, target.claude),
+                (CODEX_SOCKET, target.codex),
+                (AGY_SOCKET, target.agy),
+            ]
+            .into_iter()
+            .filter(|(_, gets)| *gets)
+            .map(|(socket, _)| {
+                let path = target.dir.join(socket);
+                ((target.id.clone(), socket.to_owned()), path)
+            })
+            .collect::<Vec<_>>()
+        })
+        .take(MAX_SOCKETS)
+        .collect();
+    let host = wanted.keys().any(|(target, _)| target == HOST);
+    if host {
+        vendetta_people::login_bridge::ensure();
+    }
+    // agy run by hand here signs in on its own again, unless agy's
+    // agents take the coordinator's Google login by default: on
+    // the host, or in a sandbox granted it.
+    let agy = vendetta_agents::agents::logins::defaults("agy")
+        .get(&vendetta_protocol::LoginProvider::Google)
+        == Some(&vendetta_base::logins::Login::Coordinator);
+    if !(agy && (host || vendetta_base::settings::sandboxes::inside())) {
+        vendetta_people::login_bridge::clear_agy();
+    }
+    *CLAUDE_SOCKETS.lock().unwrap() = Some(wanted);
+    sync();
+}
 
 /// Every couple of seconds: which targets take the coordinator's Claude
 /// login, their sockets served here. Joined or not.
 pub fn watch() {
-    if vendetta_base::settings::person::is_person() {
+    if vendetta_base::settings::person::is_person() || WATCHED.swap(true, Ordering::AcqRel) {
         return;
     }
+    refresh_claude_sockets();
     let _ = vendetta_instance::Builder::new()
         .name("claude-sources".into())
         .spawn(|| {
+            let interval = vendetta_protocol::timer("CLAUDE_SOURCES", Duration::from_secs(2));
             loop {
-                let wanted: Wanted = vendetta_people::claude_proxy::current_targets()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|target| target.login == vendetta_base::logins::Login::Coordinator)
-                    .flat_map(|target| {
-                        // Codex's and agy's logins come from Claude's source, to
-                        // the targets granted them (#298, #299, #341).
-                        [
-                            (CLAUDE_SOCKET, target.claude),
-                            (CODEX_SOCKET, target.codex),
-                            (AGY_SOCKET, target.agy),
-                        ]
-                        .into_iter()
-                        .filter(|(_, gets)| *gets)
-                        .map(|(socket, _)| {
-                            let path = target.dir.join(socket);
-                            ((target.id.clone(), socket.to_owned()), path)
-                        })
-                        .collect::<Vec<_>>()
-                    })
-                    .take(MAX_SOCKETS)
-                    .collect();
-                let host = wanted.keys().any(|(target, _)| target == HOST);
-                if host {
-                    vendetta_people::login_bridge::ensure();
+                thread::sleep(interval);
+                if STOP_SERVING.load(Ordering::Acquire) {
+                    return;
                 }
-                // agy run by hand here signs in on its own again, unless agy's
-                // agents take the coordinator's Google login by default: on
-                // the host, or in a sandbox granted it.
-                let agy = vendetta_agents::agents::logins::defaults("agy")
-                    .get(&vendetta_protocol::LoginProvider::Google)
-                    == Some(&vendetta_base::logins::Login::Coordinator);
-                if !(agy && (host || vendetta_base::settings::sandboxes::inside())) {
-                    vendetta_people::login_bridge::clear_agy();
-                }
-                *CLAUDE_SOCKETS.lock().unwrap() = Some(wanted);
-                sync();
-                thread::sleep(vendetta_protocol::timer(
-                    "CLAUDE_SOURCES",
-                    Duration::from_secs(2),
-                ));
+                refresh_claude_sockets();
             }
         });
+}
+
+/// Registers listeners handed over from the previous worker process before [`sync`].
+pub fn adopt(listeners: Vec<(String, String, PathBuf, UnixListener)>) {
+    if STOP_SERVING.load(Ordering::Acquire) {
+        return;
+    }
+    {
+        let mut adopted = ADOPTED.lock().unwrap();
+        for (target, socket, path, listener) in listeners {
+            adopted.insert((target, socket), (path, listener));
+        }
+    }
+    sync();
+}
+
+/// Stops accepting on all mirrored proxy sockets and returns the open listeners
+/// without removing their socket files, for handover across a worker restart.
+pub fn stop_for_handover() -> Vec<(String, String, PathBuf, UnixListener)> {
+    STOP_SERVING.store(true, Ordering::Release);
+    let drained = std::mem::take(&mut *SERVED.lock().unwrap());
+    for listening in drained.values() {
+        listening.stop.store(true, Ordering::Release);
+    }
+    let mut out = Vec::with_capacity(drained.len());
+    for ((target, socket), mut listening) in drained {
+        drop(listening.wake.take());
+        if let Some(listener) = listening
+            .thread
+            .take()
+            .and_then(|thread| thread.join().ok().flatten())
+        {
+            out.push((target, socket, listening.path, listener));
+        }
+    }
+    for (_, (path, listener)) in std::mem::take(&mut *ADOPTED.lock().unwrap()) {
+        drop(listener);
+        let _ = std::fs::remove_file(path);
+    }
+    out
 }
 
 vendetta_instance::instance_local! {
@@ -331,10 +393,16 @@ fn told_of(target: &str, socket: &str) -> bool {
 /// this worker left. Called on each pass of the link's thread, at each
 /// welcome, and for each `proxy_folders`.
 pub fn sync() {
+    if STOP_SERVING.load(Ordering::Acquire) {
+        return;
+    }
     let proxies = told().unwrap_or_default();
     let (claude, git) = (proxies.claude, !proxies.git.is_empty());
     // A worker that never joined, and keeps no Claude sockets, has nothing to do.
-    let claude_sockets = CLAUDE_SOCKETS.lock().unwrap().clone().unwrap_or_default();
+    let (claude_ready, claude_sockets) = {
+        let guard = CLAUDE_SOCKETS.lock().unwrap();
+        (guard.is_some(), guard.clone().unwrap_or_default())
+    };
     {
         // A proxy that moved, to the coordinator or back: the reports of
         // whichever ran it go, and the other's come.
@@ -363,7 +431,9 @@ pub fn sync() {
     let mut served = SERVED.lock().unwrap();
     let gone: Vec<_> = served
         .iter()
-        .filter(|(key, listening)| wanted.get(*key) != Some(&listening.path))
+        .filter(|(key, listening)| {
+            !(!claude_ready && !is_git(&key.1)) && wanted.get(*key) != Some(&listening.path)
+        })
         .map(|(key, _)| key.clone())
         .collect();
     for key in gone {
@@ -388,6 +458,20 @@ pub fn sync() {
             Err(error) => eprintln!("Coordinator proxies: serving {}: {error:#}", path.display()),
         }
     }
+    if claude_ready {
+        let mut adopted = ADOPTED.lock().unwrap();
+        let leftover: Vec<_> = adopted
+            .keys()
+            .filter(|key| is_git(&key.1) || served.contains_key(*key))
+            .cloned()
+            .collect();
+        for key in leftover {
+            if let Some((path, listener)) = adopted.remove(&key) {
+                drop(listener);
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
     if !git {
         let _ = std::fs::remove_file(dir().join(GITCONFIG));
     }
@@ -400,16 +484,52 @@ fn inode(path: &Path) -> Option<(u64, u64)> {
         .map(|meta| (meta.dev(), meta.ino()))
 }
 
-fn stop(listening: Listening) {
+fn stop(mut listening: Listening) {
     listening.stop.store(true, Ordering::Release);
+    drop(listening.wake.take());
+    if let Some(thread) = listening.thread.take() {
+        let _ = thread.join();
+    }
     if inode(&listening.path) == Some(listening.inode) {
-        // Wakes its accept, which then sees the stop.
-        let _ = UnixStream::connect(&listening.path);
         let _ = std::fs::remove_file(&listening.path);
     }
 }
 
 fn bind(target: &str, socket: &str, path: &Path) -> Result<Listening> {
+    let adopted = ADOPTED
+        .lock()
+        .unwrap()
+        .remove(&(target.to_owned(), socket.to_owned()));
+    let listener = match adopted {
+        Some((old_path, listener)) if old_path == path && inode(path).is_some() => listener,
+        Some((old_path, listener)) => {
+            drop(listener);
+            let _ = std::fs::remove_file(old_path);
+            bind_new(target, path)?
+        }
+        None => bind_new(target, path)?,
+    };
+    let inode = inode(path).context("A socket just bound")?;
+    listener.set_nonblocking(true)?;
+    let (wake_r, wake_w) = UnixStream::pair().context("Create proxy wakeup")?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread = {
+        let (stop, target, socket) = (stop.clone(), target.to_owned(), socket.to_owned());
+        vendetta_instance::Builder::new()
+            .name(format!("proxy {socket}"))
+            .spawn(move || accept(&target, &socket, listener, &wake_r, &stop))
+            .context("Start a proxy socket's thread")?
+    };
+    Ok(Listening {
+        path: path.to_path_buf(),
+        inode,
+        stop,
+        wake: Some(wake_w),
+        thread: Some(thread),
+    })
+}
+
+fn bind_new(target: &str, path: &Path) -> Result<UnixListener> {
     let parent = path.parent().context("A socket has a folder")?;
     folder(parent)?;
     if target == HOST {
@@ -425,31 +545,50 @@ fn bind(target: &str, socket: &str, path: &Path) -> Result<Listening> {
     }
     let listener = UnixListener::bind(path).with_context(|| format!("Bind {}", path.display()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    let inode = inode(path).context("A socket just bound")?;
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let (stop, target, socket) = (stop.clone(), target.to_owned(), socket.to_owned());
-        vendetta_instance::Builder::new()
-            .name(format!("proxy {socket}"))
-            .spawn(move || accept(&target, &socket, &listener, &stop))
-            .context("Start a proxy socket's thread")?;
-    }
-    Ok(Listening {
-        path: path.to_path_buf(),
-        inode,
-        stop,
-    })
+    Ok(listener)
 }
 
 /// Carries each connection over the link, or ends it while there is none.
-fn accept(target: &str, socket: &str, listener: &UnixListener, stop: &AtomicBool) {
+fn accept(
+    target: &str,
+    socket: &str,
+    listener: UnixListener,
+    wake: &UnixStream,
+    stop: &AtomicBool,
+) -> Option<UnixListener> {
     // SAFETY: getuid has no failure mode.
     let me = unsafe { libc::getuid() };
     let (mut second, mut taken) = (Instant::now(), 0);
-    for stream in listener.incoming() {
-        if stop.load(Ordering::Acquire) {
-            return;
-        }
+    let listen_fd = listener.as_raw_fd();
+    let wake_fd = wake.as_raw_fd();
+    while !stop.load(Ordering::Acquire) {
+        let stream = match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                stream
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let mut fds = [
+                    libc::pollfd {
+                        fd: listen_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                    libc::pollfd {
+                        fd: wake_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                ];
+                // SAFETY: two valid pollfds.
+                unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+                continue;
+            }
+            Err(_) => {
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+        };
         if second.elapsed() >= Duration::from_secs(1) {
             (second, taken) = (Instant::now(), 0);
         }
@@ -458,16 +597,16 @@ fn accept(target: &str, socket: &str, listener: &UnixListener, stop: &AtomicBool
             thread::sleep(Duration::from_secs(1).saturating_sub(second.elapsed()));
             (second, taken) = (Instant::now(), 1);
         }
-        let Ok(stream) = stream else {
-            thread::sleep(Duration::from_millis(100));
-            continue;
-        };
         // This account's processes only, as the proxies' own sockets take.
         if !vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
             continue;
         }
         let link = vendetta_base::link::link().filter(|link| !link.closed());
         let login_socket = !is_git(socket);
+        if link.is_none() && joined() && super::coordinator::linking() {
+            await_ready(target, socket, stream);
+            continue;
+        }
         let why = match &link {
             _ if !login_socket => None,
             _ if !joined() => Some(NOT_JOINED),
@@ -484,34 +623,32 @@ fn accept(target: &str, socket: &str, listener: &UnixListener, stop: &AtomicBool
             continue;
         };
         if login_socket && !told_of(target, socket) {
-            await_told(link, target, socket, stream);
+            await_ready(target, socket, stream);
             continue;
         }
         if let Err(error) = link.open_pipe(target, socket, stream) {
             eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
         }
     }
+    Some(listener)
 }
 
 vendetta_instance::instance_local! {
-    /// Login connections waiting for the coordinator to serve their target.
+    /// Login connections waiting for the coordinator to link or serve their target.
     static AWAITING: AtomicUsize = AtomicUsize::new(0);
 }
 /// The most that wait at once; the rest are refused at once.
 const MAX_AWAITING: usize = 64;
 
-/// A login connection before the coordinator's word has its target's
-/// socket, as just after the link comes up: piped once it does, refused with
-/// why if it does not within a while or the link ends.
-fn await_told(
-    link: Arc<vendetta_base::link::Link>,
-    target: &str,
-    socket: &str,
-    stream: UnixStream,
-) {
+/// Waits while the link is coming up or the coordinator has not yet told us
+/// about `target`/`socket`, then opens the pipe or refuses with why.
+fn await_ready(target: &str, socket: &str, stream: UnixStream) {
+    let login_socket = !is_git(socket);
     if AWAITING.fetch_add(1, Ordering::AcqRel) >= MAX_AWAITING {
         AWAITING.fetch_sub(1, Ordering::AcqRel);
-        refuse_soon(stream, socket, STARTING);
+        if login_socket {
+            refuse_soon(stream, socket, STARTING);
+        }
         return;
     }
     let (target, socket) = (target.to_owned(), socket.to_owned());
@@ -520,26 +657,46 @@ fn await_told(
         .spawn(move || {
             let deadline =
                 Instant::now() + vendetta_protocol::timer("PROXY_TOLD", Duration::from_secs(10));
+            let mut ready_link = None;
             let mut why = Some(STARTING);
             while Instant::now() < deadline {
-                if link.closed() {
-                    why = Some(UNREACHABLE);
+                if !joined() {
+                    why = Some(NOT_JOINED);
                     break;
                 }
-                if told_of(&target, &socket) {
-                    why = None;
+                if let Some(link) = vendetta_base::link::link().filter(|link| !link.closed()) {
+                    if !login_socket {
+                        ready_link = Some(link);
+                        why = None;
+                        break;
+                    }
+                    if !claude() {
+                        why = Some(NOT_OFFERED);
+                        break;
+                    }
+                    if told_of(&target, &socket) {
+                        ready_link = Some(link);
+                        why = None;
+                        break;
+                    }
+                    why = Some(STARTING);
+                } else if !super::coordinator::linking() {
+                    why = Some(UNREACHABLE);
                     break;
+                } else {
+                    why = Some(UNREACHABLE);
                 }
                 thread::sleep(Duration::from_millis(50));
             }
             AWAITING.fetch_sub(1, Ordering::AcqRel);
-            match why {
-                None => {
+            match (why, ready_link) {
+                (None, Some(link)) => {
                     if let Err(error) = link.open_pipe(&target, &socket, stream) {
                         eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
                     }
                 }
-                Some(why) => refuse(stream, &login_why(&socket, why)),
+                (Some(why), _) if login_socket => refuse(stream, &login_why(&socket, why)),
+                _ => {}
             }
         });
     if spawned.is_err() {
