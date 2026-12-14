@@ -266,6 +266,7 @@ fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
     hub.subscribers.insert(
         1,
         Subscriber {
+            pid: None,
             topics: [Topic::History, Topic::Resync].into(),
             queue,
             overflowed: overflowed.clone(),
@@ -304,6 +305,7 @@ fn lifecycle_events_tell_of_this_sandboxes_agents_starting_and_exiting() {
     hub.subscribers.insert(
         1,
         Subscriber {
+            pid: None,
             topics: [Topic::AgentLifecycle].into(),
             queue,
             overflowed: Arc::new(AtomicBool::new(false)),
@@ -1344,6 +1346,7 @@ fn the_list_order_event_is_written_before_the_answer_waits_and_only_on_change() 
     hub.subscribers.insert(
         1,
         Subscriber {
+            pid: None,
             topics: [Topic::ListOrder].into(),
             queue,
             overflowed: overflowed.clone(),
@@ -1479,4 +1482,27 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
     release.send(()).unwrap();
     stopper.join().unwrap();
     assert!(ended.load(Ordering::Acquire));
+}
+
+#[test]
+fn an_agents_subscriber_lets_that_processs_unsubscribed_connections_share_recent_scans() {
+    vendetta_layers_testing::serve();
+    let (_directory, server) = server();
+    let subscriber = Client::connect(server.path(), "bench-listener").unwrap();
+    let lister = Client::connect(server.path(), "bench-lister").unwrap();
+    // Without an Agents subscription, neither connection shares yet; subscribing
+    // once in this process enables recent-scan reuse on the second connection.
+    subscriber.subscribe(&[Topic::Agents]).unwrap();
+    assert!(
+        server
+            .hub
+            .lock()
+            .unwrap()
+            .subscribed_agents(std::process::id())
+    );
+    lister.call("list_agents", json!({})).unwrap();
+    let before = vendetta_protocol::process::opens();
+    let agents = lister.call("list_agents", json!({})).unwrap();
+    assert!(agents["agents"].is_array());
+    assert_eq!(vendetta_protocol::process::opens(), before);
 }

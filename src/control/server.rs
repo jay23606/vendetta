@@ -196,6 +196,7 @@ const RESOLVE_RETRY: Duration = Duration::from_secs(10);
 const RESOLVE_RUNNING: Duration = Duration::from_secs(1);
 
 struct Subscriber {
+    pid: Option<u32>,
     topics: HashSet<Topic>,
     queue: SyncSender<Event>,
     overflowed: Arc<AtomicBool>,
@@ -425,6 +426,14 @@ impl Hub {
         !self.subscribers.is_empty() || !self.watchers.is_empty()
     }
 
+    /// Whether a peer process has an active subscription to agent changes
+    /// on another connection, so its read-only requests reuse recent scans.
+    fn subscribed_agents(&self, pid: u32) -> bool {
+        self.subscribers.values().any(|subscriber| {
+            subscriber.pid == Some(pid) && subscriber.topics.contains(&Topic::Agents)
+        })
+    }
+
     /// A full watcher misses that listing; the next change carries current state.
     fn deliver(&mut self, listing: &Listing) {
         self.lifecycle(listing);
@@ -600,6 +609,7 @@ impl Server {
                 hub.subscribers.insert(
                     key,
                     Subscriber {
+                        pid: None,
                         topics: topics.into_iter().chain([Topic::Resync]).collect(),
                         queue,
                         overflowed: overflowed.clone(),
@@ -1269,7 +1279,7 @@ fn serve_connection(
                             "agent_lifecycle is only for supervised plugins"
                         ))
                     } else {
-                        subscription = Some(subscribe_events(hub, &writer, subscribe)?);
+                        subscription = Some(subscribe_events(hub, &writer, peer.pid, subscribe)?);
                         done()
                     }
                 }
@@ -1286,26 +1296,21 @@ fn serve_connection(
                         )
                     })()
                 }
-                // A subscriber's read is of the watcher's newest scan while it
+                // A subscriber (or a supervised plugin / process holding an
+                // `agents` subscription) reads the worker's newest scan while it
                 // is current: a listing right after an `agents` event is of the
                 // scan that published it, and a launch or stop through the
                 // worker, or a changed status record as the watcher publishes
                 // its event, makes it stale. A connection that hears no events,
-                // such as a command run right after an agent reported, reads
-                // afresh. A supervised plugin hears events on a connection of
-                // its own, so its listings of history and idle status, asked
-                // after an event, read that scan too; its other calls scan as
-                // their own guards need. The coordinator's link relays other
-                // workers' owner reads of this one's agents, as an app's own
-                // connection would ask them after an event, each with the
-                // listing that names the agent for it: on a scan up to a
-                // second old, whatever but a launch changed since.
+                // such as a CLI command right after an agent reported, reads
+                // afresh. The coordinator's link relays other workers' owner
+                // reads on a scan up to `RELAYED_READ` old unless a launch came.
                 method
                     if crate::control::methods::reads_recent_scan(method)
                         && (subscription.is_some()
                             || coordinator
-                            || (peer.plugin().is_some()
-                                && matches!(method, "list_history" | "idle_agent_status"))) =>
+                            || peer.plugin().is_some()
+                            || hub.lock().unwrap().subscribed_agents(peer.pid)) =>
                 {
                     control.read(|control| control.call(method, params))
                 }
@@ -3226,6 +3231,7 @@ fn send_image(control: &mut Control, params: Value) -> Result<Value> {
 fn subscribe_events(
     hub: &Arc<Mutex<Hub>>,
     writer: &Writer,
+    pid: u32,
     subscribe: Subscribe,
 ) -> Result<(u64, JoinHandle<()>, Arc<Written>)> {
     let (queue, events) = mpsc::sync_channel(QUEUE);
@@ -3246,6 +3252,7 @@ fn subscribe_events(
         hub.subscribers.insert(
             key,
             Subscriber {
+                pid: Some(pid),
                 topics: subscribe
                     .topics
                     .into_iter()

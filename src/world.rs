@@ -503,6 +503,7 @@ impl World {
             self.socket.clone(),
             server.agent_watcher(),
             server.owner_alert(),
+            Some(server.scans()),
         )
         .unwrap();
     }

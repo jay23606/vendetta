@@ -557,6 +557,7 @@ pub(crate) fn run(
             config.tmux_socket(),
             server.agent_watcher(),
             server.owner_alert(),
+            Some(server.scans()),
         )?;
         vendetta_people::secrets::start(server.owner_alert(), config.tmux_socket())?;
         vendetta_agents::agents::annotations::publish_with(server.publisher());

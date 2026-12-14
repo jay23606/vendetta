@@ -239,7 +239,7 @@ impl Control {
         let (method, args, field) = reading.method();
         Ok(match part {
             ListPart::Own => {
-                let mut listing = self.call_inner(method, args)?;
+                let mut listing = self.read(|control| control.call_inner(method, args))?;
                 serde_json::from_value(listing[field].take()).unwrap_or_default()
             }
             ListPart::Fleet => crate::worker::fleet::others(

@@ -196,7 +196,7 @@ pub(crate) fn agents_launched() {
 /// through it as each of their transcripts changes, and while agents work
 /// some status changes nearly every scan. The agent read is checked freshly
 /// as it is read; only a launch or stop through the worker makes it stale.
-const RELAYED_READ: std::time::Duration = std::time::Duration::from_secs(1);
+const RELAYED_READ: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The methods that start, resume, or end agents: each makes the scans
 /// before it stale once it returns.
@@ -227,6 +227,7 @@ pub(crate) fn reads_recent_scan(method: &str) -> bool {
         method,
         "list_agents"
             | "list_history"
+            | "list_order"
             | "list_projects"
             | "list_sandboxes"
             | "agent_info"

@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_agents::agents::bindings::{self, Declared};
-use vendetta_agents::agents::handle::Open;
+use vendetta_agents::agents::handle::{Open, SharedScan};
 use vendetta_agents::terminals::terminal::Terminal;
 
 /// Tells the owner something: a title and a line.
@@ -147,7 +147,12 @@ fn fetch_change(
 }
 
 /// Starts the reconciler on its own watched thread.
-pub fn start(tmux_socket: PathBuf, watcher: Watcher, alert: Alerter) -> std::io::Result<()> {
+pub fn start(
+    tmux_socket: PathBuf,
+    watcher: Watcher,
+    alert: Alerter,
+    scans: Option<SharedScan>,
+) -> std::io::Result<()> {
     // Inside a sandbox its host runs the project's file: an agent here could
     // act as this worker, and its agents would start twice.
     if vendetta_base::settings::sandboxes::inside() {
@@ -161,7 +166,7 @@ pub fn start(tmux_socket: PathBuf, watcher: Watcher, alert: Alerter) -> std::io:
         .spawn(move || {
             let heartbeat =
                 vendetta_protocol::Heartbeat::new("Project files", Duration::from_secs(120));
-            let mut reconciler = Reconciler::new(tmux_socket, alert);
+            let mut reconciler = Reconciler::new(tmux_socket, alert, scans);
             // Agent listings keep the worker scanning: only while a trusted
             // file declares an agent.
             let mut listings: Option<Receiver<vendetta_agents::agents::handle::Listing>> = None;
@@ -261,6 +266,7 @@ const SANDBOX_GONE: Duration = Duration::from_secs(5);
 struct Reconciler {
     socket: PathBuf,
     alert: Alerter,
+    scans: Option<SharedScan>,
     control: Option<(
         Box<dyn Handle>,
         Arc<vendetta_agents::terminals::terminal::Terminals>,
@@ -304,10 +310,11 @@ struct Reconciler {
 }
 
 impl Reconciler {
-    fn new(socket: PathBuf, alert: Alerter) -> Self {
+    fn new(socket: PathBuf, alert: Alerter, scans: Option<SharedScan>) -> Self {
         Self {
             socket,
             alert,
+            scans,
             control: None,
             routed: None,
             view: Default::default(),
@@ -346,6 +353,7 @@ impl Reconciler {
                 host.clone(),
                 Open {
                     local_only: true,
+                    scans: self.scans.clone(),
                     ..Default::default()
                 },
             );
@@ -364,6 +372,7 @@ impl Reconciler {
                 host,
                 Open {
                     without_peers: true,
+                    scans: self.scans.clone(),
                     ..Default::default()
                 },
             ));
@@ -565,7 +574,11 @@ impl Reconciler {
             );
         }
         if let Ok((control, host)) = self.control() {
-            if let Ok(history) = control.call("list_history", json!({"limit": 2000})) {
+            let mut history = None;
+            control.read(&mut |control| {
+                history = control.call("list_history", json!({"limit": 2000})).ok();
+            });
+            if let Some(history) = history {
                 found.extend(
                     history["entries"]
                         .as_array()
@@ -2608,11 +2621,15 @@ fn create_args(
 }
 
 fn listed(control: &mut dyn Handle) -> Vec<Value> {
-    control
-        .call("list_agents", json!({}))
-        .ok()
-        .and_then(|mut listing| listing["agents"].take().as_array().cloned())
-        .unwrap_or_default()
+    let mut agents = Vec::new();
+    control.read(&mut |control| {
+        agents = control
+            .call("list_agents", json!({}))
+            .ok()
+            .and_then(|mut listing| listing["agents"].take().as_array().cloned())
+            .unwrap_or_default();
+    });
+    agents
 }
 
 /// The agent a launch started, by its pane; with `ready`, once it names its

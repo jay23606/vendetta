@@ -214,10 +214,12 @@ impl Recovered {
         if !hint.is_absolute() || hint.to_string_lossy().chars().any(char::is_control) {
             return None;
         }
-        let path = fs::canonicalize(hint).ok()?;
-        let metadata = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
+        let metadata = fs::metadata(hint).ok().filter(fs::Metadata::is_file)?;
         let provider = vendetta_base::harnesses::id_of(provider)?;
-        Some(((provider, session_id.to_owned(), path), stamp(&metadata)))
+        Some((
+            (provider, session_id.to_owned(), hint.to_path_buf()),
+            stamp(&metadata),
+        ))
     }
 
     fn get(key: &RecoveredKey, stamp: &Stamp) -> Option<Self> {
@@ -1089,12 +1091,12 @@ fn conversation_from(
         usize::MAX,
         now,
         Window::Any,
+        Some(keys),
     );
     // Inside the week a record resumes as the history lists it; past it, only
     // while its transcript is kept.
     entries.retain(|entry| {
-        keys.contains(&crate::agents::lifecycle::conversation(entry).as_str())
-            && !(entry.exited && entry.updated_ms < now - MAX_AGE_MS && entry.transcript_gone())
+        !(entry.exited && entry.updated_ms < now - MAX_AGE_MS && entry.transcript_gone())
     });
     entries
 }
@@ -1156,6 +1158,7 @@ fn refresh_from(
         limit,
         now,
         Window::Week,
+        None,
     )
 }
 
@@ -1167,6 +1170,7 @@ fn refresh_journals(
     limit: usize,
     now: i64,
     window: Window,
+    only_conversations: Option<&[&str]>,
 ) -> Vec<Entry> {
     let mut saved: Vec<Entry> = Vec::new();
     let mut positions = std::collections::HashMap::new();
@@ -1289,6 +1293,11 @@ fn refresh_journals(
         }
         entry.exited = true;
         live.push(entry);
+    }
+    // Filter to requested conversations before deletion checks and expensive
+    // per-entry transcript title recovery (`recover_title`).
+    if let Some(keys) = only_conversations {
+        live.retain(|entry| keys.contains(&crate::agents::lifecycle::conversation(entry).as_str()));
     }
     // Permanent explicit-deletion receipts outlive bounded observation journals.
     // Do not hide a newly running replacement from local process discovery.
