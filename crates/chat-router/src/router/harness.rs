@@ -175,8 +175,8 @@ pub struct Harness {
     pub status_state_path: Option<PathBuf>,
     pub fail_interrupt: bool,
     pub refuse_interrupt: bool,
-    /// A Send now interrupt finds its prompts already taken into the turn.
-    pub taken_interrupt: bool,
+    /// Why a Send now interrupt stops nothing (`taken`, `after_turn`).
+    pub send_now_refused: Option<&'static str>,
     pub agents: Vec<Value>,
     pub history: Vec<Value>,
     pub transcript_history: Vec<Value>,
@@ -1723,9 +1723,11 @@ pub fn open_with(
                     ));
                 }
                 ensure!(!harness.fail_interrupt, "Lost interrupt receipt");
-                if harness.taken_interrupt && args["held"] == true {
+                if let Some(reason) = harness.send_now_refused
+                    && args["held"].is_string()
+                {
                     return Ok(
-                        json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":"taken"}),
+                        json!({"id":args["id"],"interrupt_sent":false,"rejected":true,"reason":reason}),
                     );
                 }
                 if harness.refuse_interrupt {

@@ -2596,24 +2596,25 @@ impl Router {
     }
 
     fn interrupt(&mut self, index: usize, sequence: i64, agent: &Agent) -> Result<()> {
-        self.interrupt_turn(index, sequence, agent, false)
+        self.interrupt_turn(index, sequence, agent, None)
     }
 
-    /// Ends `agent`'s running turn. `held` (Send now): only while the
-    /// prompts its bridge holds still wait; one the turn already took leaves
-    /// it running, refused as [`Taken`].
+    /// Ends `agent`'s running turn. `held` (Send now, its prompt): only while
+    /// that prompt still waits; one the turn already took leaves it running,
+    /// refused as [`Taken`], as one still held in a turn that took an earlier
+    /// one is, as [`AfterTurn`].
     fn interrupt_turn(
         &mut self,
         index: usize,
         sequence: i64,
         agent: &Agent,
-        held: bool,
+        held: Option<&str>,
     ) -> Result<()> {
         self.state.topics[index].pending = Some(Pending::Interrupt { sequence });
         self.save()?;
         let mut args = json!({"id": agent.id});
-        if held {
-            args["held"] = json!(true);
+        if let Some(prompt) = held {
+            args["held"] = json!(prompt);
         }
         let receipt = self.call("interrupt_agent", args)?;
         ensure!(
@@ -2626,6 +2627,9 @@ impl Router {
         self.save()?;
         if receipt["reason"] == "taken" {
             return Err(Taken.into());
+        }
+        if receipt["reason"] == "after_turn" {
+            return Err(AfterTurn.into());
         }
         ensure!(
             receipt["interrupt_sent"] == true,
@@ -3625,3 +3629,16 @@ impl std::fmt::Display for Taken {
 }
 
 impl std::error::Error for Taken {}
+
+/// A Send now whose prompt still waits in a turn that already took an
+/// earlier one: nothing was interrupted, and it goes when that turn ends.
+#[derive(Debug)]
+pub(crate) struct AfterTurn;
+
+impl std::fmt::Display for AfterTurn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("The running turn took an earlier prompt")
+    }
+}
+
+impl std::error::Error for AfterTurn {}

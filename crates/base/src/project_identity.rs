@@ -257,9 +257,35 @@ pub fn local(common: &Path, place: &str) -> String {
     format!("local:{place}:{hex}")
 }
 
+/// The sandbox whose own project `id` is: `local:PLACE:DIGEST`, its clone's
+/// id, PLACE never `host`.
+pub fn sandbox_of(id: &str) -> Option<&str> {
+    let (place, digest) = id.strip_prefix("local:")?.split_once(':')?;
+    (!place.is_empty() && place != vendetta_protocol::rpc::projects::HOST && !digest.is_empty())
+        .then_some(place)
+}
+
+/// Whether `id` is sandbox `place`'s own project: a made own container is a
+/// place of that project only (owner, 2026-12-04).
+pub fn sandbox_own(id: &str, place: &str) -> bool {
+    sandbox_of(id) == Some(place)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sandboxs_own_project_is_its_clones_local_id() {
+        assert_eq!(sandbox_of("local:web:0a1b"), Some("web"));
+        assert!(sandbox_own("local:web:0a1b", "web"));
+        assert!(!sandbox_own("local:web:0a1b", "we"));
+        assert!(!sandbox_own("local:webs:0a1b", "web"));
+        assert_eq!(sandbox_of("local:host:0a1b"), None);
+        assert_eq!(sandbox_of("git:github.com/a/b"), None);
+        assert_eq!(sandbox_of("local:web:"), None);
+        assert_eq!(sandbox_of("local:web"), None);
+    }
 
     #[test]
     fn a_repositorys_remotes_normalize_to_one_id() {

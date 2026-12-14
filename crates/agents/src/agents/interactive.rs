@@ -187,6 +187,9 @@ enum Operation<'a> {
         /// Send now: only while a prompt the bridge holds still waits.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         held: bool,
+        /// Send now's prompt, by the command id a Mod accepted it under.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prompt: Option<&'a str>,
     },
     Approve {
         approval_id: &'a str,
@@ -224,6 +227,20 @@ impl std::fmt::Display for Taken {
 }
 
 impl std::error::Error for Taken {}
+
+/// A Send now interrupt its bridge left unsent: its prompt still waits, but
+/// the running turn already took an earlier one, so it goes when that turn
+/// ends.
+#[derive(Debug)]
+pub struct AfterTurn;
+
+impl std::fmt::Display for AfterTurn {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("The running turn took an earlier prompt; this one waits for its end")
+    }
+}
+
+impl std::error::Error for AfterTurn {}
 
 /// A command its bridge refused unrun because it opens a panel only the
 /// agent's terminal shows, with the bridge's line saying so.
@@ -602,13 +619,25 @@ pub fn withdraw(agent: &Agent, start: &str, command: &str) -> Result<()> {
     Ok(())
 }
 
-/// Ends the agent's running turn natively. `held` (Send now): only while a
-/// prompt its bridge holds still waits; else [`Taken`], and nothing is sent.
-pub fn interrupt(agent: &Agent, start: &str, held: bool) -> Result<()> {
+/// What a Send now interrupt is for.
+#[derive(Clone, Copy, Debug)]
+pub enum SendNow<'a> {
+    /// A plain interrupt.
+    No,
+    /// Whatever the bridge holds.
+    Held,
+    /// One prompt a Mod holds, by the command id it accepted it under.
+    Prompt(&'a str),
+}
+
+/// Ends the agent's running turn natively. Send now: only while a prompt its
+/// bridge holds still waits; else [`Taken`], and nothing is sent. For one
+/// named prompt still held in a turn that took an earlier one, [`AfterTurn`].
+pub fn interrupt(agent: &Agent, start: &str, send_now: SendNow) -> Result<()> {
     directory()
         .and_then(|directory| Client::new(agent, start, directory))
         .map_err(|_| rejection("Native interrupt target is unavailable"))?
-        .interrupt(held)
+        .interrupt(send_now)
 }
 
 struct Client {
@@ -744,7 +773,7 @@ impl Client {
         Ok(())
     }
 
-    fn interrupt(&self, held: bool) -> Result<()> {
+    fn interrupt(&self, send_now: SendNow) -> Result<()> {
         // Nothing is sent while the bridge is unreachable or a question is open.
         self.inspect()
             .ok()
@@ -752,7 +781,13 @@ impl Client {
             .filter(|inspection| inspection.question.is_none())
             .ok_or_else(|| rejection("Native interrupt preflight was rejected"))?;
         let response = self
-            .exchange(Operation::Interrupt { held })?
+            .exchange(Operation::Interrupt {
+                held: !matches!(send_now, SendNow::No),
+                prompt: match send_now {
+                    SendNow::Prompt(prompt) => Some(prompt),
+                    _ => None,
+                },
+            })?
             .context("Native interrupt outcome is unknown")?;
         ensure!(
             response.submitted == Some(true),
@@ -871,6 +906,9 @@ impl Client {
             };
             if response.rejected == Some(true) && response.error.as_deref() == Some("taken") {
                 return Err(anyhow::Error::new(Taken));
+            }
+            if response.rejected == Some(true) && response.error.as_deref() == Some("after_turn") {
+                return Err(anyhow::Error::new(AfterTurn));
             }
             if response.rejected == Some(true)
                 && let Some(output) = response

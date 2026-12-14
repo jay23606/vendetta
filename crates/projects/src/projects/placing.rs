@@ -141,16 +141,6 @@ fn own_container(record: &ProjectRecord) -> Option<String> {
     vendetta_protocol::sandbox_name(&record.name)
 }
 
-/// Whether `record` is sandbox `place`'s own project (`local:PLACE:…`): a
-/// made own container is a place of that project only (owner, 2026-12-04).
-fn sandbox_own(record: &ProjectRecord, place: &str) -> bool {
-    record
-        .id
-        .strip_prefix("local:")
-        .and_then(|rest| rest.strip_prefix(place))
-        .is_some_and(|rest| rest.starts_with(':'))
-}
-
 fn present<'a>(record: &'a ProjectRecord, place: &str) -> Option<&'a str> {
     record
         .checkouts
@@ -242,7 +232,7 @@ pub fn decide(record: &ProjectRecord, place: &str, known: &Known) -> Result<Deci
     }
     // A sandbox's own project, its clone not filed yet, starts in it.
     if sandbox
-        && sandbox_own(record, place)
+        && vendetta_base::project_identity::sandbox_own(&record.id, place)
         && let Some(clone) = known.clones.get(place)
     {
         return Ok(Decision::Run {
@@ -318,7 +308,7 @@ pub fn default_place(record: &ProjectRecord, known: &Known) -> String {
     let refuses = place != HOST
         && known.sandboxes.iter().any(|name| name == place)
         && present(record, place).is_none()
-        && !sandbox_own(record, place);
+        && !vendetta_base::project_identity::sandbox_own(&record.id, place);
     if refuses { HOST } else { place }.to_owned()
 }
 
@@ -332,7 +322,10 @@ pub fn places(record: &ProjectRecord, known: &Known) -> Vec<PlaceChoice> {
     names.extend(
         sandboxes
             .iter()
-            .filter(|sandbox| present(record, sandbox).is_some() || sandbox_own(record, sandbox))
+            .filter(|sandbox| {
+                present(record, sandbox).is_some()
+                    || vendetta_base::project_identity::sandbox_own(&record.id, sandbox)
+            })
             .cloned(),
     );
     // Its own container until it is made: then it is a project of its own.

@@ -2378,6 +2378,7 @@ pub(super) fn recreate(context: &Sandboxes, sandbox: &Sandbox, stop: bool) -> Re
     let runtime = context.on(sandbox)?;
     take_down(
         running,
+        container.lost,
         || runtime.stop(&sandbox.container),
         || {
             context
@@ -2392,11 +2393,14 @@ pub(super) fn recreate(context: &Sandboxes, sandbox: &Sandbox, stop: bool) -> Re
 }
 
 /// A container gone for a recreate, in one go. Its runtime may still call it
-/// running though its process is gone (its conmon killed): then its stop
-/// fails ("conmon exited prematurely") yet leaves it stopped, and only after
-/// a stop does the runtime remove it.
+/// running though this host proved its process gone (`lost`, its conmon
+/// killed): then its stop fails ("conmon exited prematurely") yet leaves it
+/// stopped, and only after a stop does the runtime remove it. Nothing else
+/// is stopped unless `running` (the owner's `--stop`): a runtime refusing to
+/// remove one read stopped may run it where this host cannot see.
 fn take_down(
     running: bool,
+    lost: bool,
     stop: impl Fn() -> Result<()>,
     stopped: impl Fn() -> bool,
     remove: impl Fn() -> Result<()>,
@@ -2407,10 +2411,10 @@ fn take_down(
     let Err(refused) = remove() else {
         return Ok(());
     };
-    if running {
+    if running || !lost {
         return Err(refused);
     }
-    // Stopped as this host sees it, running as its runtime does: a stop
+    // Its process proven gone, running as its runtime sees it: a stop
     // settles the runtime's record, whatever it answers.
     let _ = stop();
     remove().map_err(|_| refused)
@@ -2596,10 +2600,11 @@ fn update(context: &Sandboxes, sandbox: &Sandbox, reference: Option<&str>) -> Re
 pub fn remove(context: &Sandboxes, sandbox: &Sandbox, purge: bool, force: bool) -> Result<()> {
     let container = context.owned(sandbox)?;
     if purge {
-        // Stopped first, so nothing commits after the check.
+        // Stopped first, so nothing commits after the check: one whose
+        // process is gone too, as its runtime still calls it running.
         if container
             .as_ref()
-            .is_some_and(|container| container.status != Status::Stopped)
+            .is_some_and(|container| container.status != Status::Stopped || container.lost)
         {
             context.on(sandbox)?.stop(&sandbox.container)?;
         }
@@ -2798,16 +2803,28 @@ mod tests {
             ensure!(settled.get(), "container is running");
             Ok(())
         };
-        // The runtime said running; this host said its process is gone.
-        take_down(false, stop, || true, remove).unwrap();
+        // The runtime said running; this host proved its process gone.
+        take_down(false, true, stop, || true, remove).unwrap();
         assert_eq!(*calls.borrow(), ["remove", "stop", "remove"]);
-        // Running as both see it, with --stop: its failed stop left it stopped.
+        // Read stopped with nothing proven (a runtime in a VM or on another
+        // host): a refused remove is the error, and nothing is stopped.
         calls.borrow_mut().clear();
         settled.set(false);
-        take_down(true, stop, || settled.get(), remove).unwrap();
+        let refused = take_down(false, false, stop, || true, remove).unwrap_err();
+        assert_eq!(refused.to_string(), "container is running");
+        assert_eq!(*calls.borrow(), ["remove"]);
+        // Running as both see it, with --stop: its failed stop left it stopped.
+        calls.borrow_mut().clear();
+        take_down(true, false, stop, || settled.get(), remove).unwrap();
         assert_eq!(*calls.borrow(), ["stop", "remove"]);
         // A stop that failed and left it running is the error.
-        let still = take_down(true, || anyhow::bail!("refused"), || false, || Ok(()));
+        let still = take_down(
+            true,
+            false,
+            || anyhow::bail!("refused"),
+            || false,
+            || Ok(()),
+        );
         assert_eq!(still.unwrap_err().to_string(), "refused");
     }
 

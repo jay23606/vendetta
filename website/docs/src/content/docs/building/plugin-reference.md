@@ -1,7 +1,7 @@
 ---
 title: "Writing a plugin"
 description: "A plugin is a program the worker starts, keeps running, and stops with itself; it reaches Vendetta only through the worker's control socket (Control protocol)."
-lastUpdated: 2026-12-12
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -606,7 +606,7 @@ goes to the caller's. Nothing is retried.
 | `setup` | `person` | `null`: what the runtime needs once per project, such as Podman's restart unit (never for a person) |
 | `image_user` | | `{uid, gid}`, the image's user inside |
 | `describe` | | `{os, arch, no_binds?, vm?}`: what its sandboxes run, in Go's names (`linux`, `amd64`, `arm64`); an SSH host answers for itself. A VM runtime adds `no_binds: true` (its `spec.binds` stay empty and the core copies in what it would bind, as for an SSH host, keeping this host's image) and `vm: {available, reason?}` |
-| `containers` | `names` | `{NAME: {status, image, labels}}` for those that exist; `status` is `running`, `stopped`, or `busy` |
+| `containers` | `names` | `{NAME: {status, image, labels, lost}}` for those that exist; `status` is `running`, `stopped`, or `busy`; `lost` is true when the runtime says running but this host proved its process gone, `status` then `stopped` |
 | `stats` | `running`, `sized` | `{NAME: {cpu?, memory?, memory_limit?, disk?}}`: each running one's CPU in cores busy and memory and its limit in bytes, and each sized one's writable layer in bytes; one it cannot read is left out |
 | `create` | `spec` | `null`: makes and starts the container `spec` describes |
 | `start`, `stop` | `name` | `null` |

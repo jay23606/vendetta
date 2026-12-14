@@ -66,6 +66,7 @@ pub fn serve(config: Option<PathBuf>, command: AttachedCommand) -> Result<()> {
                         status,
                         image: container.image,
                         labels,
+                        lost: container.lost,
                     },
                 );
             }

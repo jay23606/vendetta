@@ -51,6 +51,9 @@ pub struct Container {
     pub image: String,
     pub instance: String,
     pub sandbox: String,
+    /// Read stopped, though its runtime calls it running: its process is
+    /// proven gone (`vendetta_provision::Container::lost`).
+    pub lost: bool,
 }
 
 impl From<vendetta_provision::Container> for Container {
@@ -61,6 +64,7 @@ impl From<vendetta_provision::Container> for Container {
             instance: label(LABEL_INSTANCE),
             sandbox: label(LABEL_SANDBOX),
             image: container.image,
+            lost: container.lost,
         }
     }
 }

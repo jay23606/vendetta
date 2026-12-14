@@ -367,11 +367,7 @@ fn file_sync(file: &mut File, view: &View, sync: ProjectsSync) {
         if worker != caller || sandbox == HOST || sandbox.is_empty() {
             continue;
         }
-        let own = known
-            .id
-            .strip_prefix("local:")
-            .and_then(|rest| rest.strip_prefix(sandbox))
-            .is_some_and(|rest| rest.starts_with(':'));
+        let own = vendetta_base::project_identity::sandbox_own(&known.id, sandbox);
         let holds = known
             .checkouts
             .iter()

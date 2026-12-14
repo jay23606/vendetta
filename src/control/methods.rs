@@ -3416,15 +3416,6 @@ impl Control {
                 &identity.session_id,
             )
         };
-        let held: Vec<(String, u32)> = self
-            .agents
-            .iter()
-            .filter(|(_, identity)| key(identity) == conversation)
-            .map(|(id, identity)| (id.clone(), identity.pid))
-            .collect();
-        if let Some(found) = held.into_iter().find(|(id, _)| self.still(id).is_ok()) {
-            return Some(found);
-        }
         let (panes, unplaced) = match self.recent_scan(recent_read()) {
             Some(scan) => (scan.panes.clone(), scan.unplaced.clone()),
             None => {
@@ -3432,6 +3423,18 @@ impl Control {
                 (panes, self.unplaced.clone())
             }
         };
+        // A held handle only while a scan still shows it whole: after /clear
+        // or /resume its process lives on under another session.
+        let held = self.agents.iter().find(|(_, identity)| {
+            key(identity) == conversation
+                && Self::find(identity, &panes, &unplaced).is_ok_and(|found| found.is_some())
+        });
+        if let Some((id, identity)) = held {
+            let found = (id.clone(), identity.pid);
+            if self.still(&found.0).is_ok() {
+                return Some(found);
+            }
+        }
         // Only the agents the key can name cost a read of their processes.
         let named = vendetta_protocol::conversation_identity(conversation);
         let pid = process_identity(conversation).map(|(_, _, pid, _)| pid);
@@ -5060,7 +5063,7 @@ mod resources;
 mod restart;
 mod schedules;
 mod teams;
-pub(crate) use teams::list_order_of;
+pub(crate) use teams::{ListReading, list_order_of};
 mod uploads;
 mod workflows;
 
