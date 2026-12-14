@@ -1,7 +1,7 @@
 //! A person's sidebar from an app file an older build left: Chats keyed by
 //! their Chats sandbox's record with a saved name (`chats-2`), two Master
 //! chats, and starts in a shared project opened in a group of its own. The
-//! list the snapshot carries is what the apps draw; `fixtures/app/
+//! list the snapshot carries is what the apps draw; `web/mock/fixtures/
 //! person-sidebar.json` holds it for the web's e2e (`UPDATE_WIRE=1`).
 use super::*;
 use crate::app::{BoundChat, Live};
@@ -158,7 +158,8 @@ fn a_person_s_sidebar_lists_one_master_chats_and_the_shared_project() {
         "topics": snapshot["topics"],
         "list": snapshot["list"],
     });
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/app/person-sidebar.json");
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/mock/fixtures/person-sidebar.json");
     let expected = serde_json::to_string_pretty(&fixture).unwrap() + "\n";
     if std::env::var_os("UPDATE_WIRE").is_some() {
         fs::write(&path, &expected).unwrap();

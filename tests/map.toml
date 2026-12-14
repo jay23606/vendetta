@@ -773,7 +773,7 @@ before = ["web"]
 [[test]]
 run = "cd web && bun run e2e e2e/person-sidebar.spec.ts --project=chrome"
 tier = "nightly"
-paths = ["fixtures/app/person-sidebar.json"]
+paths = ["web/mock/fixtures/person-sidebar.json"]
 before = ["web"]
 needs = "Chrome"
 note = "A person's sidebar as plugins/app's person_sidebar test built it, drawn after another world. E2E_SHOTS=DIR saves it."

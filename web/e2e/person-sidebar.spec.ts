@@ -1,4 +1,4 @@
-// A person's sidebar as their worker's app builds it (fixtures/app/person-sidebar.json, from
+// A person's sidebar as their worker's app builds it (mock/fixtures/person-sidebar.json, from
 // plugins/app's person_sidebar test): after another world was drawn and kept in this browser,
 // a restarted plugin's snapshot alone decides the sections. E2E_SHOTS=DIR saves the sidebar.
 import { expect } from "@playwright/test";

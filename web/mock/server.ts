@@ -230,11 +230,11 @@ const served = Bun.serve({
       return new Response("empty");
     }
     if (url.pathname === "/fixture") {
-      // `?name=NAME`: a person's chats as the server built them (fixtures/app/NAME.json: its snapshot's
+      // `?name=NAME`: a person's chats as the server built them (mock/fixtures/NAME.json: its snapshot's
       // `groups`, `topics`, and `list`), on a fresh instance of theirs, the list sent as given.
       const name = url.searchParams.get("name") ?? "";
       if (!/^[a-z-]+$/.test(name)) return new Response("name", { status: 400 });
-      const fixture = JSON.parse(readFileSync(new URL(`../../fixtures/app/${name}.json`, import.meta.url), "utf8")) as J;
+      const fixture = JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), "utf8")) as J;
       emptyWorld();
       groups.push(...(fixture.groups as typeof groups));
       for (const topic of fixture.topics as J[]) topics[topic.id] = { provider: null, ...topic };
