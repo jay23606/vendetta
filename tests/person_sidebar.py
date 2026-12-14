@@ -253,7 +253,9 @@ listen = "{relay_socket}"
             clicked = browser(url, token, profile, 'start', label, f'hello from {name}')
             started[name] = wait(lambda: next((t['id'] for t in snapshot(port, token)['topics']
                                                if t.get('group') == group_id and not t.get('master')), None),
-                                 f'the chat "+" started in {name} ({clicked})', timeout=START_S, every=2)
+                                 lambda: f'the chat "+" started in {name} ({clicked}); the group {group_id}, '
+                                         f'its chat now: {next((t for t in snapshot(port, token)["topics"] if t["id"] == clicked["topic"]), None)}',
+                                 timeout=START_S, every=2)
             assert clicked['topic'] in (None, started[name]), (clicked, started)
 
         def ready():
