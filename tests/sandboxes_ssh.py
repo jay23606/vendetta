@@ -73,9 +73,20 @@ class Remote:
             (root / 'containers.conf').write_text(
                 f'[engine]\nstatic_dir = "{storage / "libpod"}"\ntmp_dir = "{storage / "libpod-tmp"}"\n'
                 f'volume_path = "{storage / "volumes"}"\n')
+            # Rootless Podman 4 takes a system storage.conf's graphroot for root's alone and keeps
+            # the user's default store: the remote's podman names its store itself.
+            # The real one, as sshd's PATH finds it: not the tests' slice wrapper.
+            real_podman = shutil.which('podman', path=os.pathsep.join(
+                folder for folder in os.environ['PATH'].split(os.pathsep) if not folder.endswith('fixtures/slice')))
+            shims = root / 'bin'
+            shims.mkdir()
+            (shims / 'podman').write_text(
+                f'#!/bin/sh\nexec {real_podman} --root {storage / "graph"} --runroot {storage / "run"} '
+                '--storage-driver overlay "$@"\n')
+            (shims / 'podman').chmod(0o755)
             env = {'CONTAINERS_STORAGE_CONF': str(root / 'storage.conf'),
                    'CONTAINERS_CONF_OVERRIDE': str(root / 'containers.conf'), 'TMPDIR': str(storage / 'tmp'),
-                   'XDG_RUNTIME_DIR': str(storage / 'xdg')}
+                   'XDG_RUNTIME_DIR': str(storage / 'xdg'), 'PATH': f'{shims}:{os.environ["PATH"]}'}
         else:
             root.mkdir(parents=True, exist_ok=True)
         self.env = env
