@@ -102,7 +102,13 @@ fn inspected(body: &[u8]) -> Result<vendetta_provision::Container> {
         .as_str()
         .context("The runtime's inspect answer has no state")?;
     Ok(vendetta_provision::Container {
-        status: vendetta_provision::container_status(state),
+        // The socket is this host's runtime's: its process is on this host.
+        status: vendetta_provision::live_status(
+            vendetta_provision::container_status(state),
+            answer["State"]["Pid"]
+                .as_u64()
+                .and_then(|pid| u32::try_from(pid).ok()),
+        ),
         image: answer["Image"].as_str().unwrap_or_default().to_owned(),
         labels: answer["Config"]["Labels"]
             .as_object()

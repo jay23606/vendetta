@@ -253,11 +253,12 @@ fn builds_carry_the_image_user_first() {
 
 #[test]
 fn inspect_output_is_normalized() {
-    let (name, parsed) = parse_inspect(
-        "/m\trunning\tsha256:1\t{\"dev.vendetta.instance\":\"abc\",\"dev.vendetta.machine\":\"groceries\"}\n",
+    let (name, parsed, pid) = parse_inspect(
+        "/m\trunning\t4216\tsha256:1\t{\"dev.vendetta.instance\":\"abc\",\"dev.vendetta.machine\":\"groceries\"}\n",
     )
     .unwrap();
     assert_eq!(name, "m");
+    assert_eq!(pid, Some(4216));
     assert_eq!(parsed.status, Status::Running);
     assert_eq!(parsed.labels["dev.vendetta.machine"], "groceries");
     for (text, expected) in [
@@ -269,9 +270,9 @@ fn inspect_output_is_normalized() {
     ] {
         assert_eq!(status(text), expected);
     }
-    let (_, unlabeled) = parse_inspect("m\texited\tsha256:1\tnull").unwrap();
+    let (_, unlabeled, _) = parse_inspect("m\texited\t0\tsha256:1\tnull").unwrap();
     assert!(unlabeled.labels.is_empty());
-    assert_eq!(parse_inspect("m\trunning\tx"), None);
+    assert_eq!(parse_inspect("m\trunning\t1\tx"), None);
 }
 
 #[test]

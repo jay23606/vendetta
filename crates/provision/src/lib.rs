@@ -73,6 +73,50 @@ pub fn container_status(text: &str) -> Status {
     }
 }
 
+/// A container its runtime calls running, as it is on this host: stopped
+/// when its process (`State.Pid`) is gone, as when the runtime lost it with
+/// its monitor. Where this host has no `/proc`, the runtime's word stands.
+pub fn live_status(status: Status, pid: Option<u32>) -> Status {
+    live_status_in(status, pid, std::path::Path::new("/proc"))
+}
+
+fn live_status_in(status: Status, pid: Option<u32>, proc: &std::path::Path) -> Status {
+    match (status, pid) {
+        (Status::Running, Some(pid))
+            if pid > 0 && proc.join("self").exists() && !proc.join(pid.to_string()).exists() =>
+        {
+            Status::Stopped
+        }
+        (status, _) => status,
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    /// A running container whose process is gone is stopped, so it is
+    /// recreated rather than left as running on an old image.
+    #[test]
+    fn a_running_container_whose_process_is_gone_is_stopped() {
+        let proc = tempfile::tempdir().unwrap();
+        std::fs::create_dir(proc.path().join("self")).unwrap();
+        std::fs::create_dir(proc.path().join("42")).unwrap();
+        let at = |status, pid| live_status_in(status, pid, proc.path());
+        assert_eq!(at(Status::Running, Some(42)), Status::Running);
+        assert_eq!(at(Status::Running, Some(43)), Status::Stopped);
+        assert_eq!(at(Status::Running, None), Status::Running);
+        assert_eq!(at(Status::Running, Some(0)), Status::Running);
+        assert_eq!(at(Status::Busy, Some(43)), Status::Busy);
+        // No /proc here: the runtime's word stands.
+        let elsewhere = tempfile::tempdir().unwrap();
+        assert_eq!(
+            live_status_in(Status::Running, Some(43), elsewhere.path()),
+            Status::Running
+        );
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Container {
     pub status: Status,

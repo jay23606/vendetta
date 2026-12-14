@@ -93,7 +93,8 @@ fn status(text: &str) -> Status {
     vendetta_provision::container_status(text)
 }
 
-const INSPECT_FORMAT: &str = "{{.Name}}\t{{.State.Status}}\t{{.Image}}\t{{json .Config.Labels}}";
+const INSPECT_FORMAT: &str =
+    "{{.Name}}\t{{.State.Status}}\t{{.State.Pid}}\t{{.Image}}\t{{json .Config.Labels}}";
 
 fn labels(text: &str) -> Option<BTreeMap<String, String>> {
     match serde_json::from_str::<Option<BTreeMap<String, String>>>(text.trim()) {
@@ -103,16 +104,18 @@ fn labels(text: &str) -> Option<BTreeMap<String, String>> {
 }
 
 /// One inspect line: the container's name (Docker writes it with a leading
-/// slash) and what it is doing.
-fn parse_inspect(text: &str) -> Option<(String, Container)> {
-    let mut fields = text.trim_end_matches('\n').splitn(4, '\t');
+/// slash), what it is doing, and its process on the runtime's host.
+fn parse_inspect(text: &str) -> Option<(String, Container, Option<u32>)> {
+    let mut fields = text.trim_end_matches('\n').splitn(5, '\t');
     let name = fields.next()?.trim_start_matches('/').to_owned();
+    let status = status(fields.next()?);
+    let pid = fields.next()?.trim().parse().ok();
     let container = Container {
-        status: status(fields.next()?),
+        status,
         image: fields.next()?.to_owned(),
         labels: labels(fields.next()?)?,
     };
-    Some((name, container))
+    Some((name, container, pid))
 }
 
 fn parse_description(text: &str) -> Option<Description> {
@@ -456,7 +459,14 @@ impl Runtime {
             .stdout
             .lines()
             .filter_map(parse_inspect)
-            .filter(|(name, _)| names.contains(name))
+            .filter(|(name, _, _)| names.contains(name))
+            // Over SSH its process is on that host: the runtime's word stands.
+            .map(|(name, mut container, pid)| {
+                if self.ssh.is_none() {
+                    container.status = vendetta_provision::live_status(container.status, pid);
+                }
+                (name, container)
+            })
             .collect();
         if !output.success() {
             let error = output.stderr.to_ascii_lowercase();
