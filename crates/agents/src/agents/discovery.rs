@@ -219,6 +219,21 @@ fn foreign() -> &'static std::sync::Mutex<HashMap<u32, (String, String)>> {
     FOREIGN.get_or_init(Default::default)
 }
 
+/// `pid`'s environment, or where it hides its own (made undumpable, as
+/// agy's helpers are) its nearest ancestor's in `processes`: one the worker's
+/// harness plugin started is Vendetta's own, as the plugin's says.
+fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u8> {
+    std::iter::successors(Some(pid), |at| {
+        processes
+            .get(at)
+            .map(|(parent, _)| *parent)
+            .filter(|parent| *parent > 1)
+    })
+    .take(8)
+    .find_map(vendetta_protocol::process::environment)
+    .unwrap_or_default()
+}
+
 /// Whether a process's environment names another Vendetta state directory
 /// than this one, as an owned test's does: its hooks report to another worker.
 fn elsewhere(environment: &[u8], state: &Path) -> bool {
@@ -514,7 +529,7 @@ impl Monitor {
             let provider = harness.plugin.id();
             // Bounded: an environment larger than this is not ours. Read only
             // for agents: most runtimes on a host are not one.
-            let environment = vendetta_protocol::process::environment(pid).unwrap_or_default();
+            let environment = reported_environment(pid, &processes);
             // Another worker's agent is that worker's, wherever it runs.
             if internal(&environment) || elsewhere(&environment, &state) {
                 found_foreign.push((pid, (name.clone(), start.clone())));
