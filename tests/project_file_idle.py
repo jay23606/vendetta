@@ -226,7 +226,10 @@ def run(temp, env, shop):
     lead, member, solo, always = (seen[id] for id in ('lead', 'member', 'solo', 'always'))
     wait_for(lambda: 'SOLO BRIEF' in typed(solo['session_id']), 'solo got no brief')
     wait_for(lambda: 'MEMBER BRIEF' in typed(member['session_id']),
-             lambda: f'The member got no brief: {declared("member")}; its status {states().get("member")}; typed for {sorted(p.name for p in temp.glob("input-*"))}')
+             lambda: f'The member got no brief: its status {states().get("member")}; typed for '
+                     f'{sorted(p.name for p in temp.glob("input-*"))}; listed: '
+                     + '; '.join(f'{a["pid"]} {a["pane"]} {a["conversation_key"][-40:]} {a.get("declared")}'
+                                 for a in agents()))
     wait_for(lambda: (declared('member') or {}).get('managers') == [lead['conversation_key']],
              'The member is not in its manager\'s team')
 
