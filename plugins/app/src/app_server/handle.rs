@@ -368,7 +368,7 @@ pub(super) fn handle(
                 // A picture the worker drew, named by the SHA-256 of its bytes: any it
                 // holds, as every device's rows name them; its bytes never change.
                 if crate::app::is_picture(id) {
-                    let png = agents::client(shared)?
+                    let png = agents::pictures_client(shared)?
                         .request_timeout(
                             &vendetta_protocol::rpc::ui::PictureRead { id: id.to_owned() },
                             std::time::Duration::from_secs(10),
@@ -1239,7 +1239,6 @@ pub(super) fn page_request(
     }
 }
 
-/// The shared control connection, reopened after it closes.
 /// A send's page marks, checked against the pages as the worker has them.
 pub(super) fn page_marks(
     shared: &Shared,
@@ -1249,7 +1248,7 @@ pub(super) fn page_marks(
     if marks.is_empty() {
         return Ok(None);
     }
-    let client = client(shared)?;
+    let client = agents::page_marks_client(shared)?;
     crate::page_marks::resolve(&marks, |plugin, page| {
         let value = client.call_timeout(
             "ui_page",

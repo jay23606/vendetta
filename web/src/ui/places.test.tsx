@@ -91,27 +91,19 @@ test("a project's settings set its record's name, colour, and default place", as
   await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Project settings" })).getByRole("option", { name: /gpu-rig/ })).toHaveTextContent("Default"));
 });
 
-test("a project in several checkouts lists all its chats beneath it, each row with its branch, its folder on hover", async () => {
-  // The first snapshot has them.
+test("a project in several checkouts lists all its chats beneath it, with no heading per checkout", async () => {
+  // The first snapshot has them: Web client parity runs in the places worktree, the rest on main.
   await openApp("#/", { ...PHONE, before: () => mock("/checkouts") });
-  // Home: the project's chats beneath it, with no heading per checkout or worktree.
-  const home = document.querySelector<HTMLElement>(".sidebar")!;
-  const where = (scope: HTMLElement, title: string) => all(".row__where", scope).filter((el) => el.getAttribute("title")?.includes(title));
-  await waitFor(() => expect(where(home, "~/projects/vendetta-wt/places · places").length).toBeGreaterThan(0));
-  expect(within(home).queryByRole("heading", { name: "places" })).toBeNull();
-  // Each row: a branch other than the default, as iOS's; the folder is the line's hover.
-  const first = where(home, "~/projects/vendetta-wt/places · places")[0];
-  expect(first.querySelector(".row__where-branch")).toHaveTextContent(/^places$/);
-  const onMain = where(home, "~/projects/vendetta · main")[0];
-  expect(onMain).toBeDefined();
-  expect(onMain.querySelector(".row__where-branch")).toBeNull();
+  const titles = (scope: HTMLElement) => all(".row__title", scope).map((el) => el.textContent);
+  const home = () => screen.getByRole("region", { name: "vendetta" });
+  await waitFor(() => expect(titles(home())).toEqual(expect.arrayContaining(["Web client parity", "Fix the HUD resize"])));
+  expect(screen.queryByRole("heading", { name: "places" })).toBeNull();
   // Its page: one section of agents, those in the worktree among those on main.
   go("#/project/vendetta");
   const agents = await screen.findByRole("region", { name: "Agents" });
   expect(screen.queryByRole("region", { name: "places" })).toBeNull();
   expect(screen.queryByRole("region", { name: "main" })).toBeNull();
-  await waitFor(() => expect(where(agents, "~/projects/vendetta · main").length).toBeGreaterThan(0));
-  expect(where(agents, "~/projects/vendetta-wt/places · places").length).toBeGreaterThan(0);
+  await waitFor(() => expect(titles(agents)).toEqual(expect.arrayContaining(["Web client parity", "Fix the HUD resize"])));
 });
 
 test("a new manager for chosen chats offers its project's places, its refusing default holding Start", async () => {

@@ -1,6 +1,7 @@
 """Whether the tests are getting slower: each `run.py --run` is kept in a runs file
 (VENDETTA_RUNS, default $XDG_STATE_HOME/vendetta-tests/runs.jsonl; it outlives reboots), and a
-Deploy round (`--tier deploy`) is compared with the median of the rounds before it:
+Deploy round (a whole `--tier deploy` run, or one with `--round`, as round.sh runs it on the diff
+since the last install) is compared with the median of the rounds before it:
 
 - the deploy tier: its time over the checks both ran, and each check;
 - the gate's Rust tests (those the `gate` profile runs, timed in the round's whole run): their
@@ -103,6 +104,11 @@ def grew(now, before, floor):
     return before is not None and now >= before * GROWTH and now - before >= floor
 
 
+def is_round(run):
+    """A Deploy round's run: a whole deploy tier, or one marked `--round`."""
+    return run.get('tier') == 'deploy' and bool(run.get('whole') or run.get('round'))
+
+
 def percent(now, before):
     return f'+{(now / before - 1) * 100:.0f}%' if before else 'new'
 
@@ -110,7 +116,7 @@ def percent(now, before):
 def report(current, runs):
     """The `slower:` lines for a Deploy round `current`, against the rounds in `runs` before it
     (and the gates between them), or a line saying there is not enough history."""
-    rounds = [run for run in runs if run.get('tier') == 'deploy' and run.get('whole')]
+    rounds = [run for run in runs if is_round(run)]
     earlier = rounds[-ROUNDS:]
     if len(earlier) < FEWEST:
         return [f'trend: {len(earlier)} earlier Deploy rounds recorded; it reports from {FEWEST}']

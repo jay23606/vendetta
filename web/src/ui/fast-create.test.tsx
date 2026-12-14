@@ -140,13 +140,14 @@ test("leaving a starting chat keeps it starting in the list, and coming back sho
   await user.keyboard("{Escape}");
   await waitFor(() => expect(location.hash).not.toMatch(/^#\/topic\//));
   const dot = () => screen.getByRole("region", { name: "dot" });
-  await waitFor(() => expect(startingRow(dot())?.querySelector(".row__status")).toHaveTextContent(/^Answer the prompt in its terminal$/));
-  expect(startingRow(dot())!.querySelector(".row__status")).toHaveAttribute("data-phase", "needs_you");
+  // The row's mark says it, in words to hover and to a screen reader.
+  await waitFor(() => expect(startingRow(dot())?.querySelector(".start-icon")).toHaveAccessibleName("Answer the prompt in its terminal"));
+  expect(startingRow(dot())!.querySelector(".start-icon")).toHaveAttribute("data-phase", "needs_you");
   await user.click(startingRow(dot())!.querySelector<HTMLElement>(".row__link")!);
   await phase("needs_you");
 });
 
-test("the list row shows each start as its chat words it", async () => {
+test("the list row's mark names each start as its chat words it", async () => {
   const { user } = await openApp("#/", { width: 390, height: 844 });
   await script({ scenario: "failed", step: 300 });
   await create(user, "Look at the logs");
@@ -155,8 +156,8 @@ test("the list row shows each start as its chat words it", async () => {
   history.back();
   await waitFor(() => expect(location.hash).not.toMatch(/^#\/topic\//));
   await user.click(await waitFor(() => document.querySelector<HTMLElement>('a[href="#/project/dot"]')!));
-  await waitFor(() => expect(startingRow()?.querySelector(".row__status")).toHaveTextContent(/^The agent didn't start$/));
-  expect(startingRow()!.querySelector(".row__status")).toHaveClass("tone-alarm");
+  await waitFor(() => expect(startingRow()?.querySelector(".start-icon")).toHaveAccessibleName("The agent didn't start"));
+  expect(startingRow()!.querySelector(".start-icon")).toHaveClass("tone-alarm");
 });
 
 test("Delete removes a starting chat at once, and its first message never goes", async () => {

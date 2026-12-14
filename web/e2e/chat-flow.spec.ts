@@ -61,8 +61,9 @@ test("orders Master first, then live agents newest first with each team beneath 
   const titles = await page.locator(".sidebar .row__title").allTextContents();
   expect(titles.slice(0, 5)).toEqual(["Master", "Fix the HUD resize", "Resumed audit", "Web client parity", "Release notes"]);
   expect(titles.indexOf("Health check")).toBeGreaterThan(titles.indexOf("Release notes"));
-  await expect(row(page, "Release notes").getByText("Approval required")).toBeVisible();
-  await expect(row(page, "Fix the HUD resize").getByText("Question waiting")).toBeVisible();
+  // What each waits on is its mark's corner.
+  await expect(row(page, "Release notes").locator('.q-mark [aria-label="Approval required"]')).toBeVisible();
+  await expect(row(page, "Fix the HUD resize").locator('.q-mark [aria-label="Question waiting"]')).toBeVisible();
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveText("2");
 });
 
@@ -228,8 +229,6 @@ test("shows the agent's thinking set apart, never to listen to, and hides it fro
   // Replies can be listened to; thinking cannot.
   await expect(chat.locator(".message:not(.message--thinking)", { hasText: "Ported the ranking" }).getByRole("button", { name: "Listen" })).toHaveCount(1);
   await expect(thinking.getByRole("button", { name: "Listen" })).toHaveCount(0);
-  // The list's preview is what the agent said, not what it thought.
-  await expect(row(page, "Web client parity").locator(".row__subtitle")).toHaveText("Ported the ranking. Now wiring the composer.");
   // A history copy of thinking shows too.
   await row(page, "Master").click();
   await expect(page.getByRole("main", { name: "Master" }).locator(".message--thinking")).toContainText("Blocked agents come first");
@@ -366,7 +365,6 @@ test("keeps a draft per chat across navigation and reloads", async ({ page }) =>
   await open(page, "#/topic/t4");
   await page.getByLabel("Message", { exact: true }).fill("half a thought");
   await row(page, "Product photos").click();
-  await expect(row(page, "Checkout copy")).toContainText("Draft:");
   await page.reload();
   await online(page);
   await row(page, "Checkout copy").click();

@@ -2,7 +2,7 @@
 
 ## Deploy
 
-Each Deploy round runs `tests/run.py --tier deploy --changed LAST --run` on the owner's host, where LAST is
+Each Deploy round runs `tests/run.py --tier deploy --changed LAST --round --run` on the owner's host, where LAST is
 the commit the round before installed (`~/.local/bin/.vendetta-commit`). It runs the gate's checks for the
 round's diff, less those with `deploy = false` (`tests/rust-tests`: each branch ran it in its gate), and
 every round, the deploy smoke:
@@ -23,10 +23,10 @@ every round, the deploy smoke:
 With the `itest` build the tier takes about two minutes; a deploy check slower than ten seconds goes
 to nightly.
 
-The checks marked `hosted = false` need the owner's host and stay in Deploy, run only when their files
-change: `hyprland_panels.py` (Hyprland, GTK 4.20), the iOS checks needing the tools
-installed by hand (`linux-check.sh`, isim), and `diff_bench.py` and `projects_bench.py`, whose timing targets a shared
-runner skews.
+Checks with `hosted = false` need the owner's host and stay in Deploy, run when their files change:
+`hyprland_panels.py` (Hyprland, GTK 4.20), `diff_bench.py` and `projects_bench.py`, whose timing
+targets a shared runner skews, and after the push (`deploy = "after"`, `--after`), the iOS app's
+(`linux-check.sh`, isim).
 
 ## Nightly
 

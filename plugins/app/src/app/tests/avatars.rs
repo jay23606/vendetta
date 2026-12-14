@@ -176,6 +176,56 @@ fn chat_pictures_drawn_for_a_conversation_show_until_the_owner_sets_one() {
     assert!(last_topic(&hub).get("avatar").is_none());
 }
 
+/// Another worker's chat keeps its drawn picture while that worker is
+/// unreachable and the listings lack it, across a restart too.
+#[test]
+fn a_chat_of_an_unreachable_worker_keeps_its_drawn_picture() {
+    let (directory, hub, mut app) = hub();
+    let topic = topic(&mut app).thread.unwrap();
+    let drawn = format!("gen-{}", "d4".repeat(32));
+    let key = vendetta_protocol::worker_key(
+        "55e5406ca6170074",
+        "vendetta:conversation:v1/6:claude/36:c8bea1c6-d90e-4b98-9bdf-8bf9a9915352",
+    )
+    .unwrap();
+    let worker = wire::TopicWorker {
+        id: "55e5406ca6170074".into(),
+        name: "mac".into(),
+    };
+    let avatar = |hub: &Hub| -> Value {
+        let state = hub.lock();
+        let meta = state.persisted.topics[&topic].clone();
+        serde_json::to_value(state.wire_topic(&meta)).unwrap()["avatar"].clone()
+    };
+    let bind = |hub: &Hub, picture: Option<&str>, listed: bool| {
+        hub.lock().set_chats(vec![BoundChat {
+            topic: topic.clone(),
+            conversation_key: key.clone(),
+            picture: picture.map(str::to_owned),
+            worker: listed.then(|| worker.clone()),
+            ..Default::default()
+        }]);
+    };
+    let shown = json!({"image": drawn, "generated": true});
+
+    bind(&hub, Some(&drawn), true);
+    assert_eq!(avatar(&hub), shown);
+    // Its worker is unreachable: the listings lack the chat, which keeps its picture.
+    bind(&hub, None, false);
+    assert_eq!(avatar(&hub), shown);
+    // And after a restart while it still is.
+    drop(app);
+    drop(hub);
+    let reopened = Arc::new(Hub::open(directory.path().to_path_buf()).unwrap());
+    bind(&reopened, None, false);
+    assert_eq!(avatar(&reopened), shown);
+    // Listed again without one, it has none.
+    bind(&reopened, None, true);
+    assert_eq!(avatar(&reopened), Value::Null);
+    bind(&reopened, None, false);
+    assert_eq!(avatar(&reopened), Value::Null);
+}
+
 #[test]
 fn chat_pictures_reach_history_entries_as_their_chats_would_show_them() {
     let (_directory, hub, mut app) = hub();

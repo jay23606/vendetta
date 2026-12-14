@@ -27,30 +27,26 @@ async function addSecond(user: Opened["user"]) {
   await poll(managerSets, (sets) => expect(sets).toEqual([{ topic: "t1", managers: ["t2", "t3"] }]));
 }
 
+/** The member's row listed beneath `manager`, in its team. */
+function beneath(manager: string): HTMLElement | undefined {
+  const rows = all(".row", mux());
+  const depth = (r: HTMLElement) => Number(r.getAttribute("data-depth") ?? 0);
+  const at = rows.findIndex((r) => r.querySelector(".row__title")?.textContent === manager);
+  for (let i = at + 1; i < rows.length && depth(rows[i]) > depth(rows[at]); i++) if (rows[i].querySelector(".row__title")?.textContent === "Web client parity") return rows[i];
+  return undefined;
+}
+
 for (const size of [
   { name: "phone", width: 390, height: 844 },
   { name: "desktop", width: 1280, height: 900 },
 ]) {
-  test(`a member of two managers shows beneath each, naming the other there, and both in its chat (${size.name})`, async () => {
+  test(`a member of two managers shows beneath each, and its chat names both (${size.name})`, async () => {
     const { user } = await openApp("#/", size);
     await addSecond(user);
     await waitFor(() => expect(titled("Web client parity")).toHaveLength(2));
-    // Beneath each manager, "also" and the other's name.
-    const beneath = (manager: string) => {
-      const rows = all(".row", mux()).map((r) => ({ title: r.querySelector(".row__title")?.textContent, depth: Number(r.getAttribute("data-depth") ?? 0), also: r.querySelector(".team-also .team-tag__names")?.textContent ?? "" }));
-      const at = rows.findIndex((r) => r.title === manager);
-      const team = [];
-      for (let i = at + 1; i < rows.length && rows[i].depth > rows[at].depth; i++) team.push(rows[i]);
-      return team.find((r) => r.title === "Web client parity");
-    };
-    expect(beneath("Fix the HUD resize")).toMatchObject({ depth: 1, also: "also Release notes" });
-    expect(beneath("Release notes")).toMatchObject({ depth: 1, also: "also Fix the HUD resize" });
-    // Beneath Release notes (newest first, it lists below Fix the HUD resize), the mark names the other.
-    const underRelease = titled("Web client parity").find((r) => r.querySelector(".team-also")?.textContent?.includes("Fix the HUD resize"))!;
-    expect(within(underRelease).getByRole("button", { name: "Also managed by Fix the HUD resize" })).toBeInTheDocument();
-    // A tap on it opens that one's chat, not the member's.
-    await user.click(underRelease.querySelector(".team-also")!);
-    await waitFor(() => expect(location.hash).toBe("#/topic/t2"));
+    // Beneath each manager, one line each.
+    expect(beneath("Fix the HUD resize")).toHaveAttribute("data-depth", "1");
+    expect(beneath("Release notes")).toHaveAttribute("data-depth", "1");
     // Its chat names both; the mark opens either one's chat from a short list.
     location.hash = "#/topic/t1";
     const mark = () => screen.getByRole("main", { name: "Web client parity" }).querySelector<HTMLElement>(".chat__head .team-tag--member")!;
@@ -76,11 +72,10 @@ test("Remove from a manager beneath it leaves that team alone; removing in Manag
   const { user } = await openApp("#/");
   await addSecond(user);
   // The row beneath Release notes: its menu leaves Release notes.
-  const underRelease = await waitFor(() => all(".row", mux()).find((r) => r.querySelector(".team-also")?.textContent?.includes("Fix the HUD resize"))!);
+  const underRelease = await waitFor(() => beneath("Release notes")!);
   await rightClick(user, underRelease);
   await user.click(await screen.findByRole("menuitem", { name: "Remove from Release notes’s Team" }));
   await waitFor(() => expect(titled("Web client parity")).toHaveLength(1));
-  await waitFor(() => expect(titled("Web client parity")[0].querySelector(".team-also")).toBeNull());
   // Still in Fix the HUD resize's team; Managers… removes that one too.
   await rightClick(user, titled("Web client parity")[0]);
   expect(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize’s Team" })).toBeInTheDocument();

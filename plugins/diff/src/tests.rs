@@ -644,6 +644,51 @@ fn a_turn_ending_with_commits_on_a_branch_in_no_change_opens_one() {
 }
 
 #[test]
+fn a_pass_over_the_changes_stops_once_the_worker_asks_the_plugin_to_end() {
+    let mut rig = rig(tempfile::tempdir().unwrap());
+    let (project, _) = project(&rig.root);
+    let common = project.join(".git");
+    git(&project, &["checkout", "-q", "main"]);
+    git(&project, &["checkout", "-q", "-b", "stop"]);
+    let process = AgentProcess(
+        Command::new("sleep")
+            .arg("60")
+            .current_dir(&project)
+            .spawn()
+            .unwrap(),
+    );
+    let pid = process.0.id();
+    for state in ["idle", "running"] {
+        rig.set_agent(agent(pid, state));
+        rig.plugin.read_context().unwrap();
+    }
+    commit(&project, "stop.rs", "one\n", "First");
+    rig.set_agent(agent(pid, "idle"));
+    rig.plugin.read_context().unwrap();
+    let me = caller(&project);
+    let revision = |rig: &mut Rig| {
+        let listed = rig.plugin.command("list", &json!({}), &me).unwrap();
+        listed["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["branch"] == "stop")
+            .unwrap()["revision"]
+            .clone()
+    };
+    assert_eq!(revision(&mut rig), 1);
+    commit(&project, "stop.rs", "two\n", "Second");
+    // Asked to end, a pass reads no change: the worker's 20 s would end it mid-pass.
+    rig.plugin.stopping = || true;
+    assert!(!rig.plugin.refresh_repo(&common).unwrap());
+    assert!(!rig.plugin.recheck());
+    assert_eq!(revision(&mut rig), 1);
+    rig.plugin.stopping = || false;
+    assert!(rig.plugin.refresh_repo(&common).unwrap());
+    assert_eq!(revision(&mut rig), 2);
+}
+
+#[test]
 fn a_long_branch_keeps_its_newest_commits_and_still_counts_and_opens_the_rest() {
     let mut rig = rig(tempfile::tempdir().unwrap());
     let (project, _) = project(&rig.root);

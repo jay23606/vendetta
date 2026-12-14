@@ -477,3 +477,120 @@ fn a_drawn_picture_the_worker_holds_is_fetched_by_any_device() {
         }
     }
 }
+
+/// The plugin over a stand-in worker whose `list_history` waits, once
+/// `slow` is set, until `released`: outside the sandbox's lock, so only the
+/// connection that asked waits, as the worker answers a connection's calls in turn.
+fn slow_history_plugin(
+    held: &str,
+    slow: Arc<std::sync::atomic::AtomicBool>,
+    released: Arc<std::sync::atomic::AtomicBool>,
+) -> (Plugin, Arc<Worker>) {
+    use std::sync::atomic::Ordering;
+    let held = held.to_owned();
+    let sandbox = Mutex::new(Sandbox::default());
+    let (directory, state) = state();
+    let worker = Worker::serve(state.join("control.sock"), move |method, params| {
+        match method {
+            "picture_read" if params["id"] == json!(held) => {
+                return Reply::Ok(json!({"png": STANDARD.encode(png(8))}));
+            }
+            "ui_page" => return Reply::Err("not_found: no such page".into()),
+            "list_history" if slow.load(Ordering::Acquire) => {
+                let until = Instant::now() + Duration::from_secs(30);
+                while !released.load(Ordering::Acquire) && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+            _ => {}
+        }
+        sandbox.lock().unwrap().answer(method, params)
+    });
+    (Plugin::start(directory, None, None), worker)
+}
+
+/// Asks for a history the stand-in holds, once it is asked.
+fn hold_history(socket: &mut Client, worker: &Worker, slow: &std::sync::atomic::AtomicBool) {
+    let before = worker.called("list_history").len();
+    slow.store(true, std::sync::atomic::Ordering::Release);
+    write(
+        socket,
+        json!({"type": "agents", "action": "history", "request": "slow", "args": {}}),
+    );
+    wait_for("the slow history call", || {
+        (worker.called("list_history").len() > before).then_some(())
+    });
+}
+
+/// Fetches drawn picture `held`: the frame answering it, and how long it took.
+fn fetch_picture(socket: &mut Client, seen: &mut Vec<Value>, held: &str) -> (Value, Duration) {
+    let asked = Instant::now();
+    write(
+        socket,
+        json!({"type": "fetch", "blob": held, "request": held}),
+    );
+    let fetched = socket.until(seen, "the picture", |f| {
+        matches!(f["type"].as_str(), Some("blob" | "error"))
+            && [&f["blob"], &f["id"], &f["request"]].contains(&&json!(held))
+    });
+    (fetched, asked.elapsed())
+}
+
+/// A drawn picture comes at once while a slow worker call is still running:
+/// a history that waits on an unreachable worker never holds the pictures
+/// rows fetch.
+#[test]
+fn a_drawn_picture_never_waits_behind_a_slow_worker_call() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let held = format!("gen-{}", "a7".repeat(32));
+    let (slow, released) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (plugin, worker) = slow_history_plugin(&held, slow.clone(), released.clone());
+    let (mut socket, _, _) = pair(&plugin.fixture);
+    let mut seen = Vec::new();
+    hold_history(&mut socket, &worker, &slow);
+    let (fetched, waited) = fetch_picture(&mut socket, &mut seen, &held);
+    released.store(true, Ordering::Release);
+    assert_eq!(fetched["mime"], "image/png", "{fetched}");
+    assert!(
+        waited < Duration::from_secs(3),
+        "the picture waited {waited:?} behind the history"
+    );
+}
+
+/// A send's page marks are read while a slow worker call is still running,
+/// and the device's fetches after it never wait behind that call.
+#[test]
+fn a_sends_page_marks_never_wait_behind_a_slow_worker_call() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let held = format!("gen-{}", "b8".repeat(32));
+    let (slow, released) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (plugin, worker) = slow_history_plugin(&held, slow.clone(), released.clone());
+    let (mut socket, _, _) = pair(&plugin.fixture);
+    let mut seen = Vec::new();
+    hold_history(&mut socket, &worker, &slow);
+    let asked = Instant::now();
+    write(
+        &mut socket,
+        json!({"type": "send", "client_id": "marked", "text": "Look",
+               "page_marks": [{"number": 1, "plugin": "diff", "page": "changes",
+                               "node": "n1", "note": "Split this"}]}),
+    );
+    let (fetched, _) = fetch_picture(&mut socket, &mut seen, &held);
+    let waited = asked.elapsed();
+    let answered = socket.until(&mut seen, "the send's answer", |f| {
+        matches!(f["type"].as_str(), Some("sent" | "send_failed")) && f["client_id"] == "marked"
+    });
+    released.store(true, Ordering::Release);
+    assert_eq!(fetched["mime"], "image/png", "{fetched}");
+    assert_eq!(worker.called("ui_page").len(), 1, "{answered}");
+    assert!(
+        waited < Duration::from_secs(3),
+        "the send and the fetch after it waited {waited:?} behind the history"
+    );
+}

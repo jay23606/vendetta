@@ -71,7 +71,6 @@ for (const size of sizes) {
       const ready = row("Checkout copy");
       // No "Ended" or "Exited", and the same mark as a ready agent's.
       expect(asleep).not.toHaveTextContent(/Ended|Exited/);
-      expect(asleep.querySelector(".row__subtitle")).toHaveTextContent(/^All nodes are healthy/);
       const mark = (el: HTMLElement) => { const m = el.querySelector(".q-mark")!; return m.className + "|" + m.innerHTML; };
       expect(mark(asleep)).toBe(mark(ready));
       // No auto-delete countdown, no counts, and a running sandbox is not named in its header.

@@ -69,11 +69,10 @@ test("lists projects with their agents by state, remembered, and opens one to it
   expect(all(".row--member .team-tag", groupEl("vendetta"))).toHaveLength(0);
   expect(all(".list__label", groupEl("vendetta")).map((el) => el.textContent)).toEqual(["Resume"]);
   expect(groupEl("vendetta").querySelector(".project__toggle .state-counts")).toHaveAttribute("aria-label", "1 approval required, 1 question waiting, 1 running, 1 starting, 2 exited");
-  // A search inside filters its agents: a member without its manager wears its tag.
+  // A search inside filters its agents.
   const inside = () => screen.getByRole("searchbox", { name: "Search agents in the project" });
   await user.type(inside(), "parity");
   await waitFor(() => expect(titles()).toEqual(["Web client parity"]));
-  expect(all(".row", groupEl("vendetta")).find((el) => el.textContent?.includes("Web client parity"))!.querySelector(".team-tag--member")).toHaveTextContent("Fix the HUD resize");
   await user.clear(inside());
   // Opening an agent keeps the project open; reloading too.
   await waitFor(() => expect(titles()[0]).toBe("Fix the HUD resize"));

@@ -111,6 +111,10 @@ struct Shared {
     /// The web client's canonical folder, when one is served.
     web: Option<PathBuf>,
     client: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    /// Drawn pictures' own connection (`agents::pictures_client`).
+    pictures: Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    /// Sends' page marks' own connection (`agents::page_marks_client`).
+    page_marks: Mutex<Option<Arc<vendetta_protocol::Client>>>,
     calls: Mutex<Calls>,
     narrations: AtomicUsize,
     failures: Mutex<VecDeque<Instant>>,
@@ -265,6 +269,8 @@ pub(crate) fn start(
         tasks: AtomicBool::new(tasks_served(&options.control)),
         web,
         client: Mutex::new(None),
+        pictures: Mutex::new(None),
+        page_marks: Mutex::new(None),
         calls: Mutex::new(Calls::default()),
         narrations: AtomicUsize::new(0),
         failures: Mutex::new(VecDeque::new()),

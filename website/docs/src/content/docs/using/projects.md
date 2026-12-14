@@ -1,7 +1,7 @@
 ---
 title: "Projects"
 description: "A project is a repository."
-lastUpdated: 2026-12-09
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -25,7 +25,7 @@ Its id is `git:` and that remote without the scheme, such as
 projects; the second is named after its remote, such as `else/api`. A pane's folder decides its project, never its tmux session.
 
 Inside a project, its agents are listed beneath it whatever checkout or worktree each runs
-in. Each agent's row shows its folder and branch, such as
+in. On the iPhone, each agent's row shows its folder and branch, such as
 `~/projects/vendetta-wt/fix · fix`; on a narrow row the folder is cut from its start.
 An agent started by folder alone opens in its project's tmux session.
 

@@ -271,6 +271,21 @@ impl State {
         }
     }
 
+    /// Each chat keeps the picture shown for it, saved once it changes.
+    fn remember_pictures(&mut self) {
+        let mut changed = false;
+        for meta in self.persisted.topics.values_mut() {
+            let shown = self.pictures.get(&meta.id);
+            if meta.picture.as_ref() != shown {
+                meta.picture = shown.cloned();
+                changed = true;
+            }
+        }
+        if changed && let Err(error) = self.save() {
+            eprintln!("app: a chat's picture was not saved: {error:#}");
+        }
+    }
+
     /// The chat this app still holds for `agent`'s conversation that the router
     /// binds to none: one it bound before its state was reset.
     pub(crate) fn held_for(&self, agent: &crate::router::Agent) -> Option<&TopicMeta> {
@@ -557,8 +572,25 @@ impl State {
             if let Some(provider) = chat.provider {
                 providers.insert(chat.topic.clone(), provider);
             }
-            if let Some(picture) = chat.picture.filter(|id| crate::app::is_picture(id)) {
-                pictures.insert(chat.topic.clone(), picture);
+            match chat.picture.filter(|id| crate::app::is_picture(id)) {
+                Some(picture) => {
+                    pictures.insert(chat.topic.clone(), picture);
+                }
+                // Another worker's chat the listings lack, as while that worker
+                // is unreachable: the picture it last had, which this worker holds.
+                None if key_workers.contains_key(&chat.topic)
+                    && !workers.contains_key(&chat.topic) =>
+                {
+                    if let Some(kept) = self
+                        .persisted
+                        .topics
+                        .get(&chat.topic)
+                        .and_then(|meta| meta.picture.clone())
+                    {
+                        pictures.insert(chat.topic.clone(), kept);
+                    }
+                }
+                None => {}
             }
             if let Some(why) = chat.ended {
                 ended.insert(chat.topic.clone(), why);
@@ -693,6 +725,7 @@ impl State {
                 .cloned(),
         );
         self.pictures = pictures;
+        self.remember_pictures();
         changed.extend(
             self.ended
                 .keys()

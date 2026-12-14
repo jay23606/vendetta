@@ -229,14 +229,21 @@ function listRows(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(ROWS)];
 }
 
+/**
+ * Where a row's key badge shows: at the end of a two-line row's second line, so the title keeps its
+ * line's width; at the end of a one-line chat row, after its team control.
+ */
+function lineOf(el: HTMLElement): HTMLElement {
+  return el.querySelector<HTMLElement>(".row__bottom") ?? el.closest<HTMLElement>(".row--chat") ?? el;
+}
+
 /** Puts each row's key on it, by its place in the list, for its badge to show. */
 function numberRows() {
   rowsFrame = 0;
   const pages = listPages();
   listRows().forEach((el, i) => {
     const key = rowKey(i, pages);
-    // The badge shows at the end of the row's second line, so the title keeps its line's width.
-    const line = el.querySelector<HTMLElement>(".row__bottom") ?? el;
+    const line = lineOf(el);
     for (const [node, name] of [[el, "keyBadge"], [line, "keyLine"]] as const) {
       if (!key) delete node.dataset[name];
       else if (node.dataset[name] !== key) node.dataset[name] = key;
@@ -259,7 +266,12 @@ export const PAGE_MS = 1500;
 function markPage(letter: string | undefined) {
   if (letter) document.documentElement.dataset.listPage = letter;
   else delete document.documentElement.dataset.listPage;
-  for (const el of listRows()) el.classList.toggle("is-paged", !!letter && !!el.dataset.keyBadge?.startsWith(letter));
+  for (const el of listRows()) {
+    const paged = !!letter && !!el.dataset.keyBadge?.startsWith(letter);
+    el.classList.toggle("is-paged", paged);
+    // A chat row's badge is the row's own, outside its link.
+    if (lineOf(el) !== el && !el.contains(lineOf(el))) lineOf(el).classList.toggle("is-paged", paged);
+  }
 }
 
 function setPage(letter?: string) {

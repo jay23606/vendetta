@@ -12,6 +12,14 @@ let toasts: string[] = [];
 const toasted = (text: string) => poll(() => toasts, (t) => expect(t, JSON.stringify(t)).toContain(text));
 const chatHead = (name: string) => screen.getByRole("main", { name }).querySelector<HTMLElement>(".chat__head")!;
 const hasImg = (scope: HTMLElement, name: string) => within(scope).queryAllByRole("img", { name }).length > 0;
+/** Whether a row's menu offers `label`: what the row's one line no longer shows, its menu says. */
+async function offers(user: Opened["user"], title: string, label: string): Promise<boolean> {
+  await rightClick(user, row(title));
+  await screen.findByRole("menuitem", { name: "Mute" });
+  const has = !!screen.queryByRole("menuitem", { name: label });
+  await user.keyboard("{Escape}");
+  return has;
+}
 async function send(user: Opened["user"], text: string) {
   await user.click(composer());
   await user.paste(text);
@@ -125,11 +133,10 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   await openRow(user, "Training coach");
   // What a muted chat gets while muted never counts unread (#365): its row keeps the 2 from before.
   await mock(`/say?topic=t4&text=${encodeURIComponent("Shorter copy is in.")}`);
-  await waitFor(() => expect(row("Checkout copy")).toHaveTextContent("Shorter copy is in."));
-  expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
-  expect(document.querySelector(".alert-banner")).toBeNull();
   await mock(`/say?topic=t5&text=${encodeURIComponent("The photos are cropped.")}`);
+  // Only the unmuted chat's reply shows; by then the muted one's has come, and its row keeps the 2.
   await waitFor(() => expect(document.querySelector(".alert-banner")).toHaveAccessibleName("Message from Product photos: The photos are cropped."));
+  expect(row("Checkout copy").querySelector(".badge")).toHaveTextContent(/^2$/);
   await fireAlert("t4", "Check the checkout now", { sound: "chime" });
   await waitFor(() => expect(seen.tones.length).toBeGreaterThan(0));
   expect(seen.notes).toEqual([]);
@@ -147,9 +154,9 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
   await waitFor(() => expect(all(".message--agent", screen.getByRole("main", { name: "Checkout copy" })).some((el) => el.textContent?.includes("Muted. This chat no longer notifies you"))).toBe(true));
 });
 
-test("keeps and stops keeping a chat from its row and its chat, and /keep does the same: a bookmark beside it, never on the Master", async () => {
+test("keeps and stops keeping a chat from its row and its chat, and /keep does the same: never on the Master", async () => {
   const { user } = await openApp();
-  expect(hasImg(row("Training coach"), "Kept")).toBe(false);
+  expect(await offers(user, "Training coach", "Don’t keep")).toBe(false);
   // The Master is never auto-deleted, so its menu has no Keep.
   await rightClick(user, row("Master"));
   expect(await screen.findByRole("menuitem", { name: "Mute" })).toBeInTheDocument();
@@ -159,26 +166,26 @@ test("keeps and stops keeping a chat from its row and its chat, and /keep does t
   await rightClick(user, row("Training coach"));
   await pick(user, "Keep");
   await toasted("Keeping Training coach");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
-  // Its chat's menu stops keeping it; the mark stays on the row alone, as iOS's header has none.
+  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
+  // Its chat's menu stops keeping it.
   await openRow(user, "Training coach");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
   await user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t keep");
   await toasted("No longer keeping Training coach");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(false));
-  expect(hasImg(row("Training coach"), "Kept")).toBe(false);
+  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(false));
+  expect(await offers(user, "Training coach", "Don’t keep")).toBe(false);
   // /keep typed in the chat does the same, through Vendetta, and /unkeep undoes it.
   const said = (text: string) => all(".message--agent", screen.getByRole("main", { name: "Training coach" })).some((el) => el.textContent?.includes(text));
   await send(user, "/keep");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
   await waitFor(() => expect(said("Kept. Auto-delete never removes this conversation.")).toBe(true));
   await send(user, "/unkeep");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(false));
+  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(false));
   await waitFor(() => expect(said("No longer kept.")).toBe(true));
 });
 
-test("makes a chat ephemeral from its row and its chat: a flame beside it, and keeping it ends ephemeral", async () => {
+test("makes a chat ephemeral from its row and its chat: and keeping it ends ephemeral", async () => {
   const { user } = await openApp();
   // The Master never goes.
   await rightClick(user, row("Master"));
@@ -188,25 +195,25 @@ test("makes a chat ephemeral from its row and its chat: a flame beside it, and k
   await rightClick(user, row("Training coach"));
   await pick(user, "Make Ephemeral");
   await toasted("Training coach deletes after 30 min idle");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(true));
+  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
   await openRow(user, "Training coach");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(true));
+  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
   const more = () => user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
   // Keeping it ends ephemeral, as Vendetta does.
   await more();
   expect(await screen.findByRole("menuitem", { name: "Not Ephemeral" })).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Keep" }));
-  await waitFor(() => expect(hasImg(row("Training coach"), "Kept")).toBe(true));
-  expect(hasImg(row("Training coach"), "Ephemeral")).toBe(false);
-  expect(hasImg(row("Training coach"), "Ephemeral")).toBe(false);
+  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
+  expect(await offers(user, "Training coach", "Not Ephemeral")).toBe(false);
+  expect(await offers(user, "Training coach", "Not Ephemeral")).toBe(false);
   // And ephemeral again ends keeping.
   await more();
   await pick(user, "Make Ephemeral");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(true));
-  expect(hasImg(row("Training coach"), "Kept")).toBe(false);
+  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
+  expect(await offers(user, "Training coach", "Don’t keep")).toBe(false);
   await more();
   await pick(user, "Not Ephemeral");
-  await waitFor(() => expect(hasImg(row("Training coach"), "Ephemeral")).toBe(false));
+  await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(false));
   await toasted("Training coach is no longer ephemeral");
 });
 
@@ -242,7 +249,6 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   expect(deletesIn("Health check")).toBeNull();
   go("#/topic/t8");
   await screen.findByRole("main", { name: "Health check" });
-  await waitFor(() => expect(hasImg(row("Health check"), "Kept")).toBe(true));
   expect(chatHead("Health check").querySelector(".deletes-in")).toBeNull();
   await user.click(within(screen.getByRole("main", { name: "Health check" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t keep");
@@ -256,27 +262,23 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   await waitFor(() => expect(chatHead("Training coach").querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
 });
 
-test("a chat at its usage limit says so and when it resets, in its row and its header, in its own colour; back to work it says nothing of it", async () => {
+test("a chat at its usage limit says so and when it resets in its header, its row's mark in its own colour; back to work it says nothing of it", async () => {
   const { user } = await openApp();
-  // Invoice export's limit resets in a little over two hours: its row says so in place of its last words.
-  const status = (title: string) => row(title).querySelector(".row__status");
-  expect(status("Invoice export")).toHaveTextContent(/^Usage limit · Resets in 2h( \d+m)?$/);
-  expect(status("Invoice export")).toHaveClass("tone-limit");
-  // Its mark is the half-filled glyph in the same colour.
-  expect(row("Invoice export").querySelector(".q-mark .state-dot.tone-limit")).toHaveAttribute("aria-label", "Usage limit");
+  // The row is one line: its mark is the half-filled glyph in the limit's colour.
+  const limited = (title: string) => row(title).querySelector(".q-mark .state-dot.tone-limit");
+  expect(limited("Invoice export")).toHaveAttribute("aria-label", "Usage limit");
   await openRow(user, "Invoice export");
+  // Its header says so and when it resets.
   await waitFor(() => expect(screen.getByRole("main", { name: "Invoice export" }).querySelector(".chat__head .chat__state")).toHaveTextContent(/^Usage limit · Resets in 2h( \d+m)?$/));
   await waitFor(() => expect(document.querySelector(".inspector__facts .state-text")).toHaveTextContent(/Usage limit · Resets in 2h( \d+m)?/));
   // Limited, it still takes a prompt.
   expect(composer()).toHaveAttribute("contenteditable", "true");
-  // Another agent reaches its limit live; without a known reset time it says only that.
+  // Another agent reaches its limit live.
   await mock(`/state?topic=t5&state=limited&resets=${30 * 60_000}`);
-  await waitFor(() => expect(status("Product photos")).toHaveTextContent(/^Usage limit · Resets in (30|29)m$/));
-  await mock("/state?topic=t4&state=limited");
-  await waitFor(() => expect(status("Checkout copy")).toHaveTextContent(/^Usage limit$/));
+  await waitFor(() => expect(limited("Product photos")).not.toBeNull());
   // Once it works again, the limit is gone from its row.
   await mock("/state?topic=t5&state=running");
-  await waitFor(() => expect(row("Product photos")).not.toHaveTextContent("Usage limit"));
+  await waitFor(() => expect(limited("Product photos")).toBeNull());
 });
 
 test("a prompt the owner did not send shows as a card from its sender: Markdown with working references, a few lines until Show more, and none of the owner's marks", async () => {

@@ -50,7 +50,7 @@ test("a refusal shows where Delete was chosen and changes nothing", async () => 
   const { user } = await openApp("#/");
   await user.pointer({ keys: "[MouseRight]", target: row("Pantry sync") });
   await user.click(await screen.findByRole("menuitem", { name: "Keep" }));
-  await waitFor(() => expect(row("Pantry sync").querySelector(".kept-mark, [aria-label='Kept']")).not.toBeNull());
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Keeping Pantry sync$/));
   await user.pointer({ keys: "[MouseRight]", target: row("Pantry sync") });
   await user.click(await screen.findByRole("menuitem", { name: "Delete agent and chat" }));
   await user.click(within(await screen.findByRole("dialog", { name: "Delete Pantry sync?" })).getByRole("button", { name: "Delete" }));

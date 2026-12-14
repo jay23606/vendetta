@@ -1,5 +1,5 @@
 // Shared controls: buttons, avatars, menus, dialogs, and small states.
-import { Apple, BellOff, Bookmark, Cloud, Flame, Check as CheckIcon, Container, Cpu, Crown, FileCog, Folder, Laptop, Loader2, Monitor, Palette, RefreshCw, Server, Terminal, Users } from "lucide-react";
+import { Apple, BellOff, Bookmark, Cloud, Flame, Check as CheckIcon, Container, Cpu, Crown, FileCog, Folder, Laptop, Loader2, Monitor, Palette, Server, Terminal, Users } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AgentPlace, AgentSandbox, AgentState, Avatar as ChatAvatar, SandboxState } from "../kit/models";
@@ -7,7 +7,7 @@ import { stateLabel } from "../kit/models";
 import { belowButton } from "../kit/press";
 import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
-import { clip, memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
+import { memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
 import { type ReceivedShare, groupTitle } from "../kit/sharing";
@@ -183,24 +183,6 @@ export function reloadWords(simple: boolean): { label: string; title: string } {
     : { label: "Updating tools when idle", title: "Updating tools when idle: its session reloads for the new tools it was given" };
 }
 
-/** A chat whose session reloads for new tools once it is idle: a quiet mark beside its name, never a state of its own; with `words`, it says so. */
-export function ReloadMark({ words = false, className }: { words?: boolean; className?: string }) {
-  const simple = useApp((s) => s.simple);
-  const { label, title } = reloadWords(simple);
-  if (words)
-    return (
-      <span className={cx("reload-mark", "reload-mark--words", className)} title={title}>
-        <RefreshCw size={11} aria-hidden />
-        {label}
-      </span>
-    );
-  return (
-    <span className={cx("reload-mark", className)} role="img" aria-label={label} title={title}>
-      <RefreshCw size={12} aria-hidden />
-    </span>
-  );
-}
-
 /** How long a member's reference names its manager; shorter when it names two. */
 const MEMBER_REFERENCE = 18;
 const MEMBER_REFERENCE_OF_TWO = 14;
@@ -305,59 +287,6 @@ export function TeamTags({ topic, under, opens = false, className }: { topic?: s
   if (simple || !leads) return null;
   const tags = leads.split("\n").map((line) => line.split("\t") as [string, string]);
   return <MemberTagOf tags={tags} also={!!under} opens={opens} member={topic} className={className} />;
-}
-
-/**
- * On a member's row at the top of its own project, in place of its member tag:
- * "Managed by" its manager in another project, the team glyph in the manager's
- * colour; a press opens the manager's chat.
- */
-export function ManagedByTag({ manager, className }: { manager: string; className?: string }) {
-  const name = useApp((s) => s.state.topics[manager]?.title.trim() ?? "");
-  const color = useManagerColor(manager);
-  if (!name) return null;
-  const open = (event: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
-    // A press beside the drawn tag, or one a touch screen moved onto it, is the row's.
-    if ("clientX" in event && event.detail > 0 && !onDrawnTag(event.currentTarget, pressedAt ?? { x: event.clientX, y: event.clientY })) return;
-    event.preventDefault();
-    event.stopPropagation();
-    store.show({ kind: "topic", topic: manager });
-  };
-  return (
-    <span
-      className={cx("team-tag", "team-tag--member", "managed-by", "is-opening", className, ...colored(color))}
-      style={colorStyle(color)}
-      role="button"
-      tabIndex={0}
-      title={`Managed by ${name}`}
-      aria-label={`Managed by ${name}`}
-      data-testid="managed-by"
-      onClick={open}
-      onPointerDown={(e) => onDrawnTag(e.currentTarget, { x: e.clientX, y: e.clientY }) && e.stopPropagation()}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open(e)}
-    >
-      <Users size={11} className="team-tag__glyph" fill="currentColor" strokeWidth={1.5} aria-hidden />
-      <span className="team-tag__names" aria-hidden>
-        Managed by {clip(name, MEMBER_REFERENCE)}
-      </span>
-    </span>
-  );
-}
-
-/** On a member's row beneath a manager in another project: the member's own project, after its colour's bar. */
-export function ElsewhereTag({ topic, className }: { topic: string; className?: string }) {
-  const project = useApp((s) => {
-    const group = s.state.topics[topic]?.group;
-    return group && s.state.groups[group] ? groupTitle(s.state.groups[group]) : "Other";
-  });
-  return (
-    <span className={cx("team-tag", "elsewhere-tag", className)} title={`Runs in ${project}`} role="img" aria-label={`In ${project}`} data-testid="elsewhere-project">
-      <ProjectBar project={project} small />
-      <span className="team-tag__names" aria-hidden>
-        {clip(project, MEMBER_REFERENCE)}
-      </span>
-    </span>
-  );
 }
 
 function MemberTagOf(props: { tags: [string, string][]; also: boolean; opens: boolean; member?: string; className?: string }) {
@@ -733,6 +662,8 @@ export interface MenuItem {
   items?: MenuItem[];
   separator?: boolean;
   hint?: string;
+  /** A count at its end, as the button that opens the menu shows it. */
+  badge?: string;
   /** A quiet line under its label: why it cannot be picked, say. */
   detail?: string;
   /** One of a set to choose from: shown as chosen or not, its own icon kept. */
@@ -830,6 +761,7 @@ export function Menu({ items, at, onClose, side, anchor, within, title }: { item
               {item.label}
               {item.detail && <span className="menu__detail">{item.detail}</span>}
             </span>
+            {item.badge && <span className="menu__badge more-badge" aria-hidden>{item.badge}</span>}
             {item.hint && <kbd className="menu__hint">{item.hint}</kbd>}
             {item.items && <span className="menu__more" aria-hidden>{open === item.label ? "–" : "+"}</span>}
           </button>

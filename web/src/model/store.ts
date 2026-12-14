@@ -602,8 +602,10 @@ export class AppStore {
   private blobWaiters = new Map<string, ((url: string | undefined) => void)[]>();
   /** Each pending fetch's deadline: a reply lost to a reconnect fails it, never a later fetch of the same attachment. */
   private blobDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Attachments a view gave up fetching: offered again only on reconnect (or a new blob ID). */
+  /** Attachments a view gave up fetching: offered again after a pause, then on reconnect (or a new blob ID). */
   private unfetched = new Set<string>();
+  /** Each given-up attachment's pending offer after a pause, and how many it had since the last reconnect. */
+  private fetchLater = new Map<string, { timer?: ReturnType<typeof setTimeout>; offers: number }>();
   /** How often each given-up attachment was offered again: a view showing it fetches once more when this grows. */
   readonly fetchRounds = new Map<string, number>();
   private localUploads = new Map<string, Outgoing[]>();
@@ -1499,6 +1501,7 @@ export class AppStore {
           clearTimeout(this.blobDeadlines.get(effect.id));
           this.blobDeadlines.delete(effect.id);
           this.unfetched.delete(effect.id);
+          this.forgetFetchLater(effect.id);
           this.blobWaiters.get(effect.id)?.forEach((resolve) => resolve(url));
           this.blobWaiters.delete(effect.id);
           break;
@@ -2197,6 +2200,30 @@ export class AppStore {
   }
 
   /** Folds or unfolds a manager's team in the chat list, remembered on this device. */
+  /** The row a drag holds: its team folds and every row shows only its picture and title until the drop. */
+  dragging: string | undefined = undefined;
+
+  /**
+   * Starts or ends a row's drag. A drop target knows the dragged row at once; the list folds and
+   * shrinks a moment later, once the browser has its drag image, since changing it sooner ends the drag.
+   */
+  setDragging(topic: string | undefined) {
+    if (this.dragging === topic) return;
+    this.dragging = topic;
+    const show = () => {
+      if (this.dragging !== topic) return;
+      document.documentElement.classList.toggle("is-dragging-row", !!topic);
+      this.changed();
+    };
+    if (topic) setTimeout(show);
+    else show();
+  }
+
+  /** The teams folded now: the owner's, and a dragged manager's. */
+  foldsNow(): string[] {
+    return this.dragging && !this.foldedTeams.includes(this.dragging) ? [...this.foldedTeams, this.dragging] : this.foldedTeams;
+  }
+
   toggleTeam(manager: string) {
     const known = Object.keys(this.state.topics).length > 0;
     this.foldedTeams = toggleFold(this.foldedTeams, manager, (id) => !known || !!this.state.topics[id]);
@@ -2636,15 +2663,36 @@ export class AppStore {
     });
   }
 
-  /** A view stopped trying to fetch `id`: stays failed until a reconnect (or a new blob ID). */
+  /**
+   * A view stopped trying to fetch `id`: offered again after 30 s, then after 2 minutes, as a failure
+   * on a connection that stays up passes; past those, it stays failed until a reconnect (or a new blob ID).
+   */
   gaveUpFetch(id: string) {
     this.unfetched.add(id);
+    const later = this.fetchLater.get(id) ?? { offers: 0 };
+    const first = testMs("FETCH_AGAIN", 30_000);
+    const pause = [first, first * 4][later.offers];
+    if (later.timer || pause === undefined) return;
+    later.offers += 1;
+    later.timer = setTimeout(() => {
+      later.timer = undefined;
+      if (!this.unfetched.delete(id)) return;
+      this.fetchRounds.set(id, (this.fetchRounds.get(id) ?? 0) + 1);
+      this.changed();
+    }, pause);
+    this.fetchLater.set(id, later);
   }
 
-  /** Offers again each attachment given up on before a reconnect. */
+  private forgetFetchLater(id: string) {
+    clearTimeout(this.fetchLater.get(id)?.timer);
+    this.fetchLater.delete(id);
+  }
+
+  /** Offers again each attachment given up on before a reconnect, whose pauses start over. */
   private fetchAgain() {
     for (const id of [...this.unfetched]) {
       this.unfetched.delete(id);
+      this.forgetFetchLater(id);
       this.fetchRounds.set(id, (this.fetchRounds.get(id) ?? 0) + 1);
     }
   }

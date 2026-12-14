@@ -1,4 +1,4 @@
-// Chat rows in a narrow sidebar: each title keeps one line, cut with an ellipsis only after the marks give way,
+// Chat rows at every sidebar width: one line, the title cut with an ellipsis before the icons at its end give way,
 // the project's sandbox is left to its header, and nothing on a row is cut at its right edge.
 import { type Page, expect } from "@playwright/test";
 import { MOCK, open, test } from "./helpers";
@@ -22,13 +22,13 @@ async function checkRows(page: Page, titles: string[]) {
       const box = row.getBoundingClientRect();
       const ch = parseFloat(getComputedStyle(title).fontSize) * 0.5;
       const outside = [...row.querySelectorAll<HTMLElement>(".row__body *")]
-        .filter((el) => el.getClientRects().length && !el.closest(".row__where") && getComputedStyle(el).position !== "absolute")
+        .filter((el) => el.getClientRects().length && getComputedStyle(el).position !== "absolute")
         .filter((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5);
         })
         .map((el) => el.className.toString());
-      const cut = [...row.querySelectorAll<HTMLElement>(".row__marks, .row__end, .row__bottom, .row__time, .badge:not([data-count=\"1\"])")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className.toString());
+      const cut = [...row.querySelectorAll<HTMLElement>(".row__end, .row__where, .badge:not([data-count=\"1\"])")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className.toString());
       return {
         title: title.textContent,
         wrapped: title.getBoundingClientRect().height > parseFloat(getComputedStyle(title).lineHeight) * 1.5,
@@ -66,13 +66,19 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
   });
 }
 
-test("a narrow row shows its marks as icons, and names them again when wide", async ({ page }) => {
+test("a row is one line: its picture, its title, and at its end its unread count, bell, and where it runs as icons", async ({ page }) => {
   await crowded(page, 1280);
   const row = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
-  await expect(row.locator(".row__marks .shared-mark")).toBeVisible();
-  await expect(row.locator(".row__marks .shared-mark__by")).toBeHidden();
-  // The muted bell stays pinned at the title line's end.
+  const link = (await row.locator(".row__link").boundingBox())!;
+  const title = (await row.locator(".row__title").boundingBox())!;
+  const end = (await row.locator(".row__end").boundingBox())!;
+  // One line: the title and the end share it, and the row is no taller than its picture and padding.
+  expect(Math.abs(title.y + title.height / 2 - (end.y + end.height / 2))).toBeLessThan(2);
+  expect(link.height).toBeLessThanOrEqual(44);
+  // The end sits at the line's end; its places show as icons, named on hover.
+  expect(end.x + end.width).toBeGreaterThan(link.x + link.width - 16);
   await expect(row.locator(".row__end .muted-mark")).toBeVisible();
-  await page.setViewportSize({ width: 2400, height: 1400 });
-  await expect(row.locator(".row__marks .shared-mark__by")).toHaveText("1");
+  await expect(row.locator(".row__where .place-mark__name, .row__where .worker-mark__name")).toBeHidden();
+  // No last words, time, or branch.
+  await expect(row.locator(".row__subtitle, .row__time, .row__bottom")).toHaveCount(0);
 });

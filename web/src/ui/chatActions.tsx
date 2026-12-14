@@ -113,6 +113,7 @@ export function useUpdateLabel(topic: Topic | undefined): string | undefined {
 export const restartItem = (topic: string, restarting: boolean, onConfirm: (c: Confirmation) => void, update?: string): MenuItem => ({
   label: update ? "Restart · update available" : "Restart agent",
   icon: <RefreshCw size={15} />,
+  badge: update ? "1" : undefined,
   disabled: restarting,
   onSelect: () => void restartAgent(topic, onConfirm),
 });
