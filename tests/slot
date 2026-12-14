@@ -80,6 +80,9 @@ IOWeight=1000"
     --setenv=VENDETTA_IN_SLICE=1 "$0" "$@"
 fi
 export VENDETTA_IN_SLICE=1 VENDETTA_TEST_SLICE=vendetta_tests.slice
+# The round's mark is for its own calls (run.py's): a check's own tests/slot calls never see it.
+deploy_round=${VENDETTA_DEPLOY_ROUND:-}
+unset VENDETTA_DEPLOY_ROUND
 shim=$(cd "$(dirname "$0")" && pwd)/fixtures/slice
 case ":$PATH:" in *":$shim:"*) ;; *) export PATH=$shim:$PATH ;; esac
 command -v flock >/dev/null || export PATH=$(cd "$(dirname "$0")" && pwd)/fixtures/portable:$PATH
@@ -286,7 +289,7 @@ if [ -n "${VENDETTA_SLOT_HELD:-}" ]; then
 fi
 # A Deploy round's builds (its itest build, clippy, the release builds) take no shared slot: other
 # checkouts' builds would hold the round back minutes; the round is the one heavy job, run alone.
-if [ "${VENDETTA_DEPLOY_ROUND:-}" = 1 ]; then
+if [ "$deploy_round" = 1 ]; then
   VENDETTA_SLOT_HELD=deploy exec "$@"
 fi
 export VENDETTA_SLOT_HELD=$pool
