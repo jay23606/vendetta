@@ -16,6 +16,21 @@ pub(crate) struct KnownProjects {
     pub(crate) files: Vec<String>,
 }
 
+impl KnownProjects {
+    /// The sandbox projects listed apart: a person's Chats sandbox is their
+    /// Chats row, never a project of its own.
+    pub(crate) fn sandboxes_of(
+        listed: vendetta_protocol::rpc::people::SandboxProjectList,
+    ) -> Vec<String> {
+        listed
+            .projects
+            .into_iter()
+            .filter(|project| !project.chats)
+            .map(|project| project.name)
+            .collect()
+    }
+}
+
 /// Events after which the list may differ.
 const MOVES_THE_LIST: &[&str] = &["topic", "topic_deleted", "group", "group_removed", "pinned"];
 

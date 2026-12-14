@@ -157,6 +157,30 @@ fn projects_without_chats_follow_those_with_chats() {
     assert!(lists(&state, again).is_empty());
 }
 
+/// A person's Chats sandbox is their one Chats row, not a "chats" project too.
+#[test]
+fn a_persons_chats_sandbox_lists_only_as_chats() {
+    let (_directory, hub, mut app) = hub();
+    topic(&mut app);
+    let mut state = hub.lock();
+    let from = state.seq;
+    let listed: vendetta_protocol::rpc::people::SandboxProjectList = serde_json::from_value(
+        json!({"projects": [{"name": "chats", "chats": true}, {"name": "garden"}], "hosts": []}),
+    )
+    .unwrap();
+    state.set_known_projects(crate::app::list::KnownProjects {
+        sandboxes: crate::app::list::KnownProjects::sandboxes_of(listed),
+        ..Default::default()
+    });
+    let titles: Vec<String> = lists(&state, from)[0]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| section["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(titles, ["Chats", "vendetta", "garden"]);
+}
+
 /// In a batch, a list replaces only an earlier list, in its place, and
 /// nothing else replaces a list.
 #[test]

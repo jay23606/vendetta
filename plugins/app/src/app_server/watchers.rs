@@ -602,7 +602,7 @@ fn known_projects(client: &vendetta_protocol::Client, known: &mut crate::app::li
         &vendetta_protocol::rpc::people::SandboxProjects::default(),
         CALL_TIMEOUT,
     ) {
-        known.sandboxes = listed.projects.into_iter().map(|p| p.name).collect();
+        known.sandboxes = crate::app::list::KnownProjects::sandboxes_of(listed);
     }
     if let Ok(listed) = client.call_timeout("list_history", json!({}), CALL_TIMEOUT) {
         let mut entries = super::projections::history_entries(&listed["entries"]);
