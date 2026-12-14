@@ -8,9 +8,9 @@ use super::*;
 
 /// What a prompt whose delivery could not be confirmed says on its message.
 pub(super) const UNCONFIRMED: &str = "Vendetta couldn't confirm this reached the agent, so it may not have arrived. It won't be sent again on its own; check the agent's reply before resending it.";
-/// Bounds one off-thread `send_message` wait past worker `LOCK_WAIT + clear_prompt + confirm`,
+/// Bounds one off-thread `send_message` wait past worker `LOCK_WAIT + clear_prompt + paste + confirm`,
 /// so a hung worker settles the chat unconfirmed instead of wedging it.
-pub(super) const OFF_THREAD_SEND_TIMEOUT: Duration = Duration::from_secs(45);
+pub(super) const OFF_THREAD_SEND_TIMEOUT: Duration = Duration::from_secs(55);
 
 /// A stage that answered or refused the input: it goes no further.
 fn done<T>(result: Result<()>) -> Result<Option<T>> {

@@ -24,7 +24,9 @@ use vendetta_protocol::Uncertain;
 
 /// A screen or a long paste fits; anything larger is refused.
 const MAX_LINE: u64 = 64 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long one terminal control call (capture, paste, key burst) waits.
+pub const INPUT_TIMEOUT: Duration = Duration::from_secs(10);
+const TIMEOUT: Duration = INPUT_TIMEOUT;
 /// A launch waits on its terminal to answer with the new pane.
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
 

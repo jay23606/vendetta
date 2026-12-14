@@ -22,8 +22,13 @@ use vendetta_terminal::KeyPress;
 /// with [`Busy`]: past [`INTERRUPT_WAIT`] so queued input rides out a normal
 /// screen interrupt, without blocking forever on a wedged lock.
 pub const LOCK_WAIT: Duration = Duration::from_secs(22);
-/// Short bound for the owner's Stop to preempt or outwait a typed send.
+/// Short bound for the owner's Stop to preempt or outwait a typed send when
+/// no paste is running.
 pub const STOP_LOCK_WAIT: Duration = Duration::from_secs(4);
+/// Maximum extra wait while an active terminal paste (`target.submit`) is in
+/// flight, bounded past `vendetta_terminal::rpc::INPUT_TIMEOUT` (10 s).
+pub const PASTE_WAIT: Duration = Duration::from_secs(11);
+const POST_PASTE_GRACE: Duration = Duration::from_secs(1);
 /// How long an interrupt may take in all: a turn's end, then each task killed.
 const INTERRUPT_WAIT: Duration = Duration::from_secs(20);
 /// How long one key's effect may take to show.
@@ -82,6 +87,7 @@ impl std::error::Error for Busy {}
 struct LockEntry {
     preempted: Arc<AtomicBool>,
     preemptable: bool,
+    typing_since: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -111,11 +117,51 @@ pub struct TypingLock {
     preempted: Arc<AtomicBool>,
 }
 
+/// Marks an active `target.submit` paste on the pane's [`TypingLock`] so an
+/// arriving Stop waits for the paste (up to [`PASTE_WAIT`]) instead of failing
+/// `Busy` mid-paste.
+pub struct TypingGuard {
+    locks: Arc<PaneLocks>,
+    key: (String, String),
+}
+
+impl Drop for TypingGuard {
+    fn drop(&mut self) {
+        let mut table = self
+            .locks
+            .table
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = table.locks.get_mut(&self.key) {
+            entry.typing_since = None;
+        }
+        drop(table);
+        self.locks.freed.notify_all();
+    }
+}
+
 impl TypingLock {
     /// Whether an owner Stop requested this pane so an in-progress confirm or
     /// prompt clear can yield at once.
     pub fn preempted(&self) -> bool {
         self.preempted.load(Ordering::Acquire)
+    }
+
+    /// Marks this lock as actively executing `target.submit` until the
+    /// returned [`TypingGuard`] drops.
+    pub fn typing(&self) -> TypingGuard {
+        let mut table = self
+            .locks
+            .table
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = table.locks.get_mut(&self.key) {
+            entry.typing_since = Some(Instant::now());
+        }
+        TypingGuard {
+            locks: self.locks.clone(),
+            key: self.key.clone(),
+        }
     }
 }
 
@@ -165,29 +211,43 @@ pub fn lock_pane(pane: &Pane) -> std::result::Result<TypingLock, Busy> {
 
 /// Acquires `pane`'s typing lock within `wait`, yielding to any pending Stop.
 pub fn lock_pane_within(pane: &Pane, wait: Duration) -> std::result::Result<TypingLock, Busy> {
-    acquire_pane_lock(pane, wait, true, false)
+    acquire_pane_lock(pane, wait, Duration::ZERO, true, false)
 }
 
-/// Acquires `pane`'s typing lock for an owner Stop within [`STOP_LOCK_WAIT`],
-/// preempting any preemptable holder (such as an in-flight confirm or survey clear).
+/// Acquires `pane`'s typing lock for an owner Stop within [`STOP_LOCK_WAIT`]
+/// (or up to [`PASTE_WAIT`] while an active paste is running), preempting any
+/// preemptable holder.
 pub fn stop_lock_pane(pane: &Pane) -> std::result::Result<TypingLock, Busy> {
-    stop_lock_pane_within(pane, STOP_LOCK_WAIT)
+    stop_lock_pane_within_paste(pane, STOP_LOCK_WAIT, PASTE_WAIT)
 }
 
-/// Acquires `pane`'s typing lock for an owner Stop within `wait`.
+/// Acquires `pane`'s typing lock for an owner Stop within `wait` (extending up
+/// to `paste_wait` while a [`TypingGuard`] is active).
 pub fn stop_lock_pane_within(pane: &Pane, wait: Duration) -> std::result::Result<TypingLock, Busy> {
-    acquire_pane_lock(pane, wait, false, true)
+    stop_lock_pane_within_paste(pane, wait, PASTE_WAIT.max(wait))
+}
+
+/// Like [`stop_lock_pane_within`], with an explicit bound `paste_wait` for an
+/// active paste.
+pub fn stop_lock_pane_within_paste(
+    pane: &Pane,
+    wait: Duration,
+    paste_wait: Duration,
+) -> std::result::Result<TypingLock, Busy> {
+    acquire_pane_lock(pane, wait, paste_wait, false, true)
 }
 
 fn acquire_pane_lock(
     pane: &Pane,
     wait: Duration,
+    paste_wait: Duration,
     preemptable: bool,
     is_stop: bool,
 ) -> std::result::Result<TypingLock, Busy> {
     let locks = PANE_LOCKS.clone();
     let key = pane_key(pane);
-    let deadline = Instant::now() + wait;
+    let mut base_deadline = Instant::now() + wait;
+    let mut typing_cap: Option<Instant> = None;
     // Declare `_stop_waiter` before `table` so `table` always drops first
     // (including on early returns/unwinds) before `StopWaiter::drop` locks it.
     let _stop_waiter;
@@ -205,11 +265,21 @@ fn acquire_pane_lock(
         None
     };
     loop {
-        if is_stop
-            && let Some(entry) = table.locks.get(&key)
-            && entry.preemptable
-        {
-            entry.preempted.store(true, Ordering::Release);
+        let mut deadline = base_deadline;
+        if is_stop && let Some(entry) = table.locks.get(&key) {
+            if entry.preemptable {
+                entry.preempted.store(true, Ordering::Release);
+            }
+            if let Some(started) = entry.typing_since {
+                let bound = started + paste_wait;
+                typing_cap = Some(bound);
+                deadline = deadline.max(bound);
+            } else if let Some(cap) = typing_cap.take() {
+                // Keep a short unwind grace once `TypingGuard` drops so the
+                // sender can observe `preempted()` and release the lock.
+                base_deadline = base_deadline.max((Instant::now() + POST_PASTE_GRACE).min(cap));
+                deadline = base_deadline;
+            }
         }
         let blocked_by_stop = !is_stop && table.stop_waiters.get(&key).copied().unwrap_or(0) > 0;
         if !blocked_by_stop && !table.locks.contains_key(&key) {
@@ -219,6 +289,7 @@ fn acquire_pane_lock(
                 LockEntry {
                     preempted: preempted.clone(),
                     preemptable,
+                    typing_since: None,
                 },
             );
             return Ok(TypingLock {
@@ -256,6 +327,7 @@ pub fn try_lock_pane(pane: &Pane) -> Option<TypingLock> {
         LockEntry {
             preempted: preempted.clone(),
             preemptable: false,
+            typing_since: None,
         },
     );
     Some(TypingLock {
@@ -520,7 +592,10 @@ fn confirm_with(
             }
             Typed::InPrompt => {
                 let since = *unsent_since.get_or_insert_with(Instant::now);
-                if !entered && since.elapsed() >= UNSENT_GRACE {
+                if !entered
+                    && since.elapsed() >= UNSENT_GRACE
+                    && !typing_lock.is_some_and(TypingLock::preempted)
+                {
                     reenter()?;
                     entered = true;
                     unsent_since = None;
@@ -893,5 +968,49 @@ mod tests {
         drop(stop_guard);
         queued.join().unwrap();
         assert_eq!(*order.0.lock().unwrap(), ["stop", "queued"]);
+    }
+
+    #[test]
+    fn stop_lock_pane_waits_for_active_paste_and_bounds_by_paste_wait() {
+        let pane = test_pane("/tmp/t.sock,1,1,boot", "%12");
+        let send_lock = lock_pane(&pane).unwrap();
+        let typing = send_lock.typing();
+        let started = Instant::now();
+        let stop_thread = {
+            let pane = pane.clone();
+            std::thread::spawn(move || {
+                stop_lock_pane_within_paste(
+                    &pane,
+                    Duration::from_millis(20),
+                    Duration::from_millis(500),
+                )
+            })
+        };
+        // Wait past STOP_LOCK_WAIT (20 ms): Stop must still wait while the paste
+        // is active rather than refusing Busy at 20 ms.
+        while started.elapsed() < Duration::from_millis(50) {
+            assert!(
+                !stop_thread.is_finished(),
+                "stop refused or returned before paste finished"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(send_lock.preempted());
+        drop(typing);
+        drop(send_lock);
+        assert!(stop_thread.join().unwrap().is_ok());
+
+        // A paste exceeding `paste_wait` still bounds Stop with Busy.
+        let lock = lock_pane(&pane).unwrap();
+        let _typing = lock.typing();
+        assert_eq!(
+            stop_lock_pane_within_paste(
+                &pane,
+                Duration::from_millis(10),
+                Duration::from_millis(30),
+            )
+            .err(),
+            Some(Busy)
+        );
     }
 }

@@ -1136,22 +1136,22 @@ fn send_once(
         };
     };
     // A harness that shows where typed text went confirms it was taken.
-    let before = vendetta_agents::agents::screen_input::before(
-        &agent,
-        pane.as_ref(),
-        &*control.terminals,
-        &args.text,
-    );
-    target.submit(&args.text)?;
-    vendetta_agents::agents::screen_input::confirm(
+    match submit_guarded(
         &agent,
         pane.as_ref(),
         &*control.terminals,
         &*target,
         &args.text,
-        before,
         typing_lock.as_ref(),
-    )?;
+    ) {
+        Err(reason) => {
+            return Ok(serde_json::to_value(Sent {
+                reason: Some(SendRefusal::Blocked(reason)),
+                ..Sent::refused(&args.id)
+            })?);
+        }
+        Ok(result) => result?,
+    }
     control.prompted(&args.id);
     control.named(named, &agent.provider);
     let mut receipt = Sent::submitted(&args.id);
@@ -1165,6 +1165,55 @@ fn send_once(
         );
     }
     Ok(serde_json::to_value(receipt)?)
+}
+
+/// Captures `before`, refuses `Busy` without typing if `typing_lock` was
+/// preempted by an owner Stop right before `target.submit`, marks the active
+/// paste across `target.submit`, and confirms the typed input.
+pub(super) fn submit_guarded(
+    agent: &Agent,
+    pane: Option<&vendetta_agents::terminals::terminal::Pane>,
+    host: &dyn vendetta_agents::terminals::terminal::Terminal,
+    target: &dyn vendetta_agents::terminals::terminal::Input,
+    text: &str,
+    typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
+) -> std::result::Result<Result<()>, InputBlockReason> {
+    submit_guarded_with(
+        || vendetta_agents::agents::screen_input::before(agent, pane, host, text),
+        target,
+        text,
+        typing_lock,
+        |before| {
+            vendetta_agents::agents::screen_input::confirm(
+                agent,
+                pane,
+                host,
+                target,
+                text,
+                before,
+                typing_lock,
+            )
+        },
+    )
+}
+
+pub(super) fn submit_guarded_with(
+    before: impl FnOnce() -> Option<(String, vendetta_harness::native::Typed)>,
+    target: &dyn vendetta_agents::terminals::terminal::Input,
+    text: &str,
+    typing_lock: Option<&vendetta_agents::agents::screen_input::TypingLock>,
+    confirm: impl FnOnce(Option<(String, vendetta_harness::native::Typed)>) -> Result<()>,
+) -> std::result::Result<Result<()>, InputBlockReason> {
+    let before = before();
+    if typing_lock.is_some_and(vendetta_agents::agents::screen_input::TypingLock::preempted) {
+        return Err(InputBlockReason::Busy);
+    }
+    let typing = typing_lock.map(vendetta_agents::agents::screen_input::TypingLock::typing);
+    if let Err(error) = target.submit(text) {
+        return Ok(Err(error));
+    }
+    drop(typing);
+    Ok(confirm(before))
 }
 
 /// Moves a running agent to another model, effort, or both through its
@@ -1259,22 +1308,17 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
             // A harness that shows where typed text went confirms the command
             // was taken, and not refused.
             Some(target) => {
-                let before = vendetta_agents::agents::screen_input::before(
-                    &current,
-                    pane.as_ref(),
-                    &*control.terminals,
-                    command,
-                );
-                target.submit(command)?;
-                vendetta_agents::agents::screen_input::confirm(
+                match submit_guarded(
                     &current,
                     pane.as_ref(),
                     &*control.terminals,
                     &*target,
                     command,
-                    before,
                     typing_lock.as_ref(),
-                )?;
+                ) {
+                    Err(reason) => return reject(reason),
+                    Ok(result) => result?,
+                }
             }
             None => {
                 match vendetta_agents::agents::interactive::send_text(

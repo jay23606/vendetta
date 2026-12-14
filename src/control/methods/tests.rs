@@ -1322,3 +1322,147 @@ fn read_agent_file_requires_owner_even_over_coordinator_link() {
         .to_string();
     assert!(sandboxed.starts_with("sandbox_unsupported:"), "{sandboxed}");
 }
+
+#[test]
+fn preempted_send_returns_busy_before_typing_into_pane() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use vendetta_agents::agents::discovery::Agent;
+    use vendetta_agents::agents::screen_input::{Busy, lock_pane, stop_lock_pane_within};
+    use vendetta_agents::terminals::terminal::{Input, Pane, Terminal};
+
+    struct PreemptDuringCapture(Pane);
+
+    impl Terminal for PreemptDuringCapture {
+        fn socket(&self) -> &std::path::Path {
+            std::path::Path::new("/tmp/t.sock")
+        }
+        fn server_key(&self) -> Result<String> {
+            unreachable!()
+        }
+        fn panes(&self) -> Result<Vec<Pane>> {
+            unreachable!()
+        }
+        fn sessions(&self) -> Result<(String, Vec<vendetta_agents::terminals::terminal::Session>)> {
+            unreachable!()
+        }
+        fn capture(&self, _: &Pane, _: u32) -> Result<String> {
+            // Simulate an owner Stop arriving in the gap during `before()`.
+            assert_eq!(
+                stop_lock_pane_within(&self.0, Duration::from_millis(1)).err(),
+                Some(Busy)
+            );
+            Ok("screen".into())
+        }
+        fn screen(&self, _: &Pane) -> Result<vendetta_agents::terminals::terminal::Screen> {
+            unreachable!()
+        }
+        fn pane_viewers(&self, _: &Pane) -> Result<String> {
+            unreachable!()
+        }
+        fn input_revision(&self, _: &str, _: &str) -> Result<String> {
+            unreachable!()
+        }
+        fn input_revisions(&self) -> String {
+            unreachable!()
+        }
+        fn pin(&self, _: &Pane) -> Result<Box<dyn Input>> {
+            unreachable!()
+        }
+        fn launch_project(
+            &self,
+            _: &vendetta_agents::terminals::terminal::LaunchDestination<'_>,
+        ) -> Result<String> {
+            unreachable!()
+        }
+        fn place(
+            &self,
+            _: &str,
+            _: vendetta_agents::terminals::terminal::LaunchDestination<'_>,
+            _: &[&str],
+        ) -> Result<vendetta_agents::terminals::terminal::LaunchReceipt> {
+            unreachable!()
+        }
+        fn master_receipt(
+            &self,
+            _: &vendetta_agents::terminals::terminal::TerminalRef,
+        ) -> Result<vendetta_agents::agents::master_start::Receipt> {
+            unreachable!()
+        }
+    }
+
+    struct PanicOnSubmit(Arc<AtomicBool>);
+    impl Input for PanicOnSubmit {
+        fn submit(&self, _: &str) -> Result<()> {
+            self.0.store(true, Ordering::SeqCst);
+            panic!("submit must not be called once Stop preempted the lock");
+        }
+        fn key(&self, _: vendetta_agents::terminals::terminal::KeyPress) -> Result<()> {
+            Ok(())
+        }
+        fn paste(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    vendetta_layers_testing::serve();
+    let pane = Pane {
+        server: "/tmp/t.sock,1,1,boot".into(),
+        session: "$0".into(),
+        session_name: "work".into(),
+        managed_project: None,
+        attached: false,
+        activity: 0,
+        window: "@0".into(),
+        window_index: 0,
+        window_name: "agy".into(),
+        window_active: true,
+        id: "%99".into(),
+        index: 0,
+        active: true,
+        pid: 1,
+        command: "agy".into(),
+        title: "agy".into(),
+        cwd: "/tmp".into(),
+        dead: false,
+        program: None,
+        agents: Vec::new(),
+    };
+    let agent: Agent = serde_json::from_value(json!({
+        "provider": "agy", "title": "", "pid": 1, "session_id": "", "state": "idle",
+        "question_pending": false, "detail": "", "updated_ms": 1, "source": "hook", "cwd": "/tmp"
+    }))
+    .unwrap();
+    let lock = lock_pane(&pane).unwrap();
+    let submitted = Arc::new(AtomicBool::new(false));
+    let target = PanicOnSubmit(submitted.clone());
+    // Stop arrives while `before()` runs in the gap before `target.submit`.
+    let result = super::conversation::submit_guarded_with(
+        || {
+            assert_eq!(
+                stop_lock_pane_within(&pane, Duration::from_millis(1)).err(),
+                Some(Busy)
+            );
+            None
+        },
+        &target,
+        "hello",
+        Some(&lock),
+        |_| unreachable!("confirm must not run when preempted before submit"),
+    );
+    assert_eq!(result.unwrap_err(), InputBlockReason::Busy);
+    assert!(!submitted.load(Ordering::SeqCst));
+    // And an already-preempted `submit_guarded` also refuses Busy before typing.
+    let via_guarded = super::conversation::submit_guarded(
+        &agent,
+        Some(&pane),
+        &PreemptDuringCapture(pane.clone()),
+        &target,
+        "hello",
+        Some(&lock),
+    );
+    assert_eq!(via_guarded.unwrap_err(), InputBlockReason::Busy);
+    assert!(!submitted.load(Ordering::SeqCst));
+}
