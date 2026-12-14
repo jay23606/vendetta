@@ -1540,7 +1540,11 @@ impl Control {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .find(|agent| agent["conversation_key"] == manager)
+                // A manager that has just recorded its conversation is
+                // found by the process it was listed as.
+                .find(|agent| {
+                    agent["conversation_key"] == manager || agent["process_key"] == manager
+                })
             else {
                 // An idle-stopped declared manager starts again for its
                 // team's update, and gets it once it takes input.
