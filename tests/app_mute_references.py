@@ -28,7 +28,7 @@ import time
 
 import owned_worker  # A terminal of its own: the worker takes only a terminal's caller as the owner.
 from app_transport import Client as BaseClient, free_port, wait_for
-from fixtures import build, omp_extension  # noqa: E402
+from fixtures import build, omp_extension, strangers  # noqa: E402
 
 
 class Client(BaseClient):
@@ -169,7 +169,11 @@ def main():
             client.close()
             client, _ = connect()
 
-            agent = wait_for(lambda: next((a for a in cli('list')['agents']
+            # The OMP in the session's pane; any other process the worker lists is described.
+            omp_pid = int(subprocess.run(tmux + ['display-message', '-p', '-t', 'owned-omp', '#{pane_pid}'],
+                                         capture_output=True, text=True, check=True).stdout)
+            agent = wait_for(lambda: next((a for a in strangers.mine(cli('list')['agents'],
+                                                                     lambda a: a.get('pid') == omp_pid)
                                            if a['state'] in ('idle', 'input')), None),
                              'OMP did not become ready', timeout=60)
             key = agent['process_key']
