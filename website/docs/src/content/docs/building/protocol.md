@@ -2317,8 +2317,8 @@ worker's own plugins and HUD read its own.
 
 `coordinator.toml`'s `[plugins.app]` and `[plugins.ntfy]` run on the coordinator, with
 their state in its `plugins/vendetta/`, once a first worker links. Each of their control
-connections is relayed to one linked worker, `master_worker` first, else the first
-enrolled: the coordinator opens a channel, says `hello {plugin: "relay:NAME"}`, and
+connections is relayed to one linked owner worker (never one on a host another worker
+made), `master_worker` first, else the first enrolled: the coordinator opens a channel, says `hello {plugin: "relay:NAME"}`, and
 passes the plugin's frames through. The worker serves the channel in its own process
 as the supervised plugin `coordinator-NAME` with the shipped plugin's manifest, so its calls carry that plugin's rights and see the fleet; the channels the
 coordinator opens for routing stay owner calls that see only that worker's own. The
@@ -2418,8 +2418,9 @@ worker and `WORKER/SANDBOX` for its sandboxes.
 
 ### The Master
 
-One worker runs the Master: the coordinator's `master_worker`, else the first worker
-enrolled. Its `welcome` carries `master: {id, name}` (or `null`, when no enrolled worker
+One worker runs the Master: the coordinator's `master_worker`, else the first owner worker
+enrolled (workers on hosts another worker made are skipped, leaving `master` `null` when
+only provisioned workers are enrolled). Its `welcome` carries `master: {id, name}` (or `null`, when no enrolled worker
 has that name), and a `{"master": …}` line follows whenever it changes. A joined worker
 keeps it, and starts a Master only when it is the one, the coordinator down or not;
 before it has heard, it starts none. On another worker, `start_master` starts the

@@ -42,8 +42,9 @@ VM sandbox, reaches nothing on this machine's loopback.
 
 A made host takes Claude and git from the coordinator's [proxies](/running/coordinator/#claude-and-git-from-the-coordinator)
 over its link: nothing of your logins is copied into it. The coordinator never syncs a
-[credential](/running/coordinator/#synced-credentials) to it, never gives it a job that runs once,
-and refuses it making hosts of its own.
+[credential](/running/coordinator/#synced-credentials) to it, never runs the Master or relays the
+coordinator's plugins on it, never gives it a job that runs once, and refuses it making hosts
+of its own.
 
 ## Manage them
 
