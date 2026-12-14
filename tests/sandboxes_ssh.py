@@ -312,8 +312,16 @@ listen = "{relay_socket}"
                 watcher_control.close()
             watcher = threading.Thread(target=watch_other, daemon=True)
             watcher.start()
-            wait(lambda: listed().get('state') == 'updating', lambda: f'the sandbox to read updating: {listed()}',
-                 timeout=120, every=.1)
+            sandboxes_state = scratch / 'state/vendetta/sandboxes'
+
+            def not_updating():
+                worker_log = (scratch / 'worker.log').read_text(errors='replace').splitlines()
+                return (f'the sandbox to read updating: {listed()}\nimage.json: {built_file.read_text()}\n'
+                        f'hosts.json: {(sandboxes_state / "hosts.json").read_text() if (sandboxes_state / "hosts.json").exists() else None}\n'
+                        f'jobs: {control.call("jobs", {})}\n'
+                        'worker: ' + '\n'.join(line for line in worker_log
+                                                if 'image' in line or 'update' in line or 'sandbox' in line.lower())[-4000:])
+            wait(lambda: listed().get('state') == 'updating', not_updating, timeout=120, every=.1)
             print('PASS a sandbox behind the install\'s image reads updating while the worker makes it again')
             updated = lambda: listed().get('state') == 'running' and listed().get('image_current')
             wait(updated, lambda: f'the sandbox on the new image: {listed()}', timeout=600)
