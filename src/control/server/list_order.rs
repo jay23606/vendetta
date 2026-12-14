@@ -2,7 +2,6 @@
 //! published only when it differs from the last.
 
 use super::{FILE_TICK, Hub};
-use serde_json::json;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -100,27 +99,22 @@ pub(super) fn list_loop(tmux_socket: &std::path::Path, hub: &Mutex<Hub>, stop: &
         let Some(control) = control.as_mut() else {
             continue;
         };
-        let mut read =
-            |method: &str, args, field: &str, into: &mut Vec<serde_json::Value>| match control
-                .call(method, args)
-            {
-                Ok(mut listing) => {
-                    *into = serde_json::from_value(listing[field].take()).unwrap_or_default();
+        use crate::control::methods::ListReading;
+        let mut read = |reading: ListReading, into: &mut Vec<serde_json::Value>| {
+            // As `list_order` reads it: on a coordinator, every worker's.
+            match control.list_reading(reading) {
+                Ok(listing) => {
+                    *into = listing;
                     true
                 }
                 Err(error) => {
-                    eprintln!("List order: {method}: {error:#}");
+                    eprintln!("List order: {reading:?}: {error:#}");
                     false
                 }
-            };
-        let read_agents = !agents_changed || read("list_agents", json!({}), "agents", &mut agents);
-        let read_history = !history_changed
-            || read(
-                "list_history",
-                json!({"limit": 2000}),
-                "entries",
-                &mut history,
-            );
+            }
+        };
+        let read_agents = !agents_changed || read(ListReading::Agents, &mut agents);
+        let read_history = !history_changed || read(ListReading::History, &mut history);
         if !(read_agents && read_history) {
             // Read again a while later.
             {
