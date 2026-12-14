@@ -267,20 +267,19 @@ struct TopicListView: View {
                         // A team counts as one: its members show with their manager.
                         let limit = searching || projectLimit <= 0 ? section.rows.count : projectLimit
                         // Folded teams unfold while the titles filter the list, so matches show.
-                        let folds = FoldedTeams(foldedRaw)
+                        // A dragged manager's team folds until the drop.
+                        let folds = FoldedTeams(foldedRaw + (model.rowDrag.flatMap { $0.shown ? "\n\($0.id)" : nil } ?? ""))
                         let filtered = !query.trimmingCharacters(in: .whitespaces).isEmpty
-                        // A project's chats beneath it, whatever checkout or worktree each runs in.
-                        let visibleRows = Array(section.rows.prefix(limit))
-                        // Each group's rows move only among themselves: pinned, declared, live, exited.
-                        ForEach(TreeSection.reorderRuns(visibleRows), id: \.first?.id) { run in
-                            ForEach(run) { row in
-                                // A manager's team beneath it, a sub-manager's beneath that.
-                                ForEach(row.lines(folded: folds, searching: filtered)) { line in
-                                    let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
-                                    chatRow(line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row)
-                                }
-                            }
-                            .onMove { from, to in reorder(run, from: from, to: to) }
+                        // A project's chats beneath it, whatever checkout or worktree each runs in;
+                        // a manager's team beneath it, a sub-manager's beneath that.
+                        let lines = section.rows.prefix(limit).flatMap { $0.lines(folded: folds, searching: filtered) }
+                        // Each row moves only among its siblings: its level, beneath the same manager, in its group.
+                        let moves = !filtered && !selecting
+                        ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
+                            let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
+                            chatRow(
+                                line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row,
+                                siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
                         }
                         if section.rows.count > limit {
                             RouteLink(route: .project(section.title), button: true) {
@@ -288,7 +287,7 @@ struct TopicListView: View {
                                     .font(Quiet.Fonts.rowSecondary.weight(.medium))
                                     .foregroundStyle(Quiet.muted)
                                     .frame(minHeight: 36)
-                                    .padding(.leading, Quiet.Metrics.mark + Quiet.Metrics.markGap)
+                                    .padding(.leading, TopicRow.mark(nested: false, shrunk: false) + 12)
                             }
                             .listRowInsets(TopicRow.insets)
                             .accessibilityIdentifier("project-all-\(section.title)")
@@ -557,7 +556,10 @@ struct TopicListView: View {
         }
     }
 
-    private func chatRow(_ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil, row: TreeRow? = nil) -> some View {
+    private func chatRow(
+        _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil, row: TreeRow? = nil,
+        siblings: (() -> [String])? = nil
+    ) -> some View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
                 Haptics.select()
@@ -566,15 +568,8 @@ struct TopicListView: View {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            managedBy: row?.managedBy, elsewhere: row?.elsewhere == true, pinned: row?.pinned == true
+            pinned: row?.pinned == true, siblings: siblings
         ) { stopping = $0 }
-    }
-
-    /// Moves rows among one group's siblings, as the server keeps the order.
-    private func reorder(_ run: [TreeRow], from: IndexSet, to: Int) {
-        var ids = run.map(\.id)
-        ids.move(fromOffsets: from, toOffset: to)
-        Task { await model.reorderAgents(ids) }
     }
 
     /// The chosen chats still listed, in the order chosen.
@@ -912,17 +907,6 @@ struct ChatPreview: View {
     }
 }
 
-/// An unsent message, as the chat list shows it.
-struct DraftPreview: View {
-    var text: String
-
-    var body: some View {
-        (Text("Draft: ").foregroundStyle(Quiet.ink).fontWeight(.medium) + Text(text).foregroundStyle(Quiet.faint))
-            .font(Quiet.Fonts.rowSecondary)
-            .lineLimit(2)
-    }
-}
-
 /// Pushes on the phone; on wide screens, shows the route in the detail column.
 /// A chat in a list: opens it; swipe left to delete, stop, or pin, right to mark read.
 /// A member of a team sits one level in, under its manager. While the list
@@ -944,41 +928,49 @@ struct ChatListRow: View {
     /// A manager's team, which the row folds and unfolds.
     var team: TeamFold? = nil
     var choice: Choice? = nil
-    /// At the top of its own project: the manager elsewhere its "Managed by" opens.
-    var managedBy: String? = nil
-    /// Beneath a manager in another project: the row shows its own.
-    var elsewhere = false
-    /// The owner pinned its agent: the row shows the pin.
+    /// The owner pinned its agent: its menu unpins it.
     var pinned = false
+    /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
+    /// does not move, as while choosing or searching.
+    var siblings: (() -> [String])? = nil
     var stop: (Topic) -> Void
 
     var body: some View {
-        let row = TopicRow(
-            topic: topic, title: title, depth: depth, under: ancestors.last, team: team,
-            managedBy: managedBy, elsewhere: elsewhere, pinned: pinned)
+        let row = TopicRow(topic: topic, title: title, depth: depth)
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
-            content(row).modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last, pinned: pinned))
+            content(row)
+                .modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last, pinned: pinned))
         } else {
             content(row)
         }
     }
 
     /// The row; a manager's team control sits beside the row's own, never
-    /// over it, so each takes its own taps.
+    /// over it, so each takes its own taps. While a row is dragged, the control hides.
+    /// The drag sits inside the indent, which sets the list row's insets: outside it, the
+    /// list loses them.
     @ViewBuilder
     private func content(_ row: some View) -> some View {
         if let team {
-            HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
                 link(row)
-                TeamFoldButton(team: team)
+                // Across the title, under the row; while a row is dragged, it hides.
+                if model.rowDrag?.shown != true {
+                    TeamStrip(team: team)
+                        .padding(.leading, TopicRow.mark(nested: depth > 0, shrunk: false) + 12)
+                        .padding(.top, -6)
+                }
             }
+            .modifier(RowReorder(topic: topic.id, siblings: siblings))
             .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
             // On wide screens the whole row shows the selection, as a link's does;
             // otherwise it is on the page as every other row.
             .listRowBackground(model.wide && choice == nil && model.selection == .topic(topic.id) ? Quiet.paper3 : Color.clear)
         } else {
-            link(row).modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
+            link(row)
+                .modifier(RowReorder(topic: topic.id, siblings: siblings))
+                .modifier(TeamIndent(topic: topic, depth: depth, ancestors: ancestors, team: team))
         }
     }
 
@@ -1023,7 +1015,7 @@ struct TeamIndent: ViewModifier {
         let base = TopicRow.insets
         content
             .padding(.leading, TopicRow.insets(depth: depth).leading - base.leading)
-            .background { TeamRails(rails: rails, leading: base.leading) }
+            .background { TeamRails(rails: rails, leading: base.leading, shrunk: model.rowDrag?.shown == true) }
             .listRowInsets(base)
     }
 
@@ -1059,23 +1051,142 @@ struct TeamRails: View {
     var rails: [Rail]
     /// The row's leading inset, which the rails reach back through.
     var leading: CGFloat
+    /// While a row is dragged, the marks are smaller.
+    var shrunk = false
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(rails, id: \.self) { rail in
-                let mark = rail.level > 0 ? Quiet.Metrics.markNested : Quiet.Metrics.mark
-                let x = TopicRow.insets(depth: rail.level).leading + mark * min(scale, 1.6) / 2 - 1
+                let mark = TopicRow.mark(nested: rail.level > 0, shrunk: shrunk) * min(scale, 1.6)
+                let x = TopicRow.insets(depth: rail.level).leading + mark / 2 - 1
                 Rectangle()
                     .fill(rail.color.map(Quiet.project) ?? Quiet.rule2)
                     .frame(width: 2)
-                    .padding(.top, rail.fromMark ? Quiet.Metrics.rowPad + mark * min(scale, 1.6) + 4 : 0)
+                    .padding(.top, rail.fromMark ? TopicRow.pad(shrunk: shrunk) + mark + 6 : 0)
                     .offset(x: x - leading)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// A chat row's drag to put it elsewhere among its siblings: its level, beneath the same
+/// manager, in its group. A dragged manager moves among its peers, never among its own members.
+struct RowDrag: Equatable {
+    enum Side { case before, after }
+
+    var id: String
+    /// The rows it may land among, itself included, in the list's order.
+    var siblings: [String]
+    /// The list shows the drag once the system lifted the row: the dragged manager's team
+    /// folds and every row is its avatar and title.
+    var shown = false
+
+    /// Whether it may land beside `target`.
+    func takes(_ target: String) -> Bool { target != id && siblings.contains(target) && siblings.contains(id) }
+
+    /// Its siblings' order once it lands beside `target`; nil when it would not move.
+    func order(dropping target: String, _ side: Side) -> [String]? {
+        guard takes(target) else { return nil }
+        var next = siblings.filter { $0 != id }
+        guard let at = next.firstIndex(of: target) else { return nil }
+        next.insert(id, at: at + (side == .after ? 1 : 0))
+        return next == siblings ? nil : next
+    }
+}
+
+/// Drags a chat row among its siblings, through the server's list order: a press lifts it, a
+/// line on a sibling's top or bottom edge shows where it lands. Rows it may not land beside
+/// take no drop.
+struct RowReorder: ViewModifier {
+    @Environment(AppModel.self) private var model
+    var topic: String
+    var siblings: (() -> [String])?
+    @State private var side: RowDrag.Side?
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if let siblings {
+            let dragged = model.rowDrag?.shown == true && model.rowDrag?.id == topic
+            content
+                .opacity(dragged ? 0.5 : 1)
+                .overlay(alignment: side == .after ? .bottom : .top) {
+                    if side != nil {
+                        Rectangle().fill(Color.accentColor).frame(height: 2).allowsHitTesting(false)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .onDrag {
+                    model.rowDrag = RowDrag(id: topic, siblings: siblings())
+                    // The list folds and shrinks a moment later, once the system has the row's preview.
+                    DispatchQueue.main.async {
+                        guard model.rowDrag?.id == topic else { return }
+                        withAnimation(.quietMotion) { model.rowDrag?.shown = true }
+                    }
+                    return RowDragItem(topic: topic) { [weak model] in
+                        guard model?.rowDrag?.id == topic else { return }
+                        withAnimation(.quietMotion) { model?.rowDrag = nil }
+                    }
+                }
+                .onDrop(of: [.plainText], delegate: RowDrop(model: model, topic: topic, height: height, side: $side))
+        } else {
+            content
+        }
+    }
+}
+
+/// A dragged row's payload, its chat's ID. The system lets go of it once the drag ends,
+/// dropped anywhere or not: that ends the list's drag.
+private final class RowDragItem: NSItemProvider, @unchecked Sendable {
+    private let ended: @MainActor () -> Void
+
+    init(topic: String, ended: @escaping @MainActor () -> Void) {
+        self.ended = ended
+        super.init()
+        registerObject(topic as NSString, visibility: .all)
+    }
+
+    deinit {
+        let ended = ended
+        Task { @MainActor in ended() }
+    }
+}
+
+/// A drop on a sibling's row: before it on its top half, after it on its bottom half.
+@MainActor
+private struct RowDrop: DropDelegate {
+    let model: AppModel
+    let topic: String
+    let height: CGFloat
+    @Binding var side: RowDrag.Side?
+
+    private func half(_ info: DropInfo) -> RowDrag.Side { info.location.y < height / 2 ? .before : .after }
+
+    func validateDrop(info: DropInfo) -> Bool { model.rowDrag?.takes(topic) == true }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard validateDrop(info: info) else {
+            side = nil
+            return DropProposal(operation: .forbidden)
+        }
+        side = half(info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { side = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let landed = side ?? half(info)
+        side = nil
+        guard let drag = model.rowDrag else { return false }
+        withAnimation(.quietMotion) { model.rowDrag = nil }
+        guard let order = drag.order(dropping: topic, landed) else { return false }
+        Haptics.select()
+        Task { await model.reorderAgents(order) }
+        return true
     }
 }
 
@@ -1811,7 +1922,6 @@ struct ProjectHeader: View {
             if let need { FileNeedTag(need: need) }
             if let status = section.status { ProjectStatusTag(status: status) }
             GroupMark(project: section.title)
-            WorkerMark(workers: model.workerMarks(section.topics))
             if let summary, let fit {
                 switch fit.counts {
                 case .full: ProjectCounts(summary: summary)
@@ -1887,8 +1997,6 @@ struct SimpleProjectHeader: View {
                 .accessibilityLabel(mark.word.map { "Sandbox \($0)" } ?? "Sandbox running")
                 .accessibilityIdentifier("project-sandbox-\(section.title)")
             }
-            // The workers its chats run on, as the full header names them.
-            WorkerMark(workers: model.workerMarks(section.topics))
             if shared {
                 Image(systemName: "person.2")
                     .font(.caption2)
@@ -1987,37 +2095,37 @@ struct HeaderCount: View {
     }
 }
 
+/// A chat's row: one line, as the web's. Its avatar, whose corner shows the state; its title,
+/// cut with "…"; and at the end its unread count, a bell when muted, and its harness and host
+/// as icons. Its menu and its chat hold the rest. While a row is dragged, every row is its
+/// avatar and title alone, smaller, so more of the list fits.
 struct TopicRow: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     var topic: Topic
     var title: String
     var icon: String?
-    var colors: (Color, Color)? = nil
     /// How deep beneath a top-level chat: a member is indented under its
     /// manager, with a smaller mark, and a sub-manager's members further.
     var depth = 0
     private var nested: Bool { depth > 0 }
-    /// The manager it is drawn beneath, whom its team tag leaves out.
-    var under: String? = nil
-    /// A manager's team, whose control beside the row stands for the manager's mark.
-    var team: TeamFold? = nil
-    /// At the top of its own project, a member none of whose managers run
-    /// there: its oldest manager's chat, named in place of the member tag.
-    var managedBy: String? = nil
-    /// Beneath a manager in another project: its own project leads the second line.
-    var elsewhere = false
-    /// The owner pinned its agent: a pin before the name, as a pinned project's header has.
-    var pinned = false
-    /// The rows pad themselves (`Quiet.Metrics.rowPad`); the list adds the gutter.
+    /// The rows pad themselves (`TopicRow.pad`); the list adds the gutter.
     static let insets = EdgeInsets(top: 0, leading: Quiet.Metrics.gutter, bottom: 0, trailing: Quiet.Metrics.gutter)
 
     static func insets(depth: Int) -> EdgeInsets {
         var insets = insets
-        // Each level deeper by less, up to four, so a phone keeps room for names.
-        if depth > 0 { insets.leading += 44 + 20 * CGFloat(min(depth, 4) - 1) }
+        // A member's avatar starts just past its manager's rail; each level deeper by as much.
+        if depth > 0 { insets.leading += 26 + 24 * CGFloat(min(depth, 4) - 1) }
         return insets
     }
+
+    /// The avatar's size, room for its corner badges: smaller beneath a manager, and smaller
+    /// still, with no badges, while a row is dragged.
+    static func mark(nested: Bool, shrunk: Bool) -> CGFloat {
+        shrunk ? (nested ? 18 : 22) : (nested ? 32 : 36)
+    }
+
+    /// The room above and below its line.
+    static func pad(shrunk: Bool) -> CGFloat { shrunk ? 3 : 8 }
 
     /// Its worker while out of reach: its last state is no longer known.
     private var away: WireTopicWorker? { model.unreachableWorker(topic) }
@@ -2030,254 +2138,94 @@ struct TopicRow: View {
 
     var body: some View {
         // Its chat's feed: the row redraws when its chat changes, not when any does.
-        let feed = model.feed(topic.id)
-        let latest = feed.latest
-        let unread = feed.unread
-        let asked = state == .question ? OpenQuestion(feed.messages) : nil
-        if typeSize.isAccessibilitySize {
-            // Very large text: one item per line instead of truncating side by side.
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    mark(size: Quiet.Metrics.markNested)
-                    if unread > 0 { UnreadDot(muted: topic.muted) }
-                    UnreadCount(count: unread, muted: topic.muted)
-                    Spacer(minLength: 0)
-                    MutedMark(topic: topic)
-                }
-                HStack(spacing: 6) {
-                    if pinned { PinnedMark() }
-                    titleText(unread: unread)
-                    KeptMark(kept: topic.kept, ephemeral: topic.ephemeral)
-                    ReloadMark(topic: topic)
-                    DeclaredMark(declared: topic.declared, state: false)
-                    SandboxMark(sandbox: topic.sandbox?.dimmed == true && !model.simple ? topic.sandbox : nil, name: false)
-                    if let away {
-                        WorkerMark(name: away.name, icon: model.listedWorkerIcon(away.id), unreachable: true, symbol: false)
-                    }
-                    SharedMark(shared: topic.shared)
-                    SharesMark(shares: topic.shares)
-                }
-                HStack(spacing: 6) {
-                    if elsewhere { ElsewhereMark(topic: topic) }
-                    teamTags(followed: false)
-                }
-                if !topic.starting { DeletesIn(deletesMs: topic.deletesMs) }
-                StaleFor(staleMs: topic.staleMs)
-                if topic.starting {
-                    StartLine(topic: topic, lineLimit: 3)
-                } else if state.needsAttention {
-                    TintedStatus(state: state, text: status(asked), lineLimit: 3)
-                    if let body = asked?.body { questionInset(body) }
-                } else if state == .starting {
-                    StartingLabel()
-                } else if state == .teamWorking && !topic.manager {
-                    TintedStatus(state: state, text: state.label, lineLimit: 3)
-                } else if state == .limited {
-                    LimitedStatus(resetsMs: topic.limitResetsMs, lineLimit: 3)
-                } else {
-                    let words = subtitle(latest)
-                    Text(words).font(Quiet.Fonts.rowSecondary)
-                        .foregroundStyle(stateWords(words) ? state.tone : secondaryInk(unread)).lineLimit(3)
-                }
-                rowMetaLine
-                if let latest { age(latest.date) }
-            }
-            .padding(.vertical, Quiet.Metrics.rowPad)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue("\(state.label)\(unread > 0 ? ", \(unread) unread" : "")")
-        } else {
-            compact(latest: latest, unread: unread, asked: asked)
-        }
-    }
-
-    func compact(latest: Message?, unread: Int, asked: OpenQuestion? = nil) -> some View {
-        HStack(alignment: .top, spacing: Quiet.Metrics.markGap) {
-            mark(size: nested ? Quiet.Metrics.markNested : Quiet.Metrics.mark)
-            VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
-                HStack(alignment: .center, spacing: 6) {
-                    if unread > 0 { UnreadDot(muted: topic.muted) }
-                    if pinned { PinnedMark() }
-                    titleText(unread: unread)
-                    KeptMark(kept: topic.kept, ephemeral: topic.ephemeral)
-                    ReloadMark(topic: topic)
-                    DeclaredMark(declared: topic.declared, state: false)
-                    SandboxMark(sandbox: topic.sandbox?.dimmed == true && !model.simple ? topic.sandbox : nil, name: false)
-                    if let away {
-                        WorkerMark(name: away.name, icon: model.listedWorkerIcon(away.id), unreachable: true, symbol: false)
-                    }
-                    SharedMark(shared: topic.shared, name: false)
-                    SharesMark(shares: topic.shares)
-                    if let busy = model.restarting.contains(topic.id) ? "Restarting"
-                        : model.renaming.contains(topic.id) ? "Renaming"
-                        : model.muting.contains(topic.id) ? "Muting"
-                        : model.keeping.contains(topic.id) ? (topic.kept ? "No longer keeping" : "Keeping") : nil
-                    {
-                        Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                            .accessibilityLabel(busy)
-                    }
-                    Spacer(minLength: 4)
-                    UnreadCount(count: unread, muted: topic.muted)
-                    // At the line's end, where it always is.
-                    MutedMark(topic: topic)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    // The name keeps the first line; its project when away from it, then its member tag, lead the second.
-                    if elsewhere { ElsewhereMark(topic: topic, followed: true) }
-                    teamTags(followed: true)
-                        .font(Quiet.Fonts.rowSecondary)
-                    if topic.starting {
-                        // A new agent's start, as its chat shows it.
-                        StartLine(topic: topic)
-                    } else if state.needsAttention {
-                        // The mark's corner shows the glyph; the words carry the colour.
-                        TintedStatus(state: state, text: status(asked), lineLimit: 2, glyph: false)
-                    } else if state == .starting {
-                        StartingLabel()
-                    } else if state == .teamWorking && !topic.manager {
-                        TintedStatus(state: state, text: state.label, glyph: false)
-                    } else if state == .limited {
-                        // Neither failed nor idle: when it can work again.
-                        LimitedStatus(resetsMs: topic.limitResetsMs)
-                    } else if let declared = topic.declared, let label = declared.stateLabel {
-                        // Paused or failed: its file waits for the owner to start it.
-                        Text(label)
-                            .font(Quiet.Fonts.rowSecondary)
-                            .foregroundStyle(declared.failed != nil ? Quiet.alarm : secondaryInk(unread))
-                            .lineLimit(1)
-                    } else if let draft = model.drafts[topic.id] {
-                        DraftPreview(text: draft)
-                    } else if let attached = model.draftAttached[topic.id] {
-                        DraftPreview(text: attached == 1 ? "1 attachment" : "\(attached) attachments")
-                    } else {
-                        let words = subtitle(latest)
-                        Text(words)
-                            .font(Quiet.Fonts.rowSecondary)
-                            .foregroundStyle(stateWords(words) ? state.tone : secondaryInk(unread))
-                            .lineLimit(2)
-                    }
-                    Spacer(minLength: 4)
-                    if !topic.starting { DeletesIn(deletesMs: topic.deletesMs, font: Quiet.Fonts.time) }
-                    StaleFor(staleMs: topic.staleMs, font: Quiet.Fonts.meta)
-                    if let latest { age(latest.date) }
-                }
-                rowMetaLine
-                if let body = asked?.body { questionInset(body).padding(.top, 4) }
+        let unread = model.feed(topic.id).unread
+        let shrunk = model.rowDrag?.shown == true
+        HStack(alignment: .center, spacing: shrunk ? 8 : 12) {
+            AgentMark(
+                topic: topic, state: shrunk ? nil : state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
+                size: Self.mark(nested: nested, shrunk: shrunk),
+                dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil,
+                bare: false,
+                badges: shrunk ? nil : AvatarBadges(provider: provider))
+            if unread > 0 && !shrunk { UnreadDot(muted: topic.muted) }
+            Text(title)
+                .font(shrunk ? Quiet.Fonts.rowSecondary : unread > 0 ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                .foregroundStyle(unread > 0 ? Quiet.ink : Quiet.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if !shrunk {
+                busy
+                Spacer(minLength: 4)
+                UnreadCount(count: unread, muted: topic.muted)
+                host
+            } else {
+                Spacer(minLength: 0)
             }
         }
-        .padding(.vertical, Quiet.Metrics.rowPad)
-        .frame(minHeight: nested ? Quiet.Metrics.row1 : Quiet.Metrics.row2, alignment: .top)
+        // A muted chat notifies no one: its whole row is quieter.
+        .opacity(topic.muted && !shrunk ? 0.5 : 1)
+        .padding(.vertical, Self.pad(shrunk: shrunk))
+        .frame(minHeight: shrunk ? 0 : 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(state.label)\(unread > 0 ? ", \(unread) unread" : "")")
+        .accessibilityValue("\(state.label)\(topic.muted ? ", muted" : "")\(unread > 0 ? ", \(unread) unread" : "")")
     }
 
-    /// Harness icon + host/machine + non-default branch.
+    /// Its harness, for its avatar's chip; none in Simple.
+    private var provider: String {
+        model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
+    }
+
+    /// Its host at the row's end: out of reach, its worker, dimmed; a sandbox that is down, dimmed.
     @ViewBuilder
-    private var rowMetaLine: some View {
-        let place = away == nil ? model.place(of: topic) : nil
-        let provider = model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
-        let rawBranch = CheckoutLine(topic.checkout)?.branch
-        let branch = rawBranch.flatMap { ($0 == "main" || $0 == "master") ? nil : $0 }
-        if !provider.isEmpty || place != nil || branch != nil {
-            HStack(spacing: 4) {
-                if !provider.isEmpty { ProviderIcon(provider: provider, size: 11) }
-                if let place {
-                    PlaceMark(place: place, separated: branch != nil, symbol: place.sandbox)
+    private var host: some View {
+        Group {
+            if let away {
+                Group {
+                    if let icon = model.listedWorkerIcon(away.id) { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: "server.rack") }
                 }
-                if let branch {
-                    Text(branch).lineLimit(1)
+                .opacity(0.45)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("On \(away.name), unreachable")
+                .accessibilityIdentifier("worker-mark-\(away.name)-unreachable")
+            } else if let sandbox = topic.sandbox, sandbox.dimmed, !model.simple {
+                Image(systemName: "shippingbox")
+                    .opacity(0.45)
+                    .accessibilityLabel(sandbox.accessibilityLabel)
+                    .accessibilityIdentifier("sandbox-mark")
+            } else if let place = model.place(of: topic) {
+                Group {
+                    if !place.sandbox, let icon = place.icon { WorkerGlyph(icon: icon, size: 13) } else { Image(systemName: place.symbol) }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("On \(place.full)")
+                .accessibilityIdentifier("place-\(place.short)")
             }
-            .font(Quiet.Fonts.meta)
-            .foregroundStyle(Quiet.faint)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("checkout-line")
         }
+        .font(.system(size: 13))
+        .foregroundStyle(Quiet.faint)
+        .fixedSize()
     }
 
-    /// Its member tag; at the top of its own project, "Managed by" its manager elsewhere in
-    /// its place. A manager's own mark is its avatar's team badge.
+    /// After the title: a small spinner while its agent starts or the owner's change is on its way,
+    /// a red warning once its start failed.
     @ViewBuilder
-    private func teamTags(followed: Bool) -> some View {
-        if let managedBy, !model.simple {
-            ManagedByMark(manager: managedBy, followed: followed)
-        } else {
-            TeamTagMark(topic: topic, under: under, followed: followed)
+    private var busy: some View {
+        if topic.starting {
+            RowStartMark(topic: topic)
+        } else if let failed = topic.declared?.failed {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Quiet.alarm)
+                .accessibilityLabel("Failed to start: \(failed)")
+        } else if let busy = model.restarting.contains(topic.id) ? "Restarting"
+            : model.renaming.contains(topic.id) ? "Renaming"
+            : model.muting.contains(topic.id) ? "Muting"
+            : model.keeping.contains(topic.id) ? (topic.kept ? "No longer keeping" : "Keeping") : nil
+        {
+            Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
+                .accessibilityLabel(busy)
         }
-    }
-
-    /// Its avatar, as its chat's header draws it (`AgentMark`).
-    private func mark(size: CGFloat) -> some View {
-        AgentMark(
-            topic: topic, state: state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") }, size: size,
-            dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil)
-    }
-
-    /// Bright while unread, dim once read, as Linear's inbox.
-    private func titleText(unread: Int) -> some View {
-        Text(title)
-            .font(unread > 0 ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-            .foregroundStyle(unread > 0 ? Quiet.ink : Quiet.muted)
-            .lineLimit(1)
-    }
-
-    private func secondaryInk(_ unread: Int) -> Color { unread > 0 ? Quiet.ink2 : Quiet.faint }
-
-    /// The second line is the state itself ("Running", "Ready"), not the agent's words: it takes the state's tone.
-    private func stateWords(_ words: String) -> Bool {
-        (state == .running || state == .idle) && words == state.label
-    }
-
-    /// Linear's bare age (`2m`, `1d`), redrawn each minute.
-    private func age(_ date: Date) -> some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            Text(Quiet.age(date, now: context.date))
-                .font(Quiet.Fonts.time)
-                .foregroundStyle(Quiet.faint)
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-
-    /// What waits on the owner, in its tone: the question's first line when the chat has it.
-    private func status(_ asked: OpenQuestion?) -> String {
-        if let head = asked?.head { return "Asks: \(head)" }
-        return state.label
-    }
-
-    /// The rest of the question, set apart; tapping still opens the chat.
-    private func questionInset(_ text: String) -> some View {
-        Text(text)
-            .font(Quiet.Fonts.rowSecondary)
-            .foregroundStyle(Quiet.ink2)
-            .lineLimit(4)
-            .quietInset()
-    }
-
-    func subtitle(_ latest: Message?) -> String {
-        // Out of reach: its last words, never a state it may no longer be in.
-        if away != nil { return latest.flatMap { _ in model.rowPreview(topic.id, state: .idle) } ?? "" }
-        if state.needsAttention { return state.label }
-        return latest.flatMap { _ in model.rowPreview(topic.id, state: state) } ?? state.label
-    }
-}
-
-/// The question a chat's agent waits on, from the newest open question card
-/// the chat already holds: its first line, and what follows it.
-struct OpenQuestion: Equatable {
-    var head: String
-    var body: String?
-
-    init?(_ messages: [Message]) {
-        guard let card = messages.last(where: { $0.question != nil })?.question,
-            card.resolved != true, !card.review
-        else { return nil }
-        let lines = card.prompt.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        guard let first = lines.first else { return nil }
-        head = first
-        let rest = lines.dropFirst().joined(separator: "\n")
-        body = rest.isEmpty ? nil : rest
     }
 }
 
@@ -2293,6 +2241,8 @@ struct TeamFold {
     var folded: Bool
     /// What folding keeps out of the list, nil while unfolded.
     var hidden: HiddenTeam?
+    /// Each member's state, in the team's order, at any depth.
+    var states: [AgentState]
     var toggle: () -> Void
 
     /// Nil for a chat with no members shown beneath it.
@@ -2301,6 +2251,7 @@ struct TeamFold {
         count = row.members.count
         self.folded = folded
         hidden = row.hidden(folded: folded, searching: false)
+        states = row.members.map(\.state)
         self.toggle = toggle
     }
 
@@ -2314,33 +2265,26 @@ struct TeamFold {
     }
 }
 
-/// A manager's team control, at the end of its row: how many members, and
-/// while folded, the state of any that waits on the owner. As tall as the
-/// row, for a finger.
-struct TeamFoldButton: View {
+/// A manager's team control: a thin strip directly under its row, across its title. A tap
+/// folds or unfolds the team. Unfolded, a quiet line; folded, one segment per member, in the
+/// team's order and its state's colour, so the team's state reads at a glance.
+struct TeamStrip: View {
     var team: TeamFold
 
     var body: some View {
-        let attention = team.hidden?.attention
         Button(action: team.toggle) {
-            HStack(spacing: 4) {
-                Image(systemName: "person.2").imageScale(.small)
-                Text("\(team.count)").font(Quiet.Fonts.count).monospacedDigit()
-                if let attention { StateGlyph(state: attention, size: 8) }
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(team.folded ? -90 : 0))
+            Group {
+                if team.folded {
+                    HStack(spacing: 2) {
+                        ForEach(Array(team.states.enumerated()), id: \.offset) { Capsule().fill($0.element.tone) }
+                    }
+                } else {
+                    Capsule().fill(Quiet.rule2)
+                }
             }
-            .font(Quiet.Fonts.chip)
-            .foregroundStyle(Quiet.ink2)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(team.folded ? Quiet.paper3 : Color.clear, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
-                    .strokeBorder(team.folded ? Color.clear : Quiet.rule2, lineWidth: 1))
-            .fixedSize()
-            .frame(minWidth: 44, maxHeight: .infinity)
+            .frame(height: 4)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -2393,61 +2337,6 @@ struct TeamTagMark: View {
                 .modifier(OpensManagers(managers: opens ? others : []))
             if followed { Text("·").foregroundStyle(Quiet.faint) }
         }
-    }
-}
-
-/// On a member's row at the top of its own project: "Managed by" its
-/// manager in another project, in the manager's colour; a tap opens the
-/// manager's chat.
-struct ManagedByMark: View {
-    @Environment(AppModel.self) private var model
-    /// The manager's chat.
-    var manager: String
-    /// At the start of a second line, before what follows it there.
-    var followed = false
-
-    var body: some View {
-        let topic = model.listing.topics[manager]
-        let name = topic.map { $0.title.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-        if !name.isEmpty {
-            HStack(spacing: 3) {
-                Image(systemName: "person.2.fill").imageScale(.small)
-                    .foregroundStyle(model.managerColor(id: manager).map(Quiet.project) ?? Quiet.faint)
-                Text("Managed by \(TeamTag.shortened(name, limit: 18))").foregroundStyle(Quiet.muted)
-            }
-            .font(Quiet.Fonts.meta.weight(.medium))
-            .lineLimit(1)
-            .fixedSize()
-            .layoutPriority(1)
-            .accessibilityLabel("Managed by \(name)")
-            .accessibilityIdentifier("managed-by")
-            .modifier(OpensManagers(managers: topic.map { [$0] } ?? []))
-            if followed { Text("·").foregroundStyle(Quiet.faint) }
-        }
-    }
-}
-
-/// On a member's row beneath a manager in another project: the member's own
-/// project, with its colour's bar.
-struct ElsewhereMark: View {
-    @Environment(AppModel.self) private var model
-    var topic: Topic
-    /// At the start of a second line, before what follows it there.
-    var followed = false
-
-    var body: some View {
-        let project = model.listing.projectName(topic)
-        HStack(spacing: 4) {
-            ProjectBar(color: model.projectColor(project, group: topic.group), height: 10)
-            Text(TeamTag.shortened(project, limit: 18)).foregroundStyle(Quiet.muted)
-        }
-        .font(Quiet.Fonts.meta.weight(.medium))
-        .lineLimit(1)
-        .fixedSize()
-        .layoutPriority(1)
-        .accessibilityLabel("In \(project)")
-        .accessibilityIdentifier("elsewhere-project")
-        if followed { Text("·").foregroundStyle(Quiet.faint) }
     }
 }
 
@@ -2847,22 +2736,6 @@ struct StaleFor: View {
     }
 }
 
-/// A limited agent's row line in the limit's tone, "Usage limit · Resets in
-/// 2h 10m", counting down each minute.
-struct LimitedStatus: View {
-    var resetsMs: Int64?
-    var lineLimit = 1
-
-    var body: some View {
-        TimelineView(.everyMinute) { context in
-            TintedStatus(
-                state: .limited, text: VendettaKit.limitedLine(resetsMs, now: context.date), lineLimit: lineLimit,
-                glyph: false)
-        }
-        .accessibilityIdentifier("limited-status")
-    }
-}
-
 /// The mark of a muted agent, whose chat notifies no one but for its alerts.
 struct MutedMark: View {
     var topic: Topic
@@ -2901,18 +2774,6 @@ struct ReloadMark: View {
             .accessibilityLabel(model.simple ? "Updating tools" : "Updating tools when idle")
             .accessibilityIdentifier("reload-\(topic.id)")
         }
-    }
-}
-
-/// A row's line while its agent starts: a spinner and "Starting…".
-struct StartingLabel: View {
-    var body: some View {
-        HStack(spacing: 6) {
-            Spinner(color: AgentState.starting.color, lineWidth: 1.5).frame(width: 11, height: 11)
-            Text(AgentState.starting.label)
-        }
-        .font(Quiet.Fonts.rowSecondary)
-        .foregroundStyle(Quiet.faint)
     }
 }
 

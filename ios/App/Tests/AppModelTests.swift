@@ -1019,7 +1019,8 @@ final class AppModelTests: XCTestCase {
             model.listing.tree().sections.first { $0.title == "vendetta" }?.rows.map(\.id) ?? []
         }
         let rows = try XCTUnwrap(model.listing.tree().sections.first { $0.title == "vendetta" }?.rows)
-        let run = try XCTUnwrap(TreeSection.reorderRuns(rows).first { $0.count > 2 }).map(\.id)
+        let lines = rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let run = try XCTUnwrap(lines.indices.map { TreeSection.siblings(lines, at: $0) }.first { $0.count > 2 })
         let moved = Array(run.reversed())
         let others = vendetta().filter { !run.contains($0) }
         await model.reorderAgents(moved)
@@ -1027,6 +1028,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(vendetta().filter { !run.contains($0) }, others, "nothing else moved")
         XCTAssertNil(model.toast)
         XCTAssertEqual(Listing(model.state).list, model.listing.list, "the server's own list, nothing held")
+    }
+
+    /// A dragged row lands before a sibling on its top half and after it on its bottom half;
+    /// beside itself, beside a row that is not its sibling (its own member), or where it already
+    /// is, it does not move.
+    func testADraggedRowLandsOnlyAmongItsSiblings() {
+        let drag = RowDrag(id: "lead", siblings: ["a", "lead", "b", "c"])
+        XCTAssertEqual(drag.order(dropping: "c", .after), ["a", "b", "c", "lead"])
+        XCTAssertEqual(drag.order(dropping: "a", .before), ["lead", "a", "b", "c"])
+        XCTAssertEqual(drag.order(dropping: "c", .before), ["a", "b", "lead", "c"])
+        XCTAssertNil(drag.order(dropping: "b", .before), "where it already is")
+        XCTAssertNil(drag.order(dropping: "a", .after), "where it already is")
+        XCTAssertNil(drag.order(dropping: "lead", .after), "beside itself")
+        XCTAssertNil(drag.order(dropping: "member", .after), "among its own members")
+        XCTAssertFalse(drag.takes("member"))
+        XCTAssertTrue(drag.takes("b"))
     }
 
     func testAPushWhileOpenShowsInTheAppNeverAsTheSystemBanner() async throws {

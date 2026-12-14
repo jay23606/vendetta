@@ -633,6 +633,8 @@ final class AppModel {
     static var fetchAgainPause: Double = 30
     /// How often each given-up attachment was offered again: a view showing it fetches once more when this grows.
     private(set) var fetchRounds: [String: Int] = [:]
+    /// The chat row a drag holds, and the rows it may land among (`RowReorder`).
+    var rowDrag: RowDrag?
     @ObservationIgnored private var localUploads: [String: [OutgoingAttachment]] = [:]
     /// Pending `media` requests by blob, and the grants this device holds.
     @ObservationIgnored var mediaWaiters: [String: [CheckedContinuation<MediaGrant, Never>]] = [:]
