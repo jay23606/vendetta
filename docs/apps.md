@@ -49,13 +49,13 @@ and declared rows — shows its status with this design:
   or team working, blue for idle, amber for question, red for approval or failed, orange
   for usage limit, grey for starting, unknown, or exited; spinning while starting).
 - **Harness**: one small logo chip at the avatar's bottom-right (omitted in Simple mode).
-- **Muted**: both the avatar and row dimmed, with no muted bell on the row.
+- **Muted**: only the agent's picture is dimmed; its title, unread count, host icon, and state ring stay normal, with no muted bell on the row.
 - **Host**: a host or sandbox icon at the row's right-most end after the unread count
   (dimmed when unreachable or down).
 - **Managers**: no team badge and no collapse button on the right; instead, a thin strip
   directly below the manager's title area. Clicking or tapping the strip toggles the team:
-  a quiet neutral strip while expanded, and when collapsed one small state-coloured segment
-  per team member in team order.
+  a quiet neutral strip while expanded, and when collapsed, the strip with per-state member
+  counts (using the project header's glyphs and state colours) at its right end.
 
 Nested team members indent `24px` at the first level (`20px` per level below) beside the
 vertical team rail so nested titles keep room. Project headers and project rows show no host
