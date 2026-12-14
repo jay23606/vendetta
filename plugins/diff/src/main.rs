@@ -267,8 +267,9 @@ impl Plugin {
     ) -> Result<bool> {
         let started = Instant::now();
         let mirror = self.mirror(common)?;
-        mirror.fetch(common)?;
-        mirror.maintain();
+        if mirror.fetch(common)? {
+            mirror.maintain();
+        }
         self.cache.fetched();
         let now = now_ms();
         let mut ids: Vec<String> = self
