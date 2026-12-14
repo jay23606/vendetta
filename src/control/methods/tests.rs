@@ -1226,8 +1226,23 @@ fn every_placement_denies_a_harness_with_no_login_there() {
         ..Default::default()
     };
     let places = ["host", "shared", "laptop", "laptop/shared"].map(str::to_owned);
-    super::agents::placed(&mut options, &places, |place, provider| {
-        (place == "shared" && provider == "codex").then(|| "login_missing: none".to_owned())
+    super::agents::placed(&mut options, &places, |places, providers| {
+        places
+            .iter()
+            .filter(|place| place.as_str() == "shared")
+            .flat_map(|place| {
+                providers
+                    .iter()
+                    .filter(|provider| **provider == "codex")
+                    .map(move |provider| {
+                        (
+                            place.clone(),
+                            (*provider).to_owned(),
+                            "login_missing: none".to_owned(),
+                        )
+                    })
+            })
+            .collect()
     });
     let denied: Vec<(&str, &str)> = options
         .placement

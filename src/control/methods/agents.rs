@@ -98,15 +98,16 @@ pub(crate) fn placement(options: &mut LaunchChoices, places: &[String]) {
     placed(
         options,
         places,
-        vendetta_people::people::sandboxes::login_missing_at,
+        vendetta_people::people::sandboxes::logins_missing,
     );
 }
 
-/// [`placement`], with `missing` saying why a place has no login for a harness.
+/// [`placement`], with `missing` saying which `(place, provider)` pairs have
+/// no login there.
 pub(super) fn placed(
     options: &mut LaunchChoices,
     places: &[String],
-    missing: impl Fn(&str, &str) -> Option<String>,
+    missing: impl FnOnce(&[String], &[&str]) -> Vec<(String, String, String)>,
 ) {
     let providers: Vec<&str> = options
         .providers
@@ -117,19 +118,14 @@ pub(super) fn placed(
         places.iter().map(String::as_str),
         providers.iter().copied(),
     );
-    for place in places {
-        for provider in &providers {
-            let Some(reason) = missing(place, provider) else {
-                continue;
-            };
-            let verdict = options
-                .placement
-                .entry(place.clone())
-                .or_default()
-                .entry((*provider).to_owned())
-                .or_default();
-            verdict.reason.get_or_insert(reason);
-        }
+    for (place, provider, reason) in missing(places, &providers) {
+        let verdict = options
+            .placement
+            .entry(place)
+            .or_default()
+            .entry(provider)
+            .or_default();
+        verdict.reason.get_or_insert(reason);
     }
 }
 
