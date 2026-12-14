@@ -35,18 +35,17 @@ then exited ones; a new agent shows at the top of its group. Rows stay put as me
 arrive and states change: only pinning, reordering, and an agent starting, exiting, being
 created, or deleted move one. Pin or unpin a project or a chat from its menu; pins are the
 same on every device and in the chooser. On the web, Edit pins in the More menu reorders
-pinned projects, and a dragged chat moves only among its group's rows: a dragged manager
+pinned projects. A dragged chat moves only among its group's rows: a dragged manager
 moves among its peers with its team folded, and while dragging every row shows only its
 picture and title. A project stays listed once all its chats are gone; open it to see its
-history and start a New Agent there. A manager's team folds under it (the team button at
-the end of its row), remembered on the device; folded, it marks any member waiting on a
-question or approval. A member of several managers shows beneath each. On the iPhone, a
-member's row names its other managers ("also Docs lead"); tapping the mark opens that
-manager's chat.
+history and start a New Agent there. A manager's team folds under it: tap the thin strip
+under its row, remembered on the device. Folded, the strip shows each member's state as a
+coloured segment, in the team's order. A member of several managers shows beneath each.
 
-On the web each chat's row is one line: its picture, whose corner shows the state, its
-title, and at the end its unread count, a bell when muted, and its harness and host as
-icons (named on hover). Its menu and its chat hold the rest.
+Each chat's row is one line: its picture, its title, and at the end its unread count and its
+host's icon (dimmed when out of reach or its sandbox is down). A ring around the picture
+shows its state in the state's colour, and a small chip at its bottom corner its harness's
+logo. A muted chat's row is dimmed. Its menu and its chat hold the rest.
 
 On the iPhone and iPad, the home screen's and a project's options sit behind one round
 button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,

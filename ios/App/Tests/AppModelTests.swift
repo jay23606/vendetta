@@ -178,8 +178,42 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.state.topics["t-master"]?.currentTool)
     }
 
+    /// A picture given up on is offered again after a pause, then after a longer one, on the
+    /// same connection; past those it waits for a reconnect, and once Vendetta has it, it shows.
+    func testAGivenUpPictureIsOfferedAgainAfterPausesWithoutAReconnect() async throws {
+        MockSocket.drawsPictures = true
+        MockSocket.picturesWithheld = true
+        let pause = AppModel.fetchAgainPause
+        AppModel.fetchAgainPause = 0.2
+        defer {
+            MockSocket.drawsPictures = false
+            MockSocket.picturesWithheld = false
+            AppModel.fetchAgainPause = pause
+        }
+        let model = model()
+        model.start()
+        let online = await wait { model.isOnline && model.synced }
+        XCTAssertTrue(online)
+        guard case .generated(let id) = model.state.topics["t-running"]?.picture else { return XCTFail("no drawn picture") }
+        let refused = await model.blobURL(id)
+        XCTAssertNil(refused)
+        model.gaveUpFetch(id)
+        let first = await wait { model.fetchRounds[id] == 1 }
+        XCTAssertTrue(first)
+        model.gaveUpFetch(id)
+        let second = await wait { model.fetchRounds[id] == 2 }
+        XCTAssertTrue(second)
+        // Past both pauses it waits for a reconnect.
+        model.gaveUpFetch(id)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(model.fetchRounds[id], 2)
+        MockSocket.picturesWithheld = false
+        let url = await model.blobURL(id)
+        XCTAssertNotNil(url)
+    }
+
     /// A drawn picture whose fetch was refused stays failed across ordinary chat
-    /// changes and is offered again only on reconnect (or a new blob ID).
+    /// changes and is offered again on reconnect (or a new blob ID) before its first pause ends.
     func testARefusedPictureStaysFailedUntilReconnect() async throws {
         MockSocket.drawsPictures = true
         MockSocket.picturesWithheld = true
@@ -985,7 +1019,8 @@ final class AppModelTests: XCTestCase {
             model.listing.tree().sections.first { $0.title == "vendetta" }?.rows.map(\.id) ?? []
         }
         let rows = try XCTUnwrap(model.listing.tree().sections.first { $0.title == "vendetta" }?.rows)
-        let run = try XCTUnwrap(TreeSection.reorderRuns(rows).first { $0.count > 2 }).map(\.id)
+        let lines = rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) }
+        let run = try XCTUnwrap(lines.indices.map { TreeSection.siblings(lines, at: $0) }.first { $0.count > 2 })
         let moved = Array(run.reversed())
         let others = vendetta().filter { !run.contains($0) }
         await model.reorderAgents(moved)
@@ -993,6 +1028,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(vendetta().filter { !run.contains($0) }, others, "nothing else moved")
         XCTAssertNil(model.toast)
         XCTAssertEqual(Listing(model.state).list, model.listing.list, "the server's own list, nothing held")
+    }
+
+    /// A dragged row lands before a sibling on its top half and after it on its bottom half;
+    /// beside itself, beside a row that is not its sibling (its own member), or where it already
+    /// is, it does not move.
+    func testADraggedRowLandsOnlyAmongItsSiblings() {
+        let drag = RowDrag(id: "lead", siblings: ["a", "lead", "b", "c"])
+        XCTAssertEqual(drag.order(dropping: "c", .after), ["a", "b", "c", "lead"])
+        XCTAssertEqual(drag.order(dropping: "a", .before), ["lead", "a", "b", "c"])
+        XCTAssertEqual(drag.order(dropping: "c", .before), ["a", "b", "lead", "c"])
+        XCTAssertNil(drag.order(dropping: "b", .before), "where it already is")
+        XCTAssertNil(drag.order(dropping: "a", .after), "where it already is")
+        XCTAssertNil(drag.order(dropping: "lead", .after), "beside itself")
+        XCTAssertNil(drag.order(dropping: "member", .after), "among its own members")
+        XCTAssertFalse(drag.takes("member"))
+        XCTAssertTrue(drag.takes("b"))
     }
 
     func testAPushWhileOpenShowsInTheAppNeverAsTheSystemBanner() async throws {
@@ -2839,19 +2890,15 @@ extension AppModelTests {
         XCTAssertEqual(model.draft("t-thinking"), "Kept across the switch")
     }
 
-    /// Simple mode's project header names the workers its chats run on, as the full one does:
-    /// a project on one worker marks none of its rows, so the header is where it shows.
-    func testSimpleProjectHeadersNameTheirWorkers() async throws {
+    /// A project's header names no host: its chats' rows each end with theirs.
+    func testSimpleProjectHeadersNameNoWorkers() async throws {
         let model = await fleetModel()
         let section = try XCTUnwrap(model.state.tree().sections.first { model.workerNames($0.topics) == ["vm"] })
-        // The same header with no chats names no worker: the mark is what it adds.
         var bare = section
         bare.rows = []
-        let mark = Self.drawn(WorkerMark(workers: model.workerMarks(section.topics)).environment(model)).width
-        XCTAssertGreaterThan(mark, 5, "vm's icon")
         let named = Self.drawn(SimpleProjectHeader(section: section).environment(model)).width
         let unnamed = Self.drawn(SimpleProjectHeader(section: bare).environment(model)).width
-        XCTAssertEqual(named - unnamed, mark + 6, accuracy: 1, "the header draws the worker mark")
+        XCTAssertEqual(named, unnamed, accuracy: 1, "the header draws no worker mark")
     }
 
     /// The size a view draws at, as it would take it with all the room it wants.

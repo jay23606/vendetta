@@ -72,7 +72,7 @@ final class VendettaUITests: XCTestCase {
     }
 
     /// Whether a member's rows show beneath `count` managers, scrolling the home list from its
-    /// top: each names the others, and its managers may be a screen or more apart.
+    /// top: each names its manager, and its managers may be a screen or more apart.
     func beneath(_ app: XCUIApplication, _ rows: XCUIElementQuery, count: Int) -> Bool {
         let list = app.collectionViews.firstMatch
         for _ in 0..<15 where !app.buttons["topic-master"].isHittable { list.swipeDown(velocity: .fast) }
@@ -261,14 +261,13 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Plan the week"].waitForExistence(timeout: 10))
     }
 
-    /// The release checklist is in two teams: it shows beneath each manager,
-    /// marked with the other; Managers… adds a third.
+    /// The release checklist is in two teams: it shows beneath each manager;
+    /// Managers… adds a third.
     func testAMemberOfTwoManagersShowsBeneathEachAndGainsAManager() {
         let app = launch()
         let rows = app.buttons.matching(identifier: "topic-t-checklist")
         XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
         XCTAssertTrue(beneath(app, rows, count: 2), "beneath each of its two managers")
-        XCTAssertTrue(element(app, "team-tag-managers").exists, "marked with the other manager")
         screenshot(app, "two-managers")
         rows.firstMatch.press(forDuration: 1)
         app.buttons["Managers…"].tap()

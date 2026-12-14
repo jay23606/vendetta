@@ -64,18 +64,26 @@ final class PinsTests: XCTestCase {
         XCTAssertNotEqual(Listing(state), Listing(self.state()))
     }
 
-    /// A manual reorder moves a row only among its band's siblings.
-    func testReorderRunsKeepEachGroupApart() {
-        let rows = state().tree().sections[1].rows
-        XCTAssertEqual(TreeSection.reorderRuns(rows).map { $0.map(\.id) }, [["busy"], ["lead"], ["ended"]])
+    /// A manual reorder moves a row only among its band's siblings at its level: a manager
+    /// among its peers, never among its own members.
+    func testSiblingsKeepEachGroupAndTeamApart() {
+        func lines(_ rows: [TreeRow]) -> [TeamLine] { rows.flatMap { $0.lines(folded: FoldedTeams(), searching: false) } }
+        func each(_ rows: [TreeRow]) -> [[String]] {
+            let all = lines(rows)
+            return all.indices.map { TreeSection.siblings(all, at: $0) }
+        }
+        // Release lead's member Fresh is alone at its level.
+        XCTAssertEqual(each(state().tree().sections[1].rows), [["busy"], ["lead"], ["fresh"], ["ended"]])
         let list = KitChatList.written([("g1", "vendetta", ["a", "b", "c"])], bands: ["c": .exited])
         var state = ChatState()
         state.topics = Dictionary(uniqueKeysWithValues: ["a", "b", "c"].map { ($0, Topic(id: $0, title: $0, state: .idle, group: "g1")) })
         state.list = list
-        XCTAssertEqual(TreeSection.reorderRuns(state.tree().sections[0].rows).map { $0.map(\.id) }, [["a", "b"], ["c"]])
-        // Rows an app makes, without a group, run together.
-        let made = [TreeRow(topic: Topic(id: "a", title: "a", state: .idle)), TreeRow(topic: Topic(id: "b", title: "b", state: .idle))]
-        XCTAssertEqual(TreeSection.reorderRuns(made).map { $0.map(\.id) }, [["a", "b"]])
+        XCTAssertEqual(each(state.tree().sections[0].rows), [["a", "b"], ["a", "b"], ["c"]])
+        // Rows an app makes, without a group, are one group; a team's members are their own level.
+        func made(_ id: String, _ team: [TreeRow] = []) -> TreeRow { TreeRow(topic: Topic(id: id, title: id, state: .idle), team: team) }
+        XCTAssertEqual(
+            each([made("m", [made("x"), made("y")]), made("p")]),
+            [["m", "p"], ["x", "y"], ["x", "y"], ["m", "p"]])
     }
 
     /// Pins change as the server changes them: a new pin last, a project
