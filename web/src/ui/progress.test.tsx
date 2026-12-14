@@ -156,7 +156,8 @@ test("replying to an item quotes it in the composer and carries progress_item, o
   expect(quote()).toHaveTextContent("Fix login token refresh");
   await waitFor(() => expect(composer()).toHaveFocus());
   // Replying to a message takes its place.
-  await user.dblClick(all(".message--agent", chatOf("Checkout copy")).find((el) => el.textContent?.includes("Almost yours"))!.querySelector(".bubble")!);
+  await user.pointer({ keys: "[MouseRight]", target: all(".message--agent", chatOf("Checkout copy")).find((el) => el.textContent?.includes("Almost yours"))!.querySelector(".bubble")! });
+  await user.click(await screen.findByRole("menuitem", { name: "Reply" }));
   await waitFor(() => expect(quote()).not.toHaveTextContent("Fix login token refresh"));
   expect(quote()).toHaveTextContent("Agent");
   // And the item takes the message's.
