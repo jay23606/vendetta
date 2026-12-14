@@ -148,6 +148,10 @@ include_reply = false # Opt in to the start of each final reply in desktop and n
 # of this host and every worker linked to your coordinator, with a card on the
 # Overview. See docs/plugins.md#resources.
 # [plugins.resources]
+
+# Optional: the apps' Usage page: Claude, Antigravity, Codex, and omp quotas,
+# shared-login splits across people, and top-consuming agents. See docs/plugins.md#usage.
+# [plugins.usage]
 # [plugins.forges]
 # Issues and pull requests from your projects' repositories, beside the Overview.
 # See docs/plugins.md#forges.

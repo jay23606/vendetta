@@ -1,0 +1,866 @@
+{
+  "nodes": {
+    "agent:billing:0:c:agy": {
+      "chat_key": "c:agy",
+      "facets": {
+        "live": [
+          "today"
+        ],
+        "project": [
+          "billing"
+        ],
+        "provider": [
+          "agy"
+        ]
+      },
+      "kicker": "Antigravity · Today",
+      "kind": "row",
+      "on": {
+        "navigate": {
+          "chat": {}
+        }
+      },
+      "project": {
+        "name": "billing"
+      },
+      "search": [
+        "Billing reconciliation",
+        "billing",
+        "Antigravity",
+        "gemini-4-hydrogen-high"
+      ],
+      "spans": [
+        {
+          "mono": true,
+          "text": "271k tokens"
+        },
+        {
+          "mono": true,
+          "text": "ctx 92k"
+        },
+        {
+          "faint": true,
+          "text": "gemini-4-hydrogen-high"
+        },
+        {
+          "style": "age",
+          "time": 1799998200000
+        }
+      ],
+      "text": "82k in · 9.4k out · 180k cached · 7 turns",
+      "title": "Billing reconciliation",
+      "tone": "muted"
+    },
+    "agent:vendetta:0:c:usage": {
+      "chat_key": "c:usage",
+      "facets": {
+        "live": [
+          "live"
+        ],
+        "project": [
+          "vendetta"
+        ],
+        "provider": [
+          "claude"
+        ]
+      },
+      "kicker": "Claude · Live · Team: Master",
+      "kind": "row",
+      "on": {
+        "navigate": {
+          "chat": {}
+        }
+      },
+      "project": {
+        "name": "vendetta"
+      },
+      "search": [
+        "Build usage plugin",
+        "vendetta",
+        "Claude",
+        "Master",
+        "Opus 5.5"
+      ],
+      "spans": [
+        {
+          "mono": true,
+          "text": "1.4M tokens"
+        },
+        {
+          "mono": true,
+          "text": "ctx 62%",
+          "tone": "ask"
+        },
+        {
+          "faint": true,
+          "mono": true,
+          "text": "$4.82"
+        },
+        {
+          "faint": true,
+          "text": "Opus 5.5"
+        },
+        {
+          "style": "age",
+          "time": 1799999990000
+        }
+      ],
+      "text": "140k in · 28k out · 1.2M cached · 64k write · 24 turns",
+      "title": "Build usage plugin",
+      "tone": "ok"
+    },
+    "agent:vendetta:1:c:codex": {
+      "chat_key": "c:codex",
+      "facets": {
+        "live": [
+          "live"
+        ],
+        "project": [
+          "vendetta"
+        ],
+        "provider": [
+          "codex"
+        ]
+      },
+      "kicker": "Codex · Live",
+      "kind": "row",
+      "on": {
+        "navigate": {
+          "chat": {}
+        }
+      },
+      "project": {
+        "name": "vendetta"
+      },
+      "search": [
+        "Fix HUD resize",
+        "vendetta",
+        "Codex",
+        "GPT-5.5 Codex"
+      ],
+      "spans": [
+        {
+          "mono": true,
+          "text": "619k tokens"
+        },
+        {
+          "mono": true,
+          "text": "ctx 88%",
+          "tone": "alarm"
+        },
+        {
+          "faint": true,
+          "text": "GPT-5.5 Codex"
+        },
+        {
+          "style": "age",
+          "time": 1799999880000
+        }
+      ],
+      "text": "180k in · 19k out · 420k cached · 11 turns",
+      "title": "Fix HUD resize",
+      "tone": "ask"
+    },
+    "agy:grid:0": {
+      "children": [
+        "m:agy:0:0",
+        "m:agy:0:1"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "agy:grid:1": {
+      "children": [
+        "m:agy:1:0",
+        "m:agy:1:1"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "agy:models:0": {
+      "kind": "text",
+      "style": "caption",
+      "text": "Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen",
+      "tone": "muted"
+    },
+    "agy:models:1": {
+      "kind": "text",
+      "style": "caption",
+      "text": "Claude Opus 5.5, Claude Sonnet 5.5",
+      "tone": "muted"
+    },
+    "agy:tier:0": {
+      "kind": "text",
+      "style": "kicker",
+      "text": "Gemini Models"
+    },
+    "agy:tier:1": {
+      "kind": "text",
+      "style": "kicker",
+      "text": "Claude and GPT models"
+    },
+    "agy:today": {
+      "kind": "text",
+      "style": "caption",
+      "text": "Today: 271k tokens across 1 session (82k in · 9.4k out · 180k cached)"
+    },
+    "claude:acct:0": {
+      "kind": "text",
+      "style": "kicker",
+      "text": "Owner · Max 20x"
+    },
+    "claude:acct:1": {
+      "kind": "text",
+      "style": "kicker",
+      "text": "Coordinator · Max 5x"
+    },
+    "claude:grid:0": {
+      "children": [
+        "m:claude:0:0",
+        "m:claude:0:1",
+        "m:claude:0:2"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "claude:grid:1": {
+      "children": [
+        "m:claude:1:0",
+        "m:claude:1:1"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "claude:proxies": {
+      "columns": [
+        {
+          "label": "Source"
+        },
+        {
+          "label": "Status"
+        },
+        {
+          "align": "end",
+          "label": "Expires",
+          "narrow": false
+        },
+        {
+          "align": "end",
+          "label": "Refreshed"
+        }
+      ],
+      "kind": "table",
+      "rows": [
+        {
+          "cells": [
+            "This worker",
+            "Logged in (holder)",
+            "in 1h",
+            "3m ago"
+          ]
+        },
+        {
+          "cells": [
+            "Coordinator",
+            "Logged in (follower)",
+            "in 1h 30m",
+            "5m ago"
+          ]
+        }
+      ],
+      "title": "Shared proxy logins"
+    },
+    "claude:today": {
+      "kind": "text",
+      "style": "caption",
+      "text": "Today: 1.4M tokens across 1 session (140k in · 28k out · 1.2M cached · $4.82)"
+    },
+    "codex:grid": {
+      "children": [
+        "m:codex:0",
+        "m:codex:1"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "codex:today": {
+      "kind": "text",
+      "style": "caption",
+      "text": "Today: 619k tokens across 1 session (180k in · 19k out · 420k cached)"
+    },
+    "consumers:top": {
+      "columns": [
+        {
+          "label": "Agent"
+        },
+        {
+          "label": "Project / Team",
+          "narrow": false
+        },
+        {
+          "label": "Provider",
+          "narrow": false
+        },
+        {
+          "align": "end",
+          "label": "Context"
+        },
+        {
+          "align": "end",
+          "label": "Tokens"
+        }
+      ],
+      "kind": "table",
+      "rows": [
+        {
+          "cells": [
+            "Build usage plugin",
+            {
+              "faint": true,
+              "text": "vendetta · Master"
+            },
+            {
+              "faint": true,
+              "text": "Claude"
+            },
+            {
+              "mono": true,
+              "text": "62%",
+              "tone": "ask"
+            },
+            "1.4M"
+          ]
+        },
+        {
+          "cells": [
+            "Fix HUD resize",
+            {
+              "faint": true,
+              "text": "vendetta"
+            },
+            {
+              "faint": true,
+              "text": "Codex"
+            },
+            {
+              "mono": true,
+              "text": "88%",
+              "tone": "alarm"
+            },
+            "619k"
+          ]
+        },
+        {
+          "cells": [
+            "Billing reconciliation",
+            {
+              "faint": true,
+              "text": "billing"
+            },
+            {
+              "faint": true,
+              "text": "Antigravity"
+            },
+            "92k",
+            "271k"
+          ],
+          "tone": "muted"
+        }
+      ],
+      "title": "Top now & today"
+    },
+    "filters": {
+      "facets": [
+        {
+          "id": "provider",
+          "label": "Provider",
+          "options": [
+            {
+              "label": "Antigravity",
+              "provider": "agy",
+              "value": "agy"
+            },
+            {
+              "label": "Claude",
+              "provider": "claude",
+              "value": "claude"
+            },
+            {
+              "label": "Codex",
+              "provider": "codex",
+              "value": "codex"
+            },
+            {
+              "label": "omp",
+              "provider": "omp",
+              "value": "omp"
+            }
+          ],
+          "style": "chips"
+        },
+        {
+          "id": "project",
+          "label": "Project",
+          "options": [
+            {
+              "label": "billing",
+              "project": {
+                "name": "billing"
+              },
+              "value": "billing"
+            },
+            {
+              "label": "vendetta",
+              "project": {
+                "name": "vendetta"
+              },
+              "value": "vendetta"
+            }
+          ],
+          "style": "menu"
+        },
+        {
+          "id": "live",
+          "label": "All activity",
+          "options": [
+            {
+              "label": "Live only",
+              "value": "live"
+            }
+          ],
+          "style": "toggle"
+        }
+      ],
+      "kind": "filter_bar"
+    },
+    "g:agy:0": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "14%",
+      "title": "5h",
+      "value": 0.14
+    },
+    "g:agy:1": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "29%",
+      "title": "Wk",
+      "value": 0.29
+    },
+    "g:claude:0": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "42%",
+      "title": "5h",
+      "value": 0.42
+    },
+    "g:claude:1": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "68%",
+      "title": "Wk",
+      "value": 0.68
+    },
+    "g:codex:0": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "22%",
+      "title": "5h",
+      "value": 0.22
+    },
+    "g:codex:1": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "38%",
+      "title": "Wk",
+      "value": 0.38
+    },
+    "g:omp:0": {
+      "kind": "meter",
+      "style": "compact",
+      "text": "42%",
+      "title": "5h",
+      "value": 0.42
+    },
+    "head": {
+      "kind": "header",
+      "search": true,
+      "search_label": "Search agents, projects, accounts",
+      "subtitle": "As of 10:00 · peak 84% · 2 live · 2.3M tokens today",
+      "title": "Usage",
+      "trailing": [
+        "refresh"
+      ]
+    },
+    "m:agy:0:0": {
+      "caption": "resets in 4h (14:00) · as of 1m ago",
+      "kind": "meter",
+      "text": "14%",
+      "title": "5-hour",
+      "value": 0.14
+    },
+    "m:agy:0:1": {
+      "caption": "resets in 6d (21 Jan 10:00) · as of 1m ago",
+      "kind": "meter",
+      "text": "29%",
+      "title": "Weekly",
+      "value": 0.29
+    },
+    "m:agy:1:0": {
+      "caption": "resets in 4h (14:00) · as of 1m ago",
+      "kind": "meter",
+      "text": "6%",
+      "title": "5-hour",
+      "value": 0.06
+    },
+    "m:agy:1:1": {
+      "caption": "resets in 6d (21 Jan 10:00) · as of 1m ago",
+      "kind": "meter",
+      "text": "18%",
+      "title": "Weekly",
+      "value": 0.18
+    },
+    "m:claude:0:0": {
+      "caption": "resets in 2h 14m (12:14) · as of 2m ago",
+      "kind": "meter",
+      "text": "42%",
+      "title": "5-hour",
+      "value": 0.42
+    },
+    "m:claude:0:1": {
+      "caption": "resets in 3d (18 Jan 10:00) · as of 2m ago",
+      "kind": "meter",
+      "text": "68%",
+      "title": "Weekly",
+      "value": 0.68
+    },
+    "m:claude:0:2": {
+      "caption": "resets in 3d (18 Jan 10:00) · as of 2m ago",
+      "kind": "meter",
+      "text": "31%",
+      "title": "Weekly · Opus",
+      "value": 0.31
+    },
+    "m:claude:1:0": {
+      "caption": "resets in 45m (10:45) · as of 1m ago",
+      "kind": "meter",
+      "text": "84%",
+      "title": "5-hour",
+      "tone": "ask",
+      "value": 0.84
+    },
+    "m:claude:1:1": {
+      "caption": "resets in 5d (20 Jan 10:00) · as of 1m ago",
+      "kind": "meter",
+      "text": "51%",
+      "title": "Weekly",
+      "value": 0.51
+    },
+    "m:codex:0": {
+      "caption": "resets in 3h (13:00) · as of 4m ago",
+      "kind": "meter",
+      "text": "22%",
+      "title": "5-hour",
+      "value": 0.22
+    },
+    "m:codex:1": {
+      "caption": "resets in 4d (19 Jan 10:00) · as of 4m ago",
+      "kind": "meter",
+      "text": "38%",
+      "title": "Weekly",
+      "value": 0.38
+    },
+    "m:omp:0:0": {
+      "caption": "resets in 2h (12:00) · as of 3m ago",
+      "kind": "meter",
+      "text": "42%",
+      "title": "Claude (Max) · 5-hour",
+      "value": 0.42
+    },
+    "m:share:0": {
+      "caption": "444k tokens · 38 reqs · coordinator",
+      "kind": "meter",
+      "text": "73%",
+      "title": "Ana",
+      "value": 0.734
+    },
+    "m:share:1": {
+      "caption": "161k tokens · 12 reqs · this worker",
+      "kind": "meter",
+      "text": "27%",
+      "title": "groceries",
+      "value": 0.266
+    },
+    "notice:claude:1:0": {
+      "kicker": "Claude · Coordinator",
+      "kind": "notice",
+      "text": "5-hour 84% used · resets in 45m",
+      "tone": "ask"
+    },
+    "notices": {
+      "children": [
+        "notice:claude:1:0"
+      ],
+      "kind": "list",
+      "style": "notices"
+    },
+    "omp:grid": {
+      "children": [
+        "m:omp:0:0"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "proj:billing": {
+      "children": [
+        "agent:billing:0:c:agy"
+      ],
+      "facets": {
+        "live": [
+          "today"
+        ],
+        "project": [
+          "billing"
+        ],
+        "provider": [
+          "agy"
+        ]
+      },
+      "kind": "section",
+      "subtitle": "1 agent · 271k tokens",
+      "title": "billing"
+    },
+    "proj:vendetta": {
+      "children": [
+        "agent:vendetta:0:c:usage",
+        "agent:vendetta:1:c:codex"
+      ],
+      "facets": {
+        "live": [
+          "live"
+        ],
+        "project": [
+          "vendetta"
+        ],
+        "provider": [
+          "claude",
+          "codex"
+        ]
+      },
+      "kind": "section",
+      "subtitle": "2 agents · 2M tokens · $4.82",
+      "title": "vendetta"
+    },
+    "providers": {
+      "axis": "column",
+      "children": [
+        "sec:claude",
+        "sec:agy",
+        "sec:codex",
+        "sec:omp"
+      ],
+      "kind": "stack"
+    },
+    "refresh": {
+      "kind": "button",
+      "label": "Refresh",
+      "on": {
+        "action": "refresh"
+      },
+      "style": "secondary"
+    },
+    "sec:agy": {
+      "children": [
+        "agy:tier:0",
+        "agy:models:0",
+        "agy:grid:0",
+        "agy:tier:1",
+        "agy:models:1",
+        "agy:grid:1",
+        "agy:today"
+      ],
+      "facets": {
+        "provider": [
+          "agy"
+        ]
+      },
+      "kind": "section",
+      "subtitle": "2 model tiers · as of 1m ago",
+      "title": "Antigravity",
+      "trailing": [
+        "g:agy:0",
+        "g:agy:1"
+      ]
+    },
+    "sec:claude": {
+      "children": [
+        "claude:acct:0",
+        "claude:grid:0",
+        "claude:acct:1",
+        "claude:grid:1",
+        "claude:proxies",
+        "claude:today"
+      ],
+      "facets": {
+        "provider": [
+          "claude"
+        ]
+      },
+      "kind": "section",
+      "subtitle": "Max 20x · 2 accounts · proxy active · as of 1m ago",
+      "title": "Claude",
+      "tone": "ask",
+      "trailing": [
+        "g:claude:0",
+        "g:claude:1"
+      ]
+    },
+    "sec:codex": {
+      "children": [
+        "codex:grid",
+        "codex:today"
+      ],
+      "facets": {
+        "provider": [
+          "codex"
+        ]
+      },
+      "kind": "section",
+      "subtitle": "Pro plan · Unlimited credits · as of 4m ago",
+      "title": "Codex",
+      "trailing": [
+        "g:codex:0",
+        "g:codex:1"
+      ]
+    },
+    "sec:consumers": {
+      "children": [
+        "consumers:top",
+        "proj:vendetta",
+        "proj:billing"
+      ],
+      "kind": "section",
+      "subtitle": "2 live · 3 today · 2.3M tokens · $4.82",
+      "title": "Top consumers"
+    },
+    "sec:omp": {
+      "children": [
+        "omp:grid"
+      ],
+      "facets": {
+        "provider": [
+          "omp"
+        ]
+      },
+      "kind": "section",
+      "subtitle": "1 recorded provider · as of 3m ago",
+      "title": "omp",
+      "trailing": [
+        "g:omp:0"
+      ]
+    },
+    "sec:shares": {
+      "children": [
+        "shares:grid",
+        "shares:table"
+      ],
+      "kind": "section",
+      "subtitle": "2 people · 3 targets · 605k proxied tokens",
+      "title": "Shared logins"
+    },
+    "shares:grid": {
+      "children": [
+        "m:share:0",
+        "m:share:1"
+      ],
+      "kind": "grid",
+      "min_width": 30
+    },
+    "shares:table": {
+      "columns": [
+        {
+          "label": "Person / Target"
+        },
+        {
+          "label": "Login",
+          "narrow": false
+        },
+        {
+          "label": "State",
+          "narrow": false
+        },
+        {
+          "align": "end",
+          "label": "Reqs",
+          "narrow": false
+        },
+        {
+          "align": "end",
+          "label": "Tokens"
+        },
+        {
+          "align": "end",
+          "label": "Share"
+        },
+        {
+          "align": "end",
+          "label": "Last used",
+          "narrow": false
+        }
+      ],
+      "kind": "table",
+      "rows": [
+        {
+          "cells": [
+            "Ana · garden",
+            "Coordinator",
+            "Active",
+            "38",
+            "444k",
+            "73%",
+            "just now"
+          ]
+        },
+        {
+          "cells": [
+            "groceries",
+            "This worker",
+            "Ready",
+            "12",
+            "161k",
+            "27%",
+            "15m ago"
+          ]
+        },
+        {
+          "cells": [
+            "Milo",
+            "This worker",
+            "Granted",
+            "0",
+            "0",
+            "—",
+            "—"
+          ],
+          "tone": "muted"
+        }
+      ],
+      "title": "Login share breakdown"
+    },
+    "top": {
+      "axis": "column",
+      "children": [
+        "head",
+        "notices",
+        "filters",
+        "providers",
+        "sec:shares",
+        "sec:consumers"
+      ],
+      "kind": "stack"
+    }
+  },
+  "page": "usage",
+  "root": "top",
+  "title": "Usage"
+}

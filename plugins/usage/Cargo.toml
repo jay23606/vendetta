@@ -1,0 +1,24 @@
+[package]
+name = "vendetta-usage"
+version = "0.1.0"
+edition = "2024"
+description = "The Vendetta apps' Usage page: provider quotas, limits, token use by agent and project, and shared login shares"
+license = "AGPL-3.0-only"
+
+[[bin]]
+name = "vendetta-usage"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+vendetta-app-wire = { path = "../../crates/app-wire" }
+vendetta-instance = { path = "../../crates/instance" }
+vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-ui-common = { path = "../../crates/ui-common" }
+
+[dev-dependencies]
+tempfile.workspace = true

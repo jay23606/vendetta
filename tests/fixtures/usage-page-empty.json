@@ -1,0 +1,52 @@
+{
+  "nodes": {
+    "consumers:empty": {
+      "kind": "empty",
+      "text": "Start or message an agent to track live context and token consumption.",
+      "title": "No agent usage recorded today"
+    },
+    "head": {
+      "kind": "header",
+      "search": true,
+      "search_label": "Search agents, projects, accounts",
+      "subtitle": "As of 10:00",
+      "title": "Usage",
+      "trailing": [
+        "refresh"
+      ]
+    },
+    "notices": {
+      "children": [],
+      "kind": "list",
+      "style": "notices"
+    },
+    "refresh": {
+      "kind": "button",
+      "label": "Refresh",
+      "on": {
+        "action": "refresh"
+      },
+      "style": "secondary"
+    },
+    "sec:consumers": {
+      "children": [
+        "consumers:empty"
+      ],
+      "kind": "section",
+      "subtitle": "0 live · 0 today",
+      "title": "Top consumers"
+    },
+    "top": {
+      "axis": "column",
+      "children": [
+        "head",
+        "notices",
+        "sec:consumers"
+      ],
+      "kind": "stack"
+    }
+  },
+  "page": "usage",
+  "root": "top",
+  "title": "Usage"
+}
