@@ -1,24 +1,7 @@
-//! The siblings a reorder may move a row among, and the owner's pins as the
-//! engine keeps them. The order itself is the server's: `vendetta-list-order`.
+//! The owner's pins as the engine keeps them. The order itself is the
+//! server's: `vendetta-list-order`.
 use serde_json::json;
 use vendetta_kit::chat::{Chat, Pinned};
-use vendetta_kit::tree;
-
-#[test]
-fn siblings_past_the_end_are_none_and_rows_without_a_group_count_as_one() {
-    assert!(tree::siblings(&[], 0).is_empty());
-    let rows: Vec<tree::KitTreeRow> = [0, 1, 1, 0]
-        .iter()
-        .enumerate()
-        .map(|(i, &depth)| tree::KitTreeRow {
-            topic: i as u32,
-            depth,
-            ..Default::default()
-        })
-        .collect();
-    assert_eq!(tree::siblings(&rows, 3), [0, 3]);
-    assert_eq!(tree::siblings(&rows, 2), [1, 2]);
-}
 
 #[test]
 fn the_engine_keeps_the_owners_pins_from_the_snapshot_and_the_event() {

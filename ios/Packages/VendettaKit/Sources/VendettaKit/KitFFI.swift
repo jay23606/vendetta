@@ -3620,79 +3620,6 @@ public func FfiConverterTypeKitFlow_lower(_ value: KitFlow) -> RustBuffer {
 
 
 /**
- * A project group's ID and the title its section shows.
- */
-public struct KitGroup {
-    public var id: String
-    public var title: String
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(id: String, title: String) {
-        self.id = id
-        self.title = title
-    }
-}
-
-#if compiler(>=6)
-extension KitGroup: Sendable {}
-#endif
-
-
-extension KitGroup: Equatable, Hashable {
-    public static func ==(lhs: KitGroup, rhs: KitGroup) -> Bool {
-        if lhs.id != rhs.id {
-            return false
-        }
-        if lhs.title != rhs.title {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-        hasher.combine(title)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKitGroup: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitGroup {
-        return
-            try KitGroup(
-                id: FfiConverterString.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: KitGroup, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.id, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitGroup_lift(_ buf: RustBuffer) throws -> KitGroup {
-    return try FfiConverterTypeKitGroup.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitGroup_lower(_ value: KitGroup) -> RustBuffer {
-    return FfiConverterTypeKitGroup.lower(value)
-}
-
-
-/**
  * A rough length for new wording, from how fast the cue was read.
  */
 public struct KitHint {
@@ -8320,82 +8247,6 @@ public func FfiConverterTypeKitTrack_lower(_ value: KitTrack) -> RustBuffer {
 }
 
 
-public struct KitTree {
-    /**
-     * The most recently active Master chat shown, by topic index.
-     */
-    public var master: UInt32?
-    public var sections: [KitTreeSection]
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The most recently active Master chat shown, by topic index.
-         */master: UInt32?, sections: [KitTreeSection]) {
-        self.master = master
-        self.sections = sections
-    }
-}
-
-#if compiler(>=6)
-extension KitTree: Sendable {}
-#endif
-
-
-extension KitTree: Equatable, Hashable {
-    public static func ==(lhs: KitTree, rhs: KitTree) -> Bool {
-        if lhs.master != rhs.master {
-            return false
-        }
-        if lhs.sections != rhs.sections {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(master)
-        hasher.combine(sections)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKitTree: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitTree {
-        return
-            try KitTree(
-                master: FfiConverterOptionUInt32.read(from: &buf), 
-                sections: FfiConverterSequenceTypeKitTreeSection.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: KitTree, into buf: inout [UInt8]) {
-        FfiConverterOptionUInt32.write(value.master, into: &buf)
-        FfiConverterSequenceTypeKitTreeSection.write(value.sections, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTree_lift(_ buf: RustBuffer) throws -> KitTree {
-    return try FfiConverterTypeKitTree.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTree_lower(_ value: KitTree) -> RustBuffer {
-    return FfiConverterTypeKitTree.lower(value)
-}
-
-
 /**
  * One row: a chat, by its index in the topics given, and how many managers
  * above it it is listed beneath. A chat with several shown managers has a
@@ -8417,8 +8268,7 @@ public struct KitTreeRow {
      */
     public var elsewhere: Bool
     /**
-     * Which of its siblings' groups it sorts in; rows the tree builds always
-     * carry one, rows an app makes may not.
+     * Which of its siblings' groups it sorts in, when the app knows it.
      */
     public var band: KitBand?
 
@@ -8435,8 +8285,7 @@ public struct KitTreeRow {
          * row shows the member's project.
          */elsewhere: Bool = false, 
         /**
-         * Which of its siblings' groups it sorts in; rows the tree builds always
-         * carry one, rows an app makes may not.
+         * Which of its siblings' groups it sorts in, when the app knows it.
          */band: KitBand? = nil) {
         self.topic = topic
         self.depth = depth
@@ -8519,273 +8368,6 @@ public func FfiConverterTypeKitTreeRow_lift(_ buf: RustBuffer) throws -> KitTree
 #endif
 public func FfiConverterTypeKitTreeRow_lower(_ value: KitTreeRow) -> RustBuffer {
     return FfiConverterTypeKitTreeRow.lower(value)
-}
-
-
-public struct KitTreeSection {
-    /**
-     * The group's ID, or `ungrouped`.
-     */
-    public var id: String
-    public var title: String
-    /**
-     * Each chat in order, a manager followed by its team at any depth.
-     */
-    public var rows: [KitTreeRow]
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(
-        /**
-         * The group's ID, or `ungrouped`.
-         */id: String, title: String, 
-        /**
-         * Each chat in order, a manager followed by its team at any depth.
-         */rows: [KitTreeRow]) {
-        self.id = id
-        self.title = title
-        self.rows = rows
-    }
-}
-
-#if compiler(>=6)
-extension KitTreeSection: Sendable {}
-#endif
-
-
-extension KitTreeSection: Equatable, Hashable {
-    public static func ==(lhs: KitTreeSection, rhs: KitTreeSection) -> Bool {
-        if lhs.id != rhs.id {
-            return false
-        }
-        if lhs.title != rhs.title {
-            return false
-        }
-        if lhs.rows != rhs.rows {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-        hasher.combine(title)
-        hasher.combine(rows)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKitTreeSection: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitTreeSection {
-        return
-            try KitTreeSection(
-                id: FfiConverterString.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf), 
-                rows: FfiConverterSequenceTypeKitTreeRow.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: KitTreeSection, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.id, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-        FfiConverterSequenceTypeKitTreeRow.write(value.rows, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTreeSection_lift(_ buf: RustBuffer) throws -> KitTreeSection {
-    return try FfiConverterTypeKitTreeSection.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTreeSection_lower(_ value: KitTreeSection) -> RustBuffer {
-    return FfiConverterTypeKitTreeSection.lower(value)
-}
-
-
-/**
- * What the chat list reads of a chat.
- */
-public struct KitTreeTopic {
-    public var id: String
-    public var title: String
-    public var state: String
-    public var group: String?
-    public var master: Bool
-    /**
-     * Its managers' chats, oldest first.
-     */
-    public var managers: [String]
-    public var activity: Int64
-    public var createdMs: Int64
-    public var declared: Bool
-    /**
-     * The chat has a `start`: listed whatever its state.
-     */
-    public var start: Bool
-    /**
-     * It holds unread messages the badge counts: listed even exited.
-     */
-    public var unread: Bool
-    /**
-     * Where it runs (`place_full`), which the filter matches too.
-     */
-    public var place: String?
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(id: String, title: String, state: String, group: String?, master: Bool, 
-        /**
-         * Its managers' chats, oldest first.
-         */managers: [String], activity: Int64, createdMs: Int64 = Int64(0), declared: Bool, 
-        /**
-         * The chat has a `start`: listed whatever its state.
-         */start: Bool = false, 
-        /**
-         * It holds unread messages the badge counts: listed even exited.
-         */unread: Bool = false, 
-        /**
-         * Where it runs (`place_full`), which the filter matches too.
-         */place: String? = nil) {
-        self.id = id
-        self.title = title
-        self.state = state
-        self.group = group
-        self.master = master
-        self.managers = managers
-        self.activity = activity
-        self.createdMs = createdMs
-        self.declared = declared
-        self.start = start
-        self.unread = unread
-        self.place = place
-    }
-}
-
-#if compiler(>=6)
-extension KitTreeTopic: Sendable {}
-#endif
-
-
-extension KitTreeTopic: Equatable, Hashable {
-    public static func ==(lhs: KitTreeTopic, rhs: KitTreeTopic) -> Bool {
-        if lhs.id != rhs.id {
-            return false
-        }
-        if lhs.title != rhs.title {
-            return false
-        }
-        if lhs.state != rhs.state {
-            return false
-        }
-        if lhs.group != rhs.group {
-            return false
-        }
-        if lhs.master != rhs.master {
-            return false
-        }
-        if lhs.managers != rhs.managers {
-            return false
-        }
-        if lhs.activity != rhs.activity {
-            return false
-        }
-        if lhs.createdMs != rhs.createdMs {
-            return false
-        }
-        if lhs.declared != rhs.declared {
-            return false
-        }
-        if lhs.start != rhs.start {
-            return false
-        }
-        if lhs.unread != rhs.unread {
-            return false
-        }
-        if lhs.place != rhs.place {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-        hasher.combine(title)
-        hasher.combine(state)
-        hasher.combine(group)
-        hasher.combine(master)
-        hasher.combine(managers)
-        hasher.combine(activity)
-        hasher.combine(createdMs)
-        hasher.combine(declared)
-        hasher.combine(start)
-        hasher.combine(unread)
-        hasher.combine(place)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKitTreeTopic: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitTreeTopic {
-        return
-            try KitTreeTopic(
-                id: FfiConverterString.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf), 
-                state: FfiConverterString.read(from: &buf), 
-                group: FfiConverterOptionString.read(from: &buf), 
-                master: FfiConverterBool.read(from: &buf), 
-                managers: FfiConverterSequenceString.read(from: &buf), 
-                activity: FfiConverterInt64.read(from: &buf), 
-                createdMs: FfiConverterInt64.read(from: &buf), 
-                declared: FfiConverterBool.read(from: &buf), 
-                start: FfiConverterBool.read(from: &buf), 
-                unread: FfiConverterBool.read(from: &buf), 
-                place: FfiConverterOptionString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: KitTreeTopic, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.id, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-        FfiConverterString.write(value.state, into: &buf)
-        FfiConverterOptionString.write(value.group, into: &buf)
-        FfiConverterBool.write(value.master, into: &buf)
-        FfiConverterSequenceString.write(value.managers, into: &buf)
-        FfiConverterInt64.write(value.activity, into: &buf)
-        FfiConverterInt64.write(value.createdMs, into: &buf)
-        FfiConverterBool.write(value.declared, into: &buf)
-        FfiConverterBool.write(value.start, into: &buf)
-        FfiConverterBool.write(value.unread, into: &buf)
-        FfiConverterOptionString.write(value.place, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTreeTopic_lift(_ buf: RustBuffer) throws -> KitTreeTopic {
-    return try FfiConverterTypeKitTreeTopic.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTreeTopic_lower(_ value: KitTreeTopic) -> RustBuffer {
-    return FfiConverterTypeKitTreeTopic.lower(value)
 }
 
 
@@ -10636,31 +10218,6 @@ fileprivate struct FfiConverterSequenceTypeKitEntryGroup: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeKitGroup: FfiConverterRustBuffer {
-    typealias SwiftType = [KitGroup]
-
-    public static func write(_ value: [KitGroup], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeKitGroup.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitGroup] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [KitGroup]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeKitGroup.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterSequenceTypeKitJobStep: FfiConverterRustBuffer {
     typealias SwiftType = [KitJobStep]
 
@@ -11228,56 +10785,6 @@ fileprivate struct FfiConverterSequenceTypeKitTreeRow: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitTreeRow.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeKitTreeSection: FfiConverterRustBuffer {
-    typealias SwiftType = [KitTreeSection]
-
-    public static func write(_ value: [KitTreeSection], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeKitTreeSection.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitTreeSection] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [KitTreeSection]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeKitTreeSection.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceTypeKitTreeTopic: FfiConverterRustBuffer {
-    typealias SwiftType = [KitTreeTopic]
-
-    public static func write(_ value: [KitTreeTopic], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeKitTreeTopic.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitTreeTopic] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [KitTreeTopic]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeKitTreeTopic.read(from: &buf))
         }
         return seq
     }
@@ -12951,37 +12458,6 @@ public func toolKind(name: String) -> ToolKind  {
 })
 }
 /**
- * Pinned projects first.
- */
-public func treeArrange(tree: KitTree, projects: [String]) -> KitTree  {
-    return try!  FfiConverterTypeKitTree_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_tree_arrange(
-        FfiConverterTypeKitTree_lower(tree),
-        FfiConverterSequenceString.lower(projects),$0
-    )
-})
-}
-/**
- * The chats by project, as the list shows them; `project` keeps one project's
- * chats and their teams.
- * `pinned` the owner's pinned agents, as topic IDs: each the first group
- * of its project's rows, or its team's; each row carries its `band`.
- */
-public func treeBuild(topics: [KitTreeTopic], groups: [KitGroup], filter: String, exited: Bool, starting: [String], project: String?, order: [String] = [], pinned: [String] = []) -> KitTree  {
-    return try!  FfiConverterTypeKitTree_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_tree_build(
-        FfiConverterSequenceTypeKitTreeTopic.lower(topics),
-        FfiConverterSequenceTypeKitGroup.lower(groups),
-        FfiConverterString.lower(filter),
-        FfiConverterBool.lower(exited),
-        FfiConverterSequenceString.lower(starting),
-        FfiConverterOptionString.lower(project),
-        FfiConverterSequenceString.lower(order),
-        FfiConverterSequenceString.lower(pinned),$0
-    )
-})
-}
-/**
  * `alive` says, by the rows' topic indexes, whose agent runs or is declared.
  */
 public func treeLiveAndEnded(rows: [KitTreeRow], alive: [Bool]) -> KitLiveAndEnded  {
@@ -13001,45 +12477,6 @@ public func treeMatching(rows: [KitTreeRow], titles: [String], query: String) ->
         FfiConverterSequenceTypeKitTreeRow.lower(rows),
         FfiConverterSequenceString.lower(titles),
         FfiConverterString.lower(query),$0
-    )
-})
-}
-/**
- * What Mark all as read covers, by ID, each once: every chat, as home lists
- * them with exited chats shown, the Master first.
- */
-public func treeReadAll(topics: [KitTreeTopic], groups: [KitGroup]) -> [String]  {
-    return try!  FfiConverterSequenceString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_tree_read_all(
-        FfiConverterSequenceTypeKitTreeTopic.lower(topics),
-        FfiConverterSequenceTypeKitGroup.lower(groups),$0
-    )
-})
-}
-/**
- * Which chats Mark as Read covers, by ID, each once: each of `chats` with its
- * team at any depth, and each of `projects` as entering it shows it.
- */
-public func treeReadCovers(topics: [KitTreeTopic], groups: [KitGroup], chats: [String], projects: [String]) -> [String]  {
-    return try!  FfiConverterSequenceString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_tree_read_covers(
-        FfiConverterSequenceTypeKitTreeTopic.lower(topics),
-        FfiConverterSequenceTypeKitGroup.lower(groups),
-        FfiConverterSequenceString.lower(chats),
-        FfiConverterSequenceString.lower(projects),$0
-    )
-})
-}
-/**
- * The rows a manual reorder may move `rows[at]` among, by position, itself
- * included: its depth's rows beneath the same manager row, or the section's
- * top rows, with its `band`. Empty when `at` is past the end.
- */
-public func treeSiblings(rows: [KitTreeRow], at: UInt32) -> [UInt32]  {
-    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_tree_siblings(
-        FfiConverterSequenceTypeKitTreeRow.lower(rows),
-        FfiConverterUInt32.lower(at),$0
     )
 })
 }
@@ -13835,25 +13272,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_tool_kind() != 7582) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_tree_arrange() != 27438) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_tree_build() != 54973) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vendetta_kit_checksum_func_tree_live_and_ended() != 62208) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_matching() != 62482) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_tree_read_all() != 10562) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_tree_read_covers() != 11440) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_tree_siblings() != 36546) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_tree_simple() != 50687) {

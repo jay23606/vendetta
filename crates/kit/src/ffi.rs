@@ -3,7 +3,7 @@
 //! into text count UTF-8 bytes.
 use crate::exports::{cue_edit, name_of, strs, wire_name};
 use crate::subtitles::KitCue;
-use crate::tree::{KitTree, KitTreeRow};
+use crate::tree::KitTreeRow;
 use crate::{commands, fold, markdown, mentions};
 
 /// Words and limits both apps show as they are (`constants`).
@@ -736,168 +736,29 @@ pub fn task_order(tasks: Vec<KitTaskKey>) -> Vec<u32> {
         .collect()
 }
 
-/// What the chat list reads of a chat.
-#[derive(uniffi::Record)]
-pub struct KitTreeTopic {
-    pub id: String,
-    pub title: String,
-    pub state: String,
-    pub group: Option<String>,
-    pub master: bool,
-    /// Its managers' chats, oldest first.
-    pub managers: Vec<String>,
-    pub activity: i64,
-    #[uniffi(default = 0)]
-    pub created_ms: i64,
-    pub declared: bool,
-    /// The chat has a `start`: listed whatever its state.
-    #[uniffi(default = false)]
-    pub start: bool,
-    /// It holds unread messages the badge counts: listed even exited.
-    #[uniffi(default = false)]
-    pub unread: bool,
-    /// Where it runs (`place_full`), which the filter matches too.
-    #[uniffi(default = None)]
-    pub place: Option<String>,
-}
-
-/// A project group's ID and the title its section shows.
-#[derive(uniffi::Record)]
-pub struct KitGroup {
-    pub id: String,
-    pub title: String,
-}
-
-fn tree_topics(topics: &[KitTreeTopic]) -> Vec<crate::tree::TreeTopic<'_>> {
-    topics
-        .iter()
-        .map(|t| crate::tree::TreeTopic {
-            id: &t.id,
-            title: &t.title,
-            state: crate::models::AgentState::parse(&t.state),
-            group: t.group.as_deref(),
-            master: t.master,
-            managers: t.managers.iter().map(String::as_str).collect(),
-            activity: t.activity,
-            created_ms: t.created_ms,
-            declared: t.declared,
-            start: t.start,
-            unread: t.unread,
-            place: t.place.as_deref().unwrap_or_default(),
-        })
-        .collect()
-}
-
-/// The chats by project, as the list shows them; `project` keeps one project's
-/// chats and their teams.
-/// `pinned` the owner's pinned agents, as topic IDs: each the first group
-/// of its project's rows, or its team's; each row carries its `band`.
-#[uniffi::export(default(order = [], pinned = []))]
-pub fn tree_build(
-    topics: Vec<KitTreeTopic>,
-    groups: Vec<KitGroup>,
-    filter: String,
-    exited: bool,
-    starting: Vec<String>,
-    project: Option<String>,
-    order: Vec<String>,
-    pinned: Vec<String>,
-) -> KitTree {
-    let list = tree_topics(&topics);
-    let groups: Vec<(&str, &str)> = groups
-        .iter()
-        .map(|g| (g.id.as_str(), g.title.as_str()))
-        .collect();
-    let starting = strs(&starting);
-    let order = strs(&order);
-    let pinned = strs(&pinned);
-    let query = crate::tree::Query {
-        filter: &filter,
-        exited,
-        starting: &starting,
-        project: project.as_deref(),
-        order: &order,
-        pinned: &pinned,
-    };
-    crate::tree::tree(&list, &groups, &query)
-}
-
-/// What Mark all as read covers, by ID, each once: every chat, as home lists
-/// them with exited chats shown, the Master first.
-#[uniffi::export]
-pub fn tree_read_all(topics: Vec<KitTreeTopic>, groups: Vec<KitGroup>) -> Vec<String> {
-    let list = tree_topics(&topics);
-    let groups: Vec<(&str, &str)> = groups
-        .iter()
-        .map(|g| (g.id.as_str(), g.title.as_str()))
-        .collect();
-    crate::tree::read_all(&list, &groups)
-        .into_iter()
-        .map(|i| topics[i].id.clone())
-        .collect()
-}
-
-/// Which chats Mark as Read covers, by ID, each once: each of `chats` with its
-/// team at any depth, and each of `projects` as entering it shows it.
-#[uniffi::export]
-pub fn tree_read_covers(
-    topics: Vec<KitTreeTopic>,
-    groups: Vec<KitGroup>,
-    chats: Vec<String>,
-    projects: Vec<String>,
-) -> Vec<String> {
-    let list = tree_topics(&topics);
-    let groups: Vec<(&str, &str)> = groups
-        .iter()
-        .map(|g| (g.id.as_str(), g.title.as_str()))
-        .collect();
-    crate::tree::read_covers(&list, &groups, &strs(&chats), &strs(&projects))
-        .into_iter()
-        .map(|i| topics[i].id.clone())
-        .collect()
-}
-
-/// The rows a manual reorder may move `rows[at]` among, by position, itself
-/// included: its depth's rows beneath the same manager row, or the section's
-/// top rows, with its `band`. Empty when `at` is past the end.
-#[uniffi::export]
-pub fn tree_siblings(rows: Vec<KitTreeRow>, at: u32) -> Vec<u32> {
-    crate::tree::siblings(&rows, at as usize)
-        .into_iter()
-        .map(|i| i as u32)
-        .collect()
-}
-
-/// Pinned projects first.
-#[uniffi::export]
-pub fn tree_arrange(tree: KitTree, projects: Vec<String>) -> KitTree {
-    crate::tree::arrange(&tree, &strs(&projects))
-}
-
-fn titled(titles: &[String]) -> Vec<crate::tree::TreeTopic<'_>> {
-    titles
-        .iter()
-        .map(|title| crate::tree::TreeTopic {
-            id: "",
-            title,
-            state: crate::models::AgentState::Unknown,
-            group: None,
-            master: false,
-            managers: Vec::new(),
-            activity: 0,
-            created_ms: 0,
-            declared: false,
-            start: false,
-            unread: false,
-            place: "",
-        })
-        .collect()
+/// A chat with only what a tree function reads of it set.
+fn topic(
+    title: &str,
+    state: crate::models::AgentState,
+    activity: i64,
+) -> crate::tree::TreeTopic<'_> {
+    crate::tree::TreeTopic {
+        id: "",
+        title,
+        state,
+        activity,
+        declared: false,
+    }
 }
 
 /// The rows whose titles hold `query`, each team kept whole under a match.
 #[uniffi::export]
 pub fn tree_matching(rows: Vec<KitTreeRow>, titles: Vec<String>, query: String) -> Vec<KitTreeRow> {
-    crate::tree::matching(&rows, &titled(&titles), &query)
+    let topics: Vec<crate::tree::TreeTopic> = titles
+        .iter()
+        .map(|title| topic(title, crate::models::AgentState::Unknown, 0))
+        .collect();
+    crate::tree::matching(&rows, &topics, &query)
 }
 
 /// A project page's teams: the live ones, then those that ended, each whole.
@@ -912,23 +773,13 @@ pub struct KitLiveAndEnded {
 pub fn tree_live_and_ended(rows: Vec<KitTreeRow>, alive: Vec<bool>) -> KitLiveAndEnded {
     let topics: Vec<crate::tree::TreeTopic> = alive
         .iter()
-        .map(|alive| crate::tree::TreeTopic {
-            id: "",
-            title: "",
-            state: if *alive {
+        .map(|alive| {
+            let state = if *alive {
                 crate::models::AgentState::Running
             } else {
                 crate::models::AgentState::Exited
-            },
-            group: None,
-            master: false,
-            managers: Vec::new(),
-            activity: 0,
-            created_ms: 0,
-            declared: false,
-            start: false,
-            unread: false,
-            place: "",
+            };
+            topic("", state, 0)
         })
         .collect();
     let (live, ended) = crate::tree::live_and_ended(&rows, &topics, &[]);
@@ -954,20 +805,7 @@ pub fn tree_simple(
     let topics: Vec<crate::tree::TreeTopic> = activity
         .iter()
         .zip(&states)
-        .map(|(activity, state)| crate::tree::TreeTopic {
-            id: "",
-            title: "",
-            state: crate::models::AgentState::parse(state),
-            group: None,
-            master: false,
-            managers: Vec::new(),
-            activity: *activity,
-            created_ms: 0,
-            declared: false,
-            start: false,
-            unread: false,
-            place: "",
-        })
+        .map(|(activity, state)| topic("", crate::models::AgentState::parse(state), *activity))
         .collect();
     let chats = crate::tree::simple_chats(&rows, &topics);
     let shown_states: Vec<crate::models::AgentState> =

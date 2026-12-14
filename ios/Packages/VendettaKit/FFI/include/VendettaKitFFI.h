@@ -1229,16 +1229,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_tool_call_line(RustBuffer line, RustCallS
 RustBuffer uniffi_vendetta_kit_fn_func_tool_kind(RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_ARRANGE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_ARRANGE
-RustBuffer uniffi_vendetta_kit_fn_func_tree_arrange(RustBuffer tree, RustBuffer projects, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_BUILD
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_BUILD
-RustBuffer uniffi_vendetta_kit_fn_func_tree_build(RustBuffer topics, RustBuffer groups, RustBuffer filter, int8_t exited, RustBuffer starting, RustBuffer project, RustBuffer order, RustBuffer pinned, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_LIVE_AND_ENDED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_LIVE_AND_ENDED
 RustBuffer uniffi_vendetta_kit_fn_func_tree_live_and_ended(RustBuffer rows, RustBuffer alive, RustCallStatus *_Nonnull out_status
@@ -1247,21 +1237,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_tree_live_and_ended(RustBuffer rows, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_MATCHING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_MATCHING
 RustBuffer uniffi_vendetta_kit_fn_func_tree_matching(RustBuffer rows, RustBuffer titles, RustBuffer query, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_READ_ALL
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_READ_ALL
-RustBuffer uniffi_vendetta_kit_fn_func_tree_read_all(RustBuffer topics, RustBuffer groups, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_READ_COVERS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_READ_COVERS
-RustBuffer uniffi_vendetta_kit_fn_func_tree_read_covers(RustBuffer topics, RustBuffer groups, RustBuffer chats, RustBuffer projects, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_SIBLINGS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_SIBLINGS
-RustBuffer uniffi_vendetta_kit_fn_func_tree_siblings(RustBuffer rows, uint32_t at, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TREE_SIMPLE
@@ -2577,18 +2552,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_tool_kind(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_ARRANGE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_ARRANGE
-uint16_t uniffi_vendetta_kit_checksum_func_tree_arrange(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_BUILD
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_BUILD
-uint16_t uniffi_vendetta_kit_checksum_func_tree_build(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_LIVE_AND_ENDED
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_LIVE_AND_ENDED
 uint16_t uniffi_vendetta_kit_checksum_func_tree_live_and_ended(void
@@ -2598,24 +2561,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_tree_live_and_ended(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_MATCHING
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_MATCHING
 uint16_t uniffi_vendetta_kit_checksum_func_tree_matching(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_READ_ALL
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_READ_ALL
-uint16_t uniffi_vendetta_kit_checksum_func_tree_read_all(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_READ_COVERS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_READ_COVERS
-uint16_t uniffi_vendetta_kit_checksum_func_tree_read_covers(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_SIBLINGS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TREE_SIBLINGS
-uint16_t uniffi_vendetta_kit_checksum_func_tree_siblings(void
     
 );
 #endif
