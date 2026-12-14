@@ -139,7 +139,9 @@ final class AudioFileTests: XCTestCase {
         await row.start(model: model, play: true)
         XCTAssertTrue(row.playing)
         let recorder = VoiceRecorder()
-        // The microphone's permission may never be answered here: the pause comes before it.
+        // Never the system's prompt: unanswered, it is recorded as denied when the simulator
+        // shuts down, and the voice UI test then finds the microphone refused. The pause comes before it.
+        recorder.askPermission = { false }
         Task { await recorder.start() }
         await Task.yield()
         XCTAssertFalse(row.playing, "paused as the microphone opens")

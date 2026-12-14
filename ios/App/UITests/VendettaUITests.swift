@@ -202,13 +202,16 @@ final class VendettaUITests: XCTestCase {
     }
 
     func testVoiceRecordingLocksAndCanBeDeleted() {
+        // Asked afresh, whatever an earlier run answered, and allowed here.
+        XCUIApplication().resetAuthorizationStatus(for: .microphone)
         let app = launch()
         XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
         app.buttons["topic-master"].tap()
         let record = app.buttons["record"]
         XCTAssertTrue(record.waitForExistence(timeout: 5))
         addUIInterruptionMonitor(withDescription: "Microphone") { alert in
-            alert.buttons.element(boundBy: 1).tap()
+            let allow = alert.buttons["kTCCServiceMicrophone-allow-button"].firstMatch
+            (allow.exists ? allow : alert.buttons.element(boundBy: 1)).tap()
             return true
         }
         // Hold and slide up to lock; the bar offers Delete and the button sends.
@@ -426,6 +429,10 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(element(app, "card-conv-t-running").waitForExistence(timeout: 5))
         screenshot(app, "dashboard-working")
         app.buttons["Hide muted"].tap()
+        // Projects sits in the phone's bar.
+        app.buttons["ui-button-projects_btn"].tap()
+        XCTAssertTrue(element(app, "ui-row-project:vendetta").waitForExistence(timeout: 5))
+        screenshot(app, "projects")
     }
 
     func testSearchFindsMessages() {
