@@ -76,16 +76,38 @@ extension MockSocket {
     static let projects = [
         "g-mux": "vendetta", "g-shop": "shop", "g-master": "Chats", "g-coach": "peak-coach", "g-groceries": "groceries",
     ]
+    /// The newest prompt and reply each chat was sent since launch, as the worker's peek follows the chat.
+    nonisolated(unsafe) static var said: [String: (owner: JSON?, agent: JSON?)] = [:]
+
+    /// Notes a message the mock sent, so the chat's peek shows it as the worker's would.
+    static func note(_ message: JSON) {
+        guard let topic = message["topic"].string, message["kind"] == "text", message["format"] != "progress",
+            let text = message["text"].string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
+        let owner = message["from"] == "owner"
+        guard owner || message["from"] == "agent" else { return }
+        let line: JSON = ["owner": .bool(owner), "response": false, "text": .string(text), "ts_ms": message["ts"]]
+        if owner { said[topic, default: (nil, nil)].owner = line } else { said[topic, default: (nil, nil)].agent = line }
+    }
+
     /// What each chat last asked and was told, oldest first.
     static func peek(_ topic: String, now: Double) -> [JSON] {
+        let shown = basePeek(topic, now: now)
+        guard let noted = said[topic] else { return shown }
+        let lines = [noted.owner ?? shown.last { $0["owner"] == true }, noted.agent ?? shown.last { $0["owner"] != true }]
+        return lines.compactMap { $0 }.sorted { ($0["ts_ms"].number ?? 0) < ($1["ts_ms"].number ?? 0) }
+    }
+
+    private static func basePeek(_ topic: String, now: Double) -> [JSON] {
         func said(_ owner: Bool, _ text: String, _ minutes: Double, response: Bool = false) -> JSON {
             ["owner": .bool(owner), "response": .bool(response), "text": .string(text), "ts_ms": .number(now - minutes * 60_000)]
         }
         switch topic {
         case "t-coach":
+            // As its chat history (MockWorld) ends: the set sent, then the running rest timer.
             return [
-                said(true, "Bench press: 60 kg × 8, 8, 7", 7),
-                said(false, "Logged 3 sets. The last one slowed down, so rest the full 90 seconds before set 4.", 6),
+                ["owner": true, "response": false, "text": "Bench press: 60 kg × 8, 8, 7", "ts_ms": .number(base + 3 * 60_000)],
+                ["owner": false, "response": false, "text": restTimer()["text"], "ts_ms": restTimer()["ts"]],
             ]
         case "t-running":
             return [

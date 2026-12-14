@@ -145,6 +145,9 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
     /// Each recording's number; a start that finds another has begun since drops its own.
     @ObservationIgnored private var attempt = 0
     @ObservationIgnored private var ticks = 0
+    /// Asks for the microphone. A unit test answers itself: an unanswered prompt in the test
+    /// host is recorded as denied once the simulator shuts down, for every later run.
+    @ObservationIgnored var askPermission: @Sendable () async -> Bool = { await AVAudioApplication.requestRecordPermission() }
 
     /// A started recorder, handed from the audio queue to the main actor.
     private struct Started: @unchecked Sendable {
@@ -171,7 +174,7 @@ final class VoiceRecorder: NSObject, AVAudioRecorderDelegate {
         guard phase == .starting else { return true }
         let attempt = attempt
         let current = { attempt == self.attempt && self.phase == .starting }
-        guard await AVAudioApplication.requestRecordPermission() else {
+        guard await askPermission() else {
             if current() { reset() }
             return false
         }

@@ -146,6 +146,17 @@ struct PluginPageScreen: View {
                     ToolbarItem(placement: .topBarLeading) { WideTitle(header: header.node) }
                     ToolbarItem(placement: .topBarTrailing) { trailing(data, header.node) }
                 }
+                // A phone's page of lanes has no header of its own: its buttons meant for a phone
+                // (the Overview's Projects) sit in the bar, as icons where they have one.
+                if let data, let header, !wide, data.first("lanes") != nil {
+                    ForEach(PhoneHeader.buttons(data, header.node), id: \.self) { key in
+                        ToolbarItem(placement: .topBarTrailing) {
+                            UiButton(node: data.nodes[key] ?? .null, key: key, plugin: plugin, page: page, bar: true, iconOnly: true) {
+                                filter.wrappedValue = filter.wrappedValue.adding($0)
+                            }
+                        }
+                    }
+                }
                 if !wide, bar != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -263,13 +274,18 @@ struct PhoneHeader: View {
     /// The page's query, where the header has a search field and the bar has none.
     var query: Binding<String>? = nil
 
-    var body: some View {
-        let title = query == nil ? "" : (header["title"].string ?? data.title)
-        let subtitle = header["subtitle"].string ?? ""
-        let buttons = data.keys(header, "trailing").filter { key in
+    /// The header's trailing buttons meant for a phone: not the wide layout's alone, nor a way back.
+    static func buttons(_ data: UiPage, _ header: JSON) -> [String] {
+        data.keys(header, "trailing").filter { key in
             let node = data.nodes[key] ?? .null
             return node["kind"] == "button" && UiPage.drawable(node) && node["show"] != "wide" && node["back"] != true
         }
+    }
+
+    var body: some View {
+        let title = query == nil ? "" : (header["title"].string ?? data.title)
+        let subtitle = header["subtitle"].string ?? ""
+        let buttons = Self.buttons(data, header)
         let search = header["search"] == true ? query : nil
         if !title.isEmpty || !subtitle.isEmpty || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -1083,6 +1099,8 @@ struct UiButton: View {
     var page: String
     /// Drawn in the navigation bar, whose own button styles would stretch it.
     var bar = false
+    /// In the bar beside its icon buttons (Filter): its icon alone, as they are, where it has one.
+    var iconOnly = false
     var filter: ([String: [String]]) -> Void = { _ in }
     @State private var confirming = false
     @State private var asking: UiAsking?
@@ -1090,39 +1108,48 @@ struct UiButton: View {
     var body: some View {
         let label = node["label"].string ?? ""
         let style = node["style"].string ?? "secondary"
-        Button {
-            if let ask = UiAsk(node["ask"]) {
-                asking = UiAsking(ask: ask)
-            } else if node["confirm"].string != nil {
-                confirming = true
+        let symbol = node["icon"]["symbol"].string
+        Group {
+            if iconOnly, let symbol {
+                Button(action: press) { Image(systemName: UiSymbol.system(symbol)) }
             } else {
-                run()
-            }
-        } label: {
-            HStack(spacing: 5) {
-                if let symbol = node["icon"]["symbol"].string, style != "primary" {
-                    Image(systemName: UiSymbol.system(symbol)).imageScale(.small)
+                Button(action: press) {
+                    HStack(spacing: 5) {
+                        if let symbol, style != "primary" {
+                            Image(systemName: UiSymbol.system(symbol)).imageScale(.small)
+                        }
+                        Text(label).lineLimit(1)
+                    }
+                    .font(Quiet.Fonts.rowSecondary.weight(style == "primary" ? .semibold : .regular))
+                    .foregroundStyle(style == "primary" ? Quiet.paper : Quiet.ink)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(style == "primary" ? Quiet.ink : Color.clear, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
+                            .strokeBorder(style == "secondary" ? Quiet.rule2 : Color.clear))
+                    .contentShape(Rectangle())
                 }
-                Text(label).lineLimit(1)
+                .buttonStyle(.plain)
             }
-            .font(Quiet.Fonts.rowSecondary.weight(style == "primary" ? .semibold : .regular))
-            .foregroundStyle(style == "primary" ? Quiet.paper : Quiet.ink)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .background(style == "primary" ? Quiet.ink : Color.clear, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
-                    .strokeBorder(style == "secondary" ? Quiet.rule2 : Color.clear))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(node["label"].string ?? label)
+        .accessibilityLabel(label)
         .accessibilityIdentifier("ui-button-\(key)")
         .confirmationDialog(node["confirm"].string ?? "", isPresented: $confirming, titleVisibility: .visible) {
             Button(label) { run() }
         }
         .uiAsk($asking) { choice, _, context in
             Task { await model.uiChoice(choice, plugin: plugin, node: key, page: page, context: context) }
+        }
+    }
+
+    private func press() {
+        if let ask = UiAsk(node["ask"]) {
+            asking = UiAsking(ask: ask)
+        } else if node["confirm"].string != nil {
+            confirming = true
+        } else {
+            run()
         }
     }
 

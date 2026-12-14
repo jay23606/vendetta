@@ -151,6 +151,31 @@ extension Array where Element == Topic {
 public struct Tree: Equatable, Sendable {
     public var master: Topic?
     public var sections: [TreeSection]
+
+    /// Each chat once across the list: a top-level row whose chat shows beneath a manager
+    /// in another section leaves its own section, with any team beneath it there. A section
+    /// left empty goes only with `dropEmpty`, as while searching; otherwise its project stays listed.
+    public func once(dropEmpty: Bool = false) -> Tree {
+        let nested = sections.map { Set($0.rows.flatMap(\.members).map(\.id)) }
+        var changed = false
+        var kept: [TreeSection] = []
+        for (index, section) in sections.enumerated() {
+            let rows = section.rows.filter { row in
+                !nested.indices.contains { $0 != index && nested[$0].contains(row.id) }
+            }
+            guard rows.count != section.rows.count else {
+                kept.append(section)
+                continue
+            }
+            changed = true
+            if dropEmpty && rows.isEmpty { continue }
+            var trimmed = section
+            trimmed.rows = rows
+            kept.append(trimmed)
+        }
+        guard changed else { return self }
+        return Tree(master: master, sections: kept)
+    }
 }
 
 public struct SearchHit: Equatable, Sendable, Identifiable {

@@ -115,6 +115,31 @@ extension AppModelTests {
         XCTAssertEqual(model.uiFilter("dashboard", "overview"), UiFilter())
     }
 
+    /// A phone's Overview has no header of its own: Projects goes in the bar, New agent (wide only) does not.
+    func testAPhonesOverviewBarOpensProjects() async throws {
+        let model = try await pageModel()
+        let page = try page(model)
+        let head = try XCTUnwrap(page.first("header")?.node)
+        XCTAssertNotNil(page.first("lanes"))
+        XCTAssertEqual(PhoneHeader.buttons(page, head), ["projects_btn"])
+        model.follow(try XCTUnwrap(UiOn(page.nodes["projects_btn"]?["on"] ?? .null)), plugin: "dashboard")
+        XCTAssertEqual(model.current, .plugin(plugin: "dashboard", page: "projects"))
+    }
+
+    /// A card's line and its Read More come from the same reply: the overview's peek follows the chat.
+    func testACardsPeekIsItsChatsNewestReply() async throws {
+        let model = try await pageModel()
+        let coach = try XCTUnwrap(try page(model).agents["agent:conv-t-coach"])
+        let newest = try XCTUnwrap(model.state.messages["t-coach"]?.last { $0.from == .agent && $0.kind == .text && !$0.text.isEmpty })
+        XCTAssertEqual(coach.peek?.last { !$0.owner }?.text, newest.text)
+        // A reply sent later moves both.
+        model.send(text: "Overhead press: 40 kg × 8", topic: "t-coach")
+        let moved = await wait {
+            (try? self.page(model).agents["agent:conv-t-coach"]?.peek?.last { !$0.owner }?.text) == "Logged: **Overhead press: 40 kg × 8**. Rest 90 seconds; I'll ping you when it's time."
+        }
+        XCTAssertTrue(moved, "the peek follows the coach's reply")
+    }
+
     func testTeamBadgesComeFromTheChatsAndShowTeamNarrowsToTheWholeTeam() async throws {
         let model = try await pageModel()
         XCTAssertEqual(TeamBadge.of("t-x2", in: model.listing.topics), .manages(3))

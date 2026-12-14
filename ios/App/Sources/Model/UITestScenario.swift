@@ -2258,6 +2258,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         seq += 1
         object["seq"] = .number(Double(seq))
         push(.object(object))
+        if object["type"]?.string == "message", let message = object["message"] { Self.note(message) }
         // As the server: a chat made, changed, or gone may move the list.
         if ["topic", "topic_deleted", "group"].contains(object["type"]?.string ?? "") { pushList() }
         // The dashboard plugin rereads as the worker's events reach it.
