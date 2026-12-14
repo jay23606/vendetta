@@ -1,6 +1,6 @@
 // The usage plugin's Usage page in headless Chromium at desktop and phone sizes:
-// navigation, provider cards & meters, shared logins, top consumers, live refresh,
-// and screenshot captures under shots/.
+// navigation, one card per login in a responsive grid, meter warning colour,
+// live refresh, and screenshot captures under shots/.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,44 +30,51 @@ async function openUsage(page: Page, desktop: boolean) {
   await expect(usage(page).getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
 }
 
-test("desktop Usage shows all providers, shared logins, top consumers, filters, and captures screenshot", async ({ page }) => {
+test("desktop Usage lays out one card per login in a grid, refreshes, and captures screenshot", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   await openUsage(page, true);
 
   const main = usage(page);
-  await expect(main.getByRole("region", { name: "Claude" })).toContainText("Owner · Max 20x");
-  await expect(main.getByRole("region", { name: "Antigravity" })).toContainText("Gemini Models");
-  await expect(main.getByRole("region", { name: "Codex" })).toContainText("Pro plan · Unlimited credits");
-  await expect(main.getByRole("region", { name: "omp" })).toContainText("Claude (Max)");
-  await expect(main.getByRole("region", { name: "Shared logins" })).toContainText("Ana · garden");
-  await expect(main.getByRole("region", { name: "Top consumers" })).toContainText("Build usage plugin");
+  await expect(main).toContainText("As of 10:00");
+  await expect(main.locator(".ui-grid > .ui-section.is-card")).toHaveCount(5);
+  await expect(main.getByRole("region", { name: "Owner · Max 20x" })).toContainText("Weekly · Opus");
+  await expect(main.getByRole("region", { name: "Coordinator · Max 5x" }).locator(".ui-meter.is-ask")).toHaveCount(1);
+  await expect(main.getByRole("region", { name: "Coordinator · Max 5x" })).not.toHaveClass(/\bis-ask\b/);
+  await expect(main.getByRole("region", { name: "Antigravity" })).toContainText("Gemini Models · 5-hour");
+  await expect(main.getByRole("region", { name: "Codex · Pro" })).toContainText("38%");
+  await expect(main.getByRole("region", { name: "Claude · Max" })).toContainText("42%");
+  await expect(main.getByRole("toolbar")).toHaveCount(0);
+  await expect(main.getByRole("searchbox")).toHaveCount(0);
 
   await settled(page);
+  const xs = await main.locator(".ui-grid > .ui-section.is-card").evaluateAll((els) =>
+    [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().x)))],
+  );
+  expect(xs.length).toBeGreaterThan(1);
+
   if (process.env.USAGE_SHOTS) {
     mkdirSync(SHOTS_DIR, { recursive: true });
     await page.screenshot({ path: resolve(SHOTS_DIR, "usage-desktop.png") });
   }
-
-  await main.getByRole("toolbar", { name: "Filters" }).getByRole("button", { name: "Claude Claude" }).click();
-  await expect(main.getByRole("region", { name: "Antigravity" })).toHaveCount(0);
-  await main.getByRole("toolbar", { name: "Filters" }).getByRole("button", { name: "Claude Claude" }).click();
-  await expect(main.getByRole("region", { name: "Antigravity" })).toBeVisible();
 
   await main.getByRole("button", { name: "Refresh" }).click();
   await expect(page.locator(".toast")).toHaveText("Refreshing");
   await expect(main).toContainText("Updated just now");
 });
 
-test("phone Usage stacks cleanly without sideways overflow and captures screenshot", async ({ page }) => {
+test("phone Usage stacks login cards in one column without sideways overflow and captures screenshot", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openUsage(page, false);
 
   const main = usage(page);
-  await expect(main.getByRole("region", { name: "Claude" })).toBeVisible();
-  await expect(main.getByRole("region", { name: "Shared logins" })).toContainText("Ana · garden");
-  await expect(main.getByRole("region", { name: "Top consumers" })).toContainText("Build usage plugin");
+  await expect(main.locator(".ui-grid > .ui-section.is-card")).toHaveCount(5);
+  await expect(main.getByRole("region", { name: "Owner · Max 20x" })).toBeVisible();
 
   await settled(page);
+  const xs = await main.locator(".ui-grid > .ui-section.is-card").evaluateAll((els) =>
+    [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().x)))],
+  );
+  expect(xs).toHaveLength(1);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
@@ -75,7 +82,4 @@ test("phone Usage stacks cleanly without sideways overflow and captures screensh
     mkdirSync(SHOTS_DIR, { recursive: true });
     await page.screenshot({ path: resolve(SHOTS_DIR, "usage-phone.png") });
   }
-
-  await main.locator(".ui-row", { hasText: "Build usage plugin" }).click();
-  await expect(page).toHaveURL(/#\/topic\/t1$/);
 });

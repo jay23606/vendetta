@@ -1,24 +1,17 @@
 {
   "nodes": {
-    "consumers:empty": {
+    "empty": {
       "kind": "empty",
-      "text": "Start or message an agent to track live context and token consumption.",
-      "title": "No agent usage recorded today"
+      "text": "Claude, Antigravity, Codex, and omp limits appear here once a session or local cache reports them.",
+      "title": "No usage recorded yet"
     },
     "head": {
       "kind": "header",
-      "search": true,
-      "search_label": "Search agents, projects, accounts",
       "subtitle": "As of 10:00",
       "title": "Usage",
       "trailing": [
         "refresh"
       ]
-    },
-    "notices": {
-      "children": [],
-      "kind": "list",
-      "style": "notices"
     },
     "refresh": {
       "kind": "button",
@@ -28,20 +21,11 @@
       },
       "style": "secondary"
     },
-    "sec:consumers": {
-      "children": [
-        "consumers:empty"
-      ],
-      "kind": "section",
-      "subtitle": "0 live · 0 today",
-      "title": "Top consumers"
-    },
     "top": {
       "axis": "column",
       "children": [
         "head",
-        "notices",
-        "sec:consumers"
+        "empty"
       ],
       "kind": "stack"
     }

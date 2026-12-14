@@ -866,14 +866,23 @@ impl View {
             "sections" => self.draw_column(buf, area, node, look),
             "section" => {
                 let title = Rect { height: 1, ..area };
-                render(
-                    buf,
-                    Paragraph::new(Line::styled(
+                let provider = text(&node["provider"]);
+                let line = if provider.is_empty() {
+                    Line::styled(
                         text(&node["title"]).to_owned(),
                         Style::default().fg(FG).bold(),
-                    )),
-                    title,
-                );
+                    )
+                } else {
+                    let (badge, color) = look.icons.badge(provider);
+                    Line::from(vec![
+                        Span::styled(format!("{badge} "), Style::default().fg(color)),
+                        Span::styled(
+                            text(&node["title"]).to_owned(),
+                            Style::default().fg(FG).bold(),
+                        ),
+                    ])
+                };
+                render(buf, Paragraph::new(line), title);
                 let rest = Rect {
                     y: area.y + 1,
                     height: area.height.saturating_sub(1),

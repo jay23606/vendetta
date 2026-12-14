@@ -1,6 +1,5 @@
-//! The Usage page (docs/usage.md): shows every provider's limits and quotas
-//! (Claude, Antigravity, Codex, omp), proxy login shares per person/sandbox, and
-//! top agent consumers now and today grouped by project and team.
+//! The Usage page (docs/usage.md): shows one card per provider login with
+//! its rate-limit windows as meters (Claude, Antigravity, Codex, omp).
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -30,7 +29,7 @@ fn recheck_every() -> Duration {
     vendetta_protocol::timer("USAGE_RECHECK", Duration::from_secs(60))
 }
 
-/// The apps' Usage page: provider limits, quotas, shared login shares, and top token consumers.
+/// The apps' Usage page: limits and quotas per login.
 #[derive(Default, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Settings {
@@ -80,6 +79,7 @@ impl Wake {
 struct SharedState {
     snapshot: Mutex<Option<model::UsageSnapshot>>,
     changed: AtomicBool,
+    force_publish: AtomicBool,
 }
 
 impl Default for SharedState {
@@ -87,6 +87,7 @@ impl Default for SharedState {
         Self {
             snapshot: Mutex::new(None),
             changed: AtomicBool::new(false),
+            force_publish: AtomicBool::new(false),
         }
     }
 }
@@ -116,7 +117,7 @@ fn collector_loop(reads: Client, wake: Arc<Wake>, shared: Arc<SharedState>) {
             && agy_retries < AGY_MAX_RETRIES
             && last_agy_check.elapsed() >= AGY_RETRY_WAIT;
         let scope = if let Some(scope) = woken {
-            if scope.harnesses || (scope.agents && scope.people && scope.proxy) {
+            if scope.harnesses || (scope.agents && scope.people) {
                 agy_retries = 0;
             }
             Some(scope)
@@ -163,8 +164,8 @@ fn collector_loop(reads: Client, wake: Arc<Wake>, shared: Arc<SharedState>) {
     }
 }
 
-fn next_page(snapshot: &model::UsageSnapshot, published: &Published) -> Option<Value> {
-    if let Some(prev) = &published.page {
+fn next_page(snapshot: &model::UsageSnapshot, published: &Published, force: bool) -> Option<Value> {
+    if !force && let Some(prev) = &published.page {
         let mut probe_snap = snapshot.clone();
         probe_snap.as_of_ms = published.as_of_ms;
         if page::build(&probe_snap, published.as_of_ms) == *prev {
@@ -179,8 +180,9 @@ fn publish(
     client: &Client,
     snapshot: &model::UsageSnapshot,
     published: &mut Published,
+    force: bool,
 ) -> Result<()> {
-    if let Some(built) = next_page(snapshot, published) {
+    if let Some(built) = next_page(snapshot, published, force) {
         client.call_timeout("ui_set_page", built.clone(), CALL_TIME)?;
         published.page = Some(built);
         published.as_of_ms = snapshot.as_of_ms;
@@ -197,29 +199,20 @@ fn publish(
 
 fn event_scope(event: &Event) -> collect::CollectScope {
     match event {
-        Event::Agents | Event::History | Event::Teams | Event::Projects => collect::CollectScope {
-            agents: true,
-            ..Default::default()
-        },
+        Event::Agents | Event::Sandboxes | Event::ProxyTargets | Event::Coordinator => {
+            collect::CollectScope {
+                agents: true,
+                ..Default::default()
+            }
+        }
         Event::Harnesses => collect::CollectScope {
             harnesses: true,
             agents: true,
             agy_quota: true,
             ..Default::default()
         },
-        Event::People | Event::Sharing => collect::CollectScope {
+        Event::People => collect::CollectScope {
             people: true,
-            proxy: true,
-            ..Default::default()
-        },
-        Event::Sandboxes => collect::CollectScope {
-            agents: true,
-            people: true,
-            proxy: true,
-            ..Default::default()
-        },
-        Event::ProxyTargets | Event::Coordinator => collect::CollectScope {
-            proxy: true,
             ..Default::default()
         },
         Event::Resync => collect::CollectScope::all(),
@@ -227,7 +220,7 @@ fn event_scope(event: &Event) -> collect::CollectScope {
     }
 }
 
-fn handle_event(client: &Client, event: Event) -> collect::CollectScope {
+fn handle_event(client: &Client, event: Event, shared: &SharedState) -> collect::CollectScope {
     if let Event::UiCall { call, plugin } = &event
         && plugin == ID
     {
@@ -235,6 +228,7 @@ fn handle_event(client: &Client, event: Event) -> collect::CollectScope {
             let mut scope = collect::CollectScope::default();
             let reply = match taken["action"].as_str() {
                 Some("refresh") => {
+                    shared.force_publish.store(true, Ordering::Release);
                     scope = collect::CollectScope::all();
                     json!({"call": call, "result": {"notice": "Refreshing"}})
                 }
@@ -260,12 +254,8 @@ fn run() -> Result<()> {
     let client = Client::from_env(ID)?;
     client.subscribe(&[
         Topic::Agents,
-        Topic::History,
-        Topic::Teams,
-        Topic::Projects,
-        Topic::Proxy,
         Topic::People,
-        Topic::Sharing,
+        Topic::Proxy,
         Topic::Sandboxes,
         Topic::Coordinator,
         Topic::Harnesses,
@@ -293,7 +283,7 @@ fn run() -> Result<()> {
         initial.as_of_ms,
     );
     let mut published = Published::default();
-    publish(&client, &initial, &mut published)?;
+    publish(&client, &initial, &mut published, false)?;
     client.call("report_health", json!({"state": "running"}))?;
 
     {
@@ -310,14 +300,15 @@ fn run() -> Result<()> {
         if let Some(first) = client.next_event(Duration::from_millis(250))? {
             let mut scope = collect::CollectScope::default();
             for event in std::iter::once(first).chain(client.drain_events()?) {
-                scope.merge(handle_event(&client, event));
+                scope.merge(handle_event(&client, event, &shared));
             }
             wake.trigger(scope);
         }
         if shared.changed.swap(false, Ordering::AcqRel) {
             let snapshot = shared.snapshot.lock().unwrap().clone();
+            let force = shared.force_publish.swap(false, Ordering::AcqRel);
             if let Some(snapshot) = snapshot {
-                publish(&client, &snapshot, &mut published)?;
+                publish(&client, &snapshot, &mut published, force)?;
             }
         }
     }
@@ -337,13 +328,15 @@ mod tests {
     }
 
     #[test]
-    fn event_scopes_ignore_transcripts_and_isolate_people_and_proxy() {
+    fn event_scopes_ignore_transcripts_and_history_and_trigger_on_login_sources() {
         assert!(
             !event_scope(&Event::Transcript {
                 process_key: "p1".into()
             })
             .any()
         );
+        assert!(!event_scope(&Event::History).any());
+        assert!(!event_scope(&Event::Teams).any());
         assert_eq!(
             event_scope(&Event::Agents),
             collect::CollectScope {
@@ -355,21 +348,13 @@ mod tests {
             event_scope(&Event::People),
             collect::CollectScope {
                 people: true,
-                proxy: true,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            event_scope(&Event::ProxyTargets),
-            collect::CollectScope {
-                proxy: true,
                 ..Default::default()
             }
         );
         assert_eq!(
             event_scope(&Event::Coordinator),
             collect::CollectScope {
-                proxy: true,
+                agents: true,
                 ..Default::default()
             }
         );
@@ -377,23 +362,22 @@ mod tests {
     }
 
     #[test]
-    fn next_page_skips_unchanged_and_sub_rounding_token_deltas() {
+    fn next_page_skips_unchanged_time_ticks_unless_forced_or_quota_changed() {
         let mut snap = page::tests::sample_snapshot();
         let mut published = Published::default();
-        let first = next_page(&snap, &published).expect("initial page publishes");
+        let first = next_page(&snap, &published, false).expect("initial page publishes");
         published.page = Some(first);
         published.as_of_ms = snap.as_of_ms;
 
-        // Advancing time without changing content does not republish.
+        // Advancing time without changing quota values does not republish.
         snap.as_of_ms += 120_000;
-        assert!(next_page(&snap, &published).is_none());
+        assert!(next_page(&snap, &published, false).is_none());
 
-        // Small token increment within the same rounded 1k bucket does not republish.
-        snap.agents[1].session.as_mut().unwrap().input += 50;
-        assert!(next_page(&snap, &published).is_none());
+        // Forced refresh republishes with the updated timestamp.
+        assert!(next_page(&snap, &published, true).is_some());
 
-        // Crossing a rounded bucket publishes with the new timestamp.
-        snap.agents[1].session.as_mut().unwrap().input += 5_000;
-        assert!(next_page(&snap, &published).is_some());
+        // Quota percentage change republishes even without force.
+        snap.claude_accounts[0].limits[0].used_percent = 50.0;
+        assert!(next_page(&snap, &published, false).is_some());
     }
 }

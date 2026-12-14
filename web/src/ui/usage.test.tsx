@@ -1,7 +1,6 @@
 // The usage plugin's Usage page against the fixture snapshots: nav badge and
-// status, Claude / Antigravity / Codex / omp quotas, shared logins per person,
-// top consumer leaderboard and project/team rows, filters, Refresh, empty state,
-// and narrow table column hiding.
+// status, one login card per account/provider with window meters, meter-only
+// warning tone, Refresh, empty state, and absence of removed sections.
 import { describe, expect, test } from "vitest";
 import { all, mock, openApp, screen, waitFor, within } from "../test/app";
 
@@ -33,7 +32,7 @@ async function openUsage(width: number, height: number, extra = "") {
   const app = await openApp("#/", { width, height });
   await mock(`/usage?on=1${extra}`);
   window.location.hash = "#/p/usage/usage";
-  await waitFor(() => usage().getByRole("region", { name: "Claude" }));
+  await waitFor(() => usage().getByRole("region", { name: "Owner · Max 20x" }));
   return app;
 }
 
@@ -44,84 +43,52 @@ for (const size of [
   describe(size.name, () => {
     const narrow = size.name === "narrow";
 
-    test(`shows all providers, shared logins, and top consumers with phone column hiding (${size.name})`, async () => {
-      const { user } = await openUsage(size.width, size.height);
+    test(`shows one card per login with window meters (${size.name})`, async () => {
+      await openUsage(size.width, size.height);
 
       if (!narrow) {
         await waitFor(() => expect(navStatus().textContent?.trim()).toBe("84%"));
         expect(navStatus()).toHaveClass("is-ask");
       }
 
-      const claude = usage().getByRole("region", { name: "Claude" });
-      expect(claude).toHaveTextContent("Owner · Max 20x");
-      expect(claude).toHaveTextContent("Coordinator · Max 5x");
-      expect(claude).toHaveTextContent("Shared proxy logins");
-      expect(claude).toHaveTextContent("This worker");
+      const cards = all(".ui-grid > .ui-section.is-card", usageEl());
+      expect(cards).toHaveLength(5);
+
+      const owner = usage().getByRole("region", { name: "Owner · Max 20x" });
+      expect(owner).not.toHaveClass("is-ask");
+      expect(owner).toHaveTextContent("5-hour");
+      expect(owner).toHaveTextContent("42%");
+      expect(owner).toHaveTextContent("Weekly");
+      expect(owner).toHaveTextContent("68%");
+      expect(owner).toHaveTextContent("Weekly · Opus");
+      expect(owner).toHaveTextContent("31%");
+
+      const coordinator = usage().getByRole("region", { name: "Coordinator · Max 5x" });
+      expect(coordinator).not.toHaveClass("is-ask");
+      expect(coordinator).toHaveTextContent("5-hour");
+      expect(coordinator).toHaveTextContent("84%");
+      const warnMeters = all(".ui-meter.is-ask", coordinator);
+      expect(warnMeters).toHaveLength(1);
+      expect(warnMeters[0]).toHaveTextContent("84%");
 
       const agy = usage().getByRole("region", { name: "Antigravity" });
-      expect(agy).toHaveTextContent("Gemini Models");
-      expect(agy).toHaveTextContent("Claude and GPT models");
-      expect(agy).toHaveTextContent("Gemini 4 Neon");
+      expect(agy).toHaveTextContent("Gemini Models · 5-hour");
+      expect(agy).toHaveTextContent("Claude and GPT models · Weekly");
 
-      const codex = usage().getByRole("region", { name: "Codex" });
-      expect(codex).toHaveTextContent("Pro plan · Unlimited credits");
+      const codex = usage().getByRole("region", { name: "Codex · Pro" });
+      expect(codex).toHaveTextContent("22%");
+      expect(codex).toHaveTextContent("38%");
 
-      const omp = usage().getByRole("region", { name: "omp" });
-      expect(omp).toHaveTextContent("Claude (Max) · 5-hour");
+      const omp = usage().getByRole("region", { name: "Claude · Max" });
+      expect(omp).toHaveTextContent("5-hour");
+      expect(omp).toHaveTextContent("42%");
 
-      const shares = usage().getByRole("region", { name: "Shared logins" });
-      expect(shares).toHaveTextContent("Ana · garden");
-      expect(shares).toHaveTextContent("73%");
-      expect(shares).toHaveTextContent("groceries");
-      expect(shares).toHaveTextContent("Milo");
-
-      const consumers = usage().getByRole("region", { name: "Top consumers" });
-      expect(consumers).toHaveTextContent("Build usage plugin");
-      expect(consumers).toHaveTextContent("Team: Master");
-      expect(consumers).toHaveTextContent("Billing reconciliation");
-
-      const shareHeaders = all(".ui-table th", shares).map((el) => el.textContent?.trim());
-      if (narrow) {
-        expect(shareHeaders).toEqual(["Person / Target", "Tokens", "Share"]);
-      } else {
-        expect(shareHeaders).toEqual(["Person / Target", "Login", "State", "Reqs", "Tokens", "Share", "Last used"]);
-      }
-
-      const topRow = all(".ui-row", consumers).find((el) => el.textContent?.includes("Build usage plugin"));
-      expect(topRow).toBeDefined();
-      await user.click(topRow!);
-      await waitFor(() => expect(window.location.hash).toBe("#/topic/t1"));
-    });
-
-    test(`filters providers and searches agents (${size.name})`, async () => {
-      const { user } = await openUsage(size.width, size.height);
-
-      if (narrow) {
-        await user.click(usage().getByRole("button", { name: "Filter" }));
-        const filter = () => within(screen.getByRole("dialog", { name: "Filter" }));
-        await user.click(await waitFor(() => filter().getByRole("button", { name: "Claude Claude" })));
-        await user.click(filter().getByRole("button", { name: "Close" }));
-      } else {
-        await user.click(within(usage().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "Claude Claude" }));
-      }
-
-      await waitFor(() => expect(usage().queryByRole("region", { name: "Antigravity" })).toBeNull());
-      expect(usage().getByRole("region", { name: "Claude" })).toBeInTheDocument();
-
-      // Clear provider filter then search by project/model name.
-      if (narrow) {
-        await user.click(usage().getByRole("button", { name: "Filter" }));
-        const filter = () => within(screen.getByRole("dialog", { name: "Filter" }));
-        await user.click(await waitFor(() => filter().getByRole("button", { name: "Claude Claude" })));
-        await user.click(filter().getByRole("button", { name: "Close" }));
-      } else {
-        await user.click(within(usage().getByRole("toolbar", { name: "Filters" })).getByRole("button", { name: "Claude Claude" }));
-      }
-
-      await user.type(usage().getByRole("searchbox", { name: "Search agents, projects, accounts" }), "Billing");
-      await waitFor(() => expect(all(".ui-row", usage().getByRole("region", { name: "vendetta" }))).toHaveLength(0));
-      expect(within(usage().getByRole("region", { name: "vendetta" })).queryByText("Fix HUD resize")).toBeNull();
-      expect(usage().getByRole("region", { name: "billing" })).toHaveTextContent("Billing reconciliation");
+      expect(usageEl()).toHaveTextContent("As of 10:00");
+      expect(usageEl()).not.toHaveTextContent("Shared logins");
+      expect(usageEl()).not.toHaveTextContent("Top consumers");
+      expect(usageEl()).not.toHaveTextContent("tokens today");
+      expect(usage().queryByRole("toolbar")).toBeNull();
+      expect(usage().queryByRole("searchbox")).toBeNull();
     });
 
     if (!narrow) {
@@ -134,7 +101,7 @@ for (const size of [
         await waitFor(() => expect(usageEl()).toHaveTextContent("Updated just now"));
 
         await mock("/usage?variant=empty");
-        await waitFor(() => expect(usage().getByText("No agent usage recorded today")).toBeInTheDocument());
+        await waitFor(() => expect(usage().getByText("No usage recorded yet")).toBeInTheDocument());
         await waitFor(() => expect(navItem().querySelector(".nav-item__status")).toBeNull());
 
         await mock("/usage?on=0");

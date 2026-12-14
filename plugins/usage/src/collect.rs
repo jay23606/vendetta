@@ -1,16 +1,14 @@
-//! Data collection for the Usage plugin: reads worker state (`list_agents`,
-//! `list_history`, `teams`, `agent_info`, `harnesses`, `harness_call`,
-//! `claude_login`, `people_overview`) and local non-secret caches
-//! (`.claude.json`, `omp-limits.json`). Never reads, stores, or prints tokens,
-//! credentials, email addresses, or prompts.
+//! Data collection for the Usage plugin: reads worker state (`harnesses`,
+//! `harness_call`, `list_agents`, `agent_info` for distinct login probes, and
+//! `people_overview` only when a login belongs to a person) alongside local
+//! non-secret caches (`.claude.json`, `omp-limits.json`). Never reads, stores,
+//! or prints tokens, credentials, email addresses, or prompts.
 
 use crate::format;
 use crate::model::{
-    AccountSource, AgentConsumer, AgyTier, AgyUsage, ClaudeAccount, CodexUsage, ContextSummary,
-    LimitWindow, LoginShare, OmpAccount, ProxySourceStatus, SourceState, TokenTotals,
-    UsageSnapshot,
+    AccountSource, AgyTier, AgyUsage, ClaudeAccount, CodexUsage, LimitWindow, OmpAccount,
+    SourceState, UsageSnapshot,
 };
-use chrono::{Local, TimeZone};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -24,8 +22,7 @@ use vendetta_protocol::Client;
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const INFO_CALL_TIMEOUT: Duration = Duration::from_secs(4);
 const INFO_BUDGET: Duration = Duration::from_secs(12);
-const MAX_INFO_CACHE: usize = 256;
-const MAX_AGENTS_INFO: usize = 48;
+const MAX_LOGIN_PROBES: usize = 12;
 const MAX_CLAUDE_JSON_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Which worker data sources to re-read on a wake or backstop tick.
@@ -33,7 +30,6 @@ const MAX_CLAUDE_JSON_BYTES: u64 = 16 * 1024 * 1024;
 pub struct CollectScope {
     pub agents: bool,
     pub people: bool,
-    pub proxy: bool,
     pub harnesses: bool,
     pub agy_quota: bool,
 }
@@ -43,35 +39,29 @@ impl CollectScope {
         Self {
             agents: true,
             people: true,
-            proxy: true,
             harnesses: true,
             agy_quota: true,
         }
     }
 
     pub fn any(self) -> bool {
-        self.agents || self.people || self.proxy || self.harnesses || self.agy_quota
+        self.agents || self.people || self.harnesses || self.agy_quota
     }
 
     pub fn merge(&mut self, other: Self) {
         self.agents |= other.agents;
         self.people |= other.people;
-        self.proxy |= other.proxy;
         self.harnesses |= other.harnesses;
         self.agy_quota |= other.agy_quota;
     }
 }
 
-/// Cached worker responses and `agent_info` across wakes so each source
-/// refreshes only on its own events or the backstop timer.
+/// Cached worker responses across wakes so each source refreshes only on its
+/// own events or the backstop timer.
 #[derive(Default)]
 pub struct CollectorState {
-    exited_info: HashMap<(String, i64), Value>,
     live_info: HashMap<String, Value>,
     agents_json: Value,
-    history_json: Value,
-    teams_json: Value,
-    claude_login: Option<Value>,
     people_overview: Option<Value>,
     pub agy_running: bool,
     pub agy_limits: Vec<LimitWindow>,
@@ -98,16 +88,6 @@ fn read_json_bounded(path: &Path, limit: u64) -> Option<Value> {
         return None;
     }
     serde_json::from_slice(&bytes).ok()
-}
-
-fn local_midnight_ms(now_ms: i64) -> i64 {
-    Local
-        .timestamp_millis_opt(now_ms)
-        .single()
-        .and_then(|dt| dt.date_naive().and_hms_opt(0, 0, 0))
-        .and_then(|naive| Local.from_local_datetime(&naive).single())
-        .map(|dt| dt.timestamp_millis())
-        .unwrap_or(now_ms - 24 * 60 * 60 * 1000)
 }
 
 fn agy_from_limits(limits: Vec<LimitWindow>) -> AgyUsage {
@@ -146,6 +126,20 @@ fn info_cache_key<'a>(conv_key: &'a str, live_id: Option<&'a str>) -> &'a str {
     }
 }
 
+fn has_person_agent(agents_json: &Value) -> bool {
+    agents_json["agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|entry| {
+            entry["person"].as_str().is_some_and(|s| !s.is_empty())
+                && matches!(
+                    entry["provider"].as_str(),
+                    Some("claude" | "codex" | "omp" | "agy")
+                )
+        })
+}
+
 /// Collects a snapshot using the worker control client, reading each source
 /// only when its scope flag is set, and reusing cached data otherwise.
 pub fn collect(
@@ -166,23 +160,15 @@ pub fn collect(
             state.agy_limits.clear();
         }
     }
-    if scope.agents {
-        if let Ok(v) = client.call_timeout("list_agents", json!({}), CALL_TIMEOUT) {
-            state.agents_json = v;
-        }
-        if let Ok(v) = client.call_timeout("list_history", json!({"limit": 256}), CALL_TIMEOUT) {
-            state.history_json = v;
-        }
-        if let Ok(v) = client.call_timeout("teams", json!({}), CALL_TIMEOUT) {
-            state.teams_json = v;
-        }
-    }
-    if scope.proxy
-        && let Ok(v) = client.call_timeout("claude_login", json!({}), CALL_TIMEOUT)
+    if scope.agents
+        && let Ok(v) = client.call_timeout("list_agents", json!({}), CALL_TIMEOUT)
     {
-        state.claude_login = Some(v);
+        state.agents_json = v;
     }
-    if scope.people
+    let needs_people = has_person_agent(&state.agents_json);
+    if !needs_people {
+        state.people_overview = None;
+    } else if (scope.people || state.people_overview.is_none())
         && let Ok(v) = client.call_timeout("people_overview", json!({}), CALL_TIMEOUT)
     {
         state.people_overview = Some(v);
@@ -207,34 +193,20 @@ pub fn collect(
         .agy_limits
         .retain(|l| l.resets_at_ms.is_none_or(|r| r > now_ms));
 
-    let today_start = local_midnight_ms(now_ms);
     let mut next_live_info = HashMap::new();
     let agy = agy_from_limits(state.agy_limits.clone());
     let mut snapshot = {
         let agents_json = &state.agents_json;
-        let history_json = &state.history_json;
-        let teams_json = &state.teams_json;
-        let claude_login = state.claude_login.as_ref();
         let people_overview = state.people_overview.as_ref();
-        let exited_info = &mut state.exited_info;
         let live_info = &state.live_info;
         assemble(
             agents_json,
-            history_json,
-            teams_json,
-            claude_login,
             people_overview,
             agy,
-            |conv_key, live_id, exited, updated_ms| {
-                if exited && let Some(cached) = exited_info.get(&(conv_key.to_owned(), updated_ms))
-                {
-                    return Some(cached.clone());
-                }
+            |conv_key, live_id| {
                 if !scope.agents {
                     let cache_key = info_cache_key(conv_key, live_id);
-                    return (!exited)
-                        .then(|| live_info.get(cache_key).cloned())
-                        .flatten();
+                    return live_info.get(cache_key).cloned();
                 }
                 let params = match live_id {
                     Some(id) if !id.is_empty() => json!({"id": id}),
@@ -244,21 +216,13 @@ pub fn collect(
                 let value = client
                     .call_timeout("agent_info", params, INFO_CALL_TIMEOUT)
                     .ok()?;
-                if exited && !conv_key.is_empty() {
-                    if exited_info.len() >= MAX_INFO_CACHE {
-                        exited_info.clear();
-                    }
-                    exited_info.insert((conv_key.to_owned(), updated_ms), value.clone());
-                } else if !exited {
-                    let cache_key = info_cache_key(conv_key, live_id);
-                    if !cache_key.is_empty() {
-                        next_live_info.insert(cache_key.to_owned(), value.clone());
-                    }
+                let cache_key = info_cache_key(conv_key, live_id);
+                if !cache_key.is_empty() {
+                    next_live_info.insert(cache_key.to_owned(), value.clone());
                 }
                 Some(value)
             },
             now_ms,
-            today_start,
         )
     };
     if scope.agents {
@@ -274,315 +238,136 @@ pub fn collect(
     merge_local_claude(&mut snapshot.claude_accounts, local_claude);
 
     let state_dir = vendetta_protocol::state_directory();
-    let omp_local = read_omp_limits(&state_dir.join("omp-limits.json"), now_ms);
-    snapshot.omp_accounts = omp_local;
+    snapshot.omp_accounts = read_omp_limits(&state_dir.join("omp-limits.json"), now_ms);
 
     snapshot
 }
 
-/// Pure assembly of [`UsageSnapshot`] from worker responses + `agy` state, testable without sockets.
-#[allow(clippy::too_many_arguments)]
+/// Pure assembly of [`UsageSnapshot`] from live agents + `agy` state, testable without sockets.
 pub fn assemble(
     agents_json: &Value,
-    history_json: &Value,
-    teams_json: &Value,
-    claude_login: Option<&Value>,
     people_overview: Option<&Value>,
     mut agy: AgyUsage,
-    mut fetch_info: impl FnMut(&str, Option<&str>, bool, i64) -> Option<Value>,
+    mut fetch_info: impl FnMut(&str, Option<&str>) -> Option<Value>,
     now_ms: i64,
-    today_start_ms: i64,
 ) -> UsageSnapshot {
     let people_names = person_display_names(people_overview);
     let live_entries = agents_json["agents"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let history_entries = history_json["entries"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
 
-    // Map conversation_key -> title for resolving team manager names.
-    let mut titles_by_key: HashMap<String, String> = HashMap::new();
-    for entry in live_entries.iter().chain(history_entries.iter()) {
-        let key = entry["conversation_key"].as_str().unwrap_or_default();
-        if key.is_empty() {
-            continue;
-        }
-        let title = clean_agent_title(entry);
-        if !title.is_empty() {
-            titles_by_key.entry(key.to_owned()).or_insert(title);
-        }
-    }
-
-    let managers_map = &teams_json["managers"];
-
-    // Build candidate list: all live agents, plus ended conversations from today.
-    let mut seen_keys = BTreeSet::new();
-    let mut candidates: Vec<Candidate<'_>> = Vec::new();
-
+    // Probe at most one live agent per distinct (provider, person, sandbox, worker)
+    // so we read coordinator/person logins and Codex rollouts without calling
+    // `agent_info` on every open agent.
+    type ProbeKey = (String, Option<String>, Option<String>, Option<String>);
+    let mut seen_probes: BTreeSet<ProbeKey> = BTreeSet::new();
+    let mut probes: Vec<(&Value, String, Option<String>)> = Vec::new();
     for entry in live_entries {
-        let conv = entry["conversation_key"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        if !conv.is_empty() {
-            seen_keys.insert(conv.clone());
-        }
-        candidates.push(Candidate {
-            entry,
-            conv_key: conv,
-            live_id: entry["id"].as_str().map(str::to_owned),
-            live: true,
-            today: true,
-        });
-    }
-
-    // Also include non-live today conversations from history, newest first.
-    let mut today_history: Vec<&Value> = history_entries
-        .iter()
-        .filter(|e| e["exited"] == true && e["updated_ms"].as_i64().unwrap_or(0) >= today_start_ms)
-        .collect();
-    today_history.sort_by_key(|e| std::cmp::Reverse(e["updated_ms"].as_i64().unwrap_or(0)));
-    for entry in today_history {
-        let conv = entry["conversation_key"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        if !conv.is_empty() && !seen_keys.insert(conv.clone()) {
+        let provider = entry["provider"].as_str().unwrap_or_default();
+        if !matches!(provider, "claude" | "codex" | "omp" | "agy") {
             continue;
         }
-        candidates.push(Candidate {
-            entry,
-            conv_key: conv,
-            live_id: None,
-            live: false,
-            today: true,
-        });
-    }
-
-    // If no live/today codex or claude conversation ran, pick up to 1 recent from history
-    // strictly for account limit discovery (not listed as a "today" consumer).
-    for p in ["claude", "codex", "agy"] {
-        let missing = !candidates
-            .iter()
-            .any(|c| c.entry["provider"].as_str() == Some(p));
-        if missing
-            && let Some(entry) = history_entries
-                .iter()
-                .filter(|e| e["provider"].as_str() == Some(p))
-                .max_by_key(|e| e["updated_ms"].as_i64().unwrap_or(0))
-        {
-            let conv = entry["conversation_key"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned();
-            if !conv.is_empty() && seen_keys.insert(conv.clone()) {
-                candidates.push(Candidate {
-                    entry,
-                    conv_key: conv,
-                    live_id: None,
-                    live: false,
-                    today: false,
-                });
-            }
+        if provider == "agy" && !agy.tiers.is_empty() {
+            continue;
         }
+        let person = entry["person"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let sandbox = entry["sandbox"]["name"]
+            .as_str()
+            .or_else(|| entry["sandbox"].as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let worker = entry["worker"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if !seen_probes.insert((provider.to_owned(), person, sandbox, worker)) {
+            continue;
+        }
+        let conv_key = entry["conversation_key"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let live_id = entry["id"].as_str().map(str::to_owned);
+        probes.push((entry, conv_key, live_id));
     }
 
     let started = Instant::now();
     let mut claude_readings: Vec<AccountReading> = Vec::new();
     let mut codex = CodexUsage::default();
-    let mut agents: Vec<AgentConsumer> = Vec::new();
     let mut agy_fallback_limits: Vec<LimitWindow> = Vec::new();
 
-    for cand in candidates.into_iter().take(MAX_AGENTS_INFO) {
-        let updated_ms = cand.entry["updated_ms"].as_i64().unwrap_or(0);
-        let info = if started.elapsed() < INFO_BUDGET {
-            fetch_info(
-                &cand.conv_key,
-                cand.live_id.as_deref(),
-                !cand.live,
-                updated_ms,
-            )
-        } else {
-            None
+    for (entry, conv_key, live_id) in probes.into_iter().take(MAX_LOGIN_PROBES) {
+        let Some(info) = (started.elapsed() < INFO_BUDGET)
+            .then(|| fetch_info(&conv_key, live_id.as_deref()))
+            .flatten()
+        else {
+            continue;
         };
 
-        let provider = cand.entry["provider"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let person = cand.entry["person"]
+        let provider = entry["provider"].as_str().unwrap_or_default();
+        let person = entry["person"]
             .as_str()
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
-        let login_source = info.as_ref().and_then(|v| {
-            v["login"]["source"]
-                .as_str()
-                .or_else(|| {
-                    v["logins"]
-                        .as_array()
-                        .and_then(|arr| arr.first())
-                        .and_then(|l| l["source"].as_str())
-                })
-                .map(str::to_owned)
-        });
-
-        if let Some(info) = &info {
-            let limits = parse_limits(&info["limits"], now_ms);
-            let plan = info["plan"].as_str().and_then(|p| one_line(p, 64));
-            let vendor = info["model"]["provider"].as_str().unwrap_or_default();
-
-            if (provider == "claude" || (provider == "omp" && vendor == "anthropic"))
-                && (!limits.is_empty() || plan.is_some())
-            {
-                let source = if person.is_some() {
-                    AccountSource::Person
-                } else if login_source.as_deref() == Some("coordinator") {
-                    AccountSource::Coordinator
-                } else {
-                    AccountSource::Own
-                };
-                let owner_label = person
-                    .as_deref()
-                    .map(|p| people_names.get(p).map_or(p, String::as_str).to_owned());
-                claude_readings.push(AccountReading {
-                    source,
-                    person_label: owner_label,
-                    plan,
-                    limits,
-                });
-            } else if provider == "codex" || (provider == "omp" && vendor == "openai-codex") {
-                if codex.plan.is_none() {
-                    codex.plan = plan;
-                }
-                if !codex.credits_unlimited && info["credits"].is_object() {
-                    let credits = &info["credits"];
-                    codex.credits_unlimited = credits["unlimited"] == true;
-                    if codex.credits_balance.is_none() {
-                        codex.credits_balance = credits["balance"]
-                            .as_str()
-                            .and_then(|b| one_line(b, 64))
-                            .or_else(|| credits["balance"].as_f64().map(|n| n.to_string()));
-                    }
-                }
-                merge_limits(&mut codex.limits, limits);
-            } else if provider == "agy" && !limits.is_empty() {
-                merge_limits(&mut agy_fallback_limits, limits);
-            }
-        }
-
-        if !cand.today {
-            continue;
-        }
-
-        let project = agent_project(cand.entry, &people_names);
-        let team = resolve_team(&cand.conv_key, cand.entry, managers_map, &titles_by_key);
-        let title = clean_agent_title(cand.entry);
-        let state_str = if cand.live {
-            cand.entry["state"].as_str().unwrap_or("unknown").to_owned()
-        } else {
-            "exited".to_owned()
-        };
-
-        let (supported, as_of_ms, model, model_vendor, context, session) = match &info {
-            Some(info) => {
-                let supported = info["supported"].as_bool().unwrap_or(true);
-                let as_of = info["as_of_ms"].as_i64().filter(|t| *t > 0);
-                let model = info["model"]["name"]
-                    .as_str()
-                    .or_else(|| info["model"]["id"].as_str())
-                    .and_then(|s| one_line(s, 96));
-                let model_vendor = info["model"]["provider_name"]
-                    .as_str()
-                    .and_then(|s| one_line(s, 48));
-                let context = info["context"].is_object().then(|| ContextSummary {
-                    used: info["context"]["used"].as_u64().unwrap_or(0),
-                    window: info["context"]["window"].as_u64().filter(|w| *w > 0),
-                });
-                let session = info["session"].is_object().then(|| TokenTotals {
-                    input: info["session"]["input"].as_u64().unwrap_or(0),
-                    output: info["session"]["output"].as_u64().unwrap_or(0),
-                    cache_read: info["session"]["cache_read"].as_u64().unwrap_or(0),
-                    cache_write: info["session"]["cache_write"].as_u64().unwrap_or(0),
-                    reasoning: info["session"]["reasoning"].as_u64(),
-                    cost_usd: info["session"]["cost_usd"]
-                        .as_f64()
-                        .filter(|c| c.is_finite() && *c >= 0.0),
-                    responses: info["session"]["responses"].as_u64().unwrap_or(0),
-                });
-                (supported, as_of, model, model_vendor, context, session)
-            }
-            None => (true, None, None, None, None, None),
-        };
-
-        agents.push(AgentConsumer {
-            id: cand.entry["id"].as_str().unwrap_or_default().to_owned(),
-            conversation_key: cand.conv_key,
-            title: if title.is_empty() {
-                format::provider_name(&provider)
-            } else {
-                title
-            },
-            provider,
-            project,
-            person: person.map(|p| people_names.get(&p).cloned().unwrap_or(p)),
-            team,
-            state: state_str,
-            live: cand.live,
-            updated_ms,
-            as_of_ms,
-            limit_resets_ms: cand.entry["limit_resets_ms"].as_i64().filter(|t| *t > 0),
-            model,
-            model_vendor,
-            login_source,
-            supported,
-            context,
-            session,
-        });
-    }
-
-    // Sort agents: highest total tokens descending, then context used, then live, then updated_ms.
-    agents.sort_by(|a, b| {
-        b.total_tokens()
-            .cmp(&a.total_tokens())
-            .then_with(|| {
-                b.context
-                    .map_or(0, |c| c.used)
-                    .cmp(&a.context.map_or(0, |c| c.used))
+        let login_source = info["login"]["source"]
+            .as_str()
+            .or_else(|| {
+                info["logins"]
+                    .as_array()
+                    .and_then(|arr| arr.first())
+                    .and_then(|l| l["source"].as_str())
             })
-            .then_with(|| b.live.cmp(&a.live))
-            .then_with(|| b.updated_ms.cmp(&a.updated_ms))
-            .then_with(|| a.title.cmp(&b.title))
-    });
+            .map(str::to_owned);
+        let limits = parse_limits(&info["limits"], now_ms);
+        let plan = info["plan"].as_str().and_then(|p| one_line(p, 64));
+        let vendor = info["model"]["provider"].as_str().unwrap_or_default();
+
+        if (provider == "claude" || (provider == "omp" && vendor == "anthropic"))
+            && (!limits.is_empty() || plan.is_some())
+        {
+            let source = if person.is_some() {
+                AccountSource::Person
+            } else if login_source.as_deref() == Some("coordinator") {
+                AccountSource::Coordinator
+            } else {
+                AccountSource::Own
+            };
+            let owner_label = person
+                .as_deref()
+                .map(|p| people_names.get(p).map_or(p, String::as_str).to_owned());
+            claude_readings.push(AccountReading {
+                source,
+                person_label: owner_label,
+                plan,
+                limits,
+            });
+        } else if provider == "codex" || (provider == "omp" && vendor == "openai-codex") {
+            if codex.plan.is_none() {
+                codex.plan = plan;
+            }
+            merge_limits(&mut codex.limits, limits);
+        } else if provider == "agy" && !limits.is_empty() {
+            merge_limits(&mut agy_fallback_limits, limits);
+        }
+    }
 
     if agy.tiers.is_empty() && !agy_fallback_limits.is_empty() {
         agy = agy_from_limits(agy_fallback_limits);
     }
 
     let claude_accounts = group_claude_accounts(claude_readings);
-    let proxy_sources = collect_proxy_sources(claude_login);
-    let shares = collect_shares(claude_login, people_overview, &people_names);
 
     UsageSnapshot {
         as_of_ms: now_ms,
         claude_accounts,
-        proxy_sources,
         agy,
         codex,
         omp_accounts: Vec::new(),
-        shares,
-        agents,
     }
-}
-
-struct Candidate<'a> {
-    entry: &'a Value,
-    conv_key: String,
-    live_id: Option<String>,
-    live: bool,
-    today: bool,
 }
 
 #[derive(Clone)]
@@ -732,57 +517,6 @@ fn merge_local_claude(accounts: &mut Vec<ClaudeAccount>, local: Vec<ClaudeAccoun
     }
 }
 
-fn clean_agent_title(entry: &Value) -> String {
-    if entry["master"] == true {
-        return "Master".into();
-    }
-    let raw = entry["title"].as_str().unwrap_or_default();
-    let clean = vendetta_app_wire::clean_title(raw, None);
-    if !clean.is_empty() {
-        return clean;
-    }
-    entry["tab"]
-        .as_str()
-        .and_then(|t| one_line(t, 96))
-        .unwrap_or_default()
-}
-
-fn agent_project(entry: &Value, people_names: &HashMap<String, String>) -> String {
-    let raw = entry["project_name"]
-        .as_str()
-        .filter(|p| !p.is_empty())
-        .or_else(|| entry["project"].as_str().filter(|p| !p.is_empty()))
-        .or_else(|| entry["tmux_session"].as_str().filter(|p| !p.is_empty()))
-        .unwrap_or("No project");
-    let clean = one_line(raw, 80).unwrap_or_else(|| "No project".into());
-    if let Some(person) = entry["person"].as_str().filter(|p| !p.is_empty()) {
-        let display = people_names.get(person).map_or(person, String::as_str);
-        if !clean.starts_with(display) {
-            return format!("{display} · {clean}");
-        }
-    }
-    clean
-}
-
-fn resolve_team(
-    conv_key: &str,
-    entry: &Value,
-    managers_map: &Value,
-    titles_by_key: &HashMap<String, String>,
-) -> Option<String> {
-    let manager_keys: Vec<&str> = managers_map
-        .get(conv_key)
-        .and_then(Value::as_array)
-        .or_else(|| entry["managers"].as_array())
-        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let root_key = manager_keys.first()?;
-    titles_by_key
-        .get(*root_key)
-        .cloned()
-        .or_else(|| Some("Team".into()))
-}
-
 fn person_display_names(people_overview: Option<&Value>) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let Some(overview) = people_overview else {
@@ -799,172 +533,6 @@ fn person_display_names(people_overview: Option<&Value>) -> HashMap<String, Stri
         map.insert(name.to_owned(), display);
     }
     map
-}
-
-fn collect_proxy_sources(claude_login: Option<&Value>) -> Vec<ProxySourceStatus> {
-    let Some(status) = claude_login else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let sources = &status["sources"];
-    if sources["own"].is_object() {
-        push_proxy_side(&mut out, "own", "This worker", &sources["own"]);
-    }
-    match status["coordinator"].as_str() {
-        Some("serving") if sources["coordinator"].is_object() => {
-            push_proxy_side(
-                &mut out,
-                "coordinator",
-                "Coordinator",
-                &sources["coordinator"],
-            );
-        }
-        Some("unreachable") => {
-            out.push(ProxySourceStatus {
-                id: "coordinator:claude".into(),
-                label: "Coordinator".into(),
-                provider: "claude".into(),
-                present: false,
-                error: Some("Unreachable".into()),
-                ..ProxySourceStatus::default()
-            });
-        }
-        _ => {}
-    }
-    out
-}
-
-fn push_proxy_side(out: &mut Vec<ProxySourceStatus>, side: &str, label: &str, source: &Value) {
-    out.push(ProxySourceStatus {
-        id: format!("{side}:claude"),
-        label: label.to_owned(),
-        provider: "claude".into(),
-        present: source["present"] == true,
-        plan: None,
-        expires_ms: source["expires_ms"].as_u64(),
-        refreshed_ms: source["refreshed_ms"].as_u64(),
-        refresh: source["refresh"].as_str().and_then(|s| one_line(s, 32)),
-        synced: source["synced"].as_str().and_then(|s| one_line(s, 32)),
-        error: None,
-    });
-    for (key, provider) in [("codex", "codex"), ("agy", "agy")] {
-        if source[key].is_object() {
-            let sub = &source[key];
-            out.push(ProxySourceStatus {
-                id: format!("{side}:{provider}"),
-                label: label.to_owned(),
-                provider: provider.into(),
-                present: sub["present"] == true,
-                plan: sub["plan"].as_str().and_then(|s| one_line(s, 48)),
-                expires_ms: sub["expires_ms"].as_u64(),
-                refreshed_ms: sub["refreshed_ms"].as_u64(),
-                refresh: sub["refresh"].as_str().and_then(|s| one_line(s, 32)),
-                synced: None,
-                error: None,
-            });
-        }
-    }
-}
-
-fn collect_shares(
-    claude_login: Option<&Value>,
-    people_overview: Option<&Value>,
-    names: &HashMap<String, String>,
-) -> Vec<LoginShare> {
-    let mut shares = Vec::new();
-    let mut seen_people = BTreeSet::new();
-    if let Some(status) = claude_login {
-        for target in status["targets"].as_array().into_iter().flatten() {
-            let id = target["id"].as_str().unwrap_or_default().to_owned();
-            if id.is_empty() {
-                continue;
-            }
-            let instance = target["instance"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let person = instance
-                .as_deref()
-                .map(|p| names.get(p).cloned().unwrap_or_else(|| p.to_owned()));
-            if let Some(inst) = &instance {
-                seen_people.insert(inst.clone());
-            }
-            let sandbox = target["sandbox"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            let label = if id == "host" {
-                "Your agents here".to_owned()
-            } else {
-                match (&person, &sandbox) {
-                    (Some(p), Some(s)) => format!("{p} · {s}"),
-                    (Some(p), None) => p.clone(),
-                    (None, Some(s)) => s.clone(),
-                    (None, None) => id.clone(),
-                }
-            };
-            shares.push(LoginShare {
-                id,
-                label,
-                person,
-                sandbox,
-                login_source: target["login"].as_str().unwrap_or("own").to_owned(),
-                state: target["state"].as_str().unwrap_or("ready").to_owned(),
-                requests: target["requests"].as_u64().unwrap_or(0),
-                input_tokens: target["input_tokens"].as_u64().unwrap_or(0),
-                output_tokens: target["output_tokens"].as_u64().unwrap_or(0),
-                last_used_ms: target["last_used_ms"].as_i64().filter(|t| *t > 0),
-                error: target["error"].as_str().and_then(|s| one_line(s, 120)),
-            });
-        }
-    }
-    if let Some(overview) = people_overview {
-        for person in overview["people"].as_array().into_iter().flatten() {
-            let Some(name) = person["name"].as_str().filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            if seen_people.contains(name) {
-                continue;
-            }
-            let gets_claude = person["sharing"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|item| item["what"] == "claude");
-            if !gets_claude {
-                continue;
-            }
-            let display = names.get(name).cloned().unwrap_or_else(|| name.to_owned());
-            let login_source = person["sharing"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|item| item["what"] == "claude")
-                .and_then(|item| item["login"]["uses"].as_str())
-                .unwrap_or("own")
-                .to_owned();
-            shares.push(LoginShare {
-                id: format!("person:{name}"),
-                label: display.clone(),
-                person: Some(display),
-                sandbox: None,
-                login_source,
-                state: "granted".into(),
-                requests: 0,
-                input_tokens: 0,
-                output_tokens: 0,
-                last_used_ms: None,
-                error: None,
-            });
-        }
-    }
-    shares.sort_by(|a, b| {
-        b.total_tokens()
-            .cmp(&a.total_tokens())
-            .then_with(|| b.requests.cmp(&a.requests))
-            .then_with(|| a.label.cmp(&b.label))
-    });
-    shares
 }
 
 fn parse_limits(value: &Value, now_ms: i64) -> Vec<LimitWindow> {
@@ -1308,110 +876,75 @@ mod tests {
     }
 
     #[test]
-    fn groups_claude_accounts_by_source_and_reset_time_and_builds_shares() {
+    fn probes_one_agent_per_distinct_login_and_groups_claude_accounts() {
         let now = 1_800_000_000_000_i64;
         let reset_own = now + 7_200_000;
         let reset_coord = now + 10_800_000;
         let agents = json!({
             "agents": [
                 {
-                    "id": "a1", "provider": "claude", "title": "usage-plugin",
-                    "project_name": "vendetta", "state": "running", "updated_ms": now - 10_000,
-                    "conversation_key": "c:a1", "managers": ["c:master"]
+                    "id": "a1", "provider": "claude", "title": "first",
+                    "conversation_key": "c:a1"
                 },
                 {
-                    "id": "a2", "provider": "codex", "title": "Fix HUD",
-                    "project_name": "vendetta", "state": "idle", "updated_ms": now - 20_000,
-                    "conversation_key": "c:a2", "person": "ana"
-                }
-            ]
-        });
-        let history = json!({
-            "entries": [
-                {
-                    "provider": "claude", "title": "Master", "project": "Chats",
-                    "exited": false, "master": true, "updated_ms": now - 5_000,
-                    "conversation_key": "c:master"
+                    "id": "a1b", "provider": "claude", "title": "duplicate host agent",
+                    "conversation_key": "c:a1b"
                 },
                 {
-                    "provider": "omp", "title": "Billing fix", "project": "billing",
-                    "exited": true, "updated_ms": now - 60_000,
-                    "conversation_key": "c:old"
+                    "id": "a2", "provider": "claude", "title": "sandbox coordinator",
+                    "conversation_key": "c:a2", "sandbox": {"name": "box1"}
+                },
+                {
+                    "id": "a3", "provider": "codex", "title": "Fix HUD",
+                    "conversation_key": "c:a3", "person": "ana"
                 }
-            ]
-        });
-        let teams = json!({"managers": {"c:a1": ["c:master"]}});
-        let claude_login = json!({
-            "plugin": "running",
-            "coordinator": "serving",
-            "sources": {
-                "own": {"present": true, "expires_ms": now + 3_600_000, "refresh": "ok"},
-                "coordinator": {"present": true, "expires_ms": now + 3_600_000, "codex": {"present": true, "plan": "pro"}}
-            },
-            "targets": [
-                {"id": "instance:ana/sandbox:garden", "instance": "ana", "sandbox": "garden",
-                 "login": "coordinator", "state": "active", "requests": 14,
-                 "input_tokens": 120_000, "output_tokens": 8_000, "last_used_ms": now - 30_000}
             ]
         });
         let people = json!({
             "people": [
-                {"name": "ana", "display_name": "Ana", "sharing": [{"what": "claude"}]},
-                {"name": "milo", "display_name": "Milo", "sharing": [{"what": "claude", "login": {"uses": "own"}}]}
+                {"name": "ana", "display_name": "Ana"}
             ]
         });
+        let mut probed = Vec::new();
         let snapshot = assemble(
             &agents,
-            &history,
-            &teams,
-            Some(&claude_login),
             Some(&people),
             AgyUsage::default(),
-            |key, _, _, _| match key {
-                "c:a1" => Some(json!({
-                    "provider": "claude", "supported": true, "as_of_ms": now - 5_000,
-                    "plan": "max 20x",
-                    "model": {"id": "claude-opus-5-5", "name": "Opus 5.5"},
-                    "context": {"used": 240_000, "window": 1_000_000},
-                    "session": {"input": 40_000, "output": 12_000, "cache_read": 500_000, "cache_write": 20_000, "cost_usd": 1.85, "responses": 18},
-                    "limits": [
-                        {"name": "5-hour", "used_percent": 32.0, "window_minutes": 300, "resets_at_ms": reset_own, "as_of_ms": now - 5_000},
-                        {"name": "weekly", "used_percent": 55.0, "window_minutes": 10080, "resets_at_ms": reset_own + 86_400_000, "as_of_ms": now - 5_000}
-                    ],
-                    "login": {"provider": "claude", "source": "own"}
-                })),
-                "c:a2" => Some(json!({
-                    "provider": "codex", "supported": true, "as_of_ms": now - 20_000,
-                    "plan": "pro", "credits": {"unlimited": true},
-                    "model": {"id": "gpt-5-5-codex", "name": "GPT-5.5 Codex"},
-                    "context": {"used": 80_000, "window": 200_000},
-                    "session": {"input": 50_000, "output": 5_000, "cache_read": 10_000, "cache_write": 0, "responses": 6},
-                    "limits": [
-                        {"name": "5-hour", "used_percent": 18.0, "window_minutes": 300, "resets_at_ms": reset_coord, "as_of_ms": now - 20_000}
-                    ]
-                })),
-                "c:old" => Some(json!({
-                    "provider": "omp", "supported": true, "as_of_ms": now - 60_000,
-                    "model": {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "provider": "anthropic", "provider_name": "Claude"},
-                    "session": {"input": 20_000, "output": 3_000, "cache_read": 80_000, "cache_write": 0, "cost_usd": 0.42, "responses": 4},
-                    "limits": []
-                })),
-                _ => None,
+            |key, _| {
+                probed.push(key.to_owned());
+                match key {
+                    "c:a1" => Some(json!({
+                        "provider": "claude", "plan": "max 20x",
+                        "limits": [
+                            {"name": "5-hour", "used_percent": 32.0, "window_minutes": 300, "resets_at_ms": reset_own, "as_of_ms": now - 5_000},
+                            {"name": "weekly", "used_percent": 55.0, "window_minutes": 10080, "resets_at_ms": reset_own + 86_400_000, "as_of_ms": now - 5_000}
+                        ],
+                        "login": {"provider": "claude", "source": "own"}
+                    })),
+                    "c:a2" => Some(json!({
+                        "provider": "claude", "plan": "max 5x",
+                        "limits": [
+                            {"name": "5-hour", "used_percent": 84.0, "window_minutes": 300, "resets_at_ms": reset_coord, "as_of_ms": now - 5_000}
+                        ],
+                        "login": {"provider": "claude", "source": "coordinator"}
+                    })),
+                    "c:a3" => Some(json!({
+                        "provider": "codex", "plan": "pro",
+                        "limits": [
+                            {"name": "5-hour", "used_percent": 18.0, "window_minutes": 300, "resets_at_ms": reset_coord, "as_of_ms": now - 20_000}
+                        ]
+                    })),
+                    _ => None,
+                }
             },
             now,
-            now - 3_600_000,
         );
-        assert_eq!(snapshot.claude_accounts.len(), 1);
+        // `c:a1b` was skipped because it shares `(claude, None, None, None)` with `c:a1`.
+        assert_eq!(probed, vec!["c:a1", "c:a2", "c:a3"]);
+        assert_eq!(snapshot.claude_accounts.len(), 2);
         assert_eq!(snapshot.claude_accounts[0].label, "Owner");
+        assert_eq!(snapshot.claude_accounts[1].label, "Coordinator");
         assert_eq!(snapshot.codex.plan.as_deref(), Some("pro"));
-        assert!(snapshot.codex.credits_unlimited);
-        assert_eq!(snapshot.shares.len(), 2);
-        assert_eq!(snapshot.shares[0].label, "Ana · garden");
-        assert_eq!(snapshot.shares[1].label, "Milo");
-        assert_eq!(snapshot.shares[1].state, "granted");
-        assert_eq!(snapshot.agents.len(), 3);
-        assert_eq!(snapshot.agents[0].team.as_deref(), Some("Master"));
-        assert_eq!(snapshot.agents[1].project, "billing");
-        assert_eq!(snapshot.agents[2].project, "Ana · vendetta");
+        assert_eq!(snapshot.codex.limits.len(), 1);
     }
 }

@@ -146,8 +146,8 @@ def main():
             print('PASS usage plugin published nav contribution')
 
             shown = wait(
-                lambda: (p := page(control)) and 'sec:omp' in p.get('nodes', {}) and p,
-                lambda: f'Usage page did not populate sec:omp: {page(control)}\n{log.read_text()[-2000:]}',
+                lambda: (p := page(control)) and 'card:omp:zai' in p.get('nodes', {}) and p,
+                lambda: f'Usage page did not populate card:omp:zai: {page(control)}\n{log.read_text()[-2000:]}',
                 timeout=30,
             )
             serialized = json.dumps(shown)
@@ -155,11 +155,11 @@ def main():
             assert CANARY_TOKEN not in serialized, 'canary token leaked onto Usage page'
 
             nodes = shown['nodes']
-            assert 'sec:claude' in nodes, nodes.keys()
+            assert 'card:claude:own:owner:1' in nodes, nodes.keys()
             omp_texts = ' '.join(
                 json.dumps(nodes[k])
                 for k in nodes
-                if k == 'sec:omp' or k.startswith(('m:omp:', 'g:omp:'))
+                if k == 'card:omp:zai' or k.startswith('m:omp:')
             )
             assert '38%' in omp_texts, omp_texts
             assert '99%' not in omp_texts, f'expired omp window stayed visible: {omp_texts}'

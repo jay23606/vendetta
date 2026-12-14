@@ -3,22 +3,14 @@
 // turns the plugin on/off or switches between the rich sample and empty state.
 
 import { readFileSync } from "node:fs";
-import { type J, now } from "./base";
+import type { J } from "./base";
 
-const FIXTURE_NOW = 1_800_000_000_000;
 const FIXTURES = new URL("../../tests/fixtures/", import.meta.url);
 const readFixture = (name: string): J => JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8"));
 
 const NAV_FIXTURE = readFixture("usage-nav.json");
 const FULL_FIXTURE = readFixture("usage-page.json");
 const EMPTY_FIXTURE = readFixture("usage-page-empty.json");
-
-const CHAT_TOPICS: Record<string, string> = {
-  "c:usage": "t1",
-  "c:codex": "t2",
-  "c:agy": "t3",
-  "c:omp": "t4",
-};
 
 export type UsageVariant = "full" | "empty";
 
@@ -37,17 +29,7 @@ export function resetUsage() {
 }
 
 function cloneNode(node: J): J {
-  const copy: J = structuredClone(node);
-  if (typeof copy.chat_key === "string" && copy.on?.navigate?.chat) {
-    const topic = CHAT_TOPICS[copy.chat_key];
-    if (topic) copy.on.navigate.chat = { topic };
-  }
-  if (Array.isArray(copy.spans)) {
-    for (const span of copy.spans) {
-      if (typeof span?.time === "number") span.time = now - (FIXTURE_NOW - span.time);
-    }
-  }
-  return copy;
+  return structuredClone(node);
 }
 
 export function usageContributions(): J[] {
@@ -65,7 +47,7 @@ export function usagePage(page: string): { title: string; root: string; nodes: R
     nodes[k] = cloneNode(node);
   }
   if (usageWorld.refreshed && nodes.head && typeof nodes.head.subtitle === "string") {
-    nodes.head.subtitle = nodes.head.subtitle.replace(/^As of [^·]+/, "Updated just now ");
+    nodes.head.subtitle = nodes.head.subtitle.replace(/^As of .+/, "Updated just now");
   }
   return {
     title: fixture.title,

@@ -11,7 +11,7 @@ import { parseProviderNode } from "../../kit/providers";
 import { readLocal, writeLocal } from "../../model/storage";
 import { type UiTarget, pageKey, targetOf } from "../../model/slices/ui";
 import { routePath, store, useApp } from "../../model/store";
-import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, ProjectBar, SkeletonRows, StateGlyph, Spinner, Switch, cx, useMenu } from "../common";
+import { Button, type Confirmation, ConfirmDialog, Dialog, Empty, Menu, type MenuItem, ProjectBar, ProviderIcon, SkeletonRows, StateGlyph, Spinner, Switch, cx, useMenu } from "../common";
 import { NewChat } from "../NewChat";
 import { AgentCard, type CardAction } from "./AgentCard";
 import { type Facet, FilterBar, FilterSheetBody, SearchField, facetsOf, narrowsMore } from "./filters";
@@ -783,14 +783,22 @@ function SectionNode({ k, node }: { k: string; node: UiNode }) {
   ) : (
     <Children node={node} />
   );
-  if (subtitle || trailing.length || toneClass(node.tone)) return <SectionLine k={k} node={node} keys={keys} trailing={trailing} open={open} onToggle={() => setOpen((o) => !o)} body={body} />;
+  const card = node.style === "card";
+  const provider = text(node.provider);
+  const heading = (
+    <>
+      {provider && <ProviderIcon provider={provider} size={14} decorative />}
+      <span>{title}</span>
+    </>
+  );
+  if (!card && (subtitle || trailing.length || toneClass(node.tone))) return <SectionLine k={k} node={node} keys={keys} trailing={trailing} open={open} onToggle={() => setOpen((o) => !o)} body={body} />;
   if (node.collapsed === true && title) {
     return (
-      <section className={cx("ui-section", "is-collapsible", open && "is-open")} aria-label={title}>
+      <section className={cx("ui-section", card && "is-card", "is-collapsible", open && "is-open")} aria-label={title}>
         <h2 className="ui-section__title">
           <button type="button" className="ui-section__toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
             <ChevronRight size={14} aria-hidden className="ui-section__chevron" />
-            {title}
+            {heading}
           </button>
         </h2>
         {open && body}
@@ -798,10 +806,10 @@ function SectionNode({ k, node }: { k: string; node: UiNode }) {
     );
   }
   return (
-    <section className="ui-section" aria-label={title || undefined}>
+    <section className={cx("ui-section", card && "is-card")} aria-label={title || undefined}>
       {title && (
         <h2 className="ui-section__title">
-          {title}
+          {heading}
           {node.count === "visible" && <span className="ui-section__count num">{c.vis.counts[k] ?? keys.length}</span>}
         </h2>
       )}
