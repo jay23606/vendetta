@@ -241,8 +241,8 @@ impl Vms {
         .xml())
     }
 
-    /// Writes `name`'s domain and defines it (or starts it, transient,
-    /// its network first).
+    /// Writes `name`'s domain and defines it, replacing a stopped one (or
+    /// starts it, transient, its network first).
     fn define(&self, virsh: &Virsh, name: &str, record: &Record) -> Result<()> {
         let path = self.layout.disks(name).join("domain.xml");
         record::write_private(&path, self.domain_xml(name, record)?.as_bytes())?;
@@ -250,6 +250,11 @@ impl Vms {
             self.network(name, record)?;
             virsh.create(&path, self.left())
         } else {
+            // libvirt takes a definition without the domain's uuid as another
+            // domain: one defined, and stopped, is replaced.
+            if virsh.state(name, self.left())?.is_some() {
+                virsh.undefine(name, self.left())?;
+            }
             virsh.define(&path, self.left())
         }
     }
