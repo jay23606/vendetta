@@ -86,7 +86,8 @@ class Remote:
         counter.write_text('import sys\nn = 0\nwhile chunk := sys.stdin.buffer.read(1 << 20):\n'
                            '    n += len(chunk)\n    sys.stdout.buffer.write(chunk)\n'
                            f'open("{root / "loaded"}", "a").write(f"{{n}}\\n")\n')
-        wrapper.write_text(f'#!/bin/sh\n{exports}case "$SSH_ORIGINAL_COMMAND" in\n'
+        wrapper.write_text(f'#!/bin/sh\n{exports}printf "%s\\n" "$SSH_ORIGINAL_COMMAND" >> {root / "commands"}\n'
+                           f'case "$SSH_ORIGINAL_COMMAND" in\n'
                            f'  *" load") {sys.executable} {counter} | /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;\n'
                            '  *) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;\nesac\n')
         wrapper.chmod(0o755)
@@ -321,6 +322,8 @@ listen = "{relay_socket}"
             assert run([*inside, 'cat', '/home/agent/.claude/kept'], env=boxed).stdout.strip() == 'kept'
             owners = run([*inside, 'find', '/home/agent/.claude', '!', '-user', 'agent'], env=boxed).stdout
             assert not owners.strip(), owners
+            assert (remote.root / 'loaded').exists(), \
+                f'no load crossed SSH; the remote ran: {(remote.root / "commands").read_text()[-3000:]}'
             loads = [int(n) for n in (remote.root / 'loaded').read_text().split()]
             assert len(loads) == 2 and loads[1] < 50 << 20 and loads[0] > 20 * loads[1], loads
             grown = loads[1] // 1024
