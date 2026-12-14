@@ -23,9 +23,9 @@ every round, the deploy smoke:
 With the `itest` build the tier takes about two minutes; a deploy check slower than ten seconds goes
 to nightly.
 
-The checks marked `hosted = false` need the owner's host and stay in Deploy, run only when their files
-change: `hyprland_panels.py` (Hyprland, GTK 4.20) and the iOS checks needing the tools
-installed by hand (`linux-check.sh`, isim).
+Checks with `hosted = false` need the owner's host and stay in Deploy, run when their files change:
+`hyprland_panels.py` (Hyprland, GTK 4.20), and after the push (`deploy = "after"`, `--after`), the
+iOS app's (`linux-check.sh`, isim).
 
 ## Nightly
 

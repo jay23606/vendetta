@@ -12,12 +12,14 @@
     python3 tests/run.py --check            the map covers every test and its globs match files
     python3 tests/run.py --trend            the last Deploy round against the rounds before it
     python3 tests/run.py ... --round        a Deploy round's run (round.sh: --tier deploy --changed LAST): kept as a round
+    python3 tests/run.py ... --after        only the deploy checks with `deploy = "after"`, which the round runs after its push
 
 Each map entry has a `tier`: `gate` (the default), `deploy`, or `nightly`. Paths select from the
 gate, or with `--tier deploy` from the gate and deploy tiers; `--tier nightly` adds every tier.
 With no paths, `--tier deploy` runs every gate and deploy check, `nightly` all. With paths, Deploy
 runs every deploy check, those with `hosted = false` only when their paths match, and leaves out
-checks with `deploy = false` (the gate ran them on each branch). `--hosted` leaves out those with
+checks with `deploy = false` (the gate ran them on each branch) and `deploy = "after"` (they gate no
+server ship: the iOS app's Linux checks; `--after` runs them alone). `--hosted` leaves out those with
 `hosted = false`, which need the owner's host; `--group` keeps one nightly job's checks (run.py's
 GROUPS), `--shard K/N` the Kth of N parts of them by name. The gate and Deploy skip
 `[quarantine]`'s checks, load flakes nightly still runs. A check whose `needs` is one
@@ -587,6 +589,8 @@ def check(config):
         if 'budget' in entry and (entry.get('tier', 'gate') != 'gate' or not isinstance(entry['budget'], (int, float))
                                   or entry['budget'] <= 0):
             problems.append(f'{entry["run"]}: budget is a gate check\'s seconds')
+        if entry.get('deploy', True) not in (True, False, 'after'):
+            problems.append(f'{entry["run"]}: deploy is false or "after"')
         if entry.get('tier', 'gate') not in TIERS:
             problems.append(f'{entry["run"]}: tier is one of {", ".join(TIERS)}')
         if entry.get('tier', 'gate') == 'gate' and (entry.get('dirs') or entry.get('exclusive')
@@ -632,6 +636,7 @@ def main():
                         help='the web e2e records what each spec ran into web/e2e/impact.jsonl')
     parser.add_argument('--trend', action='store_true', help='the last Deploy round against the rounds before it')
     parser.add_argument('--round', action='store_true', help="a Deploy round's run, kept as a round for the trend")
+    parser.add_argument('--after', action='store_true', help='only the deploy checks with deploy = "after"')
     parser.add_argument('--group', choices=GROUPS, help='only the checks of one group (nightly.yml\'s jobs)')
     parser.add_argument('--shard', type=shard, metavar='K/N', help='only the Kth of N parts of the checks, by name')
     parser.add_argument('--hosted', action='store_true', help='leave out the checks with `hosted = false`')
@@ -702,6 +707,13 @@ def main():
         selected = narrowed
     if tier == 'deploy':
         selected = [(entry, why) for entry, why in selected if entry.get('deploy') is not False]
+        after = [(entry, why) for entry, why in selected if entry.get('deploy') == 'after']
+        if not args.after:
+            for entry, _ in after:
+                print(f'After the push (deploy = "after"): {entry["run"]}')
+        selected = after if args.after else [pair for pair in selected if pair not in after]
+    elif args.after:
+        parser.error('--after is for --tier deploy')
     if args.hosted:
         for entry, _ in selected:
             if entry.get('hosted') is False:

@@ -3,7 +3,8 @@
 alone (tests/fixtures/gate_budget.py); a light check fails it over its budget, alone too (run.py);
 tests/sleeps.py refuses a fixed sleep added to test code; run.py stops a check past its time limit
 and holds one back while another of its checks holds its resource; and Deploy's trend names the checks and
-tests 20% slower than the median of recent rounds (tests/fixtures/trend.py). Builds nothing: the
+tests 20% slower than the median of recent rounds (tests/fixtures/trend.py), and leaves `deploy = "after"`
+checks to after the round's push. Builds nothing: the
 checks run in temporary repositories, with stand-in tests and timings.
 
 Run: python3 tests/gate_guards.py
@@ -334,8 +335,23 @@ def run_cases():
               and 'its time limit' in said, (timing, took, said))
 
 
+def after_cases():
+    """Deploy leaves the checks with deploy = "after" (the iOS app's) to after its push; --after runs them alone."""
+    changed = 'ios/App/Sources/Model/AppModel.swift'
+    listed = lambda *flags: subprocess.run([sys.executable, str(ROOT / 'tests/run.py'), '--tier', 'deploy', *flags, changed],
+                                           cwd=ROOT, capture_output=True, text=True, timeout=60).stdout
+    tier, after = listed(), listed('--after')
+    checks = lambda text: [line.strip() for line in text.splitlines() if line.startswith('  ') and not line.startswith('    ')]
+    check('the round leaves the iOS checks to after its push, and says so',
+          'ios/scripts/isim-smoke.sh --build' not in checks(tier) and 'python3 tests/tmux_smoke.py' in checks(tier)
+          and 'After the push (deploy = "after"): ios/scripts/isim-smoke.sh --build' in tier, tier)
+    check('--after runs only them', checks(after) and all(c.startswith('ios/') for c in checks(after))
+          and 'ios/scripts/isim-smoke.sh --build' in checks(after), after)
+
+
 def main():
     sleeps_cases()
+    after_cases()
     budget_cases()
     trend_cases()
     run_cases()

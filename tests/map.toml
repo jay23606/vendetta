@@ -15,7 +15,7 @@
 # (formatting, clippy and unit tests of the changed packages and their direct dependents, web types
 # and related unit tests, doc caps), about a minute; "deploy", once per Deploy round on the round's
 # diff (`run.py --tier deploy --changed LAST`), with the gate's checks for that diff less those with
-# `deploy = false`: a few seconds' smoke that a ship works (the worker on tmux and without it, the
+# `deploy = false` (`deploy = "after"`: after the round's push, as they gate no server ship): a few seconds' smoke that a ship works (the worker on tmux and without it, the
 # owner check, shipped plugins starting, install.sh, the Claude Master and a permission dialog, the
 # coordinator setup, the web's types), and the checks only the owner's host can run (`hosted =
 # false`: a Hyprland session, the iOS tools); "nightly" (every other integration test, the web e2e,
@@ -805,6 +805,7 @@ note = "CI runs the app's tests and builds an unsigned IPA."
 run = "ios/scripts/linux-check.sh"
 hosted = false  # the iOS SDK pieces and tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
+deploy = "after"  # arch and the Pi never run the iOS app
 paths = ["ios/App/**", "ios/Share/**", "ios/Widgets/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/project.yml", "ios/scripts/linux-check.sh", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
 within = "ios/scripts/linux-check.sh --isim"  # which builds the same first
@@ -815,6 +816,7 @@ note = "Exits 2 when they are missing."
 run = "ios/scripts/linux-check.sh --isim"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
+deploy = "after"
 paths = ["ios/App/**", "ios/Packages/**", "ios/Vendetta.xcodeproj/**", "ios/scripts/linux-check.sh", "ios/scripts/isim-tests.py", "ios/scripts/isim-build.sh", "ios/scripts/isim-incremental.py", "ios/scripts/isim-coverage*", "ios/scripts/isim-impact.py", "ios/scripts/output-file-map.py", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
 impact = "isim"  # only the tests that ran what changed (ios/scripts/isim-impact.py)
 except = ["crates/kit/src/wasm*.rs"]  # the web bindings
@@ -825,6 +827,7 @@ note = "VendettaTests in isim, one test per process under MemoryMax=8G, six at a
 run = "ios/scripts/isim-smoke.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps-ios-checks.md)
 tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/VendettaApp.swift", "ios/App/Sources/Views/RootView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/Composer.swift", "ios/App/Sources/Views/QuestionCardView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Model/AppModel.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/scripts/isim-smoke.sh", "ios/scripts/isim-scenario.sh", "ios/scripts/isim-build.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps-ios-checks.md)"
 note = "Four cases, each its own isim process under MemoryMax=6G, all at once: a chat sent, a dialog pick reaching the mock, the Overview page, the fleet's fallback. What the screens show by state is VendettaTests'."

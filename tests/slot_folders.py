@@ -8,7 +8,8 @@ desktop socket linked into its runtime folder and Vendetta's own entries not; wh
 under vendetta/ there goes with its folders. With --real-dirs it sees the real folders, and a
 lock it leaves in vendetta/control, named after its state folder, fails it; one another worker
 leaves meanwhile does not. A check whose process uses a state folder too long for native
-bridges' sockets fails. A check that adds its own providers' gitconfig to the user's global git
+bridges' sockets fails. A Deploy round's build (VENDETTA_DEPLOY_ROUND=1) takes no shared build slot.
+A check that adds its own providers' gitconfig to the user's global git
 config fails; one that leaves it alone passes. All of it again on the paths for hosts without
 /proc and util-linux (macOS), forced (tests/portable_tools.py).
 
@@ -165,6 +166,19 @@ def checks():
                               env=env, capture_output=True, text=True, timeout=60)
         assert done.returncode == 0 and done.stdout.strip() == 'nested', done
         print('PASS a command inside a build slot that asks for one again runs in place')
+
+        # A Deploy round's build waits for no shared slot: here another checkout holds the only one.
+        holder = subprocess.Popen(['flock', str(locks / 'slot1'), 'sh', '-c', 'echo held; sleep 30'],  # sleep-ok: holds the slot
+                                  stdout=subprocess.PIPE, text=True)
+        try:
+            assert holder.stdout.readline().strip() == 'held'
+            done = subprocess.run([str(ROOT / 'tests/slot'), 'sh', '-c', 'echo round'], env={**env, 'VENDETTA_DEPLOY_ROUND': '1'},
+                                  capture_output=True, text=True, timeout=20)
+            assert done.returncode == 0 and done.stdout.strip() == 'round', done
+        finally:
+            holder.kill()
+            holder.wait()
+        print('PASS a Deploy round\'s build takes no shared slot: it runs while another holds the only one')
         desktop.close()
 
 

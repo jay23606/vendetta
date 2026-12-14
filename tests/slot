@@ -4,6 +4,8 @@
 # tests/slot --integration --exclusive CMD... run it alone: no other integration test runs meanwhile
 # tests/slot --light CMD...                   run a light gate check at once, in the slice, without a slot
 # tests/slot --gate CMD...                    run a gate cargo check in one of the gate's slots (VENDETTA_GATE_SLOTS, 4)
+# VENDETTA_DEPLOY_ROUND=1 tests/slot ...      a Deploy round's: its builds wait for no shared slot, its checks
+#                                             run weighted as the gate's (the round is the one heavy job)
 #
 # Waits for a free slot. Every checkout of this repo shares the locks, so agents in separate
 # worktrees take turns. VENDETTA_SLOTS sets the build slots (2).
@@ -60,16 +62,20 @@ MemoryHigh=70%
 MemoryMax=80%"
   # The gate's checks (--light, --gate) run in a child slice weighted ten times a check's scope:
   # within the tests slice, a member's gate goes ahead of Deploy's integration tests and builds.
-  gate=${unit%.slice}-gate.slice
+  # A Deploy round's checks and builds (VENDETTA_DEPLOY_ROUND=1) run in a child slice weighted the same,
+  # so a round never queues behind other checkouts' tests; the tests slice's quota caps it all still.
+  gate=${unit%.slice}-gate.slice deploy=${unit%.slice}-deploy.slice
   gwant="[Slice]
 CPUWeight=1000
 IOWeight=1000"
-  if [ "$(cat "$unit" 2>/dev/null)" != "$want" ] || [ "$(cat "$gate" 2>/dev/null)" != "$gwant" ]; then
+  if [ "$(cat "$unit" 2>/dev/null)" != "$want" ] || [ "$(cat "$gate" 2>/dev/null)" != "$gwant" ] \
+    || [ "$(cat "$deploy" 2>/dev/null)" != "$gwant" ]; then
     mkdir -p "${unit%/*}" && printf '%s\n' "$want" > "$unit" && printf '%s\n' "$gwant" > "$gate" \
-      && systemctl --user daemon-reload
+      && printf '%s\n' "$gwant" > "$deploy" && systemctl --user daemon-reload
   fi
   slice=vendetta_tests.slice
   case "${1:-}" in --light|--gate) slice=vendetta_tests-gate.slice ;; esac
+  [ "${VENDETTA_DEPLOY_ROUND:-}" = 1 ] && slice=vendetta_tests-deploy.slice
   VENDETTA_IN_SLICE=1 exec systemd-run --user --scope --quiet --collect --slice="$slice" \
     --setenv=VENDETTA_IN_SLICE=1 "$0" "$@"
 fi
@@ -277,6 +283,11 @@ fi
 # each waiting on its own cargo test), so it runs in place.
 if [ -n "${VENDETTA_SLOT_HELD:-}" ]; then
   exec "$@"
+fi
+# A Deploy round's builds (its itest build, clippy, the release builds) take no shared slot: other
+# checkouts' builds would hold the round back minutes; the round is the one heavy job, run alone.
+if [ "${VENDETTA_DEPLOY_ROUND:-}" = 1 ]; then
+  VENDETTA_SLOT_HELD=deploy exec "$@"
 fi
 export VENDETTA_SLOT_HELD=$pool
 while :; do
