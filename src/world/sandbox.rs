@@ -91,8 +91,9 @@ impl Made {
     }
 }
 
-/// The containers' and volumes' folder, removed as the process exits.
+/// The containers' and volumes' folder, and its boxes, stopped as the process exits.
 static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+static BOXES_AT_EXIT: std::sync::OnceLock<Arc<Boxes>> = std::sync::OnceLock::new();
 
 impl Boxes {
     /// Makes runtime [`RUNTIME`] this process's, once; each call gives the same.
@@ -105,14 +106,23 @@ impl Boxes {
                     state: Mutex::default(),
                 });
                 vendetta_provision::install(RUNTIME, boxes.clone());
-                // A static never drops: its folder goes as the process exits.
+                // A static never drops: its containers stop and its folder
+                // goes as the process exits.
+                let _ = BOXES_AT_EXIT.set(boxes.clone());
                 ROOT.set(boxes.root.path().to_path_buf()).unwrap();
                 extern "C" fn remove_root() {
+                    if let Some(boxes) = BOXES_AT_EXIT.get()
+                        && let Ok(mut state) = boxes.state.try_lock()
+                    {
+                        for made in state.containers.values_mut() {
+                            drop(made.running.take());
+                        }
+                    }
                     if let Some(root) = ROOT.get() {
                         let _ = std::fs::remove_dir_all(root);
                     }
                 }
-                // SAFETY: registers a function that only removes a folder.
+                // SAFETY: registers a function that stops boxes and removes a folder.
                 unsafe { libc::atexit(remove_root) };
                 boxes
             })
@@ -265,20 +275,23 @@ impl Boxes {
             super::private(&vendetta_agents::agents::interactive::directory()?);
             anyhow::Ok(super::fixture_launcher(&agents))
         })?;
+        let tmux_dir = self
+            .folder(name)
+            .join("tmux")
+            .join(format!("tmux-{}", vendetta_protocol::process::uid()));
+        super::private(&tmux_dir);
+        let socket = tmux_dir.join(TMUX);
+        // Guard first: any failure from here on kills its tmux server.
+        let server = TmuxServer::start(&instance, &socket)?;
         let mut tmux = instance.run(tmux_command);
-        tmux.args(["-L", TMUX, "-f", "/dev/null", "new-session", "-d", "-s"])
+        tmux.arg("-S")
+            .arg(&socket)
+            .args(["new-session", "-d", "-s"])
             .arg(&sandbox)
             .args(["-x", "160", "-y", "44", "-c"])
             .arg(&clone);
         let ran = vendetta_provision::bounded(tmux, std::time::Duration::from_secs(10))?;
         ensure!(ran.success(), "{name}'s tmux: {}", ran.stderr.trim());
-        let socket = self
-            .folder(name)
-            .join("tmux")
-            .join(format!("tmux-{}", vendetta_protocol::process::uid()))
-            .join(TMUX);
-        // From here on, a start that fails ends its tmux server.
-        let server = TmuxServer::of(&socket)?;
         // Its config, where its own commands read it too.
         let config = home.join(".config/vendetta/config.toml");
         let _ = std::fs::remove_file(&config);
@@ -971,15 +984,147 @@ mod tests {
         .unwrap();
         host.wait_state("box", "stopped");
     }
+
+    #[test]
+    fn an_aborted_setup_leaves_no_tmux_server() {
+        const RECORD_ENV: &str = "VENDETTA_TEST_WORLD_ABORT_RECORD";
+        if let Some(record_path) = std::env::var_os(RECORD_ENV) {
+            let dir = vendetta_layers_testing::tempdir().unwrap();
+            let socket = dir.path().join("vendetta");
+            let instance = Instance::new("abort-child");
+            let _server = TmuxServer::start(&instance, &socket).unwrap();
+            let mut new_session = instance.run(tmux_command);
+            new_session.arg("-S").arg(&socket).args([
+                "new-session",
+                "-d",
+                "-s",
+                "abort",
+                "-x",
+                "80",
+                "-y",
+                "24",
+            ]);
+            let ran = vendetta_provision::bounded(new_session, std::time::Duration::from_secs(10))
+                .unwrap();
+            assert!(ran.success(), "{}", ran.stderr);
+            let pid = _server.pid().unwrap();
+            let start = vendetta_protocol::process::process_start(pid);
+            let tmp = PathBuf::from(&record_path).with_extension("tmp");
+            std::fs::write(&tmp, format!("{pid}\n{start}\n{}\n", socket.display())).unwrap();
+            std::fs::rename(&tmp, &record_path).unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
+
+        // Part 1: an error mid-Boxes::start after tmux starts drops the guard
+        // and leaves no tmux server listening.
+        let boxes = Boxes::install();
+        let tag = format!("{PREFIX}abort-test:1");
+        boxes.record(&tag);
+        let name = "abort-err";
+        let clone_dir = vendetta_layers_testing::tempdir().unwrap();
+        let home_dir = boxes.inside(name, Path::new(HOME));
+        boxes
+            .make(Spec {
+                name: name.into(),
+                image: tag,
+                labels: Vec::new(),
+                memory: "1g".into(),
+                cpus: None,
+                pids: None,
+                volumes: Vec::new(),
+                binds: Vec::new(),
+                env: vec![
+                    (vendetta_protocol::SANDBOX_ENV.into(), name.into()),
+                    (
+                        "VENDETTA_PROJECT_DIR".into(),
+                        clone_dir.path().display().to_string(),
+                    ),
+                ],
+                workdir: clone_dir.path().to_path_buf(),
+            })
+            .unwrap();
+        // Force Boxes::start to fail after tmux has started and created its session.
+        std::fs::create_dir_all(home_dir.join(".config/vendetta/config.toml/blocker")).unwrap();
+        assert!(boxes.start(name).is_err());
+        let failed_socket = boxes
+            .folder(name)
+            .join("tmux")
+            .join(format!("tmux-{}", vendetta_protocol::process::uid()))
+            .join(TMUX);
+        assert!(
+            UnixStream::connect(&failed_socket).is_err(),
+            "failed setup left tmux socket listening"
+        );
+        let _ = boxes.remove(name, true);
+
+        // Part 2: SIGKILL during setup leaves no tmux server running.
+        let dir = vendetta_layers_testing::tempdir().unwrap();
+        let record = dir.path().join("record");
+        let mut child = std::process::Command::new(super::super::own_program())
+            .args([
+                "--exact",
+                "world::sandbox::tests::an_aborted_setup_leaves_no_tmux_server",
+            ])
+            .env(RECORD_ENV, &record)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let content = loop {
+            if let Ok(text) = std::fs::read_to_string(&record) {
+                break text;
+            }
+            if let Some(status) = child.try_wait().unwrap() {
+                let mut err = String::new();
+                if let Some(mut stderr) = child.stderr.take() {
+                    let _ = std::io::Read::read_to_string(&mut stderr, &mut err);
+                }
+                panic!("abort helper exited early ({status}): {err}");
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for abort helper to start tmux"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let mut lines = content.lines();
+        let pid: u32 = lines.next().unwrap().parse().unwrap();
+        let start = lines.next().unwrap().to_owned();
+        let socket = PathBuf::from(lines.next().unwrap());
+        assert!(UnixStream::connect(&socket).is_ok());
+        assert_eq!(vendetta_protocol::process::process_start(pid), start);
+
+        let _ = child.kill();
+        let _ = child.wait();
+
+        let gone_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < gone_deadline {
+            let alive = vendetta_protocol::process::process_start(pid) == start
+                && std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                    stat.rsplit(')').next().unwrap().split_whitespace().next() != Some("Z")
+                });
+            if !alive && UnixStream::connect(&socket).is_err() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!(
+            "aborted setup leaked tmux server pid {pid} at {}",
+            socket.display()
+        );
+    }
 }
 
-/// `tmux` with only stdio: a server it starts holds none of this process's
-/// other descriptors, such as the build slot's lock `tests/slot` passes on.
-fn tmux_command() -> std::process::Command {
-    let mut command = vendetta_instance::command("tmux");
+/// Closes every descriptor past stdio in the child so neither a tmux server
+/// nor its exit watcher holds the test's locks (`tests/slot`).
+fn close_extra_fds(command: &mut std::process::Command) {
     // SAFETY: close_range and close are async-signal-safe and touch no memory.
     unsafe {
-        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+        std::os::unix::process::CommandExt::pre_exec(command, || {
             #[cfg(target_os = "linux")]
             libc::close_range(3, libc::c_uint::MAX, 0);
             #[cfg(not(target_os = "linux"))]
@@ -989,6 +1134,13 @@ fn tmux_command() -> std::process::Command {
             Ok(())
         });
     }
+}
+
+/// `tmux` with only stdio: a server it starts holds none of this process's
+/// other descriptors, such as the build slot's lock `tests/slot` passes on.
+fn tmux_command() -> std::process::Command {
+    let mut command = vendetta_instance::command("tmux");
+    close_extra_fds(&mut command);
     command
 }
 
@@ -1062,31 +1214,113 @@ impl Held {
     }
 }
 
-/// A container's tmux server, killed when dropped: a container never
-/// outlives its test, however the test ends.
+/// A container's foreground tmux server (`tmux -D`), killed when dropped or
+/// when this process exits for any reason (`SIGKILL`, `abort`, timeout): an
+/// out-of-process watcher in its own process group holds the read end of a
+/// close-on-exec pipe and kills only the server it started on EOF.
 struct TmuxServer {
     socket: PathBuf,
-    pid: libc::pid_t,
+    child: Option<std::process::Child>,
+    watcher: Option<std::process::Child>,
 }
 
 impl TmuxServer {
-    fn of(socket: &Path) -> Result<Self> {
+    fn start(instance: &Arc<Instance>, socket: &Path) -> Result<Self> {
+        let _ = std::fs::remove_file(socket);
+        let mut watch = std::process::Command::new("/bin/sh");
+        watch
+            .args([
+                "-c",
+                "pid=\n\
+                 while IFS= read -r line; do\n\
+                     pid=$line\n\
+                 done\n\
+                 if [ -n \"$pid\" ]; then\n\
+                     if [ -d /proc ]; then\n\
+                         comm=$(cat \"/proc/$pid/comm\" 2>/dev/null)\n\
+                     else\n\
+                         comm=$(ps -p \"$pid\" -o comm= 2>/dev/null)\n\
+                     fi\n\
+                     case \"$comm\" in\n\
+                         *tmux*)\n\
+                             kill -TERM \"$pid\" 2>/dev/null\n\
+                             i=0\n\
+                             while kill -0 \"$pid\" 2>/dev/null && [ \"$i\" -lt 25 ]; do\n\
+                                 sleep 0.02\n\
+                                 i=$((i + 1))\n\
+                             done\n\
+                             kill -KILL \"$pid\" 2>/dev/null\n\
+                             ;;\n\
+                     esac\n\
+                 else\n\
+                     tmux -S \"$1\" kill-server 2>/dev/null\n\
+                 fi",
+                "tmux-watcher",
+            ])
+            .arg(socket)
+            .env_remove("TMUX")
+            .env_remove("TMUX_PANE")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        std::os::unix::process::CommandExt::process_group(&mut watch, 0);
+        close_extra_fds(&mut watch);
+        let watcher = watch.spawn().context("spawning tmux exit watcher")?;
         let mut server = Self {
             socket: socket.to_path_buf(),
-            pid: 0,
+            child: None,
+            watcher: Some(watcher),
         };
-        let mut asked = tmux_command();
-        asked
+
+        let mut cmd = instance.run(tmux_command);
+        cmd.arg("-D")
             .arg("-S")
             .arg(socket)
-            .args(["display-message", "-p", "#{pid}"]);
-        let ran = vendetta_provision::bounded(asked, std::time::Duration::from_secs(10))?;
-        server.pid = ran
-            .stdout
-            .trim()
-            .parse()
-            .with_context(|| format!("tmux's server pid: {}", ran.stderr.trim()))?;
-        Ok(server)
+            .args(["-f", "/dev/null"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped());
+        let child = cmd.spawn().context("spawning tmux server")?;
+        let pid = child.id();
+        server.child = Some(child);
+        if let Some(watcher) = server.watcher.as_mut()
+            && let Some(stdin) = watcher.stdin.as_mut()
+        {
+            use std::io::Write;
+            let _ = writeln!(stdin, "{pid}");
+            let _ = stdin.flush();
+        }
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(status) = server
+                .child
+                .as_mut()
+                .expect("just spawned")
+                .try_wait()
+                .context("checking tmux server")?
+            {
+                let mut err = String::new();
+                if let Some(mut stderr) = server.child.as_mut().and_then(|c| c.stderr.take()) {
+                    let _ = std::io::Read::read_to_string(&mut stderr, &mut err);
+                }
+                bail!("tmux server exited ({status}): {}", err.trim());
+            }
+            if UnixStream::connect(socket).is_ok() {
+                return Ok(server);
+            }
+            ensure!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for tmux server at {}",
+                socket.display()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(test)]
+    fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(std::process::Child::id)
     }
 }
 
@@ -1095,12 +1329,31 @@ impl Drop for TmuxServer {
         let mut kill = tmux_command();
         kill.arg("-S").arg(&self.socket).arg("kill-server");
         let _ = vendetta_provision::bounded(kill, std::time::Duration::from_secs(10));
-        // Still there (its client could not reach it): killed outright, if
-        // that pid is still a tmux server.
-        let comm = std::fs::read_to_string(format!("/proc/{}/comm", self.pid)).unwrap_or_default();
-        if self.pid > 0 && comm.starts_with("tmux") {
-            // SAFETY: kill reads no memory; the pid is this test's tmux server.
-            unsafe { libc::kill(self.pid, libc::SIGKILL) };
+        if let Some(mut child) = self.child.take() {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+        }
+        if let Some(mut watcher) = self.watcher.take() {
+            if let Some(mut stdin) = watcher.stdin.take() {
+                use std::io::Write;
+                // Child is already reaped above: clear its pid before closing.
+                let _ = stdin.write_all(b"\n");
+                drop(stdin);
+            }
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                match watcher.try_wait() {
+                    Ok(Some(_)) | Err(_) => break,
+                    Ok(None) if std::time::Instant::now() >= deadline => {
+                        let _ = watcher.kill();
+                        let _ = watcher.wait();
+                        break;
+                    }
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                }
+            }
         }
     }
 }
