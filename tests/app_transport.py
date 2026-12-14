@@ -233,13 +233,14 @@ def delete_history(client, env, root, binary):
     options = agents('options')
     assert options['ok'], options
     claude = next(p for p in options['value']['providers'] if p['provider'] == 'claude')
-    assert claude['models'] == [
+    assert claude['models'] == [{**model, 'login': 'claude'} for model in (
         {'id': 'claude-opus-5-5', 'name': 'Opus 5.5'}, {'id': 'claude-fable-5-2', 'name': 'Fable 5.2'},
         {'id': 'claude-sonnet-5-5', 'name': 'Sonnet 5.5'}, {'id': 'claude-haiku-5-5', 'name': 'Haiku 5.5'},
-        {'id': 'claude-fable-5-2[1m]', 'name': 'Fable 5.2 (1M context)'}, {'id': 'claude-extra', 'name': 'Extra'}], claude
+        {'id': 'claude-fable-5-2[1m]', 'name': 'Fable 5.2 (1M context)'}, {'id': 'claude-extra', 'name': 'Extra'})], claude
     assert 'efforts' not in claude and 'live' not in claude, claude
     codex = next(p for p in options['value']['providers'] if p['provider'] == 'codex')
-    assert codex['models'] == [{'id': 'gpt-a', 'name': 'gpt-a'}, {'id': 'gpt-b', 'name': 'gpt-b'}], codex
+    assert [{key: model[key] for key in ('id', 'name')} for model in codex['models']] == [
+        {'id': 'gpt-a', 'name': 'gpt-a'}, {'id': 'gpt-b', 'name': 'gpt-b'}], codex
     print('PASS agents options lists each provider\'s models')
 
     project = root / 'delete-project'

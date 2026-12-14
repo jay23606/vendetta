@@ -69,8 +69,8 @@ def attach(session):
 
 
 def current(client):
-    rows = [line.split("\x1f") for line in tmux(
-        "list-clients", "-F", "#{client_name}\x1f#{client_session}\x1f#{pane_id}"
+    rows = [line.split("\t") for line in tmux(
+        "list-clients", "-F", "#{client_name}\t#{client_session}\t#{pane_id}"
     ).splitlines()]
     matches = [row for row in rows if row[0] == client]
     if len(matches) != 1:

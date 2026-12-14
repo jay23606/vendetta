@@ -86,8 +86,8 @@ def raw(data):
 
 
 def current():
-    records = tmux("list-clients", "-F", "#{client_name}\x1f#{pane_id}").splitlines()
-    return next((record.split("\x1f")[1] for record in records if record.split("\x1f")[0] == client_name), None)
+    records = tmux("list-clients", "-F", "#{client_name}\t#{pane_id}").splitlines()
+    return next((record.split("\t")[1] for record in records if record.split("\t")[0] == client_name), None)
 
 
 with tempfile.TemporaryDirectory(prefix="vendetta-live-") as temp:

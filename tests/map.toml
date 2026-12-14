@@ -747,6 +747,7 @@ budget = 120  # grows with the changed files; ~12 s an app-rendering test
 run = "cd web && bun run e2e"
 tier = "nightly"
 rerun = "cd web && bun run e2e --failed"
+timeout = 3600  # a runner's four cores take two shards at a time
 paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 before = ["web"]
@@ -1694,7 +1695,8 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/diff_bench.py --check --idle 10"
-tier = "nightly"
+tier = "deploy"
+hosted = false  # its targets are timings, which a shared runner's neighbours skew: Deploy runs it when its files change
 paths = ["plugins/diff/**", "crates/plugins/src/ui.rs", "tests/diff_bench.py"]
 before = ["release"]
 note = "The plugin's costs on this repo and a synthetic large one, against its targets; --out FILE keeps the numbers."

@@ -140,9 +140,9 @@ def main():
 
         def location(client):
             rows = tmux('list-clients', '-F',
-                        '#{client_name}\x1f#{client_session}:#{window_id}.#{pane_id}:#{window_zoomed_flag}')
-            return next(row.split('\x1f', 1)[1] for row in rows.splitlines()
-                        if row.split('\x1f', 1)[0] == client)
+                        '#{client_name}\t#{client_session}:#{window_id}.#{pane_id}:#{window_zoomed_flag}')
+            return next(row.split('\t', 1)[1] for row in rows.splitlines()
+                        if row.split('\t', 1)[0] == client)
 
         def call(name, arguments=None):
             return rpc.call(name, arguments)
