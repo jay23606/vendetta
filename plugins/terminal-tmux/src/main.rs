@@ -247,7 +247,8 @@ const SERVER: &str = concat!(
     "set-hook -g client-session-changed[110] 'set -gF @vendetta-focus \"#{pane_id} #{=400:@vendetta-focus}\"'\n",
     "# Distinguish Shift+Enter from Enter in apps that request extended keys.\n",
     "set -s extended-keys on\n",
-    "set -s extended-keys-format csi-u\n",
+    "# tmux before 3.5 has no extended-keys-format: -q skips it there.\n",
+    "set -sq extended-keys-format csi-u\n",
 );
 
 /// The keys `text` binds in the root table.

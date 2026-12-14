@@ -87,6 +87,8 @@ impl Target {
 
     fn paste_input(&self, _tmux: &Tmux, text: &str, submit: bool) -> Result<()> {
         let tmux = Tmux::at(&self.location)?;
+        // Whether the pane's program asked for bracketed paste; tmux before 3.5
+        // has no `bracket_paste_flag` and says nothing.
         let bracketed = if submit {
             let flag = tmux.call(&[
                 "display-message",
@@ -95,16 +97,17 @@ impl Target {
                 &self.pane,
                 "#{bracket_paste_flag}",
             ])?;
-            ensure!(
-                matches!(flag.trim(), "0" | "1"),
-                "Terminal paste mode is unavailable"
-            );
-            flag.trim() == "1"
+            match flag.trim() {
+                "0" => Some(false),
+                "1" => Some(true),
+                "" => None,
+                _ => anyhow::bail!("Terminal paste mode is unavailable"),
+            }
         } else {
-            false
+            Some(false)
         };
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let paste_flags = if submit {
+        let paste_flags = if submit && bracketed.is_some() {
             // New tmux sanitizes buffer control bytes unless -S is requested;
             // older supported servers already paste them literally.
             let usage = tmux.call(&["list-commands", "paste-buffer"])?;
@@ -124,44 +127,61 @@ impl Target {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let result = (|| {
+        // Without the flag, tmux brackets the text itself (-p, as the program
+        // asked) and Enter follows from a second buffer in the same command.
+        let enter = (submit && bracketed.is_none()).then(|| format!("{name}-enter"));
+        let load = |name: &str, bytes: &[&[u8]]| -> Result<()> {
             let mut child = tmux
                 .command()
-                .args(["load-buffer", "-b", &name, "-"])
+                .args(["load-buffer", "-b", name, "-"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .spawn()?;
             let written = (|| -> std::io::Result<()> {
                 let mut stdin = child.stdin.take().unwrap();
-                if bracketed {
-                    stdin.write_all(b"\x1b[200~")?;
-                }
-                stdin.write_all(text.as_bytes())?;
-                if submit {
-                    // Keep Enter outside the paste, but in the same terminal input
-                    // burst. A separate key can instead accept an agent's paste menu.
-                    if bracketed {
-                        stdin.write_all(b"\x1b[201~")?;
-                    }
-                    stdin.write_all(b"\r")?;
+                for part in bytes {
+                    stdin.write_all(part)?;
                 }
                 Ok(())
             })();
             let output = child.wait_with_output()?;
             written?;
             ensure!(output.status.success(), "Could not prepare terminal paste");
-            self.guarded(
-                &tmux,
-                &format!(
-                    "paste-buffer -d {paste_flags} -r -b {name} -t {}",
+            Ok(())
+        };
+        let result = (|| {
+            let mut command = format!(
+                "paste-buffer -d {paste_flags} -r -b {name} -t {}",
+                self.pane
+            );
+            if let Some(enter) = &enter {
+                load(&name, &[text.as_bytes()])?;
+                load(enter, &[b"\r"])?;
+                command.push_str(&format!(
+                    " ; paste-buffer -d -r -b {enter} -t {}",
                     self.pane
-                ),
-            )
+                ));
+            } else if submit {
+                // Keep Enter outside the paste, but in the same terminal input
+                // burst. A separate key can instead accept an agent's paste menu.
+                let (open, close): (&[u8], &[u8]) = if bracketed == Some(true) {
+                    (b"\x1b[200~", b"\x1b[201~")
+                } else {
+                    (b"", b"")
+                };
+                load(&name, &[open, text.as_bytes(), close, b"\r"])?;
+            } else {
+                load(&name, &[text.as_bytes()])?;
+            }
+            self.guarded(&tmux, &command)
         })();
         // The temporary buffer is private to this operation and removed even
         // when the target closes. Never replace the user's clipboard buffer.
         let _ = tmux.call(&["delete-buffer", "-b", &name]);
+        if let Some(enter) = &enter {
+            let _ = tmux.call(&["delete-buffer", "-b", enter]);
+        }
         result
     }
 }

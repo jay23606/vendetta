@@ -283,7 +283,7 @@ impl Stand {
             output.success() || judged.is_ok(),
             "Claude exited with code {} in the check: {}",
             output.code,
-            text.trim().chars().take(400).collect::<String>()
+            last(&text)
         );
         judged
     }
@@ -317,11 +317,7 @@ impl Stand {
             output.success() || judged.is_ok(),
             "omp exited with code {} in the check: {}",
             output.code,
-            format!("{}{}", output.stdout, output.stderr)
-                .trim()
-                .chars()
-                .take(400)
-                .collect::<String>()
+            last(&format!("{}{}", output.stdout, output.stderr))
         );
         judged
     }
@@ -388,11 +384,7 @@ impl Stand {
             output.success() || judged.is_ok(),
             "Codex exited with code {} in the check: {}",
             output.code,
-            format!("{}{}", output.stdout, output.stderr)
-                .trim()
-                .chars()
-                .take(400)
-                .collect::<String>()
+            last(&format!("{}{}", output.stdout, output.stderr))
         );
         judged
     }
@@ -436,6 +428,13 @@ const OMP_MODEL: &str = "anthropic/claude-haiku-4-5";
 pub fn scratch() -> std::path::PathBuf {
     let base = vendetta_protocol::runtime_directory().unwrap_or_else(std::env::temp_dir);
     base.join(format!("mxcheck-{}", std::process::id()))
+}
+
+/// The end of a check's output, where its error is: at most 400 characters.
+fn last(text: &str) -> String {
+    let text = text.trim();
+    let skip = text.chars().count().saturating_sub(400);
+    text.chars().skip(skip).collect()
 }
 
 #[cfg(test)]

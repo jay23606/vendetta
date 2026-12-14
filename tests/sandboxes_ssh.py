@@ -35,7 +35,7 @@ import owned_worker  # noqa: E402
 from sandboxes import (BINARY, RELAY, Owner, git_fixture, sandbox_agents, proxy_fixture,  # noqa: E402
                       run, wait)
 
-SSHD = '/usr/bin/sshd'
+SSHD = shutil.which('sshd', path='/usr/bin:/usr/sbin') or '/usr/bin/sshd'
 
 
 def free_port():

@@ -6,6 +6,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 import socket as sockets
 import signal
@@ -18,6 +19,9 @@ import owned_worker
 from fixtures import build, waiting  # noqa: E402
 
 BINARY = build.BIN / 'vendetta'
+# The link protocol this build speaks (vendetta_protocol::rpc::coordinator::LINK_PROTOCOL).
+LINK_PROTOCOL = int(re.search(r'LINK_PROTOCOL: u32 = (\d+);', (Path(__file__).resolve().parents[1]
+                              / 'crates/protocol/src/rpc/coordinator.rs').read_text()).group(1))
 
 
 def coordinator_socket(env):
@@ -403,7 +407,7 @@ def main():
         assert 'a' not in listed()
         waiting.wait(lambda: a['control'].call('coordinator_status')['state'] == 'unreachable',
                      'A still reads linked after its removal', 30)
-        hello = {'hello': {'worker_id': a['id'], 'token': a_token, 'protocol': 5,
+        hello = {'hello': {'worker_id': a['id'], 'token': a_token, 'protocol': LINK_PROTOCOL,
                            'version': welcome['version'], 'build': welcome['build']}}
         answer = link_line(port, hello)
         assert 'revoked' in answer['refused']['error'], answer

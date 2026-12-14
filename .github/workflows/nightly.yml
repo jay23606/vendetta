@@ -22,17 +22,24 @@ env:
   # The runner is the tests' alone: no slice to keep them off a desktop.
   VENDETTA_SLICE: '0'
   VENDETTA_INTEGRATION_SLOTS: '3'
+  # tests/slot gives a build an eighth of a desktop's cores; a runner's four are all the tests'.
+  CARGO_BUILD_JOBS: '4'
+  NEXTEST_TEST_THREADS: '4'
 jobs:
   # The whole workspace, the HUD's GTK 4.20 included: Fedora 43, as release.yml builds the HUD.
   rust:
     runs-on: ubuntu-24.04
-    container: fedora:43
+    container:
+      image: fedora:43
+      # An init reaps the agents the tests orphan, as on a host: a zombie still reads as running.
+      options: --init
     timeout-minutes: 120
     steps:
       - name: Build tools
         run: |
           dnf -y -q install git gcc gcc-c++ clang pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel \
-            alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux which xz
+            alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux which xz \
+            openssl e2fsprogs
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -77,9 +84,15 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq tmux strace bubblewrap clang pkg-config libasound2-dev libpipewire-0.3-dev \
-            imagemagick openssh-server jq xvfb libgl1-mesa-dri dbus-user-session \
+            imagemagick openssh-server jq xvfb libgl1-mesa-dri dbus-user-session ffmpeg \
             qemu-system-x86 qemu-utils xorriso libvirt-daemon libvirt-clients passt uidmap \
             pipewire pipewire-bin wireplumber
+          # bwrap 0.11 for --overlay-src (the stand-in provisioner's layers); Ubuntu 24.04 has 0.9.
+          sudo apt-get install -yq meson libcap-dev
+          git clone -q --depth 1 -b v0.11.0 https://github.com/containers/bubblewrap /tmp/bubblewrap
+          meson setup -q /tmp/bubblewrap/build /tmp/bubblewrap --prefix=/usr/local -Dman=disabled -Dtests=false
+          ninja -C /tmp/bubblewrap/build >/dev/null && sudo ninja -C /tmp/bubblewrap/build install >/dev/null
+          /usr/local/bin/bwrap --version
           # bwrap's user namespaces, which Ubuntu's AppArmor keeps from unprivileged programs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # The user's systemd manager and session bus: micro VMs and agents by scope start units.
@@ -111,9 +124,11 @@ jobs:
           ln -sf "$HOME/.local/kitty.app/bin/kitty" "$HOME/.local/kitty.app/bin/kitten" "$HOME/.local/bin/"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           systemctl --user start pipewire.socket pipewire.service wireplumber.service
+      # Whole history: an install's commit, and a sandbox image built from it, are checked out again.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -126,6 +141,20 @@ jobs:
           curl -fsSL https://opencode.ai/install | bash
           echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+      - name: Web tools
+        if: matrix.group == 'web'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          want=$(sed -n 's/^wasm-bindgen = { version = "=\([^"]*\)".*/\1/p' crates/kit/Cargo.toml)
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$want/wasm-bindgen-$want-x86_64-unknown-linux-musl.tar.gz" \
+            | tar xzf - -C "$HOME/.cargo/bin" --strip-components=1 "wasm-bindgen-$want-x86_64-unknown-linux-musl/wasm-bindgen"
+          echo "CHROME_PATH=/usr/bin/google-chrome-stable" >> "$GITHUB_ENV"
+      - name: gitleaks
+        if: matrix.group == 'other'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo gitleaks/gitleaks -p '*_linux_x64.tar.gz' -O - | tar xzf - -C "$HOME/.cargo/bin" gitleaks
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-itest

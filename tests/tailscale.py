@@ -413,7 +413,7 @@ def public_paths(fixture, control, serve, others_kept):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--binary', default=str(HERE.parent / 'target/debug/vendetta'))
+    parser.add_argument('--binary', default=str(HERE.parent / 'target/itest/vendetta'))
     options = parser.parse_args()
     binary = Path(options.binary).resolve()
     plugin = binary.parent / 'vendetta-tailscale'
