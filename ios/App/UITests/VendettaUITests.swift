@@ -411,11 +411,14 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(app.buttons["lane-tab-needs"].isSelected)
         app.buttons["lane-tab-working"].tap()
         XCTAssertTrue(element(app, "card-conv-t-lead").waitForExistence(timeout: 5))
-        // Fix flaky tests is muted: hidden until Show muted.
-        XCTAssertFalse(element(app, "card-conv-t-running").exists)
+        // Fix flaky tests is muted: hidden under Hide muted, shown under Show muted. The
+        // filter is kept between launches, so each is picked here.
+        app.buttons["Hide muted"].tap()
+        XCTAssertTrue(element(app, "card-conv-t-running").waitForNonExistence(timeout: 5))
         app.buttons["Show muted"].tap()
         XCTAssertTrue(element(app, "card-conv-t-running").waitForExistence(timeout: 5))
         screenshot(app, "dashboard-working")
+        app.buttons["Hide muted"].tap()
     }
 
     func testSearchFindsMessages() {
