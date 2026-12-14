@@ -602,10 +602,16 @@ with tempfile.TemporaryDirectory(prefix='vendetta-pages-') as temp:
         assert '⚑ [Manager] Pages beta' in card('Pages beta'), screen()
         shot('tui-overview-all')
         print('PASS an idle manager whose member works shows Team working in Working')
+        # Mute Pages second: Hide muted (default) hides it from lanes and the tree; t toggles Show muted.
+        control.call('mute_agents', {'keys': [key_of[second]], 'muted': True})
+        wait_for(lambda: 'Working 1' in screen() and 'Pages second' not in screen(),
+                 'muted team member stayed visible under default Hide muted')
+        shot('tui-overview-hide-muted')
+        print('PASS Hide muted hides muted agents and team members by default')
         key('t')
-        wait_for(lambda: 'Working 1' in screen() and 'Pages second' not in screen()
+        wait_for(lambda: 'Working 2' in screen() and 'Pages second' in screen()
                  and '▸ 1 member · 1 working' in screen(),
-                 't did not switch to Top level with the manager\'s team closed')
+                 't did not switch to Show muted with the manager\'s team closed')
         # Lanes sit side by side: the manager's card is the one in Working.
         for _ in range(4):
             if '▌⚑ [Manager] Pages beta' in screen():
@@ -621,13 +627,15 @@ with tempfile.TemporaryDirectory(prefix='vendetta-pages-') as temp:
         assert member.index('▶ Pages second') == lead.index('⚑ [Manager] Pages beta') + 2, screen()
         # Beneath its manager, the member's tag no longer names it.
         assert '↳ Pages beta' not in member, member
-        shot('tui-overview-top-level-tree')
+        shot('tui-overview-show-muted-tree')
         key('Down')
         wait_for(lambda: '▌▶ Pages second' in screen(), 'Down did not reach the tree\'s card')
-        print('PASS t shows Top level, Space opens the team beneath its manager, the arrows reach it')
+        print('PASS t shows Show muted, Space opens the team beneath its manager, the arrows reach it')
         key('t')
-        wait_for(lambda: 'Working 2' in screen() and '1 member' not in screen(),
-                 't did not switch back to all agents')
+        wait_for(lambda: 'Working 1' in screen() and 'Pages second' not in screen(),
+                 't did not switch back to Hide muted')
+        control.call('mute_agents', {'keys': [key_of[second]], 'muted': False})
+        wait_for(lambda: 'Working 2' in screen(), 'unmuting did not restore Pages second')
         key('Escape')
         wait_for(lambda: 'Needs you' not in screen(), 'Esc did not leave the overview')
         wait_for(lambda: '⚑' in card('Pages beta'), 'the tree did not show the manager Team working')
