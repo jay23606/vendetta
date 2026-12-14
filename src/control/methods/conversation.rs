@@ -219,7 +219,14 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
         !inside,
         "sandbox_unsupported: A sandbox agent's files stay in the project sandbox"
     );
-    control.require_owner(name)?;
+    if control.is_coordinator_link() {
+        ensure!(
+            control.is_linked_owner(),
+            "owner_only: {name} is only for the owner's workers"
+        );
+    } else {
+        control.require_owner(name)?;
+    }
     let args: wire::ReadAgentFile = serde_json::from_value(arguments)?;
     ensure!(
         control.sandbox_handles().get(&args.id).is_none(),

@@ -342,6 +342,8 @@ pub(crate) struct Control {
     /// The coordinator's link: other workers' calls, answered with this
     /// worker's own entries only, never the fleet's it got back.
     coordinator_link: bool,
+    /// Whether the linked caller is an owner worker.
+    linked_owner: bool,
     /// Lists only sandboxes' agents and conversations, never this host's:
     /// a person's link, whose shares are sandbox projects alone, so no
     /// listing it makes needs a scan of `/proc` or the terminals.
@@ -647,6 +649,7 @@ impl Control {
             fleet_handles: Default::default(),
             without_peers: false,
             coordinator_link: false,
+            linked_owner: false,
             sandboxes_only: false,
         }
     }
@@ -716,6 +719,15 @@ impl Control {
         // sandbox's host does; nothing else of a sandbox's link is this one's.
         self.coordinator_link = link;
         self.without_peers |= link;
+        self
+    }
+
+    pub(crate) fn is_linked_owner(&self) -> bool {
+        self.linked_owner
+    }
+
+    pub(super) fn linked_owner(mut self, owner: bool) -> Self {
+        self.linked_owner = owner;
         self
     }
 

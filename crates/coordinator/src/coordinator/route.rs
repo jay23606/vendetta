@@ -253,7 +253,7 @@ impl Router {
         let mut args = params.get("params").cloned().unwrap_or_else(|| json!({}));
         unwrap_keys(id, &mut args)?;
         let link = self.link(id)?;
-        let mut lease = link.lease()?;
+        let mut lease = link.lease_for_caller(owner_caller)?;
         if args.get("id").is_some() {
             let id = vendetta_people::people::remote::inner_handle(
                 |method, params| lease.call(method, params, Duration::from_secs(30)),

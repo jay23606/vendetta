@@ -1115,6 +1115,12 @@ fn serve_connection(
         .map(serde_json::from_value::<Vec<vendetta_protocol::secrets::ConfigReference>>)
         .transpose()
         .context("references is a list of config references")?;
+    let linked_owner = params
+        .as_object_mut()
+        .filter(|_| coordinator)
+        .and_then(|fields| fields.remove("owner_caller"))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     let hello: Hello = serde_json::from_value(params)?;
     if hello.protocol != PROTOCOL {
         return respond(
@@ -1198,6 +1204,7 @@ fn serve_connection(
     .peer(peer.pid)
     .sandbox_link(reporter)
     .coordinator_link(coordinator)
+    .linked_owner(linked_owner)
     .prompts(prompts)
     .sharing_scans(scans);
     // The supervised plugin calling `method`, refused to any other caller.
