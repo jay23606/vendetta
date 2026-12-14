@@ -67,6 +67,11 @@ pub fn above() -> &'static dyn Above {
         .expect("the areas above agents are installed at startup")
 }
 
+/// The areas above, once installed: none in a crate's own tests.
+pub fn installed() -> Option<&'static dyn Above> {
+    ABOVE.get().copied()
+}
+
 /// What the areas above answer in the tests of the crates below the binary,
 /// where none is linked: nothing declared, no workflows or project names, the
 /// host's own logins. Only tests install it; each test may call it.

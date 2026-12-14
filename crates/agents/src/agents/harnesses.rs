@@ -92,7 +92,10 @@ impl Launch for Settings {
                 Ok(ready_default(
                     first,
                     vendetta_base::harnesses::launchable().map(|harness| harness.id().clone()),
-                    |id| crate::agents::above::above().default_ready(id),
+                    |id| {
+                        crate::agents::above::installed()
+                            .is_none_or(|above| above.default_ready(id))
+                    },
                 ))
             }
         }
