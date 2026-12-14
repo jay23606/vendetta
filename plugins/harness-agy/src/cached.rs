@@ -130,26 +130,57 @@ fn run(arguments: &[&str]) -> Option<String> {
     run_bounded(command, RUN_LIMIT)
 }
 
-struct ProbeGroup(std::process::Child);
+struct ProbeGroup {
+    child: std::process::Child,
+    unit: Option<String>,
+}
 
 impl Drop for ProbeGroup {
     fn drop(&mut self) {
-        // Kill the whole process group so helper processes never outlive a timeout.
+        // Kill the whole process group and stop any systemd scope so helpers
+        // that called setsid() never outlive a timeout.
         #[cfg(unix)]
         unsafe {
-            libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL);
+            libc::kill(-(self.child.id() as libc::pid_t), libc::SIGKILL);
         }
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(scope) = &self.unit {
+            #[allow(clippy::disallowed_methods)]
+            let _ = Command::new("systemctl")
+                .args(["--user", "stop", scope])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
     }
 }
 
-fn wrap_for_group(inner: Command) -> Command {
+fn scope_unit(command: &Command) -> Option<String> {
+    command.get_args().find_map(|arg| {
+        arg.to_str()?
+            .strip_prefix("--unit=")
+            .map(|name| format!("{name}.scope"))
+    })
+}
+
+fn wrap_for_group(inner: Command, scope: Option<&str>) -> Command {
+    let trap = match scope {
+        Some(scope) => {
+            format!(
+                "systemctl --user stop '{scope}' >/dev/null 2>&1 || true; kill -9 -$$ 2>/dev/null"
+            )
+        }
+        None => "kill -9 -$$ 2>/dev/null".to_owned(),
+    };
     #[allow(clippy::disallowed_methods)]
     let mut command = Command::new("sh");
     command
         .arg("-c")
-        .arg("trap 'kill -9 -$$ 2>/dev/null' TERM INT; \"$@\" & pid=$!; wait $pid")
+        .arg(format!(
+            "trap '{trap}' TERM INT; \"$@\" & pid=$!; wait $pid"
+        ))
         .arg("_")
         .arg(inner.get_program())
         .args(inner.get_args());
@@ -168,7 +199,9 @@ fn wrap_for_group(inner: Command) -> Command {
 fn run_bounded(inner: Command, limit: Duration) -> Option<String> {
     // A probe takes about 256 MB: in a scope of its own, not the worker's service.
     // The group wrapper stays outside systemd-run so PR_SET_PDEATHSIG reaches it.
-    let mut command = wrap_for_group(vendetta_instance::own_unit(inner, "agy-probe"));
+    let scoped = vendetta_instance::own_unit(inner, "agy-probe");
+    let unit = scope_unit(&scoped);
+    let mut command = wrap_for_group(scoped, unit.as_deref());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     // It ends with the plugin: left running, it writes into the state the worker leaves.
@@ -192,8 +225,8 @@ fn run_bounded(inner: Command, limit: Duration) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let mut child = ProbeGroup(child);
-    let stdout = child.0.stdout.take()?;
+    let mut child = ProbeGroup { child, unit };
+    let stdout = child.child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
         stdout.take(MAX_OUTPUT).read_to_string(&mut text).ok()?;
@@ -201,7 +234,7 @@ fn run_bounded(inner: Command, limit: Duration) -> Option<String> {
     });
     let deadline = Instant::now() + limit;
     let status = loop {
-        match child.0.try_wait() {
+        match child.child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
             _ => break None,
@@ -306,6 +339,74 @@ mod tests {
             .args([
                 "--exact",
                 "cached::tests::probe_parent_helper_for_death_test",
+                "--ignored",
+            ])
+            .env("AGY_PROBE_TEST_PID_FILE", &pid_file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let helper: u32 = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file)
+                && let Ok(pid) = text.trim().parse()
+            {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "helper did not write its pid");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(process_alive(helper));
+        let _ = plugin.kill();
+        let _ = plugin.wait();
+        wait_gone(helper);
+    }
+
+    #[test]
+    fn timeout_stops_setsid_helper_in_probe_scope() {
+        if !vendetta_instance::scopes_work() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("setsid-helper.pid");
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!(
+            "setsid sleep 30 </dev/null >/dev/null 2>&1 & echo $! > '{}'; wait",
+            pid_file.display()
+        ));
+        assert!(run_bounded(command, Duration::from_millis(300)).is_none());
+        let helper: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        wait_gone(helper);
+    }
+
+    #[test]
+    #[ignore]
+    fn probe_parent_setsid_helper_for_death_test() {
+        let pid_file = std::env::var_os("AGY_PROBE_TEST_PID_FILE").unwrap();
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!(
+            "setsid sleep 30 </dev/null >/dev/null 2>&1 & echo $! > '{}'; wait",
+            std::path::Path::new(&pid_file).display()
+        ));
+        let _ = run_bounded(command, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn plugin_exit_stops_setsid_helper_in_probe_scope() {
+        if !vendetta_instance::scopes_work() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("setsid-helper.pid");
+        let mut plugin = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cached::tests::probe_parent_setsid_helper_for_death_test",
                 "--ignored",
             ])
             .env("AGY_PROBE_TEST_PID_FILE", &pid_file)
