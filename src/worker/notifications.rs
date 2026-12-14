@@ -847,6 +847,8 @@ pub(crate) fn run(
 #[derive(Default, Serialize, Deserialize)]
 struct WorkerHandoverMeta {
     proxies: Vec<(String, String, PathBuf)>,
+    #[serde(default)]
+    awaiting: Vec<(String, String, u64)>,
     tools: bool,
     login_bridge: Option<vendetta_people::login_bridge::Bridge>,
     login_bridge_listener: bool,
@@ -881,6 +883,21 @@ fn adopt_handover() {
     }
     if !proxies.is_empty() {
         crate::worker::proxies::adopt(proxies);
+    }
+    let mut awaiting = Vec::with_capacity(meta.awaiting.len());
+    for (target, socket, remaining_ms) in meta.awaiting {
+        let Some(fd) = iter.next() else {
+            return;
+        };
+        awaiting.push(crate::worker::proxies::AwaitingStream {
+            target,
+            socket,
+            remaining_ms,
+            stream: UnixStream::from(fd),
+        });
+    }
+    if !awaiting.is_empty() {
+        crate::worker::proxies::adopt_awaiting(awaiting);
     }
     if meta.tools
         && let Some(fd) = iter.next()
@@ -933,18 +950,28 @@ fn handover_before_exit() {
     if vendetta_instance::current().is_some() {
         return;
     }
-    let proxies = crate::worker::proxies::stop_for_handover();
+    let proxy_handover = crate::worker::proxies::stop_for_handover();
     let tools = crate::tools::fleet::stop_for_handover();
     let bridge = vendetta_people::login_bridge::stop_for_handover();
     let pipes = crate::worker::coordinator::suspend_for_handover();
-    if proxies.is_empty() && tools.is_none() && bridge.is_none() && pipes.is_empty() {
+    if proxy_handover.listeners.is_empty()
+        && proxy_handover.awaiting.is_empty()
+        && tools.is_none()
+        && bridge.is_none()
+        && pipes.is_empty()
+    {
         return;
     }
     let mut meta = WorkerHandoverMeta::default();
     let mut fds: Vec<OwnedFd> = Vec::new();
-    for (target, socket, path, listener) in proxies {
+    for (target, socket, path, listener) in proxy_handover.listeners {
         meta.proxies.push((target, socket, path));
         fds.push(OwnedFd::from(listener));
+    }
+    for item in proxy_handover.awaiting {
+        meta.awaiting
+            .push((item.target, item.socket, item.remaining_ms));
+        fds.push(OwnedFd::from(item.stream));
     }
     if let Some(listener) = tools {
         meta.tools = true;

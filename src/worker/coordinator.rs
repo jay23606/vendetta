@@ -303,16 +303,6 @@ fn clear_suspended() {
     SUSPENDED_ACCEPTED.lock().unwrap().clear();
 }
 
-/// Whether the coordinator link is currently dialing/connecting (including on startup).
-pub fn linking() -> bool {
-    let status = STATUS.lock().unwrap();
-    match status.as_ref().map(|reply| reply.state) {
-        Some(LinkState::Linking) => true,
-        None => vendetta_base::proxies::joined(),
-        Some(_) => false,
-    }
-}
-
 /// Adopts suspended pipes handed over from a previous worker process.
 pub fn adopt_pipes(pipes: Vec<vendetta_link::pipes::SuspendedPipe>) {
     store_suspended(pipes);
@@ -458,7 +448,8 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
                     Some(&enrolled.worker_id),
                 );
             }
-            let wait_for = if has_pipes {
+            let urgent = has_pipes || super::proxies::awaiting() > 0;
+            let wait_for = if urgent {
                 reconnect_poll
             } else {
                 poll.min(backoff.wait())
@@ -466,7 +457,7 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
             if wait_or_stop(wait_for) {
                 break;
             }
-            if has_pipes {
+            if has_pipes || super::proxies::awaiting() > 0 {
                 backoff.reset();
             }
             continue;
@@ -522,7 +513,7 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
             break;
         }
         let has_pipes = prune_suspended();
-        if was_linked && has_pipes {
+        if was_linked && (has_pipes || super::proxies::awaiting() > 0) {
             fast_retry = true;
             if wait_or_stop(Duration::from_millis(50)) {
                 break;
@@ -620,6 +611,7 @@ fn linked(
     // What happened while unlinked is the fleet's to reread, not to pass on.
     while hooks.events.lock().unwrap().try_recv().is_ok() {}
     vendetta_base::link::set_link(Some(link.clone()));
+    super::proxies::wake_awaiting();
     // Kept once the link is set: a worker told another runs the Master
     // reaches it at once (`start_master`), never "the coordinator is down".
     remember_master(master, &deliver);
