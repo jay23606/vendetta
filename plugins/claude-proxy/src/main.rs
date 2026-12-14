@@ -1326,6 +1326,7 @@ mod tests {
         let handle = std::thread::spawn(move || {
             drain_and_handover(targets, BTreeMap::new(), &shared, false);
         });
+        // sleep-ok: checks the proxy is still serving past the 50 ms grace
         std::thread::sleep(Duration::from_millis(150));
         assert!(
             !handle.is_finished(),
