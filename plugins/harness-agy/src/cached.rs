@@ -127,42 +127,87 @@ fn run(arguments: &[&str]) -> Option<String> {
         // `agy models` starts agy processes of its own: none is an agent.
         .env(vendetta_protocol::INTERNAL_ENV, "1")
         .current_dir(std::env::temp_dir());
+    run_bounded(command, RUN_LIMIT)
+}
+
+struct ProbeGroup(std::process::Child);
+
+impl Drop for ProbeGroup {
+    fn drop(&mut self) {
+        // Kill the whole process group so helper processes never outlive a timeout.
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL);
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn wrap_for_group(inner: Command) -> Command {
+    #[allow(clippy::disallowed_methods)]
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg("trap 'kill -9 -$$ 2>/dev/null' TERM INT; \"$@\" & pid=$!; wait $pid")
+        .arg("_")
+        .arg(inner.get_program())
+        .args(inner.get_args());
+    for (key, value) in inner.get_envs() {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    if let Some(dir) = inner.get_current_dir() {
+        command.current_dir(dir);
+    }
+    command
+}
+
+fn run_bounded(inner: Command, limit: Duration) -> Option<String> {
     // A probe takes about 256 MB: in a scope of its own, not the worker's service.
-    let mut command = vendetta_instance::own_unit(command, "agy-probe");
+    // The group wrapper stays outside systemd-run so PR_SET_PDEATHSIG reaches it.
+    let mut command = wrap_for_group(vendetta_instance::own_unit(inner, "agy-probe"));
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     // It ends with the plugin: left running, it writes into the state the worker leaves.
     #[cfg(target_os = "linux")]
-    unsafe {
-        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
+    {
+        let parent = std::process::id() as libc::pid_t;
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut command, move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0
+                    || libc::getppid() != parent
+                {
+                    return Err(std::io::Error::other("Parent exited"));
+                }
+                Ok(())
+            });
+        }
     }
-    let mut child = command
+    let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let stdout = child.stdout.take()?;
+    let mut child = ProbeGroup(child);
+    let stdout = child.0.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
         stdout.take(MAX_OUTPUT).read_to_string(&mut text).ok()?;
         Some(text)
     });
-    let deadline = Instant::now() + RUN_LIMIT;
+    let deadline = Instant::now() + limit;
     let status = loop {
-        match child.try_wait() {
+        match child.0.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            _ => break None,
         }
     };
+    drop(child);
     let text = reader.join().ok().flatten()?;
     status.filter(|status| status.success()).map(|_| text)
 }
@@ -206,5 +251,82 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    fn process_alive(pid: u32) -> bool {
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+
+    fn wait_gone(pid: u32) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if !process_alive(pid) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("process {pid} survived");
+    }
+
+    #[test]
+    fn timeout_stops_probe_and_its_helper_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("helper.pid");
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!(
+            "sleep 30 >/dev/null 2>&1 & echo $! > '{}'; wait",
+            pid_file.display()
+        ));
+        assert!(run_bounded(command, Duration::from_millis(250)).is_none());
+        let helper: u32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        wait_gone(helper);
+    }
+
+    #[test]
+    #[ignore]
+    fn probe_parent_helper_for_death_test() {
+        let pid_file = std::env::var_os("AGY_PROBE_TEST_PID_FILE").unwrap();
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!(
+            "sleep 30 >/dev/null 2>&1 & echo $! > '{}'; wait",
+            std::path::Path::new(&pid_file).display()
+        ));
+        let _ = run_bounded(command, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn plugin_exit_stops_probe_and_its_helper_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("helper.pid");
+        let mut plugin = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cached::tests::probe_parent_helper_for_death_test",
+                "--ignored",
+            ])
+            .env("AGY_PROBE_TEST_PID_FILE", &pid_file)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let helper: u32 = loop {
+            if let Ok(text) = std::fs::read_to_string(&pid_file)
+                && let Ok(pid) = text.trim().parse()
+            {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "helper did not write its pid");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(process_alive(helper));
+        let _ = plugin.kill();
+        let _ = plugin.wait();
+        wait_gone(helper);
     }
 }
