@@ -99,3 +99,25 @@ test("a picture whose fetches fail stays failed across chat changes until reconn
   await mock("/restart");
   await waitFor(() => expect(picture()).not.toBeNull(), { timeout: 8000 });
 }, 20_000);
+
+test("a picture given up on is offered again after a pause, then after a longer one, without a reconnect", async () => {
+  const testing = globalThis as unknown as { VENDETTA_TEST?: Record<string, unknown> };
+  testing.VENDETTA_TEST = { FETCH_AGAIN_MS: 200 };
+  try {
+    await openApp("#/", { before: () => mock("/pictures-withheld?on=1") });
+    const picture = () => mark("Web client parity").querySelector("img.avatar__image");
+    const fewest = () => {
+      const counts = new Map<string, number>();
+      for (const frame of sentFrames(["fetch"])) if (String(frame.blob).startsWith("gen-")) counts.set(frame.blob, (counts.get(frame.blob) ?? 0) + 1);
+      return counts.size ? Math.min(...counts.values()) : 0;
+    };
+    // Given up after three asks, each is asked again after the first pause.
+    await waitFor(() => expect(fewest()).toBeGreaterThan(3), { timeout: 8000 });
+    expect(picture()).toBeNull();
+    // Once Vendetta has it again, the second pause's asks show it on the same connection.
+    await mock("/pictures-withheld?on=0");
+    await waitFor(() => expect(picture()).not.toBeNull(), { timeout: 8000 });
+  } finally {
+    delete testing.VENDETTA_TEST;
+  }
+}, 20_000);
