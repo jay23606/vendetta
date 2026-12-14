@@ -1182,10 +1182,12 @@ extension ChatView {
                 transaction.disablesAnimations = true
                 held += Self.filling(messages, from: held, text: Self.growingText)
                 let rows = rowsFrom(max(0, messages.count - held))
-                withTransaction(transaction) { shown = min(Self.page, max(window + 1, rows)) }
+                puller.layOutAbove {
+                    withTransaction(transaction) { shown = min(Self.page, max(window + 1, rows)) }
+                }
                 try? await Task.sleep(nanoseconds: 40_000_000)
             }
-            shown = max(window, Self.page)
+            puller.layOutAbove { shown = max(window, Self.page) }
             try? await Task.sleep(nanoseconds: 300_000_000)
             growing = false
             puller.growingAbove = false
@@ -1473,6 +1475,8 @@ final class PullTracker {
     @ObservationIgnored var afterLayout: (@escaping () -> Void) -> Void = { work in
         DispatchQueue.main.async(execute: work)
     }
+    /// Lays out what changed at once, outside any frame: the window the chat is in.
+    @ObservationIgnored var layOutNow: (UIScrollView) -> Void = { $0.window?.layoutIfNeeded() }
     /// How far the content is pulled up past where it rests.
     private(set) var pull: CGFloat = 0
     private(set) var attached = false
@@ -1685,6 +1689,18 @@ final class PullTracker {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) { [weak self] in
             if let self { self.setKeepsEnd(self.following) }
         }
+    }
+
+    /// Makes `change`, which lays out rows above, and a following chat is at its end in the
+    /// same frame. On a slow phone the frame that grew the chat showed before SwiftUI's
+    /// size-change anchor or the tracker's move after the layout put it back: rows a few
+    /// screens above, for a frame (#244). Laid out here at once, the end is set once that
+    /// layout has ended, before any frame shows it, and the lazy stack hears of it.
+    func layOutAbove(_ change: () -> Void) {
+        change()
+        guard following, let scroll = scrollView else { return }
+        layOutNow(scroll)
+        place(scroll)
     }
 
     /// Scrolled to something above the end on purpose, as a search match.

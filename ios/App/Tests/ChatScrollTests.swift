@@ -741,6 +741,48 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
+    /// As a slow phone shows it: what the tracker does after a layout runs on the main
+    /// queue's next turn, after the frame that layout made is drawn. Rows laid out above a
+    /// following chat (`layOutAbove`) leave it at its end in that very frame, its rows
+    /// shown; grown in a layout of its own, that frame showed rows screens above (#244).
+    func testRowsLaidOutAboveAnOpeningChatNeverShowAFrameAwayFromItsEnd() {
+        for layingOutAbove in [true, false] {
+            for sizeFirst in [true, false] {
+                let label = "laying out above \(layingOutAbove), size first \(sizeFirst)"
+                let chat = LazyChat(rows: 6, estimate: 300, heights: Self.tall, stale: true)
+                chat.opened()
+                XCTAssertTrue(chat.atEnd, label)
+                var nextTurn: [() -> Void] = []
+                chat.tracker.afterLayout = { nextTurn.append($0) }
+                chat.tracker.layOutNow = { [unowned chat] _ in chat.layOut(sizeFirst: sizeFirst) }
+                chat.tracker.growingAbove = true
+                var away = false
+                for batch in 0..<4 {
+                    let grow = {
+                        chat.rows.insert(contentsOf: (0..<5).map { ("b\(batch)-\($0)", Self.tall($0 + batch)) }, at: 0)
+                    }
+                    if layingOutAbove {
+                        chat.tracker.layOutAbove(grow)
+                    } else {
+                        grow()
+                        chat.layOut(sizeFirst: sizeFirst)
+                    }
+                    // The frame: the pass its offset calls for, then drawn.
+                    chat.layOut()
+                    away = away || !chat.atEnd || !chat.showsRows
+                    while !nextTurn.isEmpty { nextTurn.removeFirst()() }
+                    chat.settle()
+                }
+                while !nextTurn.isEmpty { nextTurn.removeFirst()() }
+                chat.settle()
+                chat.tracker.growingAbove = false
+                XCTAssertEqual(away, !layingOutAbove, "\(label): offset \(chat.scroll.contentOffset.y), end \(chat.end)")
+                XCTAssertTrue(chat.atEnd, label)
+                XCTAssertTrue(chat.tracker.following, label)
+            }
+        }
+    }
+
     /// Back from the background, the screen and the bars change size and the chat's
     /// rows are read again: it shows its newest message throughout.
     func testAChatBackFromTheBackgroundShowsItsNewestMessage() {
