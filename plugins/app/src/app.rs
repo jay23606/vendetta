@@ -114,6 +114,10 @@ pub(crate) struct TopicMeta {
     /// live in memory, so the push badge counts what the apps hold after a restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<u64>,
+    /// A listing marked it the Master's: kept, as the history lists no
+    /// conversation that ended before its first message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub master: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -482,6 +486,7 @@ impl Hub {
     pub(crate) fn open(directory: PathBuf) -> Result<Self> {
         let mut persisted = read_persisted(&directory)?;
         starting::restarted_starts(&mut persisted.topics);
+        starting::misplaced_starts(&mut persisted);
         ledger::restarted(&mut persisted.commands);
         sweep_avatars(&directory, &persisted);
         let media = crate::media_store::Store::open(directory.join("media"))?;

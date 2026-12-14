@@ -1,0 +1,137 @@
+{
+  "groups": [
+    {
+      "id": "g1797110220786000",
+      "name": "Chats",
+      "project_id": "chats"
+    },
+    {
+      "id": "g1797110225718000",
+      "name": "atlas-sandbox",
+      "shared_by": "Ana"
+    }
+  ],
+  "list": {
+    "master": "t1797245149779000",
+    "sections": [
+      {
+        "id": "g1797110220786000",
+        "rows": [],
+        "title": "Chats"
+      },
+      {
+        "id": "g1797110225718000",
+        "rows": [
+          {
+            "band": "exited",
+            "depth": 0,
+            "topic": "t1797242756996000"
+          },
+          {
+            "band": "exited",
+            "depth": 0,
+            "topic": "t1797242755877000"
+          },
+          {
+            "band": "exited",
+            "depth": 0,
+            "topic": "t1797242753544001"
+          }
+        ],
+        "title": "atlas-sandbox"
+      }
+    ]
+  },
+  "topics": [
+    {
+      "created_ms": 1797110220787,
+      "ephemeral": false,
+      "group": "g1797110220786000",
+      "id": "t1797110220787000",
+      "kept": false,
+      "manager": false,
+      "master": true,
+      "muted": false,
+      "read": "0",
+      "reload_pending": false,
+      "state": "exited",
+      "title": "Master"
+    },
+    {
+      "created_ms": 1797242753544,
+      "ephemeral": false,
+      "group": "g1797110225718000",
+      "id": "t1797242753544001",
+      "kept": false,
+      "manager": false,
+      "master": false,
+      "muted": false,
+      "read": "0",
+      "reload_pending": false,
+      "start": {
+        "phase": "failed",
+        "reason": "It did not take input in 90 seconds. The agent has not started yet",
+        "retry": true,
+        "since_ms": 1797242849544
+      },
+      "state": "exited",
+      "title": "Agent"
+    },
+    {
+      "created_ms": 1797242755877,
+      "ephemeral": false,
+      "group": "g1797110225718000",
+      "id": "t1797242755877000",
+      "kept": false,
+      "manager": false,
+      "master": false,
+      "muted": false,
+      "read": "0",
+      "reload_pending": false,
+      "start": {
+        "phase": "failed",
+        "reason": "It did not take input in 90 seconds. The agent has not started yet",
+        "retry": true,
+        "since_ms": 1797242851877
+      },
+      "state": "exited",
+      "title": "Agent"
+    },
+    {
+      "created_ms": 1797242756996,
+      "ephemeral": false,
+      "group": "g1797110225718000",
+      "id": "t1797242756996000",
+      "kept": false,
+      "manager": false,
+      "master": false,
+      "muted": false,
+      "read": "0",
+      "reload_pending": false,
+      "start": {
+        "phase": "failed",
+        "reason": "It did not take input in 90 seconds. The agent has not started yet",
+        "retry": true,
+        "since_ms": 1797242852996
+      },
+      "state": "exited",
+      "title": "Agent"
+    },
+    {
+      "conversation": "1dbbdbbc08e3662c0cb06037d16f81fb",
+      "created_ms": 1797245148460,
+      "ephemeral": false,
+      "fleet_key": "1dbbdbbc08e3662c0cb06037d16f81fb",
+      "group": "g1797110220786000",
+      "id": "t1797245149779000",
+      "kept": false,
+      "manager": false,
+      "master": true,
+      "muted": false,
+      "read": "0",
+      "reload_pending": false,
+      "state": "idle",
+      "title": "Master"
+    }
+  ]
+}

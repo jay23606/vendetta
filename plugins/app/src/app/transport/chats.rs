@@ -24,9 +24,16 @@ impl App {
         Ok(id)
     }
 
-    /// A group renamed for its project's record.
-    pub(super) fn arrange_group(&mut self, group: &str, name: &str, rename: bool) -> Result<()> {
-        if !rename {
+    /// A group renamed for its project's record; with `first`, the router
+    /// keeps it as Chats, and so does the app, whatever key it had.
+    pub(super) fn arrange_group(
+        &mut self,
+        group: &str,
+        name: &str,
+        rename: bool,
+        first: bool,
+    ) -> Result<()> {
+        if !rename && !first {
             return Ok(());
         }
         let mut state = self.hub.lock();
@@ -34,7 +41,11 @@ impl App {
             state.persisted.groups.contains_key(group),
             "Unknown app project group"
         );
-        state.name_group(group, name)?;
+        if first {
+            state.become_chats(group)?;
+        } else {
+            state.name_group(group, name)?;
+        }
         drop(state);
         self.hub.changed.notify_all();
         Ok(())
@@ -128,6 +139,7 @@ impl App {
             worker: None,
             picture: None,
             unread: Vec::new(),
+            master: false,
         };
         state.persisted.topics.insert(id.clone(), topic.clone());
         state.save()?;
