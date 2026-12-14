@@ -179,8 +179,8 @@ def main():
             try:
                 def ready():
                     listed = control.call('list_agents')['agents']
-                    handle = next(found['id'] for found in listed if found['process_key'] == key)
-                    return control.call('read_agent', {'id': handle, 'lines': 1, 'check_input': True})['input_ready']
+                    handle = next((found['id'] for found in listed if found['process_key'] == key), None)
+                    return handle and control.call('read_agent', {'id': handle, 'lines': 1, 'check_input': True})['input_ready']
                 wait_for(ready, 'OMP never took input', timeout=60)
             finally:
                 control.close()
@@ -211,7 +211,8 @@ def main():
             def topic_muted(value, description):
                 shown = lambda f: f['type'] == 'topic' and f['topic']['id'] == chat and f['topic']['muted'] is value
                 if not any(shown(f) for f in seen):
-                    seen.append(client.until(shown, description))
+                    # The router reports it on its next pass, which a slow history read may hold.
+                    seen.append(client.until(shown, description, timeout=60))
                 seen.clear()
 
             def listed_muted():
