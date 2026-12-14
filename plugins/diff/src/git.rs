@@ -11,13 +11,19 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// No git call runs longer: below the main loop's heartbeat limit.
 const LIMIT: Duration = Duration::from_secs(60);
 /// How often a mirror drops loose objects nothing reaches and packs the rest.
-const MAINTAIN_EVERY: Duration = Duration::from_secs(60 * 60);
+const MAINTAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Loose objects (`count` from `git count-objects -v`) past which maintenance runs.
+pub(crate) const MAINTAIN_LOOSE: u64 = 256;
+/// Pack files (`packs` from `git count-objects -v`) past which maintenance runs.
+pub(crate) const MAINTAIN_PACKS: u64 = 8;
+/// Stamp file inside a bare mirror recording when maintenance last started.
+const MAINTAINED_MARKER: &str = "vendetta-maintained";
 /// The longest one maintenance step runs, in its own thread, off the main loop.
 const MAINTAIN_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// Maintenance, in order: loose objects nothing reaches, an hour old so none a
@@ -391,13 +397,38 @@ pub struct Commit {
     pub subject: String,
 }
 
+/// Object store counts reported by `git count-objects -v`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ObjectCounts {
+    pub loose: u64,
+    pub packs: u64,
+}
+
+fn parse_count_objects(text: &str) -> ObjectCounts {
+    let mut counts = ObjectCounts::default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let Ok(value) = value.trim().parse::<u64>() else {
+            continue;
+        };
+        match key.trim() {
+            "count" => counts.loose = value,
+            "packs" => counts.packs = value,
+            _ => {}
+        }
+    }
+    counts
+}
+
 /// The plugin's bare mirror of one repo.
 pub struct Mirror {
     pub dir: PathBuf,
     /// Patch ids by commit, which never change.
     patch_ids: HashMap<String, String>,
     /// When maintenance last started, and its thread.
-    maintained: Option<Instant>,
+    maintained: Option<SystemTime>,
     pub(crate) maintaining: Option<thread::JoinHandle<()>>,
     /// Scratch object stores made so far, each named by its number.
     scratches: u64,
@@ -421,17 +452,26 @@ impl Mirror {
         }
         // A scratch store a crash left.
         let _ = std::fs::remove_dir_all(dir.join("scratch"));
+        let maintained = std::fs::metadata(dir.join(MAINTAINED_MARKER))
+            .and_then(|meta| meta.modified())
+            .ok();
         Ok(Self {
             dir,
             patch_ids: HashMap::new(),
-            maintained: None,
+            maintained,
             maintaining: None,
             scratches: 0,
         })
     }
 
-    /// Starts maintenance in its own thread when none runs and the last
-    /// started an hour ago or more, or never.
+    /// Reads loose object and pack counts from `git count-objects -v`.
+    pub(crate) fn count_objects(&self) -> Result<ObjectCounts> {
+        Ok(parse_count_objects(&self.git(&["count-objects", "-v"])?))
+    }
+
+    /// Starts maintenance in its own thread when none runs, at least a day
+    /// has passed since the last, and loose objects or pack count passed
+    /// their threshold.
     pub fn maintain(&mut self) {
         if self
             .maintaining
@@ -439,11 +479,18 @@ impl Mirror {
             .is_some_and(|thread| !thread.is_finished())
             || self
                 .maintained
-                .is_some_and(|at| at.elapsed() < MAINTAIN_EVERY)
+                .is_some_and(|at| at.elapsed().is_ok_and(|elapsed| elapsed < MAINTAIN_EVERY))
         {
             return;
         }
-        self.maintained = Some(Instant::now());
+        let Ok(counts) = self.count_objects() else {
+            return;
+        };
+        if counts.loose < MAINTAIN_LOOSE && counts.packs < MAINTAIN_PACKS {
+            return;
+        }
+        self.maintained = Some(SystemTime::now());
+        let _ = std::fs::write(self.dir.join(MAINTAINED_MARKER), b"");
         let dir = self.dir.clone();
         self.maintaining = thread::Builder::new()
             .name("mirror-maintain".into())
@@ -467,9 +514,15 @@ impl Mirror {
         Ok(text(out))
     }
 
+    fn refs_snapshot(&self) -> Result<String> {
+        self.git(&["for-each-ref", "--format=%(refname)%00%(objectname)"])
+    }
+
     /// Copies the repo's branches and `origin`'s into the mirror; branches gone
-    /// there go here too, but never a pinned revision.
-    pub fn fetch(&self, common: &Path) -> Result<()> {
+    /// there go here too, but never a pinned revision. Returns whether any ref
+    /// was added, updated, or pruned.
+    pub fn fetch(&self, common: &Path) -> Result<bool> {
+        let before = self.refs_snapshot()?;
         let url = format!("file://{}", common.display());
         let (ok, _) = run(
             Some(&self.dir),
@@ -489,7 +542,8 @@ impl Mirror {
             None,
         )?;
         ensure!(ok, "Fetching {} failed", common.display());
-        Ok(())
+        let after = self.refs_snapshot()?;
+        Ok(before != after)
     }
 
     /// The commit `reference` names, if it exists.
@@ -952,5 +1006,26 @@ mod tests {
         );
         assert_eq!(web_base("/srv/repos/app"), None);
         assert_eq!(web_base("https://h/../x"), None);
+    }
+
+    #[test]
+    fn count_objects_parses_loose_and_pack_counts() {
+        let sample = "\
+count: 372
+size: 72232
+in-pack: 2251
+packs: 8
+size-pack: 238659
+prune-packable: 198
+garbage: 0
+size-garbage: 0
+";
+        assert_eq!(
+            parse_count_objects(sample),
+            ObjectCounts {
+                loose: 372,
+                packs: 8,
+            }
+        );
     }
 }

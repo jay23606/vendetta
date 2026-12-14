@@ -922,3 +922,83 @@ fn a_pass_over_many_changes_yields_to_the_main_loop_and_keeps_what_it_checked() 
     assert_eq!(checked(&rig.plugin), 3);
     assert!(rig.plugin.unfinished.is_empty());
 }
+
+#[test]
+fn maintenance_runs_only_when_fetch_moves_refs_and_pack_threshold_is_passed() {
+    let mut rig = rig(tempfile::tempdir().unwrap());
+    let (project, _) = project(&rig.root);
+    let common = project.join(".git");
+    let process = AgentProcess(
+        Command::new("sleep")
+            .arg("60")
+            .current_dir(&project)
+            .spawn()
+            .unwrap(),
+    );
+    rig.set_agent(agent(process.0.id(), "idle"));
+    rig.plugin.read_context().unwrap();
+    rig.plugin
+        .command("open", &json!({"title": "One"}), &caller(&project))
+        .unwrap();
+
+    // Create enough separate pack files to exceed MAINTAIN_PACKS without
+    // changing any refs yet.
+    for i in 0..git::MAINTAIN_PACKS {
+        let mut child = Command::new("git")
+            .current_dir(rig.plugin.mirror(&common).unwrap().dir.clone())
+            .args(["pack-objects", "--quiet", "objects/pack/pack"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let (_, sha) = git::run(
+            Some(&rig.plugin.mirror(&common).unwrap().dir),
+            &["hash-object", "-w", "--stdin"],
+            Some(format!("pack-item-{i}\n").as_bytes()),
+        )
+        .unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(&sha).unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+    let before_packs = rig
+        .plugin
+        .mirror(&common)
+        .unwrap()
+        .count_objects()
+        .unwrap()
+        .packs;
+    assert!(before_packs >= git::MAINTAIN_PACKS);
+
+    // Fetch sees no moved refs: maintain() must not run even though packs >= threshold.
+    rig.plugin.refresh_repo(&common).unwrap();
+    assert!(
+        rig.plugin.mirror(&common).unwrap().maintaining.is_none(),
+        "no ref updates => no maintenance"
+    );
+
+    // Move a branch in the source repo: fetch updates refs => maintain() runs
+    // and repacks the packs down.
+    git(&project, &["checkout", "-q", "retry"]);
+    commit(&project, "next.rs", "y\n", "Next");
+    rig.plugin.refresh_repo(&common).unwrap();
+    let thread = rig
+        .plugin
+        .mirror(&common)
+        .unwrap()
+        .maintaining
+        .take()
+        .expect("ref update + packs >= threshold triggers maintenance");
+    thread.join().unwrap();
+    let after_packs = rig
+        .plugin
+        .mirror(&common)
+        .unwrap()
+        .count_objects()
+        .unwrap()
+        .packs;
+    assert!(
+        after_packs < before_packs,
+        "repack reduced packs from {before_packs} to {after_packs}"
+    );
+}

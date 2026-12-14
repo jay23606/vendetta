@@ -771,15 +771,58 @@ mod tests {
             .unwrap();
         git(&f.repo, &["checkout", "-q", "feature"]);
         commit(&f.repo, "c.txt", "sea\n", "more");
-        f.mirror.fetch(&f.change.repo.common).unwrap();
+        assert!(f.mirror.fetch(&f.change.repo.common).unwrap());
+        assert!(
+            !f.mirror.fetch(&f.change.repo.common).unwrap(),
+            "second fetch with no new commits updates no refs"
+        );
         assert!(loose(&f.mirror) > 1);
+        f.mirror.maintain();
+        assert!(
+            f.mirror.maintaining.is_none(),
+            "below loose and pack thresholds"
+        );
+
+        // Once loose objects pass the threshold, maintenance runs, drops the
+        // hour-old garbage, and packs the rest.
+        let mut blobs = String::new();
+        for i in 0..crate::git::MAINTAIN_LOOSE {
+            let p = f.repo.join(format!(".loose-{i}"));
+            std::fs::write(&p, format!("loose-{i}\n")).unwrap();
+            blobs.push_str(&p.to_string_lossy());
+            blobs.push('\n');
+        }
+        let (ok, _) = crate::git::run(
+            Some(&f.mirror.dir),
+            &["hash-object", "-w", "--stdin-paths"],
+            Some(blobs.as_bytes()),
+        )
+        .unwrap();
+        assert!(ok);
+        assert!(loose(&f.mirror) >= crate::git::MAINTAIN_LOOSE as usize);
         f.mirror.maintain();
         f.mirror.maintaining.take().unwrap().join().unwrap();
         assert_eq!(loose(&f.mirror), 0);
         assert!(!path.exists());
         assert!(f.mirror.resolve("refs/heads/feature").is_some());
         f.mirror.maintain();
-        assert!(f.mirror.maintaining.is_none(), "not again within the hour");
+        assert!(f.mirror.maintaining.is_none(), "not again within the day");
+
+        // Reopening the mirror within the day still remembers the stamp on disk.
+        let mut reopened =
+            Mirror::open(f.mirror.dir.parent().unwrap(), &f.change.repo.common).unwrap();
+        let (ok, _) = crate::git::run(
+            Some(&reopened.dir),
+            &["hash-object", "-w", "--stdin-paths"],
+            Some(blobs.as_bytes()),
+        )
+        .unwrap();
+        assert!(ok);
+        reopened.maintain();
+        assert!(
+            reopened.maintaining.is_none(),
+            "persisted marker prevents re-maintaining after restart within the day"
+        );
 
         // The pair last checked outlives a restart.
         let saved: Change =
