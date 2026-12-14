@@ -72,6 +72,9 @@ def pair(plugin, env, port):
     return wait(paired, 'the person\'s app endpoint', timeout=120)
 
 
+# A cold sandbox start at the sharer's, its harness's first turn included.
+START_S = int(os.environ.get('VENDETTA_TEST_PERSON_SIDEBAR_START_MS', '300000')) / 1000
+
 def browser(url, token, profile, *args, timeout=180):
     done = subprocess.run(['node', str(BROWSER), url, token, str(profile), *args], capture_output=True,
                           text=True, timeout=timeout)
@@ -194,8 +197,6 @@ listen = "{relay_socket}"
     owned_worker.sandbox_projects(env, {shared_name: repo})
     cli = [str(BINARY), '--config', str(config)]
     tags = []
-    base = 'quay.io/fedora/fedora-bootc:45'
-    had_base = run([RUNTIME, 'image', 'inspect', base], check=False).returncode == 0
     stack = contextlib.ExitStack()
     people = people_fixture.People(scratch, BINARY, env, config)
     try:
@@ -252,7 +253,7 @@ listen = "{relay_socket}"
             clicked = browser(url, token, profile, 'start', label, f'hello from {name}')
             started[name] = wait(lambda: next((t['id'] for t in snapshot(port, token)['topics']
                                                if t.get('group') == group_id and not t.get('master')), None),
-                                 f'the chat "+" started in {name} ({clicked})', timeout=300, every=2)
+                                 f'the chat "+" started in {name} ({clicked})', timeout=START_S, every=2)
             assert clicked['topic'] in (None, started[name]), (clicked, started)
 
         def ready():
@@ -260,7 +261,7 @@ listen = "{relay_socket}"
             topics = {t['id']: t for t in frame['topics']}
             return all(t in topics and not topics[t].get('start') and topics[t]['state'] != 'exited'
                        for t in started.values()) and frame
-        wait(ready, 'both agents ready', timeout=300, every=2)
+        wait(ready, 'both agents ready', timeout=START_S, every=2)
         print(f'PASS "+" started an agent in the shared project and one in their own: {started}')
 
         def checked(phase):
@@ -313,10 +314,10 @@ listen = "{relay_socket}"
             run([RUNTIME, 'rm', '--force', box], check=False)
             for kind in ('claude', 'state', 'tools'):
                 run([RUNTIME, 'volume', 'rm', f'{box}-{kind}'], check=False)
+        # Only the tags this test built: never a base image others share.
         for tag in tags:
-            run([RUNTIME, 'image', 'rm', tag], check=False)
-        if not had_base:
-            run([RUNTIME, 'image', 'rm', base], check=False)
+            if f'/{prefix}sandbox:' in tag:
+                run([RUNTIME, 'image', 'rm', tag], check=False)
         run(['tmux', '-S', str(tmux), 'kill-server'], check=False)
         shutil.rmtree(runtime_dir, ignore_errors=True)
         if not options.keep:
