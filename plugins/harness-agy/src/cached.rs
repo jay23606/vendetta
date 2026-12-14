@@ -124,6 +124,8 @@ fn run(arguments: &[&str]) -> Option<String> {
         // Each probe otherwise may start agy's self-updater, about 190 MB, in
         // the worker's group.
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+        // `agy models` starts agy processes of its own: none is an agent.
+        .env(vendetta_protocol::INTERNAL_ENV, "1")
         .current_dir(std::env::temp_dir());
     // A probe takes about 256 MB: in a scope of its own, not the worker's service.
     let mut child = vendetta_instance::own_unit(command, "agy-probe")

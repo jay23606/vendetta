@@ -205,7 +205,10 @@ jobs:
           curl -fsSL https://opencode.ai/install | bash -s -- --version 1.17.7 --no-modify-path
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
           PATH="$bin:$HOME/.opencode/bin:$PATH"
-          claude --version && omp --version && codex --version && agy --version && opencode --version
+          claude --version && omp --version && codex --version && opencode --version
+          # agy is not run here: a background agy would be every test worker's agent. Its folders
+          # exist, empty, as after a first run: coordinator_logins binds stand-ins over them.
+          test -x "$bin/agy" && mkdir -p "$HOME/.gemini" "$HOME/.config/antigravity"
       - name: Web tools
         if: matrix.group == 'web'
         run: |
