@@ -8,7 +8,8 @@ stops what it finds there before it removes it."""
 import os
 from pathlib import Path
 import signal
-import time
+
+from fixtures import waiting
 
 
 def found(*runtime_dirs):
@@ -32,19 +33,11 @@ def stop(pids, timeout=10):
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    deadline = time.monotonic() + timeout
-    left = list(pids)
-    while left:
-        left = [pid for pid in left if Path(f'/proc/{pid}').exists()]
-        if left and time.monotonic() > deadline:
-            for pid in left:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            raise AssertionError(f'pause processes outlived SIGTERM: {left}')
-        if left:
-            time.sleep(0.05)
+
+    def running():
+        return [pid for pid in pids if Path(f'/proc/{pid}').exists()]
+    waiting.wait(lambda: not running(), lambda: f'pause processes outlived SIGTERM: {running()}',
+                 timeout=timeout, every=0.05)
 
 
 def stop_in(*runtime_dirs):
