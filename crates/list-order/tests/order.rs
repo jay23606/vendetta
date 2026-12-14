@@ -52,6 +52,7 @@ fn build(case: &Value, chats: &[Chat], groups: &[(&str, &str)]) -> List {
             pinned: &strs(&case["pinned"]),
             projects: &strs(&case["projects"]),
             empty: &pairs(&case["empty"]),
+            chats: case["chats"].as_str().unwrap_or_default(),
         },
     )
 }
@@ -186,6 +187,10 @@ fn the_list_is_home_as_the_kit_built_it() {
                     &Inputs {
                         groups: &groups,
                         projects: &strs(&pins["projects"]),
+                        chats: groups
+                            .iter()
+                            .find(|(_, title)| *title == vendetta_list_order::CHATS)
+                            .map_or("", |(id, _)| *id),
                         ..Default::default()
                     },
                 );

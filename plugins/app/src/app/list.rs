@@ -138,6 +138,7 @@ impl State {
                 pinned: &strs(&pins.agents),
                 projects: &strs(&pins.projects),
                 empty: &empty_pairs,
+                chats: &chats_id(&groups),
             },
         );
         let list = wire_list(&built, &chats);
@@ -163,13 +164,7 @@ impl State {
                 .find(|g| g.shared_by.is_none() && g.name == name)
                 .map_or_else(|| format!("project:{name}"), |g| g.id.clone())
         };
-        let mut out = vec![(
-            groups
-                .iter()
-                .find(|g| g.shared_by.is_none() && g.name == vendetta_protocol::CHATS)
-                .map_or_else(|| "chats".to_owned(), |g| g.id.clone()),
-            vendetta_protocol::CHATS.to_owned(),
-        )];
+        let mut out = vec![(chats_id(groups), vendetta_protocol::CHATS.to_owned())];
         let mut by_name: Vec<&wire::Group> = groups.iter().collect();
         by_name.sort_by(|a, b| a.name.cmp(&b.name));
         out.extend(
@@ -209,18 +204,30 @@ pub(crate) fn topics_list(topics: &[wire::Topic], groups: &[wire::Group]) -> wir
             exited: topic.state == TopicState::Exited,
         })
         .collect();
-    let groups: Vec<(&str, &str)> = groups
+    let group_pairs: Vec<(&str, &str)> = groups
         .iter()
         .map(|group| (group.id.as_str(), group.name.as_str()))
         .collect();
     let built = order::list(
         &chats,
         &order::Inputs {
-            groups: &groups,
+            groups: &group_pairs,
+            chats: &chats_id(groups),
             ..order::Inputs::default()
         },
     );
     wire_list(&built, &chats)
+}
+
+/// The Chats section's ID: one's own group named Chats, else `chats`.
+fn chats_id(groups: &[wire::Group]) -> String {
+    groups
+        .iter()
+        .find(|g| g.shared_by.is_none() && g.name == vendetta_protocol::CHATS)
+        .map_or_else(
+            || vendetta_protocol::rpc::projects::CHATS_ID.to_owned(),
+            |g| g.id.clone(),
+        )
 }
 
 /// The list as the wire carries it, chats by topic ID.

@@ -277,6 +277,8 @@ pub(crate) fn list_order_of(
             pinned: &strs(&pins.agents),
             projects: &strs(&pins.projects),
             empty: &[],
+            // Sections are by project name: Chats's is its name.
+            chats: vendetta_protocol::CHATS,
         },
     );
     let band = |band: order::Band| match band {

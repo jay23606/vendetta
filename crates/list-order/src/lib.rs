@@ -86,10 +86,11 @@ pub struct Inputs<'a> {
     /// The owner's pinned projects, by title, in pin order.
     pub projects: &'a [&'a str],
     /// Projects to list though they have no chats, each `(id, title)`, in the
-    /// order they follow the projects with chats; one whose title a section
-    /// already has is left out. Chats among them goes first, and a pinned one
-    /// takes its pin's place.
+    /// order they follow the projects with chats; one whose ID a section
+    /// already has is left out. A pinned one takes its pin's place.
     pub empty: &'a [(&'a str, &'a str)],
+    /// The ID of the Chats section, which goes first, with chats or without.
+    pub chats: &'a str,
 }
 
 /// One row: a chat by its index in the chats given, and where it sits.
@@ -323,10 +324,12 @@ pub fn list(chats: &[Chat], inputs: &Inputs) -> List {
             .then_with(|| a.title.cmp(&b.title))
     });
     let mut sections: Vec<Section> = sections.into_iter().map(|(_, _, s)| s).collect();
-    let mut titles: HashSet<String> = sections.iter().map(|s| s.title.clone()).collect();
+    // Each section once, by ID: one of one's own and one shared with one can
+    // share a title.
+    let mut ids: HashSet<String> = sections.iter().map(|s| s.id.clone()).collect();
     let mut empty: Vec<Section> = Vec::new();
     for (id, title) in inputs.empty {
-        if titles.insert((*title).to_owned()) {
+        if ids.insert((*id).to_owned()) {
             empty.push(Section {
                 id: (*id).to_owned(),
                 title: (*title).to_owned(),
@@ -339,7 +342,10 @@ pub fn list(chats: &[Chat], inputs: &Inputs) -> List {
     let pin = |title: &str| inputs.projects.iter().position(|p| *p == title);
     let mut top: Vec<Section> = Vec::new();
     for pool in [&mut sections, &mut empty] {
-        if let Some(at) = pool.iter().position(|s| s.title == CHATS) {
+        if let Some(at) = pool
+            .iter()
+            .position(|s| !inputs.chats.is_empty() && s.id == inputs.chats)
+        {
             top.insert(0, pool.remove(at));
         }
     }

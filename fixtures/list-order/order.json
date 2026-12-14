@@ -1,5 +1,5 @@
 {
-  "about": "The list order of docs/protocol.md (List order), as the server computes it: groups pinned, declared, live, exited, then the manual order (unordered newest first). Each row is `id` indented two spaces a level, with `[band]` unless live. `same` lists changes to topics that must leave every section unchanged; `siblings` names a row by position in a section and the ids a reorder may move it among. A case's `empty` lists projects without chats, `[id, title]`, in the order they follow the rest.",
+  "about": "The list order of docs/protocol.md (List order), as the server computes it: groups pinned, declared, live, exited, then the manual order (unordered newest first). Each row is `id` indented two spaces a level, with `[band]` unless live. `same` lists changes to topics that must leave every section unchanged; `siblings` names a row by position in a section and the ids a reorder may move it among. A case's `empty` lists projects without chats, `[id, title]`, in the order they follow the rest. `chats` is the Chats section's ID, which goes first; sections are each once by ID, so one's own project and one shared with one can share a title.",
   "groups": [
     [
       "g1",
@@ -417,7 +417,8 @@
             "c"
           ]
         }
-      ]
+      ],
+      "chats": "gc"
     },
     {
       "name": "projects without chats: Chats first, a pinned one in its pin's place, the rest after those with chats, each once",
@@ -467,6 +468,59 @@
         },
         {
           "title": "beta",
+          "rows": []
+        }
+      ],
+      "chats": "chats"
+    },
+    {
+      "name": "a project of one's own and one shared with one keep their sections though their titles are the same",
+      "groups": [
+        [
+          "gs",
+          "recipes"
+        ],
+        [
+          "g1",
+          "alpha"
+        ]
+      ],
+      "topics": [
+        {
+          "id": "a",
+          "state": "idle",
+          "group": "gs",
+          "created": 100
+        }
+      ],
+      "chats": "chats",
+      "empty": [
+        [
+          "chats",
+          "Chats"
+        ],
+        [
+          "gs",
+          "recipes"
+        ],
+        [
+          "project:recipes",
+          "recipes"
+        ]
+      ],
+      "sections": [
+        {
+          "title": "Chats",
+          "rows": []
+        },
+        {
+          "title": "recipes",
+          "rows": [
+            "a"
+          ]
+        },
+        {
+          "title": "recipes",
           "rows": []
         }
       ]

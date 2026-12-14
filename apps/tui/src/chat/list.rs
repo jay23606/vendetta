@@ -52,14 +52,6 @@ pub(crate) struct Filter {
     pub project: Option<String>,
 }
 
-/// The group's title as the apps show it: a shared project names its sharer.
-fn group_title(group: &vendetta_app_wire::Group) -> String {
-    match &group.shared_by {
-        Some(by) => format!("{} · {by}", group.name),
-        None => group.name.clone(),
-    }
-}
-
 /// The list's rows: the server's list as given, the search and a project's
 /// page derived from it (docs/app-protocol.md, Chat list).
 pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
@@ -101,7 +93,7 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
         .master
         .as_ref()
         .and_then(|id| state.topics.get(id))
-        .filter(|t| project.is_none() && vendetta_list_order::holds(&t.title, &filter.query))
+        .filter(|_| project.is_none())
     {
         rows.push(Row::Chat {
             topic: master.id.clone(),
@@ -111,10 +103,8 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
     }
     let projects_only = filter.layout == Layout::Projects && project.is_none();
     for section in list.sections {
-        let title = state
-            .groups
-            .get(&section.id)
-            .map_or_else(|| section.title.clone(), group_title);
+        // The title as given; a shared one's sharer is a mark beside it.
+        let title = section.title;
         if project.is_some_and(|project| project != title) {
             continue;
         }
@@ -466,10 +456,25 @@ pub(crate) fn draw(
     let items: Vec<ListItem> = rows
         .iter()
         .map(|row| match row {
-            Row::Section { title, .. } => ListItem::new(Line::from(Span::styled(
-                title.clone(),
-                Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
-            ))),
+            Row::Section { id, title } => {
+                let mut spans = vec![Span::styled(
+                    title.clone(),
+                    Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
+                )];
+                if let Some(by) = model
+                    .chat
+                    .state
+                    .groups
+                    .get(id)
+                    .and_then(|group| group.shared_by.as_ref())
+                {
+                    spans.push(Span::styled(
+                        format!(" {} {by}", icons.get(Icon::Received)),
+                        Style::default().fg(MUTED),
+                    ));
+                }
+                ListItem::new(Line::from(spans))
+            }
             Row::Chat { topic, depth, .. } => {
                 let key = row_key(chat_index)
                     .filter(|key| pending_page.is_none_or(|page| key.starts_with(page)));

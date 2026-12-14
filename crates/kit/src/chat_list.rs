@@ -91,7 +91,7 @@ pub struct SearchChat<'a> {
 
 /// The list as a search shows it: on home a chat matches by title, place,
 /// or project name, on a project's page (`home` false) by title, ignoring
-/// case. A matching row keeps the rows beneath it; one that does not stays
+/// case; the Master too, which stays only when it matches. A matching row keeps the rows beneath it; one that does not stays
 /// while one beneath it matches. On home a section with no matching row stays
 /// only when its name holds the query. An empty query keeps everything.
 pub fn search(list: &ChatList, chats: &[SearchChat], query: &str, home: bool) -> ChatList {
@@ -106,7 +106,8 @@ pub fn search(list: &ChatList, chats: &[SearchChat], query: &str, home: bool) ->
         })
     };
     ChatList {
-        master: list.master.clone(),
+        // The Master as any chat: shown when it matches.
+        master: list.master.clone().filter(|master| matches(master)),
         sections: list
             .sections
             .iter()
@@ -309,5 +310,27 @@ mod tests {
             [0, 2]
         );
         assert_eq!(read_covers(&list, &["boss", "a"], &[]), ["boss", "a", "m"]);
+    }
+
+    #[test]
+    fn the_master_shows_in_a_search_only_when_it_matches() {
+        let list = ChatList {
+            master: Some("boss".into()),
+            sections: Vec::new(),
+        };
+        let chats = [SearchChat {
+            topic: "boss",
+            title: "Master",
+            ..SearchChat::default()
+        }];
+        assert_eq!(
+            search(&list, &chats, "mas", true).master.as_deref(),
+            Some("boss")
+        );
+        assert_eq!(search(&list, &chats, "recipes", true).master, None);
+        assert_eq!(
+            search(&list, &chats, "", true).master.as_deref(),
+            Some("boss")
+        );
     }
 }

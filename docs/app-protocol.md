@@ -420,9 +420,11 @@ change that keeps a chat on the same side of exited never sends one.
 
 `list` is `{master?, sections}`. `master` is the Master's chat, above every section: of the
 Master's chats, one not exited first, then the newest created; the others are in no section.
-`sections` are every project home lists, each once, chats or not, so clients add none,
-each `{id, title, rows}`: `id` the group's ID (`ungrouped` for chats in none, titled `Other`),
-else `project:NAME` for a project no group names; `title` the group's or project's name.
+`sections` are every project home lists, each once by `id`, chats or not, so clients add
+none, each `{id, title, rows}`: `id` the group's ID (`ungrouped` for chats in none, titled
+`Other`), else `project:NAME` for a project no group names; `title` the group's or project's
+name, shown as given. A project shared with this person is titled with its name too, so it
+and one of their own can share a title; clients mark its sharer beside it, from the group.
 In this order:
 
 - Chats, always, with no rows when it has no chats (`id` its group's, else `chats`).
@@ -463,7 +465,8 @@ Clients derive their views from the list, each keeping its order:
   when the same chat has another shown row with no hidden row above it, or an earlier
   moved row. Sections stay, those left with no rows too; the Master always shows.
 - **Search**, over the rows left shown: home matches a chat's title, place, or project name,
-  a project's page its title, ignoring case. A matching row keeps the rows beneath it; a row
+  a project's page its title, ignoring case; the Master shows only when it matches. A
+  matching row keeps the rows beneath it; a row
   that does not match stays while a row beneath it matches. On home a section with no
   matching row stays only when its name holds the query.
 - **A project's page**: its section's rows, its teams beneath their managers wherever they
