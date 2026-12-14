@@ -28,7 +28,7 @@ pub type Pane = vendetta_terminal::Pane<Agent>;
 
 /// Input pinned to one pane's exact process. Each call rechecks that the
 /// process still owns the pane before anything is typed.
-pub trait Input {
+pub trait Input: Send {
     fn submit(&self, text: &str) -> Result<()>;
     fn key(&self, key: KeyPress) -> Result<()>;
     /// Text typed as one paste, with no Enter after it.

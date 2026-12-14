@@ -46,6 +46,8 @@ The owner's rules: change them only when asked; add new ones here.
   running, so a quiet idle or waiting agent's pane is read every 10 s too.
 - Never type Ctrl+C: agy then waits for a second one to exit. Interrupt keys go one at a time,
   the screen read after each (`interrupt_step`): Esc, then `/tasks`, `k` per running task, Esc.
+  The call answers after the first key; the rest run on their own thread. One that types
+  nothing is refused, never an error the router keeps uncertain.
 - A typed prompt is confirmed on the screen (`typed`: the newest `>` prompt, a line of a
   joined one, or a `▸` queued one, cut with `...` in a narrow pane); still in the prompt it gets
   Enter once more; else the send is an error, never `submitted`. Queued prompts run joined line

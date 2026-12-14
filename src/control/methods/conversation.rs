@@ -1059,16 +1059,25 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
         let Some(pane) = pane else {
             return reject(InputBlockReason::NoTerminal);
         };
-        let input = control.terminals.pin(&pane)?;
+        use vendetta_agents::agents::screen_input::{self, Stop};
         // A harness that reads its screen types its own stop, key by key
         // (agy: Esc, then its background tasks killed); others take Ctrl+C.
-        if !vendetta_agents::agents::screen_input::interrupt(
+        match screen_input::interrupt(
             &agent,
             &pane,
-            &*control.terminals,
-            &*input,
+            control.terminals.clone(),
+            control.terminals.pin(&pane)?,
         )? {
-            input.key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?;
+            Stop::Sent => {}
+            // Nothing typed: the caller settles at once, nothing uncertain.
+            Stop::Refused(why) => {
+                eprintln!("vendetta: interrupt of {} refused: {why}", args.id);
+                return reject(InputBlockReason::Unavailable);
+            }
+            Stop::Leaves => control
+                .terminals
+                .pin(&pane)?
+                .key(vendetta_agents::terminals::terminal::KeyPress::ctrl('c'))?,
         }
     }
     Ok(serde_json::to_value(Interrupted {

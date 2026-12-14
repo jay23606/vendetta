@@ -39,51 +39,109 @@ fn press(key: &str) -> KeyPress {
     }
 }
 
-/// Interrupts `agent` as its harness reads its screen, step by step; false
-/// for a harness that leaves it to Ctrl+C. Done once its harness reads
-/// nothing running; an error says what is left running and why.
+/// What [`interrupt`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// Its harness leaves the interrupt to Ctrl+C.
+    Leaves,
+    /// Nothing was typed: why the screen allows no stop.
+    Refused(String),
+    /// Its first key went; the rest go on their own thread.
+    Sent,
+}
+
+/// Interrupts `agent` as its harness reads its screen, step by step. Only
+/// the first key is typed before this returns, so no caller waits on a stop
+/// that kills background tasks one by one; the steps after it run on their
+/// own thread until its harness reads nothing running, and one that cannot
+/// finish is logged with what was left running. A screen whose first step
+/// types nothing refuses the stop.
 pub fn interrupt(
     agent: &Agent,
     pane: &Pane,
-    host: &dyn Terminal,
-    input: &dyn Input,
-) -> Result<bool> {
+    host: std::sync::Arc<dyn Terminal>,
+    input: Box<dyn Input>,
+) -> Result<Stop> {
     let Some(link) = harness(agent).filter(|_| crate::agents::dialogs::in_tmux(Some(pane))) else {
-        return Ok(false);
+        return Ok(Stop::Leaves);
     };
-    let step_of = |screen: &str| link.get().interrupt_step(screen).ok().flatten();
-    let mut screen = host.capture(pane, 0)?;
-    let Some(mut step) = step_of(&screen) else {
-        return Ok(false);
+    let step_of = move |screen: &str| link.get().interrupt_step(screen).ok().flatten();
+    let screen = host.capture(pane, 0)?;
+    let Some(step) = step_of(&screen) else {
+        return Ok(Stop::Leaves);
     };
-    let deadline = Instant::now() + INTERRUPT_WAIT;
+    match &step {
+        InterruptStep::Done => return Ok(Stop::Refused("nothing runs on its screen".into())),
+        InterruptStep::Stuck { reason } => return Ok(Stop::Refused(reason.clone())),
+        InterruptStep::Key { .. } | InterruptStep::Submit { .. } => {}
+    }
+    type_step(&*input, &step)?;
+    let (id, pane) = (
+        format!("{} pid {}", agent.provider.as_str(), agent.pid),
+        pane.clone(),
+    );
+    vendetta_instance::Builder::new()
+        .name("screen-interrupt".into())
+        .spawn(move || {
+            let left = finish(
+                screen,
+                step,
+                || host.capture(&pane, 0),
+                step_of,
+                |step| type_step(&*input, step),
+                (INTERRUPT_WAIT, STEP_WAIT, POLL),
+            );
+            if let Err(error) = left {
+                eprintln!("vendetta: interrupting {id} left it running: {error:#}");
+            }
+        })?;
+    Ok(Stop::Sent)
+}
+
+fn type_step(input: &dyn Input, step: &InterruptStep) -> Result<()> {
+    match step {
+        InterruptStep::Key { key } => input.key(press(key)),
+        InterruptStep::Submit { text } => input.submit(text),
+        InterruptStep::Done | InterruptStep::Stuck { .. } => Ok(()),
+    }
+}
+
+/// The steps after `step`, just typed on `screen`, until the screen reads
+/// nothing running; an error says what is left running and why. Waits are
+/// (in all, for one key's effect, between reads).
+fn finish(
+    mut screen: String,
+    mut step: InterruptStep,
+    capture: impl Fn() -> Result<String>,
+    step_of: impl Fn(&str) -> Option<InterruptStep>,
+    type_step: impl Fn(&InterruptStep) -> Result<()>,
+    (total, step_wait, poll): (Duration, Duration, Duration),
+) -> Result<()> {
+    let deadline = Instant::now() + total;
     let mut unanswered = 0;
     loop {
-        match &step {
-            InterruptStep::Done => return Ok(true),
-            InterruptStep::Stuck { reason } => bail!("The interrupt could not finish: {reason}"),
-            InterruptStep::Key { key } => input.key(press(key))?,
-            InterruptStep::Submit { text } => input.submit(text)?,
-        }
         // Its effect shows as a new screen.
         let typed_at = Instant::now();
-        let mut next = host.capture(pane, 0)?;
-        while next == screen && typed_at.elapsed() < STEP_WAIT {
-            std::thread::sleep(POLL);
-            next = host.capture(pane, 0)?;
+        let mut next = capture()?;
+        while next == screen && typed_at.elapsed() < step_wait {
+            std::thread::sleep(poll);
+            next = capture()?;
         }
         // Each key gets the screen a moment to settle.
-        std::thread::sleep(POLL * 3);
-        next = host.capture(pane, 0)?;
+        std::thread::sleep(poll * 3);
+        next = capture()?;
         unanswered = if next == screen { unanswered + 1 } else { 0 };
         let Some(following) = step_of(&next) else {
-            bail!("The interrupt could not finish: its harness no longer reads the screen");
+            bail!("its harness no longer reads the screen");
         };
         if unanswered >= 2 {
-            bail!("The interrupt could not finish: the agent did not answer {step:?}");
+            bail!("the agent did not answer {step:?}");
         }
-        if Instant::now() >= deadline {
-            bail!("The interrupt could not finish in time: {following:?} was next");
+        match &following {
+            InterruptStep::Done => return Ok(()),
+            InterruptStep::Stuck { reason } => bail!("{reason}"),
+            _ if Instant::now() >= deadline => bail!("out of time: {following:?} was next"),
+            _ => type_step(&following)?,
         }
         (screen, step) = (next, following);
     }
@@ -198,5 +256,77 @@ pub fn confirm(
             );
         }
         std::thread::sleep(POLL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    const QUICK: (Duration, Duration, Duration) = (
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+        Duration::from_millis(1),
+    );
+
+    fn key(key: &str) -> InterruptStep {
+        InterruptStep::Key { key: key.into() }
+    }
+
+    /// Each key typed moves the screen on; the steps after the first run
+    /// until it reads nothing running, and one it cannot finish says what
+    /// was left.
+    #[test]
+    fn the_steps_after_the_first_run_until_nothing_runs() {
+        let at = RefCell::new(0usize);
+        let typed = RefCell::new(Vec::new());
+        let screens = ["turn", "task list", "task killed", "idle"];
+        let steps = |screen: &str| {
+            Some(match screen {
+                "turn" => key("escape"),
+                "task list" => key("k"),
+                "task killed" => key("escape"),
+                _ => InterruptStep::Done,
+            })
+        };
+        finish(
+            "turn".into(),
+            key("escape"),
+            || Ok(screens[(*at.borrow() + 1).min(3)].to_owned()),
+            steps,
+            |step| {
+                typed.borrow_mut().push(format!("{step:?}"));
+                *at.borrow_mut() += 1;
+                Ok(())
+            },
+            QUICK,
+        )
+        .unwrap();
+        assert_eq!(typed.borrow().len(), 2, "k, then Esc closing the list");
+        // A screen that cannot go on says why.
+        let stuck = finish(
+            "turn".into(),
+            key("escape"),
+            || Ok("draft".to_owned()),
+            |_| {
+                Some(InterruptStep::Stuck {
+                    reason: "a draft sits in its prompt".into(),
+                })
+            },
+            |_| Ok(()),
+            QUICK,
+        );
+        assert_eq!(stuck.unwrap_err().to_string(), "a draft sits in its prompt");
+        // A screen that never answers is no stop.
+        let deaf = finish(
+            "turn".into(),
+            key("escape"),
+            || Ok("turn".to_owned()),
+            |_| Some(key("escape")),
+            |_| Ok(()),
+            QUICK,
+        );
+        assert!(deaf.unwrap_err().to_string().contains("did not answer"));
     }
 }
