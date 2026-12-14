@@ -407,7 +407,7 @@ fn stop(live: Live) {
 }
 
 fn handover_path() -> PathBuf {
-    vendetta_protocol::state_directory().join("h-cp.sock")
+    handover::claude_proxy_socket()
 }
 
 fn load_handover() -> (Adopted, BTreeMap<String, u64>) {
@@ -525,25 +525,6 @@ fn build_handover_payload(
     (serde_json::to_vec(&meta).unwrap_or_default(), raw_fds)
 }
 
-fn is_current_proxy(
-    handover_path: &Path,
-    handover_inode: Option<(u64, u64)>,
-    control_socket: Option<&Path>,
-) -> bool {
-    if handover_inode.is_none() || handover::socket_inode(handover_path) != handover_inode {
-        return false;
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let text = exe.to_string_lossy();
-        if let Some(original) = text.strip_suffix(" (deleted)")
-            && !Path::new(original).exists()
-        {
-            return false;
-        }
-    }
-    control_socket.is_some_and(|socket| std::os::unix::net::UnixStream::connect(socket).is_ok())
-}
-
 fn drain_and_handover(
     targets: BTreeMap<String, Live>,
     mut last_used: BTreeMap<String, u64>,
@@ -574,17 +555,12 @@ fn drain_and_handover(
     )
     .unwrap_or(false);
 
-    let control_socket =
-        vendetta_protocol::dirs::var_os(vendetta_protocol::SOCKET_ENV).map(PathBuf::from);
-
     while !handed_over && !terminating() {
-        if !is_current_proxy(&path, handover_inode, control_socket.as_deref()) {
+        // An intentional stop with no replacement removes the handover socket;
+        // otherwise keep serving until a late/restarted successor connects.
+        if handover_inode.is_none() || handover::socket_inode(&path) != handover_inode {
             break;
         }
-        // Grace ran out while we are still the current proxy: resume accepting on
-        // any sockets we still own so Claude requests are never cut while waiting
-        // for a late or crash-looping successor; stop as soon as we are replaced
-        // or the supervisor is gone.
         let mut resume_adopted = Adopted::new();
         for item in std::mem::take(&mut paused) {
             if item.inode.is_some() && handover::socket_inode(&item.path) == item.inode {
@@ -608,16 +584,12 @@ fn drain_and_handover(
             shared.draining.store(true, Ordering::Release);
             break;
         }
-        let mut last_check = Instant::now();
         let accepted = loop {
-            if terminating() || !active.values().any(Live::complete) {
+            if terminating()
+                || !active.values().any(Live::complete)
+                || handover::socket_inode(&path) != handover_inode
+            {
                 break None;
-            }
-            if last_check.elapsed() >= Duration::from_millis(250) {
-                if !is_current_proxy(&path, handover_inode, control_socket.as_deref()) {
-                    break None;
-                }
-                last_check = Instant::now();
             }
             match handover_listener.accept() {
                 Ok((stream, _)) => {
@@ -1281,7 +1253,7 @@ mod tests {
     }
 
     #[test]
-    fn drain_and_handover_stops_after_grace_when_supervisor_is_gone() {
+    fn drain_and_handover_stops_after_grace_when_handover_socket_is_removed() {
         let directory = tempfile::tempdir().unwrap();
         let state = directory.path().join("state");
         std::fs::create_dir_all(&state).unwrap();
@@ -1305,24 +1277,30 @@ mod tests {
         unsafe {
             std::env::set_var("XDG_STATE_HOME", &state);
             std::env::set_var("VENDETTA_TEST_HANDOVER_MS", "50");
-            std::env::set_var(
-                vendetta_protocol::SOCKET_ENV,
-                directory.path().join("gone.sock"),
-            );
         }
+        let handover_sock = handover_path();
+        let remover = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                if handover_sock.exists() {
+                    let _ = std::fs::remove_file(&handover_sock);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
         let started = Instant::now();
         drain_and_handover(targets, BTreeMap::new(), &shared, false);
+        remover.join().unwrap();
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(!target.dir.join(SOCKET).exists());
     }
 
     #[test]
-    fn drain_and_handover_serves_past_grace_for_current_proxy_until_handover() {
+    fn drain_and_handover_keeps_serving_past_grace_when_worker_is_absent_until_handover() {
         let directory = tempfile::tempdir().unwrap();
         let state = directory.path().join("state");
         std::fs::create_dir_all(&state).unwrap();
-        let control_sock = directory.path().join("control.sock");
-        let _control_listener = UnixListener::bind(&control_sock).unwrap();
         let shared = test_shared();
         let target = Target {
             id: "host".into(),
@@ -1343,16 +1321,61 @@ mod tests {
         unsafe {
             std::env::set_var("XDG_STATE_HOME", &state);
             std::env::set_var("VENDETTA_TEST_HANDOVER_MS", "50");
-            std::env::set_var(vendetta_protocol::SOCKET_ENV, &control_sock);
+            std::env::remove_var(vendetta_protocol::SOCKET_ENV);
         }
         let handle = std::thread::spawn(move || {
             drain_and_handover(targets, BTreeMap::new(), &shared, false);
         });
         std::thread::sleep(Duration::from_millis(150));
-        assert!(!handle.is_finished(), "proxy exited while still current");
+        assert!(
+            !handle.is_finished(),
+            "proxy exited while worker was absent"
+        );
         let (_meta, fds) = handover::connect_handover(&handover_path())
             .unwrap()
             .expect("handover payload");
+        assert_eq!(fds.len(), 1);
+        drop(fds);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn drain_and_handover_completes_normal_handover_within_grace() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = directory.path().join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let shared = test_shared();
+        let target = Target {
+            id: "host".into(),
+            kind: "host".into(),
+            instance: None,
+            sandbox: None,
+            dir: directory.path().join("host"),
+            inside: "/run/vendetta-claude".into(),
+            claude: true,
+            codex: false,
+            agy: false,
+        };
+        let mut adopted = Adopted::new();
+        let live = start(target.clone(), &shared, 0, &mut adopted);
+        assert!(live.complete());
+        let mut targets = BTreeMap::new();
+        targets.insert(target.id.clone(), live);
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", &state);
+            std::env::set_var("VENDETTA_TEST_HANDOVER_MS", "2000");
+        }
+        let handle = std::thread::spawn(move || {
+            drain_and_handover(targets, BTreeMap::new(), &shared, false);
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let (_meta, fds) = loop {
+            if let Ok(Some(loaded)) = handover::connect_handover(&handover_path()) {
+                break loaded;
+            }
+            assert!(Instant::now() < deadline, "handover socket never appeared");
+            std::thread::sleep(Duration::from_millis(10));
+        };
         assert_eq!(fds.len(), 1);
         drop(fds);
         handle.join().unwrap();

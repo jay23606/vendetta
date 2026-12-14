@@ -225,6 +225,11 @@ pub fn connect_handover(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>> 
     }
 }
 
+/// The handover socket path for `vendetta-claude-proxy`.
+pub fn claude_proxy_socket() -> PathBuf {
+    crate::state_directory().join("h-cp.sock")
+}
+
 fn inode(path: &Path) -> Option<(u64, u64)> {
     std::fs::symlink_metadata(path)
         .ok()
