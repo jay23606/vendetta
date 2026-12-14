@@ -3,27 +3,40 @@
 
 use chrono::{Local, TimeZone};
 
-const SCALES: [(u64, &str); 3] = [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "k")];
-
-/// Compact token count (`340`, `12.3k`, `713k`, `4.5M`), never rounding up past what was used.
-pub fn tokens(n: u64) -> String {
-    for &(scale, unit) in &SCALES {
-        if n < scale {
-            continue;
-        }
-        let tenths = (u128::from(n) * 10) / u128::from(scale);
-        if tenths >= 1000 {
-            return format!("{}{unit}", n / scale);
-        }
+fn format_scaled(n: u64, scale: u64, unit: &str) -> String {
+    let one_decimal_cap = scale * 10 - scale / 20;
+    if n < one_decimal_cap {
+        let tenths = (u128::from(n) * 10 + u128::from(scale) / 2) / u128::from(scale);
         let whole = tenths / 10;
         let frac = tenths % 10;
-        return if frac == 0 {
+        if frac == 0 {
             format!("{whole}{unit}")
         } else {
             format!("{whole}.{frac}{unit}")
-        };
+        }
+    } else {
+        format!(
+            "{}{unit}",
+            (u128::from(n) + u128::from(scale) / 2) / u128::from(scale)
+        )
     }
-    n.to_string()
+}
+
+/// Rounded compact token count (`<100`, `300`, `12k`, `714k`, `4.5M`) to reduce churn.
+pub fn tokens(n: u64) -> String {
+    if n == 0 {
+        "0".into()
+    } else if n < 100 {
+        "<100".into()
+    } else if n < 950 {
+        (((n + 50) / 100) * 100).to_string()
+    } else if n < 999_500 {
+        format!("{}k", (n + 500) / 1_000)
+    } else if n < 999_500_000 {
+        format_scaled(n, 1_000_000, "M")
+    } else {
+        format_scaled(n, 1_000_000_000, "B")
+    }
 }
 
 /// Whole integer count with comma grouping (`3,848`).
@@ -173,13 +186,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tokens_format_without_rounding_up_past_used() {
+    fn tokens_format_rounded_to_reduce_churn() {
         assert_eq!(tokens(0), "0");
-        assert_eq!(tokens(340), "340");
-        assert_eq!(tokens(12_349), "12.3k");
-        assert_eq!(tokens(713_900), "713k");
-        assert_eq!(tokens(2_399_999), "2.3M");
+        assert_eq!(tokens(42), "<100");
+        assert_eq!(tokens(340), "300");
+        assert_eq!(tokens(949), "900");
+        assert_eq!(tokens(950), "1k");
+        assert_eq!(tokens(9_400), "9k");
+        assert_eq!(tokens(12_349), "12k");
+        assert_eq!(tokens(713_900), "714k");
+        assert_eq!(tokens(999_499), "999k");
+        assert_eq!(tokens(999_500), "1M");
+        assert_eq!(tokens(2_399_999), "2.4M");
         assert_eq!(tokens(4_500_000), "4.5M");
+        assert_eq!(tokens(9_950_000), "10M");
         assert_eq!(tokens(1_200_000_000), "1.2B");
     }
 

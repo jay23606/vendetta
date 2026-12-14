@@ -5404,7 +5404,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vendetta-app-wire",
- "vendetta-instance",
  "vendetta-protocol",
  "vendetta-ui-common",
 ]

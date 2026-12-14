@@ -335,6 +335,21 @@ impl Plugin for Agy {
         Some(Box::<usage::Usage>::default())
     }
 
+    fn live_limits(
+        &self,
+        live: &vendetta_harness::wire::LiveLimits,
+    ) -> vendetta_harness::wire::AccountLimits {
+        let mut merged = live.current.clone();
+        if let Some((text, at)) = usage::QUOTA.get() {
+            let now = chrono::Utc::now().timestamp_millis();
+            let limits = usage::limits(&text, at, now);
+            if !limits.is_empty() {
+                merged.limits = limits;
+            }
+        }
+        merged
+    }
+
     // Transcript records.
 
     fn user_text(&self, value: &Value) -> Option<String> {

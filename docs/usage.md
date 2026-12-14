@@ -13,8 +13,8 @@ the same page.
   5-hour and weekly percentage used, 7-day Sonnet/Opus sub-windows when present, reset
   countdowns, and proxy holder/follower status and expiry. Accounts sharing a source or
   reset window are merged so two agents on the same login do not double-count.
-- **Antigravity.** Per-model-tier quotas from `agy` (`Gemini Models`, `Claude and GPT
-  models`, etc.) with 5-hour and weekly used fractions, model lists, and reset timers.
+- **Antigravity.** Per-model-tier quotas from `harness-agy` (`Gemini Models`, `Claude and GPT
+  models`, etc.) with 5-hour and weekly used fractions and reset timers.
 - **Codex / ChatGPT.** Plan and credit status alongside 5-hour and weekly limit windows
   reported by active or recent Codex sessions.
 - **omp.** Provider rate-limit windows recorded by `harness-omp` in
@@ -32,10 +32,11 @@ the same page.
 - Filter chips narrow providers (`Claude`, `Antigravity`, `Codex`, `omp`), projects, or
   `Live only` agents; the header search box matches across providers, accounts, people,
   teams, models, and session titles.
-- Every section and header shows an **as of** / **Updated** timestamp. The plugin subscribes
-  to agent, transcript, history, team, project, proxy, people, sharing, sandbox, and harness
-  events so live sessions update as turns finish, and **Refresh** triggers an on-demand
-  re-read (respecting bounded timeouts and `agy` probe cooldowns).
+- Every section and header shows an **as of** / **Updated** timestamp and updates only when
+  figures change (token counts are rounded to avoid unnecessary churn). The plugin subscribes
+  to agent, history, team, project, proxy, people, sharing, sandbox, coordinator, and harness
+  events (with a 60-second backstop for live sessions), and **Refresh** triggers an on-demand
+  re-read.
 
 ## Privacy and credentials
 
