@@ -12,19 +12,16 @@ make project                                   # regenerate the Xcode project (X
 make mobile-build-ipa IPA_OUTPUT=$PWD/Vendetta.ipa
 ```
 
-### Signed builds from CI
+### TestFlight
 
-`.forgejo/workflows/ios.yml` (Mac runner) builds the unsigned IPA, signs it per identity (`ios/scripts/ci-sign.sh`), and publishes each as an install page on R2 (`publish-ota.py`). Install links are in `summary.txt` on the `ci-logs` branch (`install NAME: URL`); test-host crash reports in `crashes/` there. Signing runs whenever an IPA was built, even if tests failed. Version is `VERSION`, build is run number + 34.
+Each deploy whose changes touch `ios/` uploads one TestFlight build, split so the App Store keys stay on the deploy host:
 
-| Secret | Holds |
-| --- | --- |
-| `IOS_SIGNING_<NAME>` | One identity: JSON with `p12` and `profile` (base64), `password`, `prefix` (its R2 folder), optional `share_profile` (base64) and `display_name` |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | S3 keys of a Cloudflare token with R2 object read/write on the IPA bucket only |
-| `IOS_APPSTORE_SIGNING` | App Store identity: `p12`, `profile`, `share_profile` (base64), `password` |
-| `ASC_API_KEY` | App Store Connect API key: `key_id`, `issuer_id`, `p8` |
+- The Mac builds the unsigned IPA in its own worktree: `scripts/kit.sh apple`, then `KIT_BUILT=1 scripts/build-ipa.sh OUT.ipa N`, with N one above App Store Connect's highest build number. It copies the IPA and its SHA-256 to the deploy host.
+- The deploy host checks the checksum, signs the IPA with `ios/scripts/sign-ipa.sh` (`SIGNING_DIR` holding the App Store identity: `adhoc.p12`, `adhoc.password`, and the app's, `share`, and `widget` profiles), uploads it with `ios/scripts/testflight-upload.py` (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_FILE`), and waits until App Store Connect reports the build `VALID`.
 
-- Each identity signs with its own bundle ID, team, and push environment, so each is a separate app (`adhoc/dev.gngeorgiev.vendetta.dev` is "Vendetta Dev").
-- Add one: put `adhoc.p12`, `adhoc.password`, `adhoc.mobileprovision`, optional `share.mobileprovision` and `display_name` in a folder, then `ios/scripts/set-signing-secret.py adhoc DIR PREFIX < forgejo-token`. App Store secrets: `set-signing-secret.py appstore DIR` and `asc-key DIR`.
-- With both App Store secrets set, each run also uploads to TestFlight (`summary.txt`: `testflight: uploaded` or `FAILED`); runs with `test_prefix` skip it and publish under that folder. The store app is "Vendetta Terminal"; the home screen shows "Vendetta".
-- The share extension needs `share_profile` (bundle ID + `.share`); without it the app installs without the extension. Both profiles need the App Group `group.` + bundle ID. App Groups can only be created and assigned in the developer portal, not the API. Changing an App ID's capabilities invalidates its profiles: make new ones and store the identities again.
-- The Mac caches checkout and builds in `~/Library/Caches/vendetta-ci/ios` (reset past 30 GB); run the workflow with `clean` to build from scratch.
+Version is `VERSION`; Apple refuses a build number twice. The store app is "Vendetta Terminal"; the home screen shows "Vendetta".
+
+### Signing
+
+- `sign-ipa.sh` signs on Linux or macOS with `rcodesign`; bundle IDs, team, App Groups, and push environment come from the profiles. Each identity is a separate app (`dev.gngeorgiev.vendetta.dev` is "Vendetta Dev").
+- The share extension needs its profile (bundle ID + `.share`), the Live Activities extension its own (`.widgets`); without one the app installs without that extension. Profiles need the App Group `group.` + bundle ID. App Groups can only be created and assigned in the developer portal, not the API. Changing an App ID's capabilities invalidates its profiles: make new ones.
