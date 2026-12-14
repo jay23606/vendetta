@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 mod view;
 
-pub use view::{Place, Shown, covers, covers_all, holds, matching, shown};
+pub use view::{Place, Shown, covers, covers_all, holds, matching, moved, shown, siblings};
 
 /// The Chats project's name: always the first section.
 pub const CHATS: &str = "Chats";

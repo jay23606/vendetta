@@ -82,6 +82,32 @@
         }
       ],
       "harnesses": [],
+      "list": {
+        "master": "t0",
+        "sections": [
+          {
+            "id": "g1",
+            "rows": [
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t1"
+              },
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t2"
+              },
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t3"
+              }
+            ],
+            "title": "vendetta"
+          }
+        ]
+      },
       "messages": [
         {
           "format": "plain",

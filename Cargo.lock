@@ -5363,6 +5363,7 @@ dependencies = [
  "unicode-width",
  "vendetta-app-wire",
  "vendetta-kit",
+ "vendetta-list-order",
  "vendetta-protocol",
  "vendetta-schedule",
  "vendetta-terminal",

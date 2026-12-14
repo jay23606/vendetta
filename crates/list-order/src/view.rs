@@ -152,6 +152,73 @@ pub fn matching(depths: &[u32], matched: &[bool]) -> Vec<usize> {
     out
 }
 
+/// The rows a reorder may move the row at `at` among, by index, itself
+/// included, in order: rows `(depth, band)` of its depth beneath the same row
+/// (or the section's top rows) in its band. Empty when `at` is past the end.
+pub fn siblings<B: PartialEq>(rows: &[(u32, B)], at: usize) -> Vec<usize> {
+    let Some((depth, band)) = rows.get(at) else {
+        return Vec::new();
+    };
+    let start = rows[..at]
+        .iter()
+        .rposition(|(d, _)| d < depth)
+        .map_or(0, |parent| parent + 1);
+    rows[start..]
+        .iter()
+        .enumerate()
+        .take_while(|(_, (d, _))| d >= depth)
+        .filter(|(_, (d, b))| d == depth && b == band)
+        .map(|(i, _)| start + i)
+        .collect()
+}
+
+/// A section's rows, by index, as a reorder shows them before the server's
+/// list comes back: rows at `depths` of chats `keys`; `moving`, siblings in
+/// the order asked, each with the rows beneath it, take the places their
+/// blocks held. Only the siblings of the first moved row move: beneath the
+/// same row, at its depth.
+pub fn moved(depths: &[u32], keys: &[&str], moving: &[&str]) -> Vec<usize> {
+    let end = |start: usize| {
+        (start + 1..depths.len())
+            .find(|&i| depths[i] <= depths[start])
+            .unwrap_or(depths.len())
+    };
+    let parent = |at: usize| (0..at).rev().find(|&i| depths[i] < depths[at]);
+    let mut blocks: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < depths.len() {
+        let first = blocks.first().map(|&(start, _)| start);
+        if moving.contains(&keys[at])
+            && first.is_none_or(|first| depths[at] == depths[first] && parent(at) == parent(first))
+            && !blocks.iter().any(|&(start, _)| keys[start] == keys[at])
+        {
+            let block = (at, end(at));
+            blocks.push(block);
+            at = block.1;
+        } else {
+            at += 1;
+        }
+    }
+    let mut ordered = blocks.clone();
+    ordered.sort_by_key(|&(start, _)| moving.iter().position(|key| *key == keys[start]));
+    let mut out = Vec::with_capacity(depths.len());
+    let mut at = 0;
+    while at < depths.len() {
+        match blocks.iter().position(|&(start, _)| start == at) {
+            Some(slot) => {
+                let (start, stop) = ordered[slot];
+                out.extend(start..stop);
+                at = blocks[slot].1;
+            }
+            None => {
+                out.push(at);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
 /// What Mark as Read covers, each chat once, in order, of `sections`, each
 /// its rows' `(chat, depth)`: each of `chats`' rows with every row beneath
 /// it, wherever they are, then every row of each section at `projects`.

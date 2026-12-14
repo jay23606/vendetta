@@ -566,8 +566,8 @@ impl ChatView {
     }
 
     /// Moves the selected chat one slot up (`delta < 0`) or down (`delta > 0`)
-    /// among its siblings, synced to all apps: the kit's, those of its depth
-    /// beneath the same manager in its group (pinned, declared, live, exited).
+    /// among its siblings, synced to all apps: those of its depth beneath the
+    /// same manager in its band (pinned, declared, live, exited).
     fn reorder_selected(&mut self, delta: isize) {
         let Some(list::Row::Chat { topic, .. }) = self.rows.get(self.selected).cloned() else {
             return;
@@ -590,22 +590,16 @@ impl ChatView {
         let sec_end = ((self.selected + 1)..self.rows.len())
             .find(|&i| matches!(self.rows[i], list::Row::Section { .. }))
             .unwrap_or(self.rows.len());
-        let section: Vec<(String, vendetta_kit::tree::KitTreeRow)> = (sec_start..sec_end)
+        let section: Vec<(String, (u32, Option<vendetta_app_wire::ListBand>))> = (sec_start
+            ..sec_end)
             .filter_map(|i| match &self.rows[i] {
-                list::Row::Chat { topic, depth, band } => Some((
-                    topic.clone(),
-                    vendetta_kit::tree::KitTreeRow {
-                        depth: *depth,
-                        band: *band,
-                        ..Default::default()
-                    },
-                )),
+                list::Row::Chat { topic, depth, band } => Some((topic.clone(), (*depth, *band))),
                 list::Row::Section { .. } => None,
             })
             .collect();
-        let kit_rows: Vec<_> = section.iter().map(|(_, row)| *row).collect();
+        let places: Vec<_> = section.iter().map(|(_, place)| *place).collect();
         let siblings: Vec<String> =
-            vendetta_kit::tree::siblings(&kit_rows, self.selected - sec_start)
+            vendetta_list_order::siblings(&places, self.selected - sec_start)
                 .into_iter()
                 .map(|at| section[at].0.clone())
                 .collect();

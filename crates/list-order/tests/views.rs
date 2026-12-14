@@ -132,3 +132,29 @@ fn mark_as_read_follows_the_lists_nesting() {
         );
     }
 }
+
+#[test]
+fn a_reorder_moves_siblings_with_their_teams_into_their_places() {
+    use vendetta_list_order::moved;
+    // a, its member m; b; c, beneath b; d.
+    let keys = ["a", "m", "b", "c", "d"];
+    let depths = [0, 1, 0, 1, 0];
+    let shown = |order: Vec<usize>| order.into_iter().map(|i| keys[i]).collect::<Vec<_>>();
+    assert_eq!(
+        shown(moved(&depths, &keys, &["b", "a"])),
+        ["b", "c", "a", "m", "d"]
+    );
+    // Siblings elsewhere stay; the moved ones take the places they held.
+    assert_eq!(
+        shown(moved(&depths, &keys, &["d", "a"])),
+        ["d", "b", "c", "a", "m"]
+    );
+    // Beneath one manager alone.
+    let keys = ["a", "x", "y", "x"];
+    let order = moved(&[0, 1, 1, 0], &keys, &["y", "x"]);
+    assert_eq!(
+        order.iter().map(|&i| keys[i]).collect::<Vec<_>>(),
+        ["a", "y", "x", "x"]
+    );
+    assert_eq!(order, [0, 2, 1, 3]);
+}

@@ -2170,8 +2170,10 @@ fn a_pinned_chat_lists_first_with_its_mark_and_reorders_only_among_its_group() {
     };
     assert_eq!(chats(&view), ["t1", "t2", "t3"]);
     view.model.chat.state.pinned.agents = vec!["t3".into()];
-    // The server's list, which a reorder moves at once.
-    let rows = ["t3", "t1", "t2"].map(|topic| json!({"topic": topic, "depth": 0, "band": "live"}));
+    // The server's list, with the pinned one first in its band; a reorder
+    // moves it at once.
+    let rows = [("t3", "pinned"), ("t1", "live"), ("t2", "live")]
+        .map(|(topic, band)| json!({"topic": topic, "depth": 0, "band": band}));
     view.model.chat.state.list =
         serde_json::from_value(json!({"sections": [{"id": "g", "title": "g", "rows": rows}]}))
             .unwrap();
@@ -2207,4 +2209,38 @@ fn a_pinned_chat_lists_first_with_its_mark_and_reorders_only_among_its_group() {
         json!({"topics": ["t2", "t1"]})
     );
     assert_eq!(chats(&view), ["t3", "t2", "t1"]);
+}
+
+#[test]
+fn the_list_shows_the_servers_order_as_given() {
+    let mut view = view(&fixture("sync.json")[..1]);
+    // No client sort makes this: Chats after a project, an older chat above
+    // newer ones, a member beneath a chat that manages nobody here.
+    let row = |topic: &str, depth: u32| json!({"topic": topic, "depth": depth, "band": "live"});
+    view.model.chat.state.list = serde_json::from_value(json!({
+        "master": "t0",
+        "sections": [
+            {"id": "g1", "title": "vendetta", "rows": [row("t2", 0), row("t1", 1)]},
+            {"id": "chats", "title": "Chats", "rows": [row("t3", 0)]},
+        ],
+    }))
+    .unwrap();
+    view.rebuild();
+    let shown: Vec<String> = view
+        .rows
+        .iter()
+        .map(|row| match row {
+            list::Row::Section { title, .. } => format!("# {title}"),
+            list::Row::Chat { topic, depth, .. } => format!("{depth} {topic}"),
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        ["0 t0", "# vendetta", "0 t2", "1 t1", "# Chats", "0 t3"]
+    );
+    // A search keeps the server's order and a match's manager.
+    view.filter.query = "Fix".into();
+    view.rebuild();
+    let topics: Vec<&str> = view.rows.iter().filter_map(list::Row::topic).collect();
+    assert_eq!(topics, ["t2", "t1"]);
 }

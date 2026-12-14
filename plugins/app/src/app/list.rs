@@ -193,6 +193,36 @@ impl State {
     }
 }
 
+/// The list of wire `topics` in `groups`, with no pins, manual order, or
+/// projects without chats: what a fixture's snapshot carries.
+#[cfg(test)]
+pub(crate) fn topics_list(topics: &[wire::Topic], groups: &[wire::Group]) -> wire::ChatList {
+    let chats: Vec<order::Chat> = topics
+        .iter()
+        .map(|topic| order::Chat {
+            id: &topic.id,
+            group: topic.group.as_deref(),
+            master: topic.master,
+            managers: topic.managers.iter().map(String::as_str).collect(),
+            created_ms: topic.created_ms,
+            declared: topic.declared.is_some(),
+            exited: topic.state == TopicState::Exited,
+        })
+        .collect();
+    let groups: Vec<(&str, &str)> = groups
+        .iter()
+        .map(|group| (group.id.as_str(), group.name.as_str()))
+        .collect();
+    let built = order::list(
+        &chats,
+        &order::Inputs {
+            groups: &groups,
+            ..order::Inputs::default()
+        },
+    );
+    wire_list(&built, &chats)
+}
+
 /// The list as the wire carries it, chats by topic ID.
 fn wire_list(list: &order::List, chats: &[order::Chat]) -> wire::ChatList {
     let band = |band: order::Band| match band {

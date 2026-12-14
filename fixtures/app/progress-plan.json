@@ -69,6 +69,21 @@
         }
       ],
       "harnesses": [],
+      "list": {
+        "sections": [
+          {
+            "id": "g1",
+            "rows": [
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t-lead"
+              }
+            ],
+            "title": "vendetta"
+          }
+        ]
+      },
       "messages": [],
       "queues": [],
       "root_read": "0",

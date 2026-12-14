@@ -820,16 +820,12 @@ impl Model {
             return;
         }
         // Shown moved at once; the server's moved list follows before the reply.
-        let set: std::collections::HashSet<&str> = topics.iter().map(String::as_str).collect();
-        let mut moved = topics.iter();
+        let moving: Vec<&str> = topics.iter().map(String::as_str).collect();
         for section in &mut self.chat.state.list.sections {
-            for row in &mut section.rows {
-                if set.contains(row.topic.as_str())
-                    && let Some(topic) = moved.next()
-                {
-                    row.topic.clone_from(topic);
-                }
-            }
+            let depths: Vec<u32> = section.rows.iter().map(|row| row.depth).collect();
+            let keys: Vec<&str> = section.rows.iter().map(|row| row.topic.as_str()).collect();
+            let order = vendetta_list_order::moved(&depths, &keys, &moving);
+            section.rows = order.iter().map(|&i| section.rows[i].clone()).collect();
         }
         let id = self.next_id("req");
         self.outbox.push(json!({

@@ -95,7 +95,24 @@ fn response(id: &str, topic: Option<&str>, text: &str) -> Message {
     history(message)
 }
 
+fn groups() -> Vec<Group> {
+    vec![Group {
+        id: "g1".into(),
+        name: "vendetta".into(),
+        shared_by: None,
+        sandbox: None,
+        project_id: None,
+    }]
+}
+
+/// The list the server computes over these chats.
+fn list_of(topics: &[wire::Topic]) -> wire::ChatList {
+    super::list::topics_list(topics, &groups())
+}
+
 fn snapshot(epoch: &str, seq: u64, topics: Vec<wire::Topic>, messages: Vec<Message>) -> Value {
+    let groups = groups();
+    let list = list_of(&topics);
     wire::frame(
         "snapshot",
         &Snapshot {
@@ -104,13 +121,7 @@ fn snapshot(epoch: &str, seq: u64, topics: Vec<wire::Topic>, messages: Vec<Messa
             device: "d1".into(),
             features: Features::default(),
             harnesses: Vec::new(),
-            groups: vec![Group {
-                id: "g1".into(),
-                name: "vendetta".into(),
-                shared_by: None,
-                sandbox: None,
-                project_id: None,
-            }],
+            groups,
             topics,
             messages,
             root_read: "0".into(),
@@ -119,7 +130,7 @@ fn snapshot(epoch: &str, seq: u64, topics: Vec<wire::Topic>, messages: Vec<Messa
             older: Vec::new(),
             workers: Vec::new(),
             self_worker: None,
-            list: Default::default(),
+            list,
             pinned: Default::default(),
             home: Vec::new(),
         },
@@ -997,7 +1008,7 @@ fn catch_up() -> Value {
         snapshot(
             "a",
             10,
-            vec![chat],
+            vec![chat.clone()],
             vec![message("101", Some("t1"), Sender::Owner, "fix it")],
         ),
         wire::frame(
@@ -1010,7 +1021,7 @@ fn catch_up() -> Value {
                 harnesses: Vec::new(),
                 workers: Vec::new(),
                 self_worker: None,
-                list: Default::default(),
+                list: list_of(std::slice::from_ref(&chat)),
             },
         ),
         batch(&missed, 17, &HashMap::new()),
@@ -1174,7 +1185,7 @@ fn progress_catch_up() -> Value {
         snapshot(
             "a",
             10,
-            vec![chat],
+            vec![chat.clone()],
             vec![message("101", Some("t1"), Sender::Owner, "fix it"), first],
         ),
         wire::frame(
@@ -1187,7 +1198,7 @@ fn progress_catch_up() -> Value {
                 harnesses: Vec::new(),
                 workers: Vec::new(),
                 self_worker: None,
-                list: Default::default(),
+                list: list_of(std::slice::from_ref(&chat)),
             },
         ),
         batch(&missed, 14, &copies),

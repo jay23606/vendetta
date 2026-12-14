@@ -1,6 +1,5 @@
-//! The chat list as the apps group it, through the kit's tree: the Master,
-//! then each project (Chats first) with its chats, a manager's team beneath
-//! it. Each chat row: its state's glyph, title, what it is doing ("Working ·
+//! The chat list as the server orders it: the Master, then each project
+//! (Chats first) with its chats, a manager's team beneath it. Each chat row: its state's glyph, title, what it is doing ("Working ·
 //! 3m", "Background · 2 jobs · 12m", "Usage limit"), unread count, and marks.
 use super::model::Model;
 use crate::ui::Shown;
@@ -8,8 +7,9 @@ use ratatui::{
     prelude::*,
     widgets::{List, ListItem, ListState},
 };
+use vendetta_app_wire::ListBand;
+use vendetta_kit::chat_list::{self, SearchChat};
 use vendetta_kit::models::{AgentState, Topic};
-use vendetta_kit::tree::{self, Query, TreeTopic};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
 /// How the list lays its chats out (web: Tree and Projects layouts).
@@ -30,7 +30,7 @@ pub(crate) enum Row {
     Chat {
         topic: String,
         depth: u32,
-        band: Option<tree::KitBand>,
+        band: Option<ListBand>,
     },
 }
 
@@ -60,96 +60,75 @@ fn group_title(group: &vendetta_app_wire::Group) -> String {
     }
 }
 
-/// The list's rows, as the kit's tree orders them.
+/// The list's rows: the server's list as given, the search and a project's
+/// page derived from it (docs/app-protocol.md, Chat list).
 pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
     let state = &model.chat.state;
-    let topics: Vec<&Topic> = state.topics.values().collect();
-    // Where each runs (#381), which the filter matches too.
-    let places: Vec<String> = topics
-        .iter()
-        .map(|t| {
-            vendetta_kit::place::full(
-                t.worker.as_ref().map(|worker| worker.name.clone()),
-                t.sandbox.as_ref().map(|sandbox| sandbox.name.clone()),
-            )
-            .unwrap_or_default()
-        })
-        .collect();
-    let input: Vec<TreeTopic> = topics
-        .iter()
-        .zip(&places)
-        .map(|(t, place)| TreeTopic {
-            id: &t.id,
-            title: &t.title,
-            state: t.state,
-            group: t.group.as_deref(),
-            master: t.master,
-            managers: t.managers.iter().map(String::as_str).collect(),
-            activity: model.chat.activity(t),
-            created_ms: t.created_ms,
-            declared: t.declared.is_some(),
-            start: t.start.is_some(),
-            unread: !t.muted && model.unread(&t.id) > 0,
-            place,
-        })
-        .collect();
-    let titles: Vec<(String, String)> = state
-        .groups
-        .values()
-        .map(|g| (g.id.clone(), group_title(g)))
-        .collect();
-    let groups: Vec<(&str, &str)> = titles
-        .iter()
-        .map(|(id, title)| (id.as_str(), title.as_str()))
-        .collect();
     let project = match filter.layout {
         Layout::Projects => filter.project.as_deref(),
         Layout::Tree => None,
     };
-    // The server's list, as an order, until the chooser shows it as given.
-    let order: Vec<&str> = state
-        .list
-        .sections
-        .iter()
-        .flat_map(|section| &section.rows)
-        .map(|row| row.topic.as_str())
+    // Where each runs (#381), which the search matches too.
+    let read: Vec<(&Topic, String, &str)> = state
+        .topics
+        .values()
+        .map(|t| {
+            let place = vendetta_kit::place::full(
+                t.worker.as_ref().map(|worker| worker.name.clone()),
+                t.sandbox.as_ref().map(|sandbox| sandbox.name.clone()),
+            )
+            .unwrap_or_default();
+            let group = t
+                .group
+                .as_ref()
+                .and_then(|id| state.groups.get(id))
+                .map_or("", |g| g.name.as_str());
+            (t, place, group)
+        })
         .collect();
-    let pinned: Vec<&str> = state.pinned.agents.iter().map(String::as_str).collect();
-    let projects: Vec<&str> = state.pinned.projects.iter().map(String::as_str).collect();
-    let built = tree::tree(
-        &input,
-        &groups,
-        &Query {
-            filter: &filter.query,
-            exited: true,
-            starting: &[],
-            project,
-            order: &order,
-            pinned: &pinned,
-        },
-    );
-    let built = tree::arrange(&built, &projects);
+    let chats: Vec<SearchChat> = read
+        .iter()
+        .map(|(t, place, group)| SearchChat {
+            topic: &t.id,
+            title: &t.title,
+            place,
+            project: group,
+        })
+        .collect();
+    let list = chat_list::search(&state.list, &chats, &filter.query, project.is_none());
     let mut rows = Vec::new();
-    if let Some(master) = built.master.filter(|_| project.is_none()) {
+    if let Some(master) = list
+        .master
+        .as_ref()
+        .and_then(|id| state.topics.get(id))
+        .filter(|t| project.is_none() && vendetta_list_order::holds(&t.title, &filter.query))
+    {
         rows.push(Row::Chat {
-            topic: topics[master as usize].id.clone(),
+            topic: master.id.clone(),
             depth: 0,
             band: None,
         });
     }
     let projects_only = filter.layout == Layout::Projects && project.is_none();
-    for section in built.sections {
+    for section in list.sections {
+        let title = state
+            .groups
+            .get(&section.id)
+            .map_or_else(|| section.title.clone(), group_title);
+        if project.is_some_and(|project| project != title) {
+            continue;
+        }
         rows.push(Row::Section {
             id: section.id,
-            title: section.title,
+            title,
         });
         if projects_only {
             continue;
         }
-        rows.extend(section.rows.iter().map(|row| Row::Chat {
-            topic: topics[row.index()].id.clone(),
+        rows.extend(section.rows.into_iter().map(|row| Row::Chat {
+            topic: row.topic,
             depth: row.depth,
-            band: row.band,
+            band: Some(row.band),
         }));
     }
     rows

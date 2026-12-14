@@ -50,6 +50,21 @@
         }
       ],
       "harnesses": [],
+      "list": {
+        "sections": [
+          {
+            "id": "g1",
+            "rows": [
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t1"
+              }
+            ],
+            "title": "vendetta"
+          }
+        ]
+      },
       "messages": [
         {
           "format": "plain",

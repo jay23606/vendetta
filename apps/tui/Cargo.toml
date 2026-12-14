@@ -34,6 +34,7 @@ tungstenite.workspace = true
 vendetta-app-wire = { path = "../../crates/app-wire" }
 vendetta-terminal = { path = "../../crates/terminal" }
 vendetta-kit = { path = "../../crates/kit" }
+vendetta-list-order = { path = "../../crates/list-order" }
 vendetta-protocol = { path = "../../crates/protocol" }
 vendetta-schedule = { path = "../../crates/schedule" }
 vendetta-ui-common = { path = "../../crates/ui-common" }

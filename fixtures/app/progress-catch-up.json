@@ -50,6 +50,21 @@
         }
       ],
       "harnesses": [],
+      "list": {
+        "sections": [
+          {
+            "id": "g1",
+            "rows": [
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t1"
+              }
+            ],
+            "title": "vendetta"
+          }
+        ]
+      },
       "messages": [
         {
           "format": "plain",
@@ -113,6 +128,21 @@
         "voice_max_seconds": 0
       },
       "harnesses": [],
+      "list": {
+        "sections": [
+          {
+            "id": "g1",
+            "rows": [
+              {
+                "band": "live",
+                "depth": 0,
+                "topic": "t1"
+              }
+            ],
+            "title": "vendetta"
+          }
+        ]
+      },
       "seq": 14,
       "type": "welcome"
     },
