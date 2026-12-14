@@ -106,6 +106,10 @@ pub(crate) struct TopicMeta {
     /// lack, or a restart while the coordinator is down, still names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<wire::TopicWorker>,
+    /// The picture last drawn for its conversation, a `gen-` blob, kept so
+    /// a chat whose worker the listings lack, such as one unreachable, still shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// Its messages past `read` the badge counts, by ID, oldest first: messages
     /// live in memory, so the push badge counts what the apps hold after a restart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

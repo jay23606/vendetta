@@ -162,7 +162,8 @@ Events (`type`):
   blob ID `fetch` returns: a square JPEG, PNG, or WebP. A chat with no picture
   the owner set gets the one Vendetta drew for its conversation, while a plugin
   draws them ([plugins](/running/plugins/#roles)): `{image: "gen-…", generated: true}`. A
-  `gen-` ID names its bytes, which never change: clients may keep them for good. A
+  `gen-` ID names its bytes, which never change: clients may keep them for good.
+  Another worker's chat keeps its drawn picture while that worker is unreachable. A
   `topic` event follows when a drawn picture arrives or goes. `tools`, only while
   `state` is `running`, lists the tool calls the agent and its subagents have
   started and not yet finished, oldest first, each `{name,detail?}` as in
