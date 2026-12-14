@@ -1,7 +1,6 @@
 // The web shows the chat list in the server's order (docs/app-protocol.md, Chat list), never its own:
 // home, a project's page, and a manual reorder, which shows at once and stays once the server's list comes.
 import { expect, test } from "vitest";
-import { store } from "../model/store";
 import { all, go, mock, openApp, screen, waitFor, within } from "../test/app";
 
 const sidebar = () => document.querySelector<HTMLElement>(".sidebar")!;
@@ -42,7 +41,7 @@ test("home and a project's page show the server's list as given", async () => {
 });
 
 test("a manual reorder shows at once, and stays once the server's list and reply come", async () => {
-  await openApp();
+  const { store } = await openApp();
   const tops = () => all(".row:not(.row--member)", vendetta()).map((r) => r.querySelector(".row__title")?.textContent);
   await waitFor(() => expect(tops().length).toBeGreaterThanOrEqual(2));
   const listed = (JSON.parse(await mock("/list")) as typeof LIST).sections.find((s) => s.id === "g-mux")!.rows;

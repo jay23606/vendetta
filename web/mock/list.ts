@@ -12,7 +12,7 @@ import { groups, projectFiles, sharing, shownState, topics } from "./world";
 export const manualOrder: string[] = [];
 
 /** Events after which the list may differ. */
-const MOVES = new Set(["topic", "topic_deleted", "group", "group_removed", "pinned", "sandboxes", "project_files", "jobs", "history"]);
+const MOVES = new Set(["shares", "topic", "topic_deleted", "group", "group_removed", "pinned", "sandboxes", "project_files", "jobs", "history"]);
 
 /** A test's list, sent as given in place of the computed one (`/list`). */
 let fixed: J | undefined;
