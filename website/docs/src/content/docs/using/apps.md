@@ -37,8 +37,9 @@ created, or deleted move one. Pin or unpin a project or a chat from its menu; pi
 same on every device and in the chooser. On the web, Edit pins in the More menu reorders
 pinned projects. A dragged chat moves only among its group's rows: a dragged manager
 moves among its peers with its team folded, and while dragging every row shows only its
-picture and title. On the web, clicking a project's header folds or unfolds it, and its
-menu opens it. A project stays listed once all its chats are gone; open it to see its
+picture and title. Clicking a project's header opens it (on the web, expanding its rows, or
+folding and unfolding the open project on another click); its chevron folds or unfolds it on
+its own. A project stays listed once all its chats are gone; open it to see its
 history and start a New Agent there. A manager's team folds under it: tap the thin strip
 under its row, remembered on the device. Folded, the strip ends with its members' counts
 by state, as a project's header counts its agents. A member of several managers shows beneath each.
