@@ -1593,11 +1593,19 @@ const SANDBOX_REPLY_WAIT: Duration = Duration::from_secs(4);
 /// one written in the last few minutes.
 #[cfg(test)]
 fn last_reply(provider: &str, session_id: &str, hint: Option<&Path>) -> Option<String> {
-    last_final(provider, session_id, hint).map(|(text, _)| text)
+    last_final(provider, session_id, hint, i64::MAX).map(|(text, _)| text)
 }
 
 /// [`last_reply`] with its reference anchor, over all its text.
-fn last_final(provider: &str, session_id: &str, hint: Option<&Path>) -> Option<(String, String)> {
+/// The turn ending at `ended_ms`: prompts written about then or after are the
+/// next turn's (agy runs its turn's end as it starts the prompts queued
+/// behind it), not what the turn ended with.
+fn last_final(
+    provider: &str,
+    session_id: &str,
+    hint: Option<&Path>,
+    ended_ms: i64,
+) -> Option<(String, String)> {
     if session_id.is_empty() {
         return None;
     }
@@ -1612,12 +1620,16 @@ fn last_final(provider: &str, session_id: &str, hint: Option<&Path>) -> Option<(
             &provider,
             &session_id,
             hint.as_deref(),
-            1,
+            NEXT_PROMPTS + 1,
             false,
         )
     })?
     .ok()??;
-    let last = entries.last().filter(|entry| !entry.owner)?;
+    let shape: Vec<(bool, i64)> = entries
+        .iter()
+        .map(|entry| (entry.owner, entry.ts_ms))
+        .collect();
+    let last = &entries[turn_reply(&shape, ended_ms)?];
     if chrono::Utc::now().timestamp_millis() - last.ts_ms > 5 * 60 * 1000 {
         return None;
     }
@@ -1626,6 +1638,24 @@ fn last_final(provider: &str, session_id: &str, hint: Option<&Path>) -> Option<(
         .clone()
         .unwrap_or_else(|| vendetta_protocol::reference::reply_anchor(&last.text));
     Some((last.text.clone(), anchor))
+}
+
+/// How many prompts written as a turn ended its reply is looked for behind.
+const NEXT_PROMPTS: usize = 3;
+/// How long before a turn's end a prompt may be written and still be the
+/// next turn's: transcripts time records to the second, and agy writes the
+/// next prompt as it runs the turn's end.
+const NEXT_PROMPT_SLACK_MS: i64 = 2_000;
+
+/// Which of `entries` (whether the owner wrote it, and when, oldest first)
+/// a turn ending at `ended_ms` ended with: the newest, or the newest before
+/// the prompts written as it ended; none when a prompt came before it.
+fn turn_reply(entries: &[(bool, i64)], ended_ms: i64) -> Option<usize> {
+    let next = ended_ms.saturating_sub(NEXT_PROMPT_SLACK_MS);
+    let index = entries
+        .iter()
+        .rposition(|&(owner, ts_ms)| !(owner && ts_ms >= next))?;
+    (!entries[index].0).then_some(index)
 }
 
 /// The start of a conversation's newest final reply as one plain paragraph.
@@ -1939,7 +1969,12 @@ impl Router<'_> {
                         &happened.process,
                         SANDBOX_REPLY_WAIT,
                     ),
-                    None => last_final(happened.provider, happened.session, happened.session_file),
+                    None => last_final(
+                        happened.provider,
+                        happened.session,
+                        happened.session_file,
+                        happened.updated_ms,
+                    ),
                 },
             )
             .flatten();

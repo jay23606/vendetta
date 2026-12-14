@@ -1062,3 +1062,38 @@ fn a_hook_record_without_a_title_is_named_as_the_agent_is_listed() {
         "Implement #506"
     );
 }
+
+/// agy's Stop at 14:10:24.3 as it started the two prompts queued behind its
+/// turn, the joined prompt written at 14:10:24 (its transcript times to the
+/// second): the turn's reply, from 14:10:04, is the one before that prompt.
+#[test]
+fn a_turn_ends_with_its_reply_though_the_next_prompt_came_as_it_ended() {
+    let reply = 1_797_250_204_000;
+    let prompt = 1_797_250_224_000;
+    let ended = 1_797_250_224_300;
+    assert_eq!(turn_reply(&[(true, 0), (false, reply)], ended), Some(1));
+    assert_eq!(
+        turn_reply(&[(false, reply), (true, prompt)], ended),
+        Some(0)
+    );
+    assert_eq!(
+        turn_reply(
+            &[(false, reply), (true, prompt), (true, prompt + 500)],
+            ended
+        ),
+        Some(0)
+    );
+    // A prompt from well before the turn ended was the turn's own: it ended
+    // with no reply.
+    assert_eq!(
+        turn_reply(&[(false, reply), (true, reply + 1_000)], ended),
+        None
+    );
+    assert_eq!(turn_reply(&[(true, prompt)], ended), None);
+    assert_eq!(turn_reply(&[], ended), None);
+    // Read with no end, the newest entry decides.
+    assert_eq!(
+        turn_reply(&[(false, reply), (true, prompt)], i64::MAX),
+        None
+    );
+}
