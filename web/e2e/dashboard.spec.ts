@@ -73,9 +73,9 @@ test.describe("desktop", () => {
     await expect(dash(page).getByRole("group", { name: "Resumed audit" })).toHaveCount(0);
 
     // Sort stability & reply ordering: Product photos receives newest reply, Checkout copy gets todo update (doesn't jump), then newer reply (jumps to top).
-    await fetch(`${MOCK}/say?topic=t4&text=${encodeURIComponent("Older finished reply")}`);
-    await page.waitForTimeout(20);
-    await fetch(`${MOCK}/say?topic=t5&text=${encodeURIComponent("Longer reply about product photos: resized every hero shot, compressed thumbnails, and uploaded all variants cleanly.")}`);
+    const base = Date.now();
+    await fetch(`${MOCK}/say?topic=t4&ts=${base + 100}&text=${encodeURIComponent("Older finished reply")}`);
+    await fetch(`${MOCK}/say?topic=t5&ts=${base + 200}&text=${encodeURIComponent("Longer reply about product photos: resized every hero shot, compressed thumbnails, and uploaded all variants cleanly.")}`);
     await expect.poll(async () => {
       const titles = await readyTitles();
       return titles.indexOf("Product photos") < titles.indexOf("Checkout copy");
@@ -83,8 +83,7 @@ test.describe("desktop", () => {
     await fetch(`${MOCK}/todo?topic=t4&done=1&total=2`);
     await expect(lane(page, "Ready").getByRole("group", { name: "Checkout copy" }).locator(".dash-todo")).toHaveText("1/2");
     expect((await readyTitles()).indexOf("Product photos")).toBeLessThan((await readyTitles()).indexOf("Checkout copy"));
-    await page.waitForTimeout(20);
-    await fetch(`${MOCK}/say?topic=t4&text=${encodeURIComponent("Latest reply from Checkout copy")}`);
+    await fetch(`${MOCK}/say?topic=t4&ts=${base + 300}&text=${encodeURIComponent("Latest reply from Checkout copy")}`);
     await expect.poll(async () => (await readyTitles())[0]).toBe("Checkout copy");
 
     if (SHOTS) {

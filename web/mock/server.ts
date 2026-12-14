@@ -525,7 +525,8 @@ const served = Bun.serve({
     }
     if (url.pathname === "/say") {
       // An agent's Markdown reply, as a live event.
-      const message = addLive({ topic: url.searchParams.get("topic") ?? "t4", from: "agent", ts: Date.now(), text: url.searchParams.get("text") ?? "" });
+      const ts = Number(url.searchParams.get("ts")) || Date.now();
+      const message = addLive({ topic: url.searchParams.get("topic") ?? "t4", from: "agent", ts, text: url.searchParams.get("text") ?? "" });
       emit({ type: "message", message });
       return new Response(message.id);
     }

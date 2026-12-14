@@ -4539,7 +4539,7 @@ impl Control {
                     .iter()
                     .filter(|m| !m.owner && !m.response && !m.text.trim().is_empty() && m.ts_ms > 0)
                     .map(|m| m.ts_ms)
-                    .last();
+                    .next_back();
                 if let Some(ts) = final_reply {
                     self.last_replies.insert(reply_key, ts);
                     agent.last_reply_ms = Some(ts);

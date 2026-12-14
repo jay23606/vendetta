@@ -282,9 +282,9 @@ describe("desktop", () => {
   test("sorts agents by last reply newest first without jumping on non-reply activity", async () => {
     await openDash();
     await waitFor(() => expect(card("Checkout copy")).not.toBeNull());
-    await mock("/say?topic=t4&text=Older%20finished%20reply");
-    await new Promise((r) => setTimeout(r, 20));
-    await mock("/say?topic=t5&text=Newer%20finished%20reply");
+    const base = Date.now();
+    await mock(`/say?topic=t4&ts=${base + 100}&text=Older%20finished%20reply`);
+    await mock(`/say?topic=t5&ts=${base + 200}&text=Newer%20finished%20reply`);
     await waitFor(() => {
       const order = laneCardNames("Ready");
       expect(order.indexOf("Product photos")).toBeLessThan(order.indexOf("Checkout copy"));
@@ -297,8 +297,7 @@ describe("desktop", () => {
     expect(afterActivity.indexOf("Product photos")).toBeLessThan(afterActivity.indexOf("Checkout copy"));
 
     // Once Checkout copy lands a newer reply, it moves to the top of Ready.
-    await new Promise((r) => setTimeout(r, 20));
-    await mock("/say?topic=t4&text=Brand%20new%20copy%20draft%20ready");
+    await mock(`/say?topic=t4&ts=${base + 300}&text=Brand%20new%20copy%20draft%20ready`);
     await waitFor(() => {
       const order = laneCardNames("Ready");
       expect(order[0]).toBe("Checkout copy");
