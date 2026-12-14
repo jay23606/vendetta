@@ -70,7 +70,7 @@ struct ProjectView: View {
                             } : nil)
                         }
                     } header: {
-                        label("Agents", rows: allRows, counts: true)
+                        label("Agents", rows: allRows, counts: true, first: sharedLine == nil && files.isEmpty)
                             .accessibilityIdentifier("project-agents")
                     }
                 }
@@ -114,6 +114,8 @@ struct ProjectView: View {
         .listStyle(.plain)
         .listSectionSpacing(0)
         .environment(\.defaultMinListHeaderHeight, 0)
+        // The list starts right under the bar.
+        .contentMargins(.top, 0, for: .scrollContent)
         .quietListSurface()
         .navigationTitle(project)
         .modifier(FloatingMenu(items: menuItems, identifier: "project-menu", select: choose))
@@ -284,14 +286,15 @@ struct ProjectView: View {
     }
 
     /// A quiet section label: the section's name, its agents by state, and how many.
-    private func label(_ title: String, rows: [TreeRow], counts: Bool = false) -> some View {
+    /// `first`: right under the bar, with little room above.
+    private func label(_ title: String, rows: [TreeRow], counts: Bool = false, first: Bool = false) -> some View {
         let agents = rows.flatMap { [$0.topic] + $0.members }.once
         let byState = counts
             ? AgentState.allCases.filter { $0 != .exited }.map { state in
                 StateCount(state: state, count: agents.filter { $0.state == state }.count)
             }
             : []
-        return SectionLabel(title: title, counts: byState) {
+        return SectionLabel(title: title, counts: byState, above: first ? 4 : Quiet.Metrics.sectionAbove) {
             Text("\(agents.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)
         }
         .modifier(QuietHeader())

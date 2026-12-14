@@ -34,13 +34,15 @@ pinned projects. A dragged chat moves only among its group's rows: a dragged man
 moves among its peers with its team folded, and while dragging every row shows only its
 picture and title. A project stays listed once all its chats are gone; open it to see its
 history and start a New Agent there. A manager's team folds under it: tap the thin strip
-under its row, remembered on the device. Folded, the strip shows each member's state as a
-coloured segment, in the team's order. A member of several managers shows beneath each.
+under its row, remembered on the device. Folded, the strip ends with its members' counts
+by state, as a project's header counts its agents. A member of several managers shows beneath each.
 
 Each chat's row is one line: its picture, its title, and at the end its unread count and its
 host's icon (dimmed when out of reach or its sandbox is down). A ring around the picture
 shows its state in the state's colour, and a small chip at its bottom corner its harness's
-logo. A muted chat's row is dimmed. Its menu and its chat hold the rest.
+logo. A muted chat's picture is dimmed. Its menu and its chat hold the rest. A chat's top
+bar shows its avatar the same way, its host at the end of its name, and below, its state
+and, for a manager, its team's counts by state.
 
 On the iPhone and iPad, the home screen's and a project's options sit behind one round
 button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
