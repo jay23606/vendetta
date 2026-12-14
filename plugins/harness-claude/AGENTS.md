@@ -3,9 +3,8 @@
 Rules for the Claude Mod (`integrations/`), its helper (`src/bridge.rs`) and installer
 (`src/install.rs`), and the worker's side of native bridges (`agents::native`,
 `crates/harness/src/native.rs`). Native records live in `records_directory`
-(`$XDG_RUNTIME_DIR/vendetta/native/<state-key>`, tmpfs); failed writes log once to
-`native-failures.log`, drop their temp file, and keep the helper up. Between scans
-the worker re-reads only woken record paths.
+(`$XDG_RUNTIME_DIR/vendetta/native/<state-key>`, tmpfs); a failed write logs once to
+`native-failures.log` and the helper stays up. The worker re-reads only woken records.
 `integrations/master` is the Master's launcher (no MCP servers);
 `src/shared.rs` is the `claude-shared` service (`plugins/tools/AGENTS.md`).
 
