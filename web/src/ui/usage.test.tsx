@@ -3,7 +3,7 @@
 // top consumer leaderboard and project/team rows, filters, Refresh, empty state,
 // and narrow table column hiding.
 import { describe, expect, test } from "vitest";
-import { $, all, mock, openApp, screen, waitFor, within } from "../test/app";
+import { all, mock, openApp, screen, waitFor, within } from "../test/app";
 
 const usageEl = () => screen.getByRole("main", { name: "Usage" });
 const usage = () => within(usageEl());
