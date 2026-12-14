@@ -1327,6 +1327,7 @@ impl Host {
         };
         if !replaced
             && !missing
+            && !self.unwritten
             && self
                 .written
                 .as_ref()

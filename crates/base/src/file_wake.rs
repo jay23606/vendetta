@@ -292,7 +292,10 @@ mod linux {
                 keep
             });
             for directory in directories {
-                if self.watches.contains_key(directory) {
+                // Re-verify records folders even if an entry exists: if removed
+                // and recreated before drain() ran, inotify_add_watch gives the
+                // new wd while remaining idempotent on the same inode.
+                if self.watches.contains_key(directory) && !self.records.contains(directory) {
                     continue;
                 }
                 let Ok(path) = CString::new(directory.as_os_str().as_bytes()) else {
@@ -374,6 +377,10 @@ mod linux {
                         )
                     };
                     if event.mask & libc::IN_IGNORED != 0 {
+                        if records.contains_key(&event.wd) {
+                            self.written.lost = true;
+                            counted = true;
+                        }
                         self.watches.retain(|_, watch| *watch != event.wd);
                     }
                     let start = (offset + header).min(read);
@@ -567,5 +574,38 @@ mod tests {
         let quiet = Instant::now();
         wake.sleep(quiet, quiet + Duration::from_millis(100));
         assert!(quiet.elapsed() >= Duration::from_millis(100));
+    }
+
+    #[test]
+    fn a_removed_and_recreated_records_folder_is_watched_again() {
+        let base = vendetta_layers_testing::tempdir().unwrap();
+        let records = base.path().join("native");
+        std::fs::create_dir_all(&records).unwrap();
+        let mut wake = Wake::new();
+        wake.records(&records);
+        let dirs = HashSet::from([records.clone()]);
+        wake.watch(&dirs);
+        assert!(wake.watching(&records));
+
+        // Removing the folder queues IN_IGNORED; sleep()/drain() drops the dead
+        // wd and marks written().lost so the next watch() re-adds it once recreated.
+        std::fs::remove_dir_all(&records).unwrap();
+        let now = Instant::now();
+        assert!(wake.sleep(now, now + Duration::from_secs(5)));
+        assert!(!wake.watching(&records));
+        assert!(wake.written().lost);
+
+        std::fs::create_dir_all(&records).unwrap();
+        wake.watch(&dirs);
+        assert!(wake.watching(&records));
+
+        let record = records.join("9.json");
+        std::fs::write(&record, "{}").unwrap();
+        let now = Instant::now();
+        assert!(
+            wake.sleep(now, now + Duration::from_secs(5)),
+            "recreated records folder did not wake on write"
+        );
+        assert_eq!(wake.written().paths, BTreeSet::from([record]));
     }
 }

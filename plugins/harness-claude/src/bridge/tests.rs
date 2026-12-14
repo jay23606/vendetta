@@ -1921,3 +1921,32 @@ fn an_unwritable_or_missing_record_folder_does_not_exit_the_helper_and_recovers(
     );
     assert!(host.persist().is_err());
 }
+
+#[test]
+fn a_failed_write_is_retried_within_beat_even_when_state_reverts() {
+    let dir = tempfile::tempdir().unwrap();
+    let records = dir.path().join("native");
+    private_dir(&records).unwrap();
+    let mut host = host();
+    host.hook = records.join("claude-native-1-1-2-2.json");
+
+    host.persist().unwrap();
+    assert!(!host.unwritten);
+    let initial: NativeRecord = serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap();
+
+    // A transition write fails on an unwritable folder.
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o500)).unwrap();
+    host.snapshot.as_mut().unwrap().state = State::Running;
+    host.persist().unwrap();
+    assert!(host.unwritten);
+
+    // Reverting to the previously persisted state within BEAT still retries now
+    // that the folder is writable again.
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o700)).unwrap();
+    next_ms();
+    host.snapshot.as_mut().unwrap().state = State::Idle;
+    host.persist().unwrap();
+    assert!(!host.unwritten);
+    let updated: NativeRecord = serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap();
+    assert!(updated.hook.heartbeat_ms > initial.hook.heartbeat_ms);
+}
