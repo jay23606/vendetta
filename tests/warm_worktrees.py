@@ -63,7 +63,21 @@ def warm(checkout, marked=True):
 PATHS = {}
 
 
+CLONES = [True]
+
+
+def clones(folder):
+    """Whether FOLDER's filesystem makes reflink copies (btrfs, XFS; not ext4 or tmpfs)."""
+    source = folder / '.clone-probe'
+    source.write_text('x')
+    done = subprocess.run(['cp', '--reflink=always', str(source), str(source) + '.copy'], capture_output=True)
+    return done.returncode == 0
+
+
 def seed(checkout, *extra, path='bwrap', **more):
+    # Where the temp folder cannot clone, a plain copy stands in for the clone the test means.
+    if path != 'noclone' and not CLONES[0]:
+        more.setdefault('VENDETTA_SEED_COPY', '1')
     done = subprocess.run([sys.executable, str(ROOT / 'tests/fixtures/seed_target.py'), str(checkout), *extra],
                           capture_output=True, text=True, env={**os.environ, 'PATH': PATHS[path], **more})
     assert done.returncode == 0, done.stderr
@@ -92,6 +106,7 @@ def paths(temp):
 def main():
     with tempfile.TemporaryDirectory(prefix='warm-wt-') as temp:
         temp = Path(temp)
+        CLONES[0] = clones(temp)
         paths(temp)
         main = temp / 'main'
         (main / 'src').mkdir(parents=True)

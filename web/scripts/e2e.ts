@@ -50,7 +50,7 @@ const args = process.argv.slice(2).filter((arg) => arg !== "--failed");
 // one; those written within an hour of the newest), into the unsharded one's .last-run.json,
 // which Playwright's --last-failed reads.
 const lastFailed = (): string[] => {
-  const folders = ["test-results", ...(existsSync("test-results") ? readdirSync("test-results").filter((name) => name.startsWith("shard-")).map((name) => join("test-results", name)) : [])];
+  const folders = ["test-results", ...(existsSync("test-results") ? readdirSync("test-results").filter((name) => name.startsWith("shard-")).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).map((name) => join("test-results", name)) : [])];
   const runs = folders.flatMap((dir) => {
     try {
       const file = join(dir, ".last-run.json");

@@ -26,7 +26,7 @@ import tempfile
 import threading
 import time
 
-import owned_worker  # noqa: F401  A terminal of its own: the worker takes only a terminal's caller as the owner.
+import owned_worker  # A terminal of its own: the worker takes only a terminal's caller as the owner.
 from app_transport import Client as BaseClient, free_port, wait_for
 from fixtures import build, omp_extension  # noqa: E402
 
@@ -174,6 +174,16 @@ def main():
                              'OMP did not become ready', timeout=60)
             key = agent['process_key']
             assert agent['muted'] is False, agent
+            # Listed idle before its extension says it takes a prompt: wait for that too.
+            control = owned_worker.Control(env)
+            try:
+                def ready():
+                    listed = control.call('list_agents')['agents']
+                    handle = next(found['id'] for found in listed if found['process_key'] == key)
+                    return control.call('read_agent', {'id': handle, 'lines': 1, 'check_input': True})['input_ready']
+                wait_for(ready, 'OMP never took input', timeout=60)
+            finally:
+                control.close()
             # A chat comes once OMP names its conversation, after its first turn.
             assert cli('send', key, 'Owned first prompt.')['submitted'] is True
             agent = wait_for(lambda: next((a for a in cli('list')['agents']

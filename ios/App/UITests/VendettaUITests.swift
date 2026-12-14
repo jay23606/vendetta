@@ -125,15 +125,16 @@ final class VendettaUITests: XCTestCase {
         let chats = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'topic-t-'"))
         XCTAssertTrue(chats.firstMatch.waitForExistence(timeout: 5))
         XCTAssertLessThan(master.frame.minY, chats.firstMatch.frame.minY)
-        // Projects follow in one order, below the Master and Chats.
-        XCTAssertTrue(element(app, "project-peak-coach").exists)
-        XCTAssertTrue(element(app, "project-shop").exists)
-        XCTAssertLessThan(master.frame.minY, element(app, "project-shop").frame.minY)
         screenshot(app, "tree")
-        // Attention first: the question sorts above the running agent.
+        // In the server's order: Refactor above Release lead's team, Fix flaky tests in it.
         let question = app.buttons["topic-t-question"], running = app.buttons["topic-t-running"]
         XCTAssertTrue(scroll(app) { question.exists && running.exists })
         XCTAssertLessThan(question.frame.minY, running.frame.minY)
+        // Projects follow, below vendetta's chats, in the server's order: shop, then peak-coach.
+        let shop = element(app, "project-shop"), coach = element(app, "project-peak-coach")
+        XCTAssertTrue(scroll(app) { shop.exists }, "shop's header")
+        XCTAssertTrue(scroll(app) { coach.exists }, "peak-coach's header")
+        if shop.exists { XCTAssertLessThan(shop.frame.minY, coach.frame.minY) }
     }
 
     func testSendingAMessageRoundTrips() {
@@ -308,9 +309,10 @@ final class VendettaUITests: XCTestCase {
     func testANewAgentInAProjectStartsThere() {
         let app = launch()
         // A project's header has its own New agent button: shop's, as peak-coach's
-        // default place cannot start one.
+        // default place cannot start one. It is below vendetta's chats, off the first screen.
         let here = app.buttons["project-new-shop"]
-        XCTAssertTrue(here.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        XCTAssertTrue(scroll(app) { here.exists && here.isHittable }, "shop's header")
         here.tap()
         let project = app.buttons["new-chat-project"]
         XCTAssertTrue(project.waitForExistence(timeout: 5))
@@ -337,8 +339,10 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(NSPredicate(format: "exists == false").evaluate(with: app.buttons["new-agent"]))
 
         // A project's screen: its new agent, tasks, and schedules, the same way.
-        // The header opens its project.
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-peak-coach'")).firstMatch.tap()
+        // The header opens its project: below vendetta's and shop's chats.
+        let header = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-peak-coach'")).firstMatch
+        XCTAssertTrue(scroll(app) { header.exists && header.isHittable }, "peak-coach's header")
+        header.tap()
         let projectMenu = app.buttons["project-menu"]
         XCTAssertTrue(projectMenu.waitForExistence(timeout: 5))
         projectMenu.tap()

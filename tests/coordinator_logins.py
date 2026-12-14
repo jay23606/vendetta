@@ -582,8 +582,9 @@ class OmpClaude:
         assert result['code'] == 0, result
         listed = json.loads(result['stdout'])
         ids = {model['id'] for model in (listed.get('models', []) if isinstance(listed, dict) else listed)}
-        # The account's new model, beside omp's bundled ones it does not list.
-        assert {NEW_MODEL, 'claude-haiku-4-5', 'claude-opus-4-1'} <= ids, sorted(ids)
+        # The account's new model, beside omp's bundled ones it does not list (which ones
+        # depends on omp's release).
+        assert {NEW_MODEL, 'claude-haiku-4-5'} < ids, sorted(ids)
         catalog = [request for request in proxy.seen if request['path'].startswith('/v1/models')]
         assert catalog and all(request == {**request, 'method': 'GET', 'authorization': f'Bearer {CLAUDE_TOKEN}'}
                                for request in catalog), catalog
