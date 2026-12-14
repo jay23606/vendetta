@@ -1535,43 +1535,56 @@ impl Control {
             Some(name.to_owned()),
         ));
         let result = (|| -> Result<Option<String>> {
-            let listing = self.call("list_agents", json!({}))?;
-            let Some(agent) = listing["agents"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                // A manager that has just recorded its conversation is
-                // found by the process it was listed as.
-                .find(|agent| {
-                    agent["conversation_key"] == manager || agent["process_key"] == manager
-                })
-            else {
-                // An idle-stopped declared manager starts again for its
-                // team's update, and gets it once it takes input.
-                if update && vendetta_agents::agents::bindings::hold_for_wake(manager, text)? {
+            // A manager recording its conversation moves to a new handle:
+            // refused before anything was typed, it is found again.
+            for _ in 0..3 {
+                let listing = self.call("list_agents", json!({}))?;
+                let Some(agent) = listing["agents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    // Found by the process it was listed as, too.
+                    .find(|agent| {
+                        agent["conversation_key"] == manager || agent["process_key"] == manager
+                    })
+                else {
+                    // An idle-stopped declared manager starts again for its
+                    // team's update, and gets it once it takes input.
+                    if update && vendetta_agents::agents::bindings::hold_for_wake(manager, text)? {
+                        return Ok(None);
+                    }
+                    return Ok(Some("The manager is not running".into()));
+                };
+                let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                // Marked before sending, so the turn it starts cannot outrun it.
+                if update && !quiet && agent["state"] != "running" {
+                    quiet = true;
+                    vendetta_agents::agents::relay::begin_quiet(
+                        manager,
+                        chrono::Utc::now().timestamp_millis(),
+                    );
+                }
+                let sent = self.call(
+                    "send_message",
+                    json!({"id": id, "text": text, "require_idle": false}),
+                )?;
+                if sent["submitted"] == true {
                     return Ok(None);
                 }
-                return Ok(Some("The manager is not running".into()));
-            };
-            let id = agent["id"].as_str().unwrap_or_default().to_owned();
-            // Marked before sending, so the turn it starts cannot outrun it.
-            if update && agent["state"] != "running" {
-                quiet = true;
-                vendetta_agents::agents::relay::begin_quiet(
-                    manager,
-                    chrono::Utc::now().timestamp_millis(),
-                );
-            }
-            let sent = self.call(
-                "send_message",
-                json!({"id": id, "text": text, "require_idle": false}),
-            )?;
-            Ok((sent["submitted"] != true).then(|| {
-                sent["reason"]
+                let reason = sent["reason"]
                     .as_str()
                     .unwrap_or("The manager did not take the prompt")
-                    .to_owned()
-            }))
+                    .to_owned();
+                let moved = (json!(reason) == json!(InputBlockReason::Unavailable)
+                    || reason == vendetta_agents::agents::listed::Stale.to_string())
+                    && self.resolve(&id).is_err();
+                if !moved {
+                    return Ok(Some(reason));
+                }
+            }
+            Ok(Some(
+                "The manager moved to a new handle while it was told".into(),
+            ))
         })();
         self.sending_as = None;
         self.naming = None;

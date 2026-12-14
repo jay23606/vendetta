@@ -233,7 +233,8 @@ def main():
                 print('PASS a named role starts on its harness and effort and reads its text after '
                       'its base role\'s; an unknown one is refused')
 
-                lead_pid = listed(lambda agent: agent['conversation_key'] == lead)['pid']
+                # Its process, whichever conversation it has recorded since.
+                lead_pid = listed(lambda agent: agent['process_key'] == manager['process_key'])['pid']
                 full = run_as(lead_pid, 'agent', 'create', '--provider', 'omp', '--project', 'work',
                               '--cwd', str(workdir), code=1)
                 assert 'keeps a team to 1 members' in full['stderr'], full
