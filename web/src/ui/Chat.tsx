@@ -540,6 +540,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
 
   const pluginItems = useChatMenuItems(topic, info ? info.state !== "exited" : true);
   const allMenuItems = [
+    // An update waiting, which the ⋯ button counts, leads the menu with the same count.
+    ...(topic && updateLabel && restartable(info, !!away) ? [restartItem(topic, restarting, setConfirm, updateLabel), separator] : []),
     // First in an agent's chat and always there, so its place never moves; it works only mid-turn.
     ...(topic && can("interrupt") && !info?.start && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: !running || interrupting, onSelect: () => void store.interruptAgent(topic) }, separator] : []),
     ...(topic && shareableChat(info) && !away ? [{ label: "Share project…", icon: <Share2 size={15} />, onSelect: () => setSharing(true) }, separator] : []),
@@ -598,7 +600,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           separator,
           ...(info?.declared && startable(info.declared) ? [{ label: "Start agent", icon: <Play size={15} />, disabled: starting, onSelect: () => void store.startDeclared(info.declared!.folder, info.declared!.id, name) }] : []),
           // On the harness build a launch starts now.
-          ...(restartable(info, !!away) ? [restartItem(topic, restarting, setConfirm, updateLabel)] : []),
+          ...(restartable(info, !!away) && !updateLabel ? [restartItem(topic, restarting, setConfirm)] : []),
           // A starting agent cannot be stopped: Delete ends its start.
           ...((simple && info?.state !== "running" && info?.state !== "starting") || info?.start || away ? [] : [stopItem(topic, stopControl, {
             label: info?.declared ? "Pause agent" : "Stop agent",

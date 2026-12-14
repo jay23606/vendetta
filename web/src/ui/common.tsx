@@ -733,6 +733,8 @@ export interface MenuItem {
   items?: MenuItem[];
   separator?: boolean;
   hint?: string;
+  /** A count at its end, as the button that opens the menu shows it. */
+  badge?: string;
   /** A quiet line under its label: why it cannot be picked, say. */
   detail?: string;
   /** One of a set to choose from: shown as chosen or not, its own icon kept. */
@@ -830,6 +832,7 @@ export function Menu({ items, at, onClose, side, anchor, within, title }: { item
               {item.label}
               {item.detail && <span className="menu__detail">{item.detail}</span>}
             </span>
+            {item.badge && <span className="menu__badge more-badge" aria-hidden>{item.badge}</span>}
             {item.hint && <kbd className="menu__hint">{item.hint}</kbd>}
             {item.items && <span className="menu__more" aria-hidden>{open === item.label ? "–" : "+"}</span>}
           </button>

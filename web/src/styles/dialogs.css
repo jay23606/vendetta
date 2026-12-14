@@ -225,6 +225,10 @@
   font-size: var(--text-2xs);
   color: var(--color-muted);
 }
+.menu__badge.more-badge {
+  position: static;
+  flex: none;
+}
 .menu__hint {
   font-size: 0.7rem;
   color: var(--color-muted);
