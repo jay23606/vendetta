@@ -247,7 +247,7 @@ listen = "{relay_socket}"
             def section():
                 frame = snapshot(port, token)
                 return next(s['id'] for s in frame['list']['sections'] if s['title'] == name
-                            and bool(next(g for g in frame['groups'] if g['id'] == s['id']).get('shared_by'))
+                            and bool(next((g for g in frame['groups'] if g['id'] == s['id']), {}).get('shared_by'))
                             == (name == shared_name))
             group_id = section()
             clicked = browser(url, token, profile, 'start', label, f'hello from {name}')
