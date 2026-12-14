@@ -158,6 +158,46 @@ final class VendettaUITests: XCTestCase {
         XCTAssertEqual(seen.first, "shop")
     }
 
+    /// A project's header opens the project and shows its agents; the open project's header, in
+    /// the sidebar beside it, hides them. The chevron alone folds, never opens, on a 44×44 pt target.
+    func testAProjectHeaderOpensItAndTheOpenOnesHeaderFoldsIt() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["topic-master"].waitForExistence(timeout: 5))
+        let chevron = element(app, "project-fold-shop")
+        XCTAssertTrue(scroll(app) { onScreen(app, chevron) && chevron.isHittable })
+        XCTAssertGreaterThanOrEqual(chevron.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(chevron.frame.height, 44)
+        // Storefront lead's row, shop's first: in the list and, once shop is open, on its screen too.
+        let rows = app.buttons.matching(identifier: "topic-t-store")
+        // The fold is remembered between launches: start unfolded.
+        if chevron.label.hasPrefix("Show") { chevron.tap() }
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        chevron.tap()
+        XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "the chevron folds")
+        XCTAssertFalse(app.buttons["project-menu"].exists, "and never opens the project")
+        screenshot(app, "project-folded-by-chevron")
+        // The header's button: its parts carry its identifier too, the colour bar beside the chevron's target.
+        let header = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-shop'")).firstMatch
+        header.tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 5), "the header opens the project")
+        screenshot(app, "project-opened-by-header")
+        if onScreen(app, header) && header.isHittable {
+            // The sidebar beside the project: unfolded, then folded by the open project's header.
+            expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: rows)
+            waitForExpectations(timeout: 5)
+            header.tap()
+            expectation(for: NSPredicate(format: "count == 1"), evaluatedWith: rows)
+            waitForExpectations(timeout: 5)
+            XCTAssertTrue(app.buttons["project-menu"].exists, "the project stays open")
+            screenshot(app, "open-project-folded-by-header")
+        } else {
+            // A phone: the project covers the list; back on it, the project is unfolded.
+            app.buttons["BackButton"].firstMatch.tap()
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "the header unfolded it")
+            screenshot(app, "list-unfolded-after-open")
+        }
+    }
+
     func testSendingAMessageRoundTrips() {
         let app = launch()
         openChat(app, "topic-t-running")

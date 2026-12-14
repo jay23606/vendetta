@@ -294,22 +294,11 @@ struct TopicListView: View {
                         plus: model.startsAgents(in: section.title))
                     VStack(spacing: Quiet.Metrics.sectionBelow) {
                         HStack(spacing: 2) {
-                            Button {
-                                Haptics.select()
+                            FoldChevron(project: section.title, folded: folded, noun: "agents") {
                                 withAnimation(.quietMotion) { toggle(section.title) }
-                            } label: {
-                                Image(systemName: "chevron.down")
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(Quiet.faint)
-                                    .rotationEffect(.degrees(folded ? -90 : 0))
-                                    .frame(minWidth: 22, minHeight: 32, alignment: .leading)
-                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(folded ? "Show \(section.title)'s agents" : "Hide \(section.title)'s agents")
                             Button {
-                                Haptics.select()
-                                model.show(.project(section.title))
+                                tapHeader(section.title)
                             } label: {
                                 ProjectHeader(
                                     section: section, summary: summaries[section.title], chevron: false,
@@ -317,7 +306,7 @@ struct TopicListView: View {
                                     color: model.projectColor(section.title, group: section.id))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Opens the project with all its agents")
+                            .accessibilityHint("Opens the project and shows its agents; on the open project, hides them")
                             if todos > 0 && fit.extras {
                                 Button {
                                     Haptics.select()
@@ -476,27 +465,16 @@ struct TopicListView: View {
     private func simpleHeader(_ section: TreeSection, folded: Bool) -> some View {
         VStack(spacing: Quiet.Metrics.sectionBelow) {
             HStack(spacing: 2) {
-                Button {
-                    Haptics.select()
+                FoldChevron(project: section.title, folded: folded, noun: "chats") {
                     withAnimation(.quietMotion) { toggle(section.title) }
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Quiet.faint)
-                        .rotationEffect(.degrees(folded ? -90 : 0))
-                        .frame(minWidth: 22, minHeight: 32, alignment: .leading)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(folded ? "Show \(section.title)'s chats" : "Hide \(section.title)'s chats")
                 Button {
-                    Haptics.select()
-                    model.show(.project(section.title))
+                    tapHeader(section.title)
                 } label: {
                     SimpleProjectHeader(section: section, color: model.projectColor(section.title, group: section.id))
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Opens the project")
+                .accessibilityHint("Opens the project and shows its chats; on the open project, hides them")
                 if model.startsAgents(in: section.title) {
                     NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
                 }
@@ -624,6 +602,65 @@ struct TopicListView: View {
         var names = collapsed
         if names.contains(project) { names.remove(project) } else { names.insert(project) }
         collapsedRaw = names.sorted().joined(separator: "\n")
+    }
+
+    /// A project header's tap: see `ProjectHeaderTap`.
+    private func tapHeader(_ project: String) {
+        Haptics.select()
+        let tap = ProjectHeaderTap(project: project, open: model.current, collapsed: collapsed)
+        withAnimation(.quietMotion) { collapsedRaw = tap.collapsed.sorted().joined(separator: "\n") }
+        if tap.opens { model.show(.project(project)) }
+    }
+}
+
+/// What tapping a project's header in the list does: it opens the project and shows its rows;
+/// on the project already open (beside the list, in the sidebar), it hides them instead.
+struct ProjectHeaderTap: Equatable {
+    /// Whether the tap opens the project.
+    var opens: Bool
+    /// The projects folded after it.
+    var collapsed: Set<String>
+
+    init(project: String, open: Route?, collapsed: Set<String>) {
+        if open == .project(project) {
+            opens = false
+            self.collapsed = collapsed.union([project])
+        } else {
+            opens = true
+            self.collapsed = collapsed.subtracting([project])
+        }
+    }
+}
+
+/// A project header's fold chevron: it folds and unfolds the project's rows, never opens it.
+/// The icon stays small; the target is 44×44 pt, reaching under the header's edges.
+private struct FoldChevron: View {
+    var project: String
+    var folded: Bool
+    /// What it folds, for its accessible name: "agents" or "chats".
+    var noun: String
+    var toggle: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.select()
+            toggle()
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Quiet.faint)
+                .rotationEffect(.degrees(folded ? -90 : 0))
+                .padding(.leading, 11)
+                .frame(width: 44, height: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Laid out as the 22×32 it looks; the rest of the target overlaps the gutter and the name.
+        .padding(.horizontal, -11)
+        .padding(.vertical, -6)
+        .zIndex(1)
+        .accessibilityLabel(folded ? "Show \(project)'s \(noun)" : "Hide \(project)'s \(noun)")
+        .accessibilityIdentifier("project-fold-\(project)")
     }
 }
 

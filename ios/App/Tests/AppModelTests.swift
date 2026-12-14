@@ -2394,6 +2394,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(briefed)
     }
 
+    /// A project header's tap opens the project and unfolds it; on the open project it folds it.
+    func testAProjectHeaderOpensAndUnfoldsThenFoldsTheOpenOne() {
+        let folded = ProjectHeaderTap(project: "shop", open: .topic("t-coach"), collapsed: ["shop", "blog"])
+        XCTAssertEqual(folded, ProjectHeaderTap(project: "shop", open: nil, collapsed: ["shop", "blog"]))
+        XCTAssertTrue(folded.opens)
+        XCTAssertEqual(folded.collapsed, ["blog"])
+        let again = ProjectHeaderTap(project: "shop", open: .project("shop"), collapsed: folded.collapsed)
+        XCTAssertFalse(again.opens, "the project is open already")
+        XCTAssertEqual(again.collapsed, ["blog", "shop"])
+        // Another project open beside it: this one opens, unfolded.
+        let other = ProjectHeaderTap(project: "shop", open: .project("blog"), collapsed: ["shop"])
+        XCTAssertTrue(other.opens)
+        XCTAssertEqual(other.collapsed, [])
+    }
+
     func testThreeLevelTeamsNestAndASubManagerLeavesKeepingItsOwn() async throws {
         let seeded = (MockSocket.teams, MockSocket.joined)
         defer { (MockSocket.teams, MockSocket.joined) = seeded }
