@@ -1,7 +1,7 @@
 ---
 title: "Sandboxes"
 description: "A project can run its agents in a sandbox: one container per project, on a private clone of the project, never your checkout."
-lastUpdated: 2026-12-11
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -286,7 +286,8 @@ so a sandbox's Claude starts without waiting on it. Everything else is refused.
   `vendetta share PROJECT --codex --agy`. The link then serves `codex.sock` and `agy.sock`
   beside `claude.sock`, and the sandbox's worker starts them on a loopback bridge to those
   sockets with a placeholder key, and omp's Codex and Antigravity models on the sockets. Not granted, each keeps its own
-  login, signed in inside the sandbox.
+  login, signed in inside the sandbox. Codex with neither is not started: the start fails
+  with `login_missing` instead of waiting at Codex's sign-in.
 - `sandbox image build` checks that the image's Claude, omp, and Codex still work with the proxy:
   each, with no network, must answer through a stand-in socket. If a Claude version
   breaks socket mode, the build fails and says so. Build with an older `--claude`, or set

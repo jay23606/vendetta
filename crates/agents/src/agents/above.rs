@@ -43,6 +43,8 @@ pub trait Above: Send + Sync {
         provider: &str,
         logins: &vendetta_base::logins::Logins,
     ) -> Vec<String>;
+    /// Refuses a launch of `provider` that could only wait at its sign-in.
+    fn launch_ready(&self, provider: &str) -> anyhow::Result<()>;
 }
 
 static ABOVE: OnceLock<&'static dyn Above> = OnceLock::new();
@@ -97,6 +99,9 @@ pub fn stand_in() {
         }
         fn launch_arguments(&self, _: &str, _: &vendetta_base::logins::Logins) -> Vec<String> {
             Vec::new()
+        }
+        fn launch_ready(&self, _: &str) -> anyhow::Result<()> {
+            Ok(())
         }
     }
     static ONCE: std::sync::Once = std::sync::Once::new();

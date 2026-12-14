@@ -80,6 +80,10 @@ impl vendetta_agents::agents::above::Above for Areas {
     ) -> Vec<String> {
         vendetta_people::proxies::launch_arguments(provider, logins)
     }
+
+    fn launch_ready(&self, provider: &str) -> anyhow::Result<()> {
+        vendetta_people::proxies::launch_ready(provider)
+    }
 }
 
 impl vendetta_people::people::above::Above for Areas {

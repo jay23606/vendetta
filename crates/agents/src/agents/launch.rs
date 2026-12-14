@@ -456,6 +456,7 @@ fn remember_launch<H: Terminal + ?Sized>(
         Option<vendetta_protocol::rpc::ui::AgentLogin>,
     )>,
 ) -> Result<LaunchReceipt> {
+    crate::agents::above::above().launch_ready(provider)?;
     // The logins a resume took before, else this launch's.
     let taken = match saved {
         Some((saved, login)) => crate::agents::logins::overlay(provider, saved, login),
