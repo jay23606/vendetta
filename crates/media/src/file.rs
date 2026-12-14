@@ -130,14 +130,16 @@ fn text(head: &[u8], whole: bool) -> bool {
     }
 }
 
-/// Reads a linked file whole, as [`crate::video::open`] opens it, when it is
-/// at most `limit` bytes (and [`MAX_FILE_BYTES`]) and what its name says:
-/// its bytes and MIME type. `TooLargeHere` past a `limit` below the bound.
-pub fn read(path: &Path, limit: u64) -> Result<(Vec<u8>, &'static str), Refusal> {
-    let (mut file, metadata) = crate::video::open(path)?;
-    if metadata.len() > MAX_FILE_BYTES {
-        return Err(Refusal::FileTooLarge);
-    }
+/// Reads a linked file whole from `source`, checking its extension and probe
+/// against `named`, when it is at most `limit` bytes (and [`MAX_FILE_BYTES`]).
+/// `TooLargeHere` past a `limit` below the bound.
+pub fn read_as(
+    source: &Path,
+    named: &Path,
+    limit: u64,
+) -> Result<(Vec<u8>, &'static str), Refusal> {
+    let (mut file, metadata) =
+        crate::video::open_within(source, MAX_FILE_BYTES, Refusal::FileTooLarge)?;
     if metadata.len() > limit {
         return Err(Refusal::TooLargeHere);
     }
@@ -149,9 +151,16 @@ pub fn read(path: &Path, limit: u64) -> Result<(Vec<u8>, &'static str), Refusal>
     if bytes.len() as u64 != metadata.len() {
         return Err(Refusal::Unreadable);
     }
-    let mime = probe(path, &mut std::io::Cursor::new(&bytes), bytes.len() as u64)
+    let mime = probe(named, &mut std::io::Cursor::new(&bytes), bytes.len() as u64)
         .map_err(|_| Refusal::UnsupportedFile)?;
     Ok((bytes, mime))
+}
+
+/// Reads a linked file whole, as [`crate::video::open_within`] opens it, when
+/// it is at most `limit` bytes (and [`MAX_FILE_BYTES`]) and what its name says:
+/// its bytes and MIME type. `TooLargeHere` past a `limit` below the bound.
+pub fn read(path: &Path, limit: u64) -> Result<(Vec<u8>, &'static str), Refusal> {
+    read_as(path, path, limit)
 }
 
 #[cfg(test)]
@@ -221,5 +230,14 @@ mod tests {
         assert!(probed("long.txt", &bytes).is_ok());
         // Whole and cut short, it is not text.
         assert!(probed("short.txt", &[b'a', 0xC3]).is_err());
+    }
+
+    #[test]
+    fn reads_a_staged_file_under_its_original_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join(".tmp-blob");
+        std::fs::write(&staged, b"# Plan\n").unwrap();
+        let (bytes, mime) = read_as(&staged, Path::new("/remote/docs/protocol.md"), 1024).unwrap();
+        assert_eq!((bytes, mime), (b"# Plan\n".to_vec(), "text/markdown"));
     }
 }

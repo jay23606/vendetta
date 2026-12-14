@@ -53,6 +53,7 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<StartMaster>(),
         typed::<super::deletions::DeleteHistory>(),
         typed::<ReadAgentFileImage>(),
+        typed::<ReadAgentFile>(),
         typed::<StageAgentFile>(),
         typed::<ReadAgentPage>(),
         typed::<CredentialApprove>(),
@@ -973,6 +974,44 @@ pub struct AgentFileImage {
     pub id: String,
     /// Validated as an image; its data base64.
     pub image: crate::MessageImage,
+}
+
+/// Reads a piece of a linked file at `path`, an absolute path where the agent
+/// runs (on its worker), at `offset`. Pieces are at most [`MAX_STAGED_PIECE`]
+/// raw bytes; `max_bytes` bounds the file's size. Never retried.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadAgentFile {
+    pub id: String,
+    pub path: String,
+    #[serde(default)]
+    pub offset: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+    /// File stamp returned by the first piece, checked to detect changes mid-read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
+}
+
+request!(ReadAgentFile = "read_agent_file" => AgentFile);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct AgentFile {
+    pub id: String,
+    /// Total file size in bytes, when stat succeeded.
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub offset: u64,
+    /// This piece, base64, at most [`MAX_STAGED_PIECE`] raw bytes.
+    #[serde(default)]
+    pub data: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stamp: Option<String>,
+    /// Refusal code when the file could not be read or exceeded bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<String>,
 }
 
 /// One piece of a file the owner sends an agent, written on the agent's

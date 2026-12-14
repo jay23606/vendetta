@@ -273,9 +273,9 @@ pub fn linked(path: &Path) -> Option<Linked> {
     }
 }
 
-/// Opens a linked video or audio file without following its final symlink or
-/// blocking on a FIFO: an owned regular file with one link, at most [`MAX_VIDEO_BYTES`].
-pub fn open(path: &Path) -> Result<(File, Metadata), Refusal> {
+/// Opens a linked file without following its final symlink or blocking on a
+/// FIFO: an owned regular file with one link and positive size.
+pub fn open_raw(path: &Path) -> Result<(File, Metadata), Refusal> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -289,10 +289,26 @@ pub fn open(path: &Path) -> Result<(File, Metadata), Refusal> {
     {
         return Err(Refusal::Unreadable);
     }
-    if metadata.len() > MAX_VIDEO_BYTES {
-        return Err(Refusal::TooLarge);
+    Ok((file, metadata))
+}
+
+/// As [`open_raw`], returning `over_limit` when the file is larger than `max_bytes`.
+pub fn open_within(
+    path: &Path,
+    max_bytes: u64,
+    over_limit: Refusal,
+) -> Result<(File, Metadata), Refusal> {
+    let (file, metadata) = open_raw(path)?;
+    if metadata.len() > max_bytes {
+        return Err(over_limit);
     }
     Ok((file, metadata))
+}
+
+/// Opens a linked video or audio file without following its final symlink or
+/// blocking on a FIFO: an owned regular file with one link, at most [`MAX_VIDEO_BYTES`].
+pub fn open(path: &Path) -> Result<(File, Metadata), Refusal> {
+    open_within(path, MAX_VIDEO_BYTES, Refusal::TooLarge)
 }
 
 /// What a linked file turned out to be.

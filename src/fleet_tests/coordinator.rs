@@ -330,6 +330,35 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     let read = a.owner("read_agent_file_image", json!({"id": id, "path": path}));
     assert_eq!(read["id"], id, "{read}");
     assert_eq!(read["image"]["data"], data.as_str(), "{read}");
+    // A linked document on B's disk, read in pieces for the owner on A.
+    let doc = project.join("protocol.md");
+    let doc_bytes = b"# Fleet Protocol\n";
+    std::fs::write(&doc, doc_bytes).unwrap();
+    let doc_path = doc.display().to_string();
+    let refused = a
+        .try_call(
+            "read_agent_file",
+            json!({"id": seen["id"], "path": doc_path}),
+        )
+        .unwrap_err();
+    assert!(format!("{refused:#}").contains("owner_only"), "{refused:#}");
+    let piece = a.owner(
+        "read_agent_file",
+        json!({"id": id, "path": doc_path, "offset": 0}),
+    );
+    assert_eq!(piece["id"], id, "{piece}");
+    assert_eq!(piece["size"], doc_bytes.len() as u64, "{piece}");
+    assert_eq!(
+        piece["data"],
+        base64::engine::general_purpose::STANDARD.encode(doc_bytes),
+        "{piece}"
+    );
+    assert!(piece["refusal"].is_null(), "{piece}");
+    let missing = a.owner(
+        "read_agent_file",
+        json!({"id": id, "path": project.join("missing.md").display().to_string(), "offset": 0}),
+    );
+    assert_eq!(missing["refusal"], "unreadable", "{missing}");
     // A document for B's agent, written on B in two pieces for the owner on A.
     let first = a.owner(
         "stage_agent_file",

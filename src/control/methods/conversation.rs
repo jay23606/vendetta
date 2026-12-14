@@ -20,6 +20,7 @@ pub(super) const METHODS: &[Method] = &[
     ("prepare_agent_messages", prepare_agent_messages),
     ("read_agent_messages", read_agent_messages),
     ("read_agent_file_image", read_agent_file),
+    ("read_agent_file", read_agent_file_piece),
     ("read_agent_page", read_agent_file),
     ("read_agent_progress", read_agent_progress),
     ("read_agent_todos", read_agent_todos),
@@ -204,6 +205,98 @@ fn read_agent_file(control: &mut Control, name: &str, arguments: Value) -> Resul
             data,
         })?)
     }
+}
+
+fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::unix::fs::MetadataExt;
+    use vendetta_media::video::Refusal;
+    use vendetta_protocol::rpc::people as wire;
+
+    let inside = vendetta_base::settings::sandboxes::inside();
+    ensure!(
+        !inside,
+        "sandbox_unsupported: A sandbox agent's files stay in the project sandbox"
+    );
+    if !control.is_coordinator_link() {
+        control.require_owner(name)?;
+    }
+    let args: wire::ReadAgentFile = serde_json::from_value(arguments)?;
+    control.resolve_recent(&args.id)?;
+    control.still(&args.id)?;
+    let path = std::path::Path::new(&args.path);
+    ensure!(path.is_absolute(), "Name the file by its absolute path");
+
+    let refuse = |size: u64, refusal: Refusal| -> Result<Value> {
+        Ok(serde_json::to_value(wire::AgentFile {
+            id: args.id.clone(),
+            size,
+            offset: args.offset,
+            data: String::new(),
+            stamp: None,
+            refusal: Some(refusal.code().into()),
+        })?)
+    };
+
+    let (mut file, before) = match vendetta_media::video::open_raw(path) {
+        Ok(opened) => opened,
+        Err(refusal) => return refuse(0, refusal),
+    };
+    let size = before.len();
+    let max_bytes = args
+        .max_bytes
+        .unwrap_or(vendetta_media::video::MAX_VIDEO_BYTES)
+        .min(vendetta_media::video::MAX_VIDEO_BYTES);
+    if size > max_bytes {
+        let refusal = if size > vendetta_media::video::MAX_VIDEO_BYTES {
+            Refusal::TooLarge
+        } else {
+            Refusal::TooLargeHere
+        };
+        return refuse(size, refusal);
+    }
+    let stamp = |meta: &std::fs::Metadata| {
+        format!(
+            "{}:{}:{}:{}:{}",
+            meta.dev(),
+            meta.ino(),
+            meta.len(),
+            meta.mtime(),
+            meta.mtime_nsec()
+        )
+    };
+    let initial = stamp(&before);
+    if args
+        .stamp
+        .as_deref()
+        .is_some_and(|expected| expected != initial)
+    {
+        return refuse(size, Refusal::Unreadable);
+    }
+    ensure!(args.offset <= size, "Offset past end of file");
+    if file.seek(SeekFrom::Start(args.offset)).is_err() {
+        return refuse(size, Refusal::Unreadable);
+    }
+    let want = ((size - args.offset) as usize).min(wire::MAX_STAGED_PIECE);
+    let mut piece = vec![0u8; want];
+    if file.read_exact(&mut piece).is_err() {
+        return refuse(size, Refusal::Unreadable);
+    }
+    let Ok(after) = file.metadata() else {
+        return refuse(size, Refusal::Unreadable);
+    };
+    if stamp(&after) != initial {
+        return refuse(size, Refusal::Unreadable);
+    }
+    Ok(serde_json::to_value(wire::AgentFile {
+        id: args.id,
+        size,
+        offset: args.offset,
+        data: STANDARD.encode(&piece),
+        stamp: Some(initial),
+        refusal: None,
+    })?)
 }
 
 fn read_agent_progress(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
