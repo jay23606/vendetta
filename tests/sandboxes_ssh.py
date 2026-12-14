@@ -201,8 +201,13 @@ listen = "{relay_socket}"
         made = run([*cli, 'project', 'add', '--existing', str(repo), '--host', 'lab'], env=env, timeout=900)
         projects = json.loads((scratch / 'state/vendetta/sandboxes/projects.json').read_text())
         assert projects[name].get('host') == 'lab', projects
-        assert run([runtime, 'container', 'inspect', container], check=False).returncode != 0, \
-            'the sandbox was made on this host'
+        here = run([runtime, 'container', 'inspect', '--format',
+                    '{{.Name}} {{.Created}} {{.Config.Labels}} {{.Mounts}}', container], check=False)
+        assert here.returncode != 0, (
+            f'the sandbox was made on this host: {here.stdout}\n'
+            f'the remote has: {remote.podman("ps", "-a", "--format", "{{.Names}}", check=False).stdout}\n'
+            f'{runtime} here: {run([runtime, "info", "--format", "{{.Store.GraphRoot}} {{.Version.Version}}"], check=False).stdout}'
+            f'remote: {remote.podman("info", "--format", "{{.Store.GraphRoot}}", check=False).stdout}')
         mounts = json.loads(remote.podman('container', 'inspect', '--format', '{{json .Mounts}}', container).stdout)
         assert mounts and all(mount['Type'] == 'volume' for mount in mounts), mounts
         clone = scratch / 'state/vendetta/sandboxes' / name / name
