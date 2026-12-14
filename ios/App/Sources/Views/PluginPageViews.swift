@@ -128,6 +128,15 @@ struct PluginPageScreen: View {
     private var filter: Binding<UiFilter> {
         Binding(get: { model.uiFilter(plugin, page) }, set: { model.setUiFilter(plugin, page, $0) })
     }
+    // A phone's page without lanes leads with its own title, whole, as a document does: the bar would cut it.
+    private var navigationTitleText: String {
+        let data = held?.data
+        let header = data?.first("header")
+        if (wide && header != nil) || (!wide && data != nil && data?.first("lanes") == nil) {
+            return ""
+        }
+        return header?.node["title"].string ?? data?.title ?? ""
+    }
 
     var body: some View {
         let data = held?.data
@@ -137,42 +146,9 @@ struct PluginPageScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Quiet.paper)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            // A phone's page without lanes leads with its own title, whole, as a document does: the bar would cut it.
-            .navigationTitle((wide && header != nil) || (!wide && data != nil && data?.first("lanes") == nil) ? "" : (header?.node["title"].string ?? data?.title ?? ""))
+            .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let data, let header, wide {
-                    // The title, subtitle, search, and trailing buttons sit in the bar, beside the sidebar's toggle.
-                    ToolbarItem(placement: .topBarLeading) { WideTitle(header: header.node) }
-                    ToolbarItem(placement: .topBarTrailing) { trailing(data, header.node) }
-                }
-                // A phone's page of lanes has no header of its own: its buttons meant for a phone
-                // (the Overview's Projects) sit in the bar, as icons where they have one.
-                if let data, let header, !wide, data.first("lanes") != nil {
-                    ForEach(PhoneHeader.buttons(data, header.node), id: \.self) { key in
-                        ToolbarItem(placement: .topBarTrailing) {
-                            UiButton(node: data.nodes[key] ?? .null, key: key, plugin: plugin, page: page, bar: true, iconOnly: true) {
-                                filter.wrappedValue = filter.wrappedValue.adding($0)
-                            }
-                        }
-                    }
-                }
-                if !wide, bar != nil {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            Haptics.select()
-                            filtering = true
-                        } label: {
-                            let toggles = (bar?.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
-                            Image(
-                                systemName: filter.wrappedValue.without(toggles).picks
-                                    ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        }
-                        .accessibilityLabel("Filter")
-                        .accessibilityIdentifier("ui-filter")
-                    }
-                }
-            }
+            .toolbar { toolbarContent(data: data, header: header, bar: bar) }
             .modifier(
                 PhoneSearch(
                     // A page without lanes has the field under its own title.
@@ -212,6 +188,48 @@ struct PluginPageScreen: View {
             // The page as one element holding its own, so its identifier stays its and not its first control's.
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("plugin-page-\(plugin)-\(page)")
+    }
+
+    @ToolbarContentBuilder
+    private func toolbarContent(
+        data: UiPage?,
+        header: (key: String, node: JSON)?,
+        bar: (key: String, node: JSON)?
+    ) -> some ToolbarContent {
+        if let data, let header, wide {
+            // The title, subtitle, search, and trailing buttons sit in the bar, beside the sidebar's toggle.
+            ToolbarItem(placement: .topBarLeading) { WideTitle(header: header.node) }
+            ToolbarItem(placement: .topBarTrailing) { trailing(data, header.node) }
+        }
+        // A phone's page of lanes has no header of its own: its buttons meant for a phone
+        // (the Overview's Projects) sit in the bar, as icons where they have one.
+        if let data, let header, !wide, data.first("lanes") != nil {
+            let keys = PhoneHeader.buttons(data, header.node)
+            if !keys.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ForEach(keys, id: \.self) { key in
+                        UiButton(node: data.nodes[key] ?? .null, key: key, plugin: plugin, page: page, bar: true, iconOnly: true) {
+                            filter.wrappedValue = filter.wrappedValue.adding($0)
+                        }
+                    }
+                }
+            }
+        }
+        if !wide, bar != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Haptics.select()
+                    filtering = true
+                } label: {
+                    let toggles = (bar?.node["facets"].array ?? []).map(UiFacet.init).filter(\.toggle)
+                    Image(
+                        systemName: filter.wrappedValue.without(toggles).picks
+                            ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }
+                .accessibilityLabel("Filter")
+                .accessibilityIdentifier("ui-filter")
+            }
+        }
     }
 
     @ViewBuilder private func content(_ data: UiPage?) -> some View {
