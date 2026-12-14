@@ -45,6 +45,8 @@ pub struct Own {
     pub name: String,
     pub clone: PathBuf,
     pub own_id: Option<String>,
+    /// A person's Chats sandbox: whatever is in its clone is their Chats.
+    pub chats: bool,
 }
 
 /// The id of sandbox `sandbox`'s project: `local:NAME:DIGEST`, by its
@@ -93,12 +95,17 @@ impl Own {
             name: sandbox.name.clone(),
             clone: sandbox.clone.clone(),
             own_id: own_id(sandbox),
+            chats: super::is_chats(&sandbox.name),
         }
     }
 
     /// The id the host keys `id` by, for something in checkout `path`.
     fn id(&self, id: &str, path: Option<&str>) -> Option<String> {
         let id = project_id(&self.name, id)?;
+        let in_clone = path.is_some_and(|path| Path::new(path).starts_with(&self.clone));
+        if self.chats && in_clone {
+            return Some(CHATS_ID.to_owned());
+        }
         match (&self.own_id, path) {
             (Some(own), Some(path))
                 if id != CHATS_ID && Path::new(path).starts_with(&self.clone) =>
@@ -133,6 +140,11 @@ pub fn records(own: &Own, listed: &Value) -> Vec<ProjectRecord> {
         let Some(id) = own.id(&record.id, clone.as_deref()) else {
             continue;
         };
+        // A person's Chats is listed once, by their worker: its clone is
+        // never a project of its own.
+        if own.chats && id == CHATS_ID {
+            continue;
+        }
         // Its own project goes by the sandbox's name, and keeps its origin,
         // from which a launch makes the sandbox again once it is gone.
         if own.own_id.as_deref() == Some(id.as_str()) {
@@ -217,7 +229,33 @@ mod tests {
             name: "lab".into(),
             clone: "/s/m/lab".into(),
             own_id: own_id.map(str::to_owned),
+            chats: false,
         }
+    }
+
+    /// A person's Chats sandbox, as its worker reports it: its clone is a
+    /// plain `local:host:` project there, its Master in `master`.
+    #[test]
+    fn a_persons_chats_sandbox_is_their_chats_never_a_project_of_its_own() {
+        vendetta_agents::agents::above::stand_in();
+        let chats = Own {
+            name: "chats".into(),
+            clone: "/s/chats/chats".into(),
+            own_id: None,
+            chats: true,
+        };
+        let listed = json!({"projects": [
+            {"id": "local:host:d2b9", "name": "chats", "checkouts": [{"place": "host", "path": "/s/chats/chats"}]},
+            {"id": "local:host:cd", "name": "notes", "checkouts": [{"place": "host", "path": "/s/notes"}]}]});
+        let records = records(&chats, &listed);
+        assert_eq!(
+            records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["local:chats:cd"]
+        );
+        let mut master = json!({"project_id": "local:host:d2b9",
+                                "checkout": {"place": "host", "path": "/s/chats/chats/master"}});
+        place_entry(&chats, &mut master);
+        assert_eq!(master["project_id"], CHATS_ID);
     }
 
     #[test]
