@@ -1,0 +1,22 @@
+  • shots/v4-after-desktop-chat.png
+  • shots/v4-after-desktop-project.png
+  • shots/v4-after-desktop-cmdk-scroll.png
+  •
+  shots/v4-after-desktop-collapsed-mixed.p
+  ng
+  •
+  shots/v4-after-desktop-collapsed-team.pn
+  g
+  • shots/v4-after-desktop-search.png
+  • shots/v4-after-desktop-tree.png
+  • shots/v4-after-desktop-top.png
+  • shots/v4-after-desktop-history.png
+  • shots/v4-after-phone-chat.png
+  • shots/v4-after-phone-project.png
+  • shots/v4-after-phone-tree.png
+  • shots/v4-after-phone-history.png
+
+ How's the CLI experience so far? Help us imp
+ [1] Good  [2] Fine  [3] Bad  [0] Skip
+
+? for shortcuts

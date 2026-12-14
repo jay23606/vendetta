@@ -10,11 +10,14 @@
 use crate::Agy;
 use serde_json::{Value, json};
 use std::{
-    io::{Read, Seek, SeekFrom},
+    io::{BufRead, Read, Seek, SeekFrom},
     path::Path,
     time::Duration,
 };
-use vendetta_harness::HookStatus;
+use vendetta_harness::{
+    HookStatus,
+    status::{Background, BackgroundKind, MAX_BACKGROUND},
+};
 use vendetta_protocol::{State, history::Activity};
 
 /// What tells the owner's agents of Vendetta; the `vendetta` skill says the rest.
@@ -75,6 +78,19 @@ fn record(value: &mut Value) -> anyhow::Result<()> {
     if let Some(mut record) = vendetta_harness::hooks::observe(&Agy, &raw)? {
         // Its questions are answered off its screen, never as native ones.
         record.question_pending = Some(false);
+        if ended_with_work(value) {
+            record.background = value["transcriptPath"]
+                .as_str()
+                .map(|path| running_tasks(Path::new(path)))
+                .unwrap_or_default();
+            if record.background.is_empty() {
+                record.background.push(Background {
+                    id: "agy-background".into(),
+                    kind: BackgroundKind::Task,
+                    serving: false,
+                });
+            }
+        }
         record.write(&vendetta_protocol::state_directory())?;
     }
     Ok(())
@@ -111,11 +127,10 @@ pub fn status(event: &str, value: &Value) -> Option<HookStatus> {
                 new(State::Limited, "Usage limit reached", Activity::Limited)
             } else if value["terminationReason"] == "ERROR" {
                 new(State::Input, "Agent error · ready for you", Activity::Error)
-            } else if value["fullyIdle"] == false {
-                // Work it started runs on: the turn ends with it (agy wakes the
-                // agent when it does, and stops again fully idle).
-                new(State::Running, "Background work running", Activity::Working)
             } else {
+                // A turn that leaves work running ends all the same: its record
+                // names that work (`ended_with_work`), which keeps it shown
+                // running until agy wakes it as the work ends.
                 new(
                     State::Input,
                     "Turn complete · ready for you",
@@ -125,6 +140,81 @@ pub fn status(event: &str, value: &Value) -> Option<HookStatus> {
         }
         _ => None,
     }
+}
+
+/// A Stop whose turn ended with work agy started still running (`fullyIdle`
+/// false), as `status` reads it a finished turn.
+fn ended_with_work(value: &Value) -> bool {
+    value["hookEventName"] == "Stop"
+        && value["fullyIdle"] == false
+        && status("Stop", value).is_some_and(|status| status.activity == Activity::Completed)
+}
+
+/// What agy writes as a background task starts, before its id.
+const TASK_STARTED: &str = "Tool is running as a background task with task id: ";
+/// What its message as a task ends (finished, canceled) says before the
+/// task's quoted id.
+const TASK_ENDED: &str = "content=Task id ";
+/// How far back a transcript is read for its running tasks.
+const TASKS_TAIL: u64 = 16 * 1024 * 1024;
+
+/// The background tasks agy's transcript shows started and not yet ended,
+/// oldest first: each start's record names its id, and the system message
+/// agy wakes the agent with as it ends names it again.
+pub fn running_tasks(transcript: &Path) -> Vec<Background> {
+    let Ok(mut file) = std::fs::File::open(transcript) else {
+        return Vec::new();
+    };
+    let length = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    if file
+        .seek(SeekFrom::Start(length.saturating_sub(TASKS_TAIL)))
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let mut running: Vec<String> = Vec::new();
+    for line in std::io::BufReader::new(file.take(TASKS_TAIL)).split(b'\n') {
+        let Ok(line) = line else { break };
+        let line = String::from_utf8_lossy(&line);
+        if !line.contains(TASK_STARTED) && !line.contains(TASK_ENDED) {
+            continue;
+        }
+        let Ok(record) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let content = record["content"].as_str().unwrap_or_default();
+        match record["type"].as_str() {
+            Some("SYSTEM_MESSAGE") => {
+                for rest in content.split(TASK_ENDED).skip(1) {
+                    if let Some(id) = rest
+                        .strip_prefix('"')
+                        .and_then(|rest| rest.split('"').next())
+                    {
+                        running.retain(|task| task != id);
+                    }
+                }
+            }
+            _ => {
+                if let Some(id) = content
+                    .split_once(TASK_STARTED)
+                    .and_then(|(_, rest)| rest.split_whitespace().next())
+                    && !running.iter().any(|task| task == id)
+                {
+                    running.push(id.to_owned());
+                }
+            }
+        }
+    }
+    let tasks: Vec<Background> = running
+        .into_iter()
+        .map(|id| Background {
+            id,
+            kind: BackgroundKind::Shell,
+            serving: false,
+        })
+        .filter(Background::valid)
+        .collect();
+    tasks[tasks.len().saturating_sub(MAX_BACKGROUND)..].to_vec()
 }
 
 /// A tool's name as a status shows it: agy's own names, nothing else.
@@ -363,7 +453,11 @@ mod tests {
             stop(json!({})),
             (State::Input, "Turn complete · ready for you".into())
         );
-        assert_eq!(stop(json!({"fullyIdle": false})).0, State::Running);
+        // Work left running ends the turn all the same; its record names the work.
+        assert_eq!(
+            stop(json!({"fullyIdle": false})),
+            (State::Input, "Turn complete · ready for you".into())
+        );
         assert_eq!(
             stop(json!({"terminationReason": "USER_CANCELED"})).0,
             State::Idle
@@ -378,6 +472,80 @@ mod tests {
         );
         assert_eq!(stop(json!({CONTINUES: true})).0, State::Running);
         assert!(status("Notification", &json!({})).is_none());
+    }
+
+    /// agy 1.5.30's records as a background task starts and ends: the
+    /// tool's step names its id, and the system message it wakes the agent
+    /// with names it again, finished or canceled.
+    #[test]
+    fn running_tasks_are_those_started_and_not_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let id = "537a8452-7b66-4777-818d-aaf01222928d";
+        let started = |step: u32| {
+            json!({"step_index": step, "source": "MODEL", "type": "GENERIC", "status": "RUNNING",
+            "content": format!("Created At: 2026-12-14T13:52:14+02:00\nTool is running as a background task with task id: {id}/task-{step}\nTask Description: ./tests/slot --light bash -c 'cd web && bun run test'\nLog output:\n")})
+        };
+        let ended = |step: u32, how: &str| {
+            json!({"step_index": step + 2, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE",
+            "content": format!("The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-14T11:52:55Z sender={id}/task-{step} priority=MESSAGE_PRIORITY_HIGH content=Task id \"{id}/task-{step}\" {how} with result:\nDuration: 41s\n</SYSTEM_MESSAGE>")})
+        };
+        let write = |lines: &[Value]| {
+            let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+            std::fs::write(&path, text).unwrap();
+        };
+        let ids = || -> Vec<String> {
+            running_tasks(&path)
+                .into_iter()
+                .map(|work| work.id)
+                .collect()
+        };
+        write(&[
+            started(96),
+            ended(96, "finished"),
+            started(182),
+            started(348),
+        ]);
+        assert_eq!(ids(), [format!("{id}/task-182"), format!("{id}/task-348")]);
+        write(&[
+            started(182),
+            started(348),
+            ended(182, "was canceled"),
+            ended(348, "finished"),
+        ]);
+        assert!(ids().is_empty());
+        assert!(running_tasks(&dir.path().join("missing.jsonl")).is_empty());
+        let work = &{
+            write(&[started(348)]);
+            running_tasks(&path)
+        }[0];
+        assert_eq!((work.kind, work.serving), (BackgroundKind::Shell, false));
+    }
+
+    /// A Stop with work running records that work, so the worker shows the
+    /// ended turn running (`background_shown`) and its managers hear it ended.
+    #[test]
+    fn a_turn_ended_with_work_running_is_shown_running() {
+        let value = json!({"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": false, "error": ""});
+        assert!(ended_with_work(&value));
+        assert!(!ended_with_work(
+            &json!({"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": true})
+        ));
+        assert!(!ended_with_work(
+            &json!({"hookEventName": "Stop", "terminationReason": "USER_CANCELED", "fullyIdle": false})
+        ));
+        let status = status("Stop", &value).unwrap();
+        let shown = vendetta_harness::status::shown_state(
+            status.state,
+            false,
+            &status.detail,
+            &[Background {
+                id: "a/task-1".into(),
+                kind: BackgroundKind::Shell,
+                serving: false,
+            }],
+        );
+        assert_eq!(shown, State::Running);
     }
 
     #[test]

@@ -153,7 +153,8 @@ unknown and it takes no remote input. Codex falls back to its rollout files.
   read from `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
   Its questions and permission prompts are answered from the apps. agy runs only Google
   models, on its own login. Agents Vendetta launches have their folder added to agy's
-  `trustedWorkspaces`.
+  `trustedWorkspaces`, and its feedback survey turned off (`showFeedbackSurvey: false`) unless
+  you set it: shown in place of the prompt, it holds every message until answered.
 
 `vendetta uninstall NAME` takes one out again: its hooks, extension, or Mod. The
 provider's other hooks and settings stay.

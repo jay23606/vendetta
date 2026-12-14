@@ -134,8 +134,9 @@ fn link(path: &Path, target: &Path) -> Result<bool> {
 }
 
 /// Trusts the launch's folder and its git root in agy's settings
-/// (`trustedWorkspaces`), keeping every other setting; already trusted,
-/// nothing is written.
+/// (`trustedWorkspaces`) and turns its feedback survey off
+/// (`showFeedbackSurvey`) unless the owner set it, keeping every other
+/// setting; with nothing to change, nothing is written.
 pub fn trust(cwd: &Path) -> Result<()> {
     let settings = crate::index::data_dir(None)
         .context("No home folder")?
@@ -146,6 +147,9 @@ pub fn trust(cwd: &Path) -> Result<()> {
     }
     trust_in(&settings, &wanted)
 }
+
+/// agy's setting for its feedback survey.
+const SURVEY: &str = "showFeedbackSurvey";
 
 pub fn trust_in(settings: &Path, folders: &[PathBuf]) -> Result<()> {
     let mut value: Value = match std::fs::read(settings) {
@@ -158,12 +162,19 @@ pub fn trust_in(settings: &Path, folders: &[PathBuf]) -> Result<()> {
     let object = value
         .as_object_mut()
         .context("agy's settings are not an object")?;
-    let trusted = object
-        .entry("trustedWorkspaces")
-        .or_insert_with(|| json!([]))
-        .as_array_mut()
-        .context("trustedWorkspaces is not a list")?;
+    if !object.contains_key("trustedWorkspaces") {
+        object.insert("trustedWorkspaces".into(), json!([]));
+    }
     let mut changed = false;
+    // Drawn in place of the prompt box, it holds every send until answered.
+    if !object.contains_key(SURVEY) {
+        object.insert(SURVEY.into(), json!(false));
+        changed = true;
+    }
+    let trusted = object
+        .get_mut("trustedWorkspaces")
+        .and_then(Value::as_array_mut)
+        .context("trustedWorkspaces is not a list")?;
     for folder in folders {
         let folder = folder.to_string_lossy();
         if !trusted.iter().any(|known| known.as_str() == Some(&folder)) {
@@ -251,6 +262,7 @@ mod tests {
         let value: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
         assert_eq!(value["model"], "x");
         assert_eq!(value["trustedWorkspaces"], json!(["/a", "/b"]));
+        assert_eq!(value["showFeedbackSurvey"], false);
         let written = std::fs::metadata(&settings).unwrap().modified().unwrap();
         trust_in(&settings, &[PathBuf::from("/b")]).unwrap();
         assert_eq!(
@@ -260,6 +272,15 @@ mod tests {
         let fresh = dir.path().join("new/settings.json");
         trust_in(&fresh, &[PathBuf::from("/c")]).unwrap();
         assert!(std::fs::read_to_string(&fresh).unwrap().contains("/c"));
+        // The owner's own choice of the survey stays.
+        std::fs::write(
+            &settings,
+            r#"{"showFeedbackSurvey": true, "trustedWorkspaces": []}"#,
+        )
+        .unwrap();
+        trust_in(&settings, &[PathBuf::from("/a")]).unwrap();
+        let value: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+        assert_eq!(value["showFeedbackSurvey"], true);
         std::fs::write(&settings, "not json").unwrap();
         assert!(trust_in(&settings, &[PathBuf::from("/d")]).is_err());
     }
