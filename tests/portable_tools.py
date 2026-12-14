@@ -110,7 +110,8 @@ assert left == {child.pid: "sleep"}, left
 assert child.wait(timeout=10) < 0
 if sys.argv[3]:
     found = reaper.sweep()
-    assert [socket for _, socket in found] == [sys.argv[3]], (found, sys.argv[3])
+    # Through ps every tmux naming the socket is swept: a server mid-fork shows twice.
+    assert found and {socket for _, socket in found} == {sys.argv[3]}, (found, sys.argv[3])
 print("ok")
 '''
 
