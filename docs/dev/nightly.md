@@ -24,16 +24,16 @@ With the `itest` build the tier takes about two minutes; a deploy check slower t
 to nightly.
 
 The checks marked `hosted = false` need the owner's host and stay in Deploy, run only when their files
-change: `hyprland_panels.py` (a Hyprland session with GTK 4.20) and the iOS checks needing the tools
+change: `hyprland_panels.py` (Hyprland, GTK 4.20) and the iOS checks needing the tools
 installed by hand (`linux-check.sh`, isim).
 
 ## Nightly
 
 `.github/workflows/nightly.yml` runs every other check at 01:00 UTC on main, on GitHub's hosted runners,
-and by hand (`workflow_dispatch`). Its jobs run `run.py --tier nightly --hosted --group GROUP --shard K/N`:
+and by hand. Its jobs run `run.py --tier nightly --hosted --group GROUP --shard K/N`:
 `rust` (the whole workspace's fmt, clippy, tests and doc tests, in Fedora 43 for the HUD's GTK), `web`,
-`containers`, `vm` (KVM, two shards), `desktop` (Kitty under Xvfb, PipeWire), and `other` (four shards).
-A failure fails the run on GitHub.
+`containers`, `vm` (KVM, two shards), `desktop` (Kitty under Xvfb, PipeWire), `other` (four shards),
+and `ios` (`ios/scripts/ci.sh` on a simulator). A failure fails the run.
 
 ## No logins
 

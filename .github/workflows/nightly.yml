@@ -1,10 +1,11 @@
 # Every check in tests/map.toml, nightly, on main: `run.py --tier nightly --hosted`, the integration
 # tests, the web e2e, real harnesses on loopback models, containers, VMs, Kitty under Xvfb and
 # PipeWire, and the whole workspace's Rust tests. Each job runs one group of checks (run.py --group,
-# --shard). Nothing logs in anywhere: harnesses run on stand-in models and synthetic logins, and the
-# checks marked `hosted = false` (a Hyprland session, the iOS tools installed by hand) run on the
-# owner's host in Deploy when their files change (docs/dev/nightly.md). A failure fails the run; there is nothing
-# else to report it.
+# --shard), and `ios` runs the iOS app's tests on a simulator (ios/scripts/ci.sh, unsigned). Nothing
+# logs in anywhere: harnesses run on stand-in models and synthetic logins. The checks marked
+# `hosted = false` (a Hyprland session, the Linux iOS tools installed by hand) run on the owner's host
+# in Deploy when their files change (docs/dev/nightly.md). A failure fails the run; nothing else
+# reports it.
 name: nightly
 on:
   schedule:
@@ -135,3 +136,31 @@ jobs:
         run: |
           xvfb-run -a -s '-screen 0 1920x1080x24' \
             python3 tests/run.py --tier nightly --hosted --group "${{ matrix.group }}" --shard "${{ matrix.shard }}" --run
+
+  # The iOS app: VendettaKit's tests, the unsigned IPA, and the unit and UI tests on a simulator.
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: nightly-ios
+      - name: Simulator
+        run: scripts/ci-simulator.sh
+      - name: Tests
+        run: scripts/ci.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-ci-out
+          path: |
+            ios/ci-out/*.txt
+            ios/ci-out/*.log
+            ios/ci-out/screens
+          if-no-files-found: ignore
