@@ -11,12 +11,16 @@
    (graceful `SIGTERM` + fresh coordinator process), with zero dropped bytes
    and new requests continuing to work on the preserved socket.
 """
+import base64
 import contextlib
+import hashlib
 import http.server
 import json
 import os
 from pathlib import Path
+import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -420,6 +424,86 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
         assert count_tokens(sock_path) == 200
         finish_gated_stream(conn2, buf2, 'coord-restart', rel2)
         print('PASS relay pipe survives coordinator restart without cutting the stream')
+
+        # 3) Mixed LINK_PROTOCOL 6 worker -> real v7 coordinator: no `protocol` in Welcome, plain pipe.
+        v6_env = environment('worker6')
+        v6_cfg = temp / 'worker6/worker.toml'
+        v6_cfg.write_text(owned_worker.tmux_table(str(temp / 'worker6/tmux.sock')))
+        inv6 = subprocess.run([str(BINARY), 'coordinator', 'invite'], env=coord_env,
+                              capture_output=True, text=True, check=True, timeout=30)
+        base.cli(v6_env, v6_cfg, 'coordinator', 'join', url, inv6.stdout.strip(), '--name', 'v6')
+        enr6 = json.loads((Path(v6_env['XDG_STATE_HOME']) / 'vendetta/coordinator/enrollment.json').read_text())
+        w6_conn, w6_buf = ws_connect('127.0.0.1', port)
+        try:
+            ws_send(w6_conn, json.dumps({
+                'hello': {
+                    'worker_id': enr6['worker_id'],
+                    'token': enr6['token'],
+                    'protocol': 6,
+                    'version': '0.6.0',
+                    'build': 'v6',
+                }
+            }), masked=True)
+            welcome6 = ws_recv(w6_conn, w6_buf)
+            assert 'welcome' in welcome6, welcome6
+            assert 'protocol' not in welcome6['welcome'], f'v6 Welcome leaked protocol: {welcome6}'
+
+            v6_reply = bytearray()
+            next_s = 1
+            pipe_s = None
+            sent_req = False
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if pipe_s is None:
+                    pipe_s = next_s
+                    next_s += 2
+                    ws_send(w6_conn, json.dumps({
+                        'connect': {'s': pipe_s, 'target': 'host', 'socket': 'claude.sock'}
+                    }), masked=True)
+                if pipe_s is not None and not sent_req:
+                    req = (b'POST /v1/messages/count_tokens?beta=true HTTP/1.1\r\n'
+                           b'Host: api.anthropic.com\r\nContent-Type: application/json\r\n'
+                           b'Content-Length: 2\r\n\r\n{}')
+                    ws_send(w6_conn, json.dumps({
+                        'pipe': {'data': {'s': pipe_s, 'data': base64.b64encode(req).decode()}}
+                    }), masked=True)
+                    sent_req = True
+                msg = ws_recv(w6_conn, w6_buf, timeout=5)
+                if 'resume_pipe' in msg or 'resumed_pipe' in msg:
+                    raise AssertionError(f'unexpected v7 line to v6 worker: {msg}')
+                if 'ping' in msg:
+                    ws_send(w6_conn, json.dumps({'pong': None}), masked=True)
+                elif 'open' in msg:
+                    pass
+                elif 'frame' in msg:
+                    f = msg['frame']['frame']
+                    if f.get('type') == 'request':
+                        fid, meth = f['id'], f['method']
+                        res = {'version': 1} if meth == 'hello' else {
+                            'targets': [{
+                                'id': 'host', 'kind': 'host', 'instance': None, 'sandbox': None,
+                                'dir': str(temp / 'worker6/p'), 'inside': str(temp / 'worker6/p'),
+                                'claude': True, 'codex': False, 'agy': False,
+                            }]
+                        }
+                        ws_send(w6_conn, json.dumps({
+                            'frame': {'c': msg['frame']['c'],
+                                      'frame': {'type': 'response', 'id': fid, 'result': res}}
+                        }), masked=True)
+                elif 'pipe' in msg:
+                    p = msg['pipe']
+                    if 'data' in p and p['data'].get('s') == pipe_s:
+                        v6_reply.extend(base64.b64decode(p['data']['data']))
+                        if b'{"input_tokens":7}' in v6_reply:
+                            break
+                    elif 'shut' in p and p['shut'].get('s') == pipe_s:
+                        # Proxy target not registered yet on first tick; retry with a new s.
+                        pipe_s = None
+                        sent_req = False
+            assert b'HTTP/1.1 200 OK' in v6_reply and b'{"input_tokens":7}' in v6_reply, v6_reply
+            print('PASS mixed 6/7: old protocol-6 worker links to v7 coordinator and reaches claude.sock')
+        finally:
+            w6_conn.close()
     except Exception:
         print('--- coord.log ---\n' + (coord_log.read_text(errors='replace')[-4000:] if coord_log.exists() else ''), file=sys.stderr)
         print('--- worker.log ---\n' + (worker_log.read_text(errors='replace')[-4000:] if worker_log.exists() else ''), file=sys.stderr)
@@ -429,6 +513,338 @@ upstream = "http://127.0.0.1:{upstream.server_address[1]}"
             worker_stack.close()
         stop_coordinator(coord_proc)
         subprocess.run(['tmux', '-S', tmux, 'kill-server'], env=env, capture_output=True)
+        subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
+
+
+def ws_connect(host: str, port: int) -> tuple[socket.socket, bytearray]:
+    conn = socket.create_connection((host, port), timeout=15)
+    key = base64.b64encode(os.urandom(16)).decode()
+    conn.sendall((
+        f'GET /v1/worker HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n'
+        f'Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n'
+    ).encode())
+    head = bytearray()
+    while b'\r\n\r\n' not in head:
+        chunk = conn.recv(4096)
+        assert chunk, bytes(head)
+        head.extend(chunk)
+    raw = bytes(head)
+    hdr, rest = raw.split(b'\r\n\r\n', 1)
+    assert hdr.startswith(b'HTTP/1.1 101'), hdr
+    return conn, bytearray(rest)
+
+
+def ws_accept(conn: socket.socket) -> bytearray:
+    head = bytearray()
+    while b'\r\n\r\n' not in head:
+        chunk = conn.recv(4096)
+        assert chunk, 'EOF in websocket handshake'
+        head.extend(chunk)
+    hdr, rest = bytes(head).split(b'\r\n\r\n', 1)
+    ws_key = None
+    for line in hdr.decode('latin1').split('\r\n')[1:]:
+        if ':' in line:
+            k, v = line.split(':', 1)
+            if k.strip().lower() == 'sec-websocket-key':
+                ws_key = v.strip()
+    assert ws_key, hdr
+    accept = base64.b64encode(
+        hashlib.sha1((ws_key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()
+    ).decode()
+    conn.sendall((
+        'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
+        f'Connection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n'
+    ).encode())
+    return bytearray(rest)
+
+
+def ws_send(conn: socket.socket, text: str, masked: bool = False):
+    payload = text.encode()
+    n = len(payload)
+    mask_bit = 0x80 if masked else 0
+    if n < 126:
+        frame = bytearray([0x81, mask_bit | n])
+    elif n < 65536:
+        frame = bytearray([0x81, mask_bit | 126]) + struct.pack('!H', n)
+    else:
+        frame = bytearray([0x81, mask_bit | 127]) + struct.pack('!Q', n)
+    if masked:
+        mask = os.urandom(4)
+        frame.extend(mask)
+        frame.extend(bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+    else:
+        frame.extend(payload)
+    conn.sendall(bytes(frame))
+
+
+def ws_recv(conn: socket.socket, buf: bytearray, timeout: float = 15) -> dict:
+    conn.settimeout(timeout)
+
+    def read_exact(count: int) -> bytes:
+        while len(buf) < count:
+            chunk = conn.recv(65536)
+            assert chunk, 'WebSocket closed unexpectedly'
+            buf.extend(chunk)
+        taken = bytes(buf[:count])
+        del buf[:count]
+        return taken
+
+    while True:
+        b0, b1 = read_exact(2)
+        opcode = b0 & 0x0f
+        masked = (b1 & 0x80) != 0
+        length = b1 & 0x7f
+        if length == 126:
+            length = struct.unpack('!H', read_exact(2))[0]
+        elif length == 127:
+            length = struct.unpack('!Q', read_exact(8))[0]
+        mask = read_exact(4) if masked else b''
+        data = bytearray(read_exact(length))
+        if masked:
+            for i in range(length):
+                data[i] ^= mask[i % 4]
+        if opcode == 0x8:
+            raise EOFError('WebSocket close frame')
+        if opcode == 0x9:
+            # Pong back if needed; text control frames use opcode 0x1.
+            continue
+        if opcode == 0x1:
+            return json.loads(bytes(data).decode())
+
+
+def test_v7_worker_to_v6_coordinator(temp: Path):
+    seen_protocols: list[int] = []
+    seen_connects: list[dict] = []
+    worker_id = '0123456789abcdef'
+    token = 'v6-secret-token'
+    stop = threading.Event()
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(16)
+    port = srv.getsockname()[1]
+
+    def handle_ws(conn: socket.socket):
+        with conn:
+            buf = ws_accept(conn)
+            first = ws_recv(conn, buf)
+            if 'hello' not in first:
+                return
+            hello = first['hello']
+            proto = hello['protocol']
+            seen_protocols.append(proto)
+            if proto != 6:
+                ws_send(conn, json.dumps({
+                    'refused': {'error': f'This coordinator speaks link protocol 6, not {proto}'}
+                }))
+                return
+            ws_send(conn, json.dumps({
+                'welcome': {
+                    'worker_id': worker_id,
+                    'build': {'version': '0.6.0', 'build': 'v6'},
+                    'master': None,
+                    'proxies': {'claude': True, 'git': []},
+                }
+            }))
+            ws_send(conn, json.dumps({
+                'proxy_folders': {'folders': [{'target': 'host', 'sockets': ['claude.sock']}]}
+            }))
+            while not stop.is_set():
+                try:
+                    msg = ws_recv(conn, buf, timeout=0.5)
+                except socket.timeout:
+                    continue
+                except (EOFError, OSError):
+                    return
+                if 'ping' in msg:
+                    ws_send(conn, json.dumps({'pong': None}))
+                elif 'connect' in msg:
+                    seen_connects.append(msg['connect'])
+                    assert 'id' not in msg['connect'], f'v6 peer got id field: {msg}'
+                    s = msg['connect']['s']
+                    # Read client's HTTP request payload, then answer 200.
+                    while not stop.is_set():
+                        inner = ws_recv(conn, buf, timeout=5)
+                        if 'pipe' in inner and 'data' in inner['pipe'] and inner['pipe']['data'].get('s') == s:
+                            body = b'{"input_tokens":7}'
+                            resp = (
+                                b'HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n'
+                                + f'content-length: {len(body)}\r\nconnection: close\r\n\r\n'.encode()
+                                + body
+                            )
+                            ws_send(conn, json.dumps({
+                                'pipe': {'data': {'s': s, 'data': base64.b64encode(resp).decode()}}
+                            }))
+                            ws_send(conn, json.dumps({'pipe': {'eof': {'s': s}}}))
+                            break
+                elif 'resume_pipe' in msg:
+                    raise AssertionError(f'v7 worker sent resume_pipe to v6 coordinator: {msg}')
+
+    def serve_loop():
+        srv.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            threading.Thread(target=handle_ws, args=(conn,), daemon=True).start()
+
+    threading.Thread(target=serve_loop, daemon=True).start()
+    root = temp / 'v6'
+    state = root / 's'
+    config_dir = root / 'config/vendetta'
+    config_dir.mkdir(parents=True)
+    runtime = short_runtime('v6c-')
+    tmux = str(root / 'tmux.sock')
+    config = root / 'worker.toml'
+    config.write_text(owned_worker.tmux_table(tmux))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX', 'GIT_'))}
+    env.update(
+        XDG_STATE_HOME=str(state),
+        XDG_CONFIG_HOME=str(root / 'config'),
+        XDG_RUNTIME_DIR=str(runtime),
+        VENDETTA_CONFIG=str(config),
+        DISABLE_AUTOUPDATER='1',
+        VENDETTA_TEST_COORDINATOR_POLL_MS='200',
+        VENDETTA_TEST_CLAUDE_SOURCES_MS='200',
+    )
+    enr_dir = state / 'vendetta/coordinator'
+    enr_dir.mkdir(parents=True)
+    (enr_dir / 'enrollment.json').write_text(json.dumps({
+        'worker_id': worker_id,
+        'token': token,
+    }))
+    config.write_text(owned_worker.tmux_table(tmux) + f'\n[coordinator]\nurl = "http://127.0.0.1:{port}"\n')
+    log = root / 'worker.log'
+    try:
+        subprocess.run(['tmux', '-f', '/dev/null', '-S', tmux, 'new-session', '-d', '-s', 'v6'],
+                       env=env, check=True)
+        with owned_worker.worker(BINARY, tmux, config, env, log):
+            control = owned_worker.Control(env, 'v6-coord-test')
+            waiting.wait(lambda: control.call('coordinator_status')['state'] == 'linked',
+                         lambda: f'worker did not downgrade/link to v6 coordinator:\n{log.read_text()[-2000:]}',
+                         20)
+            sock_path = state / 'vendetta/coordinator/proxies/claude.sock'
+            waiting.wait(lambda: sock_path.exists() and count_tokens(sock_path) == 200,
+                         'v7 worker did not relay through v6 coordinator', 20)
+            assert seen_protocols[:2] == [7, 6], seen_protocols
+            assert seen_connects, 'no plain connect seen on v6 coordinator'
+            print('PASS mixed 6/7: v7 worker falls back cleanly to old v6 coordinator without resuming fields')
+    finally:
+        stop.set()
+        srv.close()
+        subprocess.run(['tmux', '-S', tmux, 'kill-server'], env=env, capture_output=True)
+        subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
+
+
+def test_grace_expiry_and_second_sigterm(temp: Path, upstream: Server, no_refresh: Path):
+    root = temp / 'gs'
+    repo = root / 'repo'
+    repo.mkdir(parents=True)
+    owned_worker.git_repo(repo)
+    state = root / 's'
+    runtime = short_runtime('vgs-')
+    creds = root / '.credentials.json'
+    proxy.credentials(creds, CLAUDE_TOKEN, int(time.time() * 1000) + 8 * 3600 * 1000)
+    tmux_socket = str(root / 'tmux.sock')
+    config = root / 'config.toml'
+    delay_flag = root / 'delay-successor'
+    gate_sock = root / 'gate.sock'
+    wrapper = root / 'proxy-wrap.sh'
+    wrapper.write_text(f'''#!/bin/sh
+if [ -e "{delay_flag}" ]; then
+    python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.recv(1)' "{gate_sock}"
+fi
+exec "{PROXY_BIN}" "$@"
+''')
+    wrapper.chmod(0o755)
+
+    def write_cfg(codex_bin: str):
+        config.write_text(
+            owned_worker.tmux_table(tmux_socket)
+            + f'''
+[sandboxes]
+prefix = "vendetta-test-grace-"
+
+[plugins.claude-proxy]
+command = ["{wrapper}"]
+credentials = "{creds}"
+claude = "{no_refresh}"
+upstream = "http://127.0.0.1:{upstream.server_address[1]}"
+codex_auth = "{root / 'no-codex.json'}"
+codex = "{codex_bin}"
+agy_auth = "{root / 'no-agy'}"
+agy = "/bin/false"
+'''
+        )
+
+    write_cfg('/bin/false')
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX'))}
+    env.update(
+        XDG_STATE_HOME=str(state),
+        XDG_RUNTIME_DIR=str(runtime),
+        VENDETTA_CONFIG=str(config),
+        DISABLE_AUTOUPDATER='1',
+        VENDETTA_TEST_PROXY_RESYNC_MS='200',
+        VENDETTA_TEST_HANDOVER_MS='200',
+        VENDETTA_TEST_PROXY_DRAIN_MS='60000',
+    )
+    owned_worker.sandbox_projects(env, {'fixture': repo})
+    sock_path = state / 'vendetta/sandboxes/fixture/claude/claude.sock'
+    log = root / 'worker.log'
+    subprocess.run(['tmux', '-f', '/dev/null', '-S', tmux_socket, 'new-session', '-d', '-s', 'gs', '-c', str(repo)],
+                   env=env, check=True)
+    gate_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    gate_srv.bind(str(gate_sock))
+    gate_srv.listen(4)
+    try:
+        with owned_worker.worker(BINARY, tmux_socket, config, env, log) as worker_proc:
+            waiting.wait(sock_path.exists, lambda: f'No proxy socket:\n{log.read_text()[-3000:]}', 30)
+            old_pid = waiting.wait(lambda: proxy_pids_of(worker_proc.pid), 'proxy pid not found', 15)[0]
+            orig_ino = sock_path.stat().st_ino
+
+            # 1) Delay successor past the 200 ms grace: old proxy must resume accepting so request succeeds.
+            delay_flag.write_text('hold')
+            write_cfg('/bin/true')
+            control = owned_worker.Control(env, 'grace-proxy')
+            control.call('config_reload', {})
+            held_conn, _ = gate_srv.accept()
+            # Request enters backlog during grace and completes as soon as old proxy resumes accepting.
+            assert count_tokens(sock_path) == 200
+            assert sock_path.stat().st_ino == orig_ino
+            # Now release delayed successor and verify late handover still completes cleanly.
+            delay_flag.unlink()
+            held_conn.sendall(b'x')
+            held_conn.close()
+            new_pid = waiting.wait(
+                lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
+                'delayed successor never took over',
+                15,
+            )[0]
+            assert sock_path.stat().st_ino == orig_ino, 'socket inode changed across late handover'
+            assert count_tokens(sock_path) == 200
+            print('PASS grace expiry: old proxy keeps serving until late successor takes over same socket')
+
+            # 2) Draining proxy with an unfinished stream exits promptly on second SIGTERM.
+            conn, buf, release = open_gated_stream(sock_path, 'second-sigterm')
+            write_cfg('/bin/false')
+            control.call('config_reload', {})
+            waiting.wait(
+                lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != new_pid],
+                'replacement proxy did not start',
+                15,
+            )
+            os.kill(new_pid, signal.SIGTERM)
+            waiting.wait(lambda: not Path(f'/proc/{new_pid}').exists(),
+                         'draining proxy ignored second SIGTERM', 5)
+            release.set()
+            conn.close()
+            print('PASS draining proxy exits promptly on second SIGTERM')
+    finally:
+        gate_srv.close()
+        subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], env=env, capture_output=True)
         subprocess.run(['rm', '-rf', str(runtime)], capture_output=True)
 
 
@@ -444,7 +860,9 @@ def main():
         no_refresh.chmod(0o755)
         try:
             test_proxy_restart_handover(temp, upstream, no_refresh)
+            test_grace_expiry_and_second_sigterm(temp, upstream, no_refresh)
             test_relay_pipe_handover(temp, upstream, no_refresh)
+            test_v7_worker_to_v6_coordinator(temp)
         finally:
             upstream.shutdown()
 
