@@ -369,9 +369,6 @@ impl Teams {
             if let Some(at) = value["deletes_ms"].as_i64() {
                 teams.deletes.insert(key.to_owned(), at);
             }
-            if let Some(at) = value["created_ms"].as_i64() {
-                teams.order.created.insert(key.to_owned(), at);
-            }
             if let Some(at) = value["bridge_stale_ms"].as_i64() {
                 teams.stale.insert(key.to_owned(), at);
             }

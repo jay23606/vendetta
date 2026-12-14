@@ -1,22 +1,20 @@
-//! Pins and the steady order: the list order every client shows (`docs/protocol.md`,
-//! List order), and pinning from the tree.
+//! Pins and the steady order: the list order the worker computes and every
+//! client shows as given (`docs/protocol.md`, List order), and pinning from
+//! the tree.
 
 use super::*;
 use vendetta_kit::tree::KitBand;
-use vendetta_protocol::rpc::teams::{AgentOrder, Pins, SetPin};
+use vendetta_protocol::rpc::teams::{GetListOrder, ListOrder, Pins, SetPin};
 
-/// The owner's pins and manual agent order, as `pins` and `agent_order` read,
-/// and when each conversation was created.
+/// The owner's pins, as `pins` reads them, and the worker's list order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Order {
     /// Pinned conversations, in the order pinned.
     pub(super) agents: Vec<String>,
     /// Pinned projects by name, in the owner's pin order.
     pub(super) projects: Vec<String>,
-    /// The manual agent order, by conversation.
-    pub(super) manual: Vec<String>,
-    /// When each listed conversation was created, by conversation.
-    pub(super) created: HashMap<String, i64>,
+    /// The worker's list order.
+    pub(super) list: ListOrder,
 }
 
 impl Order {
@@ -32,10 +30,10 @@ impl Order {
         self.projects = pins.projects;
     }
 
-    /// Takes `agent_order`'s reply; one that does not read changes nothing.
-    pub(super) fn read_manual(&mut self, reply: &serde_json::Value) {
-        if let Ok(order) = serde_json::from_value::<AgentOrder>(reply.clone()) {
-            self.manual = order.order;
+    /// Takes `list_order`'s reply; one that does not read changes nothing.
+    pub(super) fn read_list(&mut self, reply: &serde_json::Value) {
+        if let Ok(list) = serde_json::from_value::<ListOrder>(reply.clone()) {
+            self.list = list;
         }
     }
 
@@ -47,58 +45,181 @@ impl Order {
         self.projects.iter().position(|pinned| pinned == name)
     }
 
-    /// Where a conversation sorts within its group: those the manual order
-    /// does not hold first, newest created first, then those it holds, in it.
-    fn within(&self, keys: &[String]) -> (bool, i64) {
-        match keys
+    /// Where a project's section is in the list.
+    fn section(&self, name: &str) -> Option<usize> {
+        self.list
+            .sections
             .iter()
-            .filter_map(|key| self.manual.iter().position(|held| held == key))
-            .min()
-        {
-            Some(at) => (true, at as i64),
-            None => (
-                false,
-                -keys
+            .position(|section| section.project == name)
+    }
+
+    /// Where the list has a row of `keys` beneath a row of `parent`'s (at
+    /// the top, with none), by its place in the whole list; else any row of
+    /// theirs.
+    fn rank(&self, parent: &[String], keys: &[String]) -> Option<usize> {
+        let mut at = 0;
+        let mut anywhere = None;
+        for section in &self.list.sections {
+            let mut above: Vec<&str> = Vec::new();
+            for row in &section.rows {
+                above.truncate(row.depth as usize);
+                if keys.contains(&row.key) {
+                    let under = match above.last() {
+                        Some(manager) => parent.iter().any(|key| key == manager),
+                        None => parent.is_empty(),
+                    };
+                    if under {
+                        return Some(at);
+                    }
+                    anywhere.get_or_insert(at);
+                }
+                above.push(&row.key);
+                at += 1;
+            }
+        }
+        anywhere
+    }
+
+    /// Shows a pin at once, before the worker's list comes: pins it, and
+    /// moves a pinned agent's rows first among their siblings and a pinned
+    /// project's section after the other pinned ones.
+    pub(super) fn pin_now(&mut self, pin: &SetPin) {
+        match (&pin.agent, &pin.project) {
+            (Some(key), _) => {
+                self.agents.retain(|pinned| pinned != key);
+                if !pin.pinned {
+                    return;
+                }
+                self.agents.push(key.clone());
+                for section in &mut self.list.sections {
+                    let rows = &section.rows;
+                    let Some(at) = rows.iter().position(|row| &row.key == key) else {
+                        continue;
+                    };
+                    let places: Vec<(u32, ())> = rows.iter().map(|row| (row.depth, ())).collect();
+                    let moving: Vec<&str> = vendetta_list_order::siblings(&places, at)
+                        .into_iter()
+                        .map(|i| rows[i].key.as_str())
+                        .filter(|sibling| sibling != key)
+                        .collect();
+                    let moving: Vec<&str> = std::iter::once(key.as_str()).chain(moving).collect();
+                    let depths: Vec<u32> = rows.iter().map(|row| row.depth).collect();
+                    let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
+                    let order = vendetta_list_order::moved(&depths, &keys, &moving);
+                    section.rows = order.iter().map(|&i| section.rows[i].clone()).collect();
+                }
+            }
+            (None, Some(project)) => {
+                self.projects.retain(|pinned| pinned != project);
+                if !pin.pinned {
+                    return;
+                }
+                let at = match &pin.before {
+                    Some(before) => self.project_pin(before).unwrap_or(self.projects.len()),
+                    None => self.projects.len(),
+                };
+                self.projects.insert(at, project.clone());
+                let Some(from) = self.section(project) else {
+                    return;
+                };
+                let section = self.list.sections.remove(from);
+                let to = self
+                    .list
+                    .sections
                     .iter()
-                    .filter_map(|key| self.created.get(key))
-                    .max()
-                    .copied()
-                    .unwrap_or(0),
-            ),
+                    .position(|other| {
+                        other.project != vendetta_protocol::CHATS
+                            && self.project_pin(&other.project).is_none_or(|pin| pin > at)
+                    })
+                    .unwrap_or(self.list.sections.len());
+                self.list.sections.insert(to, section);
+            }
+            (None, None) => {}
         }
     }
 }
 
-/// A pin in flight: the worker's pins after it, or why it failed.
-pub(super) type PinOutcome = std::result::Result<(Pins, String), String>;
+/// A pin in flight: the worker's pins and list order after it, or why it
+/// failed and what was shown before it.
+pub(super) type PinOutcome =
+    std::result::Result<(Pins, Option<ListOrder>, String), (String, Order)>;
 
 /// A project's place among its peers in the steady order, after the Master
-/// and Chats: pinned ones in pin order, then the rest, the one whose newest
-/// conversation was created last first.
-pub(super) fn steady_projects(
-    order: &Order,
-    (name_a, newest_a): (&str, i64),
-    (name_b, newest_b): (&str, i64),
-) -> std::cmp::Ordering {
-    match (order.project_pin(name_a), order.project_pin(name_b)) {
+/// and Chats: the worker's list order; one the list does not hold (no agent
+/// listed) among the pinned ones by its pin, else after those it holds, by
+/// name.
+pub(super) fn steady_projects(order: &Order, a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (order.section(a), order.section(b)) {
         (Some(a), Some(b)) => a.cmp(&b),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => newest_b.cmp(&newest_a),
+        (listed_a, listed_b) => match (order.project_pin(a), order.project_pin(b)) {
+            (Some(pin_a), Some(pin_b)) => pin_a.cmp(&pin_b),
+            (Some(_), None) if listed_a.is_none() => Ordering::Less,
+            (None, Some(_)) if listed_b.is_none() => Ordering::Greater,
+            _ => match (listed_a, listed_b) {
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                _ => a.to_lowercase().cmp(&b.to_lowercase()),
+            },
+        },
     }
 }
 
 /// A row's place among its siblings in the steady order: the project file's
-/// row, then schedules, then agents in the kit's groups (pinned, declared,
-/// live, exited), a tab with no agent after the live ones, each group in the
-/// manual order.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// row, then schedules, then agents where the worker's list has them; one it
+/// does not (a project file's agent not running, a tab with no agent) by its
+/// group (pinned, declared, live, exited) among them, a tab with no agent
+/// after the live ones.
+#[derive(Clone, Debug)]
 struct Place {
     class: u8,
     band: KitBand,
     agentless: bool,
-    held: bool,
-    at: i64,
+    rank: Option<usize>,
+}
+
+/// Each place's sort key, `(class, rank, before or after it)`.
+fn sort_keys(places: &[Place]) -> Vec<(u8, usize, i8)> {
+    let listed: Vec<(usize, KitBand)> = places
+        .iter()
+        .filter_map(|place| Some((place.rank?, place.band)))
+        .collect();
+    let first = |keep: &dyn Fn(KitBand) -> bool| {
+        listed
+            .iter()
+            .filter(|(_, band)| keep(*band))
+            .map(|(rank, _)| *rank)
+            .min()
+    };
+    let last = |keep: &dyn Fn(KitBand) -> bool| {
+        listed
+            .iter()
+            .filter(|(_, band)| keep(*band))
+            .map(|(rank, _)| *rank)
+            .max()
+    };
+    places
+        .iter()
+        .map(|place| {
+            if place.class < 2 {
+                return (place.class, 0, 0);
+            }
+            if let Some(rank) = place.rank {
+                return (2, rank, 0);
+            }
+            let band = if place.agentless {
+                KitBand::Live
+            } else {
+                place.band
+            };
+            match (first(&|other| other > band), last(&|other| other <= band)) {
+                (_, Some(rank)) if place.agentless => (2, rank, 1),
+                (Some(rank), _) => (2, rank, -1),
+                (None, Some(rank)) => (2, rank, 1),
+                (None, None) => (2, usize::MAX, 0),
+            }
+        })
+        .collect()
 }
 
 impl App {
@@ -130,7 +251,7 @@ impl App {
             .any(|key| self.teams.order.agent_pinned(key))
     }
 
-    fn place(&self, row: &Row) -> Place {
+    fn place(&self, row: &Row, parent: &[String]) -> Place {
         let class = if row.key.starts_with(crate::project_file_ui::FILE_ROW_PREFIX) {
             0
         } else if row.key.starts_with("cron:") || row.key.ends_with(PAST_SCHEDULES) {
@@ -143,22 +264,16 @@ impl App {
                 class,
                 band: KitBand::default(),
                 agentless: false,
-                held: false,
-                at: 0,
+                rank: None,
             };
         }
         let keys = self.row_keys(row);
-        let order = &self.teams.order;
         let placeholder = self.placeholder(row).is_some();
-        let band = self.row_band(row, &keys);
-        let agentless = keys.is_empty() && !placeholder && row.archive.is_none();
-        let (held, at) = order.within(&keys);
         Place {
             class,
-            band,
-            agentless,
-            held,
-            at,
+            band: self.row_band(row, &keys),
+            agentless: keys.is_empty() && !placeholder && row.archive.is_none(),
+            rank: self.teams.order.rank(parent, &keys),
         }
     }
 
@@ -179,8 +294,9 @@ impl App {
 
     /// A project's rows in the steady order, at every level: its top rows,
     /// and each agent's members beneath it. A tab of several panes keeps its
-    /// panes' order.
-    pub(super) fn steady(&self, rows: Vec<Row>, parent: &str) -> Vec<Row> {
+    /// panes' order. `parent` is the row they are beneath; `keys`, its
+    /// conversations, none for a project's top rows.
+    pub(super) fn steady(&self, rows: Vec<Row>, parent: &str, keys: &[String]) -> Vec<Row> {
         let mut units: Vec<Vec<Row>> = Vec::new();
         for row in rows {
             match units.last_mut() {
@@ -198,16 +314,21 @@ impl App {
                         // A tab's panes stay in order; those beneath them sort.
                         self.steady_each(beneath, &head.key)
                     } else {
-                        self.steady(beneath, &head.key)
+                        self.steady(beneath, &head.key, &self.row_keys(head))
                     };
                     unit.extend(beneath);
                 }
                 unit
             })
             .collect();
-        let mut units = units;
-        units.sort_by_cached_key(|unit| self.place(&unit[0]));
-        units.into_iter().flatten().collect()
+        let places: Vec<Place> = units
+            .iter()
+            .map(|unit| self.place(&unit[0], keys))
+            .collect();
+        let mut sorted: Vec<((u8, usize, i8), Vec<Row>)> =
+            sort_keys(&places).into_iter().zip(units).collect();
+        sorted.sort_by_key(|(key, _)| *key);
+        sorted.into_iter().flat_map(|(_, unit)| unit).collect()
     }
 
     /// `rows`, beneath `parent`, in their order, each row's own beneath it
@@ -220,9 +341,9 @@ impl App {
                 return;
             }
             let beneath = unit.split_off(1);
-            let key = unit[0].key.clone();
+            let (key, keys) = (unit[0].key.clone(), self.row_keys(&unit[0]));
             out.append(unit);
-            out.extend(self.steady(beneath, &key));
+            out.extend(self.steady(beneath, &key, &keys));
         };
         for row in rows {
             if row.parent.as_deref() == Some(parent) {
@@ -232,14 +353,6 @@ impl App {
         }
         flush(&mut unit, &mut out);
         out
-    }
-
-    /// The newest a conversation of these was created.
-    pub(super) fn newest_created<'a>(&self, keys: impl Iterator<Item = &'a str>) -> i64 {
-        keys.filter_map(|key| self.teams.order.created.get(key))
-            .max()
-            .copied()
-            .unwrap_or(0)
     }
 
     /// The pin key: pins the selected agent or project, or unpins it.
@@ -310,6 +423,10 @@ impl App {
     fn send_pin(&mut self, socket: &std::path::Path, pin: SetPin, name: &str) {
         let on = pin.pinned;
         self.notice = if on { "Pinning…" } else { "Unpinning…" }.into();
+        // Shown at once; the worker's list after it replaces this.
+        let before = self.teams.order.clone();
+        self.teams.order.pin_now(&pin);
+        self.rebuild();
         let socket = socket.to_path_buf();
         let said = format!(
             "{} {}.",
@@ -318,9 +435,13 @@ impl App {
         );
         self.pinning = Some(crate::background(move || {
             crate::server::shared(&socket)
-                .and_then(|server| server.request(&pin))
-                .map(|reply| (reply, said))
-                .map_err(|error| format!("Pin failed: {error:#}"))
+                .and_then(|server| {
+                    let reply = server.request(&pin)?;
+                    // The list it changed, which the worker reads once it answered.
+                    let list = server.request(&GetListOrder {}).ok();
+                    Ok((reply, list, said))
+                })
+                .map_err(|error| (format!("Pin failed: {error:#}"), before))
         }));
     }
 
@@ -331,13 +452,20 @@ impl App {
         };
         self.pinning = None;
         match outcome {
-            Ok((reply, said)) => {
+            Ok((reply, list, said)) => {
                 self.notice = said;
-                // The worker's `pins` event confirms it; show it now.
+                // The worker's events confirm it; show it now.
                 self.teams.order.set_pins(reply);
+                if let Some(list) = list {
+                    self.teams.order.list = list;
+                }
                 self.rebuild();
             }
-            Err(error) => self.error = error,
+            Err((error, before)) => {
+                self.error = error;
+                self.teams.order = before;
+                self.rebuild();
+            }
         }
     }
 }

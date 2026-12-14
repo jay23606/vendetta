@@ -1,5 +1,5 @@
-//! The steady order and pinning: a project's agents pinned, declared, live,
-//! exited, each in the manual order; projects pinned, then the newest.
+//! The steady order and pinning: the worker's list order as given, and what
+//! the list does not hold placed among it.
 use super::flow_tests::Flow;
 use super::tests::{archived, rendered, row_of, team_fixture, tracked_panes, tree};
 use super::*;
@@ -7,8 +7,8 @@ use crate::terminal::tests::panes;
 use serde_json::json;
 
 /// One project of five single-pane tabs, agents A–E (pids 501–505, created
-/// 1–5), and an exited conversation; C and A in the manual order, in that
-/// order; D declared.
+/// 1–5), and an exited conversation; D declared, E pinned; the worker's list
+/// in an order no sort of the chooser's makes.
 fn steady_fixture(layout: crate::chooser_layout::Layout) -> App {
     let mut app = App::new(Config {
         view: View::All,
@@ -46,10 +46,26 @@ fn steady_fixture(layout: crate::chooser_layout::Layout) -> App {
     exited.tab = "9: old".into();
     app.history.push(exited);
     app.teams = Teams::listed(&listed, &[]);
-    app.teams.order.manual = vec!["k-503".into(), "k-501".into()];
+    let exited = app.conversation(&app.history[0]);
+    app.teams.order.list = list(&[(
+        "project",
+        &["k-503", "k-505", "k-501", &exited, "k-502", "k-504"],
+    )]);
     app.teams.order.agents = vec!["k-505".into()];
     app.rebuild();
     app
+}
+
+/// A list order of `sections`, each a project's top-level rows by key.
+fn list(sections: &[(&str, &[&str])]) -> vendetta_protocol::rpc::teams::ListOrder {
+    serde_json::from_value(json!({"sections": sections
+        .iter()
+        .map(|(project, keys)| json!({"project": project, "rows": keys
+            .iter()
+            .map(|key| json!({"key": key, "depth": 0, "band": "live"}))
+            .collect::<Vec<_>>()}))
+        .collect::<Vec<_>>()}))
+    .unwrap()
 }
 
 /// The titles of the project's rows beneath its header, in order.
@@ -75,7 +91,7 @@ fn agent_titles(app: &App) -> Vec<String> {
 }
 
 #[test]
-fn a_projects_agents_list_pinned_declared_live_exited_each_in_the_manual_order() {
+fn a_projects_agents_show_the_workers_list_as_given() {
     for layout in [
         crate::chooser_layout::Layout::tree(),
         crate::chooser_layout::Layout::default(),
@@ -85,8 +101,7 @@ fn a_projects_agents_list_pinned_declared_live_exited_each_in_the_manual_order()
             app.selected = row_of(&app, "project");
             app.branch(true);
         }
-        // Live: B, which the manual order does not hold, first; then C, A.
-        assert_eq!(agent_titles(&app), ["E", "D", "B", "C", "A", "exited"]);
+        assert_eq!(agent_titles(&app), ["C", "E", "A", "exited", "B", "D"]);
         // Nothing an agent does moves it: a reply, a state, activity.
         for pane in &mut app.panes {
             pane.activity += 100;
@@ -95,36 +110,58 @@ fn a_projects_agents_list_pinned_declared_live_exited_each_in_the_manual_order()
         app.panes[0].agents[0].updated_ms = 9_999;
         app.panes[1].agents[0].state = State::Approval;
         app.rebuild();
-        assert_eq!(agent_titles(&app), ["E", "D", "B", "C", "A", "exited"]);
-        // Unpinned, E is live and newest of the unordered ones.
-        app.teams.order.agents.clear();
-        app.rebuild();
-        assert_eq!(agent_titles(&app), ["D", "E", "B", "C", "A", "exited"]);
-        // Pinned while exited, a conversation stays in the pinned group.
+        assert_eq!(agent_titles(&app), ["C", "E", "A", "exited", "B", "D"]);
+        // One the list does not hold goes by its group: the declared D
+        // before the first live row, as no pinned row is above it.
         let exited = app.conversation(&app.history[0]);
-        app.teams.order.agents = vec![exited];
+        app.teams.order.list = list(&[("project", &["k-503", "k-505", "k-501", &exited, "k-502"])]);
         app.rebuild();
-        assert_eq!(agent_titles(&app), ["exited", "D", "E", "B", "C", "A"]);
+        assert_eq!(agent_titles(&app), ["D", "C", "E", "A", "exited", "B"]);
     }
 }
 
 #[test]
-fn pinning_lifts_a_member_only_among_its_teams() {
+fn members_follow_the_list_beneath_their_manager_and_a_pin_lifts_one_at_once() {
     let mut app = team_fixture();
-    // Fix A, the member in Lead's project, is listed beneath Lead.
     let lead = row_of(&app, "Lead");
-    let member = row_of(&app, "Fix A");
-    assert_eq!(app.rows[member].parent.as_ref(), Some(&app.rows[lead].key));
-    app.teams.order.agents = vec!["k-201".into()];
+    let section = app.rows[..lead]
+        .iter()
+        .rev()
+        .find(|row| row.kind == Kind::Session)
+        .map(|row| row.label.clone())
+        .unwrap();
+    let row = |key: &str, depth: u32| json!({"key": key, "depth": depth, "band": "live"});
+    app.teams.order.list = serde_json::from_value(json!({"sections": [{"project": section,
+        "rows": [row("k-200", 0), row("k-202", 1), row("k-201", 1)]}]}))
+    .unwrap();
     app.rebuild();
-    let lead = row_of(&app, "Lead");
-    let member = row_of(&app, "Fix A");
-    assert_eq!(member, lead + 1);
-    assert_eq!(app.rows[member].parent.as_ref(), Some(&app.rows[lead].key));
+    let beneath = |app: &App| -> Vec<String> {
+        let lead = row_of(app, "Lead");
+        app.rows[lead + 1..]
+            .iter()
+            .take_while(|row| row.parent.as_ref() == Some(&app.rows[lead].key))
+            .map(|row| row.label.clone())
+            .collect()
+    };
+    let titles = beneath(&app);
+    assert!(titles.len() == 2, "{titles:?}");
+    assert!(titles[0].contains("Fix B"), "{titles:?}");
+    // Pinning shows at once: the pinned member first among its siblings.
+    app.teams
+        .order
+        .pin_now(&vendetta_protocol::rpc::teams::SetPin {
+            agent: Some("k-201".into()),
+            pinned: true,
+            ..Default::default()
+        });
+    app.rebuild();
+    let titles = beneath(&app);
+    assert!(titles[0].contains("Fix A"), "{titles:?}");
+    assert!(app.teams.order.agent_pinned("k-201"));
 }
 
 #[test]
-fn projects_list_master_chats_pinned_then_the_newest() {
+fn projects_follow_the_list_then_pinned_and_named_ones_it_lacks() {
     let mut app = App::new(Config {
         view: View::All,
         expand: Expand::Sessions,
@@ -132,6 +169,7 @@ fn projects_list_master_chats_pinned_then_the_newest() {
     });
     let mut fixture = tracked_panes();
     let mut listed = Vec::new();
+    let mut keys = Vec::new();
     for (i, name) in ["alpha", "beta", "gamma"].into_iter().enumerate() {
         fixture[i].session = format!("${i}");
         fixture[i].session_name = name.into();
@@ -139,11 +177,18 @@ fn projects_list_master_chats_pinned_then_the_newest() {
         // Activity no longer orders them.
         fixture[i].activity = 10 - i as u64;
         let pid = fixture[i].pid;
+        keys.push(format!("k-{pid}"));
         listed.push(json!({"provider": "codex", "pid": pid,
             "conversation_key": format!("k-{pid}"), "created_ms": 100 * (i + 1)}));
     }
     app.panes = fixture;
     app.teams = Teams::listed(&listed, &[]);
+    // Neither by name, nor newest, nor activity: as the worker lists them.
+    app.teams.order.list = list(&[
+        ("beta", &[&keys[1]]),
+        ("alpha", &[&keys[0]]),
+        ("gamma", &[&keys[2]]),
+    ]);
     app.rebuild();
     let headers = |app: &App| -> Vec<String> {
         app.rows
@@ -152,12 +197,9 @@ fn projects_list_master_chats_pinned_then_the_newest() {
             .map(|row| row.label.clone())
             .collect()
     };
-    // The newest created first.
-    assert_eq!(headers(&app), ["gamma", "beta", "alpha"]);
-    app.teams.order.projects = vec!["alpha".into(), "beta".into()];
-    app.rebuild();
-    assert_eq!(headers(&app), ["alpha", "beta", "gamma"]);
+    assert_eq!(headers(&app), ["beta", "alpha", "gamma"]);
     // A pin's mark shows on the project's row.
+    app.teams.order.projects = vec!["alpha".into()];
     let pin = app.icons.get(Icon::Pinned).to_owned();
     let screen = rendered(&mut app, 120, 30);
     let line = |name: &str| {
@@ -169,7 +211,9 @@ fn projects_list_master_chats_pinned_then_the_newest() {
     };
     assert!(line("alpha").contains(&pin), "{screen}");
     assert!(!line("gamma").contains(&pin), "{screen}");
-    // Unpinned, a project returns to its place.
+    // Projects the list lacks: a pinned one before those it holds, the rest
+    // after them by name.
+    app.teams.order.list = list(&[("gamma", &[&keys[2]])]);
     app.teams.order.projects = vec!["beta".into()];
     app.rebuild();
     assert_eq!(headers(&app), ["beta", "gamma", "alpha"]);
@@ -207,9 +251,14 @@ fn star_pins_and_unpins_the_selected_agent_and_project_through_the_worker() {
     let flow = Flow::new();
     let mut app = team_fixture();
     let pin = app.icons.get(Icon::Pinned).to_owned();
-    // An agent: pinned, its mark shown.
+    // An agent: pinned, its mark shown, and the worker's list after it shown
+    // as given.
     flow.worker
         .reply("set_pin", json!({"agents": ["k-202"], "projects": []}));
+    flow.worker.reply(
+        "list_order",
+        json!({"sections": [{"project": "other", "rows": [{"key": "k-202", "depth": 0, "band": "pinned"}]}]}),
+    );
     app.selected = row_of(&app, "Fix B");
     flow.key(&mut app, KeyCode::Char('*'));
     settle_pin(&mut app);
@@ -219,6 +268,7 @@ fn star_pins_and_unpins_the_selected_agent_and_project_through_the_worker() {
         vec![json!({"agent": "k-202", "pinned": true})]
     );
     assert_eq!(app.notice, "Pinned Fix B.");
+    assert_eq!(app.teams.order.list.sections[0].rows[0].key, "k-202");
     let screen = rendered(&mut app, 120, 30);
     let line = |screen: &str, name: &str| {
         screen
@@ -255,7 +305,7 @@ fn star_pins_and_unpins_the_selected_agent_and_project_through_the_worker() {
         json!({"project": "other", "pinned": true})
     );
     assert_eq!(app.teams.order.projects, ["other"]);
-    // The worker's refusal is said; nothing changes.
+    // The worker's refusal is said; what showed before it comes back.
     flow.worker
         .answer("set_pin", |_| Err("too many pins".into()));
     app.selected = row_of(&app, "Lead");
@@ -263,6 +313,7 @@ fn star_pins_and_unpins_the_selected_agent_and_project_through_the_worker() {
     settle_pin(&mut app);
     assert!(app.error.contains("too many pins"), "{}", app.error);
     assert_eq!(app.teams.order.projects, ["other"]);
+    assert!(!app.teams.order.agent_pinned("k-200"));
 }
 
 #[test]

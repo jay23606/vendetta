@@ -165,7 +165,7 @@ pub fn run(
                             projects: read.raw.projects.clone(),
                             sandboxes: read.raw.sandboxes.clone(),
                             pins: read.raw.pins.clone(),
-                            order: read.raw.order.clone(),
+                            list: read.raw.list.clone(),
                         });
                         let unplaced = place_agents(&mut panes, &read.listed);
                         Ok((
@@ -1131,7 +1131,7 @@ struct WorkerRead {
 }
 
 /// The worker's replies as it gave them: agents, history, project files,
-/// projects, sandboxes, pins, and the manual order.
+/// projects, sandboxes, pins, and the list order.
 #[derive(Clone, Default)]
 struct Replies {
     agents: Vec<serde_json::Value>,
@@ -1140,7 +1140,7 @@ struct Replies {
     projects: Option<serde_json::Value>,
     sandboxes: Option<serde_json::Value>,
     pins: Option<serde_json::Value>,
-    order: Option<serde_json::Value>,
+    list: Option<serde_json::Value>,
 }
 
 impl WorkerRead {
@@ -1153,7 +1153,7 @@ impl WorkerRead {
             projects,
             sandboxes: sandboxes_listed,
             pins,
-            order,
+            list,
         } = raw.clone();
         let (mut listed, mut recorded) = (agents, entries);
         let mut sandboxes = crate::sandboxes_ui::assign(&mut listed);
@@ -1173,8 +1173,8 @@ impl WorkerRead {
         if let Some(reply) = &pins {
             teams.order.read_pins(reply);
         }
-        if let Some(reply) = &order {
-            teams.order.read_manual(reply);
+        if let Some(reply) = &list {
+            teams.order.read_list(reply);
         }
         if let Some(listing) = &projects {
             teams.set_projects(
@@ -1217,11 +1217,11 @@ struct Snapshot {
     /// `list_sandboxes`, for the sandbox projects with no agents.
     #[serde(default)]
     sandboxes: Option<serde_json::Value>,
-    /// `pins` and `agent_order`, so the first draw is in their order.
+    /// `pins` and `list_order`, so the first draw is in the worker's order.
     #[serde(default)]
     pins: Option<serde_json::Value>,
     #[serde(default)]
-    order: Option<serde_json::Value>,
+    list: Option<serde_json::Value>,
 }
 
 impl Snapshot {
@@ -1263,7 +1263,7 @@ impl Snapshot {
             projects: self.projects.clone(),
             sandboxes: self.sandboxes.clone(),
             pins: self.pins.clone(),
-            order: self.order.clone(),
+            list: self.list.clone(),
         })
     }
 }
@@ -1282,7 +1282,7 @@ fn read_worker(
     let mut watcher: Option<crate::server::Server> = None;
     // The replies as the worker gave them; each read assigns sandboxes anew.
     // A reply that does not come keeps the last: project files, projects,
-    // sandboxes, pins, and the manual order.
+    // sandboxes, pins, and the list order.
     let mut raw = Replies::default();
     let mut files_error: Option<String> = None;
     let mut read_at: Option<Instant> = None;
@@ -1298,7 +1298,7 @@ fn read_worker(
         raw.files = snapshot.files;
         raw.sandboxes = snapshot.sandboxes;
         raw.pins = snapshot.pins;
-        raw.order = snapshot.order;
+        raw.list = snapshot.list;
     }
     // Tests hold the first read back to see what draws before it.
     if let Some(delay) = std::env::var("VENDETTA_TEST_CHOOSER_READ_MS")
@@ -1332,7 +1332,7 @@ fn read_worker(
                         vendetta_protocol::Topic::Projects,
                         vendetta_protocol::Topic::Sandboxes,
                         vendetta_protocol::Topic::Harnesses,
-                        vendetta_protocol::Topic::Order,
+                        vendetta_protocol::Topic::ListOrder,
                         vendetta_protocol::Topic::Pins,
                         vendetta_protocol::Topic::Resync,
                     ],
@@ -1375,13 +1375,13 @@ fn read_worker(
                         .filter(|name| !name.is_empty())
                         .map(str::to_owned);
                 }
-                // Pins and the manual order before the agents, which they
+                // Pins and the list order before the agents, which they
                 // order; a worker that cannot say keeps the last.
                 if let Ok(reply) = connection.call("pins", serde_json::json!({})) {
                     raw.pins = Some(reply);
                 }
-                if let Ok(reply) = connection.call("agent_order", serde_json::json!({})) {
-                    raw.order = Some(reply);
+                if let Ok(reply) = connection.call("list_order", serde_json::json!({})) {
+                    raw.list = Some(reply);
                 }
                 let listed = connection.call("list_agents", serde_json::json!({}))?;
                 raw.agents = listed["agents"].as_array().cloned().unwrap_or_default();
