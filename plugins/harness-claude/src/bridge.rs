@@ -273,6 +273,9 @@ enum Settlement {
     /// A Send now interrupt left unsent: the prompts it was for already
     /// joined the running turn, which goes on with them.
     Taken,
+    /// A Send now interrupt left unsent: its prompt still waits, but the
+    /// running turn took an earlier one, so it goes when that turn ends.
+    AfterTurn,
 }
 #[derive(Deserialize)]
 struct Settle {
@@ -329,6 +332,9 @@ enum Operation {
         /// Send now: only while a prompt the Mod holds still waits.
         #[serde(default)]
         held: bool,
+        /// Send now's prompt, by the command id the Mod accepted it under.
+        #[serde(default)]
+        prompt: Option<String>,
     },
     Approve {
         approval_id: String,
@@ -1010,11 +1016,15 @@ impl Host {
                     Settlement::Invalid => "invalid_answer",
                     Settlement::Terminal => "terminal_prompt",
                     Settlement::Taken => "taken",
+                    Settlement::AfterTurn => "after_turn",
                     _ => "uncertain",
                 });
                 response["rejected"] = json!(matches!(
                     status,
-                    Settlement::Rejected | Settlement::Invalid | Settlement::Taken
+                    Settlement::Rejected
+                        | Settlement::Invalid
+                        | Settlement::Taken
+                        | Settlement::AfterTurn
                 ));
             }
             // Plain text only, bounded; the worker shows it in the chat.
@@ -1667,7 +1677,7 @@ impl Host {
                     json!({"op":"answer","question_id":question_id,"answers":answers,"cancel":cancel}),
                 ))
             }
-            Operation::Interrupt { held } => {
+            Operation::Interrupt { held, prompt } => {
                 // The Mod repeats these guards and aborts only the main loop's turn.
                 ensure!(
                     self.fresh()
@@ -1678,11 +1688,19 @@ impl Host {
                             .is_some_and(|s| s.state == State::Running && s.question.is_none()),
                     "Interrupt unavailable"
                 );
-                Ok(Some(if held {
-                    json!({"op":"interrupt","held":true})
-                } else {
-                    json!({"op":"interrupt"})
-                }))
+                ensure!(prompt.is_none() || held, "Only Send now names its prompt");
+                let mut command = json!({"op":"interrupt"});
+                if held {
+                    command["held"] = json!(true);
+                }
+                if let Some(prompt) = prompt {
+                    ensure!(
+                        prompt.len() == 32 && prompt.bytes().all(|b| b.is_ascii_hexdigit()),
+                        "Invalid prompt id"
+                    );
+                    command["prompt"] = json!(prompt);
+                }
+                Ok(Some(command))
             }
             Operation::Approve { approval_id, allow } => {
                 // The Mod repeats these guards against its own open dialog.

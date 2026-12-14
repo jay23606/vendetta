@@ -535,7 +535,7 @@ fn interrupt_needs_a_running_turn_without_a_question() {
         let request = External {
             v: 1,
             identity: host.identity.clone(),
-            op: Operation::Interrupt { held },
+            op: Operation::Interrupt { held, prompt: None },
         };
         host.operation(request, &mut host.response())
     };
@@ -552,7 +552,27 @@ fn interrupt_needs_a_running_turn_without_a_question() {
         json!({"v":1,"identity":host.identity,"op":"interrupt","held":true}),
     )
     .unwrap();
-    assert!(matches!(parsed.op, Operation::Interrupt { held: true }));
+    assert!(matches!(
+        parsed.op,
+        Operation::Interrupt {
+            held: true,
+            prompt: None
+        }
+    ));
+    // Send now names its prompt, so the Mod tells it from one the turn took.
+    let prompt = "0123456789abcdef0123456789abcdef";
+    let named = External {
+        v: 1,
+        identity: host.identity.clone(),
+        op: Operation::Interrupt {
+            held: true,
+            prompt: Some(prompt.into()),
+        },
+    };
+    assert_eq!(
+        host.operation(named, &mut host.response()).unwrap(),
+        Some(json!({"op":"interrupt","held":true,"prompt":prompt}))
+    );
     host.snapshot.as_mut().unwrap().state = State::Input;
     assert!(interrupt(&host).is_err(), "a question is open");
     host.snapshot.as_mut().unwrap().state = State::Approval;
@@ -858,27 +878,32 @@ fn http_rejects_ambiguous_framing() {
     }
 }
 #[test]
-fn a_send_now_whose_prompts_the_turn_took_is_refused_as_taken() {
-    let mut host = host();
-    let (stream, client) = UnixStream::pair().unwrap();
-    host.pending = Some(Pending {
-        id: "0123456789abcdef0123456789abcdef".into(),
-        session_id: "session".into(),
-        command: None,
-        stream,
-        deadline: Instant::now() + COMMAND_TIME,
-        dispatched: true,
-        queued: None,
-        submit: false,
-    });
-    host.control("/settle", br#"{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"taken"}"#).unwrap();
-    assert!(host.pending.is_none());
-    let mut reply = String::new();
-    std::io::BufRead::read_line(&mut std::io::BufReader::new(client), &mut reply).unwrap();
-    let reply: Value = serde_json::from_str(&reply).unwrap();
-    assert_eq!(reply["ok"], false);
-    assert_eq!(reply["rejected"], true, "nothing was interrupted");
-    assert_eq!(reply["error"], "taken");
+fn a_send_now_the_turn_does_not_stop_for_is_refused_with_why() {
+    for status in ["taken", "after_turn"] {
+        let mut host = host();
+        let (stream, client) = UnixStream::pair().unwrap();
+        host.pending = Some(Pending {
+            id: "0123456789abcdef0123456789abcdef".into(),
+            session_id: "session".into(),
+            command: None,
+            stream,
+            deadline: Instant::now() + COMMAND_TIME,
+            dispatched: true,
+            queued: None,
+            submit: false,
+        });
+        let settle = format!(
+            r#"{{"v":1,"id":"0123456789abcdef0123456789abcdef","session_id":"session","status":"{status}"}}"#
+        );
+        host.control("/settle", settle.as_bytes()).unwrap();
+        assert!(host.pending.is_none());
+        let mut reply = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(client), &mut reply).unwrap();
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["rejected"], true, "nothing was interrupted");
+        assert_eq!(reply["error"], status);
+    }
 }
 #[test]
 fn a_command_waiting_on_a_terminal_dialog_is_told_and_inspected_as_one() {

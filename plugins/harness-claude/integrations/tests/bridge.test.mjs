@@ -1693,6 +1693,25 @@ test('Send now interrupts only while a prompt is still held: one that joined the
     assert.deepEqual(held.value().map(({ text }) => text), ['/compact']);
   }
 
+  // Send now names its message: A joined the turn, B came after and is
+  // held. Pressed on B, the turn goes on and B waits for its end, said so;
+  // pressed on A, it was taken.
+  {
+    const { bridge, $, calls } = fixture();
+    const held = storeOf([heldOf(5, 'A')]);
+    $.held = held.held;
+    $.turn = { abort: async () => { throw new Error('nothing is aborted'); } };
+    running(bridge, $);
+    await bridge.deliverHeld($, row, async e => e);
+    const store = await held.held.get();
+    await held.held.set([heldOf(6, 'B')], store.version);
+    await bridge.dispatch($, { ...sendNow, prompt: heldOf(6).id }, bridge.socket);
+    await bridge.dispatch($, { ...sendNow, prompt: heldOf(5).id }, bridge.socket);
+    assert.deepEqual(settled(calls), ['after_turn', 'taken']);
+    assert.equal(bridge.refusesCall({ tool_use_id: 'next' }), null, 'the turn goes on');
+    assert.deepEqual(held.value().map(({ text }) => text), ['B']);
+  }
+
   // Still held: the turn stops, and the prompt runs as the next one.
   {
     const { bridge, $, calls } = fixture();
@@ -1701,7 +1720,7 @@ test('Send now interrupts only while a prompt is still held: one that joined the
     const aborts = [];
     $.turn = { abort: async args => { aborts.push(args); bridge.currentTurn = null; } };
     running(bridge, $);
-    await bridge.dispatch($, sendNow, bridge.socket);
+    await bridge.dispatch($, { ...sendNow, prompt: heldOf(2).id }, bridge.socket);
     assert.deepEqual(aborts, [{ turnId: 'turn' }]);
     assert.deepEqual(settled(calls), ['accepted']);
     assert.deepEqual(held.value().map(({ text }) => text), ['send this now']);

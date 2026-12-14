@@ -148,13 +148,13 @@ impl Router {
     /// untouched.
     pub(super) fn send_now(&mut self, update: &Incoming) -> Result<()> {
         let callback = update.callback.as_ref().context("Missing Send now press")?;
-        if self
+        let Some(prompt) = self
             .waiting_prompt(&update.destination, &callback.message_id)
-            .is_none()
-        {
+            .map(str::to_owned)
+        else {
             self.callback_refusal(update, "That message is no longer waiting.");
             return Ok(());
-        }
+        };
         let Some(index) = self.state.topics.iter().position(|topic| {
             topic.destination.as_ref() == Some(&update.destination) && !topic.deleted
         }) else {
@@ -196,13 +196,19 @@ impl Router {
             );
             return Ok(());
         }
-        match self.interrupt_turn(index, update.sequence, &agent, true) {
+        match self.interrupt_turn(index, update.sequence, &agent, Some(&prompt)) {
             Ok(()) => self.callback_notice(update, "Stopping the turn: your message goes next."),
             // It joined the turn between the press and the interrupt: stopping
             // that turn would leave it unanswered.
             Err(error) if error.is::<super::Taken>() => self.callback_notice(
                 update,
                 "The agent already has your message in this turn; it goes on with it.",
+            ),
+            // An earlier one joined this turn: stopping it would leave that
+            // one unanswered, so this one waits for the turn's end.
+            Err(error) if error.is::<super::AfterTurn>() => self.callback_notice(
+                update,
+                "This turn already took an earlier message; this one goes when it ends.",
             ),
             Err(_) => self.callback_refusal(
                 update,

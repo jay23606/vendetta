@@ -690,29 +690,40 @@ fn send_now_stops_the_turn_for_a_waiting_prompt_only() {
 /// minutes).
 #[test]
 fn send_now_leaves_running_the_turn_that_already_took_the_message() {
-    let (_directory, harness, mut router) = platform_fixture("running", true);
-    router.tick().unwrap();
-    let destination = router.state.topics[0].destination.clone().unwrap();
-    harness.lock().input_receipt =
-        Some(json!({"id":"live-a","submitted":true,"prompt":"p1","delivery":"waiting"}));
-    harness.lock().prompts = vec![json!({"prompt":"p1","delivery":"waiting"})];
-    update(&mut router, &harness, 42, "waiting prompt", false);
-    router.tick().unwrap();
-    harness.lock().taken_interrupt = true;
-    send_now(&harness, 43, destination, "owner-message-42");
-    router.tick().unwrap();
-    let asked: Vec<Value> = harness
-        .lock()
-        .calls
-        .iter()
-        .filter(|(name, _)| name == "interrupt_agent")
-        .map(|(_, args)| args.clone())
-        .collect();
-    assert_eq!(asked, [json!({"id":"live-a","held":true})]);
-    assert!(told(&harness, "already has your message"));
-    assert!(!told(&harness, "your message goes next"));
-    // Nothing is left unresolved: the chat goes on as before.
-    assert!(router.state.topics[0].pending.is_none());
+    // The pressed message joined the turn; or an earlier one did, and the
+    // pressed one still waits for the turn's end.
+    for (reason, said) in [
+        ("taken", "already has your message"),
+        (
+            "after_turn",
+            "already took an earlier message; this one goes when it ends",
+        ),
+    ] {
+        let (_directory, harness, mut router) = platform_fixture("running", true);
+        router.tick().unwrap();
+        let destination = router.state.topics[0].destination.clone().unwrap();
+        harness.lock().input_receipt =
+            Some(json!({"id":"live-a","submitted":true,"prompt":"p1","delivery":"waiting"}));
+        harness.lock().prompts = vec![json!({"prompt":"p1","delivery":"waiting"})];
+        update(&mut router, &harness, 42, "waiting prompt", false);
+        router.tick().unwrap();
+        harness.lock().send_now_refused = Some(reason);
+        send_now(&harness, 43, destination, "owner-message-42");
+        router.tick().unwrap();
+        let asked: Vec<Value> = harness
+            .lock()
+            .calls
+            .iter()
+            .filter(|(name, _)| name == "interrupt_agent")
+            .map(|(_, args)| args.clone())
+            .collect();
+        // The pressed prompt is named, so the agent's bridge tells which.
+        assert_eq!(asked, [json!({"id":"live-a","held":"p1"})]);
+        assert!(told(&harness, said), "{reason}");
+        assert!(!told(&harness, "your message goes next"));
+        // Nothing is left unresolved: the chat goes on as before.
+        assert!(router.state.topics[0].pending.is_none());
+    }
 }
 
 #[test]
