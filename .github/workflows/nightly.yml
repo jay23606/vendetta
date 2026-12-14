@@ -148,6 +148,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo udevadm trigger --name-match=vhost-vsock || true
+          # passt with vhost-user (micro VMs' network), the owner's version; Ubuntu 24.04's is from
+          # early 2024. Into /usr, where Ubuntu's passt is.
+          git clone -q --depth 1 -b 2026_10_02.cba3570 https://passt.top/passt /tmp/passt
+          test "$(git -C /tmp/passt rev-parse HEAD)" = cba357068dc586e7540971eb40bb56c5e62c4de1
+          make -s -C /tmp/passt -j4 >/dev/null
+          sudo make -s -C /tmp/passt install prefix=/usr >/dev/null
+          passt --version | head -1
           # Ubuntu's AppArmor profile for passt writes its PID file only under the usual runtime
           # folder; a test's VMs keep theirs in the test's own.
           if [ -e /etc/apparmor.d/usr.bin.passt ]; then
