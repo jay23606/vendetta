@@ -81,6 +81,16 @@
       "want": ["m", "n", "b", "d"],
       "everyone": ["z", "a"],
       "all": ["boss", "a", "m", "n", "b", "c", "o", "d", "z"]
+    },
+    {
+      "name": "a chat no row holds, as the Master, covers itself; a chat first, then its rows' blocks, each once",
+      "master": "boss",
+      "sections": [["a", "  m", "    n", "b"], ["c", "  m", "    n", "  o"], ["d"]],
+      "chats": ["boss", "n", "m"],
+      "projects": [],
+      "want": ["boss", "n", "m"],
+      "everyone": [],
+      "all": ["boss", "a", "m", "n", "b", "c", "o", "d"]
     }
   ]
 }

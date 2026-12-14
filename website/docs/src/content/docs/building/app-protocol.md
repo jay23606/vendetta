@@ -479,7 +479,8 @@ Clients derive their views from the list, each keeping its order:
 - **Resuming**: a chat this device resumes shows Starting in its row; the server's next
   `list` moves it once its agent runs.
 - **Mark as Read** covers the list's nesting, over the whole list whatever a view hides: on
-  a chat, each of its rows with every row beneath it, wherever they are; on a project, every
+  a chat, the chat itself, though no row holds it (the Master), then each of its rows with
+  every row beneath it, wherever they are; on a project, every
   row of its section; Mark all as read, the Master, then every row in list order, then any
   chat in no row. Each chat once.
 - Simple mode and History keep their own order: newest activity first.

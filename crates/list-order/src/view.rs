@@ -220,20 +220,24 @@ pub fn moved(depths: &[u32], keys: &[&str], moving: &[&str]) -> Vec<usize> {
 }
 
 /// What Mark as Read covers, each chat once, in order, of `sections`, each
-/// its rows' `(chat, depth)`: each of `chats`' rows with every row beneath
-/// it, wherever they are, then every row of each section at `projects`.
+/// its rows' `(chat, depth)`: each of `chats` itself, though no row holds it
+/// (the Master), then its rows with every row beneath them, wherever they
+/// are; then every row of each section at `projects`.
 pub fn covers<'a>(
     sections: &[&[(&'a str, u32)]],
-    chats: &[&str],
+    chats: &[&'a str],
     projects: &[usize],
 ) -> Vec<&'a str> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out = Vec::new();
-    for chat in chats {
+    for &chat in chats {
+        if seen.insert(chat) {
+            out.push(chat);
+        }
         for rows in sections {
             let mut at = 0;
             while at < rows.len() {
-                if rows[at].0 != *chat {
+                if rows[at].0 != chat {
                     at += 1;
                     continue;
                 }

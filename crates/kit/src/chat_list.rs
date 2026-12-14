@@ -119,9 +119,10 @@ fn rows(list: &ChatList) -> Vec<Vec<(&str, u32)>> {
         .collect()
 }
 
-/// What Mark as Read covers, each chat once: each of `chats`' rows with every
-/// row beneath it, wherever they are, then every row of the sections whose
-/// IDs `projects` names.
+/// What Mark as Read covers, each chat once: each of `chats` itself, though
+/// no row holds it (the Master), then its rows with every row beneath them,
+/// wherever they are; then every row of the sections whose IDs `projects`
+/// names.
 pub fn read_covers(list: &ChatList, chats: &[&str], projects: &[&str]) -> Vec<String> {
     let rows = rows(list);
     let borrowed: Vec<&[(&str, u32)]> = rows.iter().map(Vec::as_slice).collect();
