@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""A new person's sidebar, end to end: what their own browser draws.
+
+After cargo build --profile itest --locked, tests/fixtures/sandbox_build.py, and
+`bun install` in web/:
+    python3 tests/person_sidebar.py [--keep]
+The admin, an owned worker on rootless Podman with a sandbox project (`atlas`) whose
+Claude talks to a synthetic loopback model through its proxy, and a person added by
+the real `vendetta people add` (tests/people.py) with their Chats sandbox and Master.
+The admin shares `atlas` with them. In the real web client, built and served from
+the person's own app endpoint (tests/person_sidebar_browser.mjs, one browser profile
+throughout), "+" starts an agent in the shared project and one in a sandbox project
+of their own. Then their units restart, their project's container loses its
+process, and `vendetta people update` brings it back.
+
+Checked each time, in the list their app endpoint sends and in the rendered
+sidebar: one Chats, first, holding no row; the Master above the sections, once; the
+shared project, marked with its sharer, holding its agent; their own project holding
+its agent; nothing else: no `chats-N`, no unshared group of the shared project's
+name, no row of a chat that is not theirs, twice, or a start that failed.
+Everything it creates is removed by exact name; nothing is pruned.
+"""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owned_worker  # noqa: E402
+import people as people_fixture  # noqa: E402
+from app_transport import Client  # noqa: E402
+from sandboxes import BINARY, RELAY, ROOT, Owner, proxy_fixture, run, wait  # noqa: E402
+
+RUNTIME = 'podman'
+BROWSER = Path(__file__).resolve().parent / 'person_sidebar_browser.mjs'
+SHOTS = os.environ.get('VENDETTA_TEST_SHOTS')
+
+
+def snapshot(port, token):
+    """The person's app as a device that just connected reads it."""
+    client = Client(port)
+    try:
+        client.send({'type': 'hello', 'token': token})
+        return client.until(lambda f: f['type'] == 'snapshot', 'a snapshot', timeout=30)
+    finally:
+        client.sock.close()
+
+
+def pair(plugin, env, port):
+    pairing = wait(lambda: (lambda done: done.returncode == 0 and done.stdout)(
+        run([str(plugin), 'pair'], env=env, check=False, timeout=20)), 'a pairing code', timeout=60)
+    code = re.search(r'Pairing code: ([A-Z0-9-]+)', pairing).group(1)
+
+    def paired():
+        try:
+            client = Client(port)
+        except OSError:
+            return None
+        try:
+            client.send({'type': 'pair', 'code': code, 'device_name': 'Sidebar test'})
+            return client.until(lambda f: f['type'] == 'paired', 'paired', timeout=30)['token']
+        finally:
+            client.sock.close()
+    return wait(paired, 'the person\'s app endpoint', timeout=120)
+
+
+def browser(url, token, profile, *args, timeout=180):
+    done = subprocess.run(['node', str(BROWSER), url, token, str(profile), *args], capture_output=True,
+                          text=True, timeout=timeout)
+    assert done.returncode == 0, f'the browser: {args}\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}'
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def listed(frame, shared, own):
+    """What is wrong with the list the snapshot carries, or None: `shared` and `own`
+    are each `(group name, topic)`."""
+    topics = {t['id']: t for t in frame['topics']}
+    groups = {g['id']: g for g in frame['groups']}
+    plan = frame['list']
+    master = plan.get('master')
+    if not master or not topics.get(master, {}).get('master'):
+        return f'no Master above the sections: {plan.get("master")}'
+    sections = plan['sections']
+    titles = [s['title'] for s in sections]
+    if not sections or titles[0] != 'Chats' or sections[0]['rows']:
+        return f'Chats is not first and empty: {sections[:1]}'
+    if any(re.fullmatch(r'chats(-\d+)?', t, re.I) for t in titles[1:]):
+        return f'another Chats: {titles}'
+    rows = [r['topic'] for s in sections for r in s['rows']]
+    if len(rows) != len(set(rows)) or set(rows) - topics.keys():
+        return f'a row twice or of no chat: {rows}'
+    if any(topics[t].get('master') for t in rows):
+        return f'a Master in a section: {rows}'
+    if any((topics[t].get('start') or {}).get('phase') == 'failed' for t in rows):
+        return f'a failed start listed: {rows}'
+    want = {}
+    for (name, topic), is_shared in ((shared, True), (own, False)):
+        found = [s for s in sections if s['title'] == name
+                 and bool((groups.get(s['id']) or {}).get('shared_by')) == is_shared]
+        if len(found) != 1 or [r['topic'] for r in found[0]['rows']] != [topic]:
+            return f'{name} (shared {is_shared}) does not hold just {topic}: {sections}'
+        want[found[0]['id']] = name
+    if [s['title'] for s in sections if s['title'] == shared[0]] != [shared[0]]:
+        return f'a group of the shared project\'s name of their own: {titles}'
+    if len(sections) != 3:
+        return f'other sections: {titles}'
+    return None
+
+
+def drawn(view, shared_label, shared, own):
+    """What is wrong with the rendered sidebar, or None."""
+    labels = [s['label'] for s in view['sections']]
+    if len(view['master']) != 1 or not view['master'][0]['text'].startswith('Master'):
+        return f'not one Master on top: {view["master"]}'
+    if labels != ['Chats', *labels[1:]] or sorted(labels[1:]) != sorted([shared_label, own[0]]):
+        return f'sections: {labels}'
+    by = {s['label']: [r['topic'] for r in s['rows']] for s in view['sections']}
+    if by['Chats'] or by[shared_label] != [shared[1]] or by[own[0]] != [own[1]]:
+        return f'rows: {by}'
+    if any('start' in r['text'].lower() and 'didn' in r['text'].lower()
+           for s in view['sections'] for r in s['rows']):
+        return f'a failed start drawn: {view["sections"]}'
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--keep', action='store_true', help='keep the scratch folder')
+    options = parser.parse_args()
+    plugin = BINARY.parent / 'vendetta-app'
+    assert BINARY.is_file() and plugin.is_file(), 'Build the test binaries first, then tests/fixtures/sandbox_build.py'
+    assert shutil.which(RUNTIME) and shutil.which('node'), 'Podman and Node are needed'
+    assert (ROOT / 'web/node_modules/.bin/vite').exists(), 'Install web/\'s dependencies first'
+    pid = os.getpid()
+    person = f's{pid % 100000}'
+    prefix = f'vendetta-test-{pid}-'
+    shared_name, own_name = 'atlas', 'demo'
+    admin_box = prefix + shared_name
+    boxes = [admin_box, *(f'vendetta.{person}.{name}' for name in ('chats', own_name))]
+    scratch = Path(tempfile.mkdtemp(prefix='ps-', dir=os.environ.get('VENDETTA_TEST_TMP', '/tmp')))
+    env = dict(os.environ)
+    for variable in ('TMUX', 'TMUX_PANE', 'VENDETTA_CONTROL_SOCKET', 'VENDETTA_CONFIG'):
+        env.pop(variable, None)
+    runtime_dir = people_fixture.short_runtime('mxps-')
+    env.update(VENDETTA_TEST_LINK_SILENCE_MS='12000', VENDETTA_TEST_PROJECT_READ_MS='2000',
+               VENDETTA_TEST_SHARED_STATUS_MS='2000', VENDETTA_TEST_PEER_RELOAD_MS='250',
+               VENDETTA_TEST_SKIP_IMAGE_CHECKS='1')
+    # The person's state is under the admin's, and their native bridges' sockets under it: short.
+    home = scratch
+    env.update(XDG_STATE_HOME=str(home / 'state'), XDG_CONFIG_HOME=str(home / 'config'),
+               XDG_RUNTIME_DIR=str(runtime_dir), GIT_CONFIG_GLOBAL=str(scratch / 'global.gitconfig'))
+    (home / 'state/vendetta').mkdir(parents=True, mode=0o700)
+    (home / 'state').chmod(0o700)
+    # `[instances] display_name` is read from the default config path.
+    config = home / 'config/vendetta/config.toml'
+    config.parent.mkdir(parents=True)
+    env['VENDETTA_CONFIG'] = str(config)
+    tmux = runtime_dir / 'tmux.sock'
+    relay_socket = runtime_dir / 'relay.sock'
+    (scratch / 'relay.py').write_text(RELAY)
+    model, proxy_table = proxy_fixture(scratch)
+    config.write_text(owned_worker.tmux_table(tmux) + proxy_table + f'''
+[sandboxes]
+runtime = "{RUNTIME}"
+image = "{prefix}sandbox"
+registry = ""
+prefix = "{prefix}"
+memory = "1g"
+
+[people]
+memory = "1g"
+sandboxes = 1
+
+[instances]
+display_name = "Georgi"
+
+[plugins.app]
+listen = "127.0.0.1:{people_fixture.free_port()}"
+public_url = "wss://test.ts.net:8743/v1"
+
+[plugins.relay]
+command = ["{sys.executable}", "{scratch / 'relay.py'}"]
+listen = "{relay_socket}"
+''')
+    repo = scratch / shared_name
+    owned_worker.sandbox_projects(env, {shared_name: repo})
+    cli = [str(BINARY), '--config', str(config)]
+    tags = []
+    base = 'quay.io/fedora/fedora-bootc:45'
+    had_base = run([RUNTIME, 'image', 'inspect', base], check=False).returncode == 0
+    stack = contextlib.ExitStack()
+    people = people_fixture.People(scratch, BINARY, env, config)
+    try:
+        # The client the person's endpoint serves, as install.sh puts it.
+        run(['bun', 'run', 'build'], cwd=ROOT / 'web', timeout=900)
+        run(['git', 'init', '-q', '-b', 'main', str(repo)])
+        run(['git', '-C', str(repo), '-c', 'user.name=o', '-c', 'user.email=o@x', 'commit', '-q',
+             '--allow-empty', '-m', 'init'])
+        run([*cli, 'sandbox', 'image', 'build'], env=env, timeout=1800)
+        tags.append(json.loads((home / 'state/vendetta/sandboxes/image.json').read_text())['tag'])
+        run([*cli, 'sandbox', 'create', shared_name], env=env, timeout=600)
+        run(['tmux', '-S', str(tmux), '-f', '/dev/null', 'new-session', '-d', '-s', shared_name,
+             '-x', '160', '-y', '45', '-c', str(scratch)], env=env)
+        stack.enter_context(owned_worker.worker(BINARY, tmux, config, env, scratch / 'worker.log'))
+        stack.callback(people.stop)
+        owner = Owner(relay_socket)
+
+        people.add(person, 'Sam')
+        tags.append(json.loads((home / 'state/vendetta/people/image.json').read_text())['tag'])
+        theirs = people.config_of(person)
+        text = theirs.read_text()
+        assert '[plugins.app]\n' in text, text
+        theirs.write_text(text.replace('[plugins.app]\n', f'[plugins.app]\nweb = "{ROOT / "web/dist"}"\n', 1))
+        people.restart(person)
+        port = people.app_port(person)
+        token = pair(plugin, people.env_of(person), port)
+        url = f'http://127.0.0.1:{port}/'
+        profile = scratch / 'browser'
+        control = owned_worker.Control(people.env_of(person))
+        wait(lambda: any(a.get('master') for a in control.call('list_agents')['agents']),
+             'their Master', timeout=300)
+        control.close()
+        print('PASS a new person with their Chats sandbox and Master, the web client on their endpoint')
+
+        shared = owner.call('share', {'project': shared_name, 'person': person}, timeout=120)
+        assert shared.get('share', {}).get('project') == shared_name, shared
+        group = wait(lambda: next((g for g in snapshot(port, token)['groups']
+                                   if g['name'] == shared_name and g.get('shared_by')), None),
+                     'the shared group at theirs', timeout=120, every=2)
+        shared_label = f'{shared_name} · {group["shared_by"]}'
+        run([str(BINARY), 'person', person, 'sandbox', 'project', 'add', own_name, '--new'],
+            env=env, timeout=900)
+        wait(lambda: any(s['title'] == own_name for s in snapshot(port, token)['list']['sections']),
+             'their own project listed', timeout=120, every=2)
+
+        started = {}
+        for label, name in ((shared_label, shared_name), (own_name, own_name)):
+            def section():
+                frame = snapshot(port, token)
+                return next(s['id'] for s in frame['list']['sections'] if s['title'] == name
+                            and bool(next(g for g in frame['groups'] if g['id'] == s['id']).get('shared_by'))
+                            == (name == shared_name))
+            group_id = section()
+            clicked = browser(url, token, profile, 'start', label, f'hello from {name}')
+            started[name] = wait(lambda: next((t['id'] for t in snapshot(port, token)['topics']
+                                               if t.get('group') == group_id and not t.get('master')), None),
+                                 f'the chat "+" started in {name} ({clicked})', timeout=300, every=2)
+            assert clicked['topic'] in (None, started[name]), (clicked, started)
+
+        def ready():
+            frame = snapshot(port, token)
+            topics = {t['id']: t for t in frame['topics']}
+            return all(t in topics and not topics[t].get('start') and topics[t]['state'] != 'exited'
+                       for t in started.values()) and frame
+        wait(ready, 'both agents ready', timeout=300, every=2)
+        print(f'PASS "+" started an agent in the shared project and one in their own: {started}')
+
+        def checked(phase):
+            expected = ((shared_name, started[shared_name]), (own_name, started[own_name]))
+            last = {}
+
+            def right():
+                last['list'] = listed(snapshot(port, token), *expected)
+                return last['list'] is None
+            try:
+                wait(right, f'{phase}: the list', timeout=180, every=2)
+            except AssertionError as error:
+                raise AssertionError(f'{phase}: {last["list"]}') from error
+            shot = Path(SHOTS or scratch) / f'person-sidebar-{phase}.png'
+            for _ in range(20):
+                view = browser(url, token, profile, 'read', str(shot))
+                last['drawn'] = drawn(view, shared_label, *expected)
+                if last['drawn'] is None:
+                    break
+                time.sleep(3)
+            assert last['drawn'] is None, f'{phase}: {last["drawn"]}'
+            print(f'PASS {phase}: one Chats with the Master on top, the shared project with its agent, '
+                  f'their own with its, nothing else, in the list and drawn ({shot})')
+        checked('started')
+
+        people.restart(person)
+        checked('restarted')
+
+        box = f'vendetta.{person}.{own_name}'
+        process = int(run([RUNTIME, 'inspect', '--format', '{{.State.Pid}}', box]).stdout.strip())
+        assert process > 0, process
+        os.kill(process, signal.SIGKILL)
+        wait(lambda: run([RUNTIME, 'inspect', '--format', '{{.State.Running}}', box]).stdout.strip() == 'false',
+             'their container\'s process gone', timeout=60)
+        people.people('update', '--', person)
+        people.wait_running(person, timeout=120)
+        checked('updated')
+        print('person sidebar test passed')
+    except BaseException:
+        log = scratch / 'worker.log'
+        if log.exists():
+            print('--- admin.log', log.read_text(errors='replace')[-5000:], sep='\n')
+        print('--- their worker', people.log(person)[-5000:], sep='\n')
+        raise
+    finally:
+        stack.close()
+        model.terminate()
+        model.wait()
+        for box in boxes:
+            run([RUNTIME, 'rm', '--force', box], check=False)
+            for kind in ('claude', 'state', 'tools'):
+                run([RUNTIME, 'volume', 'rm', f'{box}-{kind}'], check=False)
+        for tag in tags:
+            run([RUNTIME, 'image', 'rm', tag], check=False)
+        if not had_base:
+            run([RUNTIME, 'image', 'rm', base], check=False)
+        run(['tmux', '-S', str(tmux), 'kill-server'], check=False)
+        shutil.rmtree(runtime_dir, ignore_errors=True)
+        if not options.keep:
+            shutil.rmtree(scratch, ignore_errors=True)
+        left = run([RUNTIME, 'ps', '-a', '--format', '{{.Names}}'], check=False).stdout.split()
+        assert not [n for n in left if n in boxes], f'left behind: {left}'
+
+
+if __name__ == '__main__':
+    main()

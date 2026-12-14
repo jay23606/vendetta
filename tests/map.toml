@@ -1349,6 +1349,16 @@ needs = "bwrap"
 note = "Nightly: the in-process `world::people_overview` covers every field and people_connect; this keeps `vendetta people list` and `connect` in the terminal. People's sandboxes' logic on the fake provisioner (VENDETTA_TEST_PEOPLE_RUNTIME): Masters, apps, labels, refusals, project files, proxies, sharing, removal."
 
 [[test]]
+run = "python3 tests/person_sidebar.py"
+tier = "nightly"
+paths = ["plugins/app/src/app.rs", "plugins/app/src/app/list.rs", "plugins/app/src/app/topics.rs", "plugins/app/src/app/starting.rs", "plugins/app/src/app/transport/chats.rs", "plugins/app/src/app_server/starting.rs", "crates/list-order/**", "crates/chat-router/src/regroup.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/chats.rs", "crates/people/src/people/sandboxes/**", "crates/people/src/people/peers/**", "crates/people/src/people/person.rs", "web/src/ui/Sidebar.tsx", "web/src/ui/TopicRow.tsx", "tests/person_sidebar.py", "tests/person_sidebar_browser.mjs"]
+before = ["itest", "sandbox", "web"]
+needs = "Podman, Chrome, and Node"
+dirs = "real"  # rootless Podman
+timeout = 3600
+note = "A new person's sidebar in the real web client from their own endpoint: Chats and Master, an agent by \"+\" in a project the admin shares and one in their own, through a unit restart and a dead container brought back by `people update`. VENDETTA_TEST_SHOTS=DIR keeps its screenshots."
+
+[[test]]
 run = "python3 tests/sandboxes.py --runtime podman --people"
 tier = "nightly"
 paths = ["tests/fixtures/podman_pause.py", "plugins/apps/**", "crates/agents/src/agents/harnesses.rs", "crates/people/src/people/person.rs", "crates/people/src/people/sandboxes/**", "crates/link/**", "crates/provision/**", "plugins/provision-docker/**", "plugins/provision-podman/**", "crates/people/src/people/members/**", "crates/people/src/people/sharing/resolve.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/git_proxy.rs", "crates/people/src/people/remote.rs", "crates/base/src/settings/claude.rs", "crates/base/src/settings/harnesses.rs", "crates/base/src/settings/person.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs"]
