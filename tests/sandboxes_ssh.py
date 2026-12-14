@@ -64,11 +64,17 @@ class Remote:
         self.port = free_port()
         if env is None:
             storage = root / 'podman'
-            for folder in ('run', 'graph', 'tmp', 'xdg'):
+            for folder in ('run', 'graph', 'tmp', 'xdg', 'libpod', 'libpod-tmp', 'volumes'):
                 (storage / folder).mkdir(parents=True, mode=0o700)
             (root / 'storage.conf').write_text(
                 f'[storage]\ndriver = "overlay"\nrunroot = "{storage / "run"}"\ngraphroot = "{storage / "graph"}"\n')
-            env = {'CONTAINERS_STORAGE_CONF': str(root / 'storage.conf'), 'TMPDIR': str(storage / 'tmp'),
+            # Podman 4 keeps its database where its default store's is, and from it takes that
+            # store back: the engine's own folders move with the store.
+            (root / 'containers.conf').write_text(
+                f'[engine]\nstatic_dir = "{storage / "libpod"}"\ntmp_dir = "{storage / "libpod-tmp"}"\n'
+                f'volume_path = "{storage / "volumes"}"\n')
+            env = {'CONTAINERS_STORAGE_CONF': str(root / 'storage.conf'),
+                   'CONTAINERS_CONF_OVERRIDE': str(root / 'containers.conf'), 'TMPDIR': str(storage / 'tmp'),
                    'XDG_RUNTIME_DIR': str(storage / 'xdg')}
         else:
             root.mkdir(parents=True, exist_ok=True)
