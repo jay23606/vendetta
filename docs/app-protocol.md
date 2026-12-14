@@ -133,7 +133,8 @@ Events (`type`):
   ([Workers](#workers)). `created_ms` is when the chat's conversation was created, as the
   worker's listings give it ([`created_ms`](protocol.md#methods)), else when the chat was made.
   A `topic` event follows each change. `master` marks the Master's chat, by the worker's flag on its
-  agent, never its name; Chats holds it beside the other chats. `title` is the agent's
+  agent, never its name, and stays once given, as a Master that exits before its first message
+  leaves the history nothing; Chats holds it beside the other chats. `title` is the agent's
   name without status symbols, icons, or the project. `state` is `running`, `idle`,
   `question`, `approval`, `starting`, `team_working`, `limited`, `unknown`, or `exited`; `limited`
   is an agent whose turn ended on its provider's usage limit, with `limit_resets_ms` when that
