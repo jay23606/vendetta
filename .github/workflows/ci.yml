@@ -1,6 +1,6 @@
 # Fast checks on every push and pull request: formatting, the macOS build (which Linux
 # machines cannot check), the macOS dictation helper's Swift tests, and the harness
-# extensions' tests. The full suite runs nightly (nightly.yml); iOS builds on Forgejo.
+# extensions' tests. The full suite runs nightly (nightly.yml); TestFlight builds come from deploys (docs/dev/apps-ios-build.md).
 name: ci
 on:
   push:
