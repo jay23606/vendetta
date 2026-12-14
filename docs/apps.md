@@ -39,9 +39,27 @@ question or approval. A member of several managers shows beneath each. On the iP
 member's row names its other managers ("also Docs lead"); tapping the mark opens that
 manager's chat.
 
-On the web each chat's row is one line: its picture, whose corner shows the state, its
-title, and at the end its unread count, a bell when muted, and its harness and host as
-icons (named on hover). Its menu and its chat hold the rest.
+On the web each chat's row is one line: its circular avatar (enlarged to `36px` top-level,
+`32px` nested, showing its picture, emoji, crown, or initials), its title, and at the end
+only its unread count (plus the shortcut badge on desktop, and the team fold button on
+managers). Every chat row — top-level, nested team members, Chats, History, search results,
+and declared rows — puts its icons on the avatar's four corners (`15px` top-level, `14px`
+nested, with a `2px` background cutout ring):
+
+- **Bottom-right**: for a non-manager, its state glyph; for a manager, its team icon
+  coloured by state (green for running or team working, blue for ready, amber for question,
+  red for approval, orange for usage limit, grey for starting, unknown, or exited) — one
+  icon for both role and state, with no separate state dot.
+- **Top-left**: its harness icon (named on hover; omitted in Simple mode).
+- **Top-right**: its host or sandbox icon (named on hover; dimmed when unreachable or down).
+- **Bottom-left**: a muted bell when muted.
+
+Nested team members indent `24px` at the first level (`20px` per level below) beside the
+vertical team rail so nested titles keep room. Project headers and project rows show no host
+icons, and collapsed project headers sit compactly together without extra vertical gaps. When
+a project in the sidebar stops at its agent limit, **See all N agents** (or **Show N more**
+in Simple mode) opens the project's page instead of expanding the sidebar in place. Its menu
+and its chat hold the rest.
 
 On the iPhone and iPad, the home screen's and a project's options sit behind one round
 button at the bottom right: New Agent, Chats, plugin pages such as the Overview, Tasks,
