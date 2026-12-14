@@ -230,17 +230,23 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
     ensure!(!args.anchor.is_empty(), "Name the reply by its anchor");
     let path = std::path::Path::new(&args.path);
     ensure!(path.is_absolute(), "Name the file by its absolute path");
+    ensure!(
+        !path.components().any(|component| matches!(
+            component,
+            std::path::Component::CurDir | std::path::Component::ParentDir
+        )),
+        "Name the file cleanly without . or .."
+    );
     let normalized = vendetta_media::video::normalize_path(path);
-    let reply = matching_reply_text(
+    let kind = resolve_reply_link_kind(
         control,
         &args.id,
+        &agent.cwd,
         &args.anchor,
         args.message_id.as_deref(),
         args.cursor.as_deref(),
-    )?
-    .context("not_linked: reply not found in this agent's transcript")?;
-    let kind = linked_kind_in_reply(&reply, &agent.cwd, &normalized)
-        .context("not_linked: path is not linked in the referenced reply")?;
+        &normalized,
+    )?;
 
     let refuse = |size: u64, refusal: Refusal| -> Result<Value> {
         Ok(serde_json::to_value(wire::AgentFile {
@@ -253,7 +259,7 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
         })?)
     };
 
-    let (mut file, before) = match vendetta_media::video::open_raw(path) {
+    let (mut file, before) = match vendetta_media::video::open_raw(&normalized) {
         Ok(opened) => opened,
         Err(refusal) => return refuse(0, refusal),
     };
@@ -292,7 +298,7 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
     {
         return refuse(size, Refusal::Unreadable);
     }
-    if let Err(refusal) = probe_linked_file(kind, path, &mut file, size) {
+    if let Err(refusal) = probe_linked_file(kind, &normalized, &mut file, size) {
         return refuse(size, refusal);
     }
     ensure!(args.offset <= size, "Offset past end of file");
@@ -320,15 +326,113 @@ fn read_agent_file_piece(control: &mut Control, name: &str, arguments: Value) ->
     })?)
 }
 
-fn matching_reply_text(
+#[derive(Clone, Hash, PartialEq, Eq)]
+struct ReplyLinksKey {
+    provider: String,
+    session_id: String,
+    conversation: String,
+    cwd: String,
+    anchor: String,
+}
+
+struct CachedReplyLinks {
+    cached_at: std::time::Instant,
+    links: Vec<(std::path::PathBuf, vendetta_media::video::Linked)>,
+}
+
+const REPLY_LINKS_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+const MAX_CACHED_REPLY_LINKS: usize = 32;
+
+static REPLY_LINKS_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<HashMap<ReplyLinksKey, CachedReplyLinks>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+pub(super) static REPLY_LINK_LOOKUPS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn resolve_reply_link_kind(
     control: &mut Control,
     id: &str,
+    cwd: &str,
+    anchor: &str,
+    message_id: Option<&str>,
+    cursor: Option<&str>,
+    requested: &std::path::Path,
+) -> Result<vendetta_media::video::Linked> {
+    let (provider, session_id, conversation, hint) = control.message_target(id)?;
+    let key = ReplyLinksKey {
+        provider: provider.clone(),
+        session_id: session_id.clone(),
+        conversation: conversation.clone(),
+        cwd: cwd.to_owned(),
+        anchor: anchor.to_owned(),
+    };
+    let now = std::time::Instant::now();
+    {
+        let mut cache = REPLY_LINKS_CACHE
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap();
+        cache.retain(|_, entry| now.duration_since(entry.cached_at) < REPLY_LINKS_TTL);
+        if let Some(entry) = cache.get(&key) {
+            return entry
+                .links
+                .iter()
+                .find(|(path, _)| path == requested)
+                .map(|(_, kind)| *kind)
+                .context("not_linked: path is not linked in the referenced reply");
+        }
+    }
+    #[cfg(test)]
+    REPLY_LINK_LOOKUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let reply = matching_reply_text(
+        &provider,
+        &session_id,
+        &conversation,
+        hint.as_deref(),
+        anchor,
+        message_id,
+        cursor,
+    )?
+    .context("not_linked: reply not found in this agent's transcript")?;
+    let links = extract_reply_links(&reply, cwd);
+    let matched = links
+        .iter()
+        .find(|(path, _)| path == requested)
+        .map(|(_, kind)| *kind);
+    let mut cache = REPLY_LINKS_CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap();
+    if cache.len() >= MAX_CACHED_REPLY_LINKS
+        && let Some(oldest) = cache
+            .iter()
+            .min_by_key(|(_, entry)| entry.cached_at)
+            .map(|(entry_key, _)| entry_key.clone())
+    {
+        cache.remove(&oldest);
+    }
+    cache.insert(
+        key,
+        CachedReplyLinks {
+            cached_at: std::time::Instant::now(),
+            links,
+        },
+    );
+    matched.context("not_linked: path is not linked in the referenced reply")
+}
+
+fn matching_reply_text(
+    provider: &str,
+    session_id: &str,
+    conversation: &str,
+    hint: Option<&std::path::Path>,
     anchor: &str,
     message_id: Option<&str>,
     cursor: Option<&str>,
 ) -> Result<Option<String>> {
     const MAX_REPLY_TEXT: usize = 256 * 1024;
-    let (provider, session_id, conversation, hint) = control.message_target(id)?;
     let matches = |text: &str, msg_id: Option<&str>| {
         if vendetta_protocol::reference::reply_anchor(text) == anchor {
             return true;
@@ -353,26 +457,18 @@ fn matching_reply_text(
             }
     };
     if let Some(cursor) = cursor {
-        let read = transcripts::read(
-            &provider,
-            &session_id,
-            &conversation,
-            hint.as_deref(),
-            Some(cursor),
-            None,
-        )?;
-        if let Some(found) = read
-            .messages
-            .into_iter()
-            .find(|message| matches(&message.text, Some(&message.id)))
-        {
+        let read = transcripts::read(provider, session_id, conversation, hint, Some(cursor), None)?;
+        if let Some(found) = read.messages.into_iter().find(|message| {
+            (message.final_reference.is_some() || message.id.starts_with("vendetta-part:"))
+                && matches(&message.text, Some(&message.id))
+        }) {
             return Ok(Some(found.text));
         }
     }
     if let Some(entries) = transcripts::history_of(
-        &provider,
-        &session_id,
-        hint.as_deref(),
+        provider,
+        session_id,
+        hint,
         transcripts::MAX_HISTORY_ENTRIES,
         transcripts::HistoryContent::default(),
     )? && let Some(found) = entries.into_iter().rev().find(|entry| {
@@ -386,12 +482,12 @@ fn matching_reply_text(
     Ok(None)
 }
 
-fn linked_kind_in_reply(
+fn extract_reply_links(
     reply: &str,
     cwd: &str,
-    requested: &std::path::Path,
-) -> Option<vendetta_media::video::Linked> {
+) -> Vec<(std::path::PathBuf, vendetta_media::video::Linked)> {
     let base = (!cwd.is_empty()).then(|| std::path::Path::new(cwd));
+    let mut links = Vec::new();
     for reference in vendetta_media::video::media_references(reply) {
         let Some((kind, path)) = vendetta_media::video::media_reference_path(&reference.target)
         else {
@@ -404,11 +500,9 @@ fn linked_kind_in_reply(
         } else {
             continue;
         };
-        if vendetta_media::video::normalize_path(&resolved) == requested {
-            return Some(kind);
-        }
+        links.push((vendetta_media::video::normalize_path(&resolved), kind));
     }
-    None
+    links
 }
 
 fn probe_linked_file(
@@ -1572,4 +1666,49 @@ fn notify_reply(control: &mut Control, _name: &str, arguments: Value) -> Result<
         }
     };
     Ok(serde_json::to_value(flagged)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reply_links_cache_serves_repeated_lookups_for_same_reply() {
+        let key = ReplyLinksKey {
+            provider: "fixture".into(),
+            session_id: "s-cache".into(),
+            conversation: "c-cache".into(),
+            cwd: "/wt".into(),
+            anchor: "anchor-cache".into(),
+        };
+        let target = std::path::PathBuf::from("/wt/docs/a.md");
+        {
+            let mut cache = REPLY_LINKS_CACHE
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap();
+            cache.insert(
+                key.clone(),
+                CachedReplyLinks {
+                    cached_at: std::time::Instant::now(),
+                    links: vec![(target.clone(), vendetta_media::video::Linked::File)],
+                },
+            );
+        }
+        let found = {
+            let cache = REPLY_LINKS_CACHE.get().unwrap().lock().unwrap();
+            cache.get(&key).and_then(|entry| {
+                entry
+                    .links
+                    .iter()
+                    .find(|(path, _)| path == &target)
+                    .map(|(_, kind)| *kind)
+            })
+        };
+        assert_eq!(found, Some(vendetta_media::video::Linked::File));
+        assert_eq!(
+            extract_reply_links("Read [a](file:///wt/docs/../docs/a.md).", "/wt"),
+            vec![(target, vendetta_media::video::Linked::File)]
+        );
+    }
 }

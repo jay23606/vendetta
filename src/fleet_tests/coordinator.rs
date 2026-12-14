@@ -335,6 +335,10 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     let doc_bytes = b"# Fleet Protocol\n";
     std::fs::write(&doc, doc_bytes).unwrap();
     let doc_path = doc.display().to_string();
+    let big = project.join("big.md");
+    let big_bytes = vec![b'a'; vendetta_protocol::rpc::people::MAX_STAGED_PIECE + 64];
+    std::fs::write(&big, &big_bytes).unwrap();
+    let big_path = big.display().to_string();
     let missing_path = project.join("missing.md").display().to_string();
     let bad = project.join("secret.pdf");
     std::fs::write(&bad, b"\x7fELF\x02\x01\x01\x00not-a-pdf").unwrap();
@@ -344,8 +348,15 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
     let unlinked = ssh_dir.join("id_ed25519");
     std::fs::write(&unlinked, b"fixture-private-key-material\n").unwrap();
     let unlinked_path = unlinked.display().to_string();
+    let cursor = a.owner("prepare_agent_messages", json!({"id": id}))["cursor"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let prompt_text = format!("Check [ssh](file://{unlinked_path}).");
+    let prompt_anchor = vendetta_protocol::reference::reply_anchor(&prompt_text);
+    b.0.prompt_record(&agent, &prompt_text);
     let reply_text = format!(
-        "Read [protocol](file://{doc_path}), [bad](file://{bad_path}), and [missing](file://{missing_path})."
+        "Read [protocol](file://{doc_path}), [big](file://{big_path}), [bad](file://{bad_path}), and [missing](file://{missing_path})."
     );
     b.0.reply(&agent, &reply_text);
     let anchor = vendetta_protocol::reference::reply_anchor(&reply_text);
@@ -368,6 +379,57 @@ fn a_coordinator_links_its_workers_and_reaches_one_from_another() {
         "{piece}"
     );
     assert!(piece["refusal"].is_null(), "{piece}");
+    // Multi-piece transfer across the coordinator reads past 4 MiB consistently.
+    let part0 = a.owner(
+        "read_agent_file",
+        json!({"id": id, "anchor": &anchor, "cursor": &cursor, "path": big_path, "offset": 0}),
+    );
+    assert!(part0["refusal"].is_null(), "{part0}");
+    let part1 = a.owner(
+        "read_agent_file",
+        json!({
+            "id": id,
+            "anchor": &anchor,
+            "cursor": &cursor,
+            "path": big_path,
+            "offset": vendetta_protocol::rpc::people::MAX_STAGED_PIECE as u64,
+            "stamp": part0["stamp"],
+        }),
+    );
+    assert!(part1["refusal"].is_null(), "{part1}");
+    let mut reassembled = base64::engine::general_purpose::STANDARD
+        .decode(part0["data"].as_str().unwrap())
+        .unwrap();
+    reassembled.extend(
+        base64::engine::general_purpose::STANDARD
+            .decode(part1["data"].as_str().unwrap())
+            .unwrap(),
+    );
+    assert_eq!(reassembled, big_bytes);
+    // Parent/dot segments in requested path are refused before opening.
+    let dotdot_err = a
+        .try_owner(
+            "read_agent_file",
+            json!({"id": id, "anchor": &anchor, "path": format!("{}/sub/../protocol.md", project.display()), "offset": 0}),
+        )
+        .unwrap_err();
+    assert!(
+        format!("{dotdot_err:#}").contains("without . or .."),
+        "{dotdot_err:#}"
+    );
+    // Prompt links cannot be anchored by either cursor lookup or history fallback.
+    for extra in [Some(cursor.as_str()), None] {
+        let mut req =
+            json!({"id": id, "anchor": &prompt_anchor, "path": unlinked_path, "offset": 0});
+        if let Some(c) = extra {
+            req["cursor"] = json!(c);
+        }
+        let prompt_err = a.try_owner("read_agent_file", req).unwrap_err();
+        assert!(
+            format!("{prompt_err:#}").contains("not_linked"),
+            "{extra:?}: {prompt_err:#}"
+        );
+    }
     let unlinked_err = a
         .try_owner(
             "read_agent_file",
