@@ -525,6 +525,25 @@ fn build_handover_payload(
     (serde_json::to_vec(&meta).unwrap_or_default(), raw_fds)
 }
 
+fn is_current_proxy(
+    handover_path: &Path,
+    handover_inode: Option<(u64, u64)>,
+    control_socket: Option<&Path>,
+) -> bool {
+    if handover_inode.is_none() || handover::socket_inode(handover_path) != handover_inode {
+        return false;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let text = exe.to_string_lossy();
+        if let Some(original) = text.strip_suffix(" (deleted)")
+            && !Path::new(original).exists()
+        {
+            return false;
+        }
+    }
+    control_socket.is_some_and(|socket| std::os::unix::net::UnixStream::connect(socket).is_ok())
+}
+
 fn drain_and_handover(
     targets: BTreeMap<String, Live>,
     mut last_used: BTreeMap<String, u64>,
@@ -555,11 +574,17 @@ fn drain_and_handover(
     )
     .unwrap_or(false);
 
+    let control_socket =
+        vendetta_protocol::dirs::var_os(vendetta_protocol::SOCKET_ENV).map(PathBuf::from);
+
     while !handed_over && !terminating() {
-        // Grace ran out before a successor started: resume accepting on any
-        // sockets we still own so Claude requests are never cut while waiting
-        // indefinitely for a late or crash-looping successor (stops only on
-        // handover or a second SIGTERM).
+        if !is_current_proxy(&path, handover_inode, control_socket.as_deref()) {
+            break;
+        }
+        // Grace ran out while we are still the current proxy: resume accepting on
+        // any sockets we still own so Claude requests are never cut while waiting
+        // for a late or crash-looping successor; stop as soon as we are replaced
+        // or the supervisor is gone.
         let mut resume_adopted = Adopted::new();
         for item in std::mem::take(&mut paused) {
             if item.inode.is_some() && handover::socket_inode(&item.path) == item.inode {
@@ -583,9 +608,16 @@ fn drain_and_handover(
             shared.draining.store(true, Ordering::Release);
             break;
         }
+        let mut last_check = Instant::now();
         let accepted = loop {
             if terminating() || !active.values().any(Live::complete) {
                 break None;
+            }
+            if last_check.elapsed() >= Duration::from_millis(250) {
+                if !is_current_proxy(&path, handover_inode, control_socket.as_deref()) {
+                    break None;
+                }
+                last_check = Instant::now();
             }
             match handover_listener.accept() {
                 Ok((stream, _)) => {
@@ -1216,5 +1248,113 @@ mod tests {
         assert!(live.complete() && live.claude.is_none() && live.codex.is_some());
         assert!(!target.dir.join(SOCKET).exists() && target.dir.join(CODEX_SOCKET).exists());
         stop(live);
+    }
+
+    fn test_shared() -> Arc<Shared> {
+        Arc::new(Shared {
+            upstream: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
+            login: Arc::new(token::Login::new(
+                "/nonexistent".into(),
+                "/bin/false".into(),
+                None,
+            )),
+            policy: Arc::default(),
+            slots: Slots::new(CLAUDE_LIMITS),
+            codex_upstream: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1")
+                .unwrap(),
+            codex: Arc::new(codex::login::Login::new(
+                "/nonexistent".into(),
+                "/bin/false".into(),
+                None,
+            )),
+            agy: Arc::new(agy::Agy {
+                cloud_code: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1")
+                    .unwrap(),
+                userinfo: vendetta_git_proxy::http::Upstream::parse("http://127.0.0.1:1").unwrap(),
+                login: Arc::new(agy::login::Login::new(
+                    agy::login::Source::File("/nonexistent".into()),
+                    "/bin/false".into(),
+                )),
+            }),
+            draining: Arc::new(AtomicBool::new(true)),
+        })
+    }
+
+    #[test]
+    fn drain_and_handover_stops_after_grace_when_supervisor_is_gone() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = directory.path().join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let shared = test_shared();
+        let target = Target {
+            id: "host".into(),
+            kind: "host".into(),
+            instance: None,
+            sandbox: None,
+            dir: directory.path().join("host"),
+            inside: "/run/vendetta-claude".into(),
+            claude: true,
+            codex: false,
+            agy: false,
+        };
+        let mut adopted = Adopted::new();
+        let live = start(target.clone(), &shared, 0, &mut adopted);
+        assert!(live.complete());
+        let mut targets = BTreeMap::new();
+        targets.insert(target.id.clone(), live);
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", &state);
+            std::env::set_var("VENDETTA_TEST_HANDOVER_MS", "50");
+            std::env::set_var(
+                vendetta_protocol::SOCKET_ENV,
+                directory.path().join("gone.sock"),
+            );
+        }
+        let started = Instant::now();
+        drain_and_handover(targets, BTreeMap::new(), &shared, false);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(!target.dir.join(SOCKET).exists());
+    }
+
+    #[test]
+    fn drain_and_handover_serves_past_grace_for_current_proxy_until_handover() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = directory.path().join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let control_sock = directory.path().join("control.sock");
+        let _control_listener = UnixListener::bind(&control_sock).unwrap();
+        let shared = test_shared();
+        let target = Target {
+            id: "host".into(),
+            kind: "host".into(),
+            instance: None,
+            sandbox: None,
+            dir: directory.path().join("host"),
+            inside: "/run/vendetta-claude".into(),
+            claude: true,
+            codex: false,
+            agy: false,
+        };
+        let mut adopted = Adopted::new();
+        let live = start(target.clone(), &shared, 0, &mut adopted);
+        assert!(live.complete());
+        let mut targets = BTreeMap::new();
+        targets.insert(target.id.clone(), live);
+        unsafe {
+            std::env::set_var("XDG_STATE_HOME", &state);
+            std::env::set_var("VENDETTA_TEST_HANDOVER_MS", "50");
+            std::env::set_var(vendetta_protocol::SOCKET_ENV, &control_sock);
+        }
+        let handle = std::thread::spawn(move || {
+            drain_and_handover(targets, BTreeMap::new(), &shared, false);
+        });
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(!handle.is_finished(), "proxy exited while still current");
+        let (_meta, fds) = handover::connect_handover(&handover_path())
+            .unwrap()
+            .expect("handover payload");
+        assert_eq!(fds.len(), 1);
+        drop(fds);
+        handle.join().unwrap();
     }
 }
