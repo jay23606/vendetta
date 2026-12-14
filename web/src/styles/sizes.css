@@ -340,23 +340,15 @@ li.file-info__pending .file-info__detail {
 
 /* A chat's own picture inside its mark. */
 .chat-mark .avatar__emoji {
-  font-size: 18px;
-}
-.chat-mark.has-picture {
-  background: var(--q-paper-2);
+  font-size: calc(var(--q-mark) * 0.52);
 }
 .chat__head .q-mark {
-  --q-mark: 32px;
-}
-.chat__head .q-mark__state {
-  background: var(--q-paper);
+  --q-mark: 36px;
+  --q-badge: 15px;
+  --mark-ground: var(--q-paper);
 }
 .project-group > p {
   padding: 0 var(--space-xs);
-}
-/* In a row, a glyph alone sits on the title's line. */
-.row .q-mark.is-plain {
-  height: calc(var(--q-row-title) * 1.35);
 }
 
 /* The composer's Stop while the agent's turn runs: a square, as the iOS app's. */

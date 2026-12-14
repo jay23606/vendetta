@@ -71,8 +71,8 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await open(page, "#/topic/t4", {}, { "agents.avatar": 800 });
   const listed = row(page, "Checkout copy").locator(".chat-mark");
   const header = page.locator(".chat__head .chat-mark");
-  // No picture: the state alone, without initials.
-  await expect(listed).toHaveText("");
+  // No picture: initials on the avatar, with the state badge.
+  await expect(listed).toHaveText("CC");
   await expect(listed.locator(".state-dot")).toHaveCount(1);
   // Typed or pasted, only the last emoji stays.
   await row(page, "Checkout copy").click({ button: "right" });
@@ -156,8 +156,8 @@ test("sets a chat's picture to an emoji or an uploaded image wherever the chat s
   await expect(dialog.locator(".picture__preview img.avatar__image")).toBeVisible();
   await dialog.getByRole("button", { name: "Remove picture" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(listed).toHaveText("");
-  await expect(listed.locator("img")).toHaveCount(0);
+  await expect(listed).toHaveText("CC");
+  await expect(listed.locator("img.avatar__image")).toHaveCount(0);
   expect(pictures.at(-1)).toEqual({ topic: "t4" });
 });
 

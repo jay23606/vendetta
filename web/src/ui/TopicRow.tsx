@@ -2,10 +2,10 @@
 import { Check, ChevronDown, Users } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentPlace, type AgentState, type Topic, sandboxDown, simpleSandbox, topicPlace, unreachableWorker, simpleState } from "../kit/models";
+import { type AgentState, type Topic, sandboxDown, simpleSandbox, topicPlace, unreachableWorker, simpleState } from "../kit/models";
 import { type TeamFold, count, isManager } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, StateDot, PlaceMark, ProviderIcon, SandboxMark, WorkerMark, MutedMark, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
+import { type Confirmation, StateDot, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -95,20 +95,6 @@ function TeamPill({ topic, title, team, folded, urgent, attention, foldable }: {
   );
 }
 
-/**
- * Where its agent runs, as icons at the row's end: its harness, then its host (or, out of reach,
- * its worker, dimmed; a sandbox that is down, dimmed). Names are their hovers.
- */
-function RowWhere({ place, provider, away, sandbox }: { place?: AgentPlace; provider?: string; away?: { id: string; name: string }; sandbox?: Topic["sandbox"] }) {
-  if (!place && !provider && !away && !sandboxDown(sandbox)) return null;
-  return (
-    <span className="row__where">
-      {provider && <ProviderIcon provider={provider} size={13} className="row__where-provider" />}
-      {away ? <WorkerMark workers={[away]} unreachable className="row__where-place" /> : sandboxDown(sandbox) ? <SandboxMark sandbox={sandbox} named={false} className="row__where-place" /> : place && <PlaceMark place={place} symbol={place.sandbox} className="row__where-place" />}
-    </span>
-  );
-}
-
 /** Where a drop on a row puts the dragged one: before it on its top half, after it on its bottom. */
 type DropSide = "before" | "after";
 
@@ -189,16 +175,27 @@ export const TopicRow = memo(function TopicRow({
           {checked && <Check size={12} strokeWidth={2.5} />}
         </span>
       )}
-      {/* Its avatar, as its chat's header draws it: its corner carries the state. */}
-      <ChatMark state={topic.state} master={topic.master} avatar={topic.avatar} team={isManager(topic)} topic={topic.id} dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")} />
+      {/* Its avatar, as its chat's header draws it, plus corner badges for harness, host, mute, and state (or state-coloured manager badge). */}
+      <ChatMark
+        state={topic.state}
+        name={title}
+        master={topic.master}
+        avatar={topic.avatar}
+        team={isManager(topic)}
+        topic={topic.id}
+        provider={!simple ? provider : undefined}
+        place={place}
+        away={awayOn}
+        sandbox={topic.sandbox}
+        muted={topic.muted}
+        dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")}
+      />
       <span className="row__body">
         {unreadCount > 0 && <UnreadDot muted={topic.muted} />}
         <span className="row__title" title={title}>{highlight(title, query)}</span>
         {topic.start ? <StartIcon start={topic.start} className="row__busy" /> : busy && <Spinner size={12} label={busy} className="row__busy" />}
         <span className="row__end">
           <UnreadBadge count={unreadCount} muted={topic.muted} />
-          {topic.muted && <MutedMark className="row__muted" />}
-          <RowWhere place={place} provider={!simple ? provider : undefined} away={awayOn} sandbox={topic.sandbox} />
         </span>
       </span>
     </>

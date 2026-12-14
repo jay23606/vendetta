@@ -16,9 +16,9 @@ async function addSecond(user: Opened["user"]) {
   await user.click(await screen.findByRole("menuitem", { name: "Managers…" }));
   await waitFor(() => expect(its().map((el) => el.textContent)).toEqual([expect.stringMatching(/Fix the HUD resize/)]));
   expect(its()[0]).toHaveAttribute("aria-checked", "true");
-  // Its manager's avatar wears the team badge in the manager's colour, its hover the team's size, as in the list.
+  // Its manager's avatar wears the team badge coloured by its state, its hover naming the team's size and state, as in the list.
   const badge = its()[0].querySelector(".q-mark__team");
-  expect(badge).toHaveClass("has-pc");
+  expect(badge).toHaveClass("tone-ask");
   expect(badge).toHaveAttribute("title", expect.stringMatching(/^Manager of 2 agents/));
   await user.type(within(dialog()!).getByRole("textbox", { name: "Find an agent" }), "release");
   await user.click(await waitFor(() => within(within(dialog()!).getByRole("group", { name: "Agents" })).getByRole("checkbox", { name: /Release notes/ })));

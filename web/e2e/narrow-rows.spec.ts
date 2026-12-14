@@ -28,7 +28,7 @@ async function checkRows(page: Page, titles: string[]) {
           return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5);
         })
         .map((el) => el.className.toString());
-      const cut = [...row.querySelectorAll<HTMLElement>(".row__end, .row__where, .badge:not([data-count=\"1\"])")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className.toString());
+      const cut = [...row.querySelectorAll<HTMLElement>(".row__end, .badge:not([data-count=\"1\"])")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className.toString());
       return {
         title: title.textContent,
         wrapped: title.getBoundingClientRect().height > parseFloat(getComputedStyle(title).lineHeight) * 1.5,
@@ -66,19 +66,63 @@ for (const width of [1280, 1650, 1900, 2400, 390]) {
   });
 }
 
-test("a row is one line: its picture, its title, and at its end its unread count, bell, and where it runs as icons", async ({ page }) => {
+test("a row is one line: its avatar holds corner badges, and its end holds only the unread count", async ({ page }) => {
   await crowded(page, 1280);
-  const row = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
-  const link = (await row.locator(".row__link").boundingBox())!;
-  const title = (await row.locator(".row__title").boundingBox())!;
-  const end = (await row.locator(".row__end").boundingBox())!;
-  // One line: the title and the end share it, and the row is no taller than its picture and padding.
-  expect(Math.abs(title.y + title.height / 2 - (end.y + end.height / 2))).toBeLessThan(2);
-  expect(link.height).toBeLessThanOrEqual(44);
-  // The end sits at the line's end; its places show as icons, named on hover.
-  expect(end.x + end.width).toBeGreaterThan(link.x + link.width - 16);
-  await expect(row.locator(".row__end .muted-mark")).toBeVisible();
-  await expect(row.locator(".row__where .place-mark__name, .row__where .worker-mark__name")).toBeHidden();
+  const nested = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
+  const link = (await nested.locator(".row__link").boundingBox())!;
+  const title = (await nested.locator(".row__title").boundingBox())!;
+  expect(link.height).toBeLessThanOrEqual(52);
+  // Manager uses its team badge for state (no separate state dot), plus mute and host/sandbox corner badges.
+  await expect(nested.locator(".q-mark .q-mark__team")).toBeVisible();
+  await expect(nested.locator(".q-mark .q-mark__state")).toHaveCount(0);
+  await expect(nested.locator(".q-mark .q-mark__badge.is-muted")).toBeVisible();
+  await expect(nested.locator(".q-mark .q-mark__badge.is-tr")).toBeVisible();
+  await expect(nested.locator(".row__where")).toHaveCount(0);
+  await expect(nested.locator(".row__end .muted-mark")).toHaveCount(0);
+  // Corner badges on a nested avatar do not overlap each other.
+  const corners = await nested.locator(".q-mark .q-mark__team, .q-mark .q-mark__badge").evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number }),
+  );
+  for (let i = 0; i < corners.length; i++) {
+    for (let j = i + 1; j < corners.length; j++) {
+      const a = corners[i];
+      const b = corners[j];
+      const overlaps = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      expect(overlaps, `corner badges ${i} and ${j} overlap`).toBe(false);
+    }
+  }
+  // Unread count sits at the line's end, sharing the line with the title.
+  const unread = page.locator(".sidebar .row", { hasText: "acme-web offer import" });
+  const unreadLink = (await unread.locator(".row__link").boundingBox())!;
+  const unreadTitle = (await unread.locator(".row__title").boundingBox())!;
+  const end = (await unread.locator(".row__end").boundingBox())!;
+  expect(Math.abs(unreadTitle.y + unreadTitle.height / 2 - (end.y + end.height / 2))).toBeLessThan(2);
+  expect(end.x + end.width).toBeGreaterThan(unreadLink.x + unreadLink.width - 16);
   // No last words, time, or branch.
-  await expect(row.locator(".row__subtitle, .row__time, .row__bottom")).toHaveCount(0);
+  await expect(nested.locator(".row__subtitle, .row__time, .row__bottom")).toHaveCount(0);
+});
+
+test("collapsed projects sit tightly together without host icons, and See all opens the project page", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page);
+  await fetch(`${MOCK}/fleet?on`);
+  await fetch(`${MOCK}/on-workers`);
+  await fetch(`${MOCK}/topics?group=g-mux&n=4`);
+  await page.reload();
+  await expect(page.locator(".link-dot.link-online").first()).toBeAttached({ timeout: 20_000 });
+  // No host icons on project headers.
+  await expect(page.locator(".sidebar .project .worker-mark")).toHaveCount(0);
+  // See all N agents opens the project's page instead of expanding in place.
+  const seeAll = page.locator('.sidebar section.group[aria-label="vendetta"] .see-all');
+  await expect(seeAll).toHaveText(/^\s*See all \d+ agents$/);
+  await seeAll.click();
+  await expect(page).toHaveURL(/#\/project\/vendetta$/);
+  // Collapse two adjacent project groups and verify their vertical gap is compact.
+  const firstGroup = page.locator('.sidebar section.group[aria-label="peak-coach"]');
+  const secondGroup = page.locator('.sidebar section.group[aria-label="groceries"]');
+  await firstGroup.locator(".project__fold").click();
+  await secondGroup.locator(".project__fold").click();
+  const first = (await firstGroup.locator(".project").boundingBox())!;
+  const second = (await secondGroup.locator(".project").boundingBox())!;
+  expect(second.y - (first.y + first.height)).toBeLessThanOrEqual(8);
 });

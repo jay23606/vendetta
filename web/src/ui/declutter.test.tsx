@@ -20,23 +20,24 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   // Exited chats stay inline (no Show exited agents toggle).
   expect(screen.queryByRole("button", { name: /Show .* exited/i })).toBeNull();
 
-  // Manager row: its avatar with the team badge, never the word Manager, no doubled worker icon (>_) beside title.
+  // Manager row: its avatar's team badge IS its state (coloured by state, no separate state dot), never the word Manager.
   const mgrRow = await waitFor(() => row("Fix the HUD resize"));
-  expect(mgrRow.querySelector(".chat-mark.is-manager .q-mark__team")).not.toBeNull();
+  expect(mgrRow.querySelector(".chat-mark.is-manager .q-mark__team.tone-ask")).not.toBeNull();
+  expect(mgrRow.querySelector(".q-mark__state")).toBeNull();
   expect(mgrRow.querySelector(".team-tag--manager")).toBeNull();
   expect(mgrRow.textContent).not.toContain("Manager");
   expect(mgrRow.querySelector(".worker-icon")).toBeNull();
   expect(mgrRow.textContent).not.toContain("update available");
-  // One line: its title, then at its end the harness and host as icons (named on hover), no branch or last words.
-  expect(mgrRow.querySelector(".row__where .row__where-provider")).not.toBeNull();
-  expect(mgrRow.querySelector(".row__where-place")).toHaveAccessibleName(/desk/);
+  // One line: harness and host sit on the avatar, not at the row's end; no branch or last words.
+  expect(mgrRow.querySelector(".q-mark .q-mark__badge.is-harness")).not.toBeNull();
+  expect(mgrRow.querySelector(".q-mark .q-mark__badge.is-tr")).toHaveAccessibleName(/desk/);
+  expect(mgrRow.querySelector(".row__where")).toBeNull();
   expect(mgrRow.querySelector(".row__subtitle, .row__bottom, .row__time")).toBeNull();
 
-  // A muted chat's bell sits at the line's end, after its unread count, before where it runs.
+  // A muted chat's bell sits on its avatar, not at the row's end.
   const muted = row("Resumed audit");
-  const end = [...muted.querySelector(".row__end")!.children];
-  expect(end.at(-1)).toHaveClass("row__where");
-  expect(end.at(-2)).toHaveAccessibleName("Muted");
+  expect(muted.querySelector(".q-mark .q-mark__badge.is-muted")).toHaveAccessibleName("Muted");
+  expect(muted.querySelector(".row__end .muted-mark")).toBeNull();
 
   // A checkout's branch is no longer on its row.
   const worktreeRow = await waitFor(() => row("Web client parity"));

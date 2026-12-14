@@ -5,7 +5,7 @@ import { isManager } from "../kit/teams";
 import { CalendarClock, Check, ChevronDown, FileCode2, Play, ShieldCheck } from "lucide-react";
 import { useRef, useState } from "react";
 import { shortPath } from "../kit/launch";
-import { type AgentState, type Topic } from "../kit/models";
+import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker } from "../kit/models";
 import {
   type DeclaredAgent,
   type ProjectFile,
@@ -288,6 +288,9 @@ function rowState(agent: DeclaredAgent, topic?: Topic): AgentState {
 
 export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFile; agent: DeclaredAgent; depth: number; onConfirm: (c: Confirmation) => void }) {
   const topic = useApp((s) => Object.values(s.state.topics).find((t) => t.declared?.folder === file.folder && t.declared.id === agent.id));
+  const simple = useApp((s) => s.simple);
+  const awayOn = useApp((s) => unreachableWorker(topic, s.endpoints));
+  const place = !awayOn && topic ? topicPlace(topic) : undefined;
   const busy = useApp((s) => s.fileBusy.has(`${file.folder} agent:${agent.id}`));
   const name = agent.name ?? agent.id;
   const why = reasonText(agent.reason);
@@ -296,7 +299,19 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
   const state = rowState(agent, topic);
   const body = (
     <>
-      <ChatMark state={state} avatar={topic?.avatar} team={isManager(topic)} topic={topic?.id} dim={!topic || topic.state === "exited"} />
+      <ChatMark
+        state={state}
+        name={name}
+        avatar={topic?.avatar}
+        team={isManager(topic)}
+        topic={topic?.id}
+        provider={!simple ? topic?.provider : undefined}
+        place={place}
+        away={awayOn}
+        sandbox={topic?.sandbox}
+        muted={topic?.muted}
+        dim={!topic || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
+      />
       <span className="row__body">
         <span className="row__top">
           <span className="row__title">{name}</span>

@@ -1,11 +1,11 @@
 // The home list: Master, projects and their agents, history, and search. Its rows
 // and dialogs are TopicRow, HistoryRow, NewAgentDialog, AddToManagerDialog, and PinsDialog.
 import { navIcon, runContribution, useSlot } from "./plugin/slots";
-import { AudioLines, Headset, MailOpen, CalendarClock, ChevronLeft, Folders, ListTree, Layers, CalendarDays, ChevronDown, ChevronUp, Clock, Container, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
+import { AudioLines, Headset, MailOpen, CalendarClock, ChevronLeft, Folders, ListTree, Layers, CalendarDays, ChevronDown, Clock, Container, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { CHATS } from "../kit/constants";
-import { type AgentState, needsAttention, onWorkers, stateLabel, topicWorkers } from "../kit/models";
+import { type AgentState, needsAttention, stateLabel } from "../kit/models";
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable, snippet } from "../kit/search";
@@ -17,7 +17,7 @@ import { relative } from "../kit/time";
 import { readLocal, writeLocal } from "../model/storage";
 import { routePath, store, useApp, useVersion, voiceModeOn } from "../model/store";
 import { ConnectionBanner } from "./Bars";
-import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, UnreadBadge, cx, separator, useMenu, StateGlyph, TintedStatus, UnreadDot, ProjectBar, ProjectTile, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor, WorkerMark } from "./common";
+import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, UnreadBadge, cx, separator, useMenu, StateGlyph, TintedStatus, UnreadDot, ProjectBar, ProjectTile, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
 import { ProjectName, SandboxDialog, useSharedStart } from "./Sharing";
@@ -166,7 +166,6 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
   const { menu, layer } = useProjectMenu(section.title, pinned, onNewAgent, section.group);
   const simple = useApp((s) => s.simple);
   const current = useApp((s) => s.route.kind === "project" && s.route.project === section.title);
-  const fleet = useApp((s) => onWorkers(s.state.topics));
   return (
     <div className={cx("project", simple && "is-simple", current && "is-current")} data-project={section.title} onContextMenu={menu.fromContext}>
       <button
@@ -181,7 +180,6 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
       <a className="project__toggle" href={`#/${routePath({ kind: "project", project: section.title })}`} title="Open the project with all its agents" aria-current={current ? "page" : undefined}>
         <ProjectBar project={section.title} />
         <ProjectName title={section.title} group={section.group} className="project__name" />
-        {fleet && <WorkerMark workers={topicWorkers(section.topics)} className="project__sandbox" />}
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
         {summary?.fileNeed && !simple && <FileNeedTag need={summary.fileNeed} />}
         {/* Simple marks a sandbox project always, naming its sandbox's state only when it is not running. */}
@@ -238,8 +236,6 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
   const { menu, layer } = useProjectMenu(summary.name, pinned, onNewAgent, summary.section?.group);
   const group = summary.section?.group;
   const sandbox = group?.sandbox ?? summary.section?.topics.find((t) => t.sandbox)?.sandbox;
-  const fleet = useApp((s) => onWorkers(s.state.topics));
-  const workers = fleet ? topicWorkers(summary.section?.topics ?? []) : [];
   return (
     <div className={cx("row", "project-row", summary.attention > 0 && "needs-you", summary.unread > 0 && "is-unread")} onContextMenu={menu.fromContext} onPointerDown={menu.fromHold}>
       <button type="button" className="row__link" onClick={() => onEnter(summary.name)} aria-label={`${summary.name}: ${countsLabel(summary, stateLabel)}${summary.unread ? `, ${summary.unread} unread` : ""}${summary.fileNeed ? `. ${fileNeedSpoken(summary.fileNeed)}` : ""}`}>
@@ -249,7 +245,6 @@ function ProjectRow({ summary, pinned, onEnter, onNewAgent }: { summary: Project
             {summary.unread > 0 && <UnreadDot />}
             <ProjectName title={summary.name} group={group} className="row__title" />
             {summary.section?.status ? <ProjectStatusTag status={summary.section.status} /> : sandbox && <SandboxMark sandbox={sandbox} named={false} className="row__sandbox" />}
-            <WorkerMark workers={workers} className="row__sandbox" />
             {summary.fileNeed && <FileNeedTag need={summary.fileNeed} />}
             {pinned && <Pin size={12} className="row__pin" aria-label="Pinned" />}
           </span>
@@ -297,8 +292,6 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
     () => chat.withSandboxes(chat.tree(state, query, true), state, sandboxes ?? []),
     [state, query, sandboxes, s.state.pinned],
   );
-  /** Projects whose every chat shows. */
-  const [more, setMore] = useState<ReadonlySet<string>>(new Set());
   const empty = !tree.master && !tree.sections.length;
   return (
     <div className="list" aria-label="Chats">
@@ -307,16 +300,16 @@ function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgen
         const hidden = !query && s.collapsedProjects.includes(section.id);
         const { shown, hidden: more_ } = chat.simpleChats(state, section);
         // The chat on screen is always listed.
-        const all = more.has(section.id) || query || (!!selected && more_.some((t) => t.id === selected));
+        const all = !!query || (!!selected && more_.some((t) => t.id === selected));
         const listed = all ? [...shown, ...more_].sort((a, b) => chat.activity(state, b) - chat.activity(state, a)) : shown;
         return (
           <section key={section.id} className="group" aria-label={section.title} data-flip={`group:${section.id}`}>
             <ProjectHeader section={section} collapsed={hidden} pinned={false} onNewAgent={onNewAgent} />
             {!hidden && listed.map((topic) => <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} />)}
             {!hidden && !all && more_.length > 0 && (
-              <button type="button" className="see-all" onClick={() => setMore(new Set(more).add(section.id))}>
-                <ChevronDown size={15} aria-hidden /> Show {more_.length} more
-              </button>
+              <a className="see-all" href={`#/${routePath({ kind: "project", project: section.title })}`}>
+                <Layers size={15} aria-hidden /> Show {more_.length} more
+              </a>
             )}
           </section>
         );
@@ -385,9 +378,8 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
     [tree, filtering, s.foldedTeams, s.dragging],
   );
   const rowsOf = (section: chat.TreeSection) => shownRows.get(section.id)?.rows ?? section.rows;
-  const expanded = (section: chat.TreeSection) => s.expandedProjects.includes(section.title);
   const limitOf = (section: chat.TreeSection) => {
-    if (searching || s.projectLimit <= 0 || expanded(section)) return rowsOf(section).length;
+    if (searching || s.projectLimit <= 0) return rowsOf(section).length;
     // The chat on screen is always listed, past the limit too.
     return Math.max(s.projectLimit, rowsOf(section).findIndex((row) => row.topic.id === selected) + 1);
   };
@@ -457,16 +449,11 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
                       );
                     });
                 })()}
-              {/* Here, where it was asked: the project's page is a click on its name. */}
+              {/* Opens the project's page with all of its agents instead of expanding the sidebar in place. */}
               {!hidden && rowsOf(section).length > limit && (
-                <button type="button" className="see-all" onClick={() => store.expandProject(section.title, true)}>
+                <a className="see-all" href={`#/${routePath({ kind: "project", project: section.title })}`}>
                   <Layers size={15} aria-hidden /> See all {new Set(section.topics.map((t) => t.id)).size} agents
-                </button>
-              )}
-              {!hidden && !searching && expanded(section) && s.projectLimit > 0 && rowsOf(section).length > s.projectLimit && (
-                <button type="button" className="see-all" onClick={() => store.expandProject(section.title, false)}>
-                  <ChevronUp size={15} aria-hidden /> Show fewer
-                </button>
+                </a>
               )}
             </section>
           );

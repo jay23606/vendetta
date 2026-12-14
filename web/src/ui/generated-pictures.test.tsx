@@ -11,13 +11,14 @@ test("a drawn picture shows in its row with the state at its corner; a manager's
   await waitFor(() => expect(mark("Web client parity").querySelector("img.avatar__image")).not.toBeNull());
   expect(mark("Web client parity")).toHaveClass("chat-mark", "has-picture");
   expect(mark("Web client parity").querySelector(".q-mark__state .state-dot")).not.toBeNull();
-  // A manager shows its own drawn picture, the team badge at the bottom corner and its state at the top.
+  // A manager shows its own drawn picture, its state-coloured team badge at the bottom corner and no separate state dot.
   await waitFor(() => expect(mark("Fix the HUD resize").querySelector("img.avatar__image")).not.toBeNull());
   expect(mark("Fix the HUD resize")).toHaveClass("chat-mark", "is-manager");
-  expect(mark("Fix the HUD resize").querySelector(".q-mark__team")).toHaveAccessibleName("Manager");
-  expect(mark("Fix the HUD resize").querySelector(".q-mark__state.is-top .state-dot")).not.toBeNull();
-  // Without a picture, the state alone.
-  expect(mark("Checkout copy")).toHaveClass("is-plain");
+  expect(mark("Fix the HUD resize").querySelector(".q-mark__team")).toHaveAccessibleName("Manager, question waiting");
+  expect(mark("Fix the HUD resize").querySelector(".q-mark__state")).toBeNull();
+  // Without a picture, initials in the circle with the state at the corner.
+  expect(mark("Checkout copy").querySelector(".avatar__initials")).toHaveTextContent("CC");
+  expect(mark("Checkout copy").querySelector(".q-mark__state .state-dot")).not.toBeNull();
   expect(mark("Checkout copy").querySelector("img")).toBeNull();
 });
 
@@ -73,8 +74,10 @@ test("history rows show their pictures as chat rows do: the drawn one of a chat-
   // A live manager: its drawn picture with the team badge.
   await waitFor(() => expect(history("Fix the HUD resize")?.querySelector("img.avatar__image")).not.toBeNull());
   expect(history("Fix the HUD resize")?.querySelector(".q-mark__team")).not.toBeNull();
-  // None at all: the state alone.
-  expect(history("Old pricing experiment")).toHaveClass("is-plain");
+  // None at all: initials in a dimmed circle, with its state at the corner.
+  expect(history("Old pricing experiment")?.querySelector(".avatar__initials")).toHaveTextContent("OP");
+  expect(history("Old pricing experiment")).toHaveClass("is-dim");
+  expect(history("Old pricing experiment")?.querySelector(".q-mark__state .state-dot")).not.toBeNull();
 });
 
 test("a picture whose fetches fail stays failed across chat changes until reconnect", async () => {

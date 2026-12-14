@@ -69,7 +69,6 @@ test("an answered approval leaves the chat's row, the counts, and the banner wit
   const summary = page.locator(".sidebar__summary");
   const banner = page.locator(".approval[role=alert]");
   await expect(notes.locator(".q-mark .state-dot")).toHaveAttribute("aria-label", "Approval required");
-  await expect(notes).toContainText("Approval required");
   await expect(summary).toHaveAttribute("aria-label", /1 approval/);
   await expect(banner).toBeVisible();
   const loads: string[] = [];
@@ -78,7 +77,6 @@ test("an answered approval leaves the chat's row, the counts, and the banner wit
   await page.getByTestId("approval-card").getByRole("button", { name: "Allow once" }).click();
   const fast = { timeout: 1000 };
   await expect(notes.locator(".q-mark .state-dot")).not.toHaveAttribute("aria-label", "Approval required", fast);
-  await expect(notes).not.toContainText("Approval required", fast);
   await expect(summary).not.toHaveAttribute("aria-label", /approval/, fast);
   await expect(banner).toHaveCount(0, fast);
   expect(loads).toEqual([]);

@@ -197,7 +197,7 @@ test("opens a project with all its agents from its header", async () => {
   const { user } = await openApp();
   await mock("/topics?group=g-shop&n=4");
   const group = () => projectGroup("acme-art.shop");
-  await group().findByRole("button", { name: "See all 7 agents" });
+  await group().findByRole("link", { name: "See all 7 agents" });
   expect(groupRows("acme-art.shop")).toHaveLength(5);
   await user.click(toggle("acme-art.shop"));
   await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
@@ -223,33 +223,25 @@ test("limits how many agents each project lists, from Settings", async () => {
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(5));
   await user.selectOptions(screen.getByLabelText("Agents per project"), "2");
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(2));
-  expect(projectGroup("acme-art.shop").getByRole("button", { name: "See all 7 agents" })).toBeInTheDocument();
+  expect(projectGroup("acme-art.shop").getByRole("link", { name: "See all 7 agents" })).toBeInTheDocument();
   const again = await reloadApp();
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(2));
   await again.user.selectOptions(screen.getByLabelText("Agents per project"), "All");
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(7));
-  expect(projectGroup("acme-art.shop").queryByRole("button", { name: /See all/ })).toBeNull();
+  expect(projectGroup("acme-art.shop").queryByRole("link", { name: /See all/ })).toBeNull();
 });
 
-test("See all lists a project's every agent right there, and it stays so until Show fewer", async () => {
+test("See all opens the project's page with all of its agents instead of expanding the sidebar in place", async () => {
   const { user } = await openApp();
   await mock("/topics?group=g-shop&n=4");
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(5));
-  await user.click(projectGroup("acme-art.shop").getByRole("button", { name: "See all 7 agents" }));
-  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(7));
-  expect(location.hash).toMatch(/^(#\/)?$/);
-  expect(projectGroup("acme-art.shop").queryByRole("button", { name: /See all/ })).toBeNull();
-  // Still so on another screen, and after a reload.
-  await user.click(screen.getByRole("button", { name: "Overview" }));
-  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(7));
-  const again = await reloadApp();
-  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(7));
-  // On the project's own page too, where a link there did nothing.
-  await again.user.click(toggle("acme-art.shop"));
-  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(7));
-  await again.user.click(projectGroup("acme-art.shop").getByRole("button", { name: "Show fewer" }));
-  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(5));
-  expect(projectGroup("acme-art.shop").getByRole("button", { name: "See all 7 agents" })).toBeInTheDocument();
+  await user.click(projectGroup("acme-art.shop").getByRole("link", { name: "See all 7 agents" }));
+  await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
+  const page = () => within(screen.getByRole("main", { name: "acme-art.shop" }));
+  const agents = () => all(".row", page().getByRole("region", { name: "Agents" }));
+  await waitFor(() => expect(agents()).toHaveLength(7));
+  expect(groupRows("acme-art.shop")).toHaveLength(5);
+  expect(projectGroup("acme-art.shop").queryByRole("button", { name: "Show fewer" })).toBeNull();
 });
 
 test("recolors the app from Settings and keeps the choice", async () => {

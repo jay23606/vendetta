@@ -496,8 +496,6 @@ export class AppStore {
   collapsed: string[] = readLocal("collapsed", []);
   /** The chat list's folded project sections, by group: two projects may share a name. */
   collapsedProjects: string[] = readLocal("collapsedProjects", []);
-  /** Projects whose every agent the list shows, past Agents per project, since See all. */
-  expandedProjects: string[] = readLocal("expandedProjects", []);
   /** Managers whose teams are folded beneath them on this device, by chat. */
   foldedTeams: string[] = readLocal("foldedTeams", []);
   /** When this device last showed each chat and project page, the newest few: the jump dialog's order. */
@@ -2235,13 +2233,6 @@ export class AppStore {
   setFileFolded(folder: string, folded: boolean) {
     this.foldedFiles = { ...this.foldedFiles, [folder]: folded };
     writeLocal("foldedFiles", this.foldedFiles);
-    this.changed();
-  }
-
-  /** Lists every agent of a project past the limit, or with `on` false the limit again; remembered. */
-  expandProject(name: string, on: boolean) {
-    this.expandedProjects = on ? [...new Set([...this.expandedProjects, name])].sort() : this.expandedProjects.filter((x) => x !== name);
-    writeLocal("expandedProjects", this.expandedProjects);
     this.changed();
   }
 

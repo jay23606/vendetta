@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import * as chat from "../kit/chatState";
 import type { SearchHit } from "../kit/chatState";
 import { ACTIONS, type BindingId, FIXED, type Group, MAC, type NavEntry, type NavId, type Overrides, clash, conflicts, fromEvent, hint, label, match, refusal, resolve, rowIndex, rowKey, warning } from "../kit/keymap";
-import { stateLabel, topicPlace, type Topic } from "../kit/models";
+import { sandboxDown, stateLabel, topicPlace, unreachableWorker, type Topic } from "../kit/models";
 import { chatNextWaiting } from "../kit/rust";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
@@ -17,7 +17,7 @@ import { homeOf, slotted } from "../kit/ui";
 import { store, useApp } from "../model/store";
 import { mediaOpen } from "../model/viewer";
 import { resumeConfirmation } from "./chatActions";
-import { Button, ChatMark, type Confirmation, ConfirmDialog, Dialog, ProjectTile, ProviderIcon, SectionLabel, Segmented, StateDot, Switch, TeamTags, cx, providerName } from "./common";
+import { Button, ChatMark, type Confirmation, ConfirmDialog, Dialog, ProjectTile, SectionLabel, Segmented, StateDot, Switch, TeamTags, cx, providerName } from "./common";
 import { highlight } from "./TopicRow";
 import { isTextField, keyboardAtHand, mayFocusComposer } from "./viewport";
 
@@ -464,6 +464,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
   const history = useApp((s) => s.history);
   const simple = useApp((s) => s.simple);
   const sandboxes = useApp((s) => s.sandboxes[""]);
+  const endpoints = useApp((s) => s.endpoints);
   const visits = useApp((s) => s.visits);
   const route = useApp((s) => s.route);
   const online = useApp((s) => s.isOnline);
@@ -651,11 +652,10 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
               const entry = o.entry;
               return (
                 <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", i === active && "is-active")}>
-                  <ChatMark state="exited" />
+                  <ChatMark state="exited" name={entry.title} avatar={entry.avatar} provider={!simple ? entry.provider : undefined} sandbox={entry.sandbox} muted={entry.muted} dim />
                   <span className="switcher__text">
                     <span className="switcher__title">{entry.title}</span>
                     <span className="switcher__where small muted">
-                      {!simple && <ProviderIcon provider={entry.provider} decorative />}
                       {entry.project}
                     </span>
                   </span>
@@ -678,15 +678,29 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                 </div>
               );
             }
-            const provider = providers.get(c.topic.id);
+            const provider = c.topic.provider ?? providers.get(c.topic.id);
             const topicState = c.topic.state;
+            const awayOn = unreachableWorker(c.topic, endpoints);
+            const place = awayOn ? undefined : topicPlace(c.topic);
             return (
               <div key={o.key} {...common} className={cx("switcher__option", i === active && "is-active", topicState === "exited" && "is-exited")}>
-                <ChatMark state={topicState} master={c.topic.master} avatar={c.topic.avatar} team={isManager(c.topic)} topic={c.topic.id} />
+                <ChatMark
+                  state={topicState}
+                  name={c.title}
+                  master={c.topic.master}
+                  avatar={c.topic.avatar}
+                  team={isManager(c.topic)}
+                  topic={c.topic.id}
+                  provider={!simple ? provider : undefined}
+                  place={place}
+                  away={awayOn}
+                  sandbox={c.topic.sandbox}
+                  muted={c.topic.muted}
+                  dim={!!awayOn || sandboxDown(c.topic.sandbox) || (!!c.topic.shared && c.topic.shared.state !== "linked")}
+                />
                 <span className="switcher__text">
                   <span className="switcher__title">{c.title}</span>
                   <span className="switcher__where small muted">
-                    {provider && !simple && <ProviderIcon provider={provider} decorative />}
                     {c.topic.master ? "Master" : c.project ?? "Other"}
                     {provider && !simple && <span className="visually-hidden">, {providerName(provider)}</span>}
                     <TeamTags topic={c.topic.id} className="line-tag" />

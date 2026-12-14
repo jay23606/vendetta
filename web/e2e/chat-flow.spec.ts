@@ -63,7 +63,7 @@ test("orders Master first, then live agents newest first with each team beneath 
   expect(titles.indexOf("Health check")).toBeGreaterThan(titles.indexOf("Release notes"));
   // What each waits on is its mark's corner.
   await expect(row(page, "Release notes").locator('.q-mark [aria-label="Approval required"]')).toBeVisible();
-  await expect(row(page, "Fix the HUD resize").locator('.q-mark [aria-label="Question waiting"]')).toBeVisible();
+  await expect(row(page, "Fix the HUD resize").locator('.q-mark .q-mark__team[aria-label="Manager, question waiting"]')).toBeVisible();
   await expect(row(page, "Checkout copy").locator(".badge")).toHaveText("2");
 });
 

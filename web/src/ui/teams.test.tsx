@@ -74,7 +74,7 @@ test("nests a manager's team beneath it, marks the manager, and never the Master
   expect(manager()).not.toHaveClass("row--member");
   expect(byTitle("Release notes")).not.toHaveClass("row--member");
   expect(managerTag(manager())).toHaveAccessibleName(/^Manager/);
-  expect(managerTag(manager())).toHaveAttribute("title", "Manager of 2 agents");
+  expect(managerTag(manager())).toHaveAttribute("title", "Manager of 2 agents, question waiting");
   expect(mentioning("Master").every((r) => !r.querySelector(".team-tag"))).toBe(true);
   // Its members come right beneath it, one level in.
   const listed = all(".row", group("vendetta")).map((r) => ({ title: r.querySelector(".row__title")?.textContent, member: r.classList.contains("row--member") }));
@@ -126,11 +126,11 @@ test("tags managers wherever their names show, and members in History and their 
   expect(parity.querySelector(".row__subtitle .team-tag--member")).toHaveTextContent("Fix the HUD resize");
   expect(parity.querySelector(".row__top .team-tag")).toBeNull();
   expect(parity.querySelector(".row__subtitle")!.textContent).toBe("vendettaFix the HUD resizeManaged by Fix the HUD resize");
-  // Its provider is an icon, named for assistive technology.
-  expect(within(parity.querySelector<HTMLElement>(".row__subtitle")!).getByRole("img", { name: "Claude" })).toBeInTheDocument();
+  // Its provider is an icon on its avatar, named for assistive technology.
+  expect(within(parity.querySelector<HTMLElement>(".q-mark")!).getByRole("img", { name: "Claude" })).toBeInTheDocument();
   // Its harness's own logo, not the generic icon.
   // (The browser shows one of its light and dark logos: count the light one.)
-  await waitFor(() => expect(all(".row__subtitle [data-provider=claude] img:not(.is-dark)", hist("Web client parity"))).toHaveLength(1));
+  await waitFor(() => expect(all(".q-mark [data-provider=claude] img:not(.is-dark)", hist("Web client parity"))).toHaveLength(1));
   expect(hist("Changelog sweep").querySelector(".row__subtitle .team-tag--member")).toHaveTextContent("Docs lead");
   // A manager's mark is its avatar's team badge: no tag beside its name.
   expect(hist("Fix the HUD resize").querySelector(".q-mark__team")).toHaveAccessibleName(/^Manager/);
@@ -365,7 +365,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   // It shows beneath its manager, and in its own project on its own.
   await waitFor(() => expect(one(group("vendetta"), "Checkout copy")).toHaveClass("row--member"));
   expect(one(group("acme-art.shop"), "Checkout copy")).not.toHaveClass("row--member");
-  expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 3 agents"]`)).not.toBeNull();
+  expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 3 agents, question waiting"]`)).not.toBeNull();
   // A manager that was not told still has its new member.
   await mock(`/fail?request=notice&message=${encodeURIComponent("It is waiting on an approval")}`);
   await selectAgents(user);
@@ -373,7 +373,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   await user.click(barButton("Add to Manager…"));
   await user.click(await waitFor(() => choice("Fix the HUD resize")[0] ?? Promise.reject(new Error("no choice"))));
   await waitFor(() => expect(document.querySelector(".toast--warning")).toHaveTextContent("was not told: It is waiting on an approval"));
-  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 4 agents"]`)).not.toBeNull());
+  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 4 agents, question waiting"]`)).not.toBeNull());
 });
 
 test("removes agents from their manager, and confirms before dissolving a team", async () => {
@@ -383,7 +383,7 @@ test("removes agents from their manager, and confirms before dissolving a team",
   await user.click(await screen.findByRole("menuitem", { name: "Remove from Fix the HUD resize’s Team" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Removed from Fix the HUD resize's team$/));
   await waitFor(() => expect(byTitle("Resumed audit")).not.toHaveClass("row--member"));
-  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 1 agent"]`)).not.toBeNull());
+  await waitFor(() => expect(byTitle("Fix the HUD resize").querySelector(`.q-mark__team[title="Manager of 1 agent, question waiting"]`)).not.toBeNull());
   // A selection with a manager: it may join a team, and its team ends only once confirmed.
   await selectAgents(user);
   await check(user, "Fix the HUD resize");
@@ -465,7 +465,7 @@ test("chooses an agent or a manager in the new-agent flow, a manager starting on
   await waitFor(() => expect(document.querySelector(".chat .start .start__title")).toHaveTextContent(/^The manager didn't start$/));
   expect(within(document.querySelector<HTMLElement>(".chat .start")!).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   const manager = all(".row", group("dot")).find((r) => r.textContent?.includes("New manager"))!;
-  expect(manager.querySelector(`.q-mark__team[title="Manager of 0 agents"]`)).not.toBeNull();
+  expect(manager.querySelector(`.q-mark__team[title="Manager of 0 agents, exited"]`)).not.toBeNull();
 });
 
 /** A segmented choice's options and the one that is on. */
@@ -680,11 +680,12 @@ test("a sandbox agent carries its sandbox's badge in its project's header, chat,
   // A stopped sandbox's conversation is exited, its badge dimmed with the state.
   await user.click(screen.getByRole("radio", { name: "History" }));
   const historyRow = (text: string) => all(".sidebar .row--history").find((r) => r.textContent?.includes(text))!;
-  await waitFor(() => expect(badge(historyRow("Watering plan"), "Sandbox garden, stopped")).toHaveClass("is-down"));
-  expect(badge(historyRow("Watering plan"), "Sandbox garden, stopped")).toHaveTextContent("stopped");
+  await waitFor(() => expect(historyRow("Watering plan").querySelector(".row__subtitle .sandbox-mark")).toHaveClass("is-down"));
+  expect(historyRow("Watering plan").querySelector(".row__subtitle .sandbox-mark")).toHaveTextContent("stopped");
+  expect(historyRow("Watering plan").querySelector(".q-mark .q-mark__badge.is-down")).toHaveAccessibleName("Sandbox garden, stopped");
   // Out of reach: its last state stays, dimmed.
   await mock("/sandbox?name=groceries&state=unreachable");
-  await waitFor(() => expect(badge(historyRow("Pantry sync"), "Sandbox groceries, unreachable")).toBeInTheDocument());
+  await waitFor(() => expect(historyRow("Pantry sync").querySelector(".q-mark .q-mark__badge.is-down")).toHaveAccessibleName("Sandbox groceries, unreachable"));
   go("#/topic/t9");
   const head = () => screen.getByRole("main", { name: "Pantry sync" }).querySelector<HTMLElement>(".chat__head")!;
   await waitFor(() => expect(badge(head(), "Sandbox groceries, unreachable")).toBeInTheDocument());
