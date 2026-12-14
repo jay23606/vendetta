@@ -2720,7 +2720,7 @@ impl Control {
             None if !vendetta_agents::agents::lifecycle::orphaned(key)?.is_empty() => {
                 key.to_owned()
             }
-            None => bail!("Unknown agent {key}"),
+            None => bail!("unknown_agent: Unknown agent {key}"),
         };
         if let Some(caller) = &caller {
             if !teams.manages(caller, &conversation) {
