@@ -1351,7 +1351,7 @@ note = "Nightly: the in-process `world::people_overview` covers every field and 
 [[test]]
 run = "python3 tests/person_sidebar.py"
 tier = "nightly"
-paths = ["plugins/app/src/app.rs", "plugins/app/src/app/list.rs", "plugins/app/src/app/topics.rs", "plugins/app/src/app/starting.rs", "plugins/app/src/app/transport/chats.rs", "plugins/app/src/app_server/starting.rs", "crates/list-order/**", "crates/chat-router/src/regroup.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/chats.rs", "crates/people/src/people/sandboxes/**", "crates/people/src/people/peers/**", "crates/people/src/people/person.rs", "web/src/ui/Sidebar.tsx", "web/src/ui/TopicRow.tsx", "tests/person_sidebar.py", "tests/person_sidebar_browser.mjs"]
+paths = ["plugins/app/src/app.rs", "plugins/app/src/app/list.rs", "plugins/app/src/app/topics.rs", "plugins/app/src/app/starting.rs", "plugins/app/src/app/transport/chats.rs", "plugins/app/src/app_server/starting.rs", "crates/list-order/**", "crates/chat-router/src/regroup.rs", "crates/chat-router/src/topics.rs", "crates/chat-router/src/chats.rs", "crates/people/src/people/sandboxes/**", "crates/people/src/people/peers/**", "crates/people/src/people/person.rs", "crates/agents/src/agents/harnesses.rs", "crates/people/src/proxies.rs", "web/src/ui/Sidebar.tsx", "web/src/ui/TopicRow.tsx", "tests/person_sidebar.py", "tests/person_sidebar_browser.mjs"]
 before = ["itest", "sandbox", "web"]
 needs = "Podman, Chrome, and Node"
 dirs = "real"  # rootless Podman
