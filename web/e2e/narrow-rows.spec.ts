@@ -126,6 +126,10 @@ test("collapsed projects sit tightly together without host icons, and See all op
   const projectHead = (await page.locator(".screen--project .screen__head").boundingBox())!;
   const projectAgents = (await page.locator('.screen--project .project-group[aria-label="Agents"] h2').boundingBox())!;
   expect(projectAgents.y - (projectHead.y + projectHead.height)).toBeLessThan(120);
+  // At 1280px, a project name keeps its full width before badges/labels like "toml invalid" or "stopped" shrink.
+  const gardenName = page.locator('.sidebar section.group[aria-label="garden"] .project__name');
+  await expect(gardenName).toBeVisible();
+  expect(await gardenName.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   // Collapse two adjacent project groups by their chevrons without opening them, and verify their vertical gap is compact.
   const firstGroup = page.locator('.sidebar section.group[aria-label="peak-coach"]');
   const secondGroup = page.locator('.sidebar section.group[aria-label="groceries"]');

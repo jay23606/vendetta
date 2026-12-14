@@ -271,13 +271,33 @@
 .state-count--exited {
   color: var(--q-faint);
 }
-/* The name keeps its room: the counts give up whole counts, exited first, then all but what needs the owner. */
+/* The name keeps its room: counts drop via fit, and badges/labels give way before the name shrinks. */
 .project__counts {
   margin-left: 0;
+}
+.project__counts:empty {
+  display: none;
 }
 .project__name {
   flex: 0 1 auto;
   min-width: 0;
+}
+.project__open > :is(.file-need, .project-status, .project__sandbox, .project__shared) {
+  flex: 0 10000 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.project__open > .file-need {
+  display: block;
+  text-overflow: ellipsis;
+}
+.project__open > :is(.project-status, .project__sandbox, .project__shared) svg {
+  flex: none;
+}
+.project__open :is(.project-status__text, .sandbox-mark__state, .shared-mark__by) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .sidebar__list {
   position: relative;
@@ -1045,6 +1065,7 @@ a.team-tag--member:hover {
   white-space: nowrap;
 }
 .project__pin {
+  flex: none;
   color: var(--color-muted);
 }
 .project__more,

@@ -284,6 +284,15 @@ test("project chevron hit box is at least 32x32 on desktop and 44x44 at phone wi
     expect(parseFloat(phone.height)).toBeGreaterThanOrEqual(44);
     expect(parseFloat(phone.marginTop)).toBeLessThan(0);
     expect(parseFloat(phone.marginBottom)).toBeLessThan(0);
+
+    // Badges and file-need labels shrink before the project name does.
+    await waitFor(() => expect(header("garden").querySelector(".file-need")).toBeInTheDocument());
+    const garden = header("garden");
+    const gardenName = getComputedStyle(garden.querySelector(".project__name")!);
+    const fileNeed = getComputedStyle(garden.querySelector(".file-need")!);
+    const sandbox = getComputedStyle(garden.querySelector(".project__sandbox")!);
+    expect(parseFloat(fileNeed.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
+    expect(parseFloat(sandbox.flexShrink)).toBeGreaterThan(parseFloat(gardenName.flexShrink));
   } finally {
     style.remove();
   }

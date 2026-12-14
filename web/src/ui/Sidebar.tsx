@@ -229,7 +229,7 @@ function ProjectStatusTag({ status }: { status: chat.ProjectStatus }) {
   return (
     <span className={cx("team-tag", "project-status", status === "failed" && "is-alarm")} title={PROJECT_STATUS_TITLE[status]} aria-label={`Sandbox ${PROJECT_STATUS[status]}`}>
       <Container size={11} aria-hidden />
-      {PROJECT_STATUS[status]}
+      <span className="project-status__text">{PROJECT_STATUS[status]}</span>
     </span>
   );
 }
