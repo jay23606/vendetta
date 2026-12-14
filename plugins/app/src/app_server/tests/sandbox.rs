@@ -477,3 +477,62 @@ fn a_drawn_picture_the_worker_holds_is_fetched_by_any_device() {
         }
     }
 }
+
+/// A drawn picture comes at once while a slow worker call is still running:
+/// the worker answers one connection's calls in turn, so a history that waits
+/// on an unreachable worker must never hold the pictures rows fetch.
+#[test]
+fn a_drawn_picture_never_waits_behind_a_slow_worker_call() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let held = format!("gen-{}", "a7".repeat(32));
+    let answer_held = held.clone();
+    let slow = Arc::new(AtomicBool::new(false));
+    let released = Arc::new(AtomicBool::new(false));
+    let (holding, release) = (slow.clone(), released.clone());
+    let sandbox = Mutex::new(Sandbox::default());
+    let (directory, state) = state();
+    // The history waits outside the sandbox's lock: only its own connection waits.
+    let worker = Worker::serve(state.join("control.sock"), move |method, params| {
+        match method {
+            "picture_read" if params["id"] == json!(answer_held) => {
+                return Reply::Ok(json!({"png": STANDARD.encode(png(8))}));
+            }
+            "list_history" if holding.load(Ordering::Acquire) => {
+                let until = Instant::now() + Duration::from_secs(30);
+                while !release.load(Ordering::Acquire) && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+            _ => {}
+        }
+        sandbox.lock().unwrap().answer(method, params)
+    });
+    let plugin = Plugin::start(directory, None, None);
+    let (mut socket, _, _) = pair(&plugin.fixture);
+    let mut seen = Vec::new();
+    let before = worker.called("list_history").len();
+    slow.store(true, Ordering::Release);
+    write(
+        &mut socket,
+        json!({"type": "agents", "action": "history", "request": "slow", "args": {}}),
+    );
+    wait_for("the slow history call", || {
+        (worker.called("list_history").len() > before).then_some(())
+    });
+    let asked = Instant::now();
+    write(
+        &mut socket,
+        json!({"type": "fetch", "blob": held, "request": held}),
+    );
+    let fetched = socket.until(&mut seen, "the picture", |f| {
+        matches!(f["type"].as_str(), Some("blob" | "error"))
+            && [&f["blob"], &f["id"], &f["request"]].contains(&&json!(held))
+    });
+    let waited = asked.elapsed();
+    released.store(true, Ordering::Release);
+    assert_eq!(fetched["mime"], "image/png", "{fetched}");
+    assert!(
+        waited < Duration::from_secs(3),
+        "the picture waited {waited:?} behind the history"
+    );
+}

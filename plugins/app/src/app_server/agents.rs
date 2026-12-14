@@ -3,14 +3,25 @@
 use super::*;
 
 pub(super) fn client(shared: &Shared) -> Result<Arc<vendetta_protocol::Client>> {
-    let mut client = shared.client.lock().unwrap_or_else(|p| p.into_inner());
+    connection(&shared.client, &shared.control)
+}
+
+/// The connection drawn pictures are read on, and nothing else: the worker
+/// answers a connection's calls in turn, and rows' pictures never wait behind
+/// a history or run that waits on another worker.
+pub(super) fn pictures_client(shared: &Shared) -> Result<Arc<vendetta_protocol::Client>> {
+    connection(&shared.pictures, &shared.control)
+}
+
+fn connection(
+    slot: &Mutex<Option<Arc<vendetta_protocol::Client>>>,
+    control: &std::path::Path,
+) -> Result<Arc<vendetta_protocol::Client>> {
+    let mut client = slot.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(current) = client.as_ref().filter(|client| !client.closed()) {
         return Ok(current.clone());
     }
-    let connected = Arc::new(vendetta_protocol::Client::connect(
-        &shared.control,
-        "messaging",
-    )?);
+    let connected = Arc::new(vendetta_protocol::Client::connect(control, "messaging")?);
     *client = Some(connected.clone());
     Ok(connected)
 }
