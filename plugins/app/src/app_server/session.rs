@@ -218,15 +218,31 @@ pub(super) fn session(
             crate::app::drain_waker(&waker);
             // Events come in bursts, a turn's progress or a listing's
             // changes: a moment's wait sends them as one deflated frame.
-            // A reply goes at once.
-            let replying = shared
-                .hub
-                .lock()
-                .direct
-                .iter()
-                .any(|item| item.connection == connection);
-            if !replying {
-                thread::sleep(COALESCE);
+            // A reply goes at once, also one queued while it waits: an event
+            // a call emits just before its reply (list_projects' `projects`)
+            // would otherwise hold the reply for the whole wait.
+            let replying = || {
+                shared
+                    .hub
+                    .lock()
+                    .direct
+                    .iter()
+                    .any(|item| item.connection == connection)
+            };
+            let until = Instant::now() + COALESCE;
+            while !replying() {
+                let left = until.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                let (input, more) = wait(socket.get_ref(), &waker, left)?;
+                if more {
+                    crate::app::drain_waker(&waker);
+                }
+                if input {
+                    readable = true;
+                    break;
+                }
             }
         }
     }
@@ -258,7 +274,8 @@ fn wait(socket: &TcpStream, waker: &std::os::fd::OwnedFd, limit: Duration) -> Re
             revents: 0,
         },
     ];
-    let millis = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX);
+    // Rounded up: a wait of under a millisecond still waits.
+    let millis = i32::try_from(limit.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
     // SAFETY: two initialized pollfds that live across the call.
     let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, millis) };
     if ready < 0 {
