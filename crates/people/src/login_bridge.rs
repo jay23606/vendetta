@@ -24,7 +24,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Codex reads an `at-` access token as a personal access token, checked
@@ -70,14 +70,30 @@ fn new_key(prefix: &str) -> Result<String> {
     ))
 }
 
+/// Unsent buffered bytes and EOF flags for a handed-over bridge connection.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct HandoverConnState {
+    pub to_unix: Vec<u8>,
+    pub to_tcp: Vec<u8>,
+    pub tcp_eof: bool,
+    pub unix_eof: bool,
+}
+
+/// An in-flight login bridge connection preserved across a worker restart.
+pub struct HandoverConn {
+    pub tcp: TcpStream,
+    pub unix: UnixStream,
+    pub state: HandoverConnState,
+}
+
 /// Open bridge listener and active connections handed over across a worker restart.
 pub struct Handover {
     pub bridge: Bridge,
     pub listener: Option<TcpListener>,
-    pub connections: Vec<(TcpStream, UnixStream)>,
+    pub connections: Vec<HandoverConn>,
 }
 
-type ConnMap = Arc<Mutex<HashMap<u64, thread::JoinHandle<Option<(TcpStream, UnixStream)>>>>>;
+type ConnMap = Arc<Mutex<HashMap<u64, thread::JoinHandle<Option<HandoverConn>>>>>;
 
 struct Runtime {
     bridge: Bridge,
@@ -157,7 +173,7 @@ pub fn stop_for_handover() -> Option<Handover> {
 fn start(
     kept: Option<Bridge>,
     existing: Option<TcpListener>,
-    resumed: Vec<(TcpStream, UnixStream)>,
+    resumed: Vec<HandoverConn>,
 ) -> Result<Runtime> {
     let listener = match existing {
         Some(listener) => listener,
@@ -196,9 +212,9 @@ fn start(
     let conns: ConnMap = Arc::new(Mutex::new(HashMap::new()));
     let next_id = Arc::new(std::sync::atomic::AtomicU64::new(1));
 
-    for (tcp, unix) in resumed {
+    for conn in resumed {
         spawn_conn(&conns, &next_id, &stop, &wake_r, move |stop, wake_fd| {
-            pump_handed(tcp, unix, stop, wake_fd)
+            pump_handed(conn.tcp, conn.unix, conn.state, stop, wake_fd)
         });
     }
 
@@ -231,7 +247,7 @@ fn spawn_conn(
     next_id: &Arc<std::sync::atomic::AtomicU64>,
     stop: &Arc<AtomicBool>,
     wake_r: &Arc<UnixStream>,
-    work: impl FnOnce(&AtomicBool, i32) -> Option<(TcpStream, UnixStream)> + Send + 'static,
+    work: impl FnOnce(&AtomicBool, i32) -> Option<HandoverConn> + Send + 'static,
 ) {
     let id = next_id.fetch_add(1, Ordering::Relaxed);
     let (stop_flag, wake, map) = (stop.clone(), wake_r.clone(), conns.clone());
@@ -339,19 +355,43 @@ fn serve(
     keys: &[(String, &'static str); 2],
     stop: &AtomicBool,
     wake_fd: i32,
-) -> Result<Option<(TcpStream, UnixStream)>> {
-    stream.set_read_timeout(Some(HEAD_TIME))?;
+) -> Result<Option<HandoverConn>> {
+    stream.set_nonblocking(true)?;
+    let stream_fd = stream.as_raw_fd();
+    let deadline = Instant::now() + HEAD_TIME;
     let (mut head, mut buffer) = (Vec::new(), [0u8; 8192]);
     let end = loop {
+        if stop.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         if let Some(at) = head.windows(4).position(|four| four == b"\r\n\r\n") {
             break at;
         }
         anyhow::ensure!(head.len() < MAX_HEAD, "a request head too large");
-        let read = stream.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(None);
+        match stream.read(&mut buffer) {
+            Ok(0) => return Ok(None),
+            Ok(read) => head.extend_from_slice(&buffer[..read]),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                anyhow::ensure!(!remaining.is_zero(), "timed out reading request head");
+                let mut fds = [
+                    libc::pollfd {
+                        fd: stream_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                    libc::pollfd {
+                        fd: wake_fd,
+                        events: libc::POLLIN,
+                        revents: 0,
+                    },
+                ];
+                // SAFETY: two valid pollfds.
+                unsafe { libc::poll(fds.as_mut_ptr(), 2, remaining.as_millis() as i32) };
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
         }
-        head.extend_from_slice(&buffer[..read]);
     };
     let text = String::from_utf8_lossy(&head[..end]);
     let Some(socket) = keys
@@ -359,6 +399,7 @@ fn serve(
         .find(|(expected, _)| admitted(&text, expected))
         .map(|(_, socket)| *socket)
     else {
+        let _ = stream.set_nonblocking(false);
         answer(
             stream,
             "403 Forbidden",
@@ -367,7 +408,8 @@ fn serve(
         return Ok(None);
     };
     let path = sockets().join(socket);
-    let Ok(mut upstream) = UnixStream::connect(&path) else {
+    let Ok(upstream) = UnixStream::connect(&path) else {
+        let _ = stream.set_nonblocking(false);
         answer(
             stream,
             "503 Service Unavailable",
@@ -375,28 +417,36 @@ fn serve(
         );
         return Ok(None);
     };
-    stream.set_read_timeout(None)?;
-    upstream.write_all(&head)?;
-    Ok(pump_handed(stream, upstream, stop, wake_fd))
+    Ok(pump_handed(
+        stream,
+        upstream,
+        HandoverConnState {
+            to_unix: head,
+            ..Default::default()
+        },
+        stop,
+        wake_fd,
+    ))
 }
 
 fn pump_handed(
     mut tcp: TcpStream,
     mut unix: UnixStream,
+    initial: HandoverConnState,
     stop: &AtomicBool,
     wake_fd: i32,
-) -> Option<(TcpStream, UnixStream)> {
+) -> Option<HandoverConn> {
     if tcp.set_nonblocking(true).is_err() || unix.set_nonblocking(true).is_err() {
         return None;
     }
     let tcp_fd = tcp.as_raw_fd();
     let unix_fd = unix.as_raw_fd();
-    let mut to_unix: Vec<u8> = Vec::new();
+    let mut to_unix = initial.to_unix;
     let mut to_unix_pos = 0usize;
-    let mut to_tcp: Vec<u8> = Vec::new();
+    let mut to_tcp = initial.to_tcp;
     let mut to_tcp_pos = 0usize;
-    let mut tcp_eof = false;
-    let mut unix_eof = false;
+    let mut tcp_eof = initial.tcp_eof;
+    let mut unix_eof = initial.unix_eof;
     let mut buf = [0u8; 32 * 1024];
 
     while !stop.load(Ordering::Acquire) {
@@ -517,18 +567,19 @@ fn pump_handed(
         unsafe { libc::poll(fds.as_mut_ptr(), 3, -1) };
     }
 
-    // Flush nothing destructive; hand both live sockets back to the caller.
-    if to_unix_pos < to_unix.len() {
-        let _ = unix.set_nonblocking(false);
-        let _ = unix.write_all(&to_unix[to_unix_pos..]);
-    }
-    if to_tcp_pos < to_tcp.len() {
-        let _ = tcp.set_nonblocking(false);
-        let _ = tcp.write_all(&to_tcp[to_tcp_pos..]);
-    }
+    // Never block on a slow reader during shutdown: carry unsent bytes in handover metadata.
     let _ = tcp.set_nonblocking(false);
     let _ = unix.set_nonblocking(false);
-    Some((tcp, unix))
+    Some(HandoverConn {
+        tcp,
+        unix,
+        state: HandoverConnState {
+            to_unix: to_unix[to_unix_pos..].to_vec(),
+            to_tcp: to_tcp[to_tcp_pos..].to_vec(),
+            tcp_eof,
+            unix_eof,
+        },
+    })
 }
 
 /// Where the login sockets are: the link's folder in a sandbox, else the

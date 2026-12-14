@@ -28,8 +28,8 @@ use vendetta_protocol::write_private;
 use vendetta_protocol::{
     Event,
     rpc::coordinator::{
-        COORDINATOR_UNREACHABLE, CoordinatorStatusReply, Join, Joined, LINK_PROTOCOL, LinkHello,
-        LinkState, ListWorkersReply, WorkerSetIcon, WorkerState,
+        COORDINATOR_UNREACHABLE, CoordinatorStatusReply, Join, Joined, LINK_PROTOCOL,
+        LINK_PROTOCOL_MIN, LinkHello, LinkState, ListWorkersReply, WorkerSetIcon, WorkerState,
     },
 };
 
@@ -419,6 +419,7 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
     let mut backoff = vendetta_link::Backoff::default();
     let mut last: Option<(String, Enrollment)> = None;
     let mut fast_retry = false;
+    let mut hello_protocol = LINK_PROTOCOL;
     loop {
         if HANDOVER_STOP.load(Ordering::Acquire) {
             break;
@@ -445,6 +446,7 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
             backoff.reset();
             last = Some((url.clone(), enrolled.clone()));
             fast_retry = false;
+            hello_protocol = LINK_PROTOCOL;
             super::leases::enrolled(Some(&enrolled.worker_id));
         }
         if !backoff.ready() && !fast_retry {
@@ -482,17 +484,37 @@ fn supervise(path: &Path, publish: &Publish, hooks: crate::worker::fleet::Hooks)
             );
         }
         let mut was_linked = false;
-        let result = linked(path, &url, &enrolled, &heartbeat, publish, &hooks, || {
-            was_linked = true;
-            backoff.reset();
-            set(
-                publish,
-                LinkState::Linked,
-                Some(&url),
-                Some(&enrolled.worker_id),
-            );
-        });
+        let mut downgrade_to_6 = false;
+        let result = linked(
+            path,
+            &url,
+            &enrolled,
+            hello_protocol,
+            &heartbeat,
+            publish,
+            &hooks,
+            &mut downgrade_to_6,
+            || {
+                was_linked = true;
+                backoff.reset();
+                set(
+                    publish,
+                    LinkState::Linked,
+                    Some(&url),
+                    Some(&enrolled.worker_id),
+                );
+            },
+        );
         super::leases::unlinked();
+        if downgrade_to_6 && hello_protocol > LINK_PROTOCOL_MIN {
+            hello_protocol = LINK_PROTOCOL_MIN;
+            fast_retry = true;
+            continue;
+        }
+        if was_linked {
+            // Try the newest protocol again on the next reconnect in case the coordinator upgraded.
+            hello_protocol = LINK_PROTOCOL;
+        }
         if let Err(error) = &result {
             eprintln!("Coordinator link ({url}): {error:#}");
         }
@@ -526,13 +548,16 @@ pub(crate) const IDLE: Duration = Duration::from_millis(50);
 /// One link: hello, then the link both ways until it ends, goes silent, or
 /// this worker leaves or changes coordinator. `up` runs once it is welcome.
 /// While it is up, this worker's listings hold the fleet's (`fleet.rs`).
+#[allow(clippy::too_many_arguments)]
 fn linked(
     path: &Path,
     url: &str,
     enrolled: &Enrollment,
+    hello_protocol: u32,
     heartbeat: &vendetta_protocol::Heartbeat,
     publish: &Publish,
     hooks: &Arc<crate::worker::fleet::Hooks>,
+    downgrade_to_6: &mut bool,
     up: impl FnOnce(),
 ) -> Result<()> {
     let mut socket = dial(url, Duration::from_secs(10))?;
@@ -543,7 +568,7 @@ fn linked(
         &Line::Other(Own::Hello(LinkHello {
             worker_id: enrolled.worker_id.clone(),
             token: enrolled.token.clone(),
-            protocol: LINK_PROTOCOL,
+            protocol: hello_protocol,
             version: build.version,
             revision: build.revision,
             build: build.build,
@@ -555,18 +580,27 @@ fn linked(
     )?;
     tick(&socket, Duration::from_millis(500))?;
     let deliver = |event: &Event| (hooks.deliver)(event);
-    let master = match answer(&mut socket, Duration::from_secs(10))? {
+    let (master, negotiated) = match answer(&mut socket, Duration::from_secs(10))? {
         Own::Welcome {
             worker_id,
             master,
             proxies,
-            ..
+            build: _,
+            protocol: welcome_protocol,
         } if worker_id == enrolled.worker_id => {
             // Its proxies serve this worker's agents and sandboxes from now on.
             super::proxies::remember(&proxies);
-            master
+            let negotiated = welcome_protocol
+                .unwrap_or(LINK_PROTOCOL_MIN)
+                .min(hello_protocol);
+            (master, negotiated)
         }
-        Own::Refused { error } => bail!("The coordinator refused this worker: {error}"),
+        Own::Refused { error } => {
+            if hello_protocol > LINK_PROTOCOL_MIN && error.contains("link protocol 6") {
+                *downgrade_to_6 = true;
+            }
+            bail!("The coordinator refused this worker: {error}");
+        }
         other => bail!("Unexpected answer: {other:?}"),
     };
     serve::prepare(tcp(&socket)?)?;
@@ -580,6 +614,8 @@ fn linked(
     };
     let (link, lines) =
         vendetta_base::link::Link::new(vendetta_link::Side::Dialer, accept, on_event);
+    let resumable = negotiated >= 7;
+    link.set_resumable_pipes(resumable);
     *CURRENT_LINK.lock().unwrap() = Some(link.clone());
     // What happened while unlinked is the fleet's to reread, not to pass on.
     while hooks.events.lock().unwrap().try_recv().is_ok() {}
@@ -601,7 +637,7 @@ fn linked(
     WANT_WORKERS.store(false, std::sync::atomic::Ordering::Release);
     ask_workers(&link, hooks);
     up();
-    {
+    if resumable {
         let now = Instant::now();
         let to_resume: Vec<_> = SUSPENDED_OPENED
             .lock()
@@ -613,6 +649,8 @@ fn linked(
         if !to_resume.is_empty() {
             link.resume_pipes(to_resume);
         }
+    } else {
+        clear_suspended();
     }
     let check = vendetta_protocol::timer("COORDINATOR_POLL", Duration::from_secs(2));
     let mut checked = Instant::now();

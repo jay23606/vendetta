@@ -1478,8 +1478,7 @@ fn spawn(
     command
         .args(["-c", "read -r _ && exec \"$0\" \"$@\""])
         .args(&launch.argv)
-        .env(SOCKET_ENV, &launch.control)
-        .stdin(Stdio::piped());
+        .env(SOCKET_ENV, &launch.control);
     if let Some((_, ack_path)) = &ack {
         command.env(vendetta_protocol::HANDOVER_ACK_ENV, ack_path);
     }
@@ -1487,6 +1486,26 @@ fn spawn(
         command.env(CONFIG_ENV, config);
     }
     command.envs(launch.env.iter().map(|(key, value)| (key, value)));
+    let mut command = if launch.manifest.drain_on_stop {
+        let mut scoped = vendetta_instance::own_unit(command, &format!("plugin-{}", launch.name));
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            // SAFETY: setsid puts the draining proxy into its own session so
+            // non-systemd supervisors (such as macOS launchd) do not signal it
+            // with the parent's process group.
+            unsafe {
+                scoped.pre_exec(|| {
+                    let _ = libc::setsid();
+                    Ok(())
+                });
+            }
+        }
+        scoped
+    } else {
+        command
+    };
+    command.stdin(Stdio::piped());
     let mut child = command.spawn().context("Start plugin")?;
     let pid = child.id();
     let start = vendetta_protocol::process::process_start(pid);
@@ -1559,6 +1578,11 @@ fn wait(
         {
             use std::io::Read;
             let _ = stream.set_nonblocking(false);
+            if !vendetta_protocol::process::peer(&stream)
+                .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
+            {
+                continue;
+            }
             let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
             let mut byte = [0u8; 1];
             let _ = (&stream).read_exact(&mut byte);

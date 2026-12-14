@@ -267,7 +267,7 @@ enum Action {
         #[arg(long)]
         socket: PathBuf,
         #[arg(long)]
-        fd: i32,
+        transfer: PathBuf,
         #[arg(long)]
         timeout_ms: u64,
     },
@@ -527,13 +527,13 @@ fn main() -> Result<()> {
     }
     if let Some(Action::ProxyHandover {
         socket,
-        fd,
+        transfer,
         timeout_ms,
     }) = &cli.command
     {
         return vendetta_protocol::handover::run_holder(
             socket,
-            *fd,
+            transfer,
             std::time::Duration::from_millis(*timeout_ms),
         );
     }

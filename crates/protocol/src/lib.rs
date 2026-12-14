@@ -103,7 +103,7 @@ pub use state::{
 };
 pub use supervised::{
     HANDOVER_ACK_ENV, control_socket, handover_ack, idle, reset_termination, run_main, supervise,
-    terminating, terminating_standby, watch_termination,
+    terminating, terminating_flag, terminating_standby, watch_termination,
 };
 pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
 pub use watchdog::{Heartbeat, few_arenas};

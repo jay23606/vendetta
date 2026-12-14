@@ -85,6 +85,7 @@ pub struct Link {
     next_id: AtomicU64,
     closed: AtomicBool,
     suspending: AtomicBool,
+    resumable_pipes: AtomicBool,
     /// The peer's channels into this end: the local stream serving each.
     served: Mutex<HashMap<u32, UnixStream>>,
     /// Channels this end opened as streams ([`Link::open_stream`]): the far
@@ -123,6 +124,7 @@ impl Link {
                 next_id: AtomicU64::new(1),
                 closed: AtomicBool::new(false),
                 suspending: AtomicBool::new(false),
+                resumable_pipes: AtomicBool::new(true),
                 served: Mutex::default(),
                 streams: Mutex::default(),
                 generation: AtomicU64::new(0),
@@ -146,8 +148,16 @@ impl Link {
         )
     }
 
+    pub fn set_resumable_pipes(&self, resumable: bool) {
+        self.resumable_pipes.store(resumable, Ordering::Release);
+    }
+
+    pub fn resumable_pipes(&self) -> bool {
+        self.resumable_pipes.load(Ordering::Acquire)
+    }
+
     pub fn closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        self.closed.load(Ordering::Acquire) || self.suspending.load(Ordering::Acquire)
     }
 
     fn send_bytes(&self, line: Vec<u8>) -> Result<()> {
@@ -156,7 +166,11 @@ impl Link {
         let queued = self.queued.fetch_add(size, Ordering::AcqRel) + size;
         if queued > self.bound || self.out.try_send(line).is_err() {
             self.queued.fetch_sub(size, Ordering::AcqRel);
-            self.close();
+            if self.resumable_pipes() {
+                self.request_suspend();
+            } else {
+                self.close();
+            }
             bail!("coordinator_unreachable: the link stopped reading");
         }
         // Full, it is awake already.
@@ -203,6 +217,10 @@ impl Link {
     /// calls as [`Self::close`], but suspends resumable pipes without shutting
     /// their local sockets.
     pub fn suspend(&self) -> Vec<SuspendedPipe> {
+        if !self.resumable_pipes() {
+            self.close();
+            return Vec::new();
+        }
         if self.closed.swap(true, Ordering::AcqRel) {
             return Vec::new();
         }
@@ -227,15 +245,20 @@ impl Link {
     /// proxy target `target`: a pipe of this end's, which the peer joins to
     /// its socket of that name or shuts. Refused, the stream ends.
     pub fn open_pipe(&self, target: &str, socket: &str, stream: UnixStream) -> Result<()> {
-        let id = vendetta_protocol::process::uuid()?;
-        let s = self
-            .pipes
-            .open_resumable(id.clone(), target.to_owned(), socket.to_owned())?;
+        let (s, id) = if self.resumable_pipes() {
+            let id = vendetta_protocol::process::uuid()?;
+            let s = self
+                .pipes
+                .open_resumable(id.clone(), target.to_owned(), socket.to_owned())?;
+            (s, Some(id))
+        } else {
+            (self.pipes.open()?, None)
+        };
         let told = self.send(&Line::Other(Own::Connect {
             s,
             target: target.to_owned(),
             socket: socket.to_owned(),
-            id: Some(id),
+            id,
         }));
         if let Err(error) = told {
             self.pipes.shut(s, None, false);
@@ -319,7 +342,7 @@ impl Link {
         let Some(path) = path else {
             return refuse("No such socket".into());
         };
-        let accepted = match id {
+        let accepted = match id.filter(|_| self.resumable_pipes()) {
             Some(id) => self
                 .pipes
                 .accept_resumable(s, id, target.to_owned(), socket.to_owned()),
@@ -710,10 +733,10 @@ fn drive_inner<S: Read + Write>(
     let idle_ms = i32::try_from(idle.as_millis()).unwrap_or(i32::MAX);
     let result = (|| -> Result<()> {
         loop {
-            ensure!(!link.closed(), "The link was closed");
             if link.suspending.load(Ordering::Acquire) {
                 return Ok(());
             }
+            ensure!(!link.closed(), "The link was closed");
             // Queue more only while the socket takes what is queued: a
             // peer slow to read holds its lines here, where the queue's
             // bound applies, never blocking this loop's reads.
@@ -1284,5 +1307,63 @@ mod tests {
         assert_eq!(got2, part2);
         worker2.close();
         coord2.close();
+    }
+
+    #[test]
+    fn overflow_with_resumable_pipes_suspends_instead_of_closing() {
+        let (link, _lines) = Link::bounded(
+            Side::Dialer,
+            Box::new(|| bail!("no channels here")),
+            Box::new(|_| {}),
+            1000,
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let (_client, near) = UnixStream::pair().unwrap();
+        link.open_pipe("host", "claude.sock", near).unwrap();
+        link.send_bytes(vec![b'x'; 600]).unwrap();
+        let err = link.send_bytes(vec![b'x'; 600]).unwrap_err();
+        assert!(err.to_string().contains("stopped reading"), "{err}");
+        assert!(link.closed());
+        let suspended = link.suspend();
+        assert_eq!(
+            suspended.len(),
+            1,
+            "overflow should preserve resumable pipe"
+        );
+    }
+
+    #[test]
+    fn protocol_6_peer_gets_plain_connect_and_no_resume_lines() {
+        let (to_worker, _) = mpsc::sync_channel(8);
+        let (worker, out) = end(Side::Dialer, "worker-6", to_worker);
+        worker.set_resumable_pipes(false);
+        let (_client, near) = UnixStream::pair().unwrap();
+        worker.open_pipe("host", "claude.sock", near).unwrap();
+        let line = String::from_utf8(out.recv().unwrap()).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert!(
+            parsed["connect"].get("id").is_none(),
+            "protocol 6 Connect must not emit id field: {line}"
+        );
+        let welcome_v6 = String::from_utf8(
+            Line::Other(Own::Welcome {
+                worker_id: "0123456789abcdef".into(),
+                build: vendetta_protocol::BuildInfo::default(),
+                master: None,
+                proxies: Default::default(),
+                protocol: None,
+            })
+            .to_vec()
+            .unwrap(),
+        )
+        .unwrap();
+        let v6_json: serde_json::Value = serde_json::from_str(&welcome_v6).unwrap();
+        assert!(
+            v6_json["welcome"].get("protocol").is_none(),
+            "protocol 6 Welcome must omit protocol field: {welcome_v6}"
+        );
+        assert!(worker.suspend().is_empty());
     }
 }

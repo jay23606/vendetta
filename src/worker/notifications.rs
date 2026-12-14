@@ -849,7 +849,7 @@ struct WorkerHandoverMeta {
     tools: bool,
     login_bridge: Option<vendetta_people::login_bridge::Bridge>,
     login_bridge_listener: bool,
-    login_bridge_conns: usize,
+    login_bridge_conns: Vec<vendetta_people::login_bridge::HandoverConnState>,
     pipes: Vec<vendetta_link::pipes::SuspendedPipeMeta>,
 }
 
@@ -858,11 +858,15 @@ fn worker_handover_path() -> PathBuf {
 }
 
 fn adopt_handover() {
-    let Ok(Some((meta_bytes, fds))) =
-        vendetta_protocol::handover::connect_handover(&worker_handover_path())
-    else {
-        return;
+    let loaded = match vendetta_protocol::handover::connect_handover(&worker_handover_path()) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Worker handover: {error:#}");
+            return;
+        }
     };
+    let (meta_bytes, fds) = loaded;
     let Ok(meta) = serde_json::from_slice::<WorkerHandoverMeta>(&meta_bytes) else {
         return;
     };
@@ -888,12 +892,16 @@ fn adopt_handover() {
         } else {
             None
         };
-        let mut connections = Vec::with_capacity(meta.login_bridge_conns);
-        for _ in 0..meta.login_bridge_conns {
+        let mut connections = Vec::with_capacity(meta.login_bridge_conns.len());
+        for state in meta.login_bridge_conns {
             let (Some(tcp), Some(unix)) = (iter.next(), iter.next()) else {
                 break;
             };
-            connections.push((TcpStream::from(tcp), UnixStream::from(unix)));
+            connections.push(vendetta_people::login_bridge::HandoverConn {
+                tcp: TcpStream::from(tcp),
+                unix: UnixStream::from(unix),
+                state,
+            });
         }
         if let Err(error) =
             vendetta_people::login_bridge::adopt(vendetta_people::login_bridge::Handover {
@@ -921,6 +929,9 @@ fn adopt_handover() {
 }
 
 fn handover_before_exit() {
+    if vendetta_instance::current().is_some() {
+        return;
+    }
     let proxies = crate::worker::proxies::stop_for_handover();
     let tools = crate::tools::fleet::stop_for_handover();
     let bridge = vendetta_people::login_bridge::stop_for_handover();
@@ -944,10 +955,14 @@ fn handover_before_exit() {
             meta.login_bridge_listener = true;
             fds.push(OwnedFd::from(listener));
         }
-        meta.login_bridge_conns = handover.connections.len();
-        for (tcp, unix) in handover.connections {
-            fds.push(OwnedFd::from(tcp));
-            fds.push(OwnedFd::from(unix));
+        meta.login_bridge_conns = handover
+            .connections
+            .iter()
+            .map(|conn| conn.state.clone())
+            .collect();
+        for conn in handover.connections {
+            fds.push(OwnedFd::from(conn.tcp));
+            fds.push(OwnedFd::from(conn.unix));
         }
     }
     for pipe in pipes {

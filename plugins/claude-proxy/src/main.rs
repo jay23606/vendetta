@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     os::{
-        fd::{AsRawFd, OwnedFd},
+        fd::AsRawFd,
         unix::{fs::PermissionsExt, net::UnixListener},
     },
     path::{Path, PathBuf},
@@ -34,7 +34,8 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_protocol::{
-    Client, Event, Heartbeat, Topic, handover, handover_ack, terminating_standby,
+    Client, Event, Heartbeat, Topic, handover, handover_ack, reset_termination, terminating,
+    terminating_flag, terminating_standby,
 };
 use vendetta_ui_common::plugin::plugin_table;
 
@@ -66,6 +67,9 @@ const REPORT: Duration = Duration::from_secs(2);
 /// A target used within this long keeps the login refreshed ahead.
 const IN_USE: u64 = 2 * 3600 * 1000;
 const ACTIVE: u64 = 2 * 60 * 1000;
+/// Maximum time a draining proxy stays alive before closing remaining connections;
+/// `VENDETTA_TEST_PROXY_DRAIN_MS` in a test.
+const DRAIN: Duration = Duration::from_secs(600);
 
 #[derive(Parser)]
 #[command(
@@ -408,9 +412,15 @@ fn handover_path() -> PathBuf {
 
 fn load_handover() -> (Adopted, BTreeMap<String, u64>) {
     let mut adopted = Adopted::new();
-    let Ok(Some((meta, fds))) = handover::connect_handover(&handover_path()) else {
-        return (adopted, BTreeMap::new());
+    let loaded = match handover::connect_handover(&handover_path()) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) => return (adopted, BTreeMap::new()),
+        Err(error) => {
+            eprintln!("vendetta-claude-proxy: handover: {error:#}");
+            return (adopted, BTreeMap::new());
+        }
     };
+    let (meta, fds) = loaded;
     let Ok(parsed) = serde_json::from_slice::<HandoverMeta>(&meta) else {
         return (adopted, BTreeMap::new());
     };
@@ -423,19 +433,24 @@ fn load_handover() -> (Adopted, BTreeMap<String, u64>) {
     (adopted, parsed.last_used)
 }
 
-fn wait_drain(slots: &Slots) {
-    while slots.held().0 > 0 {
+fn wait_drain(slots: &Slots, deadline: Instant) {
+    while slots.held().0 > 0 && Instant::now() < deadline && !terminating() {
         std::thread::sleep(Duration::from_millis(25));
     }
 }
 
-fn drain_and_handover(
+struct PausedSocket {
+    target: String,
+    socket: String,
+    path: PathBuf,
+    inode: Option<(u64, u64)>,
+    unix: UnixListener,
+}
+
+fn pause_targets(
     targets: BTreeMap<String, Live>,
-    mut last_used: BTreeMap<String, u64>,
-    slots: &Slots,
-    standby: bool,
-) {
-    let mut listeners = Vec::new();
+    last_used: &mut BTreeMap<String, u64>,
+) -> (Vec<(Target, u64)>, Vec<PausedSocket>) {
     for (id, live) in &targets {
         let used = live.stats.last_used_ms.load(Ordering::Relaxed);
         if used > 0 {
@@ -446,7 +461,11 @@ fn drain_and_handover(
             listener.stop.store(true, Ordering::Release);
         }
     }
+    let mut target_info = Vec::with_capacity(targets.len());
+    let mut paused = Vec::new();
     for (id, live) in targets {
+        let used = last_used.get(&id).copied().unwrap_or(0);
+        target_info.push((live.target, used));
         for (socket, maybe) in [
             (SOCKET, live.claude),
             (CODEX_SOCKET, live.codex),
@@ -459,74 +478,173 @@ fn drain_and_handover(
             let inode = handover::socket_inode(&path);
             let (unix, _, _) = stop_listener_handover(listener);
             if let Some(unix) = unix {
-                listeners.push((id.clone(), socket.to_owned(), path, inode, unix));
+                paused.push(PausedSocket {
+                    target: id.clone(),
+                    socket: socket.to_owned(),
+                    path,
+                    inode,
+                    unix,
+                });
             }
         }
     }
-    if standby {
-        for (_, _, path, inode, unix) in listeners {
-            drop(unix);
-            handover::remove_socket_if_inode(&path, inode);
-        }
-        if slots.held().0 > 0 {
-            handover_ack();
-            wait_drain(slots);
-        }
-        return;
+    (target_info, paused)
+}
+
+fn finish_drain(paused: Vec<PausedSocket>, slots: &Slots, deadline: Instant, acked: bool) {
+    for item in paused {
+        drop(item.unix);
+        handover::remove_socket_if_inode(&item.path, item.inode);
     }
-    if listeners.is_empty() {
-        if slots.held().0 > 0 {
+    if slots.held().0 > 0 {
+        if !acked {
             handover_ack();
-            wait_drain(slots);
         }
+        wait_drain(slots, deadline);
+    }
+}
+
+fn build_handover_payload(
+    paused: &[PausedSocket],
+    last_used: &BTreeMap<String, u64>,
+) -> (Vec<u8>, Vec<std::os::fd::RawFd>) {
+    let mut meta = HandoverMeta {
+        sockets: Vec::with_capacity(paused.len()),
+        last_used: last_used.clone(),
+    };
+    let mut raw_fds = Vec::with_capacity(paused.len());
+    for item in paused {
+        meta.sockets.push(HandoverSocket {
+            target: item.target.clone(),
+            socket: item.socket.clone(),
+            path: item.path.clone(),
+        });
+        raw_fds.push(item.unix.as_raw_fd());
+    }
+    (serde_json::to_vec(&meta).unwrap_or_default(), raw_fds)
+}
+
+fn send_handover_to_peer(
+    stream: std::os::unix::net::UnixStream,
+    meta: &[u8],
+    fds: &[std::os::fd::RawFd],
+) -> bool {
+    use std::io::Read;
+    let _ = stream.set_nonblocking(false);
+    if !vendetta_protocol::process::peer(&stream)
+        .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
+    {
+        return false;
+    }
+    if handover::send_fds(&stream, meta, fds).is_err() {
+        return false;
+    }
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut ack = [0u8; 1];
+    let _ = (&stream).read_exact(&mut ack);
+    true
+}
+
+fn drain_and_handover(
+    targets: BTreeMap<String, Live>,
+    mut last_used: BTreeMap<String, u64>,
+    shared: &Arc<Shared>,
+    standby: bool,
+) {
+    let deadline = Instant::now() + vendetta_claude_proxy::timer("PROXY_DRAIN", DRAIN);
+    let (mut target_info, mut paused) = pause_targets(targets, &mut last_used);
+    if standby || paused.is_empty() {
+        finish_drain(paused, &shared.slots, deadline, false);
         return;
     }
     let path = handover_path();
     let Ok(handover_listener) = handover::bind_handover(&path) else {
-        for (_, _, sock_path, inode, unix) in listeners {
-            drop(unix);
-            handover::remove_socket_if_inode(&sock_path, inode);
-        }
-        if slots.held().0 > 0 {
-            handover_ack();
-            wait_drain(slots);
-        }
+        finish_drain(paused, &shared.slots, deadline, false);
         return;
     };
-    let mut meta = HandoverMeta {
-        sockets: Vec::with_capacity(listeners.len()),
-        last_used,
-    };
-    let mut owned_fds: Vec<OwnedFd> = Vec::with_capacity(listeners.len());
-    let mut paths = Vec::with_capacity(listeners.len());
-    for (target, socket, sock_path, inode, unix) in listeners {
-        meta.sockets.push(HandoverSocket {
-            target,
-            socket,
-            path: sock_path.clone(),
-        });
-        paths.push((sock_path, inode));
-        owned_fds.push(OwnedFd::from(unix));
-    }
-    let meta_bytes = serde_json::to_vec(&meta).unwrap_or_default();
-    let raw_fds: Vec<_> = owned_fds.iter().map(AsRawFd::as_raw_fd).collect();
+    let handover_inode = handover::socket_inode(&path);
+    let _ = handover_listener.set_nonblocking(true);
     handover_ack();
-    let handed_over = handover::serve_handover(
-        handover_listener,
-        &path,
+
+    let (meta_bytes, raw_fds) = build_handover_payload(&paused, &last_used);
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let wait_window = handover::grace().min(remaining);
+    let mut handed_over = handover::try_serve_handover(
+        &handover_listener,
         &meta_bytes,
         &raw_fds,
-        handover::grace(),
-        None,
+        wait_window,
+        Some(terminating_flag()),
     )
     .unwrap_or(false);
-    drop(owned_fds);
-    if !handed_over {
-        for (sock_path, inode) in paths {
-            handover::remove_socket_if_inode(&sock_path, inode);
+
+    while !handed_over && !terminating() && Instant::now() < deadline {
+        // Grace ran out before a successor started: resume accepting on any
+        // sockets we still own so Claude requests are never cut while waiting
+        // for a late or crashed successor.
+        let mut resume_adopted = Adopted::new();
+        for item in std::mem::take(&mut paused) {
+            if item.inode.is_some() && handover::socket_inode(&item.path) == item.inode {
+                resume_adopted.insert((item.target, item.socket), (item.path, item.unix));
+            }
+        }
+        if resume_adopted.is_empty() {
+            break;
+        }
+        let mut active = BTreeMap::new();
+        // We are accepting new requests again until a late successor connects.
+        shared.draining.store(false, Ordering::Release);
+        for (target, used) in std::mem::take(&mut target_info) {
+            let live = start(target, shared, used, &mut resume_adopted);
+            if live.claude.is_some() || live.codex.is_some() || live.agy.is_some() {
+                active.insert(live.target.id.clone(), live);
+            }
+        }
+        resume_adopted.clear();
+        if active.is_empty() {
+            shared.draining.store(true, Ordering::Release);
+            break;
+        }
+        let accepted = loop {
+            if terminating() || Instant::now() >= deadline || !active.values().any(Live::complete) {
+                break None;
+            }
+            match handover_listener.accept() {
+                Ok((stream, _)) => {
+                    if vendetta_protocol::process::peer(&stream)
+                        .is_ok_and(|(_, uid)| uid == vendetta_protocol::process::uid())
+                    {
+                        break Some(stream);
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(_) => break None,
+            }
+        };
+        shared.draining.store(true, Ordering::Release);
+        let (next_info, next_paused) = pause_targets(active, &mut last_used);
+        target_info = next_info;
+        paused = next_paused;
+        if let Some(stream) = accepted {
+            let (meta_bytes, raw_fds) = build_handover_payload(&paused, &last_used);
+            if send_handover_to_peer(stream, &meta_bytes, &raw_fds) {
+                handed_over = true;
+            }
+        } else {
+            break;
         }
     }
-    wait_drain(slots);
+
+    handover::remove_socket_if_inode(&path, handover_inode);
+    if !handed_over {
+        for item in paused {
+            drop(item.unix);
+            handover::remove_socket_if_inode(&item.path, item.inode);
+        }
+    }
+    wait_drain(&shared.slots, deadline);
 }
 
 fn state_of(live: &Live, now: u64) -> &'static str {
@@ -903,15 +1021,11 @@ fn run() -> Result<()> {
     }
     shared.draining.store(true, Ordering::Release);
     let standby = terminating_standby();
+    reset_termination();
     drop(heartbeat);
     drop(client);
     let _ = write_last_used(&targets);
-    drain_and_handover(
-        std::mem::take(&mut targets),
-        last_used,
-        &shared.slots,
-        standby,
-    );
+    drain_and_handover(std::mem::take(&mut targets), last_used, &shared, standby);
     Ok(())
 }
 

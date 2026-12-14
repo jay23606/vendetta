@@ -33,6 +33,9 @@ pub enum Own {
         /// The proxies this coordinator runs for its workers (`proxies.rs`).
         #[serde(default)]
         proxies: Proxies,
+        /// Negotiated link protocol version (omitted when answering a protocol 6 worker).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        protocol: Option<u32>,
     },
     /// Worker to coordinator: pipe `s` of the worker's, joined to `socket`
     /// (`claude.sock`, `git.sock`, or `shared/mcp/NAME.sock`) in the folder

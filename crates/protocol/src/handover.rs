@@ -190,10 +190,7 @@ pub fn bind_handover(path: &Path) -> Result<UnixListener> {
     Ok(listener)
 }
 
-/// Connects to `path` if a handover listener is serving it, receives its
-/// metadata and descriptors, and acknowledges receipt. Returns `Ok(None)` when
-/// no handover socket is waiting.
-pub fn connect_handover(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>> {
+fn connect_handover_once(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>> {
     let stream = match UnixStream::connect(path) {
         Ok(stream) => stream,
         Err(error)
@@ -215,10 +212,73 @@ pub fn connect_handover(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>> 
     Ok(Some((meta, fds)))
 }
 
+/// Connects to `path` if a handover listener is serving it, receives its
+/// metadata and descriptors, and acknowledges receipt. Returns `Ok(None)` when
+/// no handover socket is waiting; retries once if a present socket fails.
+pub fn connect_handover(path: &Path) -> Result<Option<(Vec<u8>, Vec<OwnedFd>)>> {
+    match connect_handover_once(path) {
+        Err(_) => {
+            std::thread::sleep(Duration::from_millis(50));
+            connect_handover_once(path)
+        }
+        other => other,
+    }
+}
+
 fn inode(path: &Path) -> Option<(u64, u64)> {
     std::fs::symlink_metadata(path)
         .ok()
         .map(|meta| (meta.dev(), meta.ino()))
+}
+
+/// Accepts at most one valid handover peer within `timeout` on `listener` and
+/// sends `meta` and `fds` to it, without removing `listener`'s socket path.
+/// Returns `Ok(true)` if handed over.
+pub fn try_serve_handover(
+    listener: &UnixListener,
+    meta: &[u8],
+    fds: &[RawFd],
+    timeout: Duration,
+    stop: Option<&AtomicBool>,
+) -> Result<bool> {
+    listener.set_nonblocking(true)?;
+    let deadline = Instant::now() + timeout;
+    let me = crate::process::uid();
+    loop {
+        if stop.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return Ok(false);
+        }
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let _ = stream.set_nonblocking(false);
+                if !crate::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
+                    continue;
+                }
+                if send_fds(&stream, meta, fds).is_ok() {
+                    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+                    let mut ack = [0u8; 1];
+                    let _ = (&stream).read_exact(&mut ack);
+                    return Ok(true);
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Ok(false);
+                }
+                let remaining = deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(50));
+                let mut pfd = libc::pollfd {
+                    fd: listener.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: one valid pollfd.
+                unsafe { libc::poll(&raw mut pfd, 1, remaining.as_millis() as i32) };
+            }
+            Err(error) => return Err(error).context("Accept handover"),
+        }
+    }
 }
 
 /// Waits up to `timeout` on `listener` for a new instance of the same user,
@@ -233,44 +293,9 @@ pub fn serve_handover(
     stop: Option<&AtomicBool>,
 ) -> Result<bool> {
     let bound_inode = inode(path);
-    listener.set_nonblocking(true)?;
-    let deadline = Instant::now() + timeout;
-    let mut handed_over = false;
-    let me = crate::process::uid();
-    while Instant::now() < deadline && !stop.is_some_and(|flag| flag.load(Ordering::Acquire)) {
-        let remaining = deadline
-            .saturating_duration_since(Instant::now())
-            .min(Duration::from_millis(100));
-        let mut pfd = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one valid pollfd.
-        unsafe { libc::poll(&raw mut pfd, 1, remaining.as_millis() as i32) };
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let _ = stream.set_nonblocking(false);
-                if !crate::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
-                    continue;
-                }
-                if send_fds(&stream, meta, fds).is_ok() {
-                    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
-                    let mut ack = [0u8; 1];
-                    let _ = (&stream).read_exact(&mut ack);
-                    handed_over = true;
-                    break;
-                }
-            }
-            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
-            Err(error) => {
-                let _ = remove_if_same(path, bound_inode);
-                return Err(error).context("Accept handover");
-            }
-        }
-    }
+    let handed_over = try_serve_handover(&listener, meta, fds, timeout, stop);
     let _ = remove_if_same(path, bound_inode);
-    Ok(handed_over)
+    handed_over
 }
 
 fn remove_if_same(path: &Path, expected: Option<(u64, u64)>) -> std::io::Result<()> {
@@ -290,18 +315,24 @@ pub fn socket_inode(path: &Path) -> Option<(u64, u64)> {
     inode(path)
 }
 
-/// Spawns `vendetta proxy-handover` detached in its own session to hold `meta`
-/// and `fds` at `socket_path` until a restarted process picks them up or
-/// `timeout` expires. Returns once the holder has received all descriptors and
-/// bound `socket_path`.
+/// Spawns `vendetta proxy-handover` in its own systemd scope (Linux) or
+/// session (macOS) to hold `meta` and `fds` at `socket_path` until a restarted
+/// process picks them up or `timeout` expires. Returns once the holder has
+/// received all descriptors and bound `socket_path`.
 pub fn spawn_holder(
     socket_path: &Path,
     timeout: Duration,
     meta: &[u8],
     fds: &[RawFd],
 ) -> Result<()> {
-    let (parent_end, child_end) = UnixStream::pair()?;
-    let child_fd = child_end.as_raw_fd();
+    static NEXT_XFER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let seq = NEXT_XFER.fetch_add(1, Ordering::Relaxed);
+    let xfer_path = socket_path
+        .parent()
+        .unwrap_or_else(|| Path::new("/tmp"))
+        .join(format!("x-{}-{seq}.sock", std::process::id()));
+    let xfer = bind_handover(&xfer_path)?;
+    let _ = xfer.set_nonblocking(true);
     let current = std::env::current_exe()?;
     let text = current.to_string_lossy();
     let executable = PathBuf::from(text.strip_suffix(" (deleted)").unwrap_or(&text));
@@ -310,40 +341,72 @@ pub fn spawn_holder(
         .arg("proxy-handover")
         .arg("--socket")
         .arg(socket_path)
-        .arg("--fd")
-        .arg(child_fd.to_string())
+        .arg("--transfer")
+        .arg(&xfer_path)
         .arg("--timeout-ms")
-        .arg(timeout.as_millis().to_string())
+        .arg(timeout.as_millis().to_string());
+    let mut command = vendetta_instance::own_unit(command, "proxy-handover");
+    command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null());
-    // SAFETY: pre_exec clears FD_CLOEXEC on `child_fd` (owned by `child_end`
-    // in the parent across `spawn`) and moves the holder into its own session
-    // so it survives the parent's exit and systemd process-mode restarts.
+    // SAFETY: pre_exec creates a new session so non-systemd supervisors (such as
+    // macOS launchd) do not signal the holder with the parent's process group.
     unsafe {
-        command.pre_exec(move || {
-            let flags = libc::fcntl(child_fd, libc::F_GETFD);
-            if flags < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::fcntl(child_fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
+        command.pre_exec(|| {
             let _ = libc::setsid();
             Ok(())
         });
     }
-    let mut child = command.spawn().context("Start handover holder")?;
-    drop(child_end);
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = std::fs::remove_file(&xfer_path);
+            return Err(error).context("Start handover holder");
+        }
+    };
     let transfer = (|| -> Result<()> {
-        send_fds(&parent_end, meta, fds)?;
-        let _ = parent_end.set_read_timeout(Some(IO_TIMEOUT));
+        let me = crate::process::uid();
+        let deadline = Instant::now() + IO_TIMEOUT;
+        let stream = loop {
+            match xfer.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    if crate::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
+                        break stream;
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        anyhow::bail!("Handover holder exited before accepting ({status})");
+                    }
+                    ensure!(
+                        Instant::now() < deadline,
+                        "Timed out waiting for handover holder"
+                    );
+                    let remaining = deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(50));
+                    let mut pfd = libc::pollfd {
+                        fd: xfer.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    // SAFETY: one valid pollfd.
+                    unsafe { libc::poll(&raw mut pfd, 1, remaining.as_millis() as i32) };
+                }
+                Err(error) => return Err(error).context("Accept handover holder"),
+            }
+        };
+        send_fds(&stream, meta, fds)?;
+        let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
         let mut ack = [0u8; 1];
-        (&parent_end)
+        (&stream)
             .read_exact(&mut ack)
             .context("Handover holder did not acknowledge")?;
         ensure!(ack[0] == ACK, "Unexpected handover holder ack");
         Ok(())
     })();
+    let _ = std::fs::remove_file(&xfer_path);
     if let Err(error) = transfer {
         let _ = child.kill();
         let _ = child.wait();
@@ -361,10 +424,10 @@ extern "C" fn on_holder_stop(_: i32) {
     HOLDER_STOP.store(true, Ordering::Release);
 }
 
-/// Entry point of `vendetta proxy-handover`: receives descriptors on `fd`,
-/// binds `socket_path`, acknowledges to its parent, and serves them until
-/// picked up, signaled, or `timeout` elapses.
-pub fn run_holder(socket_path: &Path, fd: i32, timeout: Duration) -> Result<()> {
+/// Entry point of `vendetta proxy-handover`: receives descriptors from
+/// `transfer_path`, binds `socket_path`, acknowledges to its parent, and serves
+/// them until picked up, signaled, or `timeout` elapses.
+pub fn run_holder(socket_path: &Path, transfer_path: &Path, timeout: Duration) -> Result<()> {
     // SAFETY: signal handler only stores to an atomic flag.
     unsafe {
         libc::signal(
@@ -377,9 +440,10 @@ pub fn run_holder(socket_path: &Path, fd: i32, timeout: Duration) -> Result<()> 
         );
         libc::signal(libc::SIGHUP, libc::SIG_IGN);
     }
-    ensure!(fd >= 0, "Invalid handover descriptor");
-    // SAFETY: `spawn_holder` cleared FD_CLOEXEC on this exact fd for this child.
-    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    let stream = UnixStream::connect(transfer_path)
+        .with_context(|| format!("Connect {}", transfer_path.display()))?;
+    let (_, uid) = crate::process::peer(&stream)?;
+    ensure!(uid == crate::process::uid(), "Transfer peer uid mismatch");
     let (meta, fds) = recv_fds(&stream)?;
     let listener = bind_handover(socket_path)?;
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
@@ -490,5 +554,29 @@ mod tests {
         assert!(!handed);
         assert!(!handover_sock.exists());
         assert!(connect_handover(&handover_sock).unwrap().is_none());
+    }
+
+    #[test]
+    fn connect_handover_retries_once_when_first_attempt_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let handover_sock = dir.path().join("retry.sock");
+        let target_sock = dir.path().join("target.sock");
+        let target_listener = UnixListener::bind(&target_sock).unwrap();
+        let listener = bind_handover(&handover_sock).unwrap();
+        let raw = target_listener.as_raw_fd();
+        let server = std::thread::spawn(move || {
+            // Drop the first connection immediately without sending fds, then
+            // accept and fulfill the retry.
+            let (first, _) = listener.accept().unwrap();
+            drop(first);
+            let (second, _) = listener.accept().unwrap();
+            send_fds(&second, b"ok", &[raw]).unwrap();
+            let mut ack = [0u8; 1];
+            (&second).read_exact(&mut ack).unwrap();
+        });
+        let got = connect_handover(&handover_sock).unwrap().unwrap();
+        assert_eq!(got.0, b"ok");
+        assert_eq!(got.1.len(), 1);
+        server.join().unwrap();
     }
 }

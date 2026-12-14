@@ -826,12 +826,16 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
             .installs
             .report(&id, &hello_name(coordinator, &id), plugins);
     }
+    let peer_protocol = hello
+        .protocol
+        .min(vendetta_protocol::rpc::coordinator::LINK_PROTOCOL);
     let result = session_loop(
         &mut socket,
         coordinator,
         &id,
         &hello_name(coordinator, &id),
         session,
+        peer_protocol,
     );
     if !coordinator.registry.holds(&id, session)
         && coordinator.registry.list().iter().all(|w| w.id != id)
@@ -1045,8 +1049,9 @@ fn session_loop(
     id: &str,
     name: &str,
     session: u64,
+    peer_protocol: u32,
 ) -> Result<()> {
-    let mut master_told = coordinator.master.resolve(&coordinator.registry);
+    let master_told = coordinator.master.resolve(&coordinator.registry);
     send(
         socket,
         &Line::Other(Own::Welcome {
@@ -1054,8 +1059,10 @@ fn session_loop(
             build: coordinator.registry.build().clone(),
             master: master_told.clone(),
             proxies: coordinator.proxies.clone(),
+            protocol: (peer_protocol >= 7).then_some(peer_protocol),
         }),
     )?;
+    let mut master_told = master_told;
     socket
         .get_ref()
         .set_read_timeout(Some(Duration::from_millis(50)))?;
@@ -1090,6 +1097,7 @@ fn session_loop(
         })
     };
     let (link, lines) = super::link::Link::new(vendetta_link::Side::Listener, accept, on_event);
+    link.set_resumable_pipes(peer_protocol >= 7);
     struct SessionGuard<'a> {
         coordinator: &'a Coordinator,
         id: &'a str,
@@ -1124,7 +1132,7 @@ fn session_loop(
     let mut workers_told = coordinator.registry.version();
     coordinator.router.add(id, name, link.clone());
     super::proxies::linked(coordinator, id);
-    {
+    if peer_protocol >= 7 {
         let now = Instant::now();
         let mut map = coordinator.suspended_pipes.lock().unwrap();
         map.retain(|_, entry| entry.expires > now);
@@ -1347,11 +1355,15 @@ fn take_suspended_pipe(
 }
 
 fn adopt_handover(coordinator: &Coordinator) {
-    let Ok(Some((meta_bytes, fds))) =
-        vendetta_protocol::handover::connect_handover(&coordinator_handover_path())
-    else {
-        return;
+    let loaded = match vendetta_protocol::handover::connect_handover(&coordinator_handover_path()) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) => return,
+        Err(error) => {
+            eprintln!("Coordinator handover: {error:#}");
+            return;
+        }
     };
+    let (meta_bytes, fds) = loaded;
     let Ok(meta) = serde_json::from_slice::<CoordinatorHandoverMeta>(&meta_bytes) else {
         return;
     };
@@ -1371,6 +1383,9 @@ fn adopt_handover(coordinator: &Coordinator) {
 }
 
 fn handover_on_stop(coordinator: &Coordinator) {
+    if vendetta_instance::current().is_some() {
+        return;
+    }
     for (_, _, link) in coordinator.router.all() {
         link.request_suspend();
     }

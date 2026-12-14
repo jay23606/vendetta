@@ -36,6 +36,12 @@ pub fn reset_termination() {
     TERMINATE.store(false, Ordering::Release);
 }
 
+/// Exposes the termination atomic flag for poll/handover loops that must stop
+/// on a second `SIGTERM`.
+pub fn terminating_flag() -> &'static AtomicBool {
+    &TERMINATE
+}
+
 /// Notifies the supervisor that this plugin has stopped accepting and is ready
 /// to hand over its listeners while draining in-flight requests.
 pub fn handover_ack() {
