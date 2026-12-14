@@ -1210,20 +1210,10 @@ impl ChatView {
                 }
             }
             ChatAction::Chats => {
-                self.filter.project = None;
                 self.focus = Focus::List;
                 self.rebuild();
             }
             ChatAction::History => return Outcome::History,
-            ChatAction::Tree | ChatAction::Projects => {
-                self.filter.layout = if action == ChatAction::Tree {
-                    list::Layout::Tree
-                } else {
-                    list::Layout::Projects
-                };
-                self.filter.project = None;
-                self.rebuild();
-            }
             ChatAction::NextChat | ChatAction::PreviousChat => {
                 self.step_chat(action == ChatAction::NextChat);
             }
@@ -1246,9 +1236,8 @@ impl ChatView {
             ChatAction::CloseChat => {
                 if open.is_some() {
                     self.close_chat();
-                } else if !self.filter.query.is_empty() || self.filter.project.is_some() {
+                } else if !self.filter.query.is_empty() {
                     self.filter.query.clear();
-                    self.filter.project = None;
                     self.rebuild();
                 }
             }
@@ -1262,9 +1251,6 @@ impl ChatView {
                     self.open_chat(&previous);
                 } else if self.focus == Focus::Chat {
                     self.focus = Focus::List;
-                } else if self.filter.project.is_some() {
-                    self.filter.project = None;
-                    self.rebuild();
                 }
             }
             ChatAction::CheatSheet => {
@@ -1400,16 +1386,8 @@ impl ChatView {
     }
 
     fn open_selected(&mut self) {
-        match self.rows.get(self.selected).cloned() {
-            Some(list::Row::Chat { topic, .. }) => self.open_chat(&topic),
-            Some(list::Row::Section { title, .. })
-                if self.filter.layout == list::Layout::Projects =>
-            {
-                self.filter.project = Some(title);
-                self.selected = 0;
-                self.rebuild();
-            }
-            _ => {}
+        if let Some(list::Row::Chat { topic, .. }) = self.rows.get(self.selected).cloned() {
+            self.open_chat(&topic);
         }
     }
 
@@ -1461,10 +1439,7 @@ impl ChatView {
     }
 
     fn step_waiting(&mut self, forward: bool) {
-        let all = list::Filter {
-            layout: self.filter.layout,
-            ..list::Filter::default()
-        };
+        let all = list::Filter::default();
         let chats: Vec<waiting::Waiting> = list::rows(&self.model, &all)
             .iter()
             .filter_map(list::Row::topic)
@@ -2429,12 +2404,6 @@ impl ChatView {
             if self.focus == Focus::Search {
                 spans.push(Span::styled("▏", Style::default().fg(FG)));
             }
-        }
-        if let Some(project) = &self.filter.project {
-            spans.push(Span::styled(
-                format!("  {project}"),
-                Style::default().fg(MUTED),
-            ));
         }
         Line::from(spans)
     }

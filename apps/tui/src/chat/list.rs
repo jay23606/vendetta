@@ -12,15 +12,6 @@ use vendetta_kit::chat_list::{self, SearchChat};
 use vendetta_kit::models::{AgentState, Topic};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
-/// How the list lays its chats out (web: Tree and Projects layouts).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Layout {
-    #[default]
-    Tree,
-    /// Projects only; a project opens to its chats.
-    Projects,
-}
-
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Row {
@@ -47,19 +38,12 @@ impl Row {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Filter {
     pub query: String,
-    pub layout: Layout,
-    /// In the Projects layout, the project entered, by title.
-    pub project: Option<String>,
 }
 
-/// The list's rows: the server's list as given, the search and a project's
-/// page derived from it (docs/app-protocol.md, Chat list).
+/// The list's rows: the server's list as given, the search derived from it
+/// (docs/app-protocol.md, Chat list).
 pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
     let state = &model.chat.state;
-    let project = match filter.layout {
-        Layout::Projects => filter.project.as_deref(),
-        Layout::Tree => None,
-    };
     // Where each runs (#381), which the search matches too.
     let read: Vec<(&Topic, String, &str)> = state
         .topics
@@ -87,34 +71,21 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
             project: group,
         })
         .collect();
-    let list = chat_list::search(&state.list, &chats, &filter.query, project.is_none());
+    let list = chat_list::search(&state.list, &chats, &filter.query, true);
     let mut rows = Vec::new();
-    if let Some(master) = list
-        .master
-        .as_ref()
-        .and_then(|id| state.topics.get(id))
-        .filter(|_| project.is_none())
-    {
+    if let Some(master) = list.master.as_ref().and_then(|id| state.topics.get(id)) {
         rows.push(Row::Chat {
             topic: master.id.clone(),
             depth: 0,
             band: None,
         });
     }
-    let projects_only = filter.layout == Layout::Projects && project.is_none();
     for section in list.sections {
         // The title as given; a shared one's sharer is a mark beside it.
-        let title = section.title;
-        if project.is_some_and(|project| project != title) {
-            continue;
-        }
         rows.push(Row::Section {
             id: section.id,
-            title,
+            title: section.title,
         });
-        if projects_only {
-            continue;
-        }
         rows.extend(section.rows.into_iter().map(|row| Row::Chat {
             topic: row.topic,
             depth: row.depth,
