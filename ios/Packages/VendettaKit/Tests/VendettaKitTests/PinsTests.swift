@@ -78,20 +78,6 @@ final class PinsTests: XCTestCase {
         XCTAssertEqual(TreeSection.reorderRuns(made).map { $0.map(\.id) }, [["a", "b"]])
     }
 
-    /// A reorder as this device shows it until the reply: the siblings in
-    /// their new order where they stood, each with its team, wherever listed.
-    func testAReorderMovesTheSiblingsWithTheirTeams() {
-        let list = KitChatList.written([
-            ("g1", "vendetta", ["p", "a", " a1", "  a2", "b", "c", " b"]),
-            ("g2", "shop", ["s"]),
-        ])
-        let moved = list.reordered(["b", "a"])
-        func written(_ list: KitChatList) -> [String] {
-            list.sections.flatMap { $0.rows.map { String(repeating: " ", count: Int($0.depth)) + $0.topic } }
-        }
-        XCTAssertEqual(written(moved), ["p", "b", "a", " a1", "  a2", "c", " b", "s"])
-    }
-
     /// Pins change as the server changes them: a new pin last, a project
     /// before another or, named again, moved; to the end when `before` names
     /// no other pinned project.

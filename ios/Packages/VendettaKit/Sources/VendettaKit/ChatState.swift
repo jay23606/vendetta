@@ -488,14 +488,11 @@ public struct ChatState: Codable, Equatable, Sendable {
     }
 
     /// The chats Mark as Read covers, each once, over the list's nesting, as
-    /// the shared kit says: each of `chats` with every row beneath each of its
-    /// rows, and every row of each of `projects`' sections, by name. A chat
-    /// named that is in no row, as the Master is, covers itself.
+    /// the shared kit says: each of `chats` itself, then every row beneath
+    /// each of its rows, and every row of each of `projects`' sections, by name.
     public func readCovers(chats: [String] = [], projects: [String] = []) -> [String] {
         let sections = list.sections.filter { projects.contains($0.title) }.map(\.id)
-        var seen: Set<String> = []
-        return (chats + listReadCovers(list: list, chats: chats, projects: sections))
-            .filter { topics[$0] != nil && seen.insert($0).inserted }
+        return listReadCovers(list: list, chats: chats, projects: sections).filter { topics[$0] != nil }
     }
 
     /// What Mark all as read covers, each once: the Master, then every row
@@ -620,18 +617,15 @@ extension TreeSection {
     }
 
     /// Top-level `rows` in runs a manual reorder keeps to, in order: each
-    /// run's rows are one group's siblings (the kit's `treeSiblings`), so a
+    /// run's rows are one band's siblings (the kit's `listSiblings`), so a
     /// row moves only among its own run.
     public static func reorderRuns(_ rows: [TreeRow]) -> [[TreeRow]] {
-        let flat = flat(rows)
-        let kit = flat.enumerated().map {
-            KitTreeRow(topic: UInt32($0.offset), depth: UInt32($0.element.depth), band: $0.element.band)
-        }
+        let kit = flat(rows).map { KitSiblingRow(depth: UInt32($0.depth), band: $0.band) }
         var runs: [[TreeRow]] = []
         var at = 0
         var previous: Int?
         for row in rows {
-            if let previous, treeSiblings(rows: kit, at: UInt32(at)).contains(UInt32(previous)) {
+            if let previous, listSiblings(rows: kit, at: UInt32(at)).contains(UInt32(previous)) {
                 runs[runs.count - 1].append(row)
             } else {
                 runs.append([row])

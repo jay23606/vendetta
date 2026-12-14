@@ -603,7 +603,7 @@ extension AppModel {
     /// server's newest list shows, the old order again when it refused.
     func reorderAgents(_ topics: [String]) async {
         guard !topics.isEmpty else { return }
-        holdList(listing.list.reordered(topics))
+        holdList(listMoved(list: listing.list, topics: topics))
         let result = await request("agents", "reorder", ["topics": .array(topics.map { .string($0) })])
         releaseList()
         switch result {
