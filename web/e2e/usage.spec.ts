@@ -1,13 +1,12 @@
 // The usage plugin's Usage page in headless Chromium at desktop and phone sizes:
 // navigation, one card per login in a responsive grid, meter warning colour,
-// live refresh, and screenshot captures under shots/.
+// live refresh, and screenshot captures.
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type Page, expect } from "@playwright/test";
 import { MOCK, online, settled, test } from "./helpers";
 
-const SHOTS_DIR = fileURLToPath(new URL("../../shots", import.meta.url));
+const SHOTS_DIR = process.env.USAGE_SHOTS_DIR || "/tmp/usage-per-login";
 const usage = (page: Page) => page.getByRole("main", { name: "Usage" });
 
 async function openUsage(page: Page, desktop: boolean) {
@@ -37,12 +36,13 @@ test("desktop Usage lays out one card per login in a grid, refreshes, and captur
   const main = usage(page);
   await expect(main).toContainText("As of 10:00");
   await expect(main.locator(".ui-grid > .ui-section.is-card")).toHaveCount(5);
-  await expect(main.getByRole("region", { name: "Owner · Max 20x" })).toContainText("Weekly · Opus");
-  await expect(main.getByRole("region", { name: "Coordinator · Max 5x" }).locator(".ui-meter.is-ask")).toHaveCount(1);
-  await expect(main.getByRole("region", { name: "Coordinator · Max 5x" })).not.toHaveClass(/\bis-ask\b/);
+  await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toContainText("Claude Code, omp");
+  await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toContainText("Weekly · Opus");
+  await expect(main.getByRole("region", { name: "Claude · Coordinator · Max 5x" }).locator(".ui-meter.is-ask")).toHaveCount(1);
+  await expect(main.getByRole("region", { name: "Claude · Coordinator · Max 5x" })).not.toHaveClass(/\bis-ask\b/);
   await expect(main.getByRole("region", { name: "Antigravity" })).toContainText("Gemini Models · 5-hour");
   await expect(main.getByRole("region", { name: "Codex · Pro" })).toContainText("38%");
-  await expect(main.getByRole("region", { name: "Claude · Max" })).toContainText("42%");
+  await expect(main.getByRole("region", { name: "OpenAI" })).toContainText("19%");
   await expect(main.getByRole("toolbar")).toHaveCount(0);
   await expect(main.getByRole("searchbox")).toHaveCount(0);
 
@@ -68,7 +68,7 @@ test("phone Usage stacks login cards in one column without sideways overflow and
 
   const main = usage(page);
   await expect(main.locator(".ui-grid > .ui-section.is-card")).toHaveCount(5);
-  await expect(main.getByRole("region", { name: "Owner · Max 20x" })).toBeVisible();
+  await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toBeVisible();
 
   await settled(page);
   const xs = await main.locator(".ui-grid > .ui-section.is-card").evaluateAll((els) =>

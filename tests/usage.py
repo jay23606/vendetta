@@ -32,11 +32,22 @@ CANARY_EMAIL = 'canary-usage-secret@example.invalid'
 CANARY_TOKEN = 'sk-ant-CANARY-USAGE-TOKEN-999'
 
 
-def write_omp_limits(stateroot: Path, now_ms: int, five_hour_used: float):
+def write_omp_limits(stateroot: Path, now_ms: int, five_hour_used: float, claude_reset_5h_ms: int):
     state_dir = stateroot / 'vendetta'
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = state_dir / 'omp-limits.json'
     path.write_text(json.dumps({
+        'anthropic': {
+            'plan': 'max',
+            'as_of_ms': now_ms - 5_000,
+            'limits': [
+                {
+                    'window_minutes': 300,
+                    'used_percent': 41.0,
+                    'resets_at_ms': claude_reset_5h_ms,
+                },
+            ],
+        },
         'zai': {
             'plan': 'pro',
             'as_of_ms': now_ms - 10_000,
@@ -57,9 +68,9 @@ def write_omp_limits(stateroot: Path, now_ms: int, five_hour_used: float):
     path.chmod(0o600)
 
 
-def write_claude_cache(claude_dir: Path, now_ms: int):
+def write_claude_cache(claude_dir: Path, now_ms: int, reset_5h_ms: int):
     claude_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    reset_5h = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime((now_ms + 7_200_000) / 1000))
+    reset_5h = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(reset_5h_ms / 1000))
     reset_7d = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime((now_ms + 259_200_000) / 1000))
     path = claude_dir / '.claude.json'
     path.write_text(json.dumps({
@@ -101,8 +112,9 @@ def main():
     runtime.mkdir(mode=0o700)
     claude_dir = root / 'claude-config'
     now_ms = int(time.time() * 1000)
-    write_omp_limits(stateroot, now_ms, 37.5)
-    write_claude_cache(claude_dir, now_ms)
+    reset_5h_ms = ((now_ms + 7_200_000) // 1000) * 1000
+    write_omp_limits(stateroot, now_ms, 37.5, reset_5h_ms)
+    write_claude_cache(claude_dir, now_ms, reset_5h_ms)
 
     config = root / 'config.toml'
     config.write_text(owned_worker.tmux_table(tmux_socket) + '\n[plugins.usage]\n')
@@ -156,6 +168,17 @@ def main():
 
             nodes = shown['nodes']
             assert 'card:claude:own:owner:1' in nodes, nodes.keys()
+            assert 'card:omp:anthropic' not in nodes, f'omp anthropic must merge into Claude login card: {nodes.keys()}'
+            owner_card = nodes['card:claude:own:owner:1']
+            assert owner_card['title'] == 'Claude · Owner · Max 20x', owner_card
+            owner_texts = ' '.join(
+                json.dumps(nodes[k])
+                for k in owner_card['children']
+            )
+            assert 'Claude Code, omp' in owner_texts, owner_texts
+            assert '41%' in owner_texts, owner_texts
+            assert '39%' not in owner_texts, f'stale 5-hour reading should be replaced by fresher omp reading: {owner_texts}'
+
             omp_texts = ' '.join(
                 json.dumps(nodes[k])
                 for k in nodes
@@ -163,9 +186,9 @@ def main():
             )
             assert '38%' in omp_texts, omp_texts
             assert '99%' not in omp_texts, f'expired omp window stayed visible: {omp_texts}'
-            print('PASS Usage page renders Claude & omp quotas and drops expired windows')
+            print('PASS Usage page merges omp + Claude Code per login and drops expired windows')
 
-            write_omp_limits(stateroot, int(time.time() * 1000), 52.0)
+            write_omp_limits(stateroot, int(time.time() * 1000), 52.0, reset_5h_ms)
             reply = control.call('ui_call', {'plugin': 'usage', 'page': 'usage', 'node': 'refresh'})
             assert reply.get('notice') == 'Refreshing', reply
 

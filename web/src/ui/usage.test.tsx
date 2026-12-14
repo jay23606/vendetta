@@ -32,7 +32,7 @@ async function openUsage(width: number, height: number, extra = "") {
   const app = await openApp("#/", { width, height });
   await mock(`/usage?on=1${extra}`);
   window.location.hash = "#/p/usage/usage";
-  await waitFor(() => usage().getByRole("region", { name: "Owner · Max 20x" }));
+  await waitFor(() => usage().getByRole("region", { name: "Claude · Owner · Max 20x" }));
   return app;
 }
 
@@ -54,8 +54,9 @@ for (const size of [
       const cards = all(".ui-grid > .ui-section.is-card", usageEl());
       expect(cards).toHaveLength(5);
 
-      const owner = usage().getByRole("region", { name: "Owner · Max 20x" });
+      const owner = usage().getByRole("region", { name: "Claude · Owner · Max 20x" });
       expect(owner).not.toHaveClass("is-ask");
+      expect(owner).toHaveTextContent("Claude Code, omp");
       expect(owner).toHaveTextContent("5-hour");
       expect(owner).toHaveTextContent("42%");
       expect(owner).toHaveTextContent("Weekly");
@@ -63,8 +64,9 @@ for (const size of [
       expect(owner).toHaveTextContent("Weekly · Opus");
       expect(owner).toHaveTextContent("31%");
 
-      const coordinator = usage().getByRole("region", { name: "Coordinator · Max 5x" });
+      const coordinator = usage().getByRole("region", { name: "Claude · Coordinator · Max 5x" });
       expect(coordinator).not.toHaveClass("is-ask");
+      expect(coordinator).toHaveTextContent("Claude Code");
       expect(coordinator).toHaveTextContent("5-hour");
       expect(coordinator).toHaveTextContent("84%");
       const warnMeters = all(".ui-meter.is-ask", coordinator);
@@ -72,16 +74,19 @@ for (const size of [
       expect(warnMeters[0]).toHaveTextContent("84%");
 
       const agy = usage().getByRole("region", { name: "Antigravity" });
+      expect(agy).toHaveTextContent("Antigravity");
       expect(agy).toHaveTextContent("Gemini Models · 5-hour");
       expect(agy).toHaveTextContent("Claude and GPT models · Weekly");
 
       const codex = usage().getByRole("region", { name: "Codex · Pro" });
+      expect(codex).toHaveTextContent("Codex");
       expect(codex).toHaveTextContent("22%");
       expect(codex).toHaveTextContent("38%");
 
-      const omp = usage().getByRole("region", { name: "Claude · Max" });
-      expect(omp).toHaveTextContent("5-hour");
-      expect(omp).toHaveTextContent("42%");
+      const omp = usage().getByRole("region", { name: "OpenAI" });
+      expect(omp).toHaveTextContent("omp");
+      expect(omp).toHaveTextContent("Monthly");
+      expect(omp).toHaveTextContent("19%");
 
       expect(usageEl()).toHaveTextContent("As of 10:00");
       expect(usageEl()).not.toHaveTextContent("Shared logins");
