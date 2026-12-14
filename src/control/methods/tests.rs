@@ -1080,6 +1080,37 @@ fn listings_carry_the_first_sight_of_each_conversation() {
     assert_eq!(fresh[0]["created_ms"], 999);
 }
 
+/// A resumed conversation's live row is as old as its transcript, not its
+/// new process, as its history row is.
+#[test]
+fn a_live_conversation_was_created_when_its_transcript_was() {
+    vendetta_layers_testing::serve();
+    let dir = tempfile::tempdir().unwrap();
+    let transcript = dir.path().join("session.jsonl");
+    std::fs::write(&transcript, "{}\n").unwrap();
+    let Some(born) =
+        vendetta_agents::agents::created::transcript_created(transcript.to_str().unwrap())
+    else {
+        return; // No creation times on this filesystem.
+    };
+    let entry: vendetta_agents::agents::history::Entry = serde_json::from_value(json!({
+        "boot": "b", "server": "", "pane": "", "tmux_session": "", "provider": "claude",
+        "pid": 1, "process_start": "1", "session_id": "resumed",
+        "session_file": transcript.to_str().unwrap(), "state": "idle", "updated_ms": 1,
+        "title": "", "project": "", "tab": "",
+    }))
+    .unwrap();
+    vendetta_agents::agents::history::save_before_idle_stop(&entry).unwrap();
+    // Its process started this boot, after the transcript.
+    let boot = vendetta_ui_common::process::boot_id();
+    let row = json!({"provider": "claude", "session_id": "resumed",
+        "process_key": format!("vendetta:process:v1/{}:{boot}/6:claude/1:1/13:9999999999999", boot.len())});
+    assert_eq!(super::agents::live_created(&row), Some(born));
+    // No transcript recorded: its process's start, when this boot's.
+    let fresh = json!({"provider": "claude", "session_id": "new", "process_key": "bad"});
+    assert_eq!(super::agents::live_created(&fresh), None);
+}
+
 #[test]
 fn the_list_order_holds_live_agents_and_past_conversations_in_the_owners_order() {
     vendetta_layers_testing::serve();
