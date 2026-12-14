@@ -33,13 +33,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The Hyprland and Kitty HUD crates are Linux-only.
+      # The Hyprland and Kitty HUD crates and the fake provisioner (bubblewrap, namespaces) are Linux-only.
       - name: Build check
         run: |
           cargo check --locked --workspace --all-targets \
             --exclude vendetta-hyprland-ui \
             --exclude vendetta-dictation-hyprland \
-            --exclude vendetta-hud-kitty
+            --exclude vendetta-hud-kitty \
+            --exclude vendetta-provision-fake
 
   dictation-macos:
     runs-on: macos-15

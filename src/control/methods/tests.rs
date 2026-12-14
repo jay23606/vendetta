@@ -645,6 +645,45 @@ fn a_handle_whose_process_exec_d_since_it_was_listed_is_stale() {
 }
 
 #[test]
+fn a_live_conversation_is_found_by_a_held_handle_without_a_scan() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(false);
+    let pid = std::process::id();
+    let identity = Identity {
+        boot: vendetta_ui_common::process::boot_id().to_owned(),
+        server: String::new(),
+        pane: String::new(),
+        pane_pid: 0,
+        pane_start: String::new(),
+        pid,
+        start: discovery::process_start(pid),
+        provider: "fixture".parse().unwrap(),
+        session_id: "live".into(),
+        executable: vendetta_protocol::process::executable(pid).unwrap_or_default(),
+    };
+    let key = |identity: &Identity| {
+        conversation_key(
+            &identity.boot,
+            identity.provider.as_str(),
+            identity.pid,
+            &identity.start,
+            &identity.session_id,
+        )
+    };
+    let id = control.handle(identity.clone());
+    assert_eq!(control.live_agent(&key(&identity)), Some((id, pid)));
+    assert!(control.recent.is_none(), "found without a scan");
+    // A handle whose process exec'd since it was listed names no live agent.
+    let stale = Identity {
+        session_id: "exec'd".into(),
+        executable: "/usr/bin/python3".into(),
+        ..identity
+    };
+    control.handle(stale.clone());
+    assert_eq!(control.live_agent(&key(&stale)), None);
+}
+
+#[test]
 fn agent_info_reads_an_exact_listed_conversation() {
     vendetta_layers_testing::serve();
     let (dir, mut control) = plugin_control(false);

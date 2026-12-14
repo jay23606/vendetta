@@ -418,7 +418,7 @@ sha256 = "..."
 path = "target/release/alert-log"   # where it goes, as command names it
 ```
 
-A platform is `OS-workstation`: `linux-x86_64`, `linux-aarch64`, `macos-aarch64`. A host
+A platform is `OS-ARCH`: `linux-x86_64`, `linux-aarch64`, `macos-aarch64`. A host
 with no download of its own runs the build; a plugin with neither, such as a script, runs
 as it is. Unknown keys are refused, as is a `config` key the core reads.
 
@@ -605,7 +605,7 @@ goes to the caller's. Nothing is retried.
 |---|---|---|
 | `setup` | `person` | `null`: what the runtime needs once per project, such as Podman's restart unit (never for a person) |
 | `image_user` | | `{uid, gid}`, the image's user inside |
-| `describe` | | `{os, workstation, no_binds?, vm?}`: what its sandboxes run, in Go's names (`linux`, `amd64`, `arm64`); an SSH host answers for itself. A VM runtime adds `no_binds: true` (its `spec.binds` stay empty and the core copies in what it would bind, as for an SSH host, keeping this host's image) and `vm: {available, reason?}` |
+| `describe` | | `{os, arch, no_binds?, vm?}`: what its sandboxes run, in Go's names (`linux`, `amd64`, `arm64`); an SSH host answers for itself. A VM runtime adds `no_binds: true` (its `spec.binds` stay empty and the core copies in what it would bind, as for an SSH host, keeping this host's image) and `vm: {available, reason?}` |
 | `containers` | `names` | `{NAME: {status, image, labels}}` for those that exist; `status` is `running`, `stopped`, or `busy` |
 | `stats` | `running`, `sized` | `{NAME: {cpu?, memory?, memory_limit?, disk?}}`: each running one's CPU in cores busy and memory and its limit in bytes, and each sized one's writable layer in bytes; one it cannot read is left out |
 | `create` | `spec` | `null`: makes and starts the container `spec` describes |

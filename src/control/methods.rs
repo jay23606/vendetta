@@ -3394,24 +3394,72 @@ impl Control {
 
     /// This connection's handle for the live agent of a conversation, if one runs.
     fn live_handle(&mut self, conversation: &str) -> Option<String> {
-        let listing = self.call("list_agents", json!({})).ok()?;
-        listing["agents"]
-            .as_array()?
-            .iter()
-            .find(|agent| agent["conversation_key"] == conversation)
-            .and_then(|agent| agent["id"].as_str())
-            .map(str::to_owned)
+        self.live_agent(conversation).map(|(id, _)| id)
     }
 
     /// The process of a conversation's live agent, if one runs.
     fn live_pid(&mut self, conversation: &str) -> Option<u32> {
-        let listing = self.call("list_agents", json!({})).ok()?;
-        listing["agents"]
-            .as_array()?
+        self.live_agent(conversation).map(|(_, pid)| pid)
+    }
+
+    /// The handle and process of a conversation's live agent: a handle this
+    /// connection holds whose processes still run, else the agent a recent
+    /// scan shows, else a fresh scan's. Never a whole listing: `agent_info`
+    /// asks on every call.
+    fn live_agent(&mut self, conversation: &str) -> Option<(String, u32)> {
+        let key = |identity: &Identity| {
+            conversation_key(
+                &identity.boot,
+                &identity.provider,
+                identity.pid,
+                &identity.start,
+                &identity.session_id,
+            )
+        };
+        let held: Vec<(String, u32)> = self
+            .agents
             .iter()
-            .find(|agent| agent["conversation_key"] == conversation)
-            .and_then(|agent| agent["pid"].as_u64())
-            .and_then(|pid| u32::try_from(pid).ok())
+            .filter(|(_, identity)| key(identity) == conversation)
+            .map(|(id, identity)| (id.clone(), identity.pid))
+            .collect();
+        if let Some(found) = held.into_iter().find(|(id, _)| self.still(id).is_ok()) {
+            return Some(found);
+        }
+        let (panes, unplaced) = match self.recent_scan(recent_read()) {
+            Some(scan) => (scan.panes.clone(), scan.unplaced.clone()),
+            None => {
+                let (_, panes) = self.snapshot().ok()?;
+                (panes, self.unplaced.clone())
+            }
+        };
+        // Only the agents the key can name cost a read of their processes.
+        let named = vendetta_protocol::conversation_identity(conversation);
+        let pid = process_identity(conversation).map(|(_, _, pid, _)| pid);
+        let may_be = |agent: &Agent| match named {
+            Some((provider, session)) => {
+                agent.provider.as_str() == provider && agent.session_id == session
+            }
+            None => pid == Some(agent.pid),
+        };
+        let identity = panes
+            .iter()
+            .filter(|pane| !pane.dead)
+            .flat_map(|pane| {
+                pane.agents
+                    .iter()
+                    .filter(|agent| may_be(agent))
+                    .map(move |agent| Self::identity(Some(pane), agent))
+            })
+            .filter(|identity| !identity.pane_start.is_empty())
+            .chain(
+                unplaced
+                    .iter()
+                    .filter(|found| may_be(&found.agent))
+                    .map(|found| Self::identity(None, &found.agent)),
+            )
+            .find(|identity| !identity.start.is_empty() && key(identity) == conversation)?;
+        let pid = identity.pid;
+        Some((self.handle(identity), pid))
     }
 
     fn resolve(&mut self, id: &str) -> Result<(Option<Pane>, Agent)> {

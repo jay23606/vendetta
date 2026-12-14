@@ -236,6 +236,10 @@ pub fn start() {
 
 /// The heap now: glibc's counts and the live samples by stack, at most `top`
 /// sites.
+#[cfg_attr(
+    not(all(target_os = "linux", target_env = "gnu")),
+    allow(unused_variables, unused_mut)
+)]
 pub fn report(top: usize) -> Report {
     let mut report = Report::default();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
