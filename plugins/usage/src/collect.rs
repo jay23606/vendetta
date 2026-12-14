@@ -154,16 +154,16 @@ pub fn collect(
     scope: CollectScope,
     now_ms: i64,
 ) -> UsageSnapshot {
-    if scope.harnesses {
-        if let Ok(listed) = client.call_timeout("harnesses", json!({}), CALL_TIMEOUT) {
-            state.agy_running = listed["harnesses"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|h| h["id"] == "agy" && h["running"] == true);
-            if !state.agy_running {
-                state.agy_limits.clear();
-            }
+    if scope.harnesses
+        && let Ok(listed) = client.call_timeout("harnesses", json!({}), CALL_TIMEOUT)
+    {
+        state.agy_running = listed["harnesses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|h| h["id"] == "agy" && h["running"] == true);
+        if !state.agy_running {
+            state.agy_limits.clear();
         }
     }
     if scope.agents {
@@ -187,8 +187,9 @@ pub fn collect(
     {
         state.people_overview = Some(v);
     }
-    if state.agy_running && (scope.agy_quota || scope.harnesses || scope.agents) {
-        if let Ok(answer) = client.call_timeout(
+    if state.agy_running
+        && (scope.agy_quota || scope.harnesses || scope.agents)
+        && let Ok(answer) = client.call_timeout(
             "harness_call",
             json!({
                 "harness": "agy",
@@ -198,9 +199,9 @@ pub fn collect(
                 }
             }),
             CALL_TIMEOUT,
-        ) {
-            state.agy_limits = parse_limits(&answer["limits"], now_ms);
-        }
+        )
+    {
+        state.agy_limits = parse_limits(&answer["limits"], now_ms);
     }
     state
         .agy_limits
