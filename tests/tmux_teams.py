@@ -528,15 +528,30 @@ def main():
             def field(label, value):
                 return re.search(rf'{label}\s+‹?\s*{re.escape(value)}', screen())
 
+            def focus(label):
+                """Tabs to the dialog's field `label`: which rows show depends on the harness's logins."""
+                def focused():
+                    rows = [row.split('▌', 1)[1].split() for row in screen().splitlines() if '▌' in row]
+                    return rows[0][0] if rows and rows[0] else None
+
+                for _ in range(16):
+                    now = focused()
+                    if now == label:
+                        return
+                    key('Tab')
+                    wait_for(lambda: focused() not in (None, now), f'Tab did not move on from {now}')
+                raise AssertionError(f'Tab did not reach {label}\n{screen()}')
+
             key('n')
             wait_for(lambda: field('Provider', 'Claude'), 'n did not open the new-agent dialog')
             assert 'Team model' not in screen(), 'an agent was asked for a team'
             key('Left')
             wait_for(lambda: field('Provider', 'OMP'), 'the provider did not change')
-            # Provider, Project, the project's Place, then Folder.
-            key('Tab', 'Tab', 'Tab', 'C-u')
+            focus('Folder')
+            key('C-u')
             key('-l', str(workdir))
-            key('Tab', 'Tab', 'Tab', 'Tab', 'Right')
+            focus('Type')
+            key('Right')
             wait_for(lambda: field('Type', 'Manager') and field('Team model', 'Default')
                      and field('Team effort', 'Default (high)'),
                      'a manager was not asked for its team model and effort, the effort labelled '

@@ -340,6 +340,7 @@ class StandIn:
         self.running = True
         self.multi = False
         self.custom = False
+        self.gone = set()
         self.prompts = {}
         self.notes = []
         self.release = threading.Event()
@@ -361,12 +362,19 @@ class StandIn:
         # router that lists only once both the answer and the next question landed still sees it.
         asker = dict(agent('asker-1', 'Asker', 4242, 'input' if self.asking else 'running', self.asking),
                      updated_ms=1_700_000_000_000 + (1_000 if self.multi else 2_000 if self.custom else 0))
-        return [asker,
-                agent('approver-1', 'Approver', 4243, 'approval' if self.approving else 'idle'),
-                agent('runner-1', 'Runner', 4244, 'running' if self.running else 'idle'),
-                agent('archive-1', 'Archive', 4245, 'idle'),
-                agent('lead-1', 'Lead', 4246, 'idle'),
-                dict(agent('garden-1', 'Garden', 4247, 'idle'), shares=[{'id': 's-1', 'person': 'bob', 'name': 'Bob'}])]
+        listed = [asker,
+                  agent('approver-1', 'Approver', 4243, 'approval' if self.approving else 'idle'),
+                  agent('runner-1', 'Runner', 4244, 'running' if self.running else 'idle'),
+                  agent('archive-1', 'Archive', 4245, 'idle'),
+                  agent('lead-1', 'Lead', 4246, 'idle'),
+                  dict(agent('garden-1', 'Garden', 4247, 'idle'),
+                       shares=[{'id': 's-1', 'person': 'bob', 'name': 'Bob'}])]
+        return [a for a in listed if a['id'] not in self.gone]
+
+    def exit(self, id):
+        """The agent `id` exits: the worker lists it no more."""
+        self.gone.add(id)
+        self.changed()
 
     def garden(self):
         return next(a for a in self.agents() if a['id'] == 'garden-1')['conversation_key']
@@ -1242,15 +1250,17 @@ def main():
             # What waits: counted on the top line; Tab opens each chat needing you in turn.
             asker.until(lambda text: '2 need you' in text.splitlines()[0],
                         'The top line did not count the chats needing you')
+            # In the server's list order, which the two chats' creation decides.
+            needing = {'Approver': r'! Approver\s+Approval', 'Asker': r'\? Asker\s+Question'}
+
+            def opened(text):
+                return next((name for name, header in needing.items() if re.search(header, chat_of(text))), None)
             asker.keys('Tab')
-            asker.until(lambda text: re.search(r'! Approver\s+Approval', chat_of(text)),
-                        'Tab did not open the first chat needing you')
+            first = opened(asker.until(opened, 'Tab did not open a chat needing you'))
             asker.keys('Tab')
-            asker.until(lambda text: re.search(r'\? Asker\s+Question', chat_of(text)),
-                        'Tab did not open the next chat needing you')
+            asker.until(lambda text: opened(text) not in (None, first), 'Tab did not open the next chat needing you')
             asker.keys('BTab')
-            asker.until(lambda text: re.search(r'! Approver\s+Approval', chat_of(text)),
-                        'Shift+Tab did not go back')
+            asker.until(lambda text: opened(text) == first, 'Shift+Tab did not go back')
             asker.keys('Escape')
             print('PASS the top line counts the chats needing you, and Tab and Shift+Tab open each in turn')
             open_chat('Asker', listed)
@@ -1577,8 +1587,9 @@ def main():
             print('PASS in a shared chat @ offers its people; naming Bob sends a note to him alone, '
                   'never the agent, and it shows in the chat')
 
-            # Just after a key in the list its order holds, so a digit opens the chat it named: a
-            # send from another device that moves a chat up shows on its row, which moves after.
+            # Just after a key in the list its order holds, so a digit opens the chat it named: an
+            # agent exiting moves its chat among the exited (the server's list changes on an exit,
+            # never on a message); its row shows it at once and moves after.
             names = ('Approver', 'Asker', 'Runner', 'Garden', 'Archive', 'Lead')
 
             def order(text):
@@ -1588,24 +1599,19 @@ def main():
             asker.keys('Escape')
             before = order(asker.until(lambda text: 'Archive' in list_of(text) and 'Enter to write' not in text,
                                        'Esc did not go back to the list'))
-            assert before.index('Archive') > 0, before
-            other = wait(lambda: connect(app_port), 'The stand-in\'s app did not listen')
-            other.send({'type': 'hello', 'token': token})
-            snapshot = other.until(lambda f: f['type'] == 'snapshot', 'snapshot')
-            archive = next(t for t in snapshot['topics'] if t['title'].endswith('Archive'))
+            assert before.index('Archive') < len(before) - 1, before
             asker.keys('Down')
             keyed = time.monotonic()
-            other.send({'type': 'send', 'client_id': 'hold-1', 'topic': archive['id'], 'text': 'Mulch delivered'})
-            shown = asker.until(lambda text: 'Mulch delivered' in list_of(text),
-                                'The send from another device did not show on Archive\'s row')
+            stand_in.exit('archive-1')
+            shown = asker.until(lambda text: re.search(r'×\s+Archive\b', list_of(text)),
+                                'Archive\'s row did not show it exited')
             assert (time.monotonic() - keyed) * 1000 < HOLD_MS - 500, \
-                'The send showed too late to see the hold; raise HOLD_MS'
+                'The exit showed too late to see the hold; raise HOLD_MS'
             assert order(shown) == before, f'The list moved while it held:\n{shown}'
             moved = asker.until(lambda text: order(text) != before,
                                 'The list never took the new order after the hold', HOLD_MS + SCREEN_MS)
-            assert order(moved).index('Archive') < before.index('Archive'), order(moved)
-            other.close()
-            print('PASS just after a key the list holds its order while a send moves a chat, which moves after')
+            assert order(moved).index('Archive') > before.index('Archive'), order(moved)
+            print('PASS just after a key the list holds its order while an exit moves a chat, which moves after')
             asker.keys('q')
         except BaseException:
             app_log.flush()
