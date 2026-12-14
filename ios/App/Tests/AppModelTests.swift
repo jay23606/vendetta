@@ -178,8 +178,42 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.state.topics["t-master"]?.currentTool)
     }
 
+    /// A picture given up on is offered again after a pause, then after a longer one, on the
+    /// same connection; past those it waits for a reconnect, and once Vendetta has it, it shows.
+    func testAGivenUpPictureIsOfferedAgainAfterPausesWithoutAReconnect() async throws {
+        MockSocket.drawsPictures = true
+        MockSocket.picturesWithheld = true
+        let pause = AppModel.fetchAgainPause
+        AppModel.fetchAgainPause = 0.2
+        defer {
+            MockSocket.drawsPictures = false
+            MockSocket.picturesWithheld = false
+            AppModel.fetchAgainPause = pause
+        }
+        let model = model()
+        model.start()
+        let online = await wait { model.isOnline && model.synced }
+        XCTAssertTrue(online)
+        guard case .generated(let id) = model.state.topics["t-running"]?.picture else { return XCTFail("no drawn picture") }
+        let refused = await model.blobURL(id)
+        XCTAssertNil(refused)
+        model.gaveUpFetch(id)
+        let first = await wait { model.fetchRounds[id] == 1 }
+        XCTAssertTrue(first)
+        model.gaveUpFetch(id)
+        let second = await wait { model.fetchRounds[id] == 2 }
+        XCTAssertTrue(second)
+        // Past both pauses it waits for a reconnect.
+        model.gaveUpFetch(id)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(model.fetchRounds[id], 2)
+        MockSocket.picturesWithheld = false
+        let url = await model.blobURL(id)
+        XCTAssertNotNil(url)
+    }
+
     /// A drawn picture whose fetch was refused stays failed across ordinary chat
-    /// changes and is offered again only on reconnect (or a new blob ID).
+    /// changes and is offered again on reconnect (or a new blob ID) before its first pause ends.
     func testARefusedPictureStaysFailedUntilReconnect() async throws {
         MockSocket.drawsPictures = true
         MockSocket.picturesWithheld = true
