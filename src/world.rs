@@ -635,8 +635,8 @@ fn pty() -> (OwnedFd, OwnedFd) {
             &mut master,
             &mut slave,
             std::ptr::null_mut(),
-            std::ptr::null(),
-            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
         )
     };
     assert_eq!(opened, 0, "openpty");
@@ -711,11 +711,14 @@ fn started(
     let cwd = c(cwd.as_os_str().as_bytes());
     let tty = slave.as_raw_fd();
     let mut pipe = [0; 2];
-    // SAFETY: pipe writes the two descriptors.
-    assert_eq!(
-        unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) },
-        0
-    );
+    // SAFETY: pipe writes the two descriptors, which are this test's alone
+    // until they close on exec.
+    unsafe {
+        assert_eq!(libc::pipe(pipe.as_mut_ptr()), 0);
+        for fd in pipe {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+    }
     // SAFETY: between fork and exec or _exit, each child calls only
     // async-signal-safe functions on memory prepared above.
     unsafe {
@@ -728,7 +731,7 @@ fn started(
                 libc::dup2(tty, 0);
                 libc::dup2(tty, 1);
                 libc::dup2(tty, 2);
-                libc::ioctl(0, libc::TIOCSCTTY, 0);
+                libc::ioctl(0, libc::TIOCSCTTY as _, 0);
                 libc::chdir(cwd.as_ptr());
                 libc::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
                 libc::_exit(127);

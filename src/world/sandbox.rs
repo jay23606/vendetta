@@ -976,10 +976,15 @@ mod tests {
 /// other descriptors, such as the build slot's lock `tests/slot` passes on.
 fn tmux_command() -> std::process::Command {
     let mut command = vendetta_instance::command("tmux");
-    // SAFETY: close_range is async-signal-safe and touches no memory.
+    // SAFETY: close_range and close are async-signal-safe and touch no memory.
     unsafe {
         std::os::unix::process::CommandExt::pre_exec(&mut command, || {
+            #[cfg(target_os = "linux")]
             libc::close_range(3, libc::c_uint::MAX, 0);
+            #[cfg(not(target_os = "linux"))]
+            for fd in 3..libc::getdtablesize() {
+                libc::close(fd);
+            }
             Ok(())
         });
     }
