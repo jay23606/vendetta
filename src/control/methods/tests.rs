@@ -644,22 +644,35 @@ fn a_handle_whose_process_exec_d_since_it_was_listed_is_stale() {
     assert!(error.downcast_ref::<Stale>().is_some(), "{error:#}");
 }
 
+/// A held handle names its conversation only while a scan still shows it
+/// whole: after /clear or /resume the same process runs another session,
+/// and the earlier conversation has no live agent.
 #[test]
-fn a_live_conversation_is_found_by_a_held_handle_without_a_scan() {
+fn a_held_handle_names_a_live_conversation_only_while_a_scan_shows_it() {
     vendetta_layers_testing::serve();
     let (_dir, mut control) = plugin_control(false);
     let pid = std::process::id();
-    let identity = Identity {
-        boot: vendetta_ui_common::process::boot_id().to_owned(),
-        server: String::new(),
-        pane: String::new(),
-        pane_pid: 0,
-        pane_start: String::new(),
-        pid,
-        start: discovery::process_start(pid),
+    let agent = |session: &str| Agent {
         provider: "fixture".parse().unwrap(),
-        session_id: "live".into(),
-        executable: vendetta_protocol::process::executable(pid).unwrap_or_default(),
+        title: String::new(),
+        pid,
+        session_id: session.into(),
+        state: State::Idle,
+        question_pending: false,
+        detail: String::new(),
+        updated_ms: 0,
+        source: String::new(),
+        cwd: String::new(),
+        bridge_stale_ms: None,
+        limit_resets_ms: None,
+        auth_failed: None,
+        background: None,
+        turn_started_ms: None,
+    };
+    let pane = |session: &str| Pane {
+        pid,
+        agents: vec![agent(session)],
+        ..crate::test_support::master_pane()
     };
     let key = |identity: &Identity| {
         conversation_key(
@@ -670,17 +683,26 @@ fn a_live_conversation_is_found_by_a_held_handle_without_a_scan() {
             &identity.session_id,
         )
     };
-    let id = control.handle(identity.clone());
-    assert_eq!(control.live_agent(&key(&identity)), Some((id, pid)));
-    assert!(control.recent.is_none(), "found without a scan");
-    // A handle whose process exec'd since it was listed names no live agent.
-    let stale = Identity {
-        session_id: "exec'd".into(),
-        executable: "/usr/bin/python3".into(),
-        ..identity
+    let shown = |control: &mut Control, session: &str| {
+        let mut scan = scan_at(std::time::Instant::now(), "own");
+        Arc::get_mut(&mut scan).unwrap().panes = vec![pane(session)];
+        control.recent = Some(scan);
     };
-    control.handle(stale.clone());
-    assert_eq!(control.live_agent(&key(&stale)), None);
+    let before = pane("before");
+    let identity = Control::identity(Some(&before), &before.agents[0]);
+    let id = control.handle(identity.clone());
+    shown(&mut control, "before");
+    assert_eq!(control.live_agent(&key(&identity)), Some((id, pid)));
+    // /clear: the same process, its pane, and its executable, another session.
+    shown(&mut control, "after");
+    assert_eq!(control.live_agent(&key(&identity)), None);
+    let after = pane("after");
+    let now = Control::identity(Some(&after), &after.agents[0]);
+    let found = control.live_agent(&key(&now)).unwrap();
+    assert!(
+        control.agents[&found.0] == now,
+        "the fresh handle is the new session's"
+    );
 }
 
 #[test]
