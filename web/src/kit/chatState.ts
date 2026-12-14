@@ -967,6 +967,41 @@ function fromList(state: ChatState, list: Wire.ChatList, starting: ReadonlySet<s
   return { master: list.master ? topic(list.master) : undefined, sections };
 }
 
+/**
+ * A tree with every member shown under a manager's team tree in another section
+ * left out of its own section's top level (along with any team nested beneath
+ * it there), so each chat appears once across the sidebar.
+ */
+export function onceInTree(tree: Tree, dropEmpty = false): Tree {
+  const nestedBySection = tree.sections.map((section) => {
+    const ids = new Set<string>();
+    for (const row of section.rows) if (row.depth > 0) ids.add(row.topic.id);
+    return ids;
+  });
+  const nestedElsewhere = (sectionIndex: number, id: string) =>
+    nestedBySection.some((ids, i) => i !== sectionIndex && ids.has(id));
+
+  let changed = false;
+  const sections: TreeSection[] = [];
+  for (let i = 0; i < tree.sections.length; i++) {
+    const section = tree.sections[i];
+    const rows: TreeRow[] = [];
+    let skipping = false;
+    for (const row of section.rows) {
+      if (row.depth === 0) skipping = nestedElsewhere(i, row.topic.id);
+      if (!skipping) rows.push(row);
+    }
+    if (rows.length !== section.rows.length) {
+      changed = true;
+      if (dropEmpty && !rows.length) continue;
+      sections.push(withRows(section, rows));
+    } else {
+      sections.push(section);
+    }
+  }
+  return changed ? { ...tree, sections } : tree;
+}
+
 /** Rows as the kit reads them: `[topic, depth, …]` by index into `topics`. */
 export function kitRows(rows: readonly TreeRow[]): { flat: Uint32Array; topics: Topic[] } {
   const flat = new Uint32Array(rows.length * 2);

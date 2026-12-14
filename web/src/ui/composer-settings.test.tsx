@@ -199,7 +199,7 @@ test("a project's chevron folds and unfolds it without opening; its menu opens t
   const { user } = await openApp();
   await mock("/topics?group=g-shop&n=4");
   const group = () => projectGroup("acme-art.shop");
-  await group().findByRole("link", { name: "See all 7 agents" });
+  await group().findByRole("link", { name: "See all 6 agents" });
   expect(groupRows("acme-art.shop")).toHaveLength(5);
   await user.click(fold("acme-art.shop"));
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(0));
@@ -304,11 +304,11 @@ test("limits how many agents each project lists, from Settings", async () => {
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(5));
   await user.selectOptions(screen.getByLabelText("Agents per project"), "2");
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(2));
-  expect(projectGroup("acme-art.shop").getByRole("link", { name: "See all 7 agents" })).toBeInTheDocument();
+  expect(projectGroup("acme-art.shop").getByRole("link", { name: "See all 6 agents" })).toBeInTheDocument();
   const again = await reloadApp();
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(2));
   await again.user.selectOptions(screen.getByLabelText("Agents per project"), "All");
-  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(7));
+  await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(6));
   expect(projectGroup("acme-art.shop").queryByRole("link", { name: /See all/ })).toBeNull();
 });
 
@@ -316,7 +316,7 @@ test("See all opens the project's page with all of its agents instead of expandi
   const { user } = await openApp();
   await mock("/topics?group=g-shop&n=4");
   await waitFor(() => expect(groupRows("acme-art.shop")).toHaveLength(5));
-  await user.click(projectGroup("acme-art.shop").getByRole("link", { name: "See all 7 agents" }));
+  await user.click(projectGroup("acme-art.shop").getByRole("link", { name: "See all 6 agents" }));
   await waitFor(() => expect(location.hash).toBe("#/project/acme-art.shop"));
   const page = () => within(screen.getByRole("main", { name: "acme-art.shop" }));
   const agents = () => all(".row", page().getByRole("region", { name: "Agents" }));
