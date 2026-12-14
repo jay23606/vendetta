@@ -13,6 +13,12 @@ pub(super) fn pictures_client(shared: &Shared) -> Result<Arc<vendetta_protocol::
     connection(&shared.pictures, &shared.control)
 }
 
+/// The connection a send's page marks are read on, and nothing else: a
+/// send waits for them on its device's connection, whose fetches wait behind it.
+pub(super) fn page_marks_client(shared: &Shared) -> Result<Arc<vendetta_protocol::Client>> {
+    connection(&shared.page_marks, &shared.control)
+}
+
 fn connection(
     slot: &Mutex<Option<Arc<vendetta_protocol::Client>>>,
     control: &std::path::Path,

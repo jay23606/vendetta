@@ -1239,7 +1239,6 @@ pub(super) fn page_request(
     }
 }
 
-/// The shared control connection, reopened after it closes.
 /// A send's page marks, checked against the pages as the worker has them.
 pub(super) fn page_marks(
     shared: &Shared,
@@ -1249,7 +1248,7 @@ pub(super) fn page_marks(
     if marks.is_empty() {
         return Ok(None);
     }
-    let client = client(shared)?;
+    let client = agents::page_marks_client(shared)?;
     crate::page_marks::resolve(&marks, |plugin, page| {
         let value = client.call_timeout(
             "ui_page",
