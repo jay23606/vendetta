@@ -239,12 +239,27 @@ impl Team {
         what: &str,
         done: impl Fn(&str) -> bool,
     ) -> String {
-        let mut text = String::new();
-        wait(what, || {
-            text = self.typed(name).get(from..).unwrap_or_default().to_owned();
-            done(&text)
-        });
-        text
+        let started = std::time::Instant::now();
+        loop {
+            let text = self.typed(name).get(from..).unwrap_or_default().to_owned();
+            if done(&text) {
+                super::trace(what, started);
+                return text;
+            }
+            if started.elapsed() > std::time::Duration::from_secs(15) {
+                let states: Vec<_> = self
+                    .key
+                    .keys()
+                    .map(|member| format!("{member}: {}", self.listed(member)))
+                    .collect();
+                panic!(
+                    "timed out: {what}; typed since: {text:?}\n{}\nalerts: {:?}",
+                    states.join("\n"),
+                    self.alerted(name)
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }
 
