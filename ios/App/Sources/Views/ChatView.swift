@@ -719,6 +719,11 @@ struct ChatMenu: View {
             let access = info?.access ?? ChatAccess(nil)
             // Its worker out of reach: read-only, its menu keeps what reads it, and the owner's mute and read marker.
             let away = model.unreachableWorker(info) != nil
+            // A waiting update, which the ⋯ button counts, leads the menu with the same count.
+            if let topic, let info, restartable(info), model.updateLine(info) != nil {
+                restartButton(topic, update: true)
+                Divider()
+            }
             // Always first in an agent's chat, so it never moves; only a running turn can end.
             if let topic, access.drives, !model.simple, !away {
                 Button { Task { await model.interrupt(topic: topic) } } label: {
@@ -835,17 +840,8 @@ struct ChatMenu: View {
                     .accessibilityIdentifier("chat-start-declared")
                 }
                 // Restart: it stops and resumes its conversation on the newest build; Advanced's.
-                if let info, info.state != .exited, !info.starting, info.access.manages, !model.simple,
-                    model.unreachableWorker(info) == nil
-                {
-                    let hasUpdate = model.updateLine(info) != nil
-                    Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
-                        Label(
-                            hasUpdate ? "Restart · Update Available" : ChatAction.restart.title,
-                            systemImage: ChatAction.restart.symbol)
-                    }
-                    .disabled(model.restarting.contains(topic))
-                    .accessibilityIdentifier("chat-restart")
+                if let info, restartable(info), model.updateLine(info) == nil {
+                    restartButton(topic, update: false)
                 }
                 // Simple stops an agent only while it works, as the composer's Stop.
                 if model.unreachableWorker(info) == nil, model.simple
@@ -872,10 +868,7 @@ struct ChatMenu: View {
                 }
             }
         } label: {
-            let updateBadge = info.map {
-                model.updateLine($0) != nil && $0.state != .exited && !$0.starting && $0.access.manages && !model.simple
-                    && model.unreachableWorker($0) == nil
-            } ?? false
+            let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
                 Image(systemName: "ellipsis.circle")
                 if updateBadge {
@@ -891,6 +884,24 @@ struct ChatMenu: View {
             }
         }
         .accessibilityIdentifier("chat-actions")
+    }
+}
+
+extension ChatMenu {
+    /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach, Advanced.
+    private func restartable(_ info: Topic) -> Bool {
+        info.state != .exited && !info.starting && info.access.manages && !model.simple
+            && model.unreachableWorker(info) == nil
+    }
+
+    /// Restart, or with `update` the waiting update's restart, its icon the ⋯ button's "1":
+    /// a menu item draws no badge of its own.
+    private func restartButton(_ topic: String, update: Bool) -> some View {
+        Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
+            Label(update ? "Restart · Update Available" : ChatAction.restart.title, systemImage: update ? "1.circle.fill" : ChatAction.restart.symbol)
+        }
+        .disabled(model.restarting.contains(topic))
+        .accessibilityIdentifier("chat-restart")
     }
 }
 
