@@ -5,7 +5,10 @@ use anyhow::{Context, Result, bail, ensure};
 use std::{
     io::{BufRead, Read, Write},
     net::{TcpStream, ToSocketAddrs},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -132,11 +135,23 @@ pub fn read_head(
     idle: Duration,
     deadline: Duration,
 ) -> Result<Option<Request>> {
+    read_head_until(reader, idle, deadline, None)
+}
+
+/// Like [`read_head`], returning `Ok(None)` while `stop` is set and no request
+/// head has started arriving yet.
+pub fn read_head_until(
+    reader: &mut impl BufRead,
+    idle: Duration,
+    deadline: Duration,
+    stop: Option<&AtomicBool>,
+) -> Result<Option<Request>> {
     let waiting = Instant::now();
     let mut started: Option<Instant> = None;
     let mut head = Vec::new();
     loop {
         match started {
+            None if stop.is_some_and(|flag| flag.load(Ordering::Acquire)) => return Ok(None),
             None if waiting.elapsed() >= idle => return Ok(None),
             Some(at) => ensure!(at.elapsed() < deadline, "The request head came too slowly"),
             None => {}

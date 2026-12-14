@@ -184,6 +184,9 @@ pub struct Manifest {
     /// It runs only while something asks for it ([`demand`]), and stops
     /// once nothing has for a while: Vendetta's own, for plugins it ships.
     pub on_demand: bool,
+    /// On stop or restart, it may acknowledge handover and drain in-flight
+    /// connections after its supervisor moves on.
+    pub drain_on_stop: bool,
 }
 
 /// The kinds of `lease` a plugin may run under. `chat` is the job
@@ -208,6 +211,7 @@ const NONE: Manifest = Manifest {
     commands: &[],
     lease: None,
     on_demand: false,
+    drain_on_stop: false,
 };
 const HOST_ONLY: Manifest = Manifest {
     host_only: true,
@@ -281,6 +285,7 @@ const SHIPPED: [(&str, Manifest); 36] = [
         "claude-proxy",
         Manifest {
             proxies: true,
+            drain_on_stop: true,
             commands: &[(
                 "claude-proxy",
                 "The Claude proxy: the admin's Claude login for sandboxes and instances (status)",
@@ -538,6 +543,7 @@ impl Plugin {
             commands: &[],
             lease: None,
             on_demand: false,
+            drain_on_stop: false,
         })
     }
 
@@ -1363,7 +1369,7 @@ fn supervise(run: &Run) {
             continue;
         }
         match spawn(&launch, supervision) {
-            Ok((mut child, stdin, pid, start)) => {
+            Ok((child, stdin, pid, start, ack)) => {
                 {
                     let mut slot = run.slot.lock().unwrap();
                     slot.spawned = true;
@@ -1378,9 +1384,19 @@ fn supervise(run: &Run) {
                 } else {
                     IDLE_CHECK
                 };
-                let deliberate = wait(&mut child, stdin, &run.bell, check, || {
-                    run.stopping() || run.restart.load(Ordering::Acquire) || !runs()
-                });
+                let deliberate = wait(
+                    child,
+                    stdin,
+                    ack,
+                    &run.bell,
+                    check,
+                    || run.stopping() || run.restart.load(Ordering::Acquire) || !runs(),
+                    || {
+                        !run.stop[0].load(Ordering::Acquire)
+                            && !run.restart.load(Ordering::Acquire)
+                            && (!runs() || run.stop[1].load(Ordering::Acquire))
+                    },
+                );
                 supervision.revoke(pid, &start);
                 supervision.forget_health(&launch.name);
                 run.slot.lock().unwrap().running = false;
@@ -1439,13 +1455,34 @@ fn supervise(run: &Run) {
 /// stdin pipe, then replaces itself with the plugin (same pid and start time),
 /// so the worker can register that identity before any request. The argv is
 /// passed as positional parameters, never parsed by the shell.
-fn spawn(launch: &Launch, supervision: &Supervision) -> Result<(Child, ChildStdin, u32, String)> {
+type HandoverAck = Option<(std::os::unix::net::UnixListener, PathBuf)>;
+
+fn spawn(
+    launch: &Launch,
+    supervision: &Supervision,
+) -> Result<(Child, ChildStdin, u32, String, HandoverAck)> {
+    let ack = if launch.manifest.drain_on_stop
+        && let Some(dir) = launch.control.parent()
+    {
+        static NEXT_ACK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let _ = std::fs::create_dir_all(dir);
+        let seq = NEXT_ACK.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!("h-{}-{seq}.sock", std::process::id()));
+        let listener = vendetta_protocol::handover::bind_handover(&path)?;
+        listener.set_nonblocking(true)?;
+        Some((listener, path))
+    } else {
+        None
+    };
     let mut command = vendetta_instance::command("/bin/sh");
     command
         .args(["-c", "read -r _ && exec \"$0\" \"$@\""])
         .args(&launch.argv)
         .env(SOCKET_ENV, &launch.control)
         .stdin(Stdio::piped());
+    if let Some((_, ack_path)) = &ack {
+        command.env(vendetta_protocol::HANDOVER_ACK_ENV, ack_path);
+    }
     if let Some(config) = &launch.config {
         command.env(CONFIG_ENV, config);
     }
@@ -1464,24 +1501,32 @@ fn spawn(launch: &Launch, supervision: &Supervision) -> Result<(Child, ChildStdi
         supervision.revoke(pid, &start);
         let _ = child.kill();
         let _ = child.wait();
+        if let Some((_, ack_path)) = ack {
+            let _ = std::fs::remove_file(ack_path);
+        }
         return Err(error);
     }
-    Ok((child, stdin, pid, start))
+    Ok((child, stdin, pid, start, ack))
 }
 
 /// Wait for the plugin to exit. On shutdown, close its stdin, ask it to
-/// terminate, and kill it only after the grace period. Returns whether the
-/// plugin was stopped on purpose.
+/// terminate, and kill it only after the grace period unless it acknowledges
+/// handover/drain. Returns whether the plugin was stopped on purpose.
 fn wait(
-    child: &mut Child,
-    stdin: ChildStdin,
+    mut child: Child,
+    mut stdin: ChildStdin,
+    ack: HandoverAck,
     bell: &Bell,
     check: Duration,
     stop: impl Fn() -> bool,
+    standby: impl Fn() -> bool,
 ) -> bool {
     let exits = Exits::of(child.id());
     loop {
         if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+            if let Some((_, ack_path)) = ack {
+                let _ = std::fs::remove_file(ack_path);
+            }
             return false;
         }
         if stop() {
@@ -1492,6 +1537,9 @@ fn wait(
             None => thread::sleep(POLL),
         }
     }
+    if standby() {
+        let _ = stdin.write_all(b"standby\n");
+    }
     drop(stdin);
     unsafe extern "C" {
         fn kill(pid: i32, signal: i32) -> i32;
@@ -1501,9 +1549,31 @@ fn wait(
     let deadline = Instant::now() + SHUTDOWN;
     while Instant::now() < deadline {
         if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+            if let Some((_, ack_path)) = ack {
+                let _ = std::fs::remove_file(ack_path);
+            }
             return true;
         }
-        thread::sleep(POLL);
+        if let Some((listener, ack_path)) = &ack
+            && let Ok((stream, _)) = listener.accept()
+        {
+            use std::io::Read;
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+            let mut byte = [0u8; 1];
+            let _ = (&stream).read_exact(&mut byte);
+            let _ = std::fs::remove_file(ack_path);
+            let _ = vendetta_instance::Builder::new()
+                .name("plugin-drain-reap".into())
+                .spawn(move || {
+                    let _ = child.wait();
+                });
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    if let Some((_, ack_path)) = ack {
+        let _ = std::fs::remove_file(ack_path);
     }
     let _ = child.kill();
     let _ = child.wait();

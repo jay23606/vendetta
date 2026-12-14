@@ -261,6 +261,16 @@ enum Action {
     /// harness extension that has no other way to the kernel's process data asks.
     #[command(hide = true)]
     ProcessIdentity { pids: Vec<u32> },
+    /// Holds open handover descriptors across a worker or coordinator restart.
+    #[command(hide = true)]
+    ProxyHandover {
+        #[arg(long)]
+        socket: PathBuf,
+        #[arg(long)]
+        fd: i32,
+        #[arg(long)]
+        timeout_ms: u64,
+    },
     /// Install a harness plugin's integration (`vendetta install ID`): its
     /// observer hooks, extension, or launcher.
     Install {
@@ -514,6 +524,18 @@ fn main() -> Result<()> {
     if let Some(Action::ProcessIdentity { pids }) = &cli.command {
         println!("{}", vendetta_protocol::process::identity(pids));
         return Ok(());
+    }
+    if let Some(Action::ProxyHandover {
+        socket,
+        fd,
+        timeout_ms,
+    }) = &cli.command
+    {
+        return vendetta_protocol::handover::run_holder(
+            socket,
+            *fd,
+            std::time::Duration::from_millis(*timeout_ms),
+        );
     }
     if let Some(Action::Alert {
         text,

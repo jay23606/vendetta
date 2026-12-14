@@ -2220,7 +2220,7 @@ the releases it publishes, and its X25519 key, which synced credentials are seal
 both base64 and made at join. The coordinator answers `{worker_id, token}` and keeps only
 the token's SHA-256. The worker dials the coordinator's `/v1/worker` WebSocket over TLS,
 and its first frame is `{worker_id, token, protocol, version, revision?, build, app_url?}`.
-Every link of a coordinator speaks one link protocol (`LINK_PROTOCOL`, 5); another is
+Every link of a coordinator speaks one link protocol (`LINK_PROTOCOL`, 7); another is
 refused.
 
 Each WebSocket text message is one line of `crates/link`'s envelope. A connection's

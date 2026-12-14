@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tungstenite::{Message, WebSocket};
-use vendetta_link::{Channels, EVENTS, Pipe, Pipes, Side};
+use vendetta_link::{Channels, EVENTS, Pipe, Pipes, Side, pipes::SuspendedPipe};
 use vendetta_protocol::{Event, Frame, Uncertain};
 use wire::{Line, Own};
 
@@ -84,6 +84,7 @@ pub struct Link {
     pending: Mutex<HashMap<(u32, u64), SyncSender<Reply>>>,
     next_id: AtomicU64,
     closed: AtomicBool,
+    suspending: AtomicBool,
     /// The peer's channels into this end: the local stream serving each.
     served: Mutex<HashMap<u32, UnixStream>>,
     /// Channels this end opened as streams ([`Link::open_stream`]): the far
@@ -121,6 +122,7 @@ impl Link {
                 pending: Mutex::default(),
                 next_id: AtomicU64::new(1),
                 closed: AtomicBool::new(false),
+                suspending: AtomicBool::new(false),
                 served: Mutex::default(),
                 streams: Mutex::default(),
                 generation: AtomicU64::new(0),
@@ -187,6 +189,28 @@ impl Link {
         if self.closed.swap(true, Ordering::AcqRel) {
             return;
         }
+        self.close_channels();
+        self.pipes.shut_all();
+    }
+
+    /// Signals [`drive_suspending`] to wake and exit for handover/relink.
+    pub fn request_suspend(&self) {
+        self.suspending.store(true, Ordering::Release);
+        let _ = (&self.wake.1).write(&[0]);
+    }
+
+    /// Suspends the link for handover/relink: closes channels and pending
+    /// calls as [`Self::close`], but suspends resumable pipes without shutting
+    /// their local sockets.
+    pub fn suspend(&self) -> Vec<SuspendedPipe> {
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return Vec::new();
+        }
+        self.close_channels();
+        self.pipes.suspend_all()
+    }
+
+    fn close_channels(&self) {
         for (_, waiter) in self.pending.lock().unwrap().drain() {
             let _ = waiter.try_send(Reply::Uncertain("The coordinator's link ended".into()));
         }
@@ -197,18 +221,21 @@ impl Link {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
         self.channels.clear();
-        self.pipes.shut_all();
     }
 
     /// Carries `stream`, a local connection, to the peer's `socket` of
     /// proxy target `target`: a pipe of this end's, which the peer joins to
     /// its socket of that name or shuts. Refused, the stream ends.
     pub fn open_pipe(&self, target: &str, socket: &str, stream: UnixStream) -> Result<()> {
-        let s = self.pipes.open()?;
+        let id = vendetta_protocol::process::uuid()?;
+        let s = self
+            .pipes
+            .open_resumable(id.clone(), target.to_owned(), socket.to_owned())?;
         let told = self.send(&Line::Other(Own::Connect {
             s,
             target: target.to_owned(),
             socket: socket.to_owned(),
+            id: Some(id),
         }));
         if let Err(error) = told {
             self.pipes.shut(s, None, false);
@@ -218,9 +245,71 @@ impl Link {
         Ok(())
     }
 
+    /// Resumes previously suspended opener pipes over this new link.
+    pub fn resume_pipes(&self, pipes: Vec<SuspendedPipe>) {
+        for pipe in pipes {
+            let id = pipe.id.clone();
+            let rx_written = pipe.rx_written;
+            let wrote_eof = pipe.wrote_eof;
+            let Ok(s) = self.pipes.open_resuming(pipe) else {
+                continue;
+            };
+            if self
+                .send(&Line::Other(Own::ResumePipe {
+                    s,
+                    id,
+                    rx_written,
+                    wrote_eof,
+                }))
+                .is_err()
+            {
+                self.pipes.shut(s, None, false);
+            }
+        }
+    }
+
+    /// Completes resuming an opener pipe once the peer answers [`Own::ResumedPipe`].
+    pub fn finish_resume_open(&self, s: u32, rx_written: u64, wrote_eof: bool) {
+        self.pipes.finish_resume_open(s, rx_written, wrote_eof);
+    }
+
+    /// Resumes an accepted pipe from a previous link session.
+    pub fn resume_accepted(&self, s: u32, suspended: SuspendedPipe, peer_rx: u64, peer_weof: bool) {
+        match self.pipes.resume_accept(s, suspended, peer_rx, peer_weof) {
+            Ok((rx_written, wrote_eof)) => {
+                if self
+                    .send(&Line::Other(Own::ResumedPipe {
+                        s,
+                        rx_written,
+                        wrote_eof,
+                    }))
+                    .is_err()
+                {
+                    self.pipes.shut(s, None, false);
+                    return;
+                }
+                self.pipes.start_resumed_accept(s, peer_weof);
+            }
+            Err(error) => self.refuse_pipe(s, &format!("{error:#}")),
+        }
+    }
+
     /// The peer's pipe `s`, joined to the local socket at `path`; none, or
     /// one that does not answer, shuts it with the reason.
     pub fn join_pipe(self: &Arc<Self>, s: u32, path: Option<PathBuf>) {
+        self.join_pipe_resumable(s, None, "", "", path);
+    }
+
+    /// Like [`Self::join_pipe`], tagging the pipe with `id` when present so it
+    /// can survive link or process restarts.
+    pub fn join_pipe_resumable(
+        self: &Arc<Self>,
+        s: u32,
+        id: Option<String>,
+        target: &str,
+        socket: &str,
+        path: Option<PathBuf>,
+    ) {
         let refuse = |error: String| {
             let _ = self.send(&Line::Pipe(Pipe::Shut {
                 s,
@@ -230,7 +319,13 @@ impl Link {
         let Some(path) = path else {
             return refuse("No such socket".into());
         };
-        if let Err(error) = self.pipes.accept(s) {
+        let accepted = match id {
+            Some(id) => self
+                .pipes
+                .accept_resumable(s, id, target.to_owned(), socket.to_owned()),
+            None => self.pipes.accept(s),
+        };
+        if let Err(error) = accepted {
             return refuse(format!("{error:#}"));
         }
         let pipes = self.pipes.clone();
@@ -573,9 +668,38 @@ pub fn drive<S: Read + Write>(
     idle: Duration,
     link: &Arc<Link>,
     lines: &Lines,
+    own: impl FnMut(Own) -> Result<()>,
+    tick: impl FnMut() -> Result<bool>,
+) -> Result<()> {
+    let (result, _) = drive_inner(socket, fd, idle, link, lines, own, tick, false);
+    result
+}
+
+/// Like [`drive`], but suspends resumable pipes instead of shutting them when
+/// the link ends or [`Link::request_suspend`] is called.
+pub fn drive_suspending<S: Read + Write>(
+    socket: &mut WebSocket<S>,
+    fd: std::os::fd::RawFd,
+    idle: Duration,
+    link: &Arc<Link>,
+    lines: &Lines,
+    own: impl FnMut(Own) -> Result<()>,
+    tick: impl FnMut() -> Result<bool>,
+) -> (Result<()>, Vec<SuspendedPipe>) {
+    drive_inner(socket, fd, idle, link, lines, own, tick, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drive_inner<S: Read + Write>(
+    socket: &mut WebSocket<S>,
+    fd: std::os::fd::RawFd,
+    idle: Duration,
+    link: &Arc<Link>,
+    lines: &Lines,
     mut own: impl FnMut(Own) -> Result<()>,
     mut tick: impl FnMut() -> Result<bool>,
-) -> Result<()> {
+    suspend_pipes: bool,
+) -> (Result<()>, Vec<SuspendedPipe>) {
     use std::os::fd::AsRawFd;
     let silence = wire::silence();
     let (mut heard, mut pinged) = (Instant::now(), Instant::now());
@@ -587,6 +711,9 @@ pub fn drive<S: Read + Write>(
     let result = (|| -> Result<()> {
         loop {
             ensure!(!link.closed(), "The link was closed");
+            if link.suspending.load(Ordering::Acquire) {
+                return Ok(());
+            }
             // Queue more only while the socket takes what is queued: a
             // peer slow to read holds its lines here, where the queue's
             // bound applies, never blocking this loop's reads.
@@ -677,8 +804,13 @@ pub fn drive<S: Read + Write>(
             }
         }
     })();
-    link.close();
-    result
+    let suspended = if suspend_pipes {
+        link.suspend()
+    } else {
+        link.close();
+        Vec::new()
+    };
+    (result, suspended)
 }
 
 /// Serves control frames on a local stream with `handle`, as a control
@@ -980,7 +1112,9 @@ mod tests {
             vendetta_instance::spawn(move || {
                 while let Some(line) = worker_out.recv() {
                     match Line::parse(&line).unwrap() {
-                        Line::Other(Own::Connect { s, target, socket }) => coordinator.join_pipe(
+                        Line::Other(Own::Connect {
+                            s, target, socket, ..
+                        }) => coordinator.join_pipe(
                             s,
                             (target == "host" && socket == "claude.sock").then(|| path.clone()),
                         ),
@@ -1045,5 +1179,110 @@ mod tests {
         let error = link.send_bytes(vec![b'x'; 600]).unwrap_err();
         assert!(error.to_string().contains("stopped reading"), "{error}");
         assert!(link.closed());
+    }
+
+    #[test]
+    fn resumable_pipes_survive_link_replacement_over_wire() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("claude.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        vendetta_instance::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                vendetta_instance::spawn(move || {
+                    let mut writer = stream.try_clone().unwrap();
+                    let _ = std::io::copy(&mut stream, &mut writer);
+                    let _ = writer.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        });
+
+        let wire_pump = |link: Arc<Link>,
+                         out: Lines,
+                         path: PathBuf,
+                         held: Arc<Mutex<HashMap<String, SuspendedPipe>>>| {
+            vendetta_instance::spawn(move || {
+                while let Some(line) = out.recv() {
+                    match Line::parse(&line).unwrap() {
+                        Line::Other(Own::Connect {
+                            s,
+                            target,
+                            socket,
+                            id,
+                        }) => link.join_pipe_resumable(
+                            s,
+                            id,
+                            &target,
+                            &socket,
+                            (target == "host" && socket == "claude.sock").then(|| path.clone()),
+                        ),
+                        Line::Other(Own::ResumePipe {
+                            s,
+                            id,
+                            rx_written,
+                            wrote_eof,
+                        }) => {
+                            if let Some(pipe) = held.lock().unwrap().remove(&id) {
+                                link.resume_accepted(s, pipe, rx_written, wrote_eof);
+                            } else {
+                                link.refuse_pipe(s, "missing");
+                            }
+                        }
+                        Line::Other(Own::ResumedPipe {
+                            s,
+                            rx_written,
+                            wrote_eof,
+                        }) => link.finish_resume_open(s, rx_written, wrote_eof),
+                        line => {
+                            let _ = link.received(line);
+                        }
+                    }
+                }
+            });
+        };
+
+        let (to_worker1, _) = mpsc::sync_channel(8);
+        let (to_coord1, _) = mpsc::sync_channel(8);
+        let (worker1, worker_out1) = end(Side::Dialer, "worker1", to_worker1);
+        let (coord1, coord_out1) = end(Side::Listener, "coord1", to_coord1);
+        let held = Arc::new(Mutex::new(HashMap::new()));
+        wire_pump(coord1.clone(), worker_out1, path.clone(), held.clone());
+        wire_pump(worker1.clone(), coord_out1, path.clone(), held.clone());
+
+        let (client, near) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        worker1.open_pipe("host", "claude.sock", near).unwrap();
+        let part1 = vec![0x41u8; 160 * 1024];
+        (&client).write_all(&part1).unwrap();
+        let mut got1 = vec![0u8; part1.len()];
+        (&client).read_exact(&mut got1).unwrap();
+        assert_eq!(got1, part1);
+
+        let w_suspended = worker1.suspend();
+        let c_suspended = coord1.suspend();
+        assert_eq!(w_suspended.len(), 1);
+        assert_eq!(c_suspended.len(), 1);
+        for pipe in c_suspended {
+            held.lock().unwrap().insert(pipe.id.clone(), pipe);
+        }
+
+        let (to_worker2, _) = mpsc::sync_channel(8);
+        let (to_coord2, _) = mpsc::sync_channel(8);
+        let (worker2, worker_out2) = end(Side::Dialer, "worker2", to_worker2);
+        let (coord2, coord_out2) = end(Side::Listener, "coord2", to_coord2);
+        wire_pump(coord2.clone(), worker_out2, path.clone(), held.clone());
+        wire_pump(worker2.clone(), coord_out2, path.clone(), held.clone());
+        worker2.resume_pipes(w_suspended);
+
+        let part2 = vec![0x5au8; 256 * 1024];
+        (&client).write_all(&part2).unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut got2 = Vec::new();
+        (&client).read_to_end(&mut got2).unwrap();
+        assert_eq!(got2, part2);
+        worker2.close();
+        coord2.close();
     }
 }
