@@ -1496,6 +1496,11 @@ pub struct Router {
     pub send_inline_wait: Duration,
     #[cfg(not(feature = "testing"))]
     pub(crate) send_inline_wait: Duration,
+    /// Timeout for an off-thread `send_message` call before settling uncertain.
+    #[cfg(feature = "testing")]
+    pub send_timeout: Duration,
+    #[cfg(not(feature = "testing"))]
+    pub(crate) send_timeout: Duration,
     /// Two recordings transcribed at once across all of them.
     spoken_places: crate::spoken::Places,
     #[cfg(feature = "testing")]
@@ -1744,6 +1749,7 @@ impl Router {
             send_inline_wait: Duration::from_millis(500),
             #[cfg(not(any(test, feature = "testing")))]
             send_inline_wait: Duration::from_millis(50),
+            send_timeout: input::OFF_THREAD_SEND_TIMEOUT,
             spoken_places: crate::spoken::Places::default(),
             spoken_deadline: crate::spoken::DEADLINE,
             spoken_flush_budget: Duration::from_secs(2),
@@ -2626,6 +2632,14 @@ impl Router {
         agent: &Agent,
         held: Option<&str>,
     ) -> Result<()> {
+        let in_flight_input = matches!(
+            self.state.topics[index].pending,
+            Some(Pending::Input { sequence: earlier }) if self.sending_pending_sequence(earlier)
+        )
+        .then(|| match self.state.topics[index].pending {
+            Some(Pending::Input { sequence: earlier }) => earlier,
+            _ => unreachable!(),
+        });
         self.state.topics[index].pending = Some(Pending::Interrupt { sequence });
         self.save()?;
         let mut args = json!({"id": agent.id});
@@ -2638,8 +2652,10 @@ impl Router {
                 && (receipt["interrupt_sent"] == true || receipt["rejected"] == true),
             "Invalid agent interrupt receipt; outcome is uncertain"
         );
-        // A refused interrupt sent nothing, so it settles too.
-        self.state.topics[index].pending = None;
+        // A refused interrupt sent nothing, so it settles too; keep any
+        // still-running off-thread send recorded until `poll_sending` settles it.
+        self.state.topics[index].pending =
+            in_flight_input.map(|sequence| Pending::Input { sequence });
         self.save()?;
         if receipt["reason"] == "taken" {
             return Err(Taken.into());

@@ -788,6 +788,7 @@ fn send_once(
         &*target,
         &args.text,
         before,
+        typing_lock.as_ref(),
     )?;
     control.prompted(&args.id);
     control.named(named, &agent.provider);
@@ -910,6 +911,7 @@ fn set_agent_choice(control: &mut Control, name: &str, arguments: Value) -> Resu
                     &*target,
                     command,
                     before,
+                    typing_lock.as_ref(),
                 )?;
             }
             None => {
@@ -1079,14 +1081,15 @@ fn interrupt_agent(control: &mut Control, _name: &str, arguments: Value) -> Resu
             control.terminals.pin(&pane)?,
         )? {
             Stop::Sent => {}
+            Stop::Busy => return reject(InputBlockReason::Busy),
             // Nothing typed: the caller settles at once, nothing uncertain.
             Stop::Refused(why) => {
                 eprintln!("vendetta: interrupt of {} refused: {why}", args.id);
                 return reject(InputBlockReason::Unavailable);
             }
             Stop::Leaves => {
-                let Some(_lock) = screen_input::try_lock_pane(&pane) else {
-                    return reject(InputBlockReason::Unavailable);
+                let Ok(_lock) = screen_input::stop_lock_pane(&pane) else {
+                    return reject(InputBlockReason::Busy);
                 };
                 control
                     .terminals

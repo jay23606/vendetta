@@ -71,6 +71,20 @@ pub fn blocker(provider: &str, screen: &str) -> Option<Blocker> {
         .flatten()
 }
 
+fn clear_key_of(provider: &str, screen: &str) -> Option<String> {
+    crate::agents::harness::capabilities(provider)
+        .screen_prompts
+        .then(|| {
+            crate::agents::harness_link::link(provider)
+                .ok()?
+                .get()
+                .clear_key(screen)
+                .ok()
+                .flatten()
+        })
+        .flatten()
+}
+
 /// What holds the agent's tmux pane now, read off its screen.
 pub fn pane_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Option<Blocker> {
     let pane = pane.filter(|_| in_tmux(pane))?;
@@ -82,10 +96,51 @@ pub fn pane_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> 
 /// mid-redraw (agy repaints whole after a resize) can lack its prompt for a
 /// moment, so a blocker counts only once it stays across a second of reads.
 pub fn settled_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) -> Option<Blocker> {
-    let mut blocker = pane_blocker(agent, pane, host)?;
+    settled_blocker_with(|| pane_blocker(agent, pane, host), std::thread::sleep)
+}
+
+/// Like [`settled_blocker`], for read-only checks that must not press keys:
+/// treats a dismissible idle prompt (agy's feedback survey that `clear_key`
+/// dismisses) as ready rather than blocking sends and readiness checks.
+pub fn settled_undismissible_blocker(
+    agent: &Agent,
+    pane: Option<&Pane>,
+    host: &dyn Terminal,
+) -> Option<Blocker> {
+    settled_blocker_with(
+        || {
+            let pane = pane.filter(|_| in_tmux(pane))?;
+            let screen = host.capture(pane, 0).ok()?;
+            blocker_ignoring_clearable(
+                &screen,
+                |s| blocker(agent.provider.as_str(), s),
+                |s| clear_key_of(agent.provider.as_str(), s),
+            )
+        },
+        std::thread::sleep,
+    )
+}
+
+fn blocker_ignoring_clearable(
+    screen: &str,
+    read_blocker: impl FnOnce(&str) -> Option<Blocker>,
+    clear_key: impl FnOnce(&str) -> Option<String>,
+) -> Option<Blocker> {
+    let blocker = read_blocker(screen)?;
+    if clear_key(screen).is_some() {
+        return None;
+    }
+    Some(blocker)
+}
+
+fn settled_blocker_with(
+    mut read: impl FnMut() -> Option<Blocker>,
+    sleep: impl Fn(Duration),
+) -> Option<Blocker> {
+    let mut blocker = read()?;
     for _ in 0..4 {
-        std::thread::sleep(SETTLE);
-        blocker = pane_blocker(agent, pane, host)?;
+        sleep(SETTLE);
+        blocker = read()?;
     }
     Some(blocker)
 }
@@ -93,46 +148,43 @@ pub fn settled_blocker(agent: &Agent, pane: Option<&Pane>, host: &dyn Terminal) 
 /// Clears what holds the agent's idle prompt before input is typed, by the
 /// key its harness names for that screen, one that decides nothing for the
 /// owner (agy's feedback survey: `0` skips it); waits until its screen holds
-/// no clearable prompt. Whether a key was pressed.
+/// no clearable prompt or an owner Stop preempts the lock.
 pub fn clear_prompt(
     agent: &Agent,
     pane: Option<&Pane>,
     host: &dyn Terminal,
     typing_lock: Option<&mut Option<crate::agents::screen_input::TypingLock>>,
-) -> bool {
+) -> std::result::Result<bool, crate::agents::screen_input::Busy> {
     if !crate::agents::harness::capabilities(agent.provider.as_str()).screen_prompts {
-        return false;
+        return Ok(false);
     }
     let Some(pane) = pane.filter(|_| in_tmux(pane)) else {
-        return false;
+        return Ok(false);
     };
     let mut own_lock = None;
-    crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane);
-    let clear_key = |screen: &str| {
-        crate::agents::harness_link::link(agent.provider.as_str())
-            .ok()?
-            .get()
-            .clear_key(screen)
-            .ok()
-            .flatten()
-    };
-    clear_prompt_with(
+    let slot = typing_lock.unwrap_or(&mut own_lock);
+    crate::agents::screen_input::ensure_pane_lock(slot, pane)?;
+    let lock = slot.as_ref();
+    let clear_key = |screen: &str| clear_key_of(agent.provider.as_str(), screen);
+    Ok(clear_prompt_with(
         || host.capture(pane, 0).ok(),
         clear_key,
         || host.pin(pane).ok(),
+        || lock.is_some_and(crate::agents::screen_input::TypingLock::preempted),
         CLOSE_WAIT,
         Duration::from_millis(100),
-    )
+    ))
 }
 
 fn clear_prompt_with(
     capture: impl Fn() -> Option<String>,
     clear_key: impl Fn(&str) -> Option<String>,
     pin: impl FnOnce() -> Option<Box<dyn crate::terminals::terminal::Input>>,
+    preempted: impl Fn() -> bool,
     wait: Duration,
     poll: Duration,
 ) -> bool {
-    if capture().and_then(|screen| clear_key(&screen)).is_none() {
+    if preempted() || capture().and_then(|screen| clear_key(&screen)).is_none() {
         return false;
     }
     let Some(input) = pin() else {
@@ -140,6 +192,9 @@ fn clear_prompt_with(
     };
     // Re-read right after pinning so a survey that closed meanwhile never
     // takes a stray key into the prompt box.
+    if preempted() {
+        return false;
+    }
     let Some(key) = capture().and_then(|screen| clear_key(&screen)) else {
         return false;
     };
@@ -147,7 +202,9 @@ fn clear_prompt_with(
         return false;
     }
     let deadline = Instant::now() + wait;
-    while capture().is_some_and(|screen| clear_key(&screen).is_some()) && Instant::now() < deadline
+    while !preempted()
+        && capture().is_some_and(|screen| clear_key(&screen).is_some())
+        && Instant::now() < deadline
     {
         std::thread::sleep(poll);
     }
@@ -438,7 +495,7 @@ pub fn close_panel(
         return Ok(None);
     };
     let mut own_lock = None;
-    crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane);
+    crate::agents::screen_input::ensure_pane_lock(typing_lock.unwrap_or(&mut own_lock), pane)?;
     let panel = || match pane_blocker(agent, Some(pane), host) {
         Some(Blocker::Panel { name }) => Some(name),
         _ => None,
@@ -680,6 +737,7 @@ mod tests {
             || screens.lock().unwrap().pop().map(str::to_owned),
             |s| (s == "survey").then(|| "0".into()),
             || Some(Box::new(RecordingInput(keys.clone()))),
+            || false,
             Duration::from_secs(6),
             Duration::from_millis(1),
         ));
@@ -693,11 +751,44 @@ mod tests {
             || screens.lock().unwrap().pop().map(str::to_owned),
             |s| (s == "survey").then(|| "0".into()),
             || Some(Box::new(RecordingInput(keys.clone()))),
+            || false,
             Duration::from_secs(6),
             Duration::from_millis(1),
         ));
         assert_eq!(*keys.lock().unwrap(), ["0"]);
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn settled_undismissible_blocker_ignores_clearable_survey_without_typing() {
+        // Survey (`clear_key` = Some) is treated as ready on read-only checks.
+        let survey = blocker_ignoring_clearable(
+            "survey",
+            |_| {
+                Some(Blocker::Panel {
+                    name: "survey".into(),
+                })
+            },
+            |s| (s == "survey").then(|| "0".into()),
+        );
+        assert!(survey.is_none());
+
+        // A real permission prompt (`clear_key` = None) still blocks.
+        let prompt = blocker_ignoring_clearable(
+            "allow?",
+            |_| {
+                Some(Blocker::Panel {
+                    name: "allow".into(),
+                })
+            },
+            |_| None,
+        );
+        assert_eq!(
+            prompt,
+            Some(Blocker::Panel {
+                name: "allow".into()
+            })
+        );
     }
 
     #[test]
@@ -782,7 +873,7 @@ mod tests {
             program: None,
             agents: Vec::new(),
         };
-        let _lock = crate::agents::screen_input::lock_pane(&pane);
+        let _lock = crate::agents::screen_input::lock_pane(&pane).unwrap();
         let outcome = answer(
             &agent,
             "1",

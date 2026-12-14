@@ -452,9 +452,13 @@ id no harness has as the id itself with their generic agent icon.
   pane read, at most once a second, and reads as input while a numbered picker shows, or idle, with
   the harness's reason, while the harness reads its prompt waiting with nothing running (a quiet
   idle one's is read every 10 s, and reads running while it shows work); its
-  `interrupt_agent` types the first key the harness reads off the screen and answers, then the
-  rest one at a time until nothing runs; a screen whose first step types nothing refuses it
-  (`unavailable`), and a `send_message` it cannot find on the screen after typing is an error, not
+  `interrupt_agent` pre-empts a typed send confirming on the screen (or waits
+  briefly) and types the first key the harness reads off the screen and answers,
+  then the rest one at a time until nothing runs; a screen whose first step
+  types nothing refuses it (`unavailable`), a pane held past the wait by
+  another key sequence refuses with `busy` (for `send_message`,
+  `set_agent_choice`, and `interrupt_agent` as well), and a `send_message` it
+  cannot find on the screen after typing is an error, not
   `submitted`, as is a `set_agent_choice` command it refuses or never takes, not `changed`),
   `idle_until_recorded` (its first status record comes with its first prompt: until one, its
   process reads idle, "Ready for a prompt"), `system_instructions` (its extension

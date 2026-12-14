@@ -73,23 +73,26 @@ impl Backend {
         )
     }
 
-    /// Runs `send_message` on a fresh control connection when available, so
+    /// Runs `send_message` on a fresh control connection within `timeout`, so
     /// slow screen confirmation or a pane typing lock never blocks the router's
-    /// main control connection.
+    /// main control connection, and a hung worker settles as uncertain.
     pub(crate) fn send_message(
         &self,
         expected_id: &str,
         conversation_key: &str,
         process_key: &str,
         text: &str,
+        timeout: std::time::Duration,
     ) -> Result<Value> {
         crate::trace::timed("send_message", || match self {
             Self::Client(client) => {
                 let Some(fresh) = client.open_sibling()? else {
-                    return client
-                        .call_once("send_message", json!({"id": expected_id, "text": text}));
+                    let params = vendetta_protocol::with_request_id(
+                        json!({"id": expected_id, "text": text}),
+                    )?;
+                    return client.call_timeout("send_message", params, timeout);
                 };
-                let listed = fresh.call("list_agents", json!({}))?;
+                let listed = fresh.call_timeout("list_agents", json!({}), timeout)?;
                 let fresh_id = listed["agents"]
                     .as_array()
                     .into_iter()
@@ -108,8 +111,9 @@ impl Backend {
                         "reason": "unavailable",
                     }));
                 };
-                let mut receipt =
-                    fresh.call_once("send_message", json!({"id": fresh_id, "text": text}))?;
+                let params =
+                    vendetta_protocol::with_request_id(json!({"id": fresh_id, "text": text}))?;
+                let mut receipt = fresh.call_timeout("send_message", params, timeout)?;
                 if receipt["id"] == fresh_id {
                     receipt["id"] = json!(expected_id);
                 }

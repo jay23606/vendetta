@@ -8,6 +8,9 @@ use super::*;
 
 /// What a prompt whose delivery could not be confirmed says on its message.
 pub(super) const UNCONFIRMED: &str = "Vendetta couldn't confirm this reached the agent, so it may not have arrived. It won't be sent again on its own; check the agent's reply before resending it.";
+/// Bounds one off-thread `send_message` wait past worker `LOCK_WAIT + clear_prompt + confirm`,
+/// so a hung worker settles the chat unconfirmed instead of wedging it.
+pub(super) const OFF_THREAD_SEND_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// A stage that answered or refused the input: it goes no further.
 fn done<T>(result: Result<()>) -> Result<Option<T>> {
@@ -515,8 +518,10 @@ impl Router {
                 &format!("{}\n{summary}", self.idle_scope_status()),
             ));
         }
+        let sending_pending = self.sending_pending(&update.destination);
         self.release_earlier_input(index, update.sequence)?;
-        // The owner's new /stop supersedes an uncertain interrupt: both only end the turn.
+        // The owner's new /stop supersedes an uncertain interrupt, or interrupts
+        // past a confirming off-thread send: both leave no prompt replayed.
         if (self.state.topics[index].pending.is_some()
             && !(ordinary_prompt
                 && matches!(
@@ -524,10 +529,14 @@ impl Router {
                     Some(Pending::Input { .. } | Pending::Resume { .. })
                 ))
             && !(command == Some("/stop")
-                && matches!(
+                && (matches!(
                     self.state.topics[index].pending,
                     Some(Pending::Interrupt { sequence }) if sequence != update.sequence
-                )))
+                ) || (sending_pending
+                    && matches!(
+                        self.state.topics[index].pending,
+                        Some(Pending::Input { .. })
+                    )))))
             || (self.state.topics[index].superseded && command != Some("/delete"))
         {
             return done(self.rejected_input(update, Refusal::Blocked, "This agent topic is blocked by an uncertain operation or superseded identity. Nothing was sent. Inspect its terminal and messaging state before recovery."));
@@ -1358,10 +1367,33 @@ impl Router {
             .any(|send| send.update.destination == *destination)
     }
 
-    /// Holds non-callback input to a chat whose previous `send_message` is
-    /// still running off the router thread, preserving per-chat order.
+    pub(super) fn sending_pending_sequence(&self, sequence: i64) -> bool {
+        self.sending
+            .iter()
+            .any(|send| send.update.sequence == sequence)
+    }
+
+    fn is_stop_command(&self, update: &Incoming) -> bool {
+        update.callback.is_none()
+            && update.voice.is_none()
+            && !self.transport.capabilities().owner_chat
+            && matches!(
+                commands::parse(
+                    update.text.as_deref().unwrap_or_default(),
+                    self.transport.bot_username(),
+                ),
+                commands::Parsed::Slash {
+                    local: Some("stop"),
+                    ..
+                }
+            )
+    }
+
+    /// Holds non-callback input (other than `/stop`) to a chat whose previous
+    /// `send_message` is still running off the router thread, preserving
+    /// per-chat order while letting the owner's `/stop` win immediately.
     pub(super) fn hold_behind_sending(&mut self, update: &Incoming) -> Result<bool> {
-        if update.callback.is_some() {
+        if update.callback.is_some() || self.is_stop_command(update) {
             return Ok(false);
         }
         let Some(send) = self
@@ -1484,6 +1516,18 @@ impl Router {
         voice_transcript: Option<String>,
         cut: Vec<(&'static str, Option<u32>, u32)>,
     ) -> Result<()> {
+        if !self.has(current.provider.as_str(), Capability::ScreenPrompts) {
+            let receipt = self.call("send_message", json!({"id": current.id, "text": prompt}));
+            return self.finish_send_message(
+                update,
+                key,
+                current,
+                true,
+                voice_transcript,
+                cut,
+                receipt,
+            );
+        }
         self.active()?;
         self.commit_durable()?;
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1493,6 +1537,7 @@ impl Router {
         let conversation_key = current.conversation_key.clone();
         let process_key = current.process_key.clone();
         let prompt_text = prompt.to_owned();
+        let send_timeout = self.send_timeout;
         vendetta_instance::Builder::new()
             .name("send-message".into())
             .spawn(move || {
@@ -1501,6 +1546,7 @@ impl Router {
                     &conversation_key,
                     &process_key,
                     &prompt_text,
+                    send_timeout,
                 );
                 let _ = tx.send(result);
                 if let Some(inbox) = inbox {
@@ -1868,8 +1914,11 @@ impl Router {
     /// Settles a prompt delivery an earlier update left unconfirmed (a restart
     /// while it was sent): it never holds the chat's next message.
     pub(super) fn release_earlier_input(&mut self, index: usize, sequence: i64) -> Result<()> {
-        if matches!(self.state.topics[index].pending, Some(Pending::Input { sequence: earlier }) if earlier != sequence)
-        {
+        if matches!(
+            self.state.topics[index].pending,
+            Some(Pending::Input { sequence: earlier })
+                if earlier != sequence && !self.sending_pending_sequence(earlier)
+        ) {
             recovery::release_input(&mut self.state, index)?;
             self.save()?;
         }

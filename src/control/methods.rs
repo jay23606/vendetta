@@ -3776,28 +3776,44 @@ impl Control {
                     .as_ref()
                     .is_some_and(|inspection| inspection.text_supported));
         // A caller about to type holds the pane's typing lock before touching
-        // or reading past any dismissible prompt blocker (agy's survey).
-        if !native && let Some(lock) = typing_lock {
+        // or reading past any dismissible prompt blocker (agy's survey);
+        // read-only callers ignore blockers that `clear_key` can dismiss
+        // without pressing keys.
+        let blocker = if !native && let Some(lock) = typing_lock {
             if let Some(pane) = &pane {
-                vendetta_agents::agents::screen_input::ensure_pane_lock(lock, pane);
+                vendetta_agents::agents::screen_input::ensure_pane_lock(lock, pane)
+                    .map_err(|_| InputBlockReason::Busy)?;
             }
             vendetta_agents::agents::dialogs::clear_prompt(
                 &agent,
                 pane.as_ref(),
                 &*self.terminals,
                 Some(lock),
-            );
-        }
-        // Typed input with a picker or dialog on screen would go to it, the
-        // Enter picking (Codex's model picker, omp's /tree); native input goes.
-        if !native
-            && vendetta_agents::agents::dialogs::settled_blocker(
+            )
+            .map_err(|_| InputBlockReason::Busy)?;
+            if lock
+                .as_ref()
+                .is_some_and(vendetta_agents::agents::screen_input::TypingLock::preempted)
+            {
+                return Err(InputBlockReason::Busy);
+            }
+            vendetta_agents::agents::dialogs::settled_blocker(
                 &agent,
                 pane.as_ref(),
                 &*self.terminals,
             )
-            .is_some()
-        {
+        } else if !native {
+            vendetta_agents::agents::dialogs::settled_undismissible_blocker(
+                &agent,
+                pane.as_ref(),
+                &*self.terminals,
+            )
+        } else {
+            None
+        };
+        // Typed input with a picker or dialog on screen would go to it, the
+        // Enter picking (Codex's model picker, omp's /tree); native input goes.
+        if blocker.is_some() {
             return Err(InputBlockReason::TerminalPrompt);
         }
         let target = match &pane {

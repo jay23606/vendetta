@@ -76,8 +76,16 @@ struct ServerState {
     agy_started: mpsc::Sender<String>,
     agy_gate: Arc<(std::sync::Mutex<bool>, Condvar)>,
     agy_fail: bool,
+    agy_state: String,
     delivered: Vec<(String, String)>,
+    interrupted: Vec<(usize, String)>,
     conn_seq: usize,
+}
+
+fn agy_with_state(handle: &str, conversation: &str, process: &str, state: &str) -> Value {
+    let mut v = agy_agent(handle, conversation, process);
+    v["state"] = json!(state);
+    v
 }
 
 fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState>>) {
@@ -92,12 +100,15 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
         let reply: Result<Value, String> = match method.as_str() {
             "hello" => Ok(json!({"protocol": PROTOCOL, "tmux_socket": "/tmp/tmux.sock"})),
             "harnesses" => Ok(harnesses_reply()),
-            "list_agents" => Ok(json!({
-                "agents": [
-                    agy_agent(&format!("agy-{conn_id}"), "conv-agy", "proc-agy"),
-                    claude_agent(&format!("claude-{conn_id}"), "conv-claude", "proc-claude"),
-                ]
-            })),
+            "list_agents" => {
+                let agy_state = shared.lock().unwrap().agy_state.clone();
+                Ok(json!({
+                    "agents": [
+                        agy_with_state(&format!("agy-{conn_id}"), "conv-agy", "proc-agy", &agy_state),
+                        claude_agent(&format!("claude-{conn_id}"), "conv-claude", "proc-claude"),
+                    ]
+                }))
+            }
             "read_agent_messages" | "prepare_agent_messages" => Ok(json!({
                 "id": params["id"],
                 "cursor": "cur",
@@ -143,6 +154,15 @@ fn serve_connection(stream: UnixStream, shared: Arc<std::sync::Mutex<ServerState
             "services" => Ok(json!({"services": []})),
             "list_history" => Ok(json!({"entries": []})),
             "list_workers" => Err("Unknown method list_workers: this is a worker".into()),
+            "interrupt_agent" => {
+                let target = params["id"].as_str().unwrap_or_default().to_owned();
+                shared
+                    .lock()
+                    .unwrap()
+                    .interrupted
+                    .push((conn_id, target.clone()));
+                Ok(json!({"id": target, "interrupt_sent": true}))
+            }
             "send_message" => {
                 let target = params["id"].as_str().unwrap_or_default().to_owned();
                 let text = params["text"].as_str().unwrap_or_default().to_owned();
@@ -213,7 +233,9 @@ fn spawn_server(path: &Path, agy_fail: bool) -> TestServer {
         agy_started: tx,
         agy_gate: gate.clone(),
         agy_fail,
+        agy_state: "idle".into(),
         delivered: Vec::new(),
+        interrupted: Vec::new(),
         conn_seq: 0,
     }));
     let server_state = state.clone();
@@ -363,9 +385,18 @@ fn slow_agy_send_runs_off_router_thread_without_blocking_other_chats_and_keeps_o
         .unwrap()
         .delivered
         .iter()
-        .map(|(_, text)| text.clone())
+        .map(|(target, text)| (target.clone(), text.clone()))
         .collect();
-    assert_eq!(delivered, ["for claude", "first agy", "second agy"]);
+    // Claude (`!ScreenPrompts`) ran directly on conn 1 without opening a sibling
+    // connection; agy (`ScreenPrompts`) used fresh sibling connections (2, 3).
+    assert_eq!(
+        delivered,
+        [
+            ("claude-1".to_owned(), "for claude".to_owned()),
+            ("agy-2".to_owned(), "first agy".to_owned()),
+            ("agy-3".to_owned(), "second agy".to_owned()),
+        ]
+    );
 }
 
 #[test]
@@ -480,4 +511,136 @@ fn off_thread_send_failure_settles_unconfirmed_and_restart_releases_inflight() {
     );
     *agy_gate.0.lock().unwrap() = true;
     agy_gate.1.notify_all();
+}
+
+#[test]
+fn off_thread_send_timeout_settles_unconfirmed_and_stop_bypasses_sending_queue() {
+    let dir = TempDir::new().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let sock = dir.path().join("control.sock");
+    let TestServer {
+        state: server,
+        agy_started,
+        agy_gate,
+    } = spawn_server(&sock, false);
+    let client = Arc::new(Client::connect(&sock, "test").unwrap());
+    let harness = Arc::new(Mutex::new(Harness::default()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let state_path = dir.path().join("state.json");
+    let mut router = Router::open(
+        state_path,
+        Backend::Client(client),
+        Box::new(FakeTransport(harness.clone())),
+        false,
+        stop,
+        None,
+    )
+    .unwrap();
+    let inbox = Arc::new(crate::inbox::Inbox::default());
+    router.set_inbox(inbox.clone());
+    router.configure_harnesses(
+        serde_json::from_value(harnesses_reply()["harnesses"].clone()).unwrap(),
+    );
+    router.send_inline_wait = Duration::ZERO;
+    router.send_timeout = Duration::from_millis(80);
+
+    router.tick().unwrap();
+    let agy_dest = router
+        .state
+        .topics
+        .iter()
+        .find(|t| t.conversation_key == "conv-agy")
+        .unwrap()
+        .destination
+        .clone()
+        .unwrap();
+
+    // Hung worker: off-thread send times out on call_timeout, settles unconfirmed,
+    // and frees the chat for the next message.
+    harness
+        .lock()
+        .updates
+        .push((1, "hung agy".into(), agy_dest.clone(), true));
+    let before_gen = inbox.generation();
+    router.tick().unwrap();
+    assert_eq!(
+        agy_started.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "hung agy"
+    );
+    assert_ne!(inbox.wait(before_gen, Duration::from_secs(5)), before_gen);
+    router.tick().unwrap();
+    assert!(
+        sent_texts(&harness)
+            .iter()
+            .any(|text| text == crate::router::input::UNCONFIRMED),
+        "{:?}",
+        sent_texts(&harness)
+    );
+    assert!(
+        router
+            .state
+            .topics
+            .iter()
+            .find(|t| t.conversation_key == "conv-agy")
+            .unwrap()
+            .pending
+            .is_none()
+    );
+    *agy_gate.0.lock().unwrap() = true;
+    agy_gate.1.notify_all();
+
+    // Re-close the gate while running, start a slow send, and send /stop as chat
+    // text: /stop must run interrupt_agent immediately instead of queuing behind the send.
+    router.send_timeout = Duration::from_secs(5);
+    *agy_gate.0.lock().unwrap() = false;
+    server.lock().unwrap().agy_state = "running".into();
+    harness
+        .lock()
+        .updates
+        .push((2, "slow turn msg".into(), agy_dest.clone(), true));
+    router.tick().unwrap();
+    assert_eq!(
+        agy_started.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "slow turn msg"
+    );
+
+    harness
+        .lock()
+        .updates
+        .push((3, "/stop".into(), agy_dest, true));
+    let stop_started = Instant::now();
+    let before_stop = inbox.generation();
+    router.tick().unwrap();
+    assert!(stop_started.elapsed() < Duration::from_secs(1));
+    assert_eq!(
+        server.lock().unwrap().interrupted,
+        [(1, "agy-1".to_owned())],
+        "chat /stop must dispatch immediately without queuing behind the send"
+    );
+    assert!(matches!(
+        router
+            .state
+            .topics
+            .iter()
+            .find(|t| t.conversation_key == "conv-agy")
+            .unwrap()
+            .pending,
+        Some(Pending::Input { sequence: 2 })
+    ));
+
+    // Release the slow send and verify it settles cleanly afterward.
+    *agy_gate.0.lock().unwrap() = true;
+    agy_gate.1.notify_all();
+    assert_ne!(inbox.wait(before_stop, Duration::from_secs(5)), before_stop);
+    router.tick().unwrap();
+    assert!(
+        router
+            .state
+            .topics
+            .iter()
+            .find(|t| t.conversation_key == "conv-agy")
+            .unwrap()
+            .pending
+            .is_none()
+    );
 }
