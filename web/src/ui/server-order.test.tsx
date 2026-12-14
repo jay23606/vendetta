@@ -34,7 +34,7 @@ test("home and a project's page show the server's list as given", async () => {
   // A project's page lists its section the same way.
   go("#/project/vendetta");
   const page = await screen.findByRole("main", { name: "vendetta" });
-  await waitFor(() => expect(rowsOf(page)).toEqual(VENDETTA));
+  await waitFor(() => expect(rowsOf(within(page).getByRole("region", { name: "Agents" }))).toEqual(VENDETTA));
   // The server's next list moves them again.
   await mock("/list?computed");
   await waitFor(() => expect(sectionsOf().slice(0, 1)).toEqual(["Chats"]));
