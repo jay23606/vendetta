@@ -810,7 +810,7 @@ mod tests {
 
         // Reopening the mirror within the day still remembers the stamp on disk.
         let mut reopened =
-            Mirror::open(&f.mirror.dir.parent().unwrap(), &f.change.repo.common).unwrap();
+            Mirror::open(f.mirror.dir.parent().unwrap(), &f.change.repo.common).unwrap();
         let (ok, _) = crate::git::run(
             Some(&reopened.dir),
             &["hash-object", "-w", "--stdin-paths"],
