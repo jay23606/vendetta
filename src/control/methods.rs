@@ -4549,6 +4549,7 @@ impl Control {
         lists: impl IntoIterator<Item = &'a mut Vec<vendetta_protocol::rpc::overview::OverviewAgent>>,
     ) {
         let mut peeks = HashMap::new();
+        let mut seen_replies = std::collections::HashSet::new();
         for agents in lists {
             for agent in agents.iter_mut() {
                 let id = agent.id.clone();
@@ -4557,6 +4558,7 @@ impl Control {
                 } else {
                     agent.conversation_key.clone()
                 };
+                seen_replies.insert(reply_key.clone());
                 let cached = self.peeks.remove(&id);
                 // A transcript not found is searched for again only after a while.
                 if let Some(Err(missed)) = cached
@@ -4614,8 +4616,10 @@ impl Control {
                 peeks.insert(id, Ok(peek));
             }
         }
-        // Only agents still listed keep a cached peek.
+        // Only agents still listed keep a cached peek and reply timestamp.
         self.peeks = peeks;
+        self.last_replies
+            .retain(|key, _| seen_replies.contains(key));
     }
 
     /// The conversation of the agent calling, as the nearest agent among
