@@ -48,3 +48,8 @@ Keep changes focused. When public behavior or defaults change, update `docs/`, t
 config; update `integrations/skills/` when what agents send the owner changes. No compatibility shims or
 migrations unless asked. Remove a merged branch's worktree. New rules go in the area's file, and only
 rules the code and tests can't enforce: prefer a test over a sentence.
+
+File every GitHub issue triaged: one type (`bug`, `enhancement`, `test`, `docs`, `debt`), one or two
+`area:*` labels (a harness's issue names it: `area:harness-claude`, `area:harness-agy`, …) and a priority
+(`p1` breaks daily use or loses data, `p2` has a workaround, `p3` nice to have). `issue-triage.yml` marks one
+missing any of them `needs-triage`.
