@@ -487,17 +487,21 @@ public struct ChatState: Codable, Equatable, Sendable {
             filter: filter, exited: exited, starting: starting, project: project)
     }
 
-    /// The chats Mark as Read covers, each once, over the list's nesting:
-    /// each of `chats` with every row beneath each of its rows, and every
-    /// row of each of `projects`' sections, exited and muted chats included.
+    /// The chats Mark as Read covers, each once, over the list's nesting, as
+    /// the shared kit says: each of `chats` with every row beneath each of its
+    /// rows, and every row of each of `projects`' sections, by name. A chat
+    /// named that is in no row, as the Master is, covers itself.
     public func readCovers(chats: [String] = [], projects: [String] = []) -> [String] {
-        list.covers(chats: chats, projects: projects).filter { topics[$0] != nil }
+        let sections = list.sections.filter { projects.contains($0.title) }.map(\.id)
+        var seen: Set<String> = []
+        return (chats + listReadCovers(list: list, chats: chats, projects: sections))
+            .filter { topics[$0] != nil && seen.insert($0).inserted }
     }
 
     /// What Mark all as read covers, each once: the Master, then every row
     /// in the list's order, then any chat in no row.
     public func readAll() -> [String] {
-        list.all(topics.keys.sorted()).filter { topics[$0] != nil }
+        listReadAll(list: list, everyone: topics.keys.sorted()).filter { topics[$0] != nil }
     }
 
     /// The project a chat runs in, as its section is titled.
@@ -532,13 +536,13 @@ extension Tree {
 
 extension Tree {
     /// The server's list as a list shows it, never reordered
-    /// (docs/app-protocol.md, Chat list): without `exited`, rows of exited
-    /// chats not in `starting`, no new agent's start, and without `unread`
-    /// messages go, the rows beneath them moving up (`KitChatList.hiding`);
-    /// with `filter`, the rows home's search keeps (`KitChatList.matching`),
-    /// and the sections with a row left or whose name holds it; with
-    /// `project`, that project's section, searched by title alone. Chats in
-    /// `starting` the server still lists as exited show as starting.
+    /// (docs/app-protocol.md, Chat list), through the shared kit: without
+    /// `exited`, rows of exited chats not in `starting`, no new agent's
+    /// start, and without `unread` messages go (`listShown`), as do rows of
+    /// chats this device does not hold; with `filter`, what search keeps
+    /// (`listSearch`), on home by title, place, or project, on `project`'s
+    /// page, its section alone, by title. Chats in `starting` the server
+    /// still lists as exited show as starting.
     init(
         list: KitChatList, topics: [String: Topic], groups: [String: ProjectGroup], unread: (Topic) -> Bool = { _ in false },
         filter: String, exited: Bool, starting: Set<String>, project: String?
@@ -548,28 +552,30 @@ extension Tree {
             if topic.state == .exited, starting.contains(id) { topic.state = .starting }
             return topic
         }
-        let hidden: (String) -> Bool = { id in
+        var list = list
+        var seen: Set<String> = []
+        let hidden = list.sections.flatMap(\.rows).map(\.topic).filter { id in
+            guard seen.insert(id).inserted else { return false }
             guard let topic = topics[id] else { return true }
             return !exited && topic.state == .exited && !starting.contains(id) && topic.start == nil && !unread(topic)
         }
-        let projectOf = { (id: String) in topics[id].map { Tree.projectName($0, groups: groups) } }
-        var list = list.hiding(hidden, project: projectOf)
+        if !hidden.isEmpty {
+            list = listShown(list: list, hidden: hidden, groups: topics.values.map { KitTopicGroup(topic: $0.id, group: $0.group) })
+        }
         if let project { list.sections = list.sections.filter { $0.title == project } }
         let needle = filter.trimmingCharacters(in: .whitespaces)
         var master = list.master.flatMap(shown)
         if !needle.isEmpty {
-            let matches: (String) -> Bool = { id in
-                guard let topic = topics[id] else { return false }
-                if TreeSection.matches(topic.title, needle) { return true }
-                return project == nil
-                    && (TreeSection.matches(topic.place ?? "", needle) || TreeSection.matches(Tree.projectName(topic, groups: groups), needle))
+            func place(_ topic: Topic) -> String { topic.place ?? "" }
+            if let found = master,
+                ![found.title, place(found), Tree.projectName(found, groups: groups)].contains(where: { TreeSection.matches($0, needle) })
+            {
+                master = nil
             }
-            if let found = master, !matches(found.id) { master = nil }
-            list.sections = list.sections.compactMap { section in
-                var section = section
-                section.rows = KitChatList.matching(section.rows, matches)
-                return project != nil || !section.rows.isEmpty || TreeSection.matches(section.title, needle) ? section : nil
+            let chats = topics.values.map {
+                KitSearchChat(topic: $0.id, title: $0.title, place: place($0), project: Tree.projectName($0, groups: groups))
             }
+            list = listSearch(list: list, chats: chats, query: needle, home: project == nil)
         }
         self.init(
             master: master,
