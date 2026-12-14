@@ -180,7 +180,7 @@ pub struct Stale {
 /// when none of its native records is fresh; `None` while one is, or none
 /// knows a state.
 pub fn stale(id: &str, root: u32, start: &str) -> Option<Stale> {
-    stale_in(&crate::agents::hooks::directory(), id, root, start)
+    stale_in(&vendetta_protocol::records_directory(), id, root, start)
 }
 
 pub(super) fn stale_in(dir: &Path, id: &str, root: u32, start: &str) -> Option<Stale> {

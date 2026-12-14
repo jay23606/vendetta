@@ -40,7 +40,7 @@ fn dead_native_bridge_cannot_recover_readiness_from_observer_records() {
         serde_json::to_vec(&record).unwrap(),
     )
     .unwrap();
-    let (loaded, _) = load_from(dir.path(), true);
+    let (loaded, _) = load_from(dir.path(), dir.path(), true);
     let records = &loaded[&record.pid];
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].state, State::Unknown);
@@ -87,11 +87,11 @@ fn loading_reclaims_dead_records_but_preserves_live_and_unknown_files() {
     fs::write(&unknown, b"{}").unwrap();
     // A command that lists agents leaves an exited agent's record for the
     // worker, which journals it as it clears it.
-    let (hooks, observed) = load_from(dir.path(), false);
+    let (hooks, observed) = load_from(dir.path(), dir.path(), false);
     assert!(!hooks.contains_key(&u32::MAX));
     assert!(observed.iter().all(|record| record.pid != u32::MAX));
     assert!(dead_path.exists());
-    let (hooks, observed) = load_from(dir.path(), true);
+    let (hooks, observed) = load_from(dir.path(), dir.path(), true);
     assert_eq!(hooks[&std::process::id()][0].session_id, "fixture");
     assert!(!hooks.contains_key(&u32::MAX));
     assert!(observed.iter().any(|record| record.pid == u32::MAX));
@@ -132,7 +132,7 @@ fn a_native_record_a_listing_missed_keeps_its_session() {
     let mut seen = std::collections::HashSet::new();
     let listed = |paths: Vec<PathBuf>, seen: &mut std::collections::HashSet<PathBuf>| {
         let found = vendetta_base::listing::complete(paths, seen, |_: &std::path::Path| true);
-        load_paths(found.into_iter().map(|(path, _)| path), true).0
+        load_paths(found.into_iter().map(|(path, _)| (path, true)), true).0
     };
     assert_eq!(
         listed(vec![native.clone()], &mut seen)[&pid][0].session_id,
@@ -223,7 +223,7 @@ fn a_finished_turn_with_background_work_loads_running_unless_it_serves() {
     };
     let path = dir.path().join("omp.json");
     fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-    let (loaded, _) = load_from(dir.path(), false);
+    let (loaded, _) = load_from(dir.path(), dir.path(), false);
     let shown = &loaded[&record.pid][0];
     assert_eq!(shown.state, State::Running);
     assert_eq!(shown.activity, Some(Activity::Working));
@@ -236,12 +236,12 @@ fn a_finished_turn_with_background_work_loads_running_unless_it_serves() {
     record.background[0].kind = BackgroundKind::Shell;
     record.updated_ms = 2;
     fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-    let (loaded, _) = load_from(dir.path(), false);
+    let (loaded, _) = load_from(dir.path(), dir.path(), false);
     assert_eq!(loaded[&record.pid][0].state, State::Running);
     record.background[0].serving = true;
     record.updated_ms = 3;
     fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-    let (loaded, _) = load_from(dir.path(), false);
+    let (loaded, _) = load_from(dir.path(), dir.path(), false);
     assert_eq!(loaded[&record.pid][0].state, State::Input);
     assert_eq!(loaded[&record.pid][0].background_since_ms, None);
     record.background[0].serving = false;
@@ -249,6 +249,54 @@ fn a_finished_turn_with_background_work_loads_running_unless_it_serves() {
     record.background.clear();
     record.updated_ms = 4;
     fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
-    let (loaded, _) = load_from(dir.path(), false);
+    let (loaded, _) = load_from(dir.path(), dir.path(), false);
     assert_eq!(loaded[&record.pid][0].state, State::Input);
+}
+
+#[test]
+fn native_records_are_read_only_from_the_runtime_records_folder() {
+    vendetta_layers_testing::serve();
+    let state = vendetta_layers_testing::tempdir().unwrap();
+    let records = vendetta_layers_testing::tempdir().unwrap();
+    let record = HookRecord {
+        provider: "bridged".into(),
+        pid: std::process::id(),
+        process_start: process_start(std::process::id()),
+        session_id: "state-only".into(),
+        state: State::Idle,
+        activity: Some(Activity::Completed),
+        question_pending: Some(false),
+        detail: "bridged-native-idle".into(),
+        updated_ms: chrono::Utc::now().timestamp_millis(),
+        heartbeat_ms: chrono::Utc::now().timestamp_millis(),
+        cwd: String::new(),
+        terminal: Vec::new(),
+        stale: false,
+        background: Vec::new(),
+        limit_resets_ms: None,
+        auth_failed: None,
+        background_since_ms: None,
+        policy_wait: false,
+    };
+    let name = format!(
+        "bridged-native-{}-{}-{}-0.json",
+        record.pid,
+        record.process_start,
+        u32::MAX
+    );
+    fs::write(
+        state.path().join(&name),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+    let (loaded, _) = load_from(state.path(), records.path(), false);
+    assert!(!loaded.contains_key(&record.pid));
+
+    fs::write(
+        records.path().join(&name),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+    let (loaded, _) = load_from(state.path(), records.path(), false);
+    assert_eq!(loaded[&record.pid][0].session_id, "state-only");
 }

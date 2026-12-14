@@ -378,14 +378,20 @@ pub fn socket_path() -> Result<PathBuf> {
 /// The control socket of the worker of `state` whose runtime folder is
 /// `runtime`, as that worker names it.
 pub fn socket_path_in(runtime: &std::path::Path, state: &std::path::Path) -> PathBuf {
-    // FNV-1a keeps the path short enough for sockaddr_un.
+    runtime
+        .join("vendetta/control")
+        .join(format!("{}.sock", state_key(state)))
+}
+
+/// A short name for state root `state` in the runtime folder, which every
+/// state root of the user shares: FNV-1a keeps a socket's path short enough
+/// for sockaddr_un.
+pub fn state_key(state: &std::path::Path) -> String {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in state.as_os_str().as_encoded_bytes() {
         hash = (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    runtime
-        .join("vendetta/control")
-        .join(format!("{hash:016x}.sock"))
+    format!("{hash:016x}")
 }
 
 #[cfg(test)]

@@ -214,10 +214,12 @@ impl Recovered {
         if !hint.is_absolute() || hint.to_string_lossy().chars().any(char::is_control) {
             return None;
         }
-        let path = fs::canonicalize(hint).ok()?;
-        let metadata = fs::metadata(&path).ok().filter(fs::Metadata::is_file)?;
+        let metadata = fs::metadata(hint).ok().filter(fs::Metadata::is_file)?;
         let provider = vendetta_base::harnesses::id_of(provider)?;
-        Some(((provider, session_id.to_owned(), path), stamp(&metadata)))
+        Some((
+            (provider, session_id.to_owned(), hint.to_path_buf()),
+            stamp(&metadata),
+        ))
     }
 
     fn get(key: &RecoveredKey, stamp: &Stamp) -> Option<Self> {
@@ -1081,20 +1083,11 @@ fn conversation_from(
     keys: &[&str],
     now: i64,
 ) -> Vec<Entry> {
-    let mut entries = refresh_journals(
-        dir,
-        panes,
-        unplaced,
-        usize::MAX,
-        usize::MAX,
-        now,
-        Window::Any,
-    );
+    let mut entries = refresh_journals(dir, panes, unplaced, now, Refresh::Conversations(keys));
     // Inside the week a record resumes as the history lists it; past it, only
     // while its transcript is kept.
     entries.retain(|entry| {
-        keys.contains(&crate::agents::lifecycle::conversation(entry).as_str())
-            && !(entry.exited && entry.updated_ms < now - MAX_AGE_MS && entry.transcript_gone())
+        !(entry.exited && entry.updated_ms < now - MAX_AGE_MS && entry.transcript_gone())
     });
     entries
 }
@@ -1141,6 +1134,11 @@ fn save_before_idle_stop_at(dir: &Path, entry: &Entry) -> Result<()> {
     Ok(())
 }
 
+enum Refresh<'a> {
+    Week { limit: usize },
+    Conversations(&'a [&'a str]),
+}
+
 fn refresh_from(
     dir: &Path,
     panes: &[Pane],
@@ -1148,26 +1146,20 @@ fn refresh_from(
     limit: usize,
     now: i64,
 ) -> Vec<Entry> {
-    refresh_journals(
-        dir,
-        panes,
-        unplaced,
-        LISTED_JOURNALS,
-        limit,
-        now,
-        Window::Week,
-    )
+    refresh_journals(dir, panes, unplaced, now, Refresh::Week { limit })
 }
 
 fn refresh_journals(
     dir: &Path,
     panes: &[Pane],
     unplaced: &[Discovered],
-    journals: usize,
-    limit: usize,
     now: i64,
-    window: Window,
+    scope: Refresh<'_>,
 ) -> Vec<Entry> {
+    let (journals, limit, window, only_conversations) = match scope {
+        Refresh::Week { limit } => (LISTED_JOURNALS, limit, Window::Week, None),
+        Refresh::Conversations(keys) => (usize::MAX, usize::MAX, Window::Any, Some(keys)),
+    };
     let mut saved: Vec<Entry> = Vec::new();
     let mut positions = std::collections::HashMap::new();
     for entry in load_newest(dir, now, journals, window) {
@@ -1289,6 +1281,11 @@ fn refresh_journals(
         }
         entry.exited = true;
         live.push(entry);
+    }
+    // Filter to requested conversations before deletion checks and expensive
+    // per-entry transcript title recovery (`recover_title`).
+    if let Some(keys) = only_conversations {
+        live.retain(|entry| keys.contains(&crate::agents::lifecycle::conversation(entry).as_str()));
     }
     // Permanent explicit-deletion receipts outlive bounded observation journals.
     // Do not hide a newly running replacement from local process discovery.

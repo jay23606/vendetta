@@ -25,6 +25,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owned_worker  # noqa: E402
 import tmux_control  # noqa: E402
 from fixtures import anthropic_model, build  # noqa: E402
 from fixtures.waiting import wait  # noqa: E402
@@ -117,7 +118,7 @@ def main():
             agent = claude()
             return agent if agent and agent['state'] == 'idle' else None
 
-        records = lambda: sorted((root / 'state/vendetta').glob('claude-native-*.json'))
+        records = lambda: sorted(owned_worker.native_records(env).glob('claude-native-*.json'))
         helpers = lambda: {int(path.name[:-5].split('-')[4]) for path in records()}
 
         def settled(text, reply):
@@ -170,13 +171,13 @@ def main():
 
         # Records that cannot be written (a full disk) leave the session unknown,
         # never idle, and it takes input again once they can.
-        state = root / 'state/vendetta'
-        state.chmod(0o500)
+        records_dir = owned_worker.native_records(env)
+        records_dir.chmod(0o500)
         try:
             wait(lambda: (agent := claude()) and agent['state'] == 'unknown',
                  lambda: f'Unwritable records did not leave the session unknown: {claude()}', timeout=30)
         finally:
-            state.chmod(0o700)
+            records_dir.chmod(0o700)
         agent = wait(idle, lambda: f'Claude did not take input again once records could be written: {claude()}',
                      timeout=30)
         receipt = rpc.call('send_message', {'id': agent['id'], 'text': AGAIN})

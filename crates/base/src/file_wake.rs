@@ -5,7 +5,6 @@
 
 use std::{
     collections::{BTreeSet, HashSet},
-    ffi::OsString,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -59,7 +58,7 @@ impl Wake {
     pub fn records(&mut self, directory: &Path) {
         #[cfg(target_os = "linux")]
         if let Some(inner) = self.inner.as_mut() {
-            inner.records = Some(directory.to_owned());
+            inner.records.insert(directory.to_owned());
         }
         #[cfg(not(target_os = "linux"))]
         let _ = directory;
@@ -74,7 +73,9 @@ impl Wake {
         Written::default()
     }
 
-    fn watching(&self, directory: &Path) -> bool {
+    /// Whether a change in `directory` wakes the loop: when it is not, only
+    /// reading it tells what changed there.
+    pub fn watching(&self, directory: &Path) -> bool {
         #[cfg(target_os = "linux")]
         if let Some(inner) = self.inner.as_ref() {
             return inner.watches.contains_key(directory);
@@ -149,17 +150,17 @@ impl Nudge {
     }
 }
 
-/// The records a folder of them had written, by file name.
+/// The records folders of them had written, by path.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Written {
-    pub names: BTreeSet<OsString>,
+    pub paths: BTreeSet<PathBuf>,
     /// Events were lost: any record may have changed.
     pub lost: bool,
 }
 
 impl Written {
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty() && !self.lost
+        self.paths.is_empty() && !self.lost
     }
 }
 
@@ -235,8 +236,8 @@ mod linux {
         pub(super) watches: HashMap<PathBuf, i32>,
         /// The one file name whose events count, when set.
         only: Option<Vec<u8>>,
-        /// The folder of records, whose `.json` files alone count.
-        pub(super) records: Option<PathBuf>,
+        /// The folders of records, whose `.json` files alone count.
+        pub(super) records: HashSet<PathBuf>,
         pub(super) written: super::Written,
         /// The eventfd a [`super::Nudge`] writes, once one was asked for.
         nudged: Option<Arc<OwnedFd>>,
@@ -249,7 +250,7 @@ mod linux {
                 fd: unsafe { OwnedFd::from_raw_fd(fd) },
                 watches: HashMap::new(),
                 only: None,
-                records: None,
+                records: HashSet::new(),
                 written: super::Written::default(),
                 nudged: None,
             })
@@ -291,7 +292,10 @@ mod linux {
                 keep
             });
             for directory in directories {
-                if self.watches.contains_key(directory) {
+                // Re-verify records folders even if an entry exists: if removed
+                // and recreated before drain() ran, inotify_add_watch gives the
+                // new wd while remaining idempotent on the same inode.
+                if self.watches.contains_key(directory) && !self.records.contains(directory) {
                     continue;
                 }
                 let Ok(path) = CString::new(directory.as_os_str().as_bytes()) else {
@@ -359,11 +363,11 @@ mod linux {
                 if read == 0 {
                     return counted;
                 }
-                let records = self
+                let records: HashMap<i32, &PathBuf> = self
                     .records
-                    .as_ref()
-                    .and_then(|directory| self.watches.get(directory))
-                    .copied();
+                    .iter()
+                    .filter_map(|directory| Some((*self.watches.get(directory)?, directory)))
+                    .collect();
                 let mut offset = 0;
                 let header = std::mem::size_of::<libc::inotify_event>();
                 while offset + header <= read {
@@ -373,6 +377,10 @@ mod linux {
                         )
                     };
                     if event.mask & libc::IN_IGNORED != 0 {
+                        if records.contains_key(&event.wd) {
+                            self.written.lost = true;
+                            counted = true;
+                        }
                         self.watches.retain(|_, watch| *watch != event.wd);
                     }
                     let start = (offset + header).min(read);
@@ -380,15 +388,15 @@ mod linux {
                     let name = &buffer[start..end];
                     let name = &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())];
                     let lost = event.mask & libc::IN_Q_OVERFLOW != 0;
-                    if lost && records.is_some() {
+                    if lost && !records.is_empty() {
                         self.written.lost = true;
                         counted = true;
-                    } else if records.is_some_and(|wd| wd == event.wd) {
+                    } else if let Some(directory) = records.get(&event.wd) {
                         // Temporary files and locks beside the records never count.
                         if name.ends_with(b".json") {
                             self.written
-                                .names
-                                .insert(OsStr::from_bytes(name).to_os_string());
+                                .paths
+                                .insert(directory.join(OsStr::from_bytes(name)));
                             counted = true;
                         }
                     } else if let Some(only) = &self.only {
@@ -497,11 +505,17 @@ mod tests {
     }
 
     #[test]
-    fn a_records_folder_wakes_only_for_records_and_names_them() {
+    fn records_folders_wake_only_for_records_and_name_them() {
         let dir = vendetta_layers_testing::tempdir().unwrap();
+        let other = vendetta_layers_testing::tempdir().unwrap();
         let mut wake = Wake::new();
         wake.records(dir.path());
-        wake.watch(&HashSet::from([dir.path().to_path_buf()]));
+        wake.records(other.path());
+        wake.watch(&HashSet::from([
+            dir.path().to_path_buf(),
+            other.path().to_path_buf(),
+        ]));
+        assert!(wake.watching(dir.path()) && wake.watching(other.path()));
         // A lock and a record's temporary file beside the records.
         std::fs::write(dir.path().join("projects.lock"), "x").unwrap();
         std::fs::write(dir.path().join("7.json.tmp"), "{}").unwrap();
@@ -522,19 +536,28 @@ mod tests {
             "a record did not count"
         );
         let written = wake.written();
-        assert_eq!(written.names, BTreeSet::from([OsString::from("7.json")]));
+        assert_eq!(written.paths, BTreeSet::from([dir.path().join("7.json")]));
         assert!(!written.lost);
         // Asked once: the next ask has nothing new.
         assert!(wake.written().is_empty());
         std::fs::remove_file(dir.path().join("7.json")).unwrap();
+        std::fs::write(other.path().join("8.json"), "{}").unwrap();
         let now = Instant::now();
         assert!(
             wake.sleep(now, now + Duration::from_secs(5)),
             "a removal did not count"
         );
+        // Both, whichever woke the sleep: the other's events are drained by the next ask.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut paths = BTreeSet::new();
+        while paths.len() < 2 && Instant::now() < deadline {
+            paths.extend(wake.written().paths);
+            let now = Instant::now();
+            wake.sleep(now, now + Duration::from_millis(20));
+        }
         assert_eq!(
-            wake.written().names,
-            BTreeSet::from([OsString::from("7.json")])
+            paths,
+            BTreeSet::from([dir.path().join("7.json"), other.path().join("8.json")])
         );
     }
 
@@ -551,5 +574,38 @@ mod tests {
         let quiet = Instant::now();
         wake.sleep(quiet, quiet + Duration::from_millis(100));
         assert!(quiet.elapsed() >= Duration::from_millis(100));
+    }
+
+    #[test]
+    fn a_removed_and_recreated_records_folder_is_watched_again() {
+        let base = vendetta_layers_testing::tempdir().unwrap();
+        let records = base.path().join("native");
+        std::fs::create_dir_all(&records).unwrap();
+        let mut wake = Wake::new();
+        wake.records(&records);
+        let dirs = HashSet::from([records.clone()]);
+        wake.watch(&dirs);
+        assert!(wake.watching(&records));
+
+        // Removing the folder queues IN_IGNORED; sleep()/drain() drops the dead
+        // wd and marks written().lost so the next watch() re-adds it once recreated.
+        std::fs::remove_dir_all(&records).unwrap();
+        let now = Instant::now();
+        assert!(wake.sleep(now, now + Duration::from_secs(5)));
+        assert!(!wake.watching(&records));
+        assert!(wake.written().lost);
+
+        std::fs::create_dir_all(&records).unwrap();
+        wake.watch(&dirs);
+        assert!(wake.watching(&records));
+
+        let record = records.join("9.json");
+        std::fs::write(&record, "{}").unwrap();
+        let now = Instant::now();
+        assert!(
+            wake.sleep(now, now + Duration::from_secs(5)),
+            "recreated records folder did not wake on write"
+        );
+        assert_eq!(wake.written().paths, BTreeSet::from([record]));
     }
 }

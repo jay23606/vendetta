@@ -98,8 +98,8 @@ pub use shortcuts::{Action, KEY, MAX_ACTIONS, valid_key, valid_name};
 pub use state::{
     Atomic, StateCache, bind_private_socket, keep_state_private, launch_lock, load_json,
     load_state, lock_state_file, notifications_directory, open_state_file, private_directory,
-    private_state_directory, read_state, runtime_directory, state_directory, state_directory_of,
-    write_atomic, write_private, write_state,
+    private_state_directory, read_state, records_directory, runtime_directory, state_directory,
+    state_directory_of, write_atomic, write_private, write_state,
 };
 pub use supervised::{
     HANDOVER_ACK_ENV, control_socket, handover_ack, idle, reset_termination, run_main, supervise,
@@ -109,7 +109,8 @@ pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
 pub use watchdog::{Heartbeat, few_arenas};
 pub use wire::{
     AgentLifecycle, BuildInfo, Event, Frame, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe,
-    Topic, Welcome, read_frame, read_frame_within, socket_path, socket_path_in, write_frame,
+    Topic, Welcome, read_frame, read_frame_within, socket_path, socket_path_in, state_key,
+    write_frame,
 };
 
 /// A monotonic clock of a few milliseconds' resolution that costs no system

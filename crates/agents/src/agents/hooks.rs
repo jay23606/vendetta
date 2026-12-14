@@ -16,13 +16,29 @@ pub fn directory() -> PathBuf {
     vendetta_protocol::state_directory()
 }
 
+/// Every folder of status records: hooks' in the state root, native
+/// bridges' in memory ([`vendetta_protocol::records_directory`]); one where
+/// they are the same.
+pub fn directories() -> Vec<PathBuf> {
+    let mut directories = vec![directory()];
+    let records = vendetta_protocol::records_directory();
+    if !directories.contains(&records) {
+        directories.push(records);
+    }
+    directories
+}
+
 /// Each live agent's status records, by pid. Observer hook records newer
 /// than the history last saw go to the history too, an exited agent's last
 /// ones among them.
 pub(super) fn load() -> HashMap<u32, Vec<HookRecord>> {
     // Only the worker keeps the history; a command that lists agents reads it.
     let worker = vendetta_base::in_worker();
-    let (agents, observed) = load_from(&directory(), worker);
+    let (agents, observed) = load_from(
+        &directory(),
+        &vendetta_protocol::records_directory(),
+        worker,
+    );
     if worker {
         journal(observed);
         crate::agents::native::forward_failures();
@@ -30,34 +46,46 @@ pub(super) fn load() -> HashMap<u32, Vec<HookRecord>> {
     agents
 }
 
-/// The status records in `dir` by pid, and the observer hook records among
-/// them. With `clear`, an exited agent's records go once read, its observer
-/// records among those journaled: it may have exited before any scan.
+/// The observer hook records in `hooks_dir` and native bridge records in
+/// `native_dir` by pid, and the observer hook records among them. With
+/// `clear`, an exited agent's records go once read, its observer records among
+/// those journaled: it may have exited before any scan.
 fn load_from(
-    dir: &std::path::Path,
+    hooks_dir: &std::path::Path,
+    native_dir: &std::path::Path,
     clear: bool,
 ) -> (HashMap<u32, Vec<HookRecord>>, Vec<HookRecord>) {
     // A record renamed over during the listing is still read by its path:
     // missing it would drop a live native-bridged agent's session for that scan.
     let json = |path: &std::path::Path| path.extension().is_some_and(|s| s == "json");
-    let paths = vendetta_base::listing::list(dir, json).unwrap_or_default();
-    load_paths(paths.into_iter().map(|(path, _)| path), clear)
+    let native_paths = vendetta_base::listing::list(native_dir, json)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(path, _)| (path, true));
+    let hook_paths = (hooks_dir != native_dir)
+        .then(|| vendetta_base::listing::list(hooks_dir, json).unwrap_or_default())
+        .into_iter()
+        .flatten()
+        .map(|(path, _)| (path, false));
+    load_paths(native_paths.chain(hook_paths), clear)
 }
 
 fn load_paths(
-    paths: impl Iterator<Item = PathBuf>,
+    paths: impl Iterator<Item = (PathBuf, bool)>,
     clear: bool,
 ) -> (HashMap<u32, Vec<HookRecord>>, Vec<HookRecord>) {
     let mut hooks: HashMap<u32, Vec<HookRecord>> = HashMap::new();
     let mut observed = Vec::new();
     let mut native: HashMap<(u32, String), (HookRecord, bool)> = HashMap::new();
-    for path in paths {
+    for (path, native_folder) in paths {
         let Some(hook) = parsed(&path) else {
             continue;
         };
         // Only absence proves death: permissions and transient read failures
         // must never remove the last known status of a live agent.
-        let bridged = crate::agents::native::record_fresh(&path, &hook);
+        let bridged = native_folder
+            .then(|| crate::agents::native::record_fresh(&path, &hook))
+            .flatten();
         if !vendetta_protocol::process::alive(hook.pid) {
             if clear {
                 if bridged.is_none() && !registry::capabilities(&hook.provider).has_mod {

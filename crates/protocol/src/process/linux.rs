@@ -87,7 +87,7 @@ impl Pinned {
 
 /// The start time, in clock ticks after boot: the 22nd field of `stat`.
 pub fn start(pid: u32) -> Option<String> {
-    stat(pid)?.into_iter().nth(START)
+    with_stat(pid, |fields| fields.get(START).map(|s| (*s).to_owned())).flatten()
 }
 
 /// Where `stat`'s start time is among the fields after the command name.
@@ -118,44 +118,71 @@ fn read_small(path: &str) -> Option<String> {
     Some(text)
 }
 
-/// The fields after the command name in `stat`.
-fn stat(pid: u32) -> Option<Vec<String>> {
-    let stat = read_small(&format!("/proc/{pid}/stat"))?;
-    let (_, tail) = stat.rsplit_once(')')?;
-    Some(tail.split_whitespace().map(str::to_owned).collect())
+/// Parses the fields after the command name in `/proc/{pid}/stat` into a
+/// stack slice with no heap allocations.
+fn with_stat<T>(pid: u32, read: impl FnOnce(&[&str]) -> T) -> Option<T> {
+    use std::fmt::Write as _;
+    super::opened();
+    let mut path = String::with_capacity(32);
+    let _ = write!(&mut path, "/proc/{pid}/stat");
+    let mut file = fs::File::open(&path).ok()?;
+    let mut buffer = [0u8; 4096];
+    let mut length = 0;
+    while length < buffer.len() {
+        match file.read(&mut buffer[length..]) {
+            Ok(0) => break,
+            Ok(bytes) => length += bytes,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    let text = std::str::from_utf8(&buffer[..length]).ok()?;
+    let (_, tail) = text.rsplit_once(')')?;
+    let mut fields = [""; 24];
+    let mut count = 0;
+    for field in tail.split_whitespace().take(fields.len()) {
+        fields[count] = field;
+        count += 1;
+    }
+    Some(read(&fields[..count]))
 }
 
 /// Its start while it runs, empty once it has ended and waits to be reaped;
 /// `None` when its `stat` cannot be read: one read for both.
 pub fn running_start(pid: u32) -> Option<String> {
-    let fields = stat(pid)?;
-    if ended(&fields) {
-        return Some(String::new());
-    }
-    fields.into_iter().nth(START)
+    with_stat(pid, |fields| {
+        if ended(fields) {
+            return Some(String::new());
+        }
+        fields.get(START).map(|s| (*s).to_owned())
+    })
+    .flatten()
 }
 
 pub fn zombie(pid: u32) -> bool {
-    stat(pid).is_some_and(|fields| ended(&fields))
+    with_stat(pid, ended).unwrap_or(false)
 }
 
 /// `stat`'s state says it ended: a zombie, or dead.
-fn ended(fields: &[String]) -> bool {
-    matches!(fields.first().map(String::as_str), Some("Z" | "X" | "x"))
+fn ended(fields: &[&str]) -> bool {
+    matches!(fields.first().copied(), Some("Z" | "X" | "x"))
 }
 
 /// `tty_nr` names the controlling terminal, 0 for none.
 pub fn terminal(pid: u32) -> bool {
-    stat(pid).is_some_and(|fields| fields.get(4).is_some_and(|tty| tty != "0"))
+    with_stat(pid, |fields| fields.get(4).is_some_and(|tty| *tty != "0")).unwrap_or(false)
 }
 
 pub fn controlling_terminal(pid: u32) -> Option<u64> {
-    stat(pid)?
-        .get(4)?
-        .parse::<i64>()
-        .ok()
-        .filter(|tty| *tty != 0)
-        .map(|tty| tty as u64)
+    with_stat(pid, |fields| {
+        fields
+            .get(4)?
+            .parse::<i64>()
+            .ok()
+            .filter(|tty| *tty != 0)
+            .map(|tty| tty as u64)
+    })
+    .flatten()
 }
 
 /// The kernel names a pseudo-terminal's master by the index of its
@@ -170,9 +197,9 @@ pub fn terminal_holders(pid: u32) -> Vec<u32> {
     let wanted = format!("tty-index:\t{index}");
     // Whoever made the terminal's session, its leader's parent, holds it as
     // a rule: asked first, so most callers cost no scan of every process.
-    let likely = stat(pid)
-        .and_then(|fields| fields.get(3)?.parse::<u32>().ok())
-        .and_then(|leader| stat(leader)?.get(1)?.parse::<u32>().ok())
+    let likely = with_stat(pid, |fields| fields.get(3)?.parse::<u32>().ok())
+        .flatten()
+        .and_then(|leader| with_stat(leader, |fields| fields.get(1)?.parse::<u32>().ok()).flatten())
         .filter(|parent| *parent > 1);
     if let Some(holder) = likely.filter(|holder| holds(*holder, &wanted)) {
         return vec![holder];
@@ -216,7 +243,7 @@ fn pts_index(device: u64) -> Option<u32> {
 }
 
 pub fn ssh_client(pid: u32) -> Option<super::SshClient> {
-    let leader: u32 = stat(pid)?.get(3)?.parse().ok()?;
+    let leader: u32 = with_stat(pid, |fields| fields.get(3)?.parse().ok()).flatten()?;
     let (parent, _) = info(leader)?;
     if !made_by_sshd(parent, |pid| {
         Some((info(pid)?.0, comm(pid)?, real_uid(pid)?))
@@ -345,21 +372,24 @@ fn socket_holder(inode: u64) -> Option<u32> {
 /// In its terminal's foreground process group: `pgrp` equals `tpgid`, with a
 /// terminal (`tty_nr`).
 pub fn foreground(pid: u32) -> Option<bool> {
-    let fields = stat(pid)?;
-    Some(fields.len() > 5 && fields[2] == fields[5] && fields[4] != "0")
+    with_stat(pid, |fields| {
+        fields.len() > 5 && fields[2] == fields[5] && fields[4] != "0"
+    })
 }
 
 pub fn foreground_group(pid: u32) -> Option<u32> {
-    let fields = stat(pid)?;
-    if fields.get(4).is_none_or(|tty| *tty == "0") {
-        return None;
-    }
-    fields
-        .get(5)?
-        .parse::<i64>()
-        .ok()
-        .and_then(|group| u32::try_from(group).ok())
-        .filter(|group| *group > 0)
+    with_stat(pid, |fields| {
+        if fields.get(4).is_none_or(|tty| *tty == "0") {
+            return None;
+        }
+        fields
+            .get(5)?
+            .parse::<i64>()
+            .ok()
+            .and_then(|group| u32::try_from(group).ok())
+            .filter(|group| *group > 0)
+    })
+    .flatten()
 }
 
 pub fn boot_id() -> Option<String> {
@@ -835,5 +865,22 @@ mod tests {
             Some((7, "omp".into()))
         );
         assert_eq!(parse_info("42 (codex) S"), None);
+    }
+
+    #[test]
+    fn stat_reads_start_state_and_terminal_without_vec_allocations() {
+        let pid = std::process::id();
+        let raw = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let (_, tail) = raw.rsplit_once(')').unwrap();
+        let expected: Vec<&str> = tail.split_whitespace().collect();
+        let parsed = start(pid).unwrap();
+        assert_eq!(parsed, expected[START]);
+        assert_eq!(running_start(pid).as_deref(), Some(expected[START]));
+        assert!(!zombie(pid));
+        assert_eq!(terminal(pid), expected[4] != "0");
+        assert_eq!(
+            foreground(pid),
+            Some(expected[2] == expected[5] && expected[4] != "0")
+        );
     }
 }

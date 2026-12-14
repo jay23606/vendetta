@@ -223,7 +223,7 @@ def main():
 
             def background():
                 """What the session's native record says still runs in the background."""
-                for path in (root / 'state' / 'vendetta').glob('claude-native-*.json'):
+                for path in owned_worker.native_records(env).glob('claude-native-*.json'):
                     try:
                         work = json.loads(path.read_text()).get('background')
                     except (OSError, ValueError):
@@ -286,7 +286,7 @@ def main():
             # A deploy while the job runs: the worker restarts, and the Mod's files change, so
             # Claude reloads it in the idle session and a new helper starts. Neither knows the job
             # from the turn that left it: they find it in Claude's process tree.
-            helpers = {path.name for path in (root / 'state' / 'vendetta').glob('claude-native-*.json')}
+            helpers = {path.name for path in owned_worker.native_records(env).glob('claude-native-*.json')}
             control.close()
             control = None
             subprocess.run([str(BINARY), '--socket', socket, '--config', str(root / 'config.toml'),
@@ -295,7 +295,7 @@ def main():
             for script in (config / 'skills/vendetta/hooks').glob('*.js'):
                 with script.open('a') as mod:
                     mod.write('\n// A deploy changed the Mod.\n')
-            wait(lambda: {path.name for path in (root / 'state' / 'vendetta').glob('claude-native-*.json')} - helpers,
+            wait(lambda: {path.name for path in owned_worker.native_records(env).glob('claude-native-*.json')} - helpers,
                  lambda: 'Claude did not reload the changed Mod', timeout=60)
             restarted.enter_context(owned_worker.worker(BINARY, socket, root / 'config.toml', env, root / 'worker.log'))
             control = Control(owned_worker.control_socket(env))

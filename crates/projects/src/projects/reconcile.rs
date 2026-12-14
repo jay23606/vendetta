@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_agents::agents::bindings::{self, Declared};
-use vendetta_agents::agents::handle::Open;
+use vendetta_agents::agents::handle::{Open, SharedScan};
 use vendetta_agents::terminals::terminal::Terminal;
 
 /// Tells the owner something: a title and a line.
@@ -147,7 +147,12 @@ fn fetch_change(
 }
 
 /// Starts the reconciler on its own watched thread.
-pub fn start(tmux_socket: PathBuf, watcher: Watcher, alert: Alerter) -> std::io::Result<()> {
+pub fn start(
+    tmux_socket: PathBuf,
+    watcher: Watcher,
+    alert: Alerter,
+    scans: Option<SharedScan>,
+) -> std::io::Result<()> {
     // Inside a sandbox its host runs the project's file: an agent here could
     // act as this worker, and its agents would start twice.
     if vendetta_base::settings::sandboxes::inside() {
@@ -161,7 +166,7 @@ pub fn start(tmux_socket: PathBuf, watcher: Watcher, alert: Alerter) -> std::io:
         .spawn(move || {
             let heartbeat =
                 vendetta_protocol::Heartbeat::new("Project files", Duration::from_secs(120));
-            let mut reconciler = Reconciler::new(tmux_socket, alert);
+            let mut reconciler = Reconciler::new(tmux_socket, alert, scans);
             // Agent listings keep the worker scanning: only while a trusted
             // file declares an agent.
             let mut listings: Option<Receiver<vendetta_agents::agents::handle::Listing>> = None;
@@ -261,6 +266,7 @@ const SANDBOX_GONE: Duration = Duration::from_secs(5);
 struct Reconciler {
     socket: PathBuf,
     alert: Alerter,
+    scans: Option<SharedScan>,
     control: Option<(
         Box<dyn Handle>,
         Arc<vendetta_agents::terminals::terminal::Terminals>,
@@ -304,10 +310,11 @@ struct Reconciler {
 }
 
 impl Reconciler {
-    fn new(socket: PathBuf, alert: Alerter) -> Self {
+    fn new(socket: PathBuf, alert: Alerter, scans: Option<SharedScan>) -> Self {
         Self {
             socket,
             alert,
+            scans,
             control: None,
             routed: None,
             view: Default::default(),
@@ -346,6 +353,7 @@ impl Reconciler {
                 host.clone(),
                 Open {
                     local_only: true,
+                    scans: self.scans.clone(),
                     ..Default::default()
                 },
             );
@@ -364,6 +372,7 @@ impl Reconciler {
                 host,
                 Open {
                     without_peers: true,
+                    scans: self.scans.clone(),
                     ..Default::default()
                 },
             ));
@@ -565,7 +574,11 @@ impl Reconciler {
             );
         }
         if let Ok((control, host)) = self.control() {
-            if let Ok(history) = control.call("list_history", json!({"limit": 2000})) {
+            let mut history = None;
+            control.read(&mut |control| {
+                history = control.call("list_history", json!({"limit": 2000})).ok();
+            });
+            if let Some(history) = history {
                 found.extend(
                     history["entries"]
                         .as_array()
@@ -2651,6 +2664,20 @@ fn create_args(
 }
 
 fn listed(control: &mut dyn Handle) -> Vec<Value> {
+    let mut agents = Vec::new();
+    control.read(&mut |control| {
+        agents = control
+            .call("list_agents", json!({}))
+            .ok()
+            .and_then(|mut listing| listing["agents"].take().as_array().cloned())
+            .unwrap_or_default();
+    });
+    agents
+}
+
+/// Polls for a newly started agent must scan `/proc` afresh rather than reuse
+/// a cached scan from before or between polls.
+fn listed_fresh(control: &mut dyn Handle) -> Vec<Value> {
     control
         .call("list_agents", json!({}))
         .ok()
@@ -2711,7 +2738,9 @@ fn await_listed(
             !stopped_while_starting(claim),
             "The owner stopped it while it started"
         );
-        let agent = listed(control).into_iter().find(|agent| matches(agent));
+        let agent = listed_fresh(control)
+            .into_iter()
+            .find(|agent| matches(agent));
         if here && agent.is_none() && seen.as_deref().is_some_and(|key| !process_alive(Some(key))) {
             anyhow::bail!(
                 "The started agent exited before it {}",
@@ -3615,5 +3644,136 @@ mod tests {
         assert_eq!(backoff(2), Duration::from_secs(30));
         assert_eq!(backoff(3), Duration::from_secs(120));
         assert_eq!(backoff(9), Duration::from_secs(600));
+    }
+
+    #[test]
+    fn await_listed_polls_freshly_while_listed_reuses_scans() {
+        vendetta_layers_testing::serve();
+        let mut declared = bound("/tmp/no-project", None);
+        declared.starting = Some(7);
+        bindings::update(|store| {
+            store.agents.push(declared);
+            Ok(())
+        })
+        .unwrap();
+        struct SpyHandle {
+            in_read: bool,
+            calls_in_read: usize,
+            calls_direct: usize,
+        }
+        impl vendetta_agents::agents::handle::Handle for SpyHandle {
+            fn call(&mut self, name: &str, _arguments: Value) -> Result<Value> {
+                assert_eq!(name, "list_agents");
+                if self.in_read {
+                    self.calls_in_read += 1;
+                } else {
+                    self.calls_direct += 1;
+                }
+                Ok(json!({"agents": [{
+                    "id": "a1",
+                    "process_key": "p1",
+                    "conversation_key": "c1",
+                    "session_id": "s1",
+                }]}))
+            }
+            fn read(
+                &mut self,
+                read: &mut dyn FnMut(&mut dyn vendetta_agents::agents::handle::Handle),
+            ) {
+                self.in_read = true;
+                read(self);
+                self.in_read = false;
+            }
+            fn terminals(&self) -> &vendetta_agents::terminals::terminal::Terminals {
+                unreachable!()
+            }
+            fn auto_delete_view(
+                &mut self,
+            ) -> Result<(
+                Vec<vendetta_protocol::history::Entry>,
+                Option<&'static str>,
+                String,
+            )> {
+                unreachable!()
+            }
+            fn integration_replaced(&mut self, _: &str) -> bool {
+                unreachable!()
+            }
+            fn restart(
+                &mut self,
+                _: &str,
+                _: bool,
+                _: Option<i64>,
+            ) -> Result<vendetta_protocol::rpc::agents::Restarted> {
+                unreachable!()
+            }
+            fn send_as(
+                &mut self,
+                _: &str,
+                _: &str,
+                _: vendetta_protocol::rpc::conversation::Origin,
+            ) -> Result<Value> {
+                unreachable!()
+            }
+            fn send_as_worker(&mut self, _: &str, _: &str, _: &str) -> Result<Value> {
+                unreachable!()
+            }
+            fn stop_and_delete(
+                &mut self,
+                _: &str,
+                _: &[Value],
+                _: bool,
+            ) -> Result<std::result::Result<usize, &'static str>> {
+                unreachable!()
+            }
+            fn tell_master(&mut self, _: &str, _: &str) -> Option<String> {
+                unreachable!()
+            }
+            fn tell_team_update(&mut self, _: &str, _: &str) -> Option<String> {
+                unreachable!()
+            }
+        }
+        impl Handle for SpyHandle {
+            fn close_idle_declared(
+                &mut self,
+                _id: &str,
+                _activity_key: &str,
+            ) -> Result<vendetta_protocol::rpc::agents::ClosedIdle> {
+                unreachable!()
+            }
+            fn create_for(&mut self, _manager: &str, _arguments: Value) -> Result<Value> {
+                unreachable!()
+            }
+            fn schedule_agents(&mut self) -> Result<Value> {
+                unreachable!()
+            }
+            fn schedule_agents_launching(
+                &mut self,
+                _launched: Option<(&str, &str)>,
+            ) -> Result<Value> {
+                unreachable!()
+            }
+        }
+        let mut spy = SpyHandle {
+            in_read: false,
+            calls_in_read: 0,
+            calls_direct: 0,
+        };
+        assert_eq!(listed(&mut spy).len(), 1);
+        assert_eq!((spy.calls_in_read, spy.calls_direct), (1, 0));
+
+        let heartbeat = vendetta_protocol::Heartbeat::new("test", Duration::from_secs(60));
+        let found = await_listed(
+            &mut spy,
+            &|agent| agent["id"] == "a1",
+            false,
+            false,
+            Duration::from_secs(1),
+            &("/tmp/no-project".to_owned(), "a".to_owned(), 7),
+            &heartbeat,
+        )
+        .unwrap();
+        assert_eq!(found.id, "a1");
+        assert_eq!((spy.calls_in_read, spy.calls_direct), (1, 1));
     }
 }

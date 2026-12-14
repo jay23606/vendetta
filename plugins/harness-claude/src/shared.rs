@@ -54,7 +54,6 @@ struct Shared {
     client: Client,
     state: Mutex<State>,
     inside: bool,
-    state_dir: PathBuf,
     kept_path: PathBuf,
 }
 
@@ -81,15 +80,13 @@ fn method(name: &str) -> Value {
 }
 
 fn run() -> Result<()> {
-    let state_dir = vendetta_protocol::state_directory();
-    let kept_path = state_dir.join("harness-claude/shared-reload.json");
+    let kept_path = vendetta_protocol::state_directory().join("harness-claude/shared-reload.json");
     let mut state = State::default();
     state.reloader.kept = reloader::load(&kept_path);
     let shared = Arc::new(Shared {
         client: Client::from_env("harness-claude-shared")?,
         state: Mutex::new(state),
         inside: std::env::var_os(vendetta_protocol::SANDBOX_ENV).is_some(),
-        state_dir,
         kept_path,
     });
     let heartbeat = Heartbeat::new("Claude shared tools", HUNG);
@@ -196,8 +193,13 @@ fn live(shared: &Shared) -> Result<Vec<Session>> {
     Ok(reloader::sessions(&listed, PROVIDER))
 }
 
-fn helper(shared: &Shared, session_or: (&str, u32, &str)) -> Option<String> {
-    reloader::helper(&shared.state_dir, session_or.0, session_or.1, session_or.2)
+fn helper(_shared: &Shared, session_or: (&str, u32, &str)) -> Option<String> {
+    reloader::helper(
+        &vendetta_protocol::records_directory(),
+        session_or.0,
+        session_or.1,
+        session_or.2,
+    )
 }
 
 /// Inside a sandbox: the admin's request (`reload {from}`), handed on by

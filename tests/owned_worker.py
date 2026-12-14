@@ -74,12 +74,26 @@ def own_terminal():
 own_terminal()
 
 
+def state_key(state):
+    """The short hex name the core gives `state` under `$XDG_RUNTIME_DIR/vendetta`."""
+    value = 0xcbf29ce484222325
+    for byte in os.fsencode(str(state)):
+        value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return f'{value:016x}'
+
+
 def control_socket(env):
     """The control socket the core names for `env`'s state directory."""
-    value = 0xcbf29ce484222325
-    for byte in os.fsencode(str(Path(env['XDG_STATE_HOME']) / 'vendetta')):
-        value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
-    return Path(env['XDG_RUNTIME_DIR']) / 'vendetta/control' / f'{value:016x}.sock'
+    return Path(env['XDG_RUNTIME_DIR']) / 'vendetta/control' / f'{state_key(Path(env["XDG_STATE_HOME"]) / "vendetta")}.sock'
+
+
+def native_records(env):
+    """Where native bridges keep their status records for `env`."""
+    state = Path(env['XDG_STATE_HOME']) / 'vendetta'
+    runtime = env.get('XDG_RUNTIME_DIR')
+    if runtime and Path(runtime).is_absolute():
+        return Path(runtime) / 'vendetta/native' / state_key(state)
+    return state
 
 
 def terminal_socket(env, kind='tmux'):
