@@ -48,7 +48,7 @@ test("a send still waiting when the page closed reads Not confirmed after a relo
     page.evaluate(async () => {
       const open = indexedDB.open("vendetta-state");
       const db: IDBDatabase = await new Promise((resolve) => (open.onsuccess = () => resolve(open.result)));
-      const read = db.transaction("kv").objectStore("kv").get("chat");
+      const read = db.transaction("kv").objectStore("kv").get("chat:t4");
       return new Promise<string>((resolve) => (read.onsuccess = () => resolve(JSON.stringify(read.result ?? null))));
     });
   await expect.poll(saved).toContain("Sent as the tab closed");

@@ -1,7 +1,8 @@
 // What this browser keeps: credentials and small preferences in localStorage,
 // chat history, attachments, and narrated audio in IndexedDB.
-import { createStore, del, entries, get, set, clear, keys } from "idb-keyval";
-import { type ChatState, restoreState, saveState } from "../kit/chatState";
+import { type UseStore, clear, createStore, del, delMany, entries, get, keys, set, setMany } from "idb-keyval";
+import { type ChatState, STATE_VERSION, sameMeta, saveChat, saveMeta, tryRestoreState } from "../kit/chatState";
+import type { Job, Person, Shares } from "../kit/sharing";
 import type { KeptVoice } from "../kit/voice";
 
 const state = createStore("vendetta-state", "kv");
@@ -47,30 +48,215 @@ export const credentials = {
   clear: () => writeLocal("credentials", null),
 };
 
-export const persistence = {
-  async load(): Promise<ChatState | undefined> {
+const CHAT_PREFIX = "chat:";
+const OLD_STATE_KEY = "chat";
+const META_KEY = "meta";
+const PEOPLE_KEY = "people";
+const SHARES_KEY = "shares";
+const JOBS_KEY = "jobs";
+
+const isChatStateKey = (key: string): boolean =>
+  key === OLD_STATE_KEY || key === META_KEY || key === PEOPLE_KEY || key === SHARES_KEY || key === JOBS_KEY || key.startsWith(CHAT_PREFIX);
+
+export interface ChatPersistence {
+  load(): Promise<ChatState | undefined>;
+  save(value: ChatState): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/**
+ * Keeps chat state split across `meta`, `people`, `shares`, `jobs`, and one
+ * `chat:<id>` key per chat so each flush writes only the keys that changed.
+ */
+export function createPersistence(store: UseStore): ChatPersistence {
+  let generation = 0;
+  let hasBaseline = false;
+  let lastState: ChatState | undefined;
+  let lastMeta: string | undefined;
+  let lastChats = new Map<string, string>();
+  let lastPeople: Person[] | undefined;
+  let lastShares: Shares | undefined;
+  let lastJobs: Job[] | undefined;
+  let flushing: Promise<void> | undefined;
+  let pending: ChatState | undefined;
+  let hasPending = false;
+
+  const resetBaseline = (baseline: boolean) => {
+    lastState = undefined;
+    lastMeta = undefined;
+    lastChats = new Map();
+    lastPeople = undefined;
+    lastShares = undefined;
+    lastJobs = undefined;
+    hasBaseline = baseline;
+  };
+
+  const writeDiff = async (current: ChatState) => {
+    const gen = generation;
+    if (hasBaseline && current === lastState) return;
     try {
-      const saved = await get("chat", state);
-      return saved ? restoreState(saved) : undefined;
-    } catch {
-      return undefined;
-    }
-  },
-  async save(value: ChatState) {
-    try {
-      await set("chat", saveState(value), state);
+      const writes: [string, unknown][] = [];
+      const deletes: string[] = [];
+      const existingKeys = hasBaseline ? [] : (await keys(store)).filter((k): k is string => typeof k === "string" && isChatStateKey(k));
+      if (gen !== generation) return;
+
+      let nextMeta = lastMeta;
+      if (!hasBaseline || !lastState || !sameMeta(lastState, current) || current.messages !== lastState.messages) {
+        nextMeta = saveMeta(current);
+        if (!hasBaseline || nextMeta !== lastMeta) writes.push([META_KEY, { version: STATE_VERSION, meta: nextMeta }]);
+      }
+
+      const lists: [string, unknown, unknown][] = [
+        [PEOPLE_KEY, current.people, lastPeople],
+        [SHARES_KEY, current.shares, lastShares],
+        [JOBS_KEY, current.jobs, lastJobs],
+      ];
+      for (const [key, nextValue, prevValue] of lists) {
+        if (!hasBaseline || nextValue !== prevValue) {
+          if (nextValue !== undefined) writes.push([key, nextValue]);
+          else if (hasBaseline && prevValue !== undefined) deletes.push(key);
+        }
+      }
+
+      const nextChats = new Map(lastChats);
+      if (!hasBaseline || !lastState || current.messages !== lastState.messages) {
+        for (const [id, list] of Object.entries(current.messages)) {
+          if (!list.length) {
+            if (lastChats.has(id)) {
+              deletes.push(CHAT_PREFIX + id);
+              nextChats.delete(id);
+            }
+            continue;
+          }
+          if (hasBaseline && lastState && lastState.messages[id] === list) continue;
+          const serialized = saveChat(current, id, list);
+          if (!hasBaseline || serialized !== lastChats.get(id)) {
+            writes.push([CHAT_PREFIX + id, serialized]);
+            nextChats.set(id, serialized);
+          }
+        }
+        for (const id of lastChats.keys()) {
+          if (!Object.hasOwn(current.messages, id)) {
+            deletes.push(CHAT_PREFIX + id);
+            nextChats.delete(id);
+          }
+        }
+      }
+
+      if (!hasBaseline) {
+        const written = new Set(writes.map(([k]) => k));
+        for (const key of existingKeys) if (!written.has(key)) deletes.push(key);
+      }
+
+      if (writes.length) await setMany(writes, store);
+      if (gen !== generation) return;
+      if (deletes.length) await delMany(deletes, store);
+      if (gen !== generation) return;
+
+      lastState = current;
+      lastMeta = nextMeta;
+      lastChats = nextChats;
+      lastPeople = current.people;
+      lastShares = current.shares;
+      lastJobs = current.jobs;
+      hasBaseline = true;
     } catch {
       // History is a cache of the server's; losing a save is harmless.
     }
-  },
-  async clear() {
-    try {
-      await del("chat", state);
-    } catch {
-      /* nothing to clear */
-    }
-  },
-};
+  };
+
+  return {
+    async load(): Promise<ChatState | undefined> {
+      const gen = generation;
+      try {
+        const all = (await entries(store)) as [unknown, unknown][];
+        if (gen !== generation) return undefined;
+        let metaValue: unknown;
+        let people: Person[] | undefined;
+        let shares: Shares | undefined;
+        let jobs: Job[] | undefined;
+        const chats: Record<string, string> = {};
+        const stateKeys: string[] = [];
+        for (const [rawKey, value] of all) {
+          if (typeof rawKey !== "string" || !isChatStateKey(rawKey)) continue;
+          stateKeys.push(rawKey);
+          if (rawKey === META_KEY) metaValue = value;
+          else if (rawKey === PEOPLE_KEY && Array.isArray(value)) people = value as Person[];
+          else if (rawKey === SHARES_KEY && value && typeof value === "object") shares = value as Shares;
+          else if (rawKey === JOBS_KEY && Array.isArray(value)) jobs = value as Job[];
+          else if (rawKey.startsWith(CHAT_PREFIX) && typeof value === "string") chats[rawKey.slice(CHAT_PREFIX.length)] = value;
+        }
+
+        const metaRecord = metaValue && typeof metaValue === "object" ? (metaValue as { version?: unknown; meta?: unknown }) : undefined;
+        const restored = tryRestoreState({ version: metaRecord?.version, meta: metaRecord?.meta, chats, people, shares, jobs });
+        if (gen !== generation) return undefined;
+        if (!restored) {
+          if (stateKeys.length) delMany(stateKeys, store).catch(() => {});
+          resetBaseline(true);
+          return undefined;
+        }
+
+        const keptChats = new Map<string, string>();
+        const stale: string[] = [];
+        for (const key of stateKeys) {
+          if (key === OLD_STATE_KEY) stale.push(key);
+          else if (key.startsWith(CHAT_PREFIX)) {
+            const id = key.slice(CHAT_PREFIX.length);
+            if (Object.hasOwn(restored.messages, id)) keptChats.set(id, chats[id]);
+            else stale.push(key);
+          }
+        }
+        if (stale.length) delMany(stale, store).catch(() => {});
+
+        lastState = restored;
+        lastMeta = metaRecord!.meta as string;
+        lastChats = keptChats;
+        lastPeople = restored.people;
+        lastShares = restored.shares;
+        lastJobs = restored.jobs;
+        hasBaseline = true;
+        return restored;
+      } catch {
+        return undefined;
+      }
+    },
+    async save(value: ChatState) {
+      pending = value;
+      hasPending = true;
+      if (flushing) return flushing;
+      flushing = (async () => {
+        try {
+          while (hasPending) {
+            const current = pending!;
+            hasPending = false;
+            pending = undefined;
+            await writeDiff(current);
+          }
+        } finally {
+          flushing = undefined;
+        }
+      })();
+      return flushing;
+    },
+    async clear() {
+      generation += 1;
+      pending = undefined;
+      hasPending = false;
+      resetBaseline(false);
+      await flushing?.catch(() => {});
+      const gen = generation;
+      try {
+        const drop = (await keys(store)).filter((k): k is string => typeof k === "string" && isChatStateKey(k));
+        if (drop.length) await delMany(drop, store);
+        if (gen === generation) hasBaseline = true;
+      } catch {
+        /* nothing to clear */
+      }
+    },
+  };
+}
+
+export const persistence = createPersistence(state);
 
 /** The owner's voice notes this browser keeps until Vendetta accepts them: which, not their audio, which is in the blob store. */
 export const keptVoice = {

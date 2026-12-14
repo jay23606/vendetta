@@ -38,12 +38,12 @@ vi.mock("./storage", () => ({
   base64ToBlob: () => new Blob(),
   blobToBase64: async () => "",
   credentials: { load: () => null, save() {}, clear() {} },
-  persistence: { load: async () => undefined, save: async () => {}, clear: async () => {} },
+  persistence: { load: async () => undefined, save: vi.fn(async () => {}), clear: async () => {} },
   readLocal: (_name: string, fallback: unknown) => fallback,
   writeLocal: vi.fn(),
 }));
 
-import { writeLocal } from "./storage";
+import { persistence, writeLocal } from "./storage";
 import { AppStore, UNCONFIRMED, appLink, parseRoute, routePath } from "./store";
 import { uiBusyKey } from "./slices/ui";
 import { parseProviderItems } from "../kit/providers";
@@ -1420,5 +1420,40 @@ describe("the owner's pins", () => {
     receive({ type: "projects_result", request: sent.at(-1)!.request, action: "pin", ok: false, uncertain: false, message: "Refused" });
     expect(await pinning).toBe(false);
     expect(store.state.pinned).toEqual({ agents: ["t2"], projects: ["web"] });
+  });
+});
+
+describe("persistence scheduling", () => {
+  it("skips saves for frames that do not change state, debounces streaming frames, and keeps local saves fast", async () => {
+    vi.useFakeTimers();
+    const save = vi.mocked(persistence.save);
+    save.mockClear();
+    try {
+      const { store, receive } = connected();
+      // A frame that leaves ChatState unchanged does not schedule a save.
+      receive({ type: "pong" });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(save).not.toHaveBeenCalled();
+
+      // Server frames coalesce over 3 s and flush at the 15 s maxWait while streaming at 1/s.
+      receive({ type: "snapshot", epoch: "e", seq: 1, device: "d", features: {}, groups: [], topics: [{ id: "t1", title: "One", state: "running", group: "g1", master: false, manager: false, read: "0", created_ms: 0, muted: false, kept: false, ephemeral: false, reload_pending: false }], messages: [], root_read: "0", queues: [] });
+      for (let i = 0; i < 14; i++) {
+        await vi.advanceTimersByTimeAsync(1000);
+        receive({ type: "message", seq: 2 + i, message: { id: String(10 + i), topic: "t1", from: "agent", ts: 1000 + i, kind: "text", format: "plain", text: `step ${i}`, blobs: [] } });
+      }
+      expect(save).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(save).toHaveBeenCalledTimes(1);
+
+      // A local send flushes within 800 ms even when a server frame arrives right after.
+      save.mockClear();
+      store.send("hello", "t1");
+      await vi.advanceTimersByTimeAsync(200);
+      receive({ type: "message", seq: 100, message: { id: "200", topic: "t1", from: "agent", ts: 3000, kind: "text", format: "plain", text: "ack", blobs: [] } });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(save).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
