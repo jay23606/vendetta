@@ -2369,14 +2369,51 @@ pub(super) fn recreate(context: &Sandboxes, sandbox: &Sandbox, stop: bool) -> Re
     // Before anything goes: a missing image would leave no container at all.
     context.images_for(sandbox)?.image()?;
     let _updating = Updating::begin(sandbox)?;
-    if container.status == Status::Running {
-        ensure!(stop, "{} runs: stop it first, or pass --stop", sandbox.name);
-        context.on(sandbox)?.stop(&sandbox.container)?;
-    }
-    context.on(sandbox)?.remove(&sandbox.container, false)?;
+    let running = container.status == Status::Running;
+    ensure!(
+        !running || stop,
+        "{} runs: stop it first, or pass --stop",
+        sandbox.name
+    );
+    let runtime = context.on(sandbox)?;
+    take_down(
+        running,
+        || runtime.stop(&sandbox.container),
+        || {
+            context
+                .owned(sandbox)
+                .is_ok_and(|now| now.is_none_or(|now| now.status == Status::Stopped))
+        },
+        || runtime.remove(&sandbox.container, false),
+    )?;
     context.run(sandbox)?;
     println!("Recreated {}", sandbox.name);
     Ok(())
+}
+
+/// A container gone for a recreate, in one go. Its runtime may still call it
+/// running though its process is gone (its conmon killed): then its stop
+/// fails ("conmon exited prematurely") yet leaves it stopped, and only after
+/// a stop does the runtime remove it.
+fn take_down(
+    running: bool,
+    stop: impl Fn() -> Result<()>,
+    stopped: impl Fn() -> bool,
+    remove: impl Fn() -> Result<()>,
+) -> Result<()> {
+    if running && let Err(error) = stop() {
+        ensure!(stopped(), error);
+    }
+    let Err(refused) = remove() else {
+        return Ok(());
+    };
+    if running {
+        return Err(refused);
+    }
+    // Stopped as this host sees it, running as its runtime does: a stop
+    // settles the runtime's record, whatever it answers.
+    let _ = stop();
+    remove().map_err(|_| refused)
 }
 
 /// Branches in the clone whose commits the owner's repo does not have:
@@ -2743,6 +2780,37 @@ mod tests {
 
     /// A person's refresh that leaves a sandbox on an old image fails, so
     /// the admin's people update does; the admin's own only says so.
+    /// A container whose process is gone goes in one recreate: a stop that
+    /// fails yet leaves it stopped, or a remove the runtime refuses until a
+    /// stop settles it.
+    #[test]
+    fn a_recreate_takes_down_a_container_whose_process_is_gone_in_one_go() {
+        use std::cell::{Cell, RefCell};
+        let calls = RefCell::new(Vec::new());
+        let settled = Cell::new(false);
+        let stop = || {
+            calls.borrow_mut().push("stop");
+            settled.set(true);
+            anyhow::bail!("conmon exited prematurely")
+        };
+        let remove = || {
+            calls.borrow_mut().push("remove");
+            ensure!(settled.get(), "container is running");
+            Ok(())
+        };
+        // The runtime said running; this host said its process is gone.
+        take_down(false, stop, || true, remove).unwrap();
+        assert_eq!(*calls.borrow(), ["remove", "stop", "remove"]);
+        // Running as both see it, with --stop: its failed stop left it stopped.
+        calls.borrow_mut().clear();
+        settled.set(false);
+        take_down(true, stop, || settled.get(), remove).unwrap();
+        assert_eq!(*calls.borrow(), ["stop", "remove"]);
+        // A stop that failed and left it running is the error.
+        let still = take_down(true, || anyhow::bail!("refused"), || false, || Ok(()));
+        assert_eq!(still.unwrap_err().to_string(), "refused");
+    }
+
     #[test]
     fn a_persons_sandbox_left_on_an_old_image_fails_the_refresh() {
         let old = vec!["chats".to_owned()];
