@@ -86,6 +86,15 @@ impl Client {
         })
     }
 
+    /// Connects a fresh client to the same control socket and plugin name, if
+    /// known (from [`Client::connect`]).
+    pub fn open_sibling(&self) -> Result<Option<Self>> {
+        let Some((path, plugin)) = &self.origin else {
+            return Ok(None);
+        };
+        Ok(Some(Self::connect(path, plugin)?))
+    }
+
     fn reconnect(&self) -> Option<Client> {
         let (path, plugin) = self.origin.as_ref()?;
         let deadline = Instant::now() + RECONNECT;

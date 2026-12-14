@@ -1299,9 +1299,10 @@ pub(super) fn spawn_call(
         } else {
             CALL_TIMEOUT
         };
-    // A new manager's brief waits for it to take input; on a connection of
-    // its own, so the app's other calls do not wait behind it.
-    let alone = method == "create_agent" && arguments["manager"] == true;
+    // Calls that wait on an agent's terminal or first prompt run on their
+    // own connection, so the app's other calls do not wait behind them.
+    let alone =
+        (method == "create_agent" && arguments["manager"] == true) || method == "set_agent_choice";
     spawn_request_as(
         shared,
         connection,

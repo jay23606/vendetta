@@ -91,7 +91,11 @@ impl Router {
                 .update
                 .as_ref()
                 .is_some_and(|claim| topic.destination.as_ref() == Some(&claim.destination));
-            if claimed || !matches!(topic.pending, Some(Pending::Input { .. })) {
+            let in_flight = topic
+                .destination
+                .as_ref()
+                .is_some_and(|destination| self.sending_pending(destination));
+            if claimed || in_flight || !matches!(topic.pending, Some(Pending::Input { .. })) {
                 continue;
             }
             if let Some(destination) = topic.destination.clone() {
