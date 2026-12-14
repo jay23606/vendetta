@@ -164,9 +164,9 @@ pub fn sessions(listed: &Value, provider: &str) -> Vec<Session> {
 }
 
 /// The Mod's helper for `provider`'s process: a plugin reload starts a new one.
-pub fn helper(state_dir: &Path, provider: &str, pid: u32, start: &str) -> Option<String> {
+pub fn helper(records: &Path, provider: &str, pid: u32, start: &str) -> Option<String> {
     let prefix = vendetta_harness::native::record_prefix(provider, pid, start);
-    std::fs::read_dir(state_dir)
+    std::fs::read_dir(records)
         .ok()?
         .flatten()
         .filter_map(|entry| {

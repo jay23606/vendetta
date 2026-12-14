@@ -21,6 +21,8 @@ import sys
 import tempfile
 import threading
 import time
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import owned_worker  # noqa: E402
 from fixtures.waiting import soon, wait  # noqa: E402
 from fixtures import build  # noqa: E402
 from fixtures import git_env  # noqa: E402
@@ -149,7 +151,7 @@ def main():
             wait(submitted, f'Claude did not submit the prompt:\n{screen()}')
 
         def record():
-            for path in sorted((state / 'vendetta').rglob('claude-native-*.json')):
+            for path in sorted(owned_worker.native_records(env).glob('claude-native-*.json')):
                 try:
                     value = json.loads(path.read_text())
                 except (OSError, json.JSONDecodeError):

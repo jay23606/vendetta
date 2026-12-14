@@ -323,7 +323,7 @@ def main():
         wait(lambda: ready(inner, pid_one), 'ana\'s first session never took input', timeout=60)
         start('georgi', 'own')
         own = wait(lambda: agents(georgi) and agents(georgi)[0], 'georgi\'s session is not listed', timeout=60)
-        own_helper = lambda: sorted(p.name for p in (scratch / 'g/state/vendetta').glob(
+        own_helper = lambda: sorted(p.name for p in owned_worker.native_records(envs['georgi']).glob(
             f'claude-native-{own["pid"]}-*.json'))
         wait(own_helper, 'georgi\'s Mod never registered', timeout=60)
         own_before = own_helper()
@@ -333,7 +333,7 @@ def main():
             'a tool she was not given'
         print('PASS ana\'s sandbox session lists the skill the admin shares with her, and no tool she was not given')
 
-        helper_one = lambda: sorted(p.name for p in (sandbox / 'state/vendetta').glob(
+        helper_one = lambda: sorted(p.name for p in owned_worker.native_records(envs['shop']).glob(
             f'claude-native-{pid_one}-*.json'))
         before_edit = helper_one()
         skill(skills, 'notes', 'NOTES-DESCRIPTION-TWO')

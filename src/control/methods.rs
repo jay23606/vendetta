@@ -170,6 +170,11 @@ fn scan_generation() -> u64 {
     SCANS.load(std::sync::atomic::Ordering::Acquire)
 }
 
+#[cfg(test)]
+pub(crate) fn scan_generation_for_test() -> u64 {
+    scan_generation()
+}
+
 fn launch_generation() -> u64 {
     LAUNCHES.load(std::sync::atomic::Ordering::Acquire)
 }

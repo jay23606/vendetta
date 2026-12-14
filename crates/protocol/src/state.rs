@@ -31,6 +31,21 @@ pub fn runtime_directory() -> Option<PathBuf> {
         })
 }
 
+/// Where native bridges keep their records, which each helper rewrites
+/// every few seconds as its heartbeat and which name live processes alone:
+/// the runtime folder's `vendetta/native/{state key}`, in memory, so beats
+/// never wear the disk and a full disk never stops them; the state root
+/// where there is no runtime folder.
+pub fn records_directory() -> PathBuf {
+    let state = state_directory();
+    match runtime_directory() {
+        Some(runtime) => runtime
+            .join("vendetta/native")
+            .join(crate::wire::state_key(&state)),
+        None => state,
+    }
+}
+
 /// Vendetta's per-user state root: `$XDG_STATE_HOME/vendetta`, else
 /// `$HOME/.local/state/vendetta`.
 pub fn state_directory() -> PathBuf {
@@ -75,6 +90,7 @@ pub fn keep_state_private() -> Result<()> {
     private_state_directory(&state_directory())?;
     if let Some(runtime) = runtime_directory() {
         private_state_directory(&runtime.join("vendetta"))?;
+        private_state_directory(&records_directory())?;
     }
     Ok(())
 }
@@ -490,6 +506,9 @@ mod tests {
         assert_eq!(fs::metadata(&root).unwrap().mode() & 0o7777, 0o700);
         let runtime = runtime_directory().unwrap().join("vendetta");
         assert_eq!(fs::metadata(&runtime).unwrap().mode() & 0o7777, 0o700);
+        let records = records_directory();
+        assert!(records.starts_with(runtime.join("native")));
+        assert_eq!(fs::metadata(&records).unwrap().mode() & 0o7777, 0o700);
     }
 
     #[test]

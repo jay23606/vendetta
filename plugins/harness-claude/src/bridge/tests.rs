@@ -73,6 +73,7 @@ fn host() -> Host {
         hook: PathBuf::from("/unusable"),
         hook_inode: None,
         written: None,
+        unwritten: false,
         observed: None,
         commands: None,
         deliveries: VecDeque::new(),
@@ -1863,4 +1864,60 @@ fn an_agent_whose_mod_waits_on_the_policy_says_so_until_the_mod_reports() {
     assert!(host.policy_wait.is_none());
     let shown = record(&host).hook;
     assert_eq!((shown.state, shown.policy_wait), (State::Idle, false));
+}
+
+#[test]
+fn an_unwritable_or_missing_record_folder_does_not_exit_the_helper_and_recovers() {
+    let dir = tempfile::tempdir().unwrap();
+    let records = dir.path().join("native");
+    private_dir(&records).unwrap();
+    let mut host = host();
+    host.hook = records.join("claude-native-1-1-2-2.json");
+    host.persist().unwrap();
+    assert!(host.hook.exists());
+
+    // A missing folder is remade when writable.
+    fs::remove_dir_all(&records).unwrap();
+    next_ms();
+    host.persist().unwrap();
+    assert!(host.hook.exists());
+    assert!(!host.unwritten);
+
+    // An unwritable or unsearchable folder records failure once without failing persist().
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o500)).unwrap();
+    *host.written.as_mut().unwrap() = (
+        host.written.as_ref().unwrap().0.clone(),
+        Instant::now() - BEAT,
+    );
+    host.persist().unwrap();
+    assert!(host.unwritten);
+
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o000)).unwrap();
+    *host.written.as_mut().unwrap() = (
+        host.written.as_ref().unwrap().0.clone(),
+        Instant::now() - BEAT,
+    );
+    let second = host.persist();
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o700)).unwrap();
+    second.unwrap();
+    assert!(host.unwritten);
+
+    // Once writable again, the helper writes its record and clears unwritten.
+    *host.written.as_mut().unwrap() = (
+        host.written.as_ref().unwrap().0.clone(),
+        Instant::now() - BEAT,
+    );
+    host.persist().unwrap();
+    assert!(!host.unwritten);
+
+    // Replacing the marker behind the helper's back still fails ownership checks.
+    let inode = host.hook_inode.unwrap();
+    fs::remove_file(&host.hook).unwrap();
+    std::os::unix::fs::symlink("/dev/null", &host.hook).unwrap();
+    host.hook_inode = Some(inode);
+    *host.written.as_mut().unwrap() = (
+        host.written.as_ref().unwrap().0.clone(),
+        Instant::now() - BEAT,
+    );
+    assert!(host.persist().is_err());
 }

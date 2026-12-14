@@ -3320,6 +3320,7 @@ struct Observed {
     deletions: Option<u64>,
     deletion_changes: vendetta_base::file_wake::Changes,
     statuses: Option<u64>,
+    status_records: Read,
     names: Option<u64>,
     teams: Option<u64>,
     mutes: Option<u64>,
@@ -3343,7 +3344,9 @@ impl Observed {
             .chain(
                 self.statuses
                     .is_some()
-                    .then(vendetta_agents::agents::hooks::directory),
+                    .then(vendetta_agents::agents::hooks::directories)
+                    .into_iter()
+                    .flatten(),
             )
             .collect()
     }
@@ -3373,7 +3376,12 @@ fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBool) {
     let mut control = None;
     let mut observed = Observed::default();
     let mut wake = vendetta_base::file_wake::Wake::new();
-    wake.records(&vendetta_agents::agents::hooks::directory());
+    let records = vendetta_agents::agents::hooks::directories();
+    for directory in &records {
+        wake.records(directory);
+    }
+    // The records folders were listed by a pass that began with them watched.
+    let mut listed_watched = false;
     // The last pass that looked at everything; one a transcript write wakes
     // between ticks looks at transcripts alone.
     let mut swept: Option<Instant> = None;
@@ -3401,10 +3409,23 @@ fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBool) {
                     observed.fleet_agents = None;
                 }
                 let written = wake.written();
+                // What the folders' wake names is all that changed there once
+                // they were listed while watched, unless it lost events.
+                let watching = records.iter().all(|directory| wake.watching(directory));
+                let known = listed_watched && watching && !written.lost;
                 let events = if full {
-                    scan(control, host.as_ref(), &mut observed)
+                    // Listed now unless known, and watched since this pass began.
+                    listed_watched = watching;
+                    scan(
+                        control,
+                        host.as_ref(),
+                        &mut observed,
+                        known.then_some(&written),
+                    )
+                } else if written.lost {
+                    status_events(control, host.as_ref(), &mut observed, None)
                 } else if !written.is_empty() {
-                    status_events(control, host.as_ref(), &mut observed, &written)
+                    status_events(control, host.as_ref(), &mut observed, Some(&written))
                 } else {
                     transcript_events(&mut observed)
                 };
@@ -3417,6 +3438,8 @@ fn publish_loop(tmux_socket: &Path, hub: &Mutex<Hub>, stop: &AtomicBool) {
             }
         } else {
             // Nobody listens: a later subscriber starts from a full read.
+            let _ = wake.written();
+            listed_watched = false;
             observed = Observed::default();
             hub.lock().unwrap().running.clear();
         }
@@ -3526,55 +3549,44 @@ type Said = Option<(
     i64,
 )>;
 type Stamp = (u64, u64, i64, i64);
-/// Each folder's records as last read, by file name.
-type Read = HashMap<PathBuf, BTreeMap<std::ffi::OsString, (Stamp, Said)>>;
-vendetta_instance::instance_local! {
-    static READ: Mutex<Option<Read>> = Mutex::new(None);
-}
+/// The records as last read, by path.
+type Read = BTreeMap<PathBuf, (Stamp, Said)>;
 
 /// Status records without their liveness heartbeats: a change here is an
 /// observed agent transition and warrants discovery before the next cadence.
-fn status_stamp(path: &Path) -> u64 {
-    let names: Vec<_> = fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.file_name())
+/// Lists every folder of `directories`.
+fn status_stamp(read: &mut Read, directories: &[PathBuf]) -> u64 {
+    let paths: Vec<_> = directories
+        .iter()
+        .flat_map(|directory| fs::read_dir(directory).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
         .collect();
-    statuses_read(path, names, true)
+    statuses_read(read, paths, true)
 }
 
-/// [`status_stamp`] after only `names` were written, as the records folder's
-/// wake names them: the same stamp, without listing the folder.
-fn status_stamp_of(path: &Path, names: &std::collections::BTreeSet<std::ffi::OsString>) -> u64 {
-    statuses_read(path, names.iter().cloned(), false)
+/// [`status_stamp`] after only `paths` were written, as the records folders'
+/// wake names them: the same stamp, without listing a folder.
+fn status_stamp_of(read: &mut Read, paths: &std::collections::BTreeSet<PathBuf>) -> u64 {
+    statuses_read(read, paths.iter().cloned(), false)
 }
 
-/// Reads `names` again where rewritten, forgetting the rest when `all` lists
-/// the whole folder, and stamps what every record says.
-fn statuses_read(
-    path: &Path,
-    names: impl IntoIterator<Item = std::ffi::OsString>,
-    all: bool,
-) -> u64 {
-    let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let read = read
-        .get_or_insert_with(HashMap::new)
-        .entry(path.to_owned())
-        .or_default();
+/// Reads `paths` again where rewritten, forgetting the rest when `all` lists
+/// every folder, and stamps what every record says.
+fn statuses_read(read: &mut Read, paths: impl IntoIterator<Item = PathBuf>, all: bool) -> u64 {
     let mut seen = HashSet::new();
-    for name in names {
-        if Path::new(&name).extension().is_none_or(|s| s != "json") {
+    for file in paths {
+        if file.extension().is_none_or(|s| s != "json") {
             continue;
         }
-        let file = path.join(&name);
         let Ok(meta) = fs::symlink_metadata(&file) else {
-            read.remove(&name);
+            read.remove(&file);
             continue;
         };
         let stamp = (meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec());
-        seen.insert(name.clone());
-        if read.get(&name).is_some_and(|(known, _)| *known == stamp) {
+        if all {
+            seen.insert(file.clone());
+        }
+        if read.get(&file).is_some_and(|(known, _)| *known == stamp) {
             continue;
         }
         let said: Said = fs::read(&file)
@@ -3591,16 +3603,16 @@ fn statuses_read(
                     record.updated_ms,
                 )
             });
-        read.insert(name, (stamp, said));
+        read.insert(file, (stamp, said));
     }
     if all {
-        read.retain(|name, _| seen.contains(name));
+        read.retain(|file, _| seen.contains(file));
     }
     let entries: Vec<_> = read
         .iter()
-        .filter_map(|(name, (_, said))| {
+        .filter_map(|(file, (_, said))| {
             let said = said.as_ref()?;
-            Some((name, &said.0, said.1, &said.2, &said.3, said.4))
+            Some((file, &said.0, said.1, &said.2, &said.3, said.4))
         })
         .collect();
     fingerprint(&entries)
@@ -3631,12 +3643,21 @@ fn transcript_events(observed: &mut Observed) -> Vec<Event> {
     events
 }
 
-fn scan(control: &mut Control, host: &Terminals, observed: &mut Observed) -> Vec<Event> {
+/// A tick's pass over everything. `written` names the records written since
+/// the last pass, when the wake knows them all: the folders are then listed
+/// only with each agent scan, never for a heartbeat.
+fn scan(
+    control: &mut Control,
+    host: &Terminals,
+    observed: &mut Observed,
+    written: Option<&vendetta_base::file_wake::Written>,
+) -> Vec<Event> {
     let mut events = Vec::new();
-    let statuses = changed(
-        &mut observed.statuses,
-        status_stamp(&vendetta_agents::agents::hooks::directory()),
-    );
+    let due = observed
+        .scanned
+        .is_none_or(|at| at.elapsed() >= agent_scan());
+    let stamp = tick_statuses(observed, written, due);
+    let statuses = changed(&mut observed.statuses, stamp);
     // A new name retitles live agents and recorded conversations at once.
     let names = changed(
         &mut observed.names,
@@ -3703,9 +3724,6 @@ fn scan(control: &mut Control, host: &Terminals, observed: &mut Observed) -> Vec
     if statuses {
         settle_statuses(observed);
     }
-    let due = observed
-        .scanned
-        .is_none_or(|at| at.elapsed() >= agent_scan());
     if statuses || names || teams || mutes || kept || projects || due {
         // A changed status record alone, between scans: its process is read
         // afresh, the rest of `/proc` as the last scan found it.
@@ -3745,28 +3763,51 @@ fn scan(control: &mut Control, host: &Terminals, observed: &mut Observed) -> Vec
     events
 }
 
+/// The status stamp a tick takes: from the records `written` alone between
+/// agent scans, once a stamp was taken; else listing every records folder.
+fn tick_statuses(
+    observed: &mut Observed,
+    written: Option<&vendetta_base::file_wake::Written>,
+    due: bool,
+) -> u64 {
+    let stamped = observed.statuses.is_some();
+    match written {
+        Some(written) if stamped && !due => {
+            status_stamp_of(&mut observed.status_records, &written.paths)
+        }
+        _ => status_stamp(
+            &mut observed.status_records,
+            &vendetta_agents::agents::hooks::directories(),
+        ),
+    }
+}
+
 /// Waits for records written with a changed one, so agents changing
 /// together are one scan, and stamps them all.
 fn settle_statuses(observed: &mut Observed) {
     thread::sleep(STATUS_SETTLE);
-    observed.statuses = Some(status_stamp(&vendetta_agents::agents::hooks::directory()));
+    observed.statuses = Some(status_stamp(
+        &mut observed.status_records,
+        &vendetta_agents::agents::hooks::directories(),
+    ));
 }
 
 /// A pass status records' writes wake between ticks: a heartbeat alone reads
-/// the records written and stops there; a change in what one says reads its
-/// agent again at once, as the next tick would.
+/// the records written (`None`: lost, all of them) and stops there; a change
+/// in what one says reads its agent again at once, as the next tick would.
 fn status_events(
     control: &mut Control,
     host: &Terminals,
     observed: &mut Observed,
-    written: &vendetta_base::file_wake::Written,
+    written: Option<&vendetta_base::file_wake::Written>,
 ) -> Vec<Event> {
     let mut events = Vec::new();
-    let directory = vendetta_agents::agents::hooks::directory();
-    let stamp = if written.lost {
-        status_stamp(&directory)
-    } else {
-        status_stamp_of(&directory, &written.names)
+    let stamp = match written {
+        Some(written) => status_stamp_of(&mut observed.status_records, &written.paths),
+        None => status_stamp(
+            &mut observed.status_records,
+            &vendetta_agents::agents::hooks::directories(),
+        ),
     };
     if changed(&mut observed.statuses, stamp) {
         crate::control::methods::invalidate_scans();

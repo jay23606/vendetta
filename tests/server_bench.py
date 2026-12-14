@@ -986,7 +986,9 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             lister.call(method)
             calls[method] += 1
         threading.Thread(target=every, args=(args.listers, lists), daemon=True).start()
-    churn = threading.Thread(target=churn_claude_records, args=(state, args.claude_records, args.claude_beat, stop), daemon=True)
+    records_dir = owned_worker.native_records(env)
+    records_dir.mkdir(parents=True, exist_ok=True)
+    churn = threading.Thread(target=churn_claude_records, args=(records_dir, args.claude_records, args.claude_beat, stop), daemon=True)
     if args.claude_records:
         churn.start()
     idle = Client(port)

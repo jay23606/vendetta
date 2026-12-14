@@ -18,6 +18,7 @@ fn server() -> (tempfile::TempDir, Server) {
 #[test]
 fn heartbeats_do_not_count_as_status_changes() {
     let directory = vendetta_layers_testing::tempdir().unwrap();
+    let folders = [directory.path().to_path_buf()];
     let path = directory.path().join("claude-native-1-1-2-2.json");
     let write = |state: &str, heartbeat: i64| {
         fs::write(
@@ -28,45 +29,139 @@ fn heartbeats_do_not_count_as_status_changes() {
         )
         .unwrap();
     };
+    let mut read = Read::new();
     write("idle", 10);
-    let idle = status_stamp(directory.path());
-    write("idle", 20);
-    assert_eq!(status_stamp(directory.path()), idle);
-    write("running", 30);
-    assert_ne!(status_stamp(directory.path()), idle);
+    let idle = status_stamp(&mut read, &folders);
+    write("idle", 200);
+    assert_eq!(status_stamp(&mut read, &folders), idle);
+    write("running", 300);
+    assert_ne!(status_stamp(&mut read, &folders), idle);
 }
 
 #[test]
 fn a_status_stamp_from_the_records_written_matches_a_full_read() {
-    let directory = vendetta_layers_testing::tempdir().unwrap();
-    let write = |name: &str, state: &str, heartbeat: i64| {
+    // Hooks' records in the state root, native bridges' in memory.
+    let state = vendetta_layers_testing::tempdir().unwrap();
+    let memory = vendetta_layers_testing::tempdir().unwrap();
+    let folders = [state.path().to_path_buf(), memory.path().to_path_buf()];
+    let mut read = Read::new();
+    let write = |path: &Path, state: &str, heartbeat: i64| {
         fs::write(
-            directory.path().join(name),
+            path,
             json!({"provider":"omp","pid":1,"process_start":"1","session_id":"s",
                        "state":state,"detail":"d","updated_ms":5,"heartbeat_ms":heartbeat})
             .to_string(),
         )
         .unwrap();
     };
-    let names = |list: &[&str]| list.iter().map(std::ffi::OsString::from).collect();
-    write("1.json", "idle", 1);
-    write("2.json", "idle", 1);
-    fs::write(directory.path().join("projects.json"), "[]").unwrap();
-    let idle = status_stamp(directory.path());
+    let (one, two, three) = (
+        memory.path().join("1.json"),
+        state.path().join("2.json"),
+        memory.path().join("3.json"),
+    );
+    let paths = |list: &[&PathBuf]| list.iter().map(|path| path.to_path_buf()).collect();
+    write(&one, "idle", 1);
+    write(&two, "idle", 1);
+    fs::write(state.path().join("projects.json"), "[]").unwrap();
+    let idle = status_stamp(&mut read, &folders);
     // A heartbeat alone: the same stamp.
-    write("1.json", "idle", 2);
-    assert_eq!(status_stamp_of(directory.path(), &names(&["1.json"])), idle);
+    write(&one, "idle", 20);
+    assert_eq!(status_stamp_of(&mut read, &paths(&[&one])), idle);
     // A turn starts: what a full read finds.
-    write("1.json", "running", 3);
-    let running = status_stamp_of(directory.path(), &names(&["1.json"]));
+    write(&one, "running", 30);
+    let running = status_stamp_of(&mut read, &paths(&[&one]));
     assert_ne!(running, idle);
-    assert_eq!(status_stamp(directory.path()), running);
+    assert_eq!(status_stamp(&mut read, &folders), running);
     // A record removed, and one added.
-    fs::remove_file(directory.path().join("2.json")).unwrap();
-    write("3.json", "idle", 1);
-    let after = status_stamp_of(directory.path(), &names(&["2.json", "3.json"]));
+    fs::remove_file(&two).unwrap();
+    write(&three, "idle", 1);
+    let after = status_stamp_of(&mut read, &paths(&[&two, &three]));
     assert_ne!(after, running);
-    assert_eq!(status_stamp(directory.path()), after);
+    assert_eq!(status_stamp(&mut read, &folders), after);
+}
+
+#[test]
+fn a_heartbeat_between_agent_scans_reads_only_the_record_written() {
+    use vendetta_base::file_wake::Written;
+    vendetta_protocol::keep_state_private().unwrap();
+    let records = vendetta_protocol::records_directory();
+    assert_ne!(records, vendetta_protocol::state_directory());
+    assert!(vendetta_agents::agents::hooks::directories().contains(&records));
+    let mut observed = Observed::default();
+    let write = |name: &str, state: &str, heartbeat: i64| {
+        let path = records.join(name);
+        fs::write(
+            &path,
+            json!({"provider":"omp","pid":1,"process_start":"1","session_id":"s",
+                       "state":state,"detail":"d","updated_ms":5,"heartbeat_ms":heartbeat})
+            .to_string(),
+        )
+        .unwrap();
+        path
+    };
+    let beating = write("scan-beat-1.json", "idle", 1);
+    let quiet = write("scan-beat-2.json", "idle", 1);
+    let idle = tick_statuses(&mut observed, Some(&Written::default()), false);
+    observed.statuses = Some(idle);
+    // A record the wake did not name is not read between agent scans: no
+    // folder is listed for a heartbeat.
+    write("scan-beat-2.json", "running", 2);
+    let beat = Written {
+        paths: [beating.clone()].into(),
+        lost: false,
+    };
+    write("scan-beat-1.json", "idle", 2);
+    assert_eq!(tick_statuses(&mut observed, Some(&beat), false), idle);
+    // Lost events, or an agent scan due, list every folder.
+    let running = tick_statuses(&mut observed, None, false);
+    assert_ne!(running, idle);
+    observed.statuses = Some(running);
+    write("scan-beat-2.json", "idle", 3);
+    assert_ne!(tick_statuses(&mut observed, Some(&beat), true), running);
+    let _ = fs::remove_file(beating);
+    let _ = fs::remove_file(quiet);
+}
+
+#[test]
+fn a_heartbeat_event_does_not_trigger_a_full_rescan() {
+    use vendetta_base::file_wake::Written;
+    vendetta_layers_testing::serve();
+    vendetta_protocol::keep_state_private().unwrap();
+    let records = vendetta_protocol::records_directory();
+    let path = records.join("claude-native-1-1-2-2.json");
+    let write = |state: &str, heartbeat: i64| {
+        fs::write(
+            &path,
+            json!({"provider":"claude","pid":1,"process_start":"1","session_id":"s",
+                       "state":state,"detail":"claude-native-idle","updated_ms":5,"heartbeat_ms":heartbeat})
+            .to_string(),
+        )
+        .unwrap();
+    };
+    write("idle", 10);
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let host =
+        vendetta_agents::terminals::terminal::open(Some(dir.path().join("no-tmux"))).unwrap();
+    let mut control = Control::new(host.clone());
+    let mut observed = Observed::default();
+    observed.statuses = Some(status_stamp(
+        &mut observed.status_records,
+        &vendetta_agents::agents::hooks::directories(),
+    ));
+    let before_scans = crate::control::methods::scan_generation_for_test();
+    write("idle", 200);
+    let beat = Written {
+        paths: [path.clone()].into(),
+        lost: false,
+    };
+    let events = status_events(&mut control, host.as_ref(), &mut observed, Some(&beat));
+    assert!(events.is_empty(), "heartbeat emitted events: {events:?}");
+    assert_eq!(
+        crate::control::methods::scan_generation_for_test(),
+        before_scans
+    );
+    assert!(control.scanned_processes().is_none());
+    let _ = fs::remove_file(path);
 }
 
 #[test]

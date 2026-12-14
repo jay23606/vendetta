@@ -409,6 +409,8 @@ struct Host {
     /// The record last written, its heartbeat left out, and when: a poll that
     /// changes only the heartbeat writes it again after [`BEAT`].
     written: Option<(Vec<u8>, Instant)>,
+    /// The last write of the record failed, its failure noted once.
+    unwritten: bool,
     /// The persisted observation and when it last changed.
     observed: Option<Observed>,
     /// The session's slash commands, as the Mod last sent them.
@@ -528,7 +530,11 @@ fn carried(records: &[(PathBuf, bool)], root: u32, start: &str) -> Option<Observ
         })
 }
 
-/// Removes the records of this root's helpers that are gone; bounded to one root.
+/// The records earlier helpers of the root left in `records`.
+fn earlier(records: &Path, root: u32, start: &str, own: &Path) -> Vec<(PathBuf, bool)> {
+    earlier_records(records, ID, root, start, own)
+}
+
 fn prune(records: &[(PathBuf, bool)]) {
     for (path, gone) in records {
         if *gone {
@@ -546,6 +552,40 @@ fn valid_session(session: &str) -> bool {
 fn valid_cwd(cwd: &str) -> bool {
     cwd.len() <= 4096 && Path::new(cwd).is_absolute() && !cwd.contains('\0')
 }
+/// Writes `bytes` to the record at `path` whole, through a temporary of
+/// this process's and this write's own (one a crash left never blocks it),
+/// remade with its folder when that went; the record's metadata.
+fn store(path: &Path, bytes: &[u8]) -> Result<fs::Metadata> {
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let temporary = path.with_extension(format!(
+        "{}.{}.tmp",
+        std::process::id(),
+        WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let open = || {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+    };
+    let mut file = match open() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            private_dir(path.parent().context("Native record without a folder")?)?;
+            open()?
+        }
+        opened => opened?,
+    };
+    let written = file
+        .write_all(bytes)
+        .and_then(|()| file.metadata())
+        .and_then(|meta| fs::rename(&temporary, path).map(|()| meta));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    Ok(written?)
+}
+
 fn private_dir(path: &Path) -> Result<()> {
     ensure!(path.is_absolute(), "Private directory must be absolute");
     let mut current = PathBuf::new();
@@ -1254,14 +1294,31 @@ impl Host {
             known,
             replaced,
         };
-        match (self.hook_inode, fs::symlink_metadata(&self.hook)) {
-            (None, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => (),
+        let missing = match (self.hook_inode, fs::symlink_metadata(&self.hook)) {
+            (None, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => false,
+            (Some(_), Err(e)) if e.kind() == std::io::ErrorKind::NotFound => true,
             (Some((dev, ino)), Ok(meta))
                 if meta.is_file()
                     && meta.uid() == uid()
                     && meta.dev() == dev
-                    && meta.ino() == ino => {}
-            _ => bail!("Native marker ownership changed"),
+                    && meta.ino() == ino =>
+            {
+                false
+            }
+            (_, Ok(_)) => bail!("Native marker ownership changed"),
+            (_, Err(error)) => {
+                if !std::mem::replace(&mut self.unwritten, true) {
+                    native::record_failure(
+                        &vendetta_protocol::state_directory(),
+                        ID,
+                        &format!("Native record not written: {error:#}"),
+                    );
+                }
+                return Ok(());
+            }
+        };
+        if missing {
+            self.hook_inode = None;
         }
         let quiet = {
             let mut value = serde_json::to_value(&record)?;
@@ -1269,6 +1326,7 @@ impl Host {
             serde_json::to_vec(&value)?
         };
         if !replaced
+            && !missing
             && self
                 .written
                 .as_ref()
@@ -1276,22 +1334,25 @@ impl Host {
         {
             return Ok(());
         }
-        // This process's and this write's own: a temporary a crash left
-        // behind never blocks the marker.
-        static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let temporary = self.hook.with_extension(format!(
-            "{}.{}.tmp",
-            std::process::id(),
-            WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.write_all(&serde_json::to_vec(&record)?)?;
-        let meta = file.metadata()?;
-        fs::rename(temporary, &self.hook)?;
+        // A record that cannot be written (its folder gone, the disk full)
+        // goes stale, so the worker reads unknown; the helper serves on and
+        // writes it again at the next poll.
+        let meta = match store(&self.hook, &serde_json::to_vec(&record)?) {
+            Ok(meta) => {
+                self.unwritten = false;
+                meta
+            }
+            Err(error) => {
+                if !std::mem::replace(&mut self.unwritten, true) {
+                    native::record_failure(
+                        &vendetta_protocol::state_directory(),
+                        ID,
+                        &format!("Native record not written: {error:#}"),
+                    );
+                }
+                return Ok(());
+            }
+        };
         self.hook_inode = Some((meta.dev(), meta.ino()));
         self.written = Some((quiet, Instant::now()));
         if state != State::Unknown || self.observed.is_none() {
@@ -1891,8 +1952,10 @@ pub(crate) fn run() -> Result<()> {
     );
     let directory = native::directory()?;
     private_dir(&directory)?;
-    let hooks = vendetta_protocol::state_directory();
-    private_dir(&hooks)?;
+    // Rewritten each beat, so in memory; one the folder refuses is written
+    // as the folder allows ([`store`]), the session unknown meanwhile.
+    let records = vendetta_protocol::records_directory();
+    let _ = private_dir(&records);
     let helper_start = vendetta_protocol::process::process_start(std::process::id());
     ensure!(!helper_start.is_empty(), "Missing helper lifetime");
     let control = Socket::bind(
@@ -1922,13 +1985,14 @@ pub(crate) fn run() -> Result<()> {
         healthy: None,
         pending: None,
         settled: None,
-        hook: hooks.join(format!(
+        hook: records.join(format!(
             "{}{}-{helper_start}.json",
             native::record_prefix(ID, root, &start),
             std::process::id()
         )),
         hook_inode: None,
         written: None,
+        unwritten: false,
         observed: None,
         commands: None,
         deliveries: VecDeque::new(),
@@ -1936,19 +2000,19 @@ pub(crate) fn run() -> Result<()> {
         shells: Vec::new(),
         policy_wait: None,
     };
-    let earlier = earlier_records(&hooks, ID, root, &start, &host.hook);
-    host.observed = carried(&earlier, root, &start);
+    let prior = earlier(&records, root, &start, &host.hook);
+    host.observed = carried(&prior, root, &start);
     host.persist()?;
     // The state a replaced helper left reads until this one's Mod reports;
     // the next prune takes it.
     let now = chrono::Utc::now().timestamp_millis();
     let handing_over =
         |path: &Path| NativeRecord::read(path).is_some_and(|record| record.handing_over(now));
-    let earlier: Vec<_> = earlier
+    let stale_earlier: Vec<_> = prior
         .into_iter()
         .filter(|(path, _)| !handing_over(path))
         .collect();
-    prune(&earlier);
+    prune(&stale_earlier);
     let prune_every = vendetta_protocol::timer("CLAUDE_PRUNE", PRUNE_EVERY);
     let mut prune_deadline = Instant::now() + prune_every;
     // A session named at launch keeps its name; the mod never retitles it.
@@ -1981,7 +2045,7 @@ pub(crate) fn run() -> Result<()> {
             }
             // A helper this one replaced may still have been exiting at start.
             if Instant::now() >= prune_deadline {
-                prune(&earlier_records(&hooks, ID, root, &start, &host.hook));
+                prune(&earlier(&records, root, &start, &host.hook));
                 prune_deadline = Instant::now() + prune_every;
             }
         }

@@ -222,7 +222,7 @@ def main():
         # The deploy, in install.sh's order: the harness's binary, each helper
         # it runs restarting on it; the Mod, which Claude reloads at once in the
         # idle session; then `vendetta`.
-        helpers = lambda: set((root / 'state/vendetta').glob('claude-native-*.json'))
+        helpers = lambda: set(owned_worker.native_records(env).glob('claude-native-*.json'))
 
         def replace(binary):
             fresh = binary.with_name(binary.name + '.new')
@@ -310,7 +310,7 @@ def main():
         print('PASS every session takes prompts after the deploy, untouched')
 
         # The idle session's own helpers: their records name its Claude's PID.
-        own = lambda: set((root / 'state/vendetta').glob(f'claude-native-{pids["idle"]}-*.json'))
+        own = lambda: set(owned_worker.native_records(env).glob(f'claude-native-{pids["idle"]}-*.json'))
         idle = lambda: (agent := agents()['idle']) and agent['state'] == 'idle' and agent
 
         # A Mod rewritten mid-turn reloads once the turn ends; the session takes input.
