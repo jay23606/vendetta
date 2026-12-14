@@ -573,6 +573,15 @@ def main():
             assert control.call('team', {'manager': manager})['choices'] == launched['choices']
             wait_for(lambda: 'The new manager has its brief.' in screen(), 'the manager was not briefed',
                      timeout=45)
+            # Its process key still names it once its conversation does, also on a
+            # connection that never listed it: a slow start lists it under the first.
+            named = wait_for(lambda: next((agent for agent in control.call('list_agents')['agents']
+                                           if agent['conversation_key'] != agent['process_key']
+                                           and manager in (agent['conversation_key'], agent['process_key'])),
+                                          None), 'the new manager was not named')
+            fresh = owned_worker.Control(ENV, 'teams-fresh', drain)
+            assert fresh.call('team', {'manager': named['process_key']})['choices'] == launched['choices']
+            fresh.close()
             print('PASS a new manager starts with the team model and effort chosen in its dialog')
 
             # E on the manager changes them, provider by provider, through the worker.

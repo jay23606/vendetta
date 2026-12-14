@@ -2183,12 +2183,22 @@ impl Control {
 
     /// A manager's team as `vendetta agent team` shows it.
     fn team(&mut self, manager: &str) -> Result<vendetta_protocol::rpc::teams::TeamView> {
-        let teams = vendetta_agents::agents::teams::current();
+        let mut teams = vendetta_agents::agents::teams::current();
         // A process key its team moved on from, once the provider named the
-        // conversation, still names the same manager.
-        let current = (!teams.is_manager(manager))
-            .then(|| self.conversation_of_process(manager, |key| teams.is_manager(key)))
-            .flatten();
+        // conversation, still names the same manager. This connection may
+        // have listed the agent only before it was named: a listing now
+        // names it, and renames a team still under its process key.
+        let mut current = None;
+        if !teams.is_manager(manager) && vendetta_protocol::process_identity(manager).is_some() {
+            current = self.conversation_of_process(manager, |key| teams.is_manager(key));
+            if current.is_none() && !self.is_sandboxes_only() {
+                self.call("list_agents", json!({}))?;
+                teams = vendetta_agents::agents::teams::current();
+                current = (!teams.is_manager(manager))
+                    .then(|| self.conversation_of_process(manager, |key| teams.is_manager(key)))
+                    .flatten();
+            }
+        }
         let manager = current.as_deref().unwrap_or(manager);
         ensure!(teams.is_manager(manager), "That agent manages no team");
         let members = teams.members(manager).to_vec();
