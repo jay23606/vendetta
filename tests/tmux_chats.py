@@ -111,6 +111,8 @@ temp = pathlib.Path({temp!r})
 pid = os.getpid()
 start = pathlib.Path(f"/proc/{{pid}}/stat").read_text().rsplit(")", 1)[1].split()[19]
 session = "fake-" + str(pid)
+# Raw before it says it is ready: going raw drops whatever was typed before it.
+tty.setraw(0)
 hook_path = pathlib.Path({hooks!r}) / (str(pid) + ".json")
 record = dict(provider="omp", pid=pid, process_start=start, session_id=session,
               state="idle", detail="Fixture ready", updated_ms=int(time.time() * 1000))
@@ -149,7 +151,6 @@ def says():
         time.sleep(.05)
 threading.Thread(target=says, daemon=True).start()
 (temp / ("pid-" + os.path.basename(os.getcwd()))).write_text(str(pid))
-tty.setraw(0)
 os.write(1, b"\\x1b[2J\\x1b[?2004h\\x1b[HFIXTURE READY")
 pending = b""
 with open(temp / ("input-" + str(pid)), "ab", buffering=0) as log:

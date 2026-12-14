@@ -58,6 +58,9 @@ hook = dict(provider="omp", pid=pid, process_start=start,
             session_id=kept.read_text() if kept.exists() else "relay-" + str(pid),
             state="idle", detail="Fixture ready", question_pending=False)
 path = pathlib.Path({hooks!r}) / (str(pid) + ".json")
+# Raw before it says it is ready: going raw drops whatever was typed before it.
+tty.setraw(0)
+log = open(temp / ("input-" + pane), "ab", buffering=0)
 def publish(**changes):
     hook.update(changes, updated_ms=int(time.time() * 1000))
     path.with_suffix(".tmp").write_text(json.dumps(hook))
@@ -82,8 +85,7 @@ def commands():
                 stdout=done.stdout, stderr=done.stderr)))
         time.sleep(.05)
 threading.Thread(target=commands, daemon=True).start()
-tty.setraw(0)
-with open(temp / ("input-" + pane), "ab", buffering=0) as log:
+with log:
     os.write(1, b"\\x1b[2J\\x1b[?2004h\\x1b[HFIXTURE READY")
     while True:
         data = os.read(0, 4096)
