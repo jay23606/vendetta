@@ -136,6 +136,22 @@ fn a_process_hiding_its_environment_goes_by_its_parents() {
     let _ = environment(&parent);
     assert_eq!(vendetta_protocol::process::environment(hidden.id()), None);
     assert!(internal(&reported_environment(hidden.id(), &table)));
+    // A harness plugin's own environment names nothing: what it starts is ours all the same.
+    let mut plugin = idler(dir.path(), None).spawn().unwrap();
+    let table = HashMap::from([
+        (hidden.id(), (plugin.id(), "agy".to_owned())),
+        (plugin.id(), (1, "vendetta-harnes".to_owned())),
+    ]);
+    let _ = environment(&plugin);
+    assert!(internal(&reported_environment(hidden.id(), &table)));
+    // Under anything else, it goes by that process's environment.
+    let table = HashMap::from([
+        (hidden.id(), (plugin.id(), "agy".to_owned())),
+        (plugin.id(), (1, "bash".to_owned())),
+    ]);
+    assert!(!internal(&reported_environment(hidden.id(), &table)));
+    let _ = plugin.kill();
+    let _ = plugin.wait();
     for child in [&mut parent, &mut hidden] {
         let _ = child.kill();
         let _ = child.wait();

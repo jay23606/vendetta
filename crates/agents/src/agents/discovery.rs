@@ -220,18 +220,34 @@ fn foreign() -> &'static std::sync::Mutex<HashMap<u32, (String, String)>> {
 }
 
 /// `pid`'s environment, or where it hides its own (made undumpable, as
-/// agy's helpers are) its nearest ancestor's in `processes`: one the worker's
-/// harness plugin started is Vendetta's own, as the plugin's says.
+/// agy's helpers are) its nearest ancestor's in `processes`. One that hides
+/// it is Vendetta's own when a Vendetta process started it (a harness
+/// plugin's probe, whose own environment says so unseen) or it runs in
+/// Vendetta's jobs slice.
 fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u8> {
-    std::iter::successors(Some(pid), |at| {
-        processes
-            .get(at)
-            .map(|(parent, _)| *parent)
-            .filter(|parent| *parent > 1)
+    if let Some(environment) = vendetta_protocol::process::environment(pid) {
+        return environment;
+    }
+    let ours = format!("{INTERNAL_ENV}=1").into_bytes();
+    if std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+        .is_ok_and(|cgroup| cgroup.contains("/vendetta-jobs.slice/"))
+    {
+        return ours;
+    }
+    let ancestors = std::iter::successors(processes.get(&pid).map(|(parent, _)| *parent), |at| {
+        processes.get(at).map(|(parent, _)| *parent)
     })
-    .take(8)
-    .find_map(vendetta_protocol::process::environment)
-    .unwrap_or_default()
+    .take_while(|parent| *parent > 1)
+    .take(8);
+    for ancestor in ancestors {
+        if let Some(environment) = vendetta_protocol::process::environment(ancestor) {
+            let vendetta = processes
+                .get(&ancestor)
+                .is_some_and(|(_, name)| name.starts_with("vendetta"));
+            return if vendetta { ours } else { environment };
+        }
+    }
+    Vec::new()
 }
 
 /// Whether a process's environment names another Vendetta state directory
