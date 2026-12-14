@@ -46,9 +46,14 @@ test("shows the overview at home and opens what it lists", async () => {
 
 test("acts on an agent from its card's menu as from its chat row", async () => {
   const { user } = await openApp();
-  // A right click offers its chat, its terminal, Restart, and Stop, which stops it after confirming.
+  // A right click offers its chat actions (including Open chat, View terminal, Mute, Pin, Rename, Restart agent, Stop agent, Open project).
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => overview().getByRole("group", { name: "Web client parity" })) });
-  await waitFor(() => expect(screen.getAllByRole("menuitem").map((el) => el.textContent?.trim())).toEqual(["Open chat", "View terminal", "Restart agent", "Stop agent"]));
+  await waitFor(() => {
+    const names = screen.getAllByRole("menuitem").map((el) => el.textContent?.trim());
+    for (const label of ["Open chat", "Interrupt", "Pin", "Mute", "Rename", "View terminal", "Restart agent", "Stop agent", "Open project"]) {
+      expect(names).toContain(label);
+    }
+  });
   await user.click(screen.getByRole("menuitem", { name: "Stop agent" }));
   await user.click(await waitFor(() => within(screen.getByRole("dialog")).getByRole("button", { name: "Stop agent" })));
   // It ended today.
@@ -68,13 +73,15 @@ test("opens the overview on a phone, where home is the chat list", async () => {
 test("shows an agent still starting with a loader in its row, chat, history, and its overview card", async () => {
   const { user } = await openApp();
   const starting = await waitFor(() => row("Resumed audit"));
-  await waitFor(() => expect(starting.querySelector(".state-dot.is-starting")).not.toBeNull());
+  await waitFor(() => expect(starting.querySelector(".q-mark__ring.is-starting")).not.toBeNull());
+  // Resumed audit is muted: reveal muted cards on the Overview first.
+  await user.click(await waitFor(() => within(overview().getByRole("radiogroup", { name: "Hide muted or Show muted" })).getByRole("radio", { name: "Show muted" })));
   await waitFor(() => expect(overview().getByRole("group", { name: "Resumed audit" }).querySelector(".dash-card__head .state-dot.is-starting")).not.toBeNull());
   await user.click(starting.querySelector<HTMLElement>(".row__link") ?? starting);
   const chatEl = await screen.findByRole("main", { name: "Resumed audit" });
   const status = () => chatEl.querySelector(".chat__title p");
   await waitFor(() => expect(status()).toHaveTextContent("Starting…"));
-  expect(status()?.querySelector(".state-dot.is-starting")).not.toBeNull();
+  expect(chatEl.querySelector(".chat__head .q-mark__ring.is-starting")).not.toBeNull();
   // Its transcript is still on its way, so the chat does not read as empty.
   expect(within(chatEl).getByRole("heading", { name: "Starting…" })).toBeInTheDocument();
   expect(within(chatEl).queryByText("No messages yet")).toBeNull();
@@ -127,10 +134,10 @@ test("shows a resumed conversation starting in history and its chat before Vende
   expect(history("Product photos")?.querySelector(".row__bottom .state-dot.is-starting")).not.toBeNull();
   await showChats(user);
   // Its dot says it is starting.
-  await waitFor(() => expect(row("Product photos").querySelector(".state-dot.is-starting")).not.toBeNull());
+  await waitFor(() => expect(row("Product photos").querySelector(".q-mark__ring.is-starting")).not.toBeNull());
   await waitFor(() => expect(toast()).toHaveTextContent("Resuming Product photos"));
   // The agent comes up in the same chat.
-  await waitFor(() => expect(row("Product photos").querySelector(".state-dot.is-starting")).toBeNull(), { timeout: 10_000 });
+  await waitFor(() => expect(row("Product photos").querySelector(".q-mark__ring.is-starting")).toBeNull(), { timeout: 10_000 });
 });
 
 test("shows a conversation resumed from the overview as starting until it runs", async () => {
@@ -142,7 +149,10 @@ test("shows a conversation resumed from the overview as starting until it runs",
   await user.click(await waitFor(() => within(screen.getByRole("dialog")).getByRole("button", { name: "Resume" })));
   await waitFor(() => expect(coach().querySelector(".state-dot.is-starting")).not.toBeNull());
   // Starting, it offers no Resume again.
-  expect(within(coach()).queryByRole("button", { name: "Actions for Personal coach" })).toBeNull();
+  await user.click(within(coach()).getByRole("button", { name: "Actions for Personal coach" }));
+  await screen.findByRole("menu");
+  expect(screen.queryByRole("menuitem", { name: "Resume" })).toBeNull();
+  await user.keyboard("{Escape}");
   await showHistory(user);
   await waitFor(() => expect(history("Personal coach")?.querySelector(".row__state")).toHaveTextContent(/^Starting…$/));
   // Once it runs, it is no longer an ended conversation, and it has its chat.

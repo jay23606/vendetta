@@ -62,6 +62,70 @@ test.describe("desktop", () => {
     await expect(lane(page, "Ended today").getByRole("group", { name: "Checkout copy" })).toBeVisible();
   });
 
+  test("sorts by last reply newest first, defaults to Hide muted, manages inline, and opens Projects", async ({ page }) => {
+    await fetch(`${MOCK}/reset`);
+    await open(page, "#/");
+    const readyTitles = () => lane(page, "Ready").locator(".dash-card__title").allTextContents();
+
+    // Hide muted is selected by default; Resumed audit is hidden.
+    const mutedToggle = dash(page).getByRole("radiogroup", { name: "Hide muted or Show muted" });
+    await expect(mutedToggle.getByRole("radio", { name: "Hide muted" })).toHaveAttribute("aria-checked", "true");
+    await expect(dash(page).getByRole("group", { name: "Resumed audit" })).toHaveCount(0);
+
+    // Sort stability & reply ordering: Product photos receives newest reply, Checkout copy gets todo update (doesn't jump), then newer reply (jumps to top).
+    await fetch(`${MOCK}/say?topic=t4&text=${encodeURIComponent("Older finished reply")}`);
+    await page.waitForTimeout(20);
+    await fetch(`${MOCK}/say?topic=t5&text=${encodeURIComponent("Longer reply about product photos: resized every hero shot, compressed thumbnails, and uploaded all variants cleanly.")}`);
+    await expect.poll(async () => {
+      const titles = await readyTitles();
+      return titles.indexOf("Product photos") < titles.indexOf("Checkout copy");
+    }).toBe(true);
+    await fetch(`${MOCK}/todo?topic=t4&done=1&total=2`);
+    await expect(lane(page, "Ready").getByRole("group", { name: "Checkout copy" }).locator(".dash-todo")).toHaveText("1/2");
+    expect((await readyTitles()).indexOf("Product photos")).toBeLessThan((await readyTitles()).indexOf("Checkout copy"));
+    await page.waitForTimeout(20);
+    await fetch(`${MOCK}/say?topic=t4&text=${encodeURIComponent("Latest reply from Checkout copy")}`);
+    await expect.poll(async () => (await readyTitles())[0]).toBe("Checkout copy");
+
+    if (SHOTS) {
+      await settled(page);
+      await page.screenshot({ path: `${SHOTS}/web-overview-desktop.png` });
+    }
+
+    // Inline reply expand + inline composer on Product photos.
+    const photos = lane(page, "Ready").getByRole("group", { name: "Product photos" });
+    await photos.getByRole("button", { name: "Read more" }).click();
+    await expect(photos.locator(".dash-card__line")).toHaveClass(/is-expanded/);
+    await photos.getByRole("button", { name: "Reply to Product photos" }).click();
+    await photos.getByRole("textbox", { name: "Message to Product photos" }).fill("Looks great, wrap up");
+    await photos.getByRole("button", { name: "Send" }).click();
+    await expect(photos.getByRole("textbox", { name: "Message to Product photos" })).toHaveCount(0);
+
+    // Pin & Mute from card menu + persist Show muted across reload.
+    await lane(page, "Ready").getByRole("group", { name: "Checkout copy" }).getByRole("button", { name: "Actions for Checkout copy" }).click();
+    await page.getByRole("menuitem", { name: "Pin" }).click();
+    await expect(lane(page, "Ready").getByRole("group", { name: "Checkout copy" }).locator('[aria-label="Pinned"]')).toBeVisible();
+
+    await mutedToggle.getByRole("radio", { name: "Show muted" }).click();
+    await expect(dash(page).getByRole("group", { name: "Resumed audit" })).toBeVisible();
+    if (SHOTS) {
+      await settled(page);
+      await page.screenshot({ path: `${SHOTS}/web-overview-muted-shown.png` });
+    }
+    await page.reload();
+    await expect(dash(page).getByRole("radiogroup", { name: "Hide muted or Show muted" }).getByRole("radio", { name: "Show muted" })).toHaveAttribute("aria-checked", "true");
+    await expect(dash(page).getByRole("group", { name: "Resumed audit" })).toBeVisible();
+
+    // Open Projects subpage & pin a project.
+    await dash(page).getByRole("button", { name: "Projects" }).first().click();
+    const projects = page.getByRole("main", { name: "Projects" });
+    await expect(projects.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
+    await projects.getByRole("button", { name: "Actions for acme-art.shop" }).click();
+    await page.getByRole("menuitem", { name: "Pin project" }).click();
+    await expect(projects.getByRole("button", { name: /^acme-art\.shop / })).toContainText("Pinned");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/web-projects-desktop.png` });
+  });
+
 });
 
 test.describe("many agents", () => {

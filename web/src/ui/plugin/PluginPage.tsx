@@ -209,6 +209,14 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, settings = f
 
   const bar = page ? filterBarOf(page) : undefined;
   const facets = useMemo(() => facetsOf(bar?.facets), [bar]);
+  useEffect(() => {
+    if (!bar) return;
+    const known = new Set(facets.map((f) => f.id));
+    setFilter((current) => {
+      const kept = Object.entries(current.facets).filter(([id]) => known.has(id));
+      return kept.length === Object.keys(current.facets).length ? current : { ...current, facets: Object.fromEntries(kept) };
+    });
+  }, [bar, facets]);
   const lanesKey = page ? lanesOf(page, narrow) : undefined;
   const base = { plugin, pageId, narrow, vis, filter, answered } as const;
   const lanes = useMemo<LaneCards[]>(() => {
@@ -1372,8 +1380,12 @@ function ListNode({ node }: { node: UiNode }) {
 
 const actionsOf = (node: UiNode): CardAction[] =>
   (Array.isArray(node.actions) ? node.actions : []).flatMap((a, item): CardAction[] => {
-    const on = a && typeof a === "object" ? knownOn((a as Record<string, unknown>).on) : undefined;
-    return on && typeof a.label === "string" ? [{ label: a.label, icon: a.icon && typeof a.icon === "object" ? a.icon : typeof a.icon === "string" ? { symbol: a.icon } : undefined, on, item, ...(typeof a.aria === "string" ? { aria: a.aria } : {}) }] : [];
+    const raw = a && typeof a === "object" ? (a as Record<string, unknown>) : undefined;
+    const on = raw ? knownOn(raw.on) : undefined;
+    const ask = raw ? askOf(raw.ask) : undefined;
+    return on && typeof a.label === "string"
+      ? [{ label: a.label, icon: a.icon && typeof a.icon === "object" ? a.icon : typeof a.icon === "string" ? { symbol: a.icon } : undefined, on, ...(ask ? { ask } : {}), item, ...(typeof a.aria === "string" ? { aria: a.aria } : {}) }]
+      : [];
   });
 
 /**
@@ -1387,7 +1399,9 @@ function AgentNode({ k, node, path = k, above }: { k: string; node: UiNode; path
   const place = useContext(Place);
   const agent = node.agent as OverviewAgent | undefined;
   const actions = useMemo(() => actionsOf(node), [node]);
-  const onAction = useCallback((a: CardAction) => c.follow(a.on, k, a.item), [c.follow, k]);
+  const [asking, setAsking] = useState<{ ask: UiAsk; label: string; item: number }>();
+  const onAction = useCallback((a: CardAction) => (a.ask ? setAsking({ ask: a.ask, label: a.label, item: a.item }) : c.follow(a.on, k, a.item)), [c.follow, k]);
+  const onNewAgent = useCallback((project: string) => c.follow({ navigate: { new_agent: { project } } }, k), [c.follow, k]);
   // An answer hides the agent's card wherever it draws.
   const onAnswered = useCallback(() => c.onAnswered(k), [c.onAnswered, k]);
   const tree = useId();
@@ -1396,7 +1410,12 @@ function AgentNode({ k, node, path = k, above }: { k: string; node: UiNode; path
   const members = teamOf(c.page, node).filter((m) => !on.has(m) && shown(c, m) && !c.answered.has(m));
   const counts = c.vis.trees?.[k];
   const open = members.length > 0 && c.trees.has(k);
-  const card = <AgentCard agent={agent} cardKey={path} lane={place.lane} answers={node.answers === true} actions={actions} focused={c.focused === path} onFocus={c.onFocus} onConfirm={c.onConfirm} onAnswered={path === k ? c.onAnswered : onAnswered} onAction={onAction} />;
+  const card = (
+    <>
+      <AgentCard agent={agent} cardKey={path} lane={place.lane} answers={node.answers === true} actions={actions} focused={c.focused === path} onFocus={c.onFocus} onConfirm={c.onConfirm} onAnswered={path === k ? c.onAnswered : onAnswered} onAction={onAction} onNewAgent={onNewAgent} />
+      {asking && <AskDialog ask={asking.ask} title={asking.label} onClose={() => setAsking(undefined)} onChoose={(choice, fields) => c.follow(choice.on!, k, asking.item, choice.index, false, fields)} />}
+    </>
+  );
   // The disclosure shows while a member passes the filter.
   if (!members.length || !counts?.shown) return card;
   const words = treeWords(counts);

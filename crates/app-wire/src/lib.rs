@@ -3717,6 +3717,12 @@ pub struct OverviewAgent {
     /// The schedule that started this live agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
+    /// Muted chats are hidden in Overview unless "Show muted" is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
+    /// When this agent last replied or finished a turn, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reply_ms: Option<Millis>,
 }
 
 /// One message of an overview peek, as one plain paragraph.
