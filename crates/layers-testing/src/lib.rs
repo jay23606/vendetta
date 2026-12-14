@@ -24,6 +24,11 @@ pub const STRICT: &str = "strict";
 /// conversation only once it records one (`idle_until_recorded`, as agy) reach.
 pub const RECORDED: &str = "recorded";
 
+/// The harness the tests of what the worker does for a harness whose agents'
+/// status is the transcript each holds open (`transcript_status`, as Codex)
+/// reach: a `watched-*.jsonl` opening with `{"id"}`, then `{"state"}` records.
+pub const WATCHED: &str = "watched";
+
 /// Makes this a test process serving the fixture harnesses
 /// (`vendetta_base::harnesses::serve_in_process`). Every test that reaches a
 /// harness, tmux, or the plugins calls it first; later calls do nothing.
@@ -35,6 +40,7 @@ pub fn serve() {
             &Bridged,
             &Strict,
             &Recorded,
+            &Watched,
         ])
     });
 }
@@ -118,6 +124,51 @@ impl Plugin for Recorded {
             "detect": {"names": ["recorded-agent"]},
         }))
         .unwrap()
+    }
+}
+
+struct Watched;
+
+impl Plugin for Watched {
+    fn id(&self) -> &'static str {
+        WATCHED
+    }
+    fn declaration(&self) -> Declaration {
+        serde_json::from_value(serde_json::json!({
+            "id": WATCHED,
+            "name": "Watched",
+            "icon": {"glyph": "W", "fallback": "Watched", "color": "#456789"},
+            "capabilities": ["transcript_status"],
+            "detect": {"names": ["watched-agent"]},
+            "open_transcript_prefix": "watched-",
+        }))
+        .unwrap()
+    }
+    fn status_records(&self) -> Option<Box<dyn vendetta_harness::StatusRecords>> {
+        Some(Box::new(WatchedRecords(None)))
+    }
+}
+
+/// What a [`WATCHED`] transcript says of its agent so far.
+struct WatchedRecords(Option<vendetta_protocol::State>);
+
+impl vendetta_harness::StatusRecords for WatchedRecords {
+    fn header(&mut self, record: &serde_json::Value) -> Option<(String, bool)> {
+        Some((record["id"].as_str()?.to_owned(), true))
+    }
+    fn observe(&mut self, record: &serde_json::Value) {
+        if let Ok(state) = serde_json::from_value(record["state"].clone()) {
+            self.0 = Some(state);
+        }
+    }
+    fn status(&self) -> Option<vendetta_harness::Observed> {
+        Some(vendetta_harness::Observed {
+            state: self.0?,
+            question_pending: false,
+            detail: "Working".into(),
+            updated_ms: 1,
+            limit_resets_ms: None,
+        })
     }
 }
 
