@@ -1287,8 +1287,74 @@ fn refresh(context: &Sandboxes) -> Result<()> {
             }
         }
     }
+    let person = vendetta_base::settings::person::is_person();
+    if person && !old.is_empty() {
+        // A person's worker moves its running sandboxes itself once their
+        // agents are done (`updates`): waited for, bounded.
+        let within = vendetta_protocol::deadline("PERSON_IMAGE_WAIT", PERSON_IMAGE_WAIT);
+        println!(
+            "Waiting up to {} min for this worker to move {} onto the new image as their agents finish",
+            within.as_secs().div_ceil(60),
+            old.join(", ")
+        );
+        old = wait_moved(
+            old,
+            within,
+            vendetta_protocol::timer("PERSON_IMAGE_POLL", PERSON_IMAGE_POLL),
+            |names| {
+                names
+                    .iter()
+                    .filter(|name| !runs_current(context, &images, name))
+                    .cloned()
+                    .collect()
+            },
+        );
+    }
     super::updates::prune(context);
-    refreshed(&failed, &old, vendetta_base::settings::person::is_person())
+    refreshed(&failed, &old, person)
+}
+
+/// How long a person's refresh waits for their worker to move its running
+/// sandboxes onto the new image, and how often it looks.
+const PERSON_IMAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+const PERSON_IMAGE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `old` once `still_old` names none of them, or as it last named them after `within`.
+fn wait_moved(
+    mut old: Vec<String>,
+    within: std::time::Duration,
+    every: std::time::Duration,
+    mut still_old: impl FnMut(&[String]) -> Vec<String>,
+) -> Vec<String> {
+    let deadline = std::time::Instant::now() + within;
+    loop {
+        old = still_old(&old);
+        if old.is_empty() || std::time::Instant::now() >= deadline {
+            return old;
+        }
+        std::thread::sleep(
+            every.min(deadline.saturating_duration_since(std::time::Instant::now())),
+        );
+    }
+}
+
+/// Whether `name`'s container runs this install's image now; one gone or
+/// unreadable is not on an old one.
+fn runs_current(
+    context: &Sandboxes,
+    images: &std::collections::BTreeMap<String, (Sandboxes, Built)>,
+    name: &str,
+) -> bool {
+    let Ok(sandbox) = context.sandbox(name) else {
+        return true;
+    };
+    let Some((_, built)) = images.get(&image_runtime(&context.settings, &sandbox)) else {
+        return true;
+    };
+    match context.owned(&sandbox) {
+        Ok(Some(container)) => context.runs_built(&sandbox, &container, built),
+        Ok(None) | Err(_) => true,
+    }
 }
 
 /// How a refresh ends: failing for any sandbox not recreated, and on a
@@ -2826,6 +2892,30 @@ mod tests {
             || Ok(()),
         );
         assert_eq!(still.unwrap_err().to_string(), "refused");
+    }
+
+    #[test]
+    fn a_persons_refresh_waits_for_their_worker_to_move_its_sandboxes() {
+        use std::time::Duration;
+        let old = vec!["chats".to_owned(), "shop".to_owned()];
+        // Moved one at a time: done once neither is left.
+        let mut looks = 0;
+        let left = wait_moved(
+            old.clone(),
+            Duration::from_secs(5),
+            Duration::ZERO,
+            |names| {
+                looks += 1;
+                names.iter().skip(1).cloned().collect()
+            },
+        );
+        assert!(left.is_empty());
+        assert_eq!(looks, 2);
+        // Never moved: what is left once the wait is over.
+        let left = wait_moved(old.clone(), Duration::ZERO, Duration::ZERO, |names| {
+            names.to_vec()
+        });
+        assert_eq!(left, old);
     }
 
     #[test]
