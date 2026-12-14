@@ -58,9 +58,11 @@ function StateCounts({ summary, className, fit = false }: { summary?: ProjectSum
     const measure = () => {
       const style = getComputedStyle(parent);
       const gap = parseFloat(style.columnGap) || 0;
-      const siblings = [...parent.children].filter((el): el is HTMLElement => el !== own && el instanceof HTMLElement && el.offsetParent !== null);
+      // The fold's chevron is an SVG, with no offset sizes of its own.
+      const siblings = [...parent.children].filter((el) => el !== own && (el instanceof SVGElement || (el instanceof HTMLElement && el.offsetParent !== null)));
       // Each sibling at its whole width: a clipped name counts as unclipped.
-      const taken = siblings.reduce((sum, el) => sum + Math.max(el.scrollWidth, el.offsetWidth) + gap, 0) + gap;
+      const whole = (el: Element) => (el instanceof HTMLElement ? Math.max(el.scrollWidth, el.offsetWidth) : el.getBoundingClientRect().width);
+      const taken = siblings.reduce((sum, el) => sum + whole(el) + gap, 0) + gap;
       const room = parent.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - taken - (parseFloat(getComputedStyle(own).marginLeft) || 0);
       const cells = [...own.querySelectorAll<HTMLElement>("[data-state]")];
       const inner = parseFloat(getComputedStyle(own).columnGap) || 0;
