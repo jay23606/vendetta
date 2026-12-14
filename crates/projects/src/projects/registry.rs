@@ -256,11 +256,7 @@ fn file(
     now: i64,
 ) -> (bool, bool) {
     let mut changed = false;
-    if let Some((place, _)) = id
-        .strip_prefix("local:")
-        .and_then(|rest| rest.split_once(':'))
-        .filter(|(place, _)| sandbox_own(id, place))
-    {
+    if let Some(place) = vendetta_base::project_identity::sandbox_of(id) {
         changed |= take_over(saved, id, top, place, now);
     }
     let index = match saved.projects.iter().position(|record| record.id == id) {
@@ -320,15 +316,6 @@ fn file(
     (changed || stale, changed)
 }
 
-/// Whether `id` is sandbox `place`'s own project (`sandboxes::places::own_id`).
-fn sandbox_own(id: &str, place: &str) -> bool {
-    place != HOST
-        && id
-            .strip_prefix("local:")
-            .and_then(|rest| rest.strip_prefix(place))
-            .is_some_and(|rest| rest.starts_with(':'))
-}
-
 /// The records a sandbox of their own took over ([`take_over`]) though no
 /// folder here moved: one with no checkout anywhere whose own container
 /// (`placing::own_container`, the sandbox named after it) has its own
@@ -348,7 +335,9 @@ pub fn taken_over(
             }
             let sandbox = vendetta_protocol::sandbox_name(&record.name)?;
             let mut owners = records.iter().enumerate().filter(|(_, other)| {
-                other.id != record.id && !other.chats && sandbox_own(&other.id, &sandbox)
+                other.id != record.id
+                    && !other.chats
+                    && vendetta_base::project_identity::sandbox_own(&other.id, &sandbox)
             });
             let (owner, project) = owners.next()?;
             (owners.next().is_none() && !keeps(record, project)).then_some((index, owner))
@@ -424,12 +413,8 @@ fn take_over(saved: &mut Saved, id: &str, path: &str, place: &str, now: i64) -> 
 fn sandbox_names(records: &mut [ProjectRecord]) -> bool {
     let mut changed = false;
     for index in 0..records.len() {
-        let Some(place) = records[index]
-            .id
-            .strip_prefix("local:")
-            .and_then(|rest| rest.split_once(':'))
-            .map(|(place, _)| place.to_owned())
-            .filter(|place| place != HOST)
+        let Some(place) =
+            vendetta_base::project_identity::sandbox_of(&records[index].id).map(str::to_owned)
         else {
             continue;
         };
@@ -799,7 +784,7 @@ fn merge_from(
         if let Some(repo) = repo
             && let Some(own) = reported
                 .iter()
-                .find(|record| sandbox_own(&record.id, place))
+                .find(|record| vendetta_base::project_identity::sandbox_own(&record.id, place))
         {
             changed |= take_over(saved, &own.id, repo, place, now);
         }
@@ -871,7 +856,7 @@ fn merge_from(
         // on it of any other project runs here again.
         for known in &mut saved.projects {
             if known.default_place == place
-                && !sandbox_own(&known.id, place)
+                && !vendetta_base::project_identity::sandbox_own(&known.id, place)
                 && !known
                     .checkouts
                     .iter()
