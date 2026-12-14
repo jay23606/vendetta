@@ -188,7 +188,7 @@ project already has it, which the refusal names.
 | `vendetta sandbox image build` | Gets [this install's image](#the-image). |
 | `vendetta sandbox image build --local [--claude VERSION]` | Builds it here with this install's Vendetta. |
 | `vendetta sandbox update-all [--wait]` | [Moves every sandbox onto this install's image](#updates): what the worker does by itself after an install. |
-| `vendetta sandbox image refresh` | Gets it again when this install's differs from the last one (keeping a pinned Claude), and recreates stopped sandboxes onto it; running ones are named, never stopped. |
+| `vendetta sandbox image refresh` | Gets it again when this install's differs from the last one (keeping a pinned Claude), and recreates stopped sandboxes onto it, counting one whose process is gone as stopped; running ones are named, never stopped. On a person's worker, one left on an old image fails it, so `people update` does. |
 | `vendetta sandbox create NAME` | For a listed project: clones the repo, creates the volumes, and starts the container. |
 | `vendetta sandbox start NAME` / `stop NAME` | Stopping ends every agent; they show as exited and resume later. |
 | `vendetta sandbox recreate NAME [--stop]` | Moves a stopped sandbox onto the current image, keeping its login, history, and clone. With `--stop`, a running one is stopped first, and every conversation that was running in it resumes after, on the same conversation; an agent that had no turn yet has nothing to resume and is named as not restored. |
