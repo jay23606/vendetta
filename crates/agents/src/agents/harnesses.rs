@@ -196,7 +196,7 @@ pub fn restart_stale_when_idle() -> bool {
 
 /// With no `[harnesses] default`: the first launchable harness, unless it
 /// would not start (a sandbox, or a person's sandboxes, without its login),
-/// then the first that would; none would, the first.
+/// then Claude if it would, else the first that would; none would, the first.
 fn ready_default(
     first: vendetta_protocol::ProviderId,
     launchable: impl Iterator<Item = vendetta_protocol::ProviderId>,
@@ -205,9 +205,12 @@ fn ready_default(
     if ready(first.as_str()) {
         return first;
     }
-    launchable
-        .into_iter()
-        .find(|id| ready(id.as_str()))
+    let ready: Vec<_> = launchable.filter(|id| ready(id.as_str())).collect();
+    ready
+        .iter()
+        .find(|id| id.as_str() == "claude")
+        .or(ready.first())
+        .cloned()
         .unwrap_or(first)
 }
 
@@ -580,7 +583,8 @@ mod tests {
     #[test]
     fn the_default_skips_a_harness_whose_launch_is_refused() {
         let id = |name: &str| vendetta_protocol::ProviderId::new(name).unwrap();
-        let all = || [id("codex"), id("claude")].into_iter();
+        let all = || [id("codex"), id("omp"), id("claude")].into_iter();
+        assert_eq!(ready_default(id("codex"), all(), |p| p == "omp"), id("omp"));
         assert_eq!(
             ready_default(id("codex"), all(), |p| p != "codex"),
             id("claude")
