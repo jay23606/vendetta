@@ -137,7 +137,8 @@ impl Shown<'_> {
     /// it, or its spinner shows above the prompt.
     fn working(&self) -> bool {
         self.footer.starts_with("esc to cancel")
-            || compact(&self.footer).contains("editqueuedmessages")
+            // "Press up to edit queued message", whatever their number.
+            || compact(&self.footer).contains("editqueuedmessage")
             || self.above.iter().rev().take(4).any(|line| is_spinner(line))
     }
 
@@ -640,6 +641,29 @@ mod tests {
             screen_status(&row).unwrap().detail,
             "Background task: [01:38:10] node scripts/a-very-long-name.js --flag"
         );
+    }
+
+    /// agy 1.5.30 at 33 columns, its turn running with prompts queued: its
+    /// footer says so, however many queued rows and wrapped tip lines push
+    /// its spinner up out of view.
+    #[test]
+    fn queued_prompts_read_as_working() {
+        let two = include_str!("screens/n33-queued-two.txt");
+        assert_eq!(screen_status(two), None);
+        let three = two.replacen(
+            "\u{25b8} second queued question about...",
+            "\u{25b8} second queued question about...\n\u{25b8} third queued question about ...",
+            1,
+        );
+        assert_ne!(three, two);
+        assert_eq!(screen_status(&three), None);
+        let tip = two.replacen(
+            "\u{2514} Tip: Use /btw to ask a question",
+            "\u{2514} Tip: Use /btw to ask a quick\n  side question without stopping",
+            1,
+        );
+        assert_ne!(tip, two);
+        assert_eq!(screen_status(&tip), None);
     }
 
     /// agy 1.5.30 at 33 columns: prompts queued mid-turn cut short with
