@@ -27,6 +27,14 @@ pub struct LimitWindow {
     pub as_of_ms: Option<i64>,
 }
 
+/// Non-reversible hash fingerprint of account/org identifiers used only for
+/// matching readings on the same account; never serialized or rendered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AccountKey {
+    pub account_hash: Option<u128>,
+    pub org_hash: Option<u128>,
+}
+
 /// One Claude account's plan and limits (owner's own, coordinator/proxy, or a person's).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ClaudeAccount {
@@ -35,6 +43,10 @@ pub struct ClaudeAccount {
     pub source: AccountSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<String>,
+    #[serde(skip)]
+    pub account_key: AccountKey,
     pub limits: Vec<LimitWindow>,
 }
 
@@ -55,6 +67,8 @@ pub struct AgyUsage {
     pub as_of_ms: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<String>,
     pub tiers: Vec<AgyTier>,
 }
 
@@ -80,10 +94,12 @@ pub struct AgyTier {
 pub struct CodexUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<String>,
     pub limits: Vec<LimitWindow>,
 }
 
-/// One provider account recorded in `omp-limits.json`.
+/// One provider account recorded in `omp-limits.json` or reported by a live `omp` session.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OmpAccount {
     pub provider: String,
@@ -92,5 +108,11 @@ pub struct OmpAccount {
     pub plan: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub as_of_ms: Option<i64>,
+    #[serde(skip)]
+    pub source: Option<AccountSource>,
+    #[serde(skip)]
+    pub account_key: AccountKey,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub harnesses: Vec<String>,
     pub limits: Vec<LimitWindow>,
 }

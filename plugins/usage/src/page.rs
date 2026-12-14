@@ -85,9 +85,24 @@ fn card(
     key: String,
     provider: &str,
     title: String,
-    children: Vec<String>,
+    harnesses_key: String,
+    harnesses: &[String],
+    mut children: Vec<String>,
 ) -> String {
-    let children = if children.is_empty() {
+    let mut card_children = Vec::new();
+    if !harnesses.is_empty() {
+        nodes.insert(
+            harnesses_key.clone(),
+            json!({
+                "kind": "text",
+                "style": "caption",
+                "tone": "muted",
+                "text": harnesses.join(", "),
+            }),
+        );
+        card_children.push(harnesses_key);
+    }
+    if children.is_empty() {
         let empty_key = format!("{key}:empty");
         nodes.insert(
             empty_key.clone(),
@@ -98,10 +113,10 @@ fn card(
                 "text": "No limit windows recorded yet",
             }),
         );
-        vec![empty_key]
+        card_children.push(empty_key);
     } else {
-        children
-    };
+        card_children.append(&mut children);
+    }
     nodes.insert(
         key.clone(),
         json!({
@@ -109,7 +124,7 @@ fn card(
             "style": "card",
             "provider": provider,
             "title": title,
-            "children": children,
+            "children": card_children,
         }),
     );
     key
@@ -135,8 +150,8 @@ fn build_claude_cards(
         let mut limits = account.limits.clone();
         sort_limits(&mut limits);
         let title = match account.plan.as_deref() {
-            Some(plan) => format!("{} · {}", account.label, format::plan_name(plan)),
-            None => account.label.clone(),
+            Some(plan) => format!("Claude · {} · {}", account.label, format::plan_name(plan)),
+            None => format!("Claude · {}", account.label),
         };
         let mut children = Vec::with_capacity(limits.len());
         for (l_idx, limit) in limits.iter().enumerate() {
@@ -157,6 +172,8 @@ fn build_claude_cards(
             node_key("card:claude", &account.id),
             "claude",
             title,
+            format!("h:claude:{idx}"),
+            &account.harnesses,
             children,
         ));
     }
@@ -194,6 +211,8 @@ fn build_agy_card(
         "card:agy".into(),
         "agy",
         "Antigravity".into(),
+        "h:agy".into(),
+        &agy.harnesses,
         children,
     ));
 }
@@ -227,7 +246,15 @@ fn build_codex_card(
         );
         children.push(m_key);
     }
-    cards.push(card(nodes, "card:codex".into(), "codex", title, children));
+    cards.push(card(
+        nodes,
+        "card:codex".into(),
+        "codex",
+        title,
+        "h:codex".into(),
+        &codex.harnesses,
+        children,
+    ));
 }
 
 fn build_omp_cards(
@@ -236,6 +263,7 @@ fn build_omp_cards(
     now_ms: i64,
     cards: &mut Vec<String>,
 ) {
+    let default_harnesses = vec!["omp".to_owned()];
     for (idx, account) in accounts.iter().enumerate() {
         let mut limits = account.limits.clone();
         sort_limits(&mut limits);
@@ -257,11 +285,18 @@ fn build_omp_cards(
             );
             children.push(m_key);
         }
+        let harnesses = if account.harnesses.is_empty() {
+            &default_harnesses
+        } else {
+            &account.harnesses
+        };
         cards.push(card(
             nodes,
             node_key("card:omp", &account.provider),
             "omp",
             title,
+            format!("h:omp:{idx}"),
+            harnesses,
             children,
         ));
     }
@@ -428,6 +463,8 @@ pub mod tests {
                     label: "Owner".into(),
                     source: AccountSource::Own,
                     plan: Some("max 20x".into()),
+                    harnesses: vec!["Claude Code".into(), "omp".into()],
+                    account_key: Default::default(),
                     limits: vec![
                         LimitWindow {
                             name: "5-hour".into(),
@@ -460,6 +497,8 @@ pub mod tests {
                     label: "Coordinator".into(),
                     source: AccountSource::Coordinator,
                     plan: Some("max 5x".into()),
+                    harnesses: vec!["Claude Code".into()],
+                    account_key: Default::default(),
                     limits: vec![
                         LimitWindow {
                             name: "5-hour".into(),
@@ -484,6 +523,7 @@ pub mod tests {
                 state: SourceState::Ready,
                 as_of_ms: Some(now - 60_000),
                 note: None,
+                harnesses: vec!["Antigravity".into()],
                 tiers: vec![
                     AgyTier {
                         name: "Gemini Models".into(),
@@ -533,6 +573,7 @@ pub mod tests {
             },
             codex: CodexUsage {
                 plan: Some("pro".into()),
+                harnesses: vec!["Codex".into()],
                 limits: vec![
                     LimitWindow {
                         name: "5-hour".into(),
@@ -553,16 +594,19 @@ pub mod tests {
                 ],
             },
             omp_accounts: vec![OmpAccount {
-                provider: "anthropic".into(),
-                label: "Claude".into(),
-                plan: Some("max".into()),
+                provider: "openai".into(),
+                label: "OpenAI".into(),
+                plan: None,
                 as_of_ms: Some(now - 180_000),
+                source: None,
+                account_key: Default::default(),
+                harnesses: vec!["omp".into()],
                 limits: vec![LimitWindow {
-                    name: "5-hour".into(),
+                    name: "monthly".into(),
                     scope: None,
-                    used_percent: 42.0,
-                    window_minutes: Some(300),
-                    resets_at_ms: Some(now + 2 * 3_600_000),
+                    used_percent: 19.0,
+                    window_minutes: Some(43200),
+                    resets_at_ms: Some(now + 12 * 24 * 3_600_000),
                     as_of_ms: Some(now - 180_000),
                 }],
             }],
@@ -592,19 +636,31 @@ pub mod tests {
                 "card:claude:coordinator:coordinator:1",
                 "card:agy",
                 "card:codex",
-                "card:omp:anthropic",
+                "card:omp:openai",
             ])
         );
         assert_eq!(nodes["card:claude:own:owner:1"]["style"], "card");
         assert_eq!(nodes["card:claude:own:owner:1"]["provider"], "claude");
-        assert_eq!(nodes["card:claude:own:owner:1"]["title"], "Owner · Max 20x");
+        assert_eq!(
+            nodes["card:claude:own:owner:1"]["title"],
+            "Claude · Owner · Max 20x"
+        );
+        assert_eq!(nodes["h:claude:0"]["text"], "Claude Code, omp");
+        assert_eq!(
+            nodes["card:claude:coordinator:coordinator:1"]["title"],
+            "Claude · Coordinator · Max 5x"
+        );
+        assert_eq!(nodes["h:claude:1"]["text"], "Claude Code");
         assert!(nodes["card:claude:coordinator:coordinator:1"]["tone"].is_null());
         assert_eq!(nodes["m:claude:1:0"]["tone"], "ask");
         assert_eq!(nodes["card:agy"]["provider"], "agy");
+        assert_eq!(nodes["h:agy"]["text"], "Antigravity");
         assert_eq!(nodes["card:codex"]["provider"], "codex");
         assert_eq!(nodes["card:codex"]["title"], "Codex · Pro");
-        assert_eq!(nodes["card:omp:anthropic"]["provider"], "omp");
-        assert_eq!(nodes["card:omp:anthropic"]["title"], "Claude · Max");
+        assert_eq!(nodes["h:codex"]["text"], "Codex");
+        assert_eq!(nodes["card:omp:openai"]["provider"], "omp");
+        assert_eq!(nodes["card:omp:openai"]["title"], "OpenAI");
+        assert_eq!(nodes["h:omp:0"]["text"], "omp");
     }
 
     #[test]

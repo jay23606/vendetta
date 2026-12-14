@@ -276,11 +276,15 @@ fn run() -> Result<()> {
     let claude_dir = std::env::var_os("CLAUDE_CONFIG_DIR")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from);
-    initial.claude_accounts =
-        collect::read_claude_local(home.as_deref(), claude_dir.as_deref(), initial.as_of_ms);
-    initial.omp_accounts = collect::read_omp_limits(
-        &vendetta_protocol::state_directory().join("omp-limits.json"),
-        initial.as_of_ms,
+    let now_ms = initial.as_of_ms;
+    collect::merge_local_caches(
+        &mut initial,
+        home.as_deref(),
+        claude_dir.as_deref(),
+        &vendetta_protocol::state_directory(),
+        model::AccountSource::Own,
+        None,
+        now_ms,
     );
     let mut published = Published::default();
     publish(&client, &initial, &mut published, false)?;
