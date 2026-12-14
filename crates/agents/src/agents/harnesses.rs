@@ -87,7 +87,14 @@ impl Launch for Settings {
     fn default_provider(&self) -> Result<vendetta_protocol::ProviderId> {
         match &self.default {
             Some(default) => Ok(default.clone()),
-            None => crate::agents::harness_link::first_launchable(),
+            None => {
+                let first = crate::agents::harness_link::first_launchable()?;
+                Ok(ready_default(
+                    first,
+                    vendetta_base::harnesses::launchable().map(|harness| harness.id().clone()),
+                    |id| crate::agents::above::above().launch_ready(id).is_ok(),
+                ))
+            }
         }
     }
 
@@ -185,6 +192,23 @@ pub fn resume_after_limit() -> bool {
 /// `[harnesses] restart_stale_when_idle`, as the worker last read it.
 pub fn restart_stale_when_idle() -> bool {
     settings().restart_stale_when_idle
+}
+
+/// With no `[harnesses] default`: the first launchable harness, unless its
+/// launch would be refused (a sandbox without its login), then the first
+/// that would start; none would, the first.
+fn ready_default(
+    first: vendetta_protocol::ProviderId,
+    launchable: impl Iterator<Item = vendetta_protocol::ProviderId>,
+    ready: impl Fn(&str) -> bool,
+) -> vendetta_protocol::ProviderId {
+    if ready(first.as_str()) {
+        return first;
+    }
+    launchable
+        .into_iter()
+        .find(|id| ready(id.as_str()))
+        .unwrap_or(first)
 }
 
 pub fn default_provider() -> Result<vendetta_protocol::ProviderId> {
@@ -550,6 +574,20 @@ pub fn options() -> Result<vendetta_protocol::rpc::agents::LaunchChoices> {
 
 #[cfg(test)]
 mod tests {
+
+    /// A person's Master and chats name no harness: in a sandbox without a
+    /// ChatGPT login the default is never Codex, which it would refuse (#528).
+    #[test]
+    fn the_default_skips_a_harness_whose_launch_is_refused() {
+        let id = |name: &str| vendetta_protocol::ProviderId::new(name).unwrap();
+        let all = || [id("codex"), id("claude")].into_iter();
+        assert_eq!(
+            ready_default(id("codex"), all(), |p| p != "codex"),
+            id("claude")
+        );
+        assert_eq!(ready_default(id("codex"), all(), |_| true), id("codex"));
+        assert_eq!(ready_default(id("codex"), all(), |_| false), id("codex"));
+    }
     use super::*;
     use vendetta_base::config::Config;
 

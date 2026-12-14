@@ -1,7 +1,7 @@
 ---
 title: "Managed agents"
 description: "Agents Vendetta starts run in native panes inside one pinned Agents tab (window 0) per project, on your tmux server."
-lastUpdated: 2026-12-11
+lastUpdated: 2026-12-14
 lead: false
 ---
 
@@ -54,7 +54,7 @@ sandbox is their boundary. Configure each harness:
 
 ```toml
 [harnesses]
-default = "claude"   # preselected for new agents; unset: the first launchable harness
+default = "claude"   # preselected for new agents; unset: the first launchable harness that would start (in a sandbox, one it has a login for)
 
 [harnesses.claude]
 args = []
