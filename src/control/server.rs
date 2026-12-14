@@ -49,9 +49,17 @@ thread_local! {
     /// The connection whose call this thread answers, while it does.
     static ANSWERING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
-/// A call under way: its method, its caller's pid, when it began, and the
-/// calls it makes in turn, innermost last.
-type UnderWayCall = (String, u32, Instant, Vec<String>);
+/// A call under way.
+struct UnderWayCall {
+    method: String,
+    /// The caller's.
+    pid: u32,
+    since: Instant,
+    /// The calls it makes in turn, innermost last.
+    within: Vec<String>,
+    /// The connection's thread, answering it.
+    thread: thread::ThreadId,
+}
 /// How long a stop waits on the control server before it names the calls
 /// still under way.
 const SLOW_STOP: Duration = Duration::from_secs(1);
@@ -63,7 +71,13 @@ impl UnderWay {
     fn begin(connection: u64, method: &str, pid: u32) -> Self {
         UNDER_WAY.lock().unwrap().insert(
             connection,
-            (method.to_owned(), pid, Instant::now(), Vec::new()),
+            UnderWayCall {
+                method: method.to_owned(),
+                pid,
+                since: Instant::now(),
+                within: Vec::new(),
+                thread: thread::current().id(),
+            },
         );
         ANSWERING.set(Some(connection));
         Self(connection)
@@ -88,11 +102,11 @@ impl Within {
         let call = ANSWERING.get().and_then(|connection| {
             calls
                 .get_mut(&connection)
-                .filter(|call| !(call.3.is_empty() && call.0 == method))
+                .filter(|call| !(call.within.is_empty() && call.method == method))
                 .map(|call| (connection, call))
         });
         Self(call.map(|(connection, call)| {
-            call.3.push(method.to_owned());
+            call.within.push(method.to_owned());
             connection
         }))
     }
@@ -103,9 +117,17 @@ impl Drop for Within {
         if let Some(connection) = self.0
             && let Some(call) = UNDER_WAY.lock().unwrap().get_mut(&connection)
         {
-            call.3.pop();
+            call.within.pop();
         }
     }
+}
+
+/// Whether `thread` is answering a read: one a stop need not wait on, as its
+/// caller, whose connection the stop ended, can no longer hear the answer.
+fn reading(thread: thread::ThreadId) -> bool {
+    UNDER_WAY.lock().unwrap().values().any(|call| {
+        call.thread == thread && crate::control::methods::reads_recent_scan(&call.method)
+    })
 }
 
 /// Each call under way: its method, its caller's pid and program, and for how long.
@@ -114,21 +136,29 @@ fn under_way() -> Vec<String> {
         .lock()
         .unwrap()
         .values()
-        .map(|(method, pid, since, within)| {
-            let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-            format!(
-                "{method} from pid {pid} {}for {:.1} s{}",
-                match program.trim() {
-                    "" => String::new(),
-                    program => format!("({program}) "),
-                },
-                since.elapsed().as_secs_f64(),
-                match within.as_slice() {
-                    [] => String::new(),
-                    within => format!(", in {}", within.join(" > ")),
-                }
-            )
-        })
+        .map(
+            |UnderWayCall {
+                 method,
+                 pid,
+                 since,
+                 within,
+                 ..
+             }| {
+                let program = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+                format!(
+                    "{method} from pid {pid} {}for {:.1} s{}",
+                    match program.trim() {
+                        "" => String::new(),
+                        program => format!("({program}) "),
+                    },
+                    since.elapsed().as_secs_f64(),
+                    match within.as_slice() {
+                        [] => String::new(),
+                        within => format!(", in {}", within.join(" > ")),
+                    }
+                )
+            },
+        )
         .collect()
 }
 /// Files are stat'ed every tick, and as soon as a live agent's transcript or
@@ -874,8 +904,19 @@ fn accept_loop(
     for (_, stream) in connections.lock().unwrap().drain() {
         let _ = stream.shutdown(std::net::Shutdown::Both);
     }
+    end_connections(threads);
+}
+
+/// Waits for each connection's thread to end, but for one answering a read:
+/// that is left to end on its own (a stop once waited 10 s on an overview).
+fn end_connections(threads: Vec<JoinHandle<()>>) {
     for thread in threads {
-        let _ = thread.join();
+        while !thread.is_finished() && !reading(thread.thread().id()) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if thread.is_finished() {
+            let _ = thread.join();
+        }
     }
 }
 
