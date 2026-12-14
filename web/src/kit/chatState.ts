@@ -574,10 +574,8 @@ export function unreadUpto(state: ChatState, topic?: string): number | undefined
 export function readCovers(state: ChatState, chats: readonly string[] = [], projects: readonly string[] = []): string[] {
   const names = new Set(projects);
   const ids = (state.list.sections ?? []).filter((section) => names.has(sectionTitle(state, section))).map((section) => section.id);
-  const covered = kit.listReadCovers(JSON.stringify({ list: state.list, chats, projects: ids }));
-  // A chat in no row, as the Master, covers itself.
-  const alone = chats.filter((id) => state.topics[id] && !covered.includes(id));
-  return alone.length ? [...alone, ...covered] : covered;
+  // A chat no longer listed has nothing to mark.
+  return kit.listReadCovers(JSON.stringify({ list: state.list, chats, projects: ids })).filter((id) => !!state.topics[id]);
 }
 
 /** What Mark all as read covers, each once, as the shared kit says: the Master, every row in list order, then any chat in no row. */
@@ -756,7 +754,7 @@ function marksOf(row: TreeRow | undefined): Pick<TreeRow, "managedBy" | "elsewhe
 
 /** The rows a manual reorder may move `rows[at]` among, by position, itself included: its level's rows beneath the same manager, in its group. */
 export function siblings(rows: readonly TreeRow[], at: number): number[] {
-  return [...kit.treeSiblings(Uint32Array.from(rows, (r) => r.depth), rows.map((r) => r.band ?? "live"), at)];
+  return [...kit.listSiblings(JSON.stringify({ rows: rows.map((r) => ({ depth: r.depth, band: r.band ?? "live" })), at }))];
 }
 
 /** The rows with each one's `above` read from where it is listed: the rows above it, one level up each. */
@@ -960,39 +958,9 @@ export function liveAndEnded(rows: readonly TreeRow[]): { live: TreeRow[]; ended
   return { live: fromKitRows(split.live, topics, rows), ended: fromKitRows(split.ended, topics, rows) };
 }
 
-/**
- * The list with a manual reorder shown before the server's reply: `topics`,
- * one row's siblings, in their new order, each moving with the rows beneath
- * it. Where they are not siblings in one place, the list as it was.
- */
+/** The list as a reorder of `topics` (siblings, in the order asked) shows it before the server's comes back, as the shared kit moves it. */
 export function moved(list: Wire.ChatList, topics: readonly string[]): Wire.ChatList {
-  const wanted = new Set(topics);
-  const sections = list.sections ?? [];
-  for (let si = 0; si < sections.length; si++) {
-    const rows = sections[si].rows;
-    const first = rows.findIndex((row) => wanted.has(row.topic));
-    if (first < 0) continue;
-    const depth = rows[first].depth;
-    // The run of its siblings: back to the row above it one level up, on to the end of that row's team.
-    let start = first;
-    while (start > 0 && rows[start - 1].depth >= depth) start--;
-    let end = first;
-    while (end < rows.length && rows[end].depth >= depth) end++;
-    const blocks: (typeof rows)[] = [];
-    for (let i = start; i < end; i++) {
-      if (rows[i].depth === depth) blocks.push([rows[i]]);
-      else blocks[blocks.length - 1]?.push(rows[i]);
-    }
-    const heads = blocks.filter((block) => wanted.has(block[0].topic));
-    if (heads.length !== wanted.size) return list;
-    const byTopic = new Map(heads.map((block) => [block[0].topic, block]));
-    const next = topics.map((t) => byTopic.get(t)!);
-    let k = 0;
-    const run = blocks.flatMap((block) => (wanted.has(block[0].topic) ? next[k++] : block));
-    const section = { ...sections[si], rows: [...rows.slice(0, start), ...run, ...rows.slice(end)] };
-    return { ...list, sections: sections.map((s, i) => (i === si ? section : s)) };
-  }
-  return list;
+  return JSON.parse(kit.listMoved(JSON.stringify({ list, topics }))) as Wire.ChatList;
 }
 
 /** The state with these chats read as starting, as while their conversations resume; the same state when none changes. */
