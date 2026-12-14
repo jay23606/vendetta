@@ -308,6 +308,12 @@ listen = "{relay_socket}"
         checked('updated')
         print('person sidebar test passed')
     except BaseException:
+        # The admin's agents and what their terminals show, for a start that never took input.
+        listed = run([*cli, 'agent', 'list'], env=env, check=False, timeout=60)
+        print('--- admin agents', listed.stdout[-3000:], listed.stderr[-500:], sep='\n')
+        for key in re.findall(r'"process_key": "([^"]+)"', listed.stdout or '')[:4]:
+            screen = run([*cli, 'agent', 'read', key, '--lines', '40'], env=env, check=False, timeout=60)
+            print(f'--- {key}', screen.stdout[-3000:], screen.stderr[-500:], sep='\n')
         log = scratch / 'worker.log'
         if log.exists():
             print('--- admin.log', log.read_text(errors='replace')[-5000:], sep='\n')
