@@ -190,9 +190,9 @@ test.describe("on a computer", () => {
     await expect(overview.getByRole("alert")).toHaveText("3 opens a row of the list.");
     await page.keyboard.press("a");
     await expect(overview.getByRole("alert")).toContainText("A is already Rows past the ninth");
-    // Apps has P, a plugin's screen: refused too.
-    await page.keyboard.press("p");
-    await expect(overview.getByRole("alert")).toHaveText("P is already Apps.");
+    // Apps has J, a plugin's screen: refused too.
+    await page.keyboard.press("j");
+    await expect(overview.getByRole("alert")).toHaveText("J is already Apps.");
     await page.keyboard.press("d");
     await expect(overview.locator(".shortcut__keys")).toHaveText("D");
     await expect(page.locator(".sidebar .nav-item", { hasText: "Overview" })).toHaveAttribute("data-key-badge", "D");

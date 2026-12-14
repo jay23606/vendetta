@@ -247,8 +247,8 @@ describe("plugin screens' letters", () => {
     expect(navLetters([{ id: "nav:a/a", title: "Ga" }, { id: "nav:z/b", title: "Gi" }], taken)).toEqual(both);
     // A title with no free letter takes the alphabet's last free one.
     expect(navLetters([{ id: "nav:x/y", title: "Ochstr" }], taken)["nav:x/y"]).toBe("u");
-    const apps = navLetters([{ id: "nav:diff/changes", title: "Changes" }, { id: "nav:forges/forges", title: "Issues" }, { id: "nav:apps/apps", title: "Apps" }], taken);
-    expect(apps).toEqual({ "nav:diff/changes": "g", "nav:forges/forges": "i", "nav:apps/apps": "p" });
+    const apps = navLetters([{ id: "nav:diff/changes", title: "Changes" }, { id: "nav:forges/forges", title: "Issues" }, { id: "nav:apps/apps", title: "Apps", key: "j" }], taken);
+    expect(apps).toEqual({ "nav:diff/changes": "g", "nav:forges/forges": "i", "nav:apps/apps": "j" });
   });
 
   test("a plugin's own key goes ahead of the titles' letters when free", () => {
