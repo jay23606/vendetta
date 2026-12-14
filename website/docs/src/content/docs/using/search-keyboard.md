@@ -54,16 +54,15 @@ Keys act alone, with no leader key, whenever no text box has the caret. <kbd>Esc
 | --- | --- | --- | --- |
 | <kbd>O</kbd> | Overview | <kbd>L</kbd> | Chats |
 | <kbd>T</kbd> | Tasks | <kbd>H</kbd> | History |
-| <kbd>C</kbd> | Calendar | <kbd>U</kbd> | Tree layout |
-| <kbd>R</kbd> | Schedules | <kbd>P</kbd> | Projects layout |
-| <kbd>E</kbd> | Sharing | <kbd>M</kbd> | Master |
-| <kbd>S</kbd> | Settings | <kbd>/</kbd> | Search chats |
+| <kbd>C</kbd> | Calendar | <kbd>M</kbd> | Master |
+| <kbd>R</kbd> | Schedules | <kbd>S</kbd> | Settings |
+| <kbd>E</kbd> | Sharing | <kbd>/</kbd> | Search chats |
 
 A plugin's screen takes the letter its plugin asks for when it is free (Resources: F), else the first free letter of its name, or else the last free letter, and keeps it. The worker gives the letter, so the chooser uses the same one after <kbd>g</kbd>. Rebinding a key to a plugin screen's letter gives that screen another.
 
 | Key | Does |
 | --- | --- |
-| <kbd>Backspace</kbd> or :kbd[Alt+←] | Back: out of a project in the list, then off the screen |
+| <kbd>Backspace</kbd> or :kbd[Alt+←] | Back |
 | :kbd[Ctrl+K] | Search chats, projects, and messages, as <kbd>/</kbd> does; with nothing typed, the last opened first |
 | <kbd>N</kbd> | New agent |
 | <kbd>X</kbd> | Select agents |
@@ -82,7 +81,7 @@ On a Mac, <kbd>Ctrl</kbd> in this table is <kbd>Cmd</kbd>.
 
 ### Lists
 
-Chats, History, Projects, and a project's agents all number their rows the same way, by position:
+Chats, History, and a project's agents all number their rows the same way, by position:
 
 - <kbd>1</kbd>–<kbd>9</kbd> open the first nine rows.
 - <kbd>A</kbd> then a digit opens the next nine (A1–A9), then <kbd>B</kbd>, <kbd>Q</kbd>, <kbd>W</kbd>, <kbd>Y</kbd>, and <kbd>Z</kbd>.
