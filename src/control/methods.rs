@@ -1539,39 +1539,56 @@ impl Control {
             Some(name.to_owned()),
         ));
         let result = (|| -> Result<Option<String>> {
-            let listing = self.call("list_agents", json!({}))?;
-            let Some(agent) = listing["agents"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|agent| agent["conversation_key"] == manager)
-            else {
-                // An idle-stopped declared manager starts again for its
-                // team's update, and gets it once it takes input.
-                if update && vendetta_agents::agents::bindings::hold_for_wake(manager, text)? {
+            // A manager recording its conversation moves to a new handle:
+            // refused before anything was typed, it is found again.
+            for _ in 0..3 {
+                let listing = self.call("list_agents", json!({}))?;
+                let Some(agent) = listing["agents"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    // Found by the process it was listed as, too.
+                    .find(|agent| {
+                        agent["conversation_key"] == manager || agent["process_key"] == manager
+                    })
+                else {
+                    // An idle-stopped declared manager starts again for its
+                    // team's update, and gets it once it takes input.
+                    if update && vendetta_agents::agents::bindings::hold_for_wake(manager, text)? {
+                        return Ok(None);
+                    }
+                    return Ok(Some("The manager is not running".into()));
+                };
+                let id = agent["id"].as_str().unwrap_or_default().to_owned();
+                // Marked before sending, so the turn it starts cannot outrun it.
+                if update && !quiet && agent["state"] != "running" {
+                    quiet = true;
+                    vendetta_agents::agents::relay::begin_quiet(
+                        manager,
+                        chrono::Utc::now().timestamp_millis(),
+                    );
+                }
+                let sent = self.call(
+                    "send_message",
+                    json!({"id": id, "text": text, "require_idle": false}),
+                )?;
+                if sent["submitted"] == true {
                     return Ok(None);
                 }
-                return Ok(Some("The manager is not running".into()));
-            };
-            let id = agent["id"].as_str().unwrap_or_default().to_owned();
-            // Marked before sending, so the turn it starts cannot outrun it.
-            if update && agent["state"] != "running" {
-                quiet = true;
-                vendetta_agents::agents::relay::begin_quiet(
-                    manager,
-                    chrono::Utc::now().timestamp_millis(),
-                );
-            }
-            let sent = self.call(
-                "send_message",
-                json!({"id": id, "text": text, "require_idle": false}),
-            )?;
-            Ok((sent["submitted"] != true).then(|| {
-                sent["reason"]
+                let reason = sent["reason"]
                     .as_str()
                     .unwrap_or("The manager did not take the prompt")
-                    .to_owned()
-            }))
+                    .to_owned();
+                let moved = (json!(reason) == json!(InputBlockReason::Unavailable)
+                    || reason == vendetta_agents::agents::listed::Stale.to_string())
+                    && self.resolve(&id).is_err();
+                if !moved {
+                    return Ok(Some(reason));
+                }
+            }
+            Ok(Some(
+                "The manager moved to a new handle while it was told".into(),
+            ))
         })();
         self.sending_as = None;
         self.naming = None;
@@ -1964,7 +1981,10 @@ impl Control {
 
     /// Sends a new agent its first message once, through `send_message`'s
     /// guards: photos natively where the provider takes images, else as
-    /// private files the prompt names.
+    /// private files the prompt names. A harness that takes input before it
+    /// records its conversation (Codex) may record it meanwhile, which moves
+    /// its process to a new handle: refused as unavailable or stale, nothing
+    /// typed, the message goes to the process's new handle.
     fn send_first(
         &mut self,
         id: &str,
@@ -1972,7 +1992,48 @@ impl Control {
         provider: &str,
         images: &[vendetta_media::Image],
     ) -> std::result::Result<(), String> {
-        let prompt = &workflows::with_preamble(self, id, prompt);
+        let prompt = workflows::with_preamble(self, id, prompt);
+        let mut id = id.to_owned();
+        for _ in 0..3 {
+            match self.send_first_once(&id, &prompt, provider, images) {
+                // Refused before anything was typed: unavailable, or its handle stale.
+                Err(reason)
+                    if (json!(reason) == json!(InputBlockReason::Unavailable)
+                        || reason == vendetta_agents::agents::listed::Stale.to_string())
+                        && self.resolve(&id).is_err() =>
+                {
+                    match self.rehandled(&id) {
+                        Some(next) => id = next,
+                        None => return Err(reason),
+                    }
+                }
+                sent => return sent,
+            }
+        }
+        self.send_first_once(&id, &prompt, provider, images)
+    }
+
+    /// The listed handle of the process `id` named, once its handle went
+    /// stale (it recorded its conversation).
+    fn rehandled(&mut self, id: &str) -> Option<String> {
+        let (_, process) = self.identity_keys(id).ok()?;
+        let listing = self.call("list_agents", json!({})).ok()?;
+        listing["agents"]
+            .as_array()?
+            .iter()
+            .find(|agent| agent["process_key"] == process.as_str())?["id"]
+            .as_str()
+            .filter(|next| *next != id)
+            .map(str::to_owned)
+    }
+
+    fn send_first_once(
+        &mut self,
+        id: &str,
+        prompt: &str,
+        provider: &str,
+        images: &[vendetta_media::Image],
+    ) -> std::result::Result<(), String> {
         let sent = if images.is_empty()
             || vendetta_agents::agents::harness::capabilities(provider).native_images
         {
@@ -2145,12 +2206,22 @@ impl Control {
 
     /// A manager's team as `vendetta agent team` shows it.
     fn team(&mut self, manager: &str) -> Result<vendetta_protocol::rpc::teams::TeamView> {
-        let teams = vendetta_agents::agents::teams::current();
+        let mut teams = vendetta_agents::agents::teams::current();
         // A process key its team moved on from, once the provider named the
-        // conversation, still names the same manager.
-        let current = (!teams.is_manager(manager))
-            .then(|| self.conversation_of_process(manager, |key| teams.is_manager(key)))
-            .flatten();
+        // conversation, still names the same manager. This connection may
+        // have listed the agent only before it was named: a listing now
+        // names it, and renames a team still under its process key.
+        let mut current = None;
+        if !teams.is_manager(manager) && vendetta_protocol::process_identity(manager).is_some() {
+            current = self.conversation_of_process(manager, |key| teams.is_manager(key));
+            if current.is_none() && !self.is_sandboxes_only() {
+                self.call("list_agents", json!({}))?;
+                teams = vendetta_agents::agents::teams::current();
+                current = (!teams.is_manager(manager))
+                    .then(|| self.conversation_of_process(manager, |key| teams.is_manager(key)))
+                    .flatten();
+            }
+        }
         let manager = current.as_deref().unwrap_or(manager);
         ensure!(teams.is_manager(manager), "That agent manages no team");
         let members = teams.members(manager).to_vec();

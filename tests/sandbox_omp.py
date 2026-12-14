@@ -87,7 +87,7 @@ listen = "{relay_socket}"
         run([*cli, 'create', name], env=env)
         inside = boxes.enter(container)
         wait(lambda: run([*inside, 'tmux', '-L', 'vendetta', 'has-session', '-t', name],
-                         check=False).returncode == 0, 'the sandbox\'s tmux session')
+                         check=False).returncode == 0, lambda: f'the sandbox\'s tmux session; it is {boxes.state(container)!r}, its log ends:\n{boxes.logs(container)}')
         installed = run([*inside, 'cat', f'{AGENT_DIR}/extensions/vendetta.ts']).stdout
         assert 'sharedClaudeLogin' in installed, installed[:200]
         print('PASS each start installs omp\'s extension in its folder in the state volume')

@@ -195,6 +195,40 @@ fn slice_of(cgroup: &str) -> Option<&str> {
         .last()
 }
 
+/// Whether `pid` runs in scope `unit`; a process gone counts as in.
+fn in_unit(pid: u32, unit: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+        .map(|cgroup| {
+            cgroup
+                .lines()
+                .any(|line| line.ends_with(&format!("/{unit}")))
+        })
+        .unwrap_or(true)
+}
+
+/// Moves `pids` into the running scope `unit`.
+fn attach(unit: &str, pids: &[u32]) -> Result<()> {
+    let mut arguments: Vec<String> = [
+        "--user",
+        "call",
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "AttachProcessesToUnit",
+        "ssau",
+        unit,
+        "",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    arguments.push(pids.len().to_string());
+    arguments.extend(pids.iter().map(u32::to_string));
+    let output = bounded(Command::new("busctl").args(&arguments))?;
+    ensure!(output.status.success(), "{}", failure(&output));
+    Ok(())
+}
+
 /// `pid` and every process below it.
 fn tree(pid: u32) -> Vec<u32> {
     let table = process::table();
@@ -290,6 +324,21 @@ impl Scopes {
         let result = self
             .create(&unit, agent, &tree(agent.pid))
             .or_else(|_| self.create(&unit, agent, &[agent.pid]));
+        // A child forked while the scope was made began in the old cgroup:
+        // attach what of the tree is still outside, until none is.
+        if result.is_ok() {
+            for _ in 0..5 {
+                let outside: Vec<u32> = tree(agent.pid)
+                    .into_iter()
+                    .filter(|pid| !in_unit(*pid, &unit))
+                    .collect();
+                if outside.is_empty() {
+                    break;
+                }
+                // One that exits meanwhile fails the call: the next pass skips it.
+                let _ = attach(&unit, &outside);
+            }
+        }
         // Its own unit loaded already: a restarted plugin hears of it again.
         if let Err(error) = result
             && !already_scoped(&format!("{error:#}"), &unit)

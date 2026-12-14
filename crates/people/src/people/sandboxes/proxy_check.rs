@@ -224,6 +224,11 @@ pub struct Stand {
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
+/// Whom each check runs its harness as: a sandbox's agents' user, also in a
+/// VM's image, whose own user is root (and whose root has no home to unpack
+/// omp's native addon into).
+const AGENT: Option<&str> = Some("agent");
+
 impl Stand {
     pub fn start(scratch: &Path) -> Result<Self> {
         std::fs::create_dir_all(scratch)?;
@@ -267,7 +272,8 @@ impl Stand {
             ProxyMode::Socket => (CLAUDE, vec!["-p", "ok"]),
             ProxyMode::Token => ("/bin/sh", vec!["-c", &forward]),
         };
-        let output = runtime.run_once(
+        let output = runtime.run_once_as(
+            AGENT,
             tag,
             entrypoint,
             &args,
@@ -283,7 +289,7 @@ impl Stand {
             output.success() || judged.is_ok(),
             "Claude exited with code {} in the check: {}",
             output.code,
-            text.trim().chars().take(400).collect::<String>()
+            last(&text)
         );
         judged
     }
@@ -302,7 +308,8 @@ impl Stand {
             environment.join(" ")
         );
         self.seen.lock().unwrap().clear();
-        let output = runtime.run_once(
+        let output = runtime.run_once_as(
+            AGENT,
             tag,
             "/bin/sh",
             &["-c", &script],
@@ -317,11 +324,7 @@ impl Stand {
             output.success() || judged.is_ok(),
             "omp exited with code {} in the check: {}",
             output.code,
-            format!("{}{}", output.stdout, output.stderr)
-                .trim()
-                .chars()
-                .take(400)
-                .collect::<String>()
+            last(&format!("{}{}", output.stdout, output.stderr))
         );
         judged
     }
@@ -373,7 +376,8 @@ impl Stand {
             quote(&crate::login_bridge::codex_login_arguments(&bridge)),
         );
         self.seen.lock().unwrap().clear();
-        let output = runtime.run_once(
+        let output = runtime.run_once_as(
+            AGENT,
             tag,
             "/bin/sh",
             &["-c", &script],
@@ -388,11 +392,7 @@ impl Stand {
             output.success() || judged.is_ok(),
             "Codex exited with code {} in the check: {}",
             output.code,
-            format!("{}{}", output.stdout, output.stderr)
-                .trim()
-                .chars()
-                .take(400)
-                .collect::<String>()
+            last(&format!("{}{}", output.stdout, output.stderr))
         );
         judged
     }
@@ -436,6 +436,19 @@ const OMP_MODEL: &str = "anthropic/claude-haiku-4-5";
 pub fn scratch() -> std::path::PathBuf {
     let base = vendetta_protocol::runtime_directory().unwrap_or_else(std::env::temp_dir);
     base.join(format!("mxcheck-{}", std::process::id()))
+}
+
+/// A check's output for its error: whole up to 2000 characters, else its first
+/// 500 and its last 1500, where the error is.
+fn last(text: &str) -> String {
+    let text = text.trim();
+    let count = text.chars().count();
+    if count <= 2000 {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(500).collect();
+    let tail: String = text.chars().skip(count - 1500).collect();
+    format!("{head}\n…\n{tail}")
 }
 
 #[cfg(test)]

@@ -38,6 +38,9 @@ BINARY = tmux_control.BINARY
 FAKE = '''#!{python}
 import ctypes, json, os, pathlib, subprocess, sys, threading, time, tty
 ctypes.CDLL(None).prctl(15, b"omp", 0, 0, 0)
+# Raw before the hook names it ready: a prompt typed then would meet the line
+# discipline's 4 KiB line limit. Codex takes input before its hook records it.
+tty.setraw(0)
 temp = pathlib.Path({temp!r})
 pane = os.environ["TMUX_PANE"]
 pid = os.getpid()
@@ -59,7 +62,6 @@ def commands():
                 stdout=done.stdout, stderr=done.stderr)))
         time.sleep(.1)
 threading.Thread(target=commands, daemon=True).start()
-tty.setraw(0)
 with open(temp / ("input-" + pane), "ab", buffering=0) as log:
     os.write(1, b"\\x1b[2J\\x1b[?2004h\\x1b[HFIXTURE READY")
     while True:

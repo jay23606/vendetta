@@ -454,10 +454,14 @@ impl UsageDialog {
         choices: Option<&Choices>,
         now_ms: i64,
     ) {
-        let lines = self.lines(read, error, choices, now_ms);
-        let height = (lines.len() as u16 + 2).min(frame.area().height);
+        let paragraph =
+            Paragraph::new(self.lines(read, error, choices, now_ms)).wrap(Wrap { trim: false });
+        // Rows as wrapped in the modal's text width (border and padding off), so a
+        // long line never pushes the keys out of the box.
+        let width = 76u16.min(frame.area().width).saturating_sub(4);
+        let height = (paragraph.line_count(width) as u16 + 2).min(frame.area().height);
         let inner = crate::dialog::modal(frame, &format!("Usage & context · {title}"), 76, height);
-        frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+        frame.render_widget(paragraph, inner);
     }
 
     pub(crate) fn lines(
@@ -736,6 +740,34 @@ mod tests {
         assert!(info.supported);
         assert!(parse(&json!({"model": {}})).is_none());
         assert_eq!(context_line(None), "Not recorded");
+    }
+
+    #[test]
+    fn a_wrapped_line_keeps_the_keys_in_the_box() {
+        let info = parse(&json!({
+            "provider": "omp", "model": {"id": "m", "name": "m"},
+            "logins": [
+                {"provider": "claude", "source": "own"},
+                {"provider": "codex", "source": "own"},
+                {"provider": "google", "source": "own"},
+                {"provider": "native", "source": "own"},
+            ],
+        }))
+        .unwrap();
+        let read = (info, 0);
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+        terminal
+            .draw(|frame| UsageDialog::new("t1").draw(frame, "P", Some(&read), None, None, 0))
+            .unwrap();
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect();
+        assert!(screen.contains("r refresh"), "{screen}");
     }
 
     #[test]

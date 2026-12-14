@@ -27,6 +27,7 @@ import re
 import signal
 import socket
 import struct
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -232,13 +233,14 @@ def delete_history(client, env, root, binary):
     options = agents('options')
     assert options['ok'], options
     claude = next(p for p in options['value']['providers'] if p['provider'] == 'claude')
-    assert claude['models'] == [
+    assert claude['models'] == [{**model, 'login': 'claude'} for model in (
         {'id': 'claude-opus-5-5', 'name': 'Opus 5.5'}, {'id': 'claude-fable-5-2', 'name': 'Fable 5.2'},
         {'id': 'claude-sonnet-5-5', 'name': 'Sonnet 5.5'}, {'id': 'claude-haiku-5-5', 'name': 'Haiku 5.5'},
-        {'id': 'claude-fable-5-2[1m]', 'name': 'Fable 5.2 (1M context)'}, {'id': 'claude-extra', 'name': 'Extra'}], claude
+        {'id': 'claude-fable-5-2[1m]', 'name': 'Fable 5.2 (1M context)'}, {'id': 'claude-extra', 'name': 'Extra'})], claude
     assert 'efforts' not in claude and 'live' not in claude, claude
     codex = next(p for p in options['value']['providers'] if p['provider'] == 'codex')
-    assert codex['models'] == [{'id': 'gpt-a', 'name': 'gpt-a'}, {'id': 'gpt-b', 'name': 'gpt-b'}], codex
+    assert [{key: model[key] for key in ('id', 'name')} for model in codex['models']] == [
+        {'id': 'gpt-a', 'name': 'gpt-a'}, {'id': 'gpt-b', 'name': 'gpt-b'}], codex
     print('PASS agents options lists each provider\'s models')
 
     project = root / 'delete-project'
@@ -745,13 +747,15 @@ def harnesses(client, first, env):
     finally:
         worker.close()
     assert list(by_id) == ids, (list(by_id), ids)
-    assert {'claude', 'codex', 'opencode', 'agy'} <= set(by_id), list(by_id)
+    # agy is listed where it is installed.
+    agy = shutil.which('agy') is not None
+    assert {'claude', 'codex', 'opencode', *(['agy'] if agy else [])} <= set(by_id), list(by_id)
     claude = by_id['claude']
     assert claude['name'] == 'Claude' and claude['launchable'] and claude['running'], claude
     assert claude['efforts'][-1] == 'max' and by_id['opencode']['efforts'] == [], listed
     assert 'changes_model_live' in claude['capabilities'], claude
     assert 'changes_model_live' not in by_id['codex']['capabilities'], by_id['codex']
-    assert by_id['agy']['launchable'] and 'screen_prompts' in by_id['agy']['capabilities'], by_id['agy']
+    assert not agy or by_id['agy']['launchable'] and 'screen_prompts' in by_id['agy']['capabilities'], by_id['agy']
     logo = by_id['codex']['logo']
     for blob, mime, lead in ((logo['png'], 'image/png', b'\x89PNG'), (logo['svg_dark'], 'image/svg+xml', b'<svg')):
         client.send({'type': 'fetch', 'blob': blob, 'request': blob})

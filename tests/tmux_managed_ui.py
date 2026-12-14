@@ -111,8 +111,8 @@ def main():
             return native(record, 'display-message', '-p', '-t', record['pane'], '#{pane_pid}') == str(record['pid'])
 
         def client_location(name):
-            rows = tmux('list-clients', '-F', '#{client_name}\x1f#{session_name}\x1f#{window_id}\x1f#{pane_id}')
-            return dict(row.split('\x1f', 1) for row in rows.splitlines())[name].split('\x1f')
+            rows = tmux('list-clients', '-F', '#{client_name}\t#{session_name}\t#{window_id}\t#{pane_id}')
+            return dict(row.split('\t', 1) for row in rows.splitlines())[name].split('\t')
 
         clients = []
 
@@ -137,7 +137,7 @@ def main():
             stack.enter_context(owned_worker.worker(binary, socket, config, env, root / 'worker.log'))
             project_tabs = tmux('list-windows', '-t', '=alpha', '-F', '#{window_id}')
             ordinary_pane, ordinary_pid = tmux(
-                'display-message', '-p', '-t', '=alpha:', '#{pane_id}\x1f#{pane_pid}').split('\x1f')
+                'display-message', '-p', '-t', '=alpha:', '#{pane_id}\t#{pane_pid}').split('\t')
             chooser = tmux('new-session', '-d', '-P', '-F', '#{pane_id}', '-s', 'chooser', '-x', '120', '-y', '32',
                            str(binary.with_name("vendetta-tui")), '--socket', socket, '--config', str(config))
             wait(lambda: 'alpha' in screen(), 'project not rendered')

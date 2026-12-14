@@ -43,13 +43,13 @@ def main():
         hooks.mkdir(mode=0o700)
         bin_dir = temp / 'bin'
         bin_dir.mkdir()
-        # A Codex stand-in, behind a launcher that exits once, before it
-        # takes input, while `fail-once` exists.
-        real = bin_dir / 'codex-fixture'
-        real.write_text(teams.FAKE.format(python=sys.executable, temp=str(temp), hooks=str(hooks))
-                        .replace('b"omp"', 'b"codex"').replace('provider="omp"', 'provider="codex"'))
+        # An omp stand-in, behind a launcher that exits once, before it
+        # takes input, while `fail-once` exists. omp reads ready only once its
+        # session is recorded, so an exit before that is a failed start.
+        real = bin_dir / 'omp-fixture'
+        real.write_text(teams.FAKE.format(python=sys.executable, temp=str(temp), hooks=str(hooks)))
         real.chmod(0o755)
-        launcher = bin_dir / 'codex'
+        launcher = bin_dir / 'omp'
         launcher.write_text(f'#!/bin/sh\nif [ -e {temp}/fail-once ]; then rm {temp}/fail-once; '
                             f'echo starting; sleep 1; exit 3; fi\nexec {real} "$@"\n')
         launcher.chmod(0o755)
@@ -124,7 +124,8 @@ def main():
                     def check():
                         pump()
                         return predicate()
-                    return wait_for(check, lambda: f'{what}\n{diagnosis()}', timeout=timeout)
+                    return wait_for(check, lambda: f'{what() if callable(what) else what}\n{diagnosis()}',
+                        timeout=timeout)
 
                 def request(action, args, timeout=30):
                     name = f'{action}-{time.monotonic_ns()}'
@@ -150,7 +151,7 @@ def main():
                                 return binding.get('conversation_key')
                     return None
 
-                base = {'provider': 'codex', 'cwd': str(workdir), 'project': 'work'}
+                base = {'provider': 'omp', 'cwd': str(workdir), 'project': 'work'}
 
                 # Create answers with the chat at once, while the agent launches.
                 began = time.monotonic()
@@ -187,7 +188,8 @@ def main():
                 assert created['type'] == 'agents_result' and created['ok'], created
                 second = created['value']['topic']
                 until(lambda: last(second).get('start', {}).get('phase') == 'failed',
-                      'The start did not fail', timeout=90)
+                      lambda: f'The start did not fail: {topics.get(second)}, first message {first(second)}',
+                      timeout=90)
                 failed = last(second)
                 assert failed['state'] == 'exited' and failed['start']['retry'] is True, failed
                 assert failed['start'].get('reason'), failed

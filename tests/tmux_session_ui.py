@@ -91,7 +91,7 @@ def main():
                 text(new)
 
         def sessions():
-            return set(tmux('list-sessions', '-F', '#{session_id}\x1f#{session_name}').splitlines())
+            return set(tmux('list-sessions', '-F', '#{session_id}\t#{session_name}').splitlines())
 
         def panes():
             # The chooser's cwd disappears when it exits, and tmux 3.8 drops a
@@ -99,12 +99,12 @@ def main():
             # check the new shell's cwd separately.
             rows = set()
             for row in tmux('list-panes', '-a', '-F',
-                            '#{session_id}\x1f#{session_name}\x1f#{window_id}\x1f#{pane_id}'
-                            '\x1f#{pane_pid}').splitlines():
-                fields = row.split('\x1f')
+                            '#{session_id}\t#{session_name}\t#{window_id}\t#{pane_id}'
+                            '\t#{pane_pid}').splitlines():
+                fields = row.split('\t')
                 if fields[3] == chooser:
                     fields[4] = ''
-                rows.add('\x1f'.join(fields))
+                rows.add('\t'.join(fields))
             return rows
 
         def snapshot():
@@ -115,8 +115,8 @@ def main():
 
         def location(client):
             rows = tmux('list-clients', '-F',
-                        '#{client_name}\x1f#{session_id}\x1f#{window_id}\x1f#{pane_id}')
-            return dict(row.split('\x1f', 1) for row in rows.splitlines())[client]
+                        '#{client_name}\t#{session_id}\t#{window_id}\t#{pane_id}')
+            return dict(row.split('\t', 1) for row in rows.splitlines())[client]
 
         def attach():
             master, slave = pty.openpty()
@@ -178,16 +178,16 @@ def main():
             rendered('Create this session?')
 
         def verify_created(name, before, other_before):
-            wait(lambda: any(row.endswith('\x1f' + name) for row in sessions()),
+            wait(lambda: any(row.endswith('\t' + name) for row in sessions()),
                  'confirmed session was not created')
             # Dots are legal in session names but split name targets; use the exact ID.
-            session_id = next(row.split('\x1f')[0] for row in sessions() if row.endswith('\x1f' + name))
+            session_id = next(row.split('\t')[0] for row in sessions() if row.endswith('\t' + name))
             receipt = tmux('display-message', '-p', '-t', session_id + ':',
-                           '#{socket_path}\x1f#{session_id}\x1f#{window_id}\x1f#{pane_id}'
-                           '\x1f#{pane_pid}\x1f#{pane_current_path}').split('\x1f')
+                           '#{socket_path}\t#{session_id}\t#{window_id}\t#{pane_id}'
+                           '\t#{pane_pid}\t#{pane_current_path}').split('\t')
             assert receipt[0] == socket, receipt
             assert receipt[5] == str(literal_cwd), receipt
-            wait(lambda: location(origin) == '\x1f'.join(receipt[1:4]),
+            wait(lambda: location(origin) == '\t'.join(receipt[1:4]),
                  'originating client did not open exact created terminal')
             assert location(other) == other_before, 'second client was switched'
             after = snapshot()

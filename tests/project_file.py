@@ -50,6 +50,9 @@ else:
 hook = dict(provider="omp", pid=pid, process_start=start, session_id=session,
             state="idle", detail="Fixture ready", updated_ms=int(time.time() * 1000))
 path = pathlib.Path({hooks!r}) / (str(pid) + ".json")
+# Raw before it says it is ready: going raw drops whatever was typed before it.
+tty.setraw(0)
+log = open(temp / ("input-" + session), "ab", buffering=0)
 path.with_suffix(".tmp").write_text(json.dumps(hook))
 path.with_suffix(".tmp").replace(path)
 with open(temp / "starts.jsonl", "a") as starts:
@@ -73,8 +76,7 @@ def commands():
                 stdout=done.stdout, stderr=done.stderr)))
         time.sleep(.1)
 threading.Thread(target=commands, daemon=True).start()
-tty.setraw(0)
-with open(temp / ("input-" + session), "ab", buffering=0) as log:
+with log:
     os.write(1, b"\\x1b[2J\\x1b[?2004h\\x1b[HFIXTURE READY")
     while True:
         data = os.read(0, 4096)

@@ -239,12 +239,27 @@ impl Team {
         what: &str,
         done: impl Fn(&str) -> bool,
     ) -> String {
-        let mut text = String::new();
-        wait(what, || {
-            text = self.typed(name).get(from..).unwrap_or_default().to_owned();
-            done(&text)
-        });
-        text
+        let started = std::time::Instant::now();
+        loop {
+            let text = self.typed(name).get(from..).unwrap_or_default().to_owned();
+            if done(&text) {
+                super::trace(what, started);
+                return text;
+            }
+            if started.elapsed() > std::time::Duration::from_secs(15) {
+                let states: Vec<_> = self
+                    .key
+                    .keys()
+                    .map(|member| format!("{member}: {}", self.listed(member)))
+                    .collect();
+                panic!(
+                    "timed out: {what}; typed since: {text:?}\n{}\nalerts: {:?}",
+                    states.join("\n"),
+                    self.alerted(name)
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }
 
@@ -638,9 +653,21 @@ fn a_member_of_two_managers_reaches_each_and_the_owner_only_when_neither_takes_i
             .collect()
     };
 
+    // Each finisher turn ends past the repeat window of its last, which it
+    // would repeat, told to nobody.
+    let mut ended: Option<std::time::Instant> = None;
+    let mut turn = |text: &str| {
+        if let Some(last) = ended {
+            // sleep-ok: the alert repeat window is a timer no event ends.
+            std::thread::sleep((REPEAT + SCANS).saturating_sub(last.elapsed()));
+        }
+        team.turn("finisher", text);
+        ended = Some(std::time::Instant::now());
+    };
+
     // Each gets its own notice; both took it, so the owner hears nothing.
     let (manager_before, co_before) = (team.typed("manager").len(), team.typed("co").len());
-    team.turn("finisher", "RELAY_BOTH: shared work done.");
+    turn("RELAY_BOTH: shared work done.");
     for (name, before) in [("manager", manager_before), ("co", co_before)] {
         let notice = told(name, before, "RELAY_BOTH");
         assert_eq!(notice.matches(NOTICE).count(), 1, "{name}: {notice}");
@@ -657,10 +684,10 @@ fn a_member_of_two_managers_reaches_each_and_the_owner_only_when_neither_takes_i
     };
     ask("manager");
     let co_before = team.typed("co").len();
-    team.turn("finisher", "RELAY_ONE_TOOK");
+    turn("RELAY_ONE_TOOK");
     told("co", co_before, "RELAY_ONE_TOOK");
     ask("co");
-    team.turn("finisher", "RELAY_NONE_TOOK");
+    turn("RELAY_NONE_TOOK");
     wait("the owner hears what neither took", || {
         !owner_heard("RELAY_NONE_TOOK").is_empty()
     });
@@ -830,6 +857,7 @@ fn a_turn_ending_with_background_work_is_told_after_the_hold_once_unless_the_nex
     wait("the background work ends", || {
         team.state("finisher") == "idle"
     });
+    let work_ended = std::time::Instant::now();
     team.turn("approver", "RELAY_AFTER_BACKGROUND");
     let later = team.typed_after("manager", told_at, "the later notice", |text| {
         text.split_once("RELAY_AFTER_BACKGROUND")
@@ -840,7 +868,10 @@ fn a_turn_ending_with_background_work_is_told_after_the_hold_once_unless_the_nex
         "told again:\n{later}"
     );
 
-    // A held turn the next replaces is never told; the next says so.
+    // A held turn the next replaces is never told; the next says so. Both
+    // end past the repeat window of the work's end, which they would repeat.
+    // sleep-ok: the alert repeat window is a timer no event ends.
+    std::thread::sleep((REPEAT + SCANS).saturating_sub(work_ended.elapsed()));
     team.set(
         "finisher",
         json!({"state": "running", "detail": "Working", "background": []}),

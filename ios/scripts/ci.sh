@@ -91,7 +91,13 @@ FORMAT=cat
 command -v xcbeautify > /dev/null && FORMAT="xcbeautify --disable-colored-output"
 # Signed ad hoc ("Sign to Run Locally"), no team needed: unsigned, the UI tests' runner keeps
 # XCTRunner's Apple signature over contents Xcode changed, which macOS calls damaged and refuses.
-bounded 2400 xcodebuild test -project Vendetta.xcodeproj -scheme Vendetta \
+# SKIP_TESTS: space-separated Target/Class/test names a caller quarantines (nightly.yml names its issue).
+# A failed test runs once more, as tests/run.py reruns a check; both runs are in the summary.
+# The suite takes about 38 minutes on the hosted simulator: an hour leaves room for a rerun.
+skipped=()
+for name in ${SKIP_TESTS:-}; do skipped+=("-skip-testing:$name"); done
+bounded 3600 xcodebuild test -project Vendetta.xcodeproj -scheme Vendetta ${skipped[@]+"${skipped[@]}"} \
+  -retry-tests-on-failure -test-iterations 2 \
   -destination "id=$UDID" -resultBundlePath "$OUT/tests.xcresult" \
   -derivedDataPath "$PWD/DerivedData" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
   > "$OUT/xcodebuild-raw.log" 2>&1

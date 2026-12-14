@@ -33,7 +33,7 @@ from fixtures import build, omp_extension, openai_model  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_transport  # noqa: E402
 import owned_worker  # noqa: E402
-from fixtures import git_env  # noqa: E402
+from fixtures import git_env, settle, strangers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = build.BIN / 'vendetta'
@@ -206,13 +206,15 @@ def main():
                 # Real OMP on the owned server; its chat comes once it names its conversation.
                 subprocess.run([*tmux, 'new-session', '-d', '-s', 'omp', '-x', '140', '-y', '40',
                                 '-c', str(temp / 'project'), *omp], env=env, check=True)
-                agent = wait_for(lambda: next((a for a in control.call('list_agents')['agents']
-                                               if a['state'] in ('idle', 'input')), None),
+                def omps():
+                    return strangers.mine(control.call('list_agents')['agents'], lambda a: a['provider'] == 'omp')
+
+                agent = wait_for(lambda: next((a for a in omps() if a['state'] in ('idle', 'input')), None),
                                  'OMP did not become ready', timeout=60)
                 sent = subprocess.run([str(BINARY), 'agent', 'send', agent['process_key'], 'Owned first prompt.'],
                                       env=env, capture_output=True, text=True, timeout=60)
                 assert sent.returncode == 0, sent.stdout + sent.stderr
-                conversation = wait_for(lambda: next((a['conversation_key'] for a in control.call('list_agents')['agents']
+                conversation = wait_for(lambda: next((a['conversation_key'] for a in omps()
                                                       if a.get('session_id') and a['state'] in ('idle', 'input')), None),
                                         'OMP did not finish its first turn', timeout=60)
                 requests = iter(range(1000))
@@ -325,6 +327,7 @@ def main():
         finally:
             model.shutdown()
             subprocess.run([*tmux, 'kill-server'], env=env, capture_output=True)
+            settle.wait(temp)
     print('apps device passed')
 
 

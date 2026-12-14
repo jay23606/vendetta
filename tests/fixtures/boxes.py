@@ -79,8 +79,11 @@ class Boxes:
     def logs(self, container):
         """Its output's end, as `docker logs` gives it."""
         if self.fake:
-            path = self.root / 'logs' / container
-            return path.read_text(errors='replace')[-8000:] if path.exists() else ''
+            # A live container's, else the one kept once it was removed.
+            for path in (self.root / 'containers' / container / 'log', self.root / 'logs' / container):
+                if path.exists():
+                    return path.read_text(errors='replace')[-8000:]
+            return ''
         logged = _run([self.runtime, 'logs', '--tail', '60', container])
         return logged.stdout + logged.stderr
 

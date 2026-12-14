@@ -83,7 +83,7 @@ final class VendettaUITests: XCTestCase {
     /// top: each names its manager, and its managers may be a screen or more apart.
     func beneath(_ app: XCUIApplication, _ rows: XCUIElementQuery, count: Int) -> Bool {
         let list = app.collectionViews.firstMatch
-        for _ in 0..<15 where !app.buttons["topic-master"].isHittable { list.swipeDown(velocity: .fast) }
+        toTop(app, list)
         var seen = Set<String>()
         for _ in 0..<15 {
             for row in rows.allElementsBoundByIndex where row.exists { seen.insert(row.label) }
@@ -91,6 +91,13 @@ final class VendettaUITests: XCTestCase {
             list.swipeUp(velocity: .slow)
         }
         return false
+    }
+
+    /// The home list back at its top, where the Master is: a row scrolled away is not drawn,
+    /// and asking whether it can be tapped then fails the test.
+    func toTop(_ app: XCUIApplication, _ list: XCUIElement) {
+        let master = app.buttons["topic-master"]
+        for _ in 0..<15 where !(master.exists && master.isHittable) { list.swipeDown(velocity: .fast) }
     }
 
     /// A chat's row in the home list, scrolled to.
@@ -134,7 +141,7 @@ final class VendettaUITests: XCTestCase {
         XCTAssertTrue(chats.firstMatch.waitForExistence(timeout: 5))
         XCTAssertLessThan(master.frame.minY, chats.firstMatch.frame.minY)
         screenshot(app, "tree")
-        // Attention first: the question sorts above the running agent.
+        // In the server's order: Refactor above Release lead's team, Fix flaky tests in it.
         let question = app.buttons["topic-t-question"], running = app.buttons["topic-t-running"]
         XCTAssertTrue(scroll(app) { question.exists && running.exists })
         XCTAssertLessThan(question.frame.minY, running.frame.minY)
@@ -524,8 +531,7 @@ final class VendettaUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["home-more"].waitForExistence(timeout: 5), "back on the home list")
         // The home list keeps where it was scrolled to: back to its top, where the Master is.
-        let list = app.collectionViews.firstMatch
-        for _ in 0..<15 where !app.buttons["topic-master"].isHittable { list.swipeDown(velocity: .fast) }
+        toTop(app, app.collectionViews.firstMatch)
     }
 
     /// The paired mock with a long chat of tall replies, `t-long` (`MUX_LONG_CHAT`), its newest "Status 59",

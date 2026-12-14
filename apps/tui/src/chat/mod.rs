@@ -553,10 +553,19 @@ impl ChatView {
     fn relist(&mut self) {
         if self.holding() {
             let rows = list::rows(&self.model, &self.filter);
-            let same =
-                rows.len() == self.rows.len() && rows.iter().all(|row| self.rows.contains(row));
-            if same {
-                self.held = rows != self.rows;
+            // The same chats where they were, each as it is now: a chat that
+            // exited changes its band, not which chat it is.
+            let kept: Option<Vec<list::Row>> = (rows.len() == self.rows.len())
+                .then(|| {
+                    self.rows
+                        .iter()
+                        .map(|old| rows.iter().find(|row| row.same_place(old)).cloned())
+                        .collect()
+                })
+                .flatten();
+            if let Some(kept) = kept {
+                self.held = kept != rows;
+                self.rows = kept;
                 self.restore_drafts();
                 return;
             }

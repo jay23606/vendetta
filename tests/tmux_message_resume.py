@@ -155,9 +155,10 @@ def main():
                 str(hook_fixture), str(tmux_control.BINARY.with_name('vendetta-harness-codex')), str(hook_done)], env=env, text=True).strip()
             wait_for(hook_done.exists, 'Owned native hook did not finish')
             # The worker journals the hook's record on its next scan, while
-            # the agent that ran the hook lives.
+            # the agent that ran the hook lives. A listing also journals the
+            # live agent as observed, in a journal of its own.
             def hook_records():
-                return [entry for path in (root / 'state/vendetta/history').glob('*.json')
+                return [entry for path in (root / 'state/vendetta/history').glob('hook-*.json')
                         for entry in json.loads(path.read_text())
                         if entry.get('session_id') == 'owned-hook-location']
             wait_for(hook_records, 'The worker did not journal the hook record')
@@ -187,7 +188,7 @@ def main():
                 env=env, text=True).strip()
 
             def exited_records():
-                return [entry for path in (root / 'state/vendetta/history').glob('*.json')
+                return [entry for path in (root / 'state/vendetta/history').glob('hook-*.json')
                         for entry in json.loads(path.read_text())
                         if entry.get('session_id') == 'owned-hook-exited']
             wait_for(exited_records, 'The worker did not journal the exited agent\'s hook record')

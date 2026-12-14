@@ -44,6 +44,8 @@ pane = os.environ["TMUX_PANE"]
 pid = os.getpid()
 start = pathlib.Path(f"/proc/{{pid}}/stat").read_text().rsplit(")", 1)[1].split()[19]
 session = "fake-" + str(pid)
+# Raw before it says it is ready: going raw drops whatever was typed before it.
+tty.setraw(0)
 hook_path = pathlib.Path({hooks!r}) / (str(pid) + ".json")
 def hook(session_id):
     record = dict(provider="omp", pid=pid, process_start=start, session_id=session_id,
@@ -60,7 +62,6 @@ def append(record):
     with open(transcript, "a") as file:
         file.write(json.dumps(record) + "\\n")
 (temp / ("pid-" + pane)).write_text(str(pid))
-tty.setraw(0)
 os.write(1, b"\\x1b[2J\\x1b[?2004h\\x1b[HFIXTURE READY")
 pending = b""
 turns = 0

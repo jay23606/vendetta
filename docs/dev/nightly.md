@@ -24,8 +24,8 @@ With the `itest` build the tier takes about two minutes; a deploy check slower t
 to nightly.
 
 Checks with `hosted = false` need the owner's host and stay in Deploy, run when their files change:
-`hyprland_panels.py` (Hyprland, GTK 4.20), and after the push (`deploy = "after"`, `--after`), the
-iOS app's (`linux-check.sh`, isim).
+`hyprland_panels.py` (Hyprland, GTK 4.20), the timed `diff_bench.py` and `projects_bench.py`, and
+after the push (`deploy = "after"`, `--after`), the iOS app's (`linux-check.sh`, isim).
 
 ## Nightly
 
@@ -39,4 +39,4 @@ and `ios` (`ios/scripts/ci.sh` on a simulator). A failure fails the run.
 
 No automated check needs a login: harnesses run on loopback models and synthetic logins. One that
 needs a real login has `paths = []`, by hand only: `tests/agy_live.py` (agy's Google sign-in),
-`tests/voice_live.py` (real Claude). agy's other checks skip on the runners: it has no public Linux install.
+`tests/voice_live.py` (real Claude).

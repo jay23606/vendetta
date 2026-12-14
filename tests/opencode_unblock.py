@@ -26,7 +26,7 @@ import subprocess
 import tempfile
 
 import tmux_control
-from fixtures import waiting  # noqa: E402
+from fixtures import opencode_plugin, waiting  # noqa: E402
 
 
 def wait_for(predicate, description, timeout=30):
@@ -51,6 +51,7 @@ def main():
                    XDG_CACHE_HOME=str(directory / 'cache'), TERM='xterm-256color')
         subprocess.run([str(tmux_control.BINARY.with_name('vendetta-harness-opencode')), 'install'],
                        env=env, check=True, capture_output=True, timeout=30)
+        opencode_plugin.install(opencode, directory / 'config')
         socket = str(directory / 'tmux.sock')
         tmux = ['tmux', '-S', socket]
         target = 'vendetta-opencode-unblock'
@@ -74,10 +75,20 @@ def main():
             def dialog(**extra):
                 return call('read_agent_dialog', {'id': agent()['id'], **extra})['dialog']
 
-            # Its first start here installs its plugin package before it draws.
-            wait_for(lambda: 'Ask anything' in screen(), lambda: f'OpenCode did not draw:\n{screen()}', 180)
-            # Keys reach it once its first key is in; Esc in its editor does nothing else.
+            # Its plugin package is in place: it draws once started.
+            wait_for(lambda: 'Ask anything' in screen(), lambda: f'OpenCode did not draw:\n{screen()}', 60)
+            # Keys reach it once its first key is in, an Esc, which does nothing else in its
+            # editor; a key that follows it within the escape time reads as Alt+x, so x is
+            # typed again until it shows. (End there aborts OpenCode 1.17.)
             keys('Escape')
+            for sent in range(1, 11):
+                keys('-l', 'x')
+                if waiting.soon(lambda: 'Ask anything' not in screen(), 3):
+                    break
+            else:
+                raise AssertionError(f'OpenCode did not take typing:\n{screen()}')
+            keys(*['BSpace'] * sent)
+            wait_for(lambda: 'Ask anything' in screen(), lambda: f'x was not erased:\n{screen()}')
             keys('-l', 'START THE SESSION')
             wait_for(lambda: 'START THE SESSION' in screen(), lambda: f'OpenCode did not take typing:\n{screen()}')
             keys('Enter')

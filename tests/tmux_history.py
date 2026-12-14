@@ -561,6 +561,19 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
         # Live history cannot be deleted; live tree x keeps its confirmation.
         open_history('tui.focus = "history"\n')
         key("Home")
+
+        def selected_history_row():
+            lines = screen().splitlines()
+            top = next(i for i, line in enumerate(lines) if "Activity history" in line)
+            return next((line for line in lines[top + 1:] if "›" in line), "")
+
+        # History lists newest first whatever the state: a newer archive can
+        # lead it, so move down to the first live row.
+        for _ in range(8):
+            if "(exited)" not in selected_history_row():
+                break
+            key("Down")
+        assert "History task" in selected_history_row() and "(exited)" not in selected_history_row(), screen()
         live_before = current()
         count_before = re.search(r"Activity history\s+\d/(\d+)", screen()).group(1)
         panes_before = pane_ids()
@@ -585,7 +598,9 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
 
         # Invalid metadata must produce a visible error without any provider launch.
         rejected = [
-            ("Missing resume identity", {"session_id": ""}),
+            # Codex names a conversation only once it records one: an exited
+            # Codex process without one is no conversation and not listed.
+            ("Missing resume identity", {"session_id": "", "provider": "omp"}),
             ("Missing working directory", {"cwd": ""}),
             ("Missing directory on disk", {"cwd": str(workdir / "does-not-exist")}),
             ("Unsafe resume identity", {"session_id": "--latest"}),
@@ -950,7 +965,8 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
                 {**restart_archive, "server": current_server, "pid": 42424800 + index * 2 + tab,
                  "tmux_session": origin, "pane": pane, "project": project, "tab": f"{tab}: old-agent",
                  "cwd": str(folder),
-                 "title": f"ProjectHeaderTask{index}-{tab}", "session_id": ""}
+                 # Without a session ID: omp's, as Codex lists none without one.
+                 "title": f"ProjectHeaderTask{index}-{tab}", "session_id": "", "provider": "omp"}
                 for tab, pane in enumerate((first_shell, active_shell))
             ]
             (history_dir / f"header-{index}.json").write_text(json.dumps(project_archives))

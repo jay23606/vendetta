@@ -358,10 +358,20 @@ prefix = "vendetta-test-proxy-"
             # The plugin dies: the worker starts it again, and it makes the socket again.
             pid = plugin_pid(worker.pid)
             assert pid, 'No plugin process'
-            inode = socket.stat().st_ino
+            # A file system that reuses a freed inode at once (ext4) gives the new socket the
+            # old one's number: its change time tells them apart.
+            def made():
+                try:
+                    found = socket.stat()
+                except FileNotFoundError:
+                    return None
+                return found.st_ino, found.st_ctime_ns
+
+            old = made()
             os.kill(pid, signal.SIGKILL)
-            wait(lambda: socket.exists() and socket.stat().st_ino != inode and plugin_pid(worker.pid),
-                 'The socket was not made again', timeout=60)
+            wait(lambda: made() not in (None, old) and plugin_pid(worker.pid) not in (None, pid),
+                 lambda: f'The socket was not made again: {made()} after {old}, '
+                 f'plugin {plugin_pid(worker.pid)} after {pid}', timeout=60)
             wait(lambda: call(socket, 'POST', '/v1/messages/count_tokens', b'{}')[0] == 200,
                  'No answer after the restart', timeout=30)
             print('PASS the socket is made again after the plugin dies')

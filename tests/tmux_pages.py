@@ -117,7 +117,17 @@ def drain():
 
 
 def screen():
-    return tmux('capture-pane', '-p', '-t', chooser).replace(' ', ' ')
+    # tmux reads the chooser only while this client takes its output: drained, and
+    # captured until two agree, a redraw is whole rather than its start.
+    shown = None
+    for _ in range(10):
+        drain()
+        again = tmux('capture-pane', '-p', '-t', chooser).replace(' ', ' ')
+        if again == shown:
+            break
+        shown = again
+        time.sleep(.02)
+    return shown
 
 
 def wait_for(fn, description, timeout=20):
@@ -570,10 +580,10 @@ with tempfile.TemporaryDirectory(prefix='vendetta-pages-') as temp:
 
         # Narrow, one lane shows at a time under tabs; Right switches it.
         tmux('resize-window', '-t', chooser, '-x', '80', '-y', '40')
-        wait_for(lambda: 'Pages first' not in screen() or 'Pages second' not in screen(),
-                 'narrow, the overview still shows every lane')
-        narrow = screen()
-        assert 'Needs you 1' in narrow and 'Working 1' in narrow, narrow
+        # Redrawn whole: a capture mid-redraw holds only its last lines.
+        narrow = wait_for(lambda: (shown := screen()) and ('Pages first' not in shown or 'Pages second' not in shown)
+                          and 'Needs you 1' in shown and 'Working 1' in shown and shown,
+                          'narrow, the overview did not show one lane under its tabs')
         key('Down')
         shown = screen()
         key('Right')
@@ -600,7 +610,8 @@ with tempfile.TemporaryDirectory(prefix='vendetta-pages-') as temp:
             return next((line for line in screen().splitlines()
                          if title in line and f'↳ {title}' not in line), '')
 
-        assert '⚑ [Manager] Pages beta' in card('Pages beta'), screen()
+        # Waited for: a capture mid-redraw holds only the screen's start.
+        wait_for(lambda: '⚑ [Manager] Pages beta' in card('Pages beta'), 'the manager\'s card is not marked')
         shot('tui-overview-all')
         print('PASS an idle manager whose member works shows Team working in Working')
         # Mute Pages second: Hide muted (default) hides it from lanes and the tree; t toggles Show muted.

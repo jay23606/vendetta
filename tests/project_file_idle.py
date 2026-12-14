@@ -49,6 +49,9 @@ else:
 hook = dict(provider="omp", pid=pid, process_start=start, session_id=session,
             state="idle", detail="Fixture ready", question_pending=False)
 path = pathlib.Path({hooks!r}) / (str(pid) + ".json")
+# Raw before it says it is ready: going raw drops whatever was typed before it.
+tty.setraw(0)
+log = open(temp / ("input-" + session), "ab", buffering=0)
 def publish(**changes):
     hook.update(changes, updated_ms=int(time.time() * 1000))
     path.with_suffix(".tmp").write_text(json.dumps(hook))
@@ -72,8 +75,7 @@ def commands():
                 stdout=done.stdout, stderr=done.stderr)))
         time.sleep(.05)
 threading.Thread(target=commands, daemon=True).start()
-tty.setraw(0)
-with open(temp / ("input-" + session), "ab", buffering=0) as log:
+with log:
     os.write(1, b"\\x1b[2J\\x1b[?2004h\\x1b[HFIXTURE READY")
     typed = b""
     while True:
@@ -225,7 +227,11 @@ def run(temp, env, shop):
              timeout=120)
     lead, member, solo, always = (seen[id] for id in ('lead', 'member', 'solo', 'always'))
     wait_for(lambda: 'SOLO BRIEF' in typed(solo['session_id']), 'solo got no brief')
-    wait_for(lambda: 'MEMBER BRIEF' in typed(member['session_id']), 'The member got no brief')
+    wait_for(lambda: 'MEMBER BRIEF' in typed(member['session_id']),
+             lambda: f'The member got no brief: its status {states().get("member")}; typed for '
+                     f'{sorted(p.name for p in temp.glob("input-*"))}; listed: '
+                     + '; '.join(f'{a["pid"]} {a["pane"]} {a["conversation_key"][-40:]} {a.get("declared")}'
+                                 for a in agents()))
     wait_for(lambda: (declared('member') or {}).get('managers') == [lead['conversation_key']],
              'The member is not in its manager\'s team')
 

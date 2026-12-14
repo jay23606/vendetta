@@ -93,11 +93,18 @@ def main():
                            for line in screen().splitlines())
 
             agent = wait_for(ready, 'omp did not become ready')
-            # omp takes keys once its first key is in; Esc in its editor does nothing else.
+            # omp takes keys once its first key is in, an Esc, which does nothing else in its
+            # editor; a key that follows it within the escape time reads as Alt+x, so x is
+            # typed again until it shows.
             keys('Escape')
-            keys('-l', 'x')
-            wait_for(lambda: '╰─ x' in screen(), lambda: f'omp did not take typing:\n{screen()}')
-            keys('BSpace')
+            for sent in range(1, 11):
+                keys('-l', 'x')
+                if waiting.soon(lambda: '╰─ x' in screen(), 3):
+                    break
+            else:
+                raise AssertionError(f'omp did not take typing:\n{screen()}')
+            keys(*['BSpace'] * sent)
+            wait_for(lambda: '╰─ x' not in screen(), lambda: f'x was not erased:\n{screen()}')
             keys('-l', '/tree')
             wait_for(lambda: '╰─ /tree' in screen(), lambda: f'/tree was not typed:\n{screen()}')
             keys('Enter')

@@ -26,9 +26,9 @@ import tempfile
 import threading
 import time
 
-import owned_worker  # noqa: F401  A terminal of its own: the worker takes only a terminal's caller as the owner.
+import owned_worker  # A terminal of its own: the worker takes only a terminal's caller as the owner.
 from app_transport import Client as BaseClient, free_port, wait_for
-from fixtures import build, omp_extension  # noqa: E402
+from fixtures import build, omp_extension, strangers  # noqa: E402
 
 
 class Client(BaseClient):
@@ -169,11 +169,35 @@ def main():
             client.close()
             client, _ = connect()
 
-            agent = wait_for(lambda: next((a for a in cli('list')['agents']
+            # The OMP in the session's pane; any other process the worker lists is described.
+            omp_pid = int(subprocess.run(tmux + ['display-message', '-p', '-t', 'owned-omp', '#{pane_pid}'],
+                                         capture_output=True, text=True, check=True).stdout)
+            agent = wait_for(lambda: next((a for a in strangers.mine(cli('list')['agents'],
+                                                                     lambda a: a.get('pid') == omp_pid)
                                            if a['state'] in ('idle', 'input')), None),
                              'OMP did not become ready', timeout=60)
             key = agent['process_key']
             assert agent['muted'] is False, agent
+            # Listed idle before its extension says it takes a prompt: wait for that too.
+            control = owned_worker.Control(env)
+            try:
+                last = {}
+
+                def ready():
+                    listed = control.call('list_agents')['agents']
+                    handle = next((found['id'] for found in listed if found['process_key'] == key), None)
+                    if not handle:
+                        return False
+                    # A handle the agent has just moved past is listed again on the next pass.
+                    frame = control.receive(control.send('read_agent', {'id': handle, 'lines': 1,
+                                                                        'check_input': True}), 60)
+                    last.update(frame=frame)
+                    return frame.get('error') is None and frame['result']['input_ready']
+                wait_for(ready, lambda: f'OMP never took input: {last}\n' + subprocess.run(
+                    tmux + ['capture-pane', '-p', '-t', 'owned-omp'], capture_output=True, text=True).stdout,
+                    timeout=60)
+            finally:
+                control.close()
             # A chat comes once OMP names its conversation, after its first turn.
             assert cli('send', key, 'Owned first prompt.')['submitted'] is True
             agent = wait_for(lambda: next((a for a in cli('list')['agents']
@@ -201,7 +225,8 @@ def main():
             def topic_muted(value, description):
                 shown = lambda f: f['type'] == 'topic' and f['topic']['id'] == chat and f['topic']['muted'] is value
                 if not any(shown(f) for f in seen):
-                    seen.append(client.until(shown, description))
+                    # The router reports it on its next pass, which a slow history read may hold.
+                    seen.append(client.until(shown, description, timeout=60))
                 seen.clear()
 
             def listed_muted():

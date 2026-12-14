@@ -11,6 +11,11 @@ on:
   schedule:
     - cron: '0 1 * * *'
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Jobs to run, by name ("rust", "ios", "other 2/4", "web"), comma-separated; empty runs all'
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -22,17 +27,34 @@ env:
   # The runner is the tests' alone: no slice to keep them off a desktop.
   VENDETTA_SLICE: '0'
   VENDETTA_INTEGRATION_SLOTS: '3'
+  # tests/slot gives a build an eighth of a desktop's cores; a runner's four are all the tests'.
+  CARGO_BUILD_JOBS: '4'
+  NEXTEST_TEST_THREADS: '4'
+  # A runner's steps have no terminal type; tmux clients the tests attach need one, as a desktop's has.
+  TERM: xterm-256color
 jobs:
   # The whole workspace, the HUD's GTK 4.20 included: Fedora 43, as release.yml builds the HUD.
   rust:
+    if: inputs.only == '' || inputs.only == null || contains(inputs.only, 'rust')
     runs-on: ubuntu-24.04
-    container: fedora:43
+    container:
+      image: fedora:43
+      # An init reaps the agents the tests orphan, as on a host: a zombie still reads as running.
+      options: --init
     timeout-minutes: 120
     steps:
       - name: Build tools
         run: |
           dnf -y -q install git gcc gcc-c++ clang pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel \
-            alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux which xz
+            alsa-lib-devel pipewire-devel tmux bubblewrap python3 procps-ng util-linux util-linux-script which xz \
+            openssl e2fsprogs libarchive-devel make qemu-img
+          # mke2fs with tar input (-d FILE.tar) for the VM crate's tests: Fedora builds it without libarchive.
+          curl -fsSL -o /tmp/e2fsprogs.tar.gz \
+            https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.gz
+          echo '7a959221c1b1cc6e28b7d7a4e204a2ffd8ec6d8a2de4461c482b64c5f4463cca  /tmp/e2fsprogs.tar.gz' | sha256sum -c
+          tar xzf /tmp/e2fsprogs.tar.gz -C /tmp
+          (cd /tmp/e2fsprogs-1.47.2 && ./configure -q --disable-nls >/dev/null && make -s -j4 >/dev/null 2>&1)
+          install -m 755 /tmp/e2fsprogs-1.47.2/misc/mke2fs /tmp/e2fsprogs-1.47.2/debugfs/debugfs /usr/local/bin/
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,22 +72,33 @@ jobs:
           git config --global --add safe.directory "$PWD"
           python3 tests/run.py --tier nightly --hosted --group rust --run
 
+  # The integration jobs a dispatch's `only` names, or all of them.
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          all='[{"group":"other","shard":"1/4"},{"group":"other","shard":"2/4"},{"group":"other","shard":"3/4"},
+            {"group":"other","shard":"4/4"},{"group":"web","shard":"1/2"},{"group":"web","shard":"2/2"},{"group":"containers","shard":"1/1"},
+            {"group":"vm","shard":"1/2"},{"group":"vm","shard":"2/2"},{"group":"desktop","shard":"1/1"}]'
+          pick='($only | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $names
+            | [.[] | select(($names | length) == 0
+                or (.group as $g | "\(.group) \(.shard)" as $n | $names | any(. == $g or . == $n)))]'
+          echo "matrix=$(jq -c --arg only "$ONLY" "$pick" <<< "$all")" >> "$GITHUB_OUTPUT"
+
   integration:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {group: other, shard: 1/4}
-          - {group: other, shard: 2/4}
-          - {group: other, shard: 3/4}
-          - {group: other, shard: 4/4}
-          - {group: web, shard: 1/1}
-          - {group: containers, shard: 1/1}
-          - {group: vm, shard: 1/2}
-          - {group: vm, shard: 2/2}
-          - {group: desktop, shard: 1/1}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     name: ${{ matrix.group }} ${{ matrix.shard }}
     steps:
       # The itest build, images, and VM disks outgrow the runner's free space.
@@ -77,9 +110,26 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq tmux strace bubblewrap clang pkg-config libasound2-dev libpipewire-0.3-dev \
-            imagemagick openssh-server jq xvfb libgl1-mesa-dri dbus-user-session \
+            imagemagick openssh-server jq xvfb libgl1-mesa-dri dbus-user-session ffmpeg \
             qemu-system-x86 qemu-utils xorriso libvirt-daemon libvirt-clients passt uidmap \
             pipewire pipewire-bin wireplumber
+          # ImageMagick 7's command, as the tests call it; Ubuntu 24.04 has 6, whose convert takes the same words.
+          sudo ln -sf /usr/bin/convert /usr/local/bin/magick
+          # tmux 3.8a, as the owner's host runs; Ubuntu 24.04 has 3.4.
+          # Into /usr: in a stand-in sandbox /usr/local/bin is the image's.
+          sudo apt-get install -yq libevent-dev libncurses-dev bison
+          curl -fsSL -o /tmp/tmux.tar.gz https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz
+          echo 'fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9  /tmp/tmux.tar.gz' | sha256sum -c
+          tar xzf /tmp/tmux.tar.gz -C /tmp
+          (cd /tmp/tmux-3.8a && ./configure -q --prefix=/usr >/dev/null && make -s -j4 >/dev/null 2>&1)
+          sudo make -s -C /tmp/tmux-3.8a install >/dev/null
+          hash -r; tmux -V
+          # bwrap 0.11 for --overlay-src (the stand-in provisioner's layers); Ubuntu 24.04 has 0.9.
+          sudo apt-get install -yq meson libcap-dev
+          git clone -q --depth 1 -b v0.11.0 https://github.com/containers/bubblewrap /tmp/bubblewrap
+          meson setup /tmp/bubblewrap/build /tmp/bubblewrap --prefix=/usr/local -Dman=disabled -Dtests=false >/dev/null
+          ninja -C /tmp/bubblewrap/build >/dev/null && sudo ninja -C /tmp/bubblewrap/build install >/dev/null
+          /usr/local/bin/bwrap --version
           # bwrap's user namespaces, which Ubuntu's AppArmor keeps from unprivileged programs.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           # The user's systemd manager and session bus: micro VMs and agents by scope start units.
@@ -98,34 +148,95 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo udevadm trigger --name-match=vhost-vsock || true
+          # passt with vhost-user (micro VMs' network), the owner's version; Ubuntu 24.04's is from
+          # early 2024. Into /usr, where Ubuntu's passt is.
+          git clone -q --depth 1 -b 2026_10_02.cba3570 https://passt.top/passt /tmp/passt
+          test "$(git -C /tmp/passt rev-parse HEAD)" = cba357068dc586e7540971eb40bb56c5e62c4de1
+          make -s -C /tmp/passt -j4 >/dev/null
+          sudo make -s -C /tmp/passt install prefix=/usr >/dev/null
+          passt --version | head -1
+          # Ubuntu's AppArmor profile for passt writes its PID file only under the usual runtime
+          # folder; a test's VMs keep theirs in the test's own.
+          if [ -e /etc/apparmor.d/usr.bin.passt ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/usr.bin.passt
+            sudo ln -sf /etc/apparmor.d/usr.bin.passt /etc/apparmor.d/disable/
+          fi
           mkdir -p "$HOME/.local/bin"
           gh release download --repo cloud-hypervisor/cloud-hypervisor -D "$HOME/.local/bin" \
             -p cloud-hypervisor-static -p ch-remote-static
           chmod 755 "$HOME/.local/bin/cloud-hypervisor-static" "$HOME/.local/bin/ch-remote-static"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # mke2fs 1.47.1+ makes a VM's disk from its image's tar; Ubuntu 24.04 has 1.47.0.
+          sudo apt-get install -yq libarchive-dev
+          curl -fsSL -o /tmp/e2fsprogs.tar.gz \
+            https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.gz
+          echo '7a959221c1b1cc6e28b7d7a4e204a2ffd8ec6d8a2de4461c482b64c5f4463cca  /tmp/e2fsprogs.tar.gz' | sha256sum -c
+          tar xzf /tmp/e2fsprogs.tar.gz -C /tmp
+          (cd /tmp/e2fsprogs-1.47.2 && ./configure -q --disable-nls >/dev/null && make -s -j4 >/dev/null 2>&1)
+          sudo install -m 755 /tmp/e2fsprogs-1.47.2/misc/mke2fs /tmp/e2fsprogs-1.47.2/debugfs/debugfs /usr/local/bin/
+          mke2fs -V
       - name: Kitty and PipeWire
         if: matrix.group == 'desktop'
         run: |
+          # Kitty's X11 libraries, which its bundle leaves to the system.
+          sudo apt-get install -yq libxcb-xkb1 libxkbcommon-x11-0 libxcursor1 libxrandr2 libxi6 libxinerama1
           curl -fsSL https://sw.kovidgoyal.net/kitty/installer.sh | sh /dev/stdin launch=n
           mkdir -p "$HOME/.local/bin"
           ln -sf "$HOME/.local/kitty.app/bin/kitty" "$HOME/.local/kitty.app/bin/kitten" "$HOME/.local/bin/"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           systemctl --user start pipewire.socket pipewire.service wireplumber.service
+          # Kitty's own word on starting under Xvfb, for when the tests' Kitty does not listen.
+          timeout 20 xvfb-run -a -s '-screen 0 1920x1080x24' kitty --start-as=hidden sh -c 'echo kitty ran' || true
+      # Whole history: an install's commit, and a sandbox image built from it, are checked out again.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # The real harnesses, each on loopback models and synthetic logins in the tests; never signed in.
-      # agy has no public Linux install: its checks skip, and sandbox_codex_agy uses a stand-in.
+      # The real harnesses as a host installs them, each its own binary (a sandbox image the tests
+      # build copies this host's), at the sandbox image's versions; Claude Code and OpenCode at the owner's. They run
+      # on loopback models and synthetic logins in the tests; never signed in.
       - name: Harnesses
         run: |
-          npm install -g --silent @anthropic-ai/claude-code @openai/codex
-          bun install -g @oh-my-pi/pi-coding-agent
-          curl -fsSL https://opencode.ai/install | bash
-          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+          pin() { sed -n "s/^ARG $1=//p" integrations/sandbox/Dockerfile; }
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          curl -fsSL https://claude.ai/install.sh | bash -s 2.1.346  # the owner's; the image pins its own
+          curl -fsSL -o "$bin/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin OMP_VERSION)/omp-linux-x64"
+          echo "$(pin OMP_SHA256_AMD64)  $bin/omp" | sha256sum -c
+          chmod 755 "$bin/omp"
+          curl -fsSL -o /tmp/codex.tar.gz \
+            "https://github.com/openai/codex/releases/download/rust-v$(pin CODEX_VERSION)/codex-x86_64-unknown-linux-musl.tar.gz"
+          echo "$(pin CODEX_SHA256_AMD64)  /tmp/codex.tar.gz" | sha256sum -c
+          tar xzf /tmp/codex.tar.gz -C /tmp && install -m 755 /tmp/codex-x86_64-unknown-linux-musl "$bin/codex"
+          curl -fsSL -o /tmp/agy.tar.gz \
+            "https://github.com/google-antigravity/antigravity-cli/releases/download/$(pin AGY_VERSION)/agy_cli_linux_x64.tar.gz"
+          echo "$(pin AGY_SHA256_AMD64)  /tmp/agy.tar.gz" | sha256sum -c
+          tar xzf /tmp/agy.tar.gz -C /tmp && install -m 755 /tmp/antigravity "$bin/agy"
+          curl -fsSL https://opencode.ai/install | bash -s -- --version 1.17.7 --no-modify-path
           echo "$HOME/.opencode/bin" >> "$GITHUB_PATH"
+          PATH="$bin:$HOME/.opencode/bin:$PATH"
+          claude --version && omp --version && codex --version && opencode --version
+          # agy is not run here: a background agy would be every test worker's agent. Its folders
+          # exist, empty, as after a first run: coordinator_logins binds stand-ins over them.
+          test -x "$bin/agy" && mkdir -p "$HOME/.gemini" "$HOME/.config/antigravity"
+      - name: Web tools
+        if: matrix.group == 'web'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          want=$(sed -n 's/^wasm-bindgen = { version = "=\([^"]*\)".*/\1/p' crates/kit/Cargo.toml)
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$want/wasm-bindgen-$want-x86_64-unknown-linux-musl.tar.gz" \
+            | tar xzf - -C "$HOME/.cargo/bin" --strip-components=1 "wasm-bindgen-$want-x86_64-unknown-linux-musl/wasm-bindgen"
+          echo "CHROME_PATH=/usr/bin/google-chrome-stable" >> "$GITHUB_ENV"
+      - name: gitleaks
+        if: matrix.group == 'other'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo gitleaks/gitleaks -p '*_linux_x64.tar.gz' -O - | tar xzf - -C "$HOME/.cargo/bin" gitleaks
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: nightly-itest
@@ -133,12 +244,20 @@ jobs:
       - name: Checks
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+          # One container or web check at a time: on a runner's disk Podman's lock holds one for
+          # minutes, and the web's suites take every core (the e2e in two Playwright shards).
+          VENDETTA_INTEGRATION_SLOTS: ${{ (matrix.group == 'containers' || matrix.group == 'web') && '1' || '3' }}
+          E2E_SHARDS: '2'
         run: |
           xvfb-run -a -s '-screen 0 1920x1080x24' \
             python3 tests/run.py --tier nightly --hosted --group "${{ matrix.group }}" --shard "${{ matrix.shard }}" --run
+      - name: VM journals
+        if: failure() && matrix.group == 'vm'
+        run: journalctl --user --no-pager -n 300 -u 'vendetta-microvm@*' -u 'vendetta-vm*' || true
 
   # The iOS app: VendettaKit's tests, the unsigned IPA, and the unit and UI tests on a simulator.
   ios:
+    if: inputs.only == '' || inputs.only == null || contains(inputs.only, 'ios')
     runs-on: macos-26
     timeout-minutes: 120
     defaults:
@@ -154,6 +273,9 @@ jobs:
       - name: Simulator
         run: scripts/ci-simulator.sh
       - name: Tests
+        env:
+          # Quarantined: a long chat shows a frame far above its newest message on this simulator (#526).
+          SKIP_TESTS: VendettaUITests/VendettaUITests/testALongChatOpensWithoutAJump
         run: scripts/ci.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

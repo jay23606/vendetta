@@ -255,6 +255,7 @@ def main():
     DEPTH = args.depth
     assert BINARY.exists() and (BINARY.parent / 'vendetta-diff').exists(), 'Build first: cargo build --release --locked'
     results = {}
+    (Path.home() / '.cache').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='vt-db-', dir=Path.home() / '.cache') as temporary:
         root = Path(temporary)
         env = {key: value for key, value in os.environ.items() if not key.startswith(('TMUX', 'VENDETTA'))}

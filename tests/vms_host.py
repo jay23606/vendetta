@@ -38,7 +38,7 @@ import coordinator as base  # noqa: E402
 import owned_worker  # noqa: E402
 from fixtures import build, podman_pause, vm_bases, waiting  # noqa: E402
 from sandboxes import RELAY, Owner, proxy_fixture, run, wait  # noqa: E402
-from vms_sandbox import (Vms, end_session, install, left_in, libvirt_session, preflight, runtime_folder,  # noqa: E402
+from vms_sandbox import (Vms, end_pause, end_session, install, left_in, libvirt_session, preflight, runtime_folder,  # noqa: E402
                          systemctl_stand_in)
 
 HOST = 'box'
@@ -325,6 +325,7 @@ listen = "{relay_socket}"
     if failed:
         raise failed
     assert not kept, f'the VM folder kept: {kept}'
+    end_pause(short, scratch)
     # A pane's shell may still be ending its hangup from kill-server.
     wait(lambda: not left_in(short, scratch), lambda: f'left running: {left_in(short, scratch)}', timeout=15)
     print('PASS the VM folder ends empty')

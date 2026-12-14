@@ -219,6 +219,37 @@ fn foreign() -> &'static std::sync::Mutex<HashMap<u32, (String, String)>> {
     FOREIGN.get_or_init(Default::default)
 }
 
+/// `pid`'s environment, or where it hides its own (made undumpable, as
+/// agy's helpers are) its nearest ancestor's in `processes`. One that hides
+/// it is Vendetta's own when a Vendetta process started it (a harness
+/// plugin's probe, whose own environment says so unseen) or it runs in
+/// Vendetta's jobs slice.
+fn reported_environment(pid: u32, processes: &HashMap<u32, (u32, String)>) -> Vec<u8> {
+    if let Some(environment) = vendetta_protocol::process::environment(pid) {
+        return environment;
+    }
+    let ours = format!("{INTERNAL_ENV}=1").into_bytes();
+    if std::fs::read_to_string(format!("/proc/{pid}/cgroup"))
+        .is_ok_and(|cgroup| cgroup.contains("/vendetta-jobs.slice/"))
+    {
+        return ours;
+    }
+    let ancestors = std::iter::successors(processes.get(&pid).map(|(parent, _)| *parent), |at| {
+        processes.get(at).map(|(parent, _)| *parent)
+    })
+    .take_while(|parent| *parent > 1)
+    .take(8);
+    for ancestor in ancestors {
+        if let Some(environment) = vendetta_protocol::process::environment(ancestor) {
+            let vendetta = processes
+                .get(&ancestor)
+                .is_some_and(|(_, name)| name.starts_with("vendetta"));
+            return if vendetta { ours } else { environment };
+        }
+    }
+    Vec::new()
+}
+
 /// Whether a process's environment names another Vendetta state directory
 /// than this one, as an owned test's does: its hooks report to another worker.
 fn elsewhere(environment: &[u8], state: &Path) -> bool {
@@ -514,7 +545,7 @@ impl Monitor {
             let provider = harness.plugin.id();
             // Bounded: an environment larger than this is not ours. Read only
             // for agents: most runtimes on a host are not one.
-            let environment = vendetta_protocol::process::environment(pid).unwrap_or_default();
+            let environment = reported_environment(pid, &processes);
             // Another worker's agent is that worker's, wherever it runs.
             if internal(&environment) || elsewhere(&environment, &state) {
                 found_foreign.push((pid, (name.clone(), start.clone())));

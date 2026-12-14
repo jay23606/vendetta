@@ -67,7 +67,8 @@ class Kitty:
             with sockets.socket(sockets.AF_UNIX) as stream, contextlib.suppress(OSError):
                 stream.connect(self.socket)
                 return struct.unpack('3i', stream.getsockopt(sockets.SOL_SOCKET, sockets.SO_PEERCRED, 12))[0]
-        self.pid = wait_for(peer, 'Kitty did not listen')
+        log = directory / 'kitty.log'
+        self.pid = wait_for(peer, lambda: f'Kitty did not listen: {log.read_text(errors="replace")[-2000:]}')
 
     def run(self, *args, check=True):
         result = subprocess.run(['kitten', '@', '--to', f'unix:{self.socket}', *args],

@@ -109,6 +109,55 @@ fn processes_marked_internal_are_recognized_by_their_environment() {
     let _ = plain.wait();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_process_hiding_its_environment_goes_by_its_parents() {
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let mut parent = idler(dir.path(), None)
+        .env(INTERNAL_ENV, "1")
+        .spawn()
+        .unwrap();
+    // PR_SET_DUMPABLE 0: its /proc environ reads as no one's but root's.
+    let mut hidden = std::process::Command::new("python3")
+        .args([
+            "-c",
+            "import ctypes, time\nctypes.CDLL(None).prctl(4, 0, 0, 0, 0)\nprint(flush=True)\ntime.sleep(30)",
+        ])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(
+        &mut std::io::BufReader::new(hidden.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    let table = HashMap::from([(hidden.id(), (parent.id(), "agy".to_owned()))]);
+    let _ = environment(&parent);
+    assert_eq!(vendetta_protocol::process::environment(hidden.id()), None);
+    assert!(internal(&reported_environment(hidden.id(), &table)));
+    // A harness plugin's own environment names nothing: what it starts is ours all the same.
+    let mut plugin = idler(dir.path(), None).spawn().unwrap();
+    let table = HashMap::from([
+        (hidden.id(), (plugin.id(), "agy".to_owned())),
+        (plugin.id(), (1, "vendetta-harnes".to_owned())),
+    ]);
+    let _ = environment(&plugin);
+    assert!(internal(&reported_environment(hidden.id(), &table)));
+    // Under anything else, it goes by that process's environment.
+    let table = HashMap::from([
+        (hidden.id(), (plugin.id(), "agy".to_owned())),
+        (plugin.id(), (1, "bash".to_owned())),
+    ]);
+    assert!(!internal(&reported_environment(hidden.id(), &table)));
+    let _ = plugin.kill();
+    let _ = plugin.wait();
+    for child in [&mut parent, &mut hidden] {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 #[test]
 fn processes_reporting_to_another_state_directory_are_recognized_by_their_environment() {
     let dir = vendetta_layers_testing::tempdir().unwrap();

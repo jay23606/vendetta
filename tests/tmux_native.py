@@ -7,6 +7,7 @@ No provider credentials, Telegram, production sockets, or synthetic output proof
 import argparse
 import fcntl
 import json
+import re
 import os
 from pathlib import Path
 import pty
@@ -121,7 +122,7 @@ def main():
                 if value:
                     return value
                 time.sleep(.05)
-            raise AssertionError(description)
+            raise AssertionError(description() if callable(description) else description)
 
         def attach(project):
             master, slave = pty.openpty()
@@ -140,9 +141,9 @@ def main():
 
         def location(client):
             rows = tmux('list-clients', '-F',
-                        '#{client_name}\x1f#{client_session}:#{window_id}.#{pane_id}:#{window_zoomed_flag}')
-            return next(row.split('\x1f', 1)[1] for row in rows.splitlines()
-                        if row.split('\x1f', 1)[0] == client)
+                        '#{client_name}\t#{client_session}:#{window_id}.#{pane_id}:#{window_zoomed_flag}')
+            return next(row.split('\t', 1)[1] for row in rows.splitlines()
+                        if row.split('\t', 1)[0] == client)
 
         def call(name, arguments=None):
             return rpc.call(name, arguments)
@@ -179,10 +180,20 @@ def main():
                  'Chooser did not discover the target native project:\n' + capture(chooser))
             tmux('send-keys', '-t', chooser, '/')
             tmux('send-keys', '-t', chooser, '-l', '--', receipt['pane'])
-            tmux('send-keys', '-t', chooser, 'Enter', 'End', 'Enter')
+            tmux('send-keys', '-t', chooser, 'Enter')
+            # The search settles before End: a fresh chooser may not have read the pane yet,
+            # and End before the filter lands moves in the unfiltered list.
+            def rows():
+                found = re.search(r'Projects / tabs / panes\s+(\d+)/(\d+)', capture(chooser))
+                return found and int(found[2]) and (int(found[1]), int(found[2]))
+            wait(rows, lambda: f'The chooser found no row for {receipt["pane"]}:\n' + capture(chooser))
+            tmux('send-keys', '-t', chooser, 'End')
+            wait(lambda: (counted := rows()) and counted[0] == counted[1],
+                 lambda: 'End did not reach the last row:\n' + capture(chooser))
+            tmux('send-keys', '-t', chooser, 'Enter')
             expected = f'native-project:{receipt["window"]}.{receipt["pane"]}'
             wait(lambda: location(client).rsplit(':', 1)[0] == expected,
-                 'Chooser failed exact native open: ' + expected + '\n' + capture(chooser))
+                 lambda: 'Chooser failed exact native open: ' + expected + '\n' + capture(chooser))
             assert (tmux('display-message', '-p', '-t', receipt['pane'], '#{window_zoomed_flag}') == '1'
                     or len(tmux('list-panes', '-t', receipt['window'], '-F', '#{pane_id}').splitlines()) == 1), \
                 'Selected multi-pane agent was not zoomed'

@@ -499,7 +499,8 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/projects_bench.py --max-ms 15"
-tier = "nightly"
+tier = "deploy"
+hosted = false  # its target is a timing, which a shared runner's neighbours skew: Deploy runs it when its files change
 paths = ["src/control/methods/projects.rs", "crates/projects/src/projects/registry.rs", "crates/projects/src/projects/placing.rs", "crates/base/src/project_identity.rs", "tests/projects_bench.py"]
 before = ["itest"]
 exclusive = true  # timing
@@ -754,6 +755,7 @@ budget = 120  # grows with the changed files; ~12 s an app-rendering test
 run = "cd web && bun run e2e"
 tier = "nightly"
 rerun = "cd web && bun run e2e --failed"
+timeout = 3600  # a runner's four cores take two shards at a time
 paths = ["web/**", "crates/kit/**", "crates/list-order/**", "crates/app-wire/**"]
 except = ["crates/kit/src/ffi*.rs", "crates/kit/uniffi-bindgen.rs"]  # the iOS bindings
 before = ["web"]
@@ -849,98 +851,126 @@ note = "Four cases, each its own isim process under MemoryMax=6G, all at once: a
 
 [[test]]
 run = "ios/scripts/isim-diff.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/DiffViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/MarkedReply.swift", "ios/App/Sources/Model/MockDiff.swift", "ios/App/Sources/Model/PluginUIModel.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/DiffUI.swift", "ios/scripts/isim-diff.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Each case is its own isim process under MemoryMax=8G, all at once."
 
 [[test]]
 run = "ios/scripts/isim-apps.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/AppPageView.swift", "ios/App/Sources/Views/PageViews.swift", "ios/App/Sources/Model/PageViewModel.swift", "ios/App/Sources/Model/Pages.swift", "ios/App/Sources/Model/MockApps.swift", "ios/App/Sources/Model/MockAppPages.swift", "ios/scripts/isim-apps.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "One isim process at a time under MemoryMax=6G (ISIM_MEMORY_MAX); ISIM_DARK=1 for dark; SHOTS=DIR keeps the screenshots. Pages draw only where isim has its web engine (WebKitGTK 6.0)."
 
 [[test]]
 run = "ios/scripts/isim-home-pins.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/HomePinViews.swift", "ios/App/Sources/Model/HomePinsModel.swift", "ios/App/Sources/Views/AppPageView.swift", "ios/App/Sources/Views/PageViews.swift", "ios/App/Sources/Views/PinnedPages.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Views/RootView.swift", "ios/App/Sources/Model/MockApps.swift", "ios/Packages/VendettaKit/Sources/HomePins/**", "ios/scripts/isim-home-pins.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Home Screen pins in isim, one case at a time under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. isim draws no widgets: their data is HomePinsTests."
 
 [[test]]
 run = "ios/scripts/isim-pins.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/ProjectView.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Model/AgentsModel.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/ChatMenu.swift", "ios/scripts/isim-pins.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Pinned chats and projects in isim, under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. How rows sort is PinsTests and AppModelTests."
 
 [[test]]
 run = "ios/scripts/isim-resources.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/PluginFigureViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/DiffViews.swift", "ios/App/Sources/Views/Quiet.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Model/MockResources.swift", "ios/App/Sources/Model/MockResourcesFixture.swift", "ios/App/Sources/Model/MockPluginUI.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginFigures.swift", "ios/scripts/isim-resources.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "The Resources page in isim, one case at a time under MemoryMax=6G; CASES picks some; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-apps-page.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/DiffViews.swift", "ios/App/Sources/Model/MockApps.swift", "ios/App/Sources/Model/MockPluginUI.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-apps-page.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "The Apps page and an app's page in isim, one case at a time under MemoryMax=6G; CASES picks some; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-apps-gallery.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/PagePreviewView.swift", "ios/App/Sources/Views/DiffViews.swift", "ios/App/Sources/Model/MockApps.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Previews.swift", "ios/scripts/isim-apps-gallery.sh"]
 needs = "isim, ~/.local/share/vendetta-ios/tools, and isim's web engine in ISIM_WEBKIT_HELPER (docs/dev/apps-ios-checks.md)"
 note = "The marketplace's previews in isim, one case at a time under MemoryMax=6G; each case's memory peak is printed. Long: isim's engine takes seconds a page."
 
 [[test]]
 run = "ios/scripts/isim-people.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/PeopleViews.swift", "ios/App/Sources/Views/People/**", "ios/App/Sources/Model/SharingModel.swift", "ios/App/Sources/Model/MockSharing.swift", "ios/App/Sources/Model/MockPeopleFixture.swift", "fixtures/kit/people_overview.json", "ios/scripts/isim-people.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Two batches of isim processes (six, then seven), each under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-sandboxes.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/SharingViews.swift", "ios/App/Sources/Model/MockSharing.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Sharing.swift", "ios/scripts/isim-sandboxes.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Each case is its own isim process under MemoryMax=8G, all at once; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-tools.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/People/**", "ios/App/Sources/Model/MockTools.swift", "ios/App/Sources/Model/MockPluginUI.swift", "web/mock/fixtures/tools/**", "src/tools/page.rs", "ios/scripts/isim-tools.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "One isim process per case under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-plugins.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockPluginUI.swift", "ios/App/Sources/Model/MockPluginsPage.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "src/plugins/install/page.rs", "ios/scripts/isim-plugins.sh", "ios/scripts/isim-scenario.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Settings → Plugins on a joined worker: the fleet's installs, waits, Retry, sources, the fleet Install ask; dark too. One isim process per case under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-secrets.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/SecretCardView.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/MockPluginUI.swift", "ios/scripts/isim-secrets.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "One isim process under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-command.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/CommandScreen.swift", "ios/App/Sources/Model/CommandMode.swift", "ios/App/Sources/Model/CommandWords.swift", "ios/App/Sources/Model/CommandControl.swift", "ios/App/Sources/Model/MockCommand.swift", "ios/App/Sources/Model/VoiceMode.swift", "ios/App/Sources/Views/LiveActivityGallery.swift", "ios/Packages/VendettaKit/Sources/LiveActivity/LiveCommand.swift", "ios/scripts/isim-command.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Each case is its own isim process under MemoryMax=6G, all at once; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-voice-call.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Model/VoiceCall.swift", "ios/App/Sources/Model/VoiceCallElevenLabs.swift", "ios/App/Sources/Model/VoiceCallAudio.swift", "ios/App/Sources/Model/MockVoiceCall.swift", "ios/App/Sources/Views/VoiceCallViews.swift", "ios/scripts/isim-voice-call.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Each case is its own isim process under MemoryMax=6G, all at once; SHOTS=DIR keeps the screenshots."
@@ -1068,9 +1098,9 @@ note = "Real Claude Code with the Mod, an owned worker, and a synthetic model: /
 [[test]]
 run = "python3 tests/opencode_unblock.py"
 tier = "nightly"
-paths = ["plugins/harness-opencode/src/blocker.rs", "plugins/harness-opencode/src/lib.rs", "plugins/harness-opencode/integrations/opencode.ts", "crates/agents/src/agents/dialogs.rs", "src/control/methods.rs", "src/control/methods/conversation.rs", "tests/opencode_unblock.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs"]
+paths = ["plugins/harness-opencode/src/blocker.rs", "plugins/harness-opencode/src/lib.rs", "plugins/harness-opencode/integrations/opencode.ts", "crates/agents/src/agents/dialogs.rs", "src/control/methods.rs", "src/control/methods/conversation.rs", "tests/opencode_unblock.py", "tests/fixtures/opencode_plugin.py", "crates/agents/src/agents/handle.rs", "crates/people/src/people/handle.rs", "crates/projects/src/projects/handle.rs", "src/control/methods/handles.rs"]
 before = ["itest"]
-needs = "opencode, and the network once: OpenCode installs its plugin package into the owned config folder on its first start"
+needs = "opencode, and npm (or bun) with the network once per OpenCode version: its plugin package is installed into target/opencode-plugin and copied into the owned config folder"
 note = "Real OpenCode with Vendetta's plugin in owned folders: listed with its session; with its model picker open, a message goes natively and no dialog is told; a slash command is refused, the picker read with screen: true and dismissed with Esc, and the command then goes."
 
 [[test]]
@@ -1331,7 +1361,7 @@ note = "Nightly: the link methods, sharing and both audits run in process (world
 run = "python3 tests/people_cli.py"
 tier = "nightly"
 paths = ["crates/people/src/people/members/**", "crates/people/src/people/person.rs", "crates/people/src/people/tailnet.rs", "crates/people/src/people/sharing/store.rs", "tests/people_cli.py", "crates/base/src/settings/person.rs", "crates/base/src/settings/coordinator_file.rs"]
-before = ["debug"]
+before = ["itest"]
 exclusive = "port-8743"  # port 8743
 
 [[test]]
@@ -1434,6 +1464,7 @@ exclusive = "container-runtime"  # it builds and removes a sandbox image
 [[test]]
 run = "python3 tests/fleet_vm.py"
 tier = "nightly"
+timeout = 4800  # install.sh builds Vendetta from nothing in the VM: some 15 minutes on a hosted runner
 paths = ["install.sh", "integrations/binaries.txt", "integrations/plugins.txt", "integrations/vendetta-*.service", "integrations/sandbox/sources.sh", "crates/tmux/src/managed.rs", "crates/agents/src/agents/launch.rs", "crates/agents/src/agents/launch/**", "crates/projects/src/places.rs", "crates/coordinator/src/coordinator/proxies.rs", "crates/coordinator/src/coordinator/tools.rs", "src/worker/proxies.rs", "crates/base/src/proxies.rs", "plugins/harness-claude/src/lib.rs", "tests/fleet_vm.py", "src/plugins/install/**", "crates/plugins/src/lib.rs", "crates/harness/src/install.rs", "plugins/harness-claude/src/install.rs", "crates/base/src/source.rs", "crates/base/src/install/**", "plugins/provision-ssh/**", "crates/people/src/people/remote.rs", "crates/people/src/people/sandboxes/link.rs", "crates/people/src/people/sandboxes/provisioner.rs", "crates/base/src/settings/sandboxes.rs", "crates/agents/src/agents/above.rs", "crates/projects/src/above.rs", "crates/people/src/claude_proxy.rs", "crates/people/src/proxies.rs"]
 before = ["itest", "sandbox"]
 needs = "/dev/kvm, qemu, xorriso, and the network for the VM's packages and Rust (skipped without the first three); Podman (Docker with --runtime docker, by hand: its builds run outside the tests slice) for the sandbox image; Claude Code installed here, whose binary alone it copies in; its cloud image once and a cache disk in ~/.cache/vendetta-tests holding only the toolchain"
@@ -1529,7 +1560,7 @@ needs = "claude"
 run = "python3 tests/tailscale.py"
 tier = "nightly"
 paths = ["plugins/tailscale/**", "crates/people/src/people/tailnet.rs", "tests/tailscale.py", "crates/base/src/settings/coordinator_file.rs"]
-before = ["debug"]
+before = ["itest"]
 
 # Worker and plugins (docs/dev/worker.md)
 
@@ -1715,7 +1746,8 @@ before = ["itest"]
 
 [[test]]
 run = "python3 tests/diff_bench.py --check --idle 10"
-tier = "nightly"
+tier = "deploy"
+hosted = false  # its targets are timings, which a shared runner's neighbours skew: Deploy runs it when its files change
 paths = ["plugins/diff/**", "crates/plugins/src/ui.rs", "tests/diff_bench.py"]
 before = ["release"]
 note = "The plugin's costs on this repo and a synthetic large one, against its targets; --out FILE keeps the numbers."
@@ -1825,21 +1857,27 @@ dirs = "real"  # builds the guest image with rootless Podman
 
 [[test]]
 run = "ios/scripts/isim-workers.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/HostsViews.swift", "ios/App/Sources/Views/TopicListView.swift", "ios/App/Sources/Views/ChatView.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/scripts/isim-workers.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Workers' icons on rows and headers, Settings → Workers and an icon pick, and another worker's read-only chat on a worker's pairing, in isim; each case its own isim process, all at once (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-placement.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/NewChatScreen.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Logins.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-placement.sh", "ios/scripts/isim-scenario.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Placement refusals, the Login row, a place change, the manager's sheet, and settings rows' sources in isim; each case its own isim process, two at a time (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-hosts.sh --build"
-tier = "nightly"
+hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
+tier = "deploy"
+deploy = "after"
 paths = ["ios/App/Sources/Views/HostsViews.swift", "ios/App/Sources/Model/HostsModel.swift", "ios/App/Sources/Model/MockHosts.swift", "ios/App/Sources/Views/SharingViews.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Hosts.swift", "ios/scripts/isim-hosts.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Hosts, New Host, a host's page, and a new project's runtime in isim; each case its own isim process, all at once (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."

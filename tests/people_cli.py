@@ -172,7 +172,7 @@ def wait(condition, message, timeout=30):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--binary', default=str(HERE.parent / 'target/debug/vendetta'))
+    parser.add_argument('--binary', default=str(HERE.parent / 'target/itest/vendetta'))
     options = parser.parse_args()
     binary = Path(options.binary).resolve()
     check((binary.parent / 'vendetta-app').exists(), 'build vendetta-app first')

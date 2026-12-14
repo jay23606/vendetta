@@ -278,6 +278,13 @@ impl Fake {
             "--dir".into(),
             "/run/vendetta-link".into(),
         ]);
+        // The image's /etc/gitconfig, its own: a host's (a CI runner has one) is
+        // root's, which no one here may write over.
+        let gitconfig = layer.join("etc/gitconfig");
+        if !gitconfig.exists() {
+            fs::create_dir_all(layer.join("etc"))?;
+            fs::write(&gitconfig, "")?;
+        }
         args.extend([
             "--overlay-src".into(),
             "/etc".into(),
@@ -551,12 +558,14 @@ impl Fake {
 
 /// What PID 1 inside runs: the image's own setup, then its entrypoint.
 const ENTRY: &str = r#"set -e
+echo "provision-fake: started as $(id -u) in $PWD"
 mkdir -p "$HOME/.claude" "$HOME/.local/state" "$HOME/.local/share"
 ln -sfn .local/state/gemini "$HOME/.gemini"
 ln -sfn .local/share/gitconfig "$HOME/.gitconfig"
 ln -sfn .local/share/projects "$HOME/projects"
 printf '[include]\n\tpath = /run/vendetta-git/gitconfig\n\tpath = /run/vendetta-providers/gitconfig\n' > /etc/gitconfig
 /usr/local/bin/vendetta-entrypoint && code=0 || code=$?
+echo "provision-fake: the entrypoint exited $code"
 kill -KILL -1 2>/dev/null
 exit $code
 "#;

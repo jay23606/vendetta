@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -107,6 +108,15 @@ def left_in(*folders):
         if any(mark in environment for mark in marks):
             left.append(f'{entry.name} {command[:120]}')
     return left
+
+
+def end_pause(*folders):
+    """Ends rootless Podman's pause process a test's runtime folder started: it keeps that
+    folder's user namespace for good, so it is the test's to end."""
+    for line in left_in(*folders):
+        pid, command = line.split(' ', 1)
+        if command.startswith('catatonit -P'):
+            os.kill(int(pid), signal.SIGTERM)
 
 
 def loopback_listener():
@@ -375,6 +385,7 @@ listen = "{relay_socket}"
     if failed:
         raise failed
     assert not kept, f'the VM folder kept: {kept}'
+    end_pause(short, scratch)
     # A pane's shell may still be ending its hangup from kill-server.
     wait(lambda: not left_in(short, scratch), lambda: f'left running: {left_in(short, scratch)}', timeout=15)
     print('PASS the VM folder ends empty')

@@ -35,7 +35,7 @@ import owned_worker  # noqa: E402
 from sandboxes import (BINARY, RELAY, Owner, git_fixture, sandbox_agents, proxy_fixture,  # noqa: E402
                       run, wait)
 
-SSHD = '/usr/bin/sshd'
+SSHD = shutil.which('sshd', path='/usr/bin:/usr/sbin') or '/usr/bin/sshd'
 
 
 def free_port():
@@ -64,12 +64,29 @@ class Remote:
         self.port = free_port()
         if env is None:
             storage = root / 'podman'
-            for folder in ('run', 'graph', 'tmp', 'xdg'):
+            for folder in ('run', 'graph', 'tmp', 'xdg', 'libpod', 'libpod-tmp', 'volumes'):
                 (storage / folder).mkdir(parents=True, mode=0o700)
             (root / 'storage.conf').write_text(
                 f'[storage]\ndriver = "overlay"\nrunroot = "{storage / "run"}"\ngraphroot = "{storage / "graph"}"\n')
-            env = {'CONTAINERS_STORAGE_CONF': str(root / 'storage.conf'), 'TMPDIR': str(storage / 'tmp'),
-                   'XDG_RUNTIME_DIR': str(storage / 'xdg')}
+            # Podman 4 keeps its database where its default store's is, and from it takes that
+            # store back: the engine's own folders move with the store.
+            (root / 'containers.conf').write_text(
+                f'[engine]\nstatic_dir = "{storage / "libpod"}"\ntmp_dir = "{storage / "libpod-tmp"}"\n'
+                f'volume_path = "{storage / "volumes"}"\n')
+            # Rootless Podman 4 takes a system storage.conf's graphroot for root's alone and keeps
+            # the user's default store: the remote's podman names its store itself.
+            # The real one, as sshd's PATH finds it: not the tests' slice wrapper.
+            real_podman = shutil.which('podman', path=os.pathsep.join(
+                folder for folder in os.environ['PATH'].split(os.pathsep) if not folder.endswith('fixtures/slice')))
+            shims = root / 'bin'
+            shims.mkdir()
+            (shims / 'podman').write_text(
+                f'#!/bin/sh\nexec {real_podman} --root {storage / "graph"} --runroot {storage / "run"} '
+                '--storage-driver overlay "$@"\n')
+            (shims / 'podman').chmod(0o755)
+            env = {'CONTAINERS_STORAGE_CONF': str(root / 'storage.conf'),
+                   'CONTAINERS_CONF_OVERRIDE': str(root / 'containers.conf'), 'TMPDIR': str(storage / 'tmp'),
+                   'XDG_RUNTIME_DIR': str(storage / 'xdg'), 'PATH': f'{shims}:{os.environ["PATH"]}'}
         else:
             root.mkdir(parents=True, exist_ok=True)
         self.env = env
@@ -80,7 +97,8 @@ class Remote:
         counter.write_text('import sys\nn = 0\nwhile chunk := sys.stdin.buffer.read(1 << 20):\n'
                            '    n += len(chunk)\n    sys.stdout.buffer.write(chunk)\n'
                            f'open("{root / "loaded"}", "a").write(f"{{n}}\\n")\n')
-        wrapper.write_text(f'#!/bin/sh\n{exports}case "$SSH_ORIGINAL_COMMAND" in\n'
+        wrapper.write_text(f'#!/bin/sh\n{exports}printf "%s\\n" "$SSH_ORIGINAL_COMMAND" >> {root / "commands"}\n'
+                           f'case "$SSH_ORIGINAL_COMMAND" in\n'
                            f'  *" load") {sys.executable} {counter} | /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;\n'
                            '  *) exec /bin/sh -c "$SSH_ORIGINAL_COMMAND" ;;\nesac\n')
         wrapper.chmod(0o755)
@@ -201,8 +219,13 @@ listen = "{relay_socket}"
         made = run([*cli, 'project', 'add', '--existing', str(repo), '--host', 'lab'], env=env, timeout=900)
         projects = json.loads((scratch / 'state/vendetta/sandboxes/projects.json').read_text())
         assert projects[name].get('host') == 'lab', projects
-        assert run([runtime, 'container', 'inspect', container], check=False).returncode != 0, \
-            'the sandbox was made on this host'
+        here = run([runtime, 'container', 'inspect', '--format',
+                    '{{.Name}} {{.Created}} {{.Config.Labels}} {{.Mounts}}', container], check=False)
+        assert here.returncode != 0, (
+            f'the sandbox was made on this host: {here.stdout}\n'
+            f'the remote has: {remote.podman("ps", "-a", "--format", "{{.Names}}", check=False).stdout}\n'
+            f'{runtime} here: {run([runtime, "info", "--format", "{{.Store.GraphRoot}} {{.Version.Version}}"], check=False).stdout}'
+            f'remote: {remote.podman("info", "--format", "{{.Store.GraphRoot}}", check=False).stdout}')
         mounts = json.loads(remote.podman('container', 'inspect', '--format', '{{json .Mounts}}', container).stdout)
         assert mounts and all(mount['Type'] == 'volume' for mount in mounts), mounts
         clone = scratch / 'state/vendetta/sandboxes' / name / name
@@ -300,8 +323,16 @@ listen = "{relay_socket}"
                 watcher_control.close()
             watcher = threading.Thread(target=watch_other, daemon=True)
             watcher.start()
-            wait(lambda: listed().get('state') == 'updating', lambda: f'the sandbox to read updating: {listed()}',
-                 timeout=120, every=.1)
+            sandboxes_state = scratch / 'state/vendetta/sandboxes'
+
+            def not_updating():
+                worker_log = (scratch / 'worker.log').read_text(errors='replace').splitlines()
+                return (f'the sandbox to read updating: {listed()}\nimage.json: {built_file.read_text()}\n'
+                        f'hosts.json: {(sandboxes_state / "hosts.json").read_text() if (sandboxes_state / "hosts.json").exists() else None}\n'
+                        f'jobs: {control.call("jobs", {})}\n'
+                        'worker: ' + '\n'.join(line for line in worker_log
+                                                if 'image' in line or 'update' in line or 'sandbox' in line.lower())[-4000:])
+            wait(lambda: listed().get('state') == 'updating', not_updating, timeout=120, every=.1)
             print('PASS a sandbox behind the install\'s image reads updating while the worker makes it again')
             updated = lambda: listed().get('state') == 'running' and listed().get('image_current')
             wait(updated, lambda: f'the sandbox on the new image: {listed()}', timeout=600)
@@ -310,6 +341,11 @@ listen = "{relay_socket}"
             assert run([*inside, 'cat', '/home/agent/.claude/kept'], env=boxed).stdout.strip() == 'kept'
             owners = run([*inside, 'find', '/home/agent/.claude', '!', '-user', 'agent'], env=boxed).stdout
             assert not owners.strip(), owners
+            assert (remote.root / 'loaded').exists(), \
+                f'no load crossed SSH; the remote ran: ' + '\n'.join(
+                    line for line in (remote.root / "commands").read_text().splitlines()
+                    if 'load' in line or 'image' in line or 'pull' in line) + \
+                f'\nits store: {remote.podman("info", "--format", "{{.Store.GraphRoot}} {{.Version.Version}}", check=False).stdout}'
             loads = [int(n) for n in (remote.root / 'loaded').read_text().split()]
             assert len(loads) == 2 and loads[1] < 50 << 20 and loads[0] > 20 * loads[1], loads
             grown = loads[1] // 1024

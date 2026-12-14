@@ -23,7 +23,7 @@ import tempfile
 import time
 
 import owned_worker
-from coordinator import BINARY, Coordinator, cli
+from coordinator import BINARY, LINK_PROTOCOL, Coordinator, cli
 from coordinator_leases import RawLink
 from fixtures import waiting  # noqa: E402
 
@@ -209,7 +209,7 @@ def main():
         join.close()
         joined = join.answer['joined']
         raw = RawLink(port, {'hello': {'worker_id': joined['worker_id'], 'token': joined['token'],
-                                       'protocol': 5, 'version': '0', 'build': 'x'}})
+                                       'protocol': LINK_PROTOCOL, 'version': '0', 'build': 'x'}})
         assert 'welcome' in raw.answer, raw.answer
         stack.callback(raw.close)
         raw.send({'open': {'c': 1}})

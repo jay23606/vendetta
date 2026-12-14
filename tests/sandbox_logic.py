@@ -269,7 +269,7 @@ listen = "{relay_socket}"
         clone = scratch / 'state/vendetta/sandboxes' / name / name
         inside = enter(container)
         wait(lambda: run([*inside, 'tmux', '-L', 'vendetta', 'has-session', '-t', name], check=False).returncode == 0,
-             'the sandbox\'s tmux session')
+             lambda: f'the sandbox\'s tmux session; it is {boxes.state(container)!r}, its log ends:\n{boxes.logs(container)}')
         # Claude inside runs the proxy's socket mode and holds no login.
         environment = run([*inside, 'env']).stdout
         for line in ('ANTHROPIC_UNIX_SOCKET=/run/vendetta-link/claude/claude.sock', 'ANTHROPIC_BASE_URL=http://localhost',

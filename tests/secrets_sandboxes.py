@@ -101,7 +101,7 @@ listen = "{relay_socket}"
         # Claude's Bash writes only in its working folder: outputs go in the clone.
         clone = scratch / 'state/vendetta/sandboxes' / name / name
         wait(lambda: run([*inside, 'tmux', '-L', 'vendetta', 'has-session', '-t', name],
-                         check=False).returncode == 0, 'the sandbox\'s tmux session')
+                         check=False).returncode == 0, lambda: f'the sandbox\'s tmux session; it is {boxes.state(container)!r}, its log ends:\n{boxes.logs(container)}')
         run(['tmux', '-S', str(tmux_socket), '-f', '/dev/null', 'new-session', '-d', '-s', name,
              '-x', '160', '-y', '45', '-c', str(scratch)], env=env)
         log = scratch / 'worker.log'
