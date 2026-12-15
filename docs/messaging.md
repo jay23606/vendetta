@@ -333,9 +333,9 @@ title = "^backend-.*"                # regex matched against the agent's title
   it is idle (if the agent is busy with an owner or another group turn, the prompt is
   refused so turns never interleave), and final replies are posted back to the group (and
   the same forum topic `message_thread_id` when sent in a supergroup with topics enabled).
-  Bot privacy mode (`can_read_all_group_messages = false`, Telegram's default) is fine:
-  Telegram still delivers `@bot` mentions, `/status`/`/help` commands, and replies to the
-  bot's messages. Only replies to turns started from the group are posted back to the
+  Turn the bot's privacy mode off in BotFather (`/setprivacy` → Disable), then remove and
+  re-add it to the group: with privacy on, Telegram may withhold `@bot` mentions. The
+  plugin still acts only on mentions and replies from listed users. Only replies to turns started from the group are posted back to the
   group (a prompt you send while a group turn is still running may be answered there too).
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
