@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 /// How the Master starts: its harness's own launcher, given `arguments`, or a
 /// `command` of the owner's instead. It runs in Chats, in the Master's folder.
 #[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct MasterStart {
     /// The harness whose launcher starts it, by id; the default harness
     /// without, unless `command` is set.
@@ -52,7 +51,7 @@ impl MasterStart {
 /// The core-owned `[master]` table: how to start the Master, which is on when
 /// `start` is set, and the session capability profiles.
 #[derive(Clone, Default, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Master {
     pub start: Option<MasterStart>,
     /// Session profiles for the Master's launches.
@@ -160,10 +159,14 @@ mod tests {
         for value in [
             serde_json::json!({"project":"master"}),
             serde_json::json!({"kept":"master"}),
-            serde_json::json!({"start":{"cwd":"/tmp"}}),
-            serde_json::json!({"start":{"harness":"claude","prompt":"not allowed"}}),
         ] {
-            assert!(serde_json::from_value::<Master>(value).is_err());
+            let master: Master = serde_json::from_value(value).unwrap();
+            assert!(!master.on());
         }
+        let master: Master = serde_json::from_value(
+            serde_json::json!({"start":{"harness":"claude","prompt":"ignored"}}),
+        )
+        .unwrap();
+        assert_eq!(master.start.unwrap().harness.as_deref(), Some("claude"));
     }
 }

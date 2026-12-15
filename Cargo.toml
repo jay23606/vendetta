@@ -30,6 +30,7 @@ regex = "1"
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+serde_ignored = "0.1"
 serde_json = "1"
 sha2 = "0.10"
 toml = "0.9"

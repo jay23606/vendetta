@@ -11,7 +11,9 @@ Each file takes only its own keys, and a table of the same name means different 
 in each: `[coordinator]` in `config.toml` names the coordinator this worker joined, in
 `coordinator.toml` it sets up the coordinator itself.
 
-A missing key takes its default, and an unknown key is an error.
+A missing key takes its default. Unknown keys or tables in `config.toml` are ignored with a
+warning in `vendetta config check` and the worker log; in `coordinator.toml`, an unknown key
+is an error.
 [Configuration keys](configuration-keys.md) lists every key of both files with its default,
 generated from the code. [config.example.toml](../config.example.toml) shows the worker's
 keys with a comment. Editors that read JSON Schema check each file against

@@ -253,13 +253,13 @@ fn policy_reads_from_config_and_the_wire() {
         r#"agent_vaults = ["pass://"]"#,
         r#"agent_vaults = ["pass://Agents/item"]"#,
         r#"yolo = "yes""#,
-        r#"[[allow]]
-        item = "pass://Agents/x"
-        access = ["read"]"#,
-        r#"unknown = 1"#,
     ] {
         assert!(toml::from_str::<Policy>(text).is_err(), "{text}");
     }
+    let ignored: Policy =
+        toml::from_str("unknown = 1\n[[allow]]\nitem = \"pass://Agents/x\"\naccess = [\"read\"]\n")
+            .unwrap();
+    assert_eq!(ignored.allow.len(), 1);
 
     round_trip::<PolicyView>(json!({
         "effective": {"yolo": false, "agent_vaults": ["pass://Agents"]},

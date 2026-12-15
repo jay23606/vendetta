@@ -1,9 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
   "properties": {
     "auto_delete": {
-      "additionalProperties": false,
       "description": "Deleting stopped conversations from Vendetta after a while.\n\nGuide: [Auto-delete](agents.md#auto-delete)",
       "properties": {
         "after": {
@@ -47,7 +45,6 @@
       "x-shared": "yes"
     },
     "claude": {
-      "additionalProperties": false,
       "description": "Where targets' Claude login comes from by default.\n\nGuide: [Coordinator](coordinator.md#where-each-claude-login-comes-from)",
       "properties": {
         "login": {
@@ -74,7 +71,6 @@
       "x-shared": "some"
     },
     "coordinator": {
-      "additionalProperties": false,
       "description": "The coordinator this worker joined; `vendetta coordinator join` writes it.\nWithout it, the worker works alone.\n\nGuide: [Coordinator](coordinator.md)",
       "properties": {
         "url": {
@@ -98,7 +94,6 @@
     },
     "harnesses": {
       "additionalProperties": {
-        "additionalProperties": false,
         "description": "One harness, by id: the program, arguments, environment, models, and\nlogins this host launches it with.",
         "properties": {
           "args": {
@@ -201,7 +196,6 @@
     },
     "hosts": {
       "additionalProperties": {
-        "additionalProperties": false,
         "description": "A host: another host whose Docker or Podman runs sandboxes, made by\nthe `ssh` provisioner, which is given this table as it is; or, with\n`vendetta`, one whose own Vendetta runs them, attached to and never made.",
         "properties": {
           "runtime": {
@@ -268,7 +262,6 @@
       "x-shared": "yes"
     },
     "instances": {
-      "additionalProperties": false,
       "description": "What people you add see you called.\n\nGuide: [People](people.md)",
       "properties": {
         "display_name": {
@@ -283,7 +276,6 @@
       "type": "object"
     },
     "launch": {
-      "additionalProperties": false,
       "description": "Where launches go: the terminal, and the window for agents outside one.\n\nGuide: [Terminals](terminals.md)",
       "properties": {
         "terminal": {
@@ -305,11 +297,9 @@
       "x-shared": "some"
     },
     "master": {
-      "additionalProperties": false,
       "description": "The Master: how it starts, and session profiles. No Master without `[master.start]`.\n\nGuide: [Master](master.md)",
       "properties": {
         "sessions": {
-          "additionalProperties": false,
           "description": "Session profiles for the Master's launches.",
           "properties": {
             "profiles": {
@@ -376,7 +366,6 @@
           "type": "object"
         },
         "start": {
-          "additionalProperties": false,
           "description": "How the Master starts: its harness's own launcher, given `arguments`, or a\n`command` of the owner's instead. It runs in Chats, in the Master's folder.",
           "properties": {
             "arguments": {
@@ -413,7 +402,6 @@
       "type": "object"
     },
     "notifications": {
-      "additionalProperties": false,
       "description": "What desktop and ntfy alerts show.\n\nGuide: [Notifications](notifications.md)",
       "properties": {
         "include_reply": {
@@ -438,7 +426,6 @@
       "x-shared": "yes"
     },
     "owner": {
-      "additionalProperties": false,
       "description": "What agents may do in the owner's place (`[owner]`).",
       "properties": {
         "agents_may": {
@@ -453,7 +440,6 @@
       "type": "object"
     },
     "people": {
-      "additionalProperties": false,
       "description": "Limits on each person's sandboxes, and whether they get a Master.\n\nGuide: [People](people.md#what-add-makes)",
       "properties": {
         "cpus": {
@@ -490,7 +476,6 @@
       "type": "object"
     },
     "person": {
-      "additionalProperties": false,
       "default": null,
       "description": "Written by the admin into a person's config; do not edit.\n\nGuide: [People](people.md)",
       "properties": {
@@ -526,7 +511,6 @@
       "default": [],
       "description": "Which harness, with which logins, may start on which place\n(`[[placement]]`); a joined worker takes its coordinator's instead.\n\nGuide: [Placement](configuration.md#placement)",
       "items": {
-        "additionalProperties": false,
         "description": "One `[[placement]]` rule: exactly one of `deny` and `allow`.",
         "properties": {
           "allow": {
@@ -586,7 +570,6 @@
             "type": "object"
           },
           "on": {
-            "additionalProperties": false,
             "description": "The places it applies to, every key given matching; absent: every place.",
             "properties": {
               "kind": {
@@ -4772,7 +4755,6 @@
       "x-shared": "some"
     },
     "sandboxes": {
-      "additionalProperties": false,
       "description": "Sandbox projects' runtime, image, and limits.\n\nGuide: [Sandboxes](sandboxes.md#configuration)",
       "properties": {
         "checkouts": {
@@ -4860,7 +4842,6 @@
       "type": "object"
     },
     "schedules": {
-      "additionalProperties": false,
       "description": "How many finished one-time schedules the scheduler keeps.\n\nGuide: [Schedules](scheduling.md)",
       "properties": {
         "keep_finished": {
@@ -4876,7 +4857,6 @@
       "x-shared": "some"
     },
     "secrets": {
-      "additionalProperties": false,
       "default": {
         "yolo": false
       },
@@ -4893,7 +4873,6 @@
         "allow": {
           "description": "Items agents read without asking.",
           "items": {
-            "additionalProperties": false,
             "description": "An item agents read without asking: every field, or the one its reference\nnames; in every project, or those listed.",
             "properties": {
               "item": {
@@ -4946,7 +4925,6 @@
       "type": "object"
     },
     "teams": {
-      "additionalProperties": false,
       "description": "What a manager hears of its team: reminders, held turns, idle members.\n\nGuide: [Managers](master.md#managers)",
       "properties": {
         "hold_background": {
@@ -4979,7 +4957,6 @@
       "x-shared": "yes"
     },
     "updates": {
-      "additionalProperties": false,
       "description": "Release keys this worker trusts besides its own.\n\nGuide: [Coordinator](coordinator.md#update-every-host)",
       "properties": {
         "release_keys": {
@@ -4994,7 +4971,6 @@
       "type": "object"
     },
     "vms": {
-      "additionalProperties": false,
       "default": {
         "budget": "40G",
         "cpus": 2,
@@ -5074,7 +5050,6 @@
       "type": "object"
     },
     "worker": {
-      "additionalProperties": false,
       "description": "This host as a place agents run: its tags.\n\nGuide: [Places](projects.md#places)",
       "properties": {
         "tags": {
@@ -5090,7 +5065,6 @@
     },
     "workflows": {
       "additionalProperties": {
-        "additionalProperties": false,
         "description": "`[workflows.NAME]`: where a workflow comes from and the owner's settings.",
         "properties": {
           "add": {
@@ -5150,7 +5124,6 @@
             "x-shared": "yes"
           },
           "manager": {
-            "additionalProperties": false,
             "description": "How managers run their teams: only what the worker enforces.",
             "properties": {
               "max_members": {

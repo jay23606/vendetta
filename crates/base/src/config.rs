@@ -30,7 +30,7 @@ impl<T> Live<T> {
 }
 
 #[derive(Clone, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Config {
     /// Glyphs for the chooser and HUD: `auto` checks the installed fonts per
     /// glyph, `nerd` or `text` force one. Use `nerd` or `text` when the
@@ -141,7 +141,7 @@ pub struct Config {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Updates {
     /// The Ed25519 keys (base64) whose releases this worker installs, beside
     /// its own (`vendetta release key` on the host that publishes them).
@@ -149,14 +149,14 @@ pub struct Updates {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Worker {
     /// What a project's agents select this worker by, beside its OS.
     pub tags: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Instances {
     /// What other people see this person called; the login name when absent.
     pub display_name: Option<String>,
@@ -165,7 +165,7 @@ pub struct Instances {
 pub use vendetta_protocol::Icons;
 
 #[derive(Clone, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Schedules {
     /// Completed one-time schedules kept for browsing; older ones are removed.
     pub keep_finished: usize,
@@ -243,9 +243,18 @@ pub fn path(explicit: Option<PathBuf>) -> Result<Option<PathBuf>> {
 /// returned, and no shared setting is blamed. The text is parsed once when
 /// the layer fits.
 pub fn layered(path: &std::path::Path, raw: &str) -> Result<(String, Config)> {
+    let (text, config, _) = layered_with_unknown(path, raw)?;
+    Ok((text, config))
+}
+
+/// [`layered`], with any unknown keys or tables that were ignored.
+pub fn layered_with_unknown(
+    path: &std::path::Path,
+    raw: &str,
+) -> Result<(String, Config, Vec<String>)> {
     let text = vendetta_protocol::config::layered_text(path, raw)?;
-    let error = match Config::parse(&text, path) {
-        Ok(config) => return Ok((text, config)),
+    let error = match Config::parse_with_unknown(&text, path) {
+        Ok((config, unknown)) => return Ok((text, config, unknown)),
         Err(error) => error,
     };
     if text == raw {
@@ -281,8 +290,8 @@ pub fn layered(path: &std::path::Path, raw: &str) -> Result<(String, Config)> {
         );
     }
     let text = toml::to_string(&vendetta_protocol::config::layered(own, Some(kept)))?;
-    let config = Config::parse(&text, path)?;
-    Ok((text, config))
+    let (config, unknown) = Config::parse_with_unknown(&text, path)?;
+    Ok((text, config, unknown))
 }
 
 /// What of the shared `layer` the config `own` loads under, each setting
@@ -351,20 +360,40 @@ impl Config {
     }
 
     pub fn load(path: Option<PathBuf>) -> Result<Self> {
+        Ok(Self::load_with_unknown(path)?.0)
+    }
+
+    /// [`Config::load`], with any unknown keys or tables that were ignored.
+    pub fn load_with_unknown(path: Option<PathBuf>) -> Result<(Self, Vec<String>)> {
         let explicit = path.is_some();
         let path = path.unwrap_or_else(default_path);
         if !explicit && !path.exists() {
-            return Ok(Self::default());
+            return Ok((Self::default(), Vec::new()));
         }
         let raw =
             std::fs::read_to_string(&path).with_context(|| format!("Read {}", path.display()))?;
-        Ok(layered(&path, &raw)?.1)
+        let (_, config, unknown) = layered_with_unknown(&path, &raw)?;
+        Ok((config, unknown))
     }
 
     /// The configuration `raw`, read from `path`, parsed and validated whole.
     pub fn parse(raw: &str, path: &std::path::Path) -> Result<Self> {
-        let mut config: Self =
-            toml::from_str(raw).with_context(|| format!("Parse {}", path.display()))?;
+        Ok(Self::parse_with_unknown(raw, path)?.0)
+    }
+
+    /// [`Config::parse`], returning the dotted paths of any unknown keys or
+    /// tables that were ignored.
+    pub fn parse_with_unknown(raw: &str, path: &std::path::Path) -> Result<(Self, Vec<String>)> {
+        let mut unknown = Vec::new();
+        let deserializer =
+            toml::Deserializer::parse(raw).with_context(|| format!("Parse {}", path.display()))?;
+        let mut config: Self = serde_ignored::deserialize(deserializer, |ignored| {
+            let key = ignored.to_string();
+            if !unknown.contains(&key) {
+                unknown.push(key);
+            }
+        })
+        .with_context(|| format!("Parse {}", path.display()))?;
         config.sandboxes.hosts = config.hosts.clone();
         crate::settings::sandboxes::validate_vms(&config.vms)?;
         config.sandboxes.vms = config.vms.clone();
@@ -402,7 +431,7 @@ impl Config {
                 crate::settings::placement::known_here(&plugins),
             )?;
         }
-        Ok(config)
+        Ok((config, unknown))
     }
 }
 
@@ -441,7 +470,32 @@ mod tests {
             ["gpu"]
         );
         assert!(parse("[worker]\ntags = [\"GPU\"]").is_err());
-        assert!(parse("[worker]\nname = \"x\"").is_err());
+        let (config, unknown) = Config::parse_with_unknown(
+            "[worker]\nname = \"x\"\ntags = [\"gpu\"]",
+            std::path::Path::new("config.toml"),
+        )
+        .unwrap();
+        assert_eq!(config.worker.tags, ["gpu"]);
+        assert_eq!(unknown, ["worker.name"]);
+    }
+
+    #[test]
+    fn unknown_tables_and_keys_are_ignored_while_type_errors_fail() {
+        let (config, unknown) = Config::parse_with_unknown(
+            "[future_section]\nfoo = 1\nbar = 2\n\
+             [schedules]\nkeep_finished = 42\nextra = true\n\
+             [plugins.hud]\ncustom_key = 'hello'\n",
+            std::path::Path::new("config.toml"),
+        )
+        .unwrap();
+        assert_eq!(config.schedules.keep_finished, 42);
+        assert!(config.plugins.contains_key("hud"));
+        assert_eq!(unknown, ["future_section", "schedules.extra"]);
+
+        // Type errors and bad syntax are still rejected.
+        assert!(parse("icons = 123").is_err());
+        assert!(parse("[schedules]\nkeep_finished = \"abc\"").is_err());
+        assert!(parse("[broken\n").is_err());
     }
 
     #[test]
@@ -450,13 +504,15 @@ mod tests {
         std::fs::write(file.path(), include_str!("../../../config.example.toml")).unwrap();
         let config = Config::load(Some(file.path().into())).unwrap();
         assert!(config.tui.contains_key("layout"));
-        for invalid in [
-            "[preview]\nfps = 30",
-            "refresh_ms = 1000",
-            "[keys]\nup = ['k']",
+        for (source, expected_unknown) in [
+            ("[preview]\nfps = 30", "preview"),
+            ("refresh_ms = 1000", "refresh_ms"),
+            ("[keys]\nup = ['k']", "keys"),
         ] {
-            std::fs::write(file.path(), invalid).unwrap();
-            assert!(Config::load(Some(file.path().into())).is_err());
+            std::fs::write(file.path(), source).unwrap();
+            let (config, unknown) = Config::load_with_unknown(Some(file.path().into())).unwrap();
+            assert!(config.tui.is_empty());
+            assert_eq!(unknown, [expected_unknown]);
         }
     }
 }

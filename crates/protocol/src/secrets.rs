@@ -954,7 +954,6 @@ pub struct AuditAnswer {
 /// What agents may see and use without asking: config's `[secrets]`, and the
 /// same shape set from the apps (`secret_policy_set`). The two add up.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Policy {
     /// Every request granted without asking; still audited, still never shown.
     #[serde(default)]
@@ -983,7 +982,6 @@ pub struct Policy {
 /// An item agents read without asking: every field, or the one its reference
 /// names; in every project, or those listed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct AllowEntry {
     pub item: SecretRef,
     /// The projects whose agents read it without asking; every project when left out.
