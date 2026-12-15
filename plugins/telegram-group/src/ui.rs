@@ -670,24 +670,13 @@ pub fn build_settings_page(
     );
     ui_children.push("add-binding".into());
 
-    nodes.insert(
-        "ui-note".into(),
-        json!({
-            "kind": "text",
-            "style": "caption",
-            "tone": "muted",
-            "text": "App-created bindings stay on this worker's local state; use config.toml for shared fleet setups."
-        }),
-    );
-    ui_children.push("ui-note".into());
-
     if ui_bindings.is_empty() {
         nodes.insert(
             "ui-empty".into(),
             json!({
                 "kind": "empty",
                 "title": "No app bindings yet",
-                "text": "Bind a group here or from a chat's Telegram group menu. App-created bindings stay on this worker's local state; use config.toml for shared fleet setups."
+                "text": "Bind a group here or from a chat's Telegram group menu."
             }),
         );
         ui_children.push("ui-empty".into());
@@ -1209,19 +1198,14 @@ mod tests {
         assert!(
             nodes["ui-section"]["subtitle"]
                 .as_str()
-                .is_some_and(|s| s.contains("config.toml"))
+                .is_some_and(|s| s.contains("Local to this worker") && s.contains("config.toml"))
         );
-        assert!(
-            nodes["ui-note"]["text"]
-                .as_str()
-                .is_some_and(|t| t.contains("local state") && t.contains("config.toml"))
-        );
+        assert!(nodes.get("ui-note").is_none());
         let empty_page = build_settings_page(Some(&bot), None, &s, &[], &[], &[]);
         assert!(vendetta_plugins::ui::set_page(8801, "tg-group-layout", &empty_page).unwrap());
-        assert!(
-            empty_page["nodes"]["ui-empty"]["text"]
-                .as_str()
-                .is_some_and(|t| t.contains("local state") && t.contains("config.toml"))
+        assert_eq!(
+            empty_page["nodes"]["ui-empty"]["text"],
+            "Bind a group here or from a chat's Telegram group menu."
         );
 
         let cpage_id = chat_page_id("conv-1");

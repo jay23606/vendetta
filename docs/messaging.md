@@ -332,8 +332,8 @@ title = "^backend-.*"                # regex matched against the agent's title
   `/status` and `/help` answer locally; other messages prompt the bound agent only while
   it is idle (if the agent is busy with an owner or another group turn, the prompt is
   refused so turns never interleave), and final replies are posted back to the group.
-  Only replies to turns initiated from the group are posted back to the group; owner
-  terminal and app turns stay private.
+  Only replies to turns started from the group are posted back to the group (a prompt
+  you send while a group turn is still running may be answered there too).
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
   one host polls the bot token at a time; while the coordinator is unreachable, it keeps

@@ -92,10 +92,10 @@ struct GroupTurn {
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
-    #[allow(dead_code)]
-    started_at: Instant,
     idle_since: Option<Instant>,
     last_typing_at: Option<Instant>,
+    submitted: bool,
+    seen_busy: bool,
     replied: bool,
 }
 
@@ -378,9 +378,10 @@ pub(crate) fn run_loop(
                                                     chat_id: inbound.chat_id,
                                                     thread_id: inbound.thread_id,
                                                     reply_to_message_id: Some(inbound.message_id),
-                                                    started_at: Instant::now(),
                                                     idle_since: None,
                                                     last_typing_at: None,
+                                                    submitted: false,
+                                                    seen_busy: false,
                                                     replied: false,
                                                 },
                                             );
@@ -486,29 +487,9 @@ pub(crate) fn run_loop(
                         }
                         let _ = bot.set_message_reaction(chat_id, message_id, "👍", false);
                         let _ = bot.send_chat_action(chat_id, thread_id, "typing");
-                        active_turns
-                            .entry(conversation_key.clone())
-                            .and_modify(|turn| {
-                                turn.last_typing_at = Some(Instant::now());
-                                turn.idle_since = None;
-                            })
-                            .or_insert_with(|| GroupTurn {
-                                chat_id,
-                                thread_id,
-                                reply_to_message_id: Some(message_id),
-                                started_at: Instant::now(),
-                                idle_since: None,
-                                last_typing_at: Some(Instant::now()),
-                                replied: false,
-                            });
-
-                        // Immediately read/deliver replies for this conversation in the same loop
-                        // pass so fast post-resume replies are never skipped waiting for Transcript.
-                        if !agents
-                            .iter()
-                            .any(|a| a.conversation_key == conversation_key)
-                            && let Ok(fresh_agents) = fetch_agents(&feed)
-                        {
+                        // Refresh agents so `is_busy` / `seen_busy` reflects the post-submit state
+                        // (and newly resumed agents appear immediately for `deliver_for_conversation`).
+                        if let Ok(fresh_agents) = fetch_agents(&feed) {
                             agents = fresh_agents;
                             resolved = resolve_current(
                                 &settings,
@@ -526,6 +507,26 @@ pub(crate) fn run_loop(
                         let is_busy = live_agent.is_some_and(agent_is_busy_or_waiting);
                         let is_conflicted = resolved.conflicted_keys.contains(&conversation_key)
                             || resolved.conflicted_chats.contains(&chat_id);
+                        active_turns
+                            .entry(conversation_key.clone())
+                            .and_modify(|turn| {
+                                turn.last_typing_at = Some(Instant::now());
+                                turn.idle_since = None;
+                                turn.submitted = true;
+                                if is_busy {
+                                    turn.seen_busy = true;
+                                }
+                            })
+                            .or_insert_with(|| GroupTurn {
+                                chat_id,
+                                thread_id,
+                                reply_to_message_id: Some(message_id),
+                                idle_since: None,
+                                last_typing_at: Some(Instant::now()),
+                                submitted: true,
+                                seen_busy: is_busy,
+                                replied: false,
+                            });
                         deliver_for_conversation(
                             &feed,
                             &mut outbound_queue,
@@ -710,8 +711,19 @@ pub(crate) fn run_loop(
                 );
             }
 
+            // If a submitted turn that was seen busy has returned to idle without replying yet,
+            // read its transcript once before retiring so replies written at turn end aren't missed.
+            flush_finishing_turns(
+                &feed,
+                &mut outbound_queue,
+                &resolved,
+                &mut cursors,
+                &mut active_turns,
+                &heartbeat,
+            );
+
             // Keep typing indicator alive while a group-triggered turn is running,
-            // and retire completed turns (`!is_running && replied` or TTL expired).
+            // and retire completed turns (`replied` or `seen_busy -> idle`, else TTL if never started).
             refresh_typing(&bot, &resolved, &mut active_turns, config.typing_interval);
 
             // Drain outbound queue each loop tick (handling 429 retry_after backoff).
@@ -1414,6 +1426,53 @@ fn drain_outbound_queue_at(
     }
 }
 
+fn flush_finishing_turns(
+    feed: &Client,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    resolved: &ResolvedBindings,
+    cursors: &mut HashMap<String, String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    heartbeat: &Heartbeat,
+) {
+    let candidates: Vec<(String, String, bool)> = resolved
+        .per_binding
+        .iter()
+        .filter_map(|status| {
+            let BindingStatus::Exact(TargetAgent::Live(agent)) = status else {
+                return None;
+            };
+            let key = &agent.conversation_key;
+            let turn = active_turns.get(key)?;
+            if turn.submitted
+                && (turn.seen_busy || turn.replied)
+                && !agent_is_busy_or_waiting(agent)
+            {
+                Some((
+                    key.clone(),
+                    agent.id.clone(),
+                    resolved.conflicted_keys.contains(key),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    for (key, agent_id, is_conflicted) in candidates {
+        deliver_for_conversation(
+            feed,
+            outbound_queue,
+            &key,
+            &agent_id,
+            false,
+            is_conflicted,
+            cursors,
+            active_turns,
+            heartbeat,
+        );
+    }
+}
+
 fn agent_is_busy_or_waiting(agent: &AgentInfo) -> bool {
     agent.state == State::Running || agent.state == State::Approval || agent.question_pending
 }
@@ -1449,10 +1508,13 @@ fn refresh_typing_at(
 
     active_turns.retain(|key, turn| {
         if live_busy_or_waiting.contains(key) {
+            if turn.submitted {
+                turn.seen_busy = true;
+            }
             turn.idle_since = None;
             return true;
         }
-        if turn.replied && !live_running.contains(key) {
+        if turn.replied || (turn.submitted && turn.seen_busy) {
             return false;
         }
         let since = *turn.idle_since.get_or_insert(now);
@@ -1581,6 +1643,20 @@ mod tests {
                                             } else {
                                                 let offset =
                                                     payload["offset"].as_i64().unwrap_or(0);
+                                                let has_updates = |g: &MockBotState| {
+                                                    g.updates.iter().any(|u| {
+                                                        u["update_id"].as_i64().unwrap_or(0)
+                                                            >= offset
+                                                    })
+                                                };
+                                                if !has_updates(&guard) {
+                                                    // Throttle empty long-polls without a busy TCP loop.
+                                                    let idle_wait = parking_lot::Condvar::new();
+                                                    let _ = idle_wait.wait_for(
+                                                        &mut guard,
+                                                        Duration::from_millis(25),
+                                                    );
+                                                }
                                                 let batch: Vec<Value> = guard
                                                     .updates
                                                     .iter()
@@ -1646,7 +1722,7 @@ mod tests {
         reject_prompt_reason: Option<String>,
         contributions_published: bool,
         settings_pages: Vec<Value>,
-        feed_writer: Option<std::os::unix::net::UnixStream>,
+        feed_writer: Option<Arc<Mutex<std::os::unix::net::UnixStream>>>,
     }
 
     fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlState>>) {
@@ -1657,7 +1733,7 @@ mod tests {
                 let state = state.clone();
                 thread::spawn(move || {
                     let mut reader = BufReader::new(stream.try_clone().unwrap());
-                    let mut writer = stream;
+                    let writer = Arc::new(Mutex::new(stream));
                     while let Ok(Some(frame)) = read_frame(&mut reader) {
                         let Frame::Request { id, method, params } = frame else {
                             continue;
@@ -1670,7 +1746,7 @@ mod tests {
                             })
                             .unwrap()),
                             "subscribe" => {
-                                state.lock().feed_writer = Some(writer.try_clone().unwrap());
+                                state.lock().feed_writer = Some(writer.clone());
                                 Ok(json!({}))
                             }
                             "report_health" => Ok(json!({})),
@@ -1736,7 +1812,8 @@ mod tests {
                                 guard.prompts.push(params.clone());
                                 if guard.fail_prompt_uncertain {
                                     // Drop connection immediately to simulate uncertain delivery!
-                                    drop(writer);
+                                    drop(guard);
+                                    let _ = writer.lock().shutdown(std::net::Shutdown::Both);
                                     return;
                                 }
                                 if let Some(reason) = guard.reject_prompt_reason.take() {
@@ -1754,7 +1831,8 @@ mod tests {
                             }
                             _ => Ok(json!({})),
                         };
-                        if write_frame(&mut writer, &Frame::response(id, reply, "too_large"))
+                        let mut writer_guard = writer.lock();
+                        if write_frame(&mut *writer_guard, &Frame::response(id, reply, "too_large"))
                             .is_err()
                         {
                             break;
@@ -1888,9 +1966,11 @@ mod tests {
             let mut c = ctrl_state.lock();
             c.messages
                 .push(json!({"id": "m2", "text": "**All tests passed**", "schedule_run": null}));
-            if let Some(writer) = c.feed_writer.as_mut() {
+            if let Some(writer) = c.feed_writer.clone() {
+                drop(c);
+                let mut guard = writer.lock();
                 let _ = write_frame(
-                    writer,
+                    &mut *guard,
                     &Frame::Event {
                         seq: 1,
                         event: Event::Transcript {
@@ -1905,9 +1985,11 @@ mod tests {
         {
             let mut c = ctrl_state.lock();
             c.agents = vec![sample_agent("input", true)];
-            if let Some(writer) = c.feed_writer.as_mut() {
+            if let Some(writer) = c.feed_writer.clone() {
+                drop(c);
+                let mut guard = writer.lock();
                 let _ = write_frame(
-                    writer,
+                    &mut *guard,
                     &Frame::Event {
                         seq: 2,
                         event: Event::Agents,
@@ -2086,9 +2168,10 @@ mod tests {
         }
 
         fn emit_event(&self, seq: u64, event: Event) {
-            let mut c = self.ctrl_state.lock();
-            if let Some(writer) = c.feed_writer.as_mut() {
-                let _ = write_frame(writer, &Frame::Event { seq, event });
+            let writer = self.ctrl_state.lock().feed_writer.clone();
+            if let Some(writer) = writer {
+                let mut guard = writer.lock();
+                let _ = write_frame(&mut *guard, &Frame::Event { seq, event });
             }
         }
 
@@ -2153,7 +2236,14 @@ mod tests {
             }
         }));
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.is_empty() {
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 15 && r["reaction"][0]["emoji"] == "👍")
+        {
             thread::sleep(Duration::from_millis(15));
         }
         {
@@ -2217,7 +2307,14 @@ mod tests {
         );
 
         let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.is_empty() {
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 11 && r["reaction"][0]["emoji"] == "👍")
+        {
             thread::sleep(Duration::from_millis(15));
         }
 
@@ -2668,9 +2765,10 @@ mod tests {
                 chat_id: -1001,
                 thread_id: Some(77),
                 reply_to_message_id: Some(11),
-                started_at: t0,
                 idle_since: None,
                 last_typing_at: None,
+                submitted: true,
+                seen_busy: false,
                 replied: false,
             },
         );
@@ -2730,17 +2828,17 @@ mod tests {
         assert_eq!(outbound_queue[0].reply_to_message_id, Some(11));
         assert!(!active_turns.contains_key("conv-1"));
 
-        // An unreplied turn begins its idle TTL only once not busy/waiting, resets if busy again,
-        // and expires once idle for >= TURN_REPLY_TTL.
+        // A submitted turn that has not been seen busy uses TURN_REPLY_TTL while idle.
         active_turns.insert(
             "conv-1".to_owned(),
             GroupTurn {
                 chat_id: -1001,
                 thread_id: None,
                 reply_to_message_id: Some(12),
-                started_at: t0,
                 idle_since: None,
                 last_typing_at: None,
+                submitted: true,
+                seen_busy: false,
                 replied: false,
             },
         );
@@ -2751,7 +2849,29 @@ mod tests {
         refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t4);
         assert!(active_turns.contains_key("conv-1"));
 
-        // Going back to State::Running resets idle_since.
+        refresh_typing_at(
+            &bot,
+            &resolved_idle,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            t3 + TURN_REPLY_TTL,
+        );
+        assert!(!active_turns.contains_key("conv-1"));
+
+        // Once seen busy after Submitted, returning to idle retires the turn immediately even without a reply.
+        active_turns.insert(
+            "conv-1".to_owned(),
+            GroupTurn {
+                chat_id: -1001,
+                thread_id: None,
+                reply_to_message_id: Some(13),
+                idle_since: None,
+                last_typing_at: None,
+                submitted: true,
+                seen_busy: false,
+                replied: false,
+            },
+        );
         refresh_typing_at(
             &bot,
             &resolved_running,
@@ -2759,29 +2879,123 @@ mod tests {
             TYPING_INTERVAL,
             t4,
         );
+        assert!(active_turns["conv-1"].seen_busy);
         assert_eq!(active_turns["conv-1"].idle_since, None);
 
-        let t5 = t4 + Duration::from_secs(10);
+        let t5 = t4 + Duration::from_secs(1);
         refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t5);
-        assert_eq!(active_turns["conv-1"].idle_since, Some(t5));
-
-        refresh_typing_at(
-            &bot,
-            &resolved_idle,
-            &mut active_turns,
-            TYPING_INTERVAL,
-            t5 + TURN_REPLY_TTL - Duration::from_secs(1),
-        );
-        assert!(active_turns.contains_key("conv-1"));
-
-        refresh_typing_at(
-            &bot,
-            &resolved_idle,
-            &mut active_turns,
-            TYPING_INTERVAL,
-            t5 + TURN_REPLY_TTL,
-        );
         assert!(!active_turns.contains_key("conv-1"));
+    }
+
+    #[test]
+    fn empty_group_turn_retires_immediately_and_does_not_leak_subsequent_owner_reply() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 60,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot run silent task",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Agent runs the group turn (`Running`), then finishes (`Input`) with NO text reply.
+        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(1, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(2, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Next, owner sends a private prompt and agent replies; it must NOT leak to the group,
+        // and a follow-up group prompt must NOT be blocked as busy.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.messages.push(json!({
+                "id": "m-owner",
+                "text": "private owner answer",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(
+            3,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        harness.bot_state.lock().updates.push(json!({
+            "update_id": 2,
+            "message": {
+                "message_id": 61,
+                "from": {"id": 42, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup"},
+                "date": 1700000005,
+                "text": "@grp_bot follow-up question",
+                "entities": [{"type": "mention", "offset": 0, "length": 8}]
+            }
+        }));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.len() < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(prompts.len(), 2, "second group prompt must not be blocked");
+        assert!(!sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("private owner answer"))
+        }));
     }
 
     #[test]
