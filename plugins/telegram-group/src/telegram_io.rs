@@ -1,6 +1,6 @@
 //! Inbound update filtering and outbound Bot API messaging for `telegram-group`.
 
-use crate::config::{GroupBinding, GroupMembers, effective_members, effective_whitelist};
+use crate::config::{GroupBinding, effective_whitelist};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -79,7 +79,6 @@ pub fn decode_update<'a, F>(
     bot: &BotIdentity,
     find_binding: F,
     default_allowed_user_ids: &[i64],
-    default_members: GroupMembers,
     tracker: &BotMessageTracker,
 ) -> Result<DecodedUpdate>
 where
@@ -133,7 +132,7 @@ where
     };
     let thread_id = message["message_thread_id"].as_i64().filter(|id| *id > 0);
 
-    // Reject bots and, in listed mode, users outside the binding's effective whitelist.
+    // Reject bots and users outside the binding's effective whitelist.
     let from = &message["from"];
     if !from.is_object()
         || from["is_bot"].as_bool() == Some(true)
@@ -150,14 +149,12 @@ where
             inbound: None,
         });
     };
-    if effective_members(binding, default_members) == GroupMembers::Listed {
-        let whitelist = effective_whitelist(binding, default_allowed_user_ids);
-        if whitelist.is_empty() || !whitelist.contains(&user_id) {
-            return Ok(DecodedUpdate {
-                update_id,
-                inbound: None,
-            });
-        }
+    let whitelist = effective_whitelist(binding, default_allowed_user_ids);
+    if whitelist.is_empty() || !whitelist.contains(&user_id) {
+        return Ok(DecodedUpdate {
+            update_id,
+            inbound: None,
+        });
     }
 
     // Extract text + entities (or caption + caption_entities).
@@ -559,7 +556,6 @@ mod tests {
             project: None,
             title: Some("worker".into()),
             id: None,
-            members: None,
             allowed_user_ids: allowed,
             auto_resume: true,
             label: None,
@@ -595,7 +591,7 @@ mod tests {
             json!([{"type": "mention", "offset": 0, "length": 13}]),
         );
         assert!(
-            decode_update(&u, &bot, find, &[], GroupMembers::Listed, &tracker)
+            decode_update(&u, &bot, find, &[], &tracker)
                 .unwrap()
                 .inbound
                 .is_none()
@@ -610,7 +606,7 @@ mod tests {
         );
         u["message"]["from"]["is_bot"] = json!(true);
         assert!(
-            decode_update(&u, &bot, find, &[], GroupMembers::Listed, &tracker)
+            decode_update(&u, &bot, find, &[], &tracker)
                 .unwrap()
                 .inbound
                 .is_none()
@@ -624,7 +620,7 @@ mod tests {
             json!([{"type": "mention", "offset": 0, "length": 13}]),
         );
         assert!(
-            decode_update(&u, &bot, find, &[42], GroupMembers::Listed, &tracker)
+            decode_update(&u, &bot, find, &[42], &tracker)
                 .unwrap()
                 .inbound
                 .is_none()
@@ -639,23 +635,16 @@ mod tests {
             json!([{"type": "mention", "offset": 0, "length": 13}]),
         );
         assert!(
-            decode_update(
-                &u,
-                &bot,
-                |_| Some(&b_empty),
-                &[],
-                GroupMembers::Listed,
-                &tracker
-            )
-            .unwrap()
-            .inbound
-            .is_none()
+            decode_update(&u, &bot, |_| Some(&b_empty), &[], &tracker)
+                .unwrap()
+                .inbound
+                .is_none()
         );
 
         // Unmentioned non-reply message
         let u = group_msg(-1001, 42, "just chatting", json!([]));
         assert!(
-            decode_update(&u, &bot, find, &[], GroupMembers::Listed, &tracker)
+            decode_update(&u, &bot, find, &[], &tracker)
                 .unwrap()
                 .inbound
                 .is_none()
@@ -670,123 +659,17 @@ mod tests {
             "text": "someone else"
         });
         assert!(
-            decode_update(&u, &bot, find, &[], GroupMembers::Listed, &tracker)
+            decode_update(&u, &bot, find, &[], &tracker)
                 .unwrap()
                 .inbound
                 .is_none()
-        );
-    }
-
-    #[test]
-    fn everyone_mode_accepts_unlisted_human_but_keeps_all_other_guards() {
-        let bot = bot_identity();
-        let mut b = binding(-1001, vec![]);
-        b.members = Some(GroupMembers::Everyone);
-        let tracker = BotMessageTracker::default();
-        let find = |cid| (cid == b.chat_id).then_some(&b);
-
-        // Unlisted human mentioning the bot is accepted.
-        let u = group_msg(
-            -1001,
-            888,
-            "@my_group_bot hello",
-            json!([{"type": "mention", "offset": 0, "length": 13}]),
-        );
-        let inbound = decode_update(&u, &bot, find, &[], GroupMembers::Listed, &tracker)
-            .unwrap()
-            .inbound
-            .unwrap();
-        assert_eq!(inbound.user_id, 888);
-        assert_eq!(
-            inbound.action,
-            InboundAction::Prompt {
-                text: "[Telegram @alice]: hello".into()
-            }
-        );
-
-        // Unlisted human via top-level default `GroupMembers::Everyone` when binding omits `members`.
-        let b_inherit = binding(-1001, vec![]);
-        let inbound = decode_update(
-            &u,
-            &bot,
-            |cid| (cid == b_inherit.chat_id).then_some(&b_inherit),
-            &[],
-            GroupMembers::Everyone,
-            &tracker,
-        )
-        .unwrap()
-        .inbound
-        .unwrap();
-        assert_eq!(inbound.user_id, 888);
-
-        // Per-group `Listed` overrides top-level `Everyone`.
-        let mut b_listed = binding(-1001, vec![42]);
-        b_listed.members = Some(GroupMembers::Listed);
-        assert!(
-            decode_update(
-                &u,
-                &bot,
-                |cid| (cid == b_listed.chat_id).then_some(&b_listed),
-                &[],
-                GroupMembers::Everyone,
-                &tracker,
-            )
-            .unwrap()
-            .inbound
-            .is_none()
-        );
-
-        // Bots are still rejected in everyone-mode.
-        let mut bot_msg = group_msg(
-            -1001,
-            888,
-            "@my_group_bot hello",
-            json!([{"type": "mention", "offset": 0, "length": 13}]),
-        );
-        bot_msg["message"]["from"]["is_bot"] = json!(true);
-        assert!(
-            decode_update(&bot_msg, &bot, find, &[], GroupMembers::Everyone, &tracker)
-                .unwrap()
-                .inbound
-                .is_none()
-        );
-
-        // Unbound chat is still rejected in everyone-mode.
-        let unbound = group_msg(
-            -9999,
-            888,
-            "@my_group_bot hello",
-            json!([{"type": "mention", "offset": 0, "length": 13}]),
-        );
-        assert!(
-            decode_update(&unbound, &bot, find, &[], GroupMembers::Everyone, &tracker)
-                .unwrap()
-                .inbound
-                .is_none()
-        );
-
-        // Message without mention or reply to bot is still rejected in everyone-mode.
-        let unaddressed = group_msg(-1001, 888, "just chatting", json!([]));
-        assert!(
-            decode_update(
-                &unaddressed,
-                &bot,
-                find,
-                &[],
-                GroupMembers::Everyone,
-                &tracker
-            )
-            .unwrap()
-            .inbound
-            .is_none()
         );
     }
 
     #[test]
     fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
         let bot = bot_identity();
-        let mut b = binding(-1001, vec![]);
-        b.members = Some(GroupMembers::Everyone);
+        let b = binding(-1001, vec![888]);
         let mut tracker = BotMessageTracker::default();
         tracker.record(-1001, 444);
         let find = |cid| (cid == b.chat_id).then_some(&b);
@@ -810,17 +693,10 @@ mod tests {
                 "entities": [{"type": "mention", "offset": 0, "length": 13}]
             }
         });
-        let inbound = decode_update(
-            &mention_in_topic,
-            &bot,
-            find,
-            &[],
-            GroupMembers::Listed,
-            &tracker,
-        )
-        .unwrap()
-        .inbound
-        .unwrap();
+        let inbound = decode_update(&mention_in_topic, &bot, find, &[], &tracker)
+            .unwrap()
+            .inbound
+            .unwrap();
         assert_eq!(inbound.thread_id, Some(77));
         assert_eq!(
             inbound.action,
@@ -848,17 +724,10 @@ mod tests {
             }
         });
         assert!(
-            decode_update(
-                &plain_in_topic,
-                &bot,
-                find,
-                &[],
-                GroupMembers::Listed,
-                &tracker
-            )
-            .unwrap()
-            .inbound
-            .is_none()
+            decode_update(&plain_in_topic, &bot, find, &[], &tracker)
+                .unwrap()
+                .inbound
+                .is_none()
         );
 
         // Reply to a bot message inside the forum topic counts and preserves thread_id.
@@ -879,17 +748,10 @@ mod tests {
                 "text": "follow up"
             }
         });
-        let inbound = decode_update(
-            &reply_in_topic,
-            &bot,
-            find,
-            &[],
-            GroupMembers::Listed,
-            &tracker,
-        )
-        .unwrap()
-        .inbound
-        .unwrap();
+        let inbound = decode_update(&reply_in_topic, &bot, find, &[], &tracker)
+            .unwrap()
+            .inbound
+            .unwrap();
         assert_eq!(inbound.thread_id, Some(77));
         assert_eq!(
             inbound.action,
@@ -916,7 +778,7 @@ mod tests {
             text,
             json!([{"type": "mention", "offset": offset, "length": length}]),
         );
-        let decoded = decode_update(&u, &bot, find, &[42], GroupMembers::Listed, &tracker).unwrap();
+        let decoded = decode_update(&u, &bot, find, &[42], &tracker).unwrap();
         let inbound = decoded.inbound.unwrap();
         assert_eq!(
             inbound.action,
@@ -932,7 +794,7 @@ mod tests {
             "/status@my_group_bot",
             json!([{"type": "bot_command", "offset": 0, "length": 20}]),
         );
-        let inbound = decode_update(&u, &bot, find, &[42], GroupMembers::Listed, &tracker)
+        let inbound = decode_update(&u, &bot, find, &[42], &tracker)
             .unwrap()
             .inbound
             .unwrap();
@@ -946,7 +808,7 @@ mod tests {
             json!([{"type": "bot_command", "offset": 0, "length": 15}]),
         );
         assert!(
-            decode_update(&u, &bot, find, &[42], GroupMembers::Listed, &tracker)
+            decode_update(&u, &bot, find, &[42], &tracker)
                 .unwrap()
                 .inbound
                 .is_none()
@@ -977,7 +839,7 @@ mod tests {
                 }
             }
         });
-        let inbound = decode_update(&u, &bot, find, &[], GroupMembers::Listed, &tracker)
+        let inbound = decode_update(&u, &bot, find, &[], &tracker)
             .unwrap()
             .inbound
             .unwrap();

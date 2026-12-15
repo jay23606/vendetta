@@ -293,7 +293,6 @@ pub(crate) fn run_loop(
                                 &identity,
                                 |chat_id| find_binding(&settings, &state.data.ui_bindings, chat_id),
                                 &settings.allowed_user_ids,
-                                settings.members,
                                 &tracker,
                             );
                             let decoded = match decoded {

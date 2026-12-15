@@ -387,7 +387,6 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.telegram-group] allowed_user_ids` | list of integer | `[]` |  | Default Telegram user IDs allowed to address agents in bound groups. |
 | `[plugins.telegram-group] command` | list of string |  |  | The argv that starts the plugin; Vendetta's own plugins default to their program beside `vendetta`. |
 | `[plugins.telegram-group] enabled` | boolean | `true` | yes | Run the plugin. |
-| `[plugins.telegram-group] members` | `"listed"`, `"everyone"` | `"listed"` |  | Default member access mode for bound groups (`"listed"` or `"everyone"`). |
 | `[plugins.telegram-group] source` | string |  | yes | Where it is installed from where it is enabled and missing: `"shipped"` (built with Vendetta, the default for Vendetta's own), `"index"` (the plugin index's entry of its name, the default for any other), or a repository as `vendetta plugin install` takes it. |
 | `[[plugins.telegram-group.groups]]` | list of table | `[]` |  | Group-to-agent bindings configured in `config.toml`. |
 | `[[plugins.telegram-group.groups]] allowed_user_ids` | list of integer |  |  | Per-group allowed Telegram user IDs; overrides `allowed_user_ids` when non-empty. |
@@ -395,7 +394,6 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[[plugins.telegram-group.groups]] chat_id` | integer |  |  | Telegram group or supergroup chat ID (negative integer). |
 | `[[plugins.telegram-group.groups]] id` | string |  |  | Exact agent identifier (`conversation_key`, `process_key`, `session_id`, `id`, or `declared.id`). |
 | `[[plugins.telegram-group.groups]] label` | string |  |  | Optional prompt label shown in the agent's chat (1..=40 chars, single line). |
-| `[[plugins.telegram-group.groups]] members` | `"listed"`, `"everyone"` |  |  | Per-group member access mode (`"listed"` or `"everyone"`); inherits `members` when omitted. |
 | `[[plugins.telegram-group.groups]] project` | string |  |  | Optional project filter (name, id, path, or directory basename). |
 | `[[plugins.telegram-group.groups]] title` | string |  |  | Regular expression matched against the agent's title. |
 | `[plugins.telegram-group.token]` | table |  |  | The bot's token: from an environment variable, a command, or the password manager. |

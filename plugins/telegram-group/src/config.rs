@@ -9,19 +9,6 @@ fn default_auto_resume() -> bool {
     true
 }
 
-/// Who in a bound Telegram group may address the agent.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum GroupMembers {
-    /// Only Telegram user IDs in the group's effective `allowed_user_ids` whitelist.
-    #[default]
-    Listed,
-    /// Any human user in the bound group (bots are still rejected).
-    Everyone,
-}
-
 /// Telegram group bridge settings under `[plugins.telegram-group]`.
 #[derive(Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,9 +16,6 @@ pub struct Settings {
     /// The bot's token: from an environment variable, a command, or the password
     /// manager.
     pub token: TokenSource,
-    /// Default member access mode for bound groups (`"listed"` or `"everyone"`).
-    #[serde(default)]
-    pub members: GroupMembers,
     /// Default Telegram user IDs allowed to address agents in bound groups.
     #[serde(default)]
     pub allowed_user_ids: Vec<i64>,
@@ -59,9 +43,6 @@ pub struct GroupBinding {
     /// Exact agent identifier (`conversation_key`, `process_key`, `session_id`, `id`, or `declared.id`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// Per-group member access mode (`"listed"` or `"everyone"`); inherits `members` when omitted.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub members: Option<GroupMembers>,
     /// Per-group allowed Telegram user IDs; overrides `allowed_user_ids` when non-empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_user_ids: Vec<i64>,
@@ -149,14 +130,6 @@ pub(crate) fn validate_label(label: &str) -> Result<()> {
         "Group binding label must be 1 to 40 characters on a single line"
     );
     Ok(())
-}
-
-/// Returns the effective member access mode for `binding`.
-pub(crate) fn effective_members(
-    binding: &GroupBinding,
-    default_members: GroupMembers,
-) -> GroupMembers {
-    binding.members.unwrap_or(default_members)
 }
 
 /// Returns the effective user ID whitelist for `binding`.
@@ -279,49 +252,5 @@ title = "^backend-.*"
         s.groups[0].id = Some("vendetta:conversation:v1/5:codex/3:abc".into());
         s.groups[0].label = Some("ops-group".into());
         validate(&s).unwrap();
-    }
-
-    #[test]
-    fn members_defaults_to_listed_and_supports_per_group_override() {
-        let base = parse_plugin_table::<Settings>(sample_toml(), PLUGIN)
-            .unwrap()
-            .settings
-            .unwrap();
-        assert_eq!(base.members, GroupMembers::Listed);
-        assert_eq!(base.groups[0].members, None);
-        assert_eq!(
-            effective_members(&base.groups[0], base.members),
-            GroupMembers::Listed
-        );
-
-        let raw = r#"
-[plugins.telegram-group]
-token = { env = "TG_GROUP_TOKEN" }
-members = "everyone"
-
-[[plugins.telegram-group.groups]]
-chat_id = -1001
-title = "^open$"
-
-[[plugins.telegram-group.groups]]
-chat_id = -1002
-title = "^restricted$"
-members = "listed"
-allowed_user_ids = [101]
-"#;
-        let s = parse_plugin_table::<Settings>(raw, PLUGIN)
-            .unwrap()
-            .settings
-            .unwrap();
-        validate(&s).unwrap();
-        assert_eq!(s.members, GroupMembers::Everyone);
-        assert_eq!(
-            effective_members(&s.groups[0], s.members),
-            GroupMembers::Everyone
-        );
-        assert_eq!(
-            effective_members(&s.groups[1], s.members),
-            GroupMembers::Listed
-        );
     }
 }

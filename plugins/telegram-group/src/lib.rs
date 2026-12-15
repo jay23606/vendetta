@@ -11,5 +11,5 @@ mod ui;
 
 pub const PLUGIN: &str = "telegram-group";
 
-pub use config::{GroupBinding, GroupMembers, Settings, validate};
+pub use config::{GroupBinding, Settings, validate};
 pub use runtime::run;
