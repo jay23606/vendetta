@@ -7,9 +7,11 @@ use std::{
     collections::{HashMap, VecDeque},
     time::{Duration, Instant},
 };
+#[cfg(test)]
+use vendetta_telegram_bot::render::render_markdown_default;
 use vendetta_telegram_bot::{
     api::{self, BotClient, BotIdentity, RequestBody, valid_username},
-    render::{Chunk, render_markdown_default},
+    render::Chunk,
 };
 
 /// Maximum characters kept from a quoted `reply_to_message` in memory.
@@ -431,6 +433,7 @@ pub fn get_updates_long_poll(
 
 /// Sends a Markdown message rendered into `<= 4000` UTF-16 unit chunks, falling
 /// back to plain text if Telegram refuses entity formatting.
+#[cfg(test)]
 pub fn send_markdown_reply(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
@@ -450,27 +453,58 @@ pub fn send_markdown_reply(
     )
 }
 
-/// Sends a plain-text message chunked safely under Telegram's UTF-16 ceiling.
-pub fn send_plain_reply(
+/// Sends a single rendered [`Chunk`] via `sendMessage`, falling back once to
+/// plain text only if Telegram refuses entity formatting (`Refused { retry_after: None }`).
+pub fn send_chunk(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
-    text: &str,
-) -> Result<Vec<i64>> {
-    let chunks =
-        vendetta_telegram_bot::render::render_plain(text, vendetta_telegram_bot::render::MAX_UNITS);
-    send_chunks(
-        bot,
-        tracker,
-        chat_id,
-        thread_id,
-        reply_to_message_id,
-        &chunks,
-    )
+    chunk: &Chunk,
+) -> Result<Option<i64>> {
+    if chunk.text.trim().is_empty() {
+        return Ok(None);
+    }
+    let mut payload = json!({
+        "chat_id": chat_id,
+        "text": chunk.text,
+        "link_preview_options": {"is_disabled": true},
+    });
+    if !chunk.entities.is_empty() {
+        payload["entities"] = json!(chunk.entities);
+    }
+    if let Some(tid) = thread_id {
+        payload["message_thread_id"] = json!(tid);
+    }
+    if let Some(rid) = reply_to_message_id {
+        payload["reply_to_message_id"] = json!(rid);
+    }
+    let response = match bot.request("sendMessage", &payload) {
+        Ok(result) => result,
+        Err(error)
+            if error
+                .downcast_ref::<api::Refused>()
+                .is_some_and(|refused| refused.retry_after.is_none())
+                && payload.get("entities").is_some() =>
+        {
+            // Entity formatting was refused; retry once as plain text without entities.
+            let mut plain_payload = payload.clone();
+            if let Some(map) = plain_payload.as_object_mut() {
+                map.remove("entities");
+            }
+            bot.request("sendMessage", &plain_payload)?
+        }
+        Err(error) => return Err(error),
+    };
+    let msg_id = response["message_id"].as_i64().filter(|id| *id > 0);
+    if let Some(id) = msg_id {
+        tracker.record(chat_id, id);
+    }
+    Ok(msg_id)
 }
 
+#[cfg(test)]
 fn send_chunks(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
@@ -480,43 +514,18 @@ fn send_chunks(
     chunks: &[Chunk],
 ) -> Result<Vec<i64>> {
     let mut sent_ids = Vec::with_capacity(chunks.len());
-    for (idx, chunk) in chunks.iter().enumerate() {
+    let mut first = true;
+    for chunk in chunks {
         if chunk.text.trim().is_empty() {
             continue;
         }
-        let mut payload = json!({
-            "chat_id": chat_id,
-            "text": chunk.text,
-            "link_preview_options": {"is_disabled": true},
-        });
-        if !chunk.entities.is_empty() {
-            payload["entities"] = json!(chunk.entities);
-        }
-        if let Some(tid) = thread_id {
-            payload["message_thread_id"] = json!(tid);
-        }
-        if idx == 0
-            && let Some(rid) = reply_to_message_id
-        {
-            payload["reply_to_message_id"] = json!(rid);
-        }
-        let response = match bot.request("sendMessage", &payload) {
-            Ok(result) => result,
-            Err(error)
-                if error.downcast_ref::<api::Refused>().is_some()
-                    && payload.get("entities").is_some() =>
-            {
-                // Entity formatting was refused; retry once as plain text without entities.
-                let mut plain_payload = payload.clone();
-                if let Some(map) = plain_payload.as_object_mut() {
-                    map.remove("entities");
-                }
-                bot.request("sendMessage", &plain_payload)?
-            }
-            Err(error) => return Err(error),
+        let rid = if first {
+            first = false;
+            reply_to_message_id
+        } else {
+            None
         };
-        if let Some(msg_id) = response["message_id"].as_i64().filter(|id| *id > 0) {
-            tracker.record(chat_id, msg_id);
+        if let Some(msg_id) = send_chunk(bot, tracker, chat_id, thread_id, rid, chunk)? {
             sent_ids.push(msg_id);
         }
     }
@@ -845,5 +854,33 @@ mod tests {
         assert!(second.get("entities").is_none());
         assert_eq!(second["text"], "bold text");
         assert_eq!(second["reply_to_message_id"], 55);
+    }
+
+    #[test]
+    fn rate_limit_429_does_not_strip_entities_and_preserves_retry_after() {
+        let token = format!("123:{}", "a".repeat(35));
+        let (base, rx) = spawn_scripted_http(vec![(
+            429,
+            json!({
+                "ok": false,
+                "error_code": 429,
+                "description": "Too Many Requests: retry after 5",
+                "parameters": {"retry_after": 5}
+            }),
+        )]);
+        let bot = BotClient::for_test(&token, &base, Arc::new(AtomicBool::new(false))).unwrap();
+        let mut tracker = BotMessageTracker::default();
+        let chunks = render_markdown_default("**bold**");
+        let err =
+            send_chunk(&bot, &mut tracker, -1001, Some(12), Some(55), &chunks[0]).unwrap_err();
+        let refused = err
+            .downcast_ref::<api::Refused>()
+            .expect("expected Refused");
+        assert_eq!(refused.retry_after, Some(Duration::from_secs(5)));
+
+        // Exactly one HTTP call (no entity-stripping retry on 429).
+        let (_, sent) = rx.recv().unwrap();
+        assert!(sent.get("entities").is_some());
+        assert!(rx.try_recv().is_err());
     }
 }

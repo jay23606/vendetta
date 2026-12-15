@@ -192,7 +192,7 @@ pub struct Manifest {
 /// The kinds of `lease` a plugin may run under. `chat` is the job
 /// `chat:PLUGIN:OWNER_ID`, named by the chat's owner in its table (never its
 /// token); the others are the job of their name.
-pub const LEASES: [&str; 3] = ["chat", "personal-hub", "forges"];
+pub const LEASES: [&str; 4] = ["chat", "personal-hub", "forges", "telegram-group"];
 
 const NONE: Manifest = Manifest {
     host_only: false,
@@ -261,7 +261,13 @@ const SHIPPED: [(&str, Manifest); 37] = [
             ..NONE
         },
     ),
-    ("telegram-group", HOST_ONLY),
+    (
+        "telegram-group",
+        Manifest {
+            lease: Some("telegram-group"),
+            ..HOST_ONLY
+        },
+    ),
     (
         "discord",
         Manifest {
@@ -498,8 +504,8 @@ pub struct Plugin {
     /// Manifest: the `vendetta` commands it registers.
     #[serde(default)]
     commands: Vec<crate::commands::Declared>,
-    /// Manifest: its kind of lease, one of `chat`, `personal-hub`, `forges`; it runs
-    /// only on the worker that holds it.
+    /// Manifest: its kind of lease, one of `chat`, `personal-hub`, `forges`, `telegram-group`;
+    /// it runs only on the worker that holds it.
     #[serde(default)]
     lease: Option<String>,
     #[serde(flatten)]
@@ -2055,6 +2061,7 @@ mod tests {
     fn lease_jobs_come_from_the_manifest_or_a_plugins_own_table() {
         let config = load(
             "[plugins.telegram]\nowner_id = 42\n[plugins.discord]\nowner_id = '7'\n\
+             [plugins.telegram-group]\n\
              [plugins.forges]\n[plugins.personal-hub]\n[plugins.app]\n\
              [plugins.pager]\ncommand = ['pager']\nlease = 'chat'\nowner_id = 'me'\n\
              [plugins.hub]\ncommand = ['hub']\nlease = 'personal-hub'\n",
@@ -2063,6 +2070,7 @@ mod tests {
         let job = |name: &str| config[name].lease_job(name);
         assert_eq!(job("telegram").as_deref(), Some("chat:telegram:42"));
         assert_eq!(job("discord").as_deref(), Some("chat:discord:7"));
+        assert_eq!(job("telegram-group").as_deref(), Some("telegram-group"));
         assert_eq!(job("forges").as_deref(), Some("forges"));
         assert_eq!(job("personal-hub").as_deref(), Some("personal-hub"));
         assert_eq!(job("pager").as_deref(), Some("chat:pager:me"));

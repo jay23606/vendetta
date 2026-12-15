@@ -735,7 +735,7 @@
           },
           "lease": {
             "default": null,
-            "description": "Manifest: its kind of lease, one of `chat`, `personal-hub`, `forges`; it runs\nonly on the worker that holds it.",
+            "description": "Manifest: its kind of lease, one of `chat`, `personal-hub`, `forges`, `telegram-group`;\nit runs only on the worker that holds it.",
             "type": [
               "string",
               "null"

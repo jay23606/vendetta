@@ -22,7 +22,8 @@ the matching `docs/dev/` file first: `agents.md` (agents, control methods, proje
 Folders ruled from elsewhere: `crates/{tmux,terminal}`, `plugins/{terminal-*,shortcuts}` →
 `crates/terminal/AGENTS.md`; `crates/hyprland-ui` → `plugins/hud/`; `crates/{dictation,transcription,voice}`,
 `plugins/speech` → `plugins/dictation/`; `crates/git-proxy` → `plugins/git-proxy/`; `marketplace/` →
-`plugins/apps/`; `agents::native` → `plugins/harness-claude/`.
+`plugins/apps/`; `agents::native` → `plugins/harness-claude/`; `crates/telegram`,
+`plugins/telegram-group` → `plugins/telegram/AGENTS.md`.
 
 ## Invariants
 

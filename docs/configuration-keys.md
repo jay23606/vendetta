@@ -96,7 +96,7 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[plugins.NAME] exposes` | boolean | `false` |  | Manifest: it exposes the worker's services on a network (a role). |
 | `[plugins.NAME] harness` | boolean | `false` |  | Manifest: it serves a harness. |
 | `[plugins.NAME] host_only` | boolean | `false` |  | Manifest, for a plugin Vendetta does not ship: it works on this host's terminals or desktop, or serves you alone; a person's Vendetta refuses it. |
-| `[plugins.NAME] lease` | string |  |  | Manifest: its kind of lease, one of `chat`, `personal-hub`, `forges`; it runs only on the worker that holds it. |
+| `[plugins.NAME] lease` | string |  |  | Manifest: its kind of lease, one of `chat`, `personal-hub`, `forges`, `telegram-group`; it runs only on the worker that holds it. |
 | `[plugins.NAME] live_keys` | boolean | `false` |  | Manifest: it reads its `keys` table again itself when it changes, so a change to them alone does not restart it. |
 | `[plugins.NAME] proxies` | boolean | `false` |  | Manifest: it proxies Claude for sandboxes and instances (a role). |
 | `[plugins.NAME] proxies_git` | boolean | `false` |  | Manifest: it proxies git for sandboxes and instances (a role). |

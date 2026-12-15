@@ -407,7 +407,7 @@ pub enum Expiry {
 }
 
 /// A job one worker runs for the whole fleet: `chat:PLATFORM:ACCOUNT`,
-/// `personal-hub`, `forges`, or `refresh:CREDENTIAL`. `None` for any other.
+/// `personal-hub`, `forges`, `telegram-group`, or `refresh:CREDENTIAL`. `None` for any other.
 pub fn lease_expiry(job: &str) -> Option<Expiry> {
     let part = |value: &str| {
         !value.is_empty()
@@ -418,6 +418,7 @@ pub fn lease_expiry(job: &str) -> Option<Expiry> {
     match job.split(':').collect::<Vec<_>>().as_slice() {
         ["personal-hub"] => Some(Expiry::Strict),
         ["forges"] => Some(Expiry::Held),
+        ["telegram-group"] => Some(Expiry::Held),
         ["chat", platform, account] if part(platform) && part(account) => Some(Expiry::Held),
         ["refresh", credential] if part(credential) => Some(Expiry::Strict),
         _ => None,
@@ -857,6 +858,7 @@ mod tests {
         assert_eq!(lease_expiry("chat:telegram:me"), Some(Expiry::Held));
         assert_eq!(lease_expiry("chat:discord:bot"), Some(Expiry::Held));
         assert_eq!(lease_expiry("forges"), Some(Expiry::Held));
+        assert_eq!(lease_expiry("telegram-group"), Some(Expiry::Held));
         assert_eq!(lease_expiry("personal-hub"), Some(Expiry::Strict));
         assert_eq!(lease_expiry("refresh:claude"), Some(Expiry::Strict));
         for job in [

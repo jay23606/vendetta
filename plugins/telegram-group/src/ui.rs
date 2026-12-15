@@ -6,7 +6,7 @@
 
 use crate::{
     config::{GroupBinding, Settings, effective_whitelist, validate_binding, validate_label},
-    resolve::{Resolution, resolve_binding},
+    resolve::{BindingStatus, Resolution, resolve_all_bindings, resolve_binding},
     state::{StateStore, UiBinding},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -19,6 +19,7 @@ const SETTINGS_PAGE: &str = "settings";
 const CHAT_PAGE_PREFIX: &str = "chat-";
 const MAX_ON_DEMAND_PAGES: usize = 32;
 const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const FIELD_MAX: usize = 2000;
 
 /// Tracks published UI state so pages are only republished when their JSON changes.
 pub struct UiManager {
@@ -190,7 +191,14 @@ impl UiManager {
             "Only the owner can change Telegram group bindings"
         );
 
-        let result = apply_mutation(action, taken, settings, &mut state.data.ui_bindings)?;
+        let result = apply_mutation(
+            action,
+            taken,
+            settings,
+            &mut state.data.ui_bindings,
+            agents,
+            history,
+        )?;
         state.save_if_changed()?;
         Ok((result, true))
     }
@@ -254,6 +262,8 @@ pub(crate) fn apply_mutation(
     taken: &Value,
     settings: &Settings,
     ui_bindings: &mut Vec<UiBinding>,
+    agents: &[AgentInfo],
+    history: &[HistoryListing],
 ) -> Result<Value> {
     let fields = &taken["context"]["fields"];
     let args = &taken["args"];
@@ -280,6 +290,7 @@ pub(crate) fn apply_mutation(
                 label: None,
             };
             validate_binding(&binding)?;
+            ensure_target_unbound(&binding, None, settings, ui_bindings, agents, history)?;
             ui_bindings.push(binding);
             Ok(json!({"notice": format!("Bound Telegram group {chat_id}")}))
         }
@@ -307,6 +318,14 @@ pub(crate) fn apply_mutation(
                 label,
             };
             validate_binding(&binding)?;
+            ensure_target_unbound(
+                &binding,
+                Some(conversation_key),
+                settings,
+                ui_bindings,
+                agents,
+                history,
+            )?;
             ui_bindings.push(binding);
             Ok(json!({"notice": format!("Shared conversation in Telegram group {chat_id}")}))
         }
@@ -337,6 +356,66 @@ fn ensure_chat_unbound(chat_id: i64, settings: &Settings, ui_bindings: &[UiBindi
     let bound = settings.groups.iter().any(|g| g.chat_id == chat_id)
         || ui_bindings.iter().any(|b| b.chat_id == chat_id);
     ensure!(!bound, "This Telegram group is already bound");
+    Ok(())
+}
+
+fn ensure_target_unbound(
+    candidate: &GroupBinding,
+    explicit_conversation_key: Option<&str>,
+    settings: &Settings,
+    ui_bindings: &[UiBinding],
+    agents: &[AgentInfo],
+    history: &[HistoryListing],
+) -> Result<()> {
+    let existing: Vec<&GroupBinding> = settings.groups.iter().chain(ui_bindings.iter()).collect();
+    if let Some(new_id) = candidate
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let dup_id = existing.iter().any(|b| {
+            b.id.as_deref()
+                .map(str::trim)
+                .is_some_and(|id| id == new_id)
+        });
+        ensure!(
+            !dup_id,
+            "This agent ID is already bound to another Telegram group"
+        );
+    }
+
+    let mut target_keys: Vec<String> = Vec::new();
+    if let Some(key) = explicit_conversation_key
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        target_keys.push(key.to_owned());
+    }
+    if let Ok(Resolution::Exact(target)) = resolve_binding(candidate, agents, history) {
+        let key = target.conversation_key();
+        if !key.is_empty() && !target_keys.iter().any(|k| k == key) {
+            target_keys.push(key.to_owned());
+        }
+    }
+
+    for key in &target_keys {
+        for other in &existing {
+            if other
+                .id
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|id| id == key)
+            {
+                bail!("This conversation is already bound to another Telegram group");
+            }
+            if let Ok(Resolution::Exact(target)) = resolve_binding(other, agents, history)
+                && target.conversation_key() == key
+            {
+                bail!("This conversation is already bound to another Telegram group");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -393,7 +472,7 @@ pub fn chat_page_id(conversation_key: &str) -> String {
 }
 
 fn short_key(key: &str) -> String {
-    // Two independent 64-bit FNV-1a passes give 16 lowercase hex chars matching `word()`.
+    // FNV-1a 64-bit hash formatted as 16 lowercase hex chars matching `word()`.
     let h1 = fnv1a_64(key.as_bytes(), 0xcbf2_9ce4_8422_2325);
     format!("{h1:016x}")
 }
@@ -463,6 +542,17 @@ pub fn build_settings_page(
     let mut nodes: BTreeMap<String, Value> = BTreeMap::new();
     let mut top_children: Vec<String> = Vec::new();
 
+    let all: Vec<&GroupBinding> = settings.groups.iter().chain(ui_bindings.iter()).collect();
+    let resolved = resolve_all_bindings(&all, agents, history);
+    let toml_statuses = &resolved.per_binding[..settings.groups.len()];
+    let ui_statuses = &resolved.per_binding[settings.groups.len()..];
+    let has_conflict = !resolved.conflicted_chats.is_empty()
+        || !resolved.conflicted_keys.is_empty()
+        || resolved
+            .per_binding
+            .iter()
+            .any(|s| matches!(s, BindingStatus::Conflicted(_)));
+
     let bot_summary = match (bot, bot_error) {
         (Some(id), None) => match &id.username {
             Some(name) => format!("Bot @{name}"),
@@ -482,6 +572,7 @@ pub fn build_settings_page(
     );
     top_children.push("head".into());
 
+    let mut status_children: Vec<String> = Vec::new();
     if let Some(error) = bot_error {
         nodes.insert(
             "bot-error".into(),
@@ -493,7 +584,27 @@ pub fn build_settings_page(
                 "on": {"page": SETTINGS_PAGE},
             }),
         );
-        top_children.push("bot-error".into());
+        status_children.push("bot-error".into());
+    }
+    if has_conflict {
+        nodes.insert(
+            "conflict-notice".into(),
+            json!({
+                "kind": "notice",
+                "kicker": "Binding conflict",
+                "text": "Two or more bindings clash on a group chat_id or target the same conversation. Prompts and replies are paused for conflicted bindings.",
+                "tone": "alarm",
+                "on": {"page": SETTINGS_PAGE},
+            }),
+        );
+        status_children.push("conflict-notice".into());
+    }
+    if !status_children.is_empty() {
+        nodes.insert(
+            "status-section".into(),
+            json!({"kind": "section", "title": "Attention", "children": status_children}),
+        );
+        top_children.push("status-section".into());
     }
 
     // Read-only TOML bindings section.
@@ -510,11 +621,11 @@ pub fn build_settings_page(
         toml_children.push("toml-empty".into());
     } else {
         let mut list_children = Vec::new();
-        for (idx, binding) in settings.groups.iter().enumerate() {
+        for (idx, (binding, status)) in settings.groups.iter().zip(toml_statuses).enumerate() {
             let key = format!("toml-row-{idx}");
             nodes.insert(
                 key.clone(),
-                binding_row(binding, settings, agents, history, "config.toml"),
+                binding_row(binding, status, settings, "config.toml"),
             );
             list_children.push(key);
         }
@@ -531,22 +642,14 @@ pub fn build_settings_page(
     top_children.push("toml-section".into());
 
     // UI-managed bindings section.
-    let mut ui_children = Vec::new();
+    let mut ui_children: Vec<String> = Vec::new();
     let default_uids = format_user_ids(&settings.allowed_user_ids);
-    let mut add_fields = vec![
+    let add_fields = vec![
         json!({"id": "chat_id", "label": "Group chat ID", "placeholder": "-1001234567890"}),
         json!({"id": "project", "label": "Project (optional)", "placeholder": "vendetta"}),
         json!({"id": "target", "label": "Title regex or agent ID", "placeholder": "my-agent"}),
+        user_ids_field(&settings.allowed_user_ids, &default_uids),
     ];
-    let mut uid_field = json!({
-        "id": "allowed_user_ids",
-        "label": "Allowed user IDs (comma-separated)",
-        "placeholder": if default_uids.is_empty() { "123456789" } else { default_uids.as_str() }
-    });
-    if !default_uids.is_empty() {
-        uid_field["value"] = json!(default_uids);
-    }
-    add_fields.push(uid_field);
 
     nodes.insert(
         "add-binding".into(),
@@ -578,30 +681,14 @@ pub fn build_settings_page(
         );
         ui_children.push("ui-empty".into());
     } else {
-        for (idx, binding) in ui_bindings.iter().enumerate() {
+        let mut list_children = Vec::with_capacity(ui_bindings.len());
+        for (idx, (binding, status)) in ui_bindings.iter().zip(ui_statuses).enumerate() {
             let row_key = format!("ui-row-{idx}");
-            nodes.insert(
-                row_key.clone(),
-                binding_row(binding, settings, agents, history, "App binding"),
-            );
-            ui_children.push(row_key);
-
-            let edit_key = format!("ui-edit-{idx}");
-            let current_uids = format_user_ids(&binding.allowed_user_ids);
-            let mut edit_field = json!({
-                "id": "allowed_user_ids",
-                "label": "Allowed user IDs (comma-separated)",
-                "placeholder": if default_uids.is_empty() { "123456789" } else { default_uids.as_str() }
-            });
-            if !current_uids.is_empty() {
-                edit_field["value"] = json!(current_uids);
-            }
-            nodes.insert(
-                edit_key.clone(),
-                json!({
-                    "kind": "button",
+            let mut row = binding_row(binding, status, settings, "App binding");
+            let edit_field = user_ids_field(&binding.allowed_user_ids, &default_uids);
+            row["actions"] = json!([
+                {
                     "label": "Edit whitelist",
-                    "style": "secondary",
                     "on": {"action": "edit_whitelist", "args": {"chat_id": binding.chat_id}},
                     "ask": {
                         "title": format!("Whitelist for group {}", binding.chat_id),
@@ -615,28 +702,31 @@ pub fn build_settings_page(
                             }
                         ]
                     }
-                }),
-            );
-
-            let remove_key = format!("ui-remove-{idx}");
-            nodes.insert(
-                remove_key.clone(),
-                json!({
-                    "kind": "button",
+                },
+                {
                     "label": "Remove",
-                    "style": "ghost",
                     "on": {"action": "remove_binding", "args": {"chat_id": binding.chat_id}},
-                    "confirm": format!("Remove Telegram group binding {}?", binding.chat_id)
-                }),
-            );
-
-            let bar_key = format!("ui-actions-{idx}");
-            nodes.insert(
-                bar_key.clone(),
-                json!({"kind": "stack", "axis": "row", "children": [edit_key, remove_key]}),
-            );
-            ui_children.push(bar_key);
+                    "ask": {
+                        "title": format!("Remove group {}?", binding.chat_id),
+                        "text": format!("Remove Telegram group binding {}?", binding.chat_id),
+                        "choices": [
+                            {
+                                "label": "Remove",
+                                "style": "destructive",
+                                "on": {"action": "remove_binding", "args": {"chat_id": binding.chat_id}}
+                            }
+                        ]
+                    }
+                }
+            ]);
+            nodes.insert(row_key.clone(), row);
+            list_children.push(row_key);
         }
+        nodes.insert(
+            "ui-list".into(),
+            json!({"kind": "list", "children": list_children}),
+        );
+        ui_children.push("ui-list".into());
     }
     nodes.insert(
         "ui-section".into(),
@@ -650,6 +740,7 @@ pub fn build_settings_page(
     );
 
     json!({
+        "version": 1,
         "page": SETTINGS_PAGE,
         "title": "Telegram group",
         "root": "top",
@@ -669,6 +760,11 @@ pub fn build_chat_page(
     let mut nodes: BTreeMap<String, Value> = BTreeMap::new();
     let mut top_children: Vec<String> = Vec::new();
 
+    let all: Vec<&GroupBinding> = settings.groups.iter().chain(ui_bindings.iter()).collect();
+    let resolved = resolve_all_bindings(&all, agents, history);
+    let toml_statuses = &resolved.per_binding[..settings.groups.len()];
+    let ui_statuses = &resolved.per_binding[settings.groups.len()..];
+
     let agent_title = agents
         .iter()
         .find(|a| a.conversation_key == conversation_key)
@@ -682,28 +778,37 @@ pub fn build_chat_page(
         .filter(|t| !t.trim().is_empty())
         .unwrap_or("Conversation");
 
-    let matching_toml: Vec<&GroupBinding> = settings
+    let matching_toml: Vec<(&GroupBinding, &BindingStatus)> = settings
         .groups
         .iter()
-        .filter(|b| binding_targets_conversation(b, conversation_key, agents, history))
+        .zip(toml_statuses)
+        .filter(|(b, _)| binding_targets_conversation(b, conversation_key, agents, history))
         .collect();
-    let matching_ui: Vec<&UiBinding> = ui_bindings
+    let matching_ui: Vec<(&UiBinding, &BindingStatus)> = ui_bindings
         .iter()
-        .filter(|b| binding_targets_conversation(b, conversation_key, agents, history))
+        .zip(ui_statuses)
+        .filter(|(b, _)| binding_targets_conversation(b, conversation_key, agents, history))
         .collect();
 
     let total_matches = matching_toml.len() + matching_ui.len();
-    let subtitle = if total_matches == 0 {
+    let has_conflict = total_matches >= 2
+        || resolved.conflicted_keys.contains(conversation_key)
+        || matching_toml
+            .iter()
+            .chain(matching_ui.iter())
+            .any(|(_, s)| matches!(s, BindingStatus::Conflicted(_)));
+
+    let subtitle = if has_conflict {
+        format!("Conflict: {total_matches} Telegram groups target this conversation")
+    } else if total_matches == 0 {
         "Not shared to a Telegram group".to_owned()
-    } else if total_matches == 1 {
+    } else {
         let cid = matching_toml
             .first()
             .or_else(|| matching_ui.first())
-            .map(|b| b.chat_id)
+            .map(|(b, _)| b.chat_id)
             .unwrap_or_default();
         format!("Shared in Telegram group {cid}")
-    } else {
-        format!("Shared in {total_matches} Telegram groups")
     };
 
     nodes.insert(
@@ -716,42 +821,46 @@ pub fn build_chat_page(
     );
     top_children.push("head".into());
 
+    if has_conflict {
+        nodes.insert(
+            "conflict-notice".into(),
+            json!({
+                "kind": "notice",
+                "kicker": "Binding conflict",
+                "text": "Multiple Telegram groups target this conversation. Prompts and replies are paused until only one binding remains.",
+                "tone": "alarm",
+                "on": {"page": page_id},
+            }),
+        );
+        nodes.insert(
+            "conflict-section".into(),
+            json!({"kind": "section", "title": "Attention", "children": ["conflict-notice"]}),
+        );
+        top_children.push("conflict-section".into());
+    }
+
     let default_uids = format_user_ids(&settings.allowed_user_ids);
     let mut active_children = Vec::new();
 
-    for (idx, binding) in matching_toml.iter().enumerate() {
+    for (idx, (binding, status)) in matching_toml.iter().enumerate() {
         let key = format!("chat-toml-{idx}");
         nodes.insert(
             key.clone(),
-            binding_row(
-                binding,
-                settings,
-                agents,
-                history,
-                "config.toml (read-only)",
-            ),
+            binding_row(binding, status, settings, "config.toml (read-only)"),
         );
         active_children.push(key);
     }
 
-    for (idx, binding) in matching_ui.iter().enumerate() {
+    for (idx, (binding, status)) in matching_ui.iter().enumerate() {
         let row_key = format!("chat-ui-{idx}");
         nodes.insert(
             row_key.clone(),
-            binding_row(binding, settings, agents, history, "App binding"),
+            binding_row(binding, status, settings, "App binding"),
         );
         active_children.push(row_key);
 
         let edit_key = format!("chat-edit-{idx}");
-        let current_uids = format_user_ids(&binding.allowed_user_ids);
-        let mut edit_field = json!({
-            "id": "allowed_user_ids",
-            "label": "Allowed user IDs (comma-separated)",
-            "placeholder": if default_uids.is_empty() { "123456789" } else { default_uids.as_str() }
-        });
-        if !current_uids.is_empty() {
-            edit_field["value"] = json!(current_uids);
-        }
+        let edit_field = user_ids_field(&binding.allowed_user_ids, &default_uids);
         nodes.insert(
             edit_key.clone(),
             json!({
@@ -802,14 +911,7 @@ pub fn build_chat_page(
         top_children.push("active-section".into());
     }
 
-    let mut uid_field = json!({
-        "id": "allowed_user_ids",
-        "label": "Allowed user IDs (comma-separated)",
-        "placeholder": if default_uids.is_empty() { "123456789" } else { default_uids.as_str() }
-    });
-    if !default_uids.is_empty() {
-        uid_field["value"] = json!(default_uids);
-    }
+    let uid_field = user_ids_field(&settings.allowed_user_ids, &default_uids);
     let share_args = json!({"conversation_key": conversation_key});
     nodes.insert(
         "share-btn".into(),
@@ -848,11 +950,30 @@ pub fn build_chat_page(
     );
 
     json!({
+        "version": 1,
         "page": page_id,
         "title": "Telegram group",
         "root": "top",
         "nodes": nodes,
     })
+}
+
+fn user_ids_field(prefill: &[i64], default_uids: &str) -> Value {
+    let placeholder = if default_uids.is_empty() {
+        "123456789".to_owned()
+    } else {
+        clip_line(default_uids, 120)
+    };
+    let mut field = json!({
+        "id": "allowed_user_ids",
+        "label": "Allowed user IDs (comma-separated)",
+        "placeholder": placeholder,
+    });
+    let formatted = format_user_ids(prefill);
+    if !formatted.is_empty() && formatted.len() <= FIELD_MAX {
+        field["value"] = json!(formatted);
+    }
+    field
 }
 
 fn binding_targets_conversation(
@@ -872,13 +993,12 @@ fn binding_targets_conversation(
 
 fn binding_row(
     binding: &GroupBinding,
+    status: &BindingStatus,
     settings: &Settings,
-    agents: &[AgentInfo],
-    history: &[HistoryListing],
     source: &str,
 ) -> Value {
-    let (status_text, tone) = match resolve_binding(binding, agents, history) {
-        Ok(Resolution::Exact(target)) => {
+    let (status_text, tone) = match status {
+        BindingStatus::Exact(target) => {
             let label = if target.title().trim().is_empty() {
                 target.conversation_key()
             } else {
@@ -887,9 +1007,10 @@ fn binding_row(
             let tone = if target.is_live() { "ok" } else { "ask" };
             (format!("{} · {label}", target.state_summary()), tone)
         }
-        Ok(Resolution::Ambiguous(n)) => (format!("Ambiguous ({n} matches)"), "alarm"),
-        Ok(Resolution::None) => ("No matching agent".to_owned(), "ask"),
-        Err(err) => (format!("Invalid filter: {err}"), "alarm"),
+        BindingStatus::Ambiguous(n) => (format!("Ambiguous ({n} matches)"), "alarm"),
+        BindingStatus::Conflicted(reason) => (reason.clone(), "alarm"),
+        BindingStatus::None => ("No matching agent".to_owned(), "ask"),
+        BindingStatus::Invalid(err) => (format!("Invalid filter: {err}"), "alarm"),
     };
     let whitelist = effective_whitelist(binding, &settings.allowed_user_ids);
     let whitelist_note = if whitelist.is_empty() {
@@ -953,7 +1074,9 @@ fn clip_line(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{io::BufReader, os::unix::net::UnixListener, thread};
     use vendetta_credentials::TokenSource;
+    use vendetta_protocol::{Frame, ProviderId, Welcome, read_frame, write_frame};
 
     fn settings() -> Settings {
         serde_json::from_value(json!({
@@ -980,8 +1103,26 @@ mod tests {
         })
     }
 
+    fn sample_live_agent(id: &str, key: &str, title: &str) -> AgentInfo {
+        serde_json::from_value(json!({
+            "id": id,
+            "provider": ProviderId::new("codex").unwrap(),
+            "session_id": format!("sess-{id}"),
+            "title": title,
+            "state": "input",
+            "pid": 100,
+            "process_key": format!("proc-{id}"),
+            "project": "vendetta",
+            "project_id": "pid-vendetta",
+            "project_name": "Vendetta",
+            "cwd": "/work/vendetta",
+            "conversation_key": key
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn settings_and_chat_pages_respect_ui_bounds_and_allowed_kinds() {
+    fn settings_and_chat_pages_validate_with_plugins_registry_and_settings_layout() {
         let s = settings();
         let bot = BotIdentity {
             id: 99,
@@ -999,41 +1140,150 @@ mod tests {
             label: Some("team".into()),
         }];
 
-        let page = build_settings_page(Some(&bot), None, &s, &ui, &[], &[]);
+        let contrib = contributions_payload();
+        vendetta_plugins::ui::set_contributions(
+            8801,
+            "tg-group-layout",
+            &contrib["contributions"],
+            &contrib["on_demand"],
+            &Value::Null,
+        )
+        .unwrap();
+
+        let page = build_settings_page(Some(&bot), Some("poll timeout"), &s, &ui, &[], &[]);
+        assert_eq!(page["version"], 1);
         assert_eq!(page["page"], "settings");
         assert_eq!(page["root"], "top");
+        assert!(
+            vendetta_plugins::ui::set_page(8801, "tg-group-layout", &page).unwrap(),
+            "settings page failed plugin UI validation"
+        );
+
         let nodes = page["nodes"].as_object().unwrap();
-        for (k, node) in nodes {
-            let kind = node["kind"].as_str().unwrap();
+        // Root children are header + sections only.
+        for child_key in nodes["top"]["children"].as_array().unwrap() {
+            let child = &nodes[child_key.as_str().unwrap()];
             assert!(
-                matches!(
-                    kind,
-                    "stack" | "header" | "section" | "list" | "row" | "button" | "notice" | "empty"
-                ),
-                "unexpected kind {kind} in settings page node {k}"
+                matches!(child["kind"].as_str(), Some("header" | "section")),
+                "unexpected root child kind in {child_key}: {child}"
             );
-            if let Some(ask) = node.get("ask") {
-                assert!(ask["fields"].as_array().is_some_and(|f| f.len() <= 4));
-                assert!(
-                    ask["choices"]
-                        .as_array()
-                        .is_some_and(|c| (1..=4).contains(&c.len()))
-                );
+            if child["kind"] == "section" {
+                for sec_child_key in child["children"].as_array().unwrap() {
+                    let sec_child = &nodes[sec_child_key.as_str().unwrap()];
+                    assert!(
+                        matches!(
+                            sec_child["kind"].as_str(),
+                            Some("button" | "list" | "empty" | "notice" | "text" | "toggle_row")
+                        ),
+                        "unexpected section child kind in {sec_child_key}: {sec_child}"
+                    );
+                }
             }
         }
+        // UI rows live inside `ui-list` and have Edit whitelist + Remove (with `ask`) actions.
+        assert_eq!(nodes["ui-list"]["kind"], "list");
+        assert_eq!(nodes["ui-list"]["children"], json!(["ui-row-0"]));
+        let actions = nodes["ui-row-0"]["actions"].as_array().unwrap();
+        assert_eq!(actions.len(), 2);
+        assert_eq!(actions[0]["label"], "Edit whitelist");
+        assert!(actions[0]["ask"]["fields"].is_array());
+        assert_eq!(actions[1]["label"], "Remove");
+        assert_eq!(actions[1]["ask"]["choices"][0]["label"], "Remove");
 
         let cpage_id = chat_page_id("conv-1");
         assert!(cpage_id.starts_with("chat-"));
         assert!(cpage_id.len() <= 64);
         let cpage = build_chat_page(&cpage_id, "conv-1", &s, &ui, &[], &[]);
+        assert_eq!(cpage["version"], 1);
         assert_eq!(cpage["page"], cpage_id);
         assert!(cpage["nodes"].get("chat-stop-0").is_some());
         assert!(cpage["nodes"]["chat-stop-0"]["confirm"].is_string());
+        assert!(vendetta_plugins::ui::set_page(8801, "tg-group-layout", &cpage).unwrap());
     }
 
     #[test]
-    fn mutations_enforce_unique_chat_id_and_edit_whitelist_and_remove() {
+    fn oversized_whitelist_prefill_is_omitted_and_passes_ui_validation() {
+        let many_ids: Vec<i64> = (100_000..100_350).collect();
+        let formatted = format_user_ids(&many_ids);
+        assert!(formatted.len() > FIELD_MAX);
+
+        let s: Settings = serde_json::from_value(json!({
+            "token": {"env": "TG_TOKEN"},
+            "allowed_user_ids": many_ids,
+            "groups": []
+        }))
+        .unwrap();
+        let ui = vec![UiBinding {
+            chat_id: -1002,
+            project: None,
+            title: None,
+            id: Some("conv-big".into()),
+            allowed_user_ids: (200_000..200_350).collect(),
+            auto_resume: true,
+            label: None,
+        }];
+
+        let settings_page = build_settings_page(None, None, &s, &ui, &[], &[]);
+        assert!(
+            settings_page["nodes"]["add-binding"]["ask"]["fields"][3]
+                .get("value")
+                .is_none()
+        );
+        assert!(
+            settings_page["nodes"]["ui-row-0"]["actions"][0]["ask"]["fields"][0]
+                .get("value")
+                .is_none()
+        );
+        vendetta_plugins::ui::set_page(8802, "tg-group-prefill", &settings_page).unwrap();
+
+        let cpage_id = chat_page_id("conv-big");
+        let chat_page = build_chat_page(&cpage_id, "conv-big", &s, &ui, &[], &[]);
+        assert!(
+            chat_page["nodes"]["chat-edit-0"]["ask"]["fields"][0]
+                .get("value")
+                .is_none()
+        );
+        assert!(
+            chat_page["nodes"]["share-btn"]["ask"]["fields"][1]
+                .get("value")
+                .is_none()
+        );
+        vendetta_plugins::ui::set_page(8802, "tg-group-prefill", &chat_page).unwrap();
+    }
+
+    #[test]
+    fn conflict_flags_alarm_in_settings_and_chat_pages() {
         let s = settings();
+        let agents = vec![sample_live_agent("a1", "conv-ops", "ops")];
+        // UI binding also resolves to conv-ops via id.
+        let ui = vec![UiBinding {
+            chat_id: -1009,
+            project: None,
+            title: None,
+            id: Some("conv-ops".into()),
+            allowed_user_ids: vec![55],
+            auto_resume: true,
+            label: None,
+        }];
+
+        let spage = build_settings_page(None, None, &s, &ui, &agents, &[]);
+        assert_eq!(spage["nodes"]["conflict-notice"]["tone"], "alarm");
+        assert_eq!(spage["nodes"]["toml-row-0"]["tone"], "alarm");
+        assert_eq!(spage["nodes"]["ui-row-0"]["tone"], "alarm");
+        vendetta_plugins::ui::set_page(8803, "tg-group-conflict", &spage).unwrap();
+
+        let cpage_id = chat_page_id("conv-ops");
+        let cpage = build_chat_page(&cpage_id, "conv-ops", &s, &ui, &agents, &[]);
+        assert_eq!(cpage["nodes"]["conflict-notice"]["tone"], "alarm");
+        assert_eq!(cpage["nodes"]["chat-toml-0"]["tone"], "alarm");
+        assert_eq!(cpage["nodes"]["chat-ui-0"]["tone"], "alarm");
+        vendetta_plugins::ui::set_page(8803, "tg-group-conflict", &cpage).unwrap();
+    }
+
+    #[test]
+    fn mutations_enforce_exclusivity_edit_whitelist_and_remove() {
+        let s = settings();
+        let agents = vec![sample_live_agent("a1", "conv-ops", "ops")];
         let mut ui = Vec::new();
 
         // Reject TOML-bound chat_id
@@ -1042,19 +1292,38 @@ mod tests {
             json!({}),
             json!({"chat_id": "-1001", "project": "", "target": "worker", "allowed_user_ids": "5"}),
         );
-        let err = apply_mutation("add_binding", &dup_toml, &s, &mut ui).unwrap_err();
+        let err = apply_mutation("add_binding", &dup_toml, &s, &mut ui, &agents, &[]).unwrap_err();
         assert_eq!(err.to_string(), "This Telegram group is already bound");
 
-        // Add UI binding
+        // Reject share_chat targeting a conversation already bound by TOML regex `^ops$`
+        let overlap_toml = owner_taken(
+            "share_chat",
+            json!({"conversation_key": "conv-ops"}),
+            json!({"chat_id": "-1003", "allowed_user_ids": "5", "label": ""}),
+        );
+        let err =
+            apply_mutation("share_chat", &overlap_toml, &s, &mut ui, &agents, &[]).unwrap_err();
+        assert!(err.to_string().contains("already bound"));
+
+        // Add UI binding for a distinct target
         let add_ok = owner_taken(
             "add_binding",
             json!({}),
-            json!({"chat_id": "-1002", "project": "vendetta", "target": "^api$", "allowed_user_ids": "11, 22"}),
+            json!({"chat_id": "-1002", "project": "vendetta", "target": "id:conv-api", "allowed_user_ids": "11, 22"}),
         );
-        apply_mutation("add_binding", &add_ok, &s, &mut ui).unwrap();
+        apply_mutation("add_binding", &add_ok, &s, &mut ui, &agents, &[]).unwrap();
         assert_eq!(ui.len(), 1);
         assert_eq!(ui[0].chat_id, -1002);
         assert_eq!(ui[0].allowed_user_ids, vec![11, 22]);
+
+        // Reject duplicate exact id in another group
+        let dup_id = owner_taken(
+            "add_binding",
+            json!({}),
+            json!({"chat_id": "-1004", "project": "", "target": "id:conv-api", "allowed_user_ids": "11"}),
+        );
+        let err = apply_mutation("add_binding", &dup_id, &s, &mut ui, &agents, &[]).unwrap_err();
+        assert!(err.to_string().contains("already bound"));
 
         // Reject duplicate UI chat_id via share_chat
         let dup_ui = owner_taken(
@@ -1062,7 +1331,7 @@ mod tests {
             json!({"conversation_key": "conv-2"}),
             json!({"chat_id": "-1002", "allowed_user_ids": "11", "label": ""}),
         );
-        let err = apply_mutation("share_chat", &dup_ui, &s, &mut ui).unwrap_err();
+        let err = apply_mutation("share_chat", &dup_ui, &s, &mut ui, &agents, &[]).unwrap_err();
         assert_eq!(err.to_string(), "This Telegram group is already bound");
 
         // Edit whitelist
@@ -1071,15 +1340,77 @@ mod tests {
             json!({"chat_id": -1002}),
             json!({"allowed_user_ids": "99"}),
         );
-        apply_mutation("edit_whitelist", &edit, &s, &mut ui).unwrap();
+        apply_mutation("edit_whitelist", &edit, &s, &mut ui, &agents, &[]).unwrap();
         assert_eq!(ui[0].allowed_user_ids, vec![99]);
 
         // Remove binding
         let remove = owner_taken("remove_binding", json!({"chat_id": -1002}), json!({}));
-        apply_mutation("remove_binding", &remove, &s, &mut ui).unwrap();
+        apply_mutation("remove_binding", &remove, &s, &mut ui, &agents, &[]).unwrap();
         assert!(ui.is_empty());
 
         // Dummy use of TokenSource so test module checks Settings cleanly.
         let _ = TokenSource::Env { env: "X".into() };
+    }
+
+    #[test]
+    fn handle_call_refuses_non_owner_ui_take_and_replies_with_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("ui.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel::<Value>();
+        thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            while let Ok(Some(frame)) = read_frame(&mut reader) {
+                let Frame::Request { id, method, params } = frame else {
+                    continue;
+                };
+                let reply = match method.as_str() {
+                    "hello" => Ok(serde_json::to_value(Welcome {
+                        protocol: vendetta_protocol::PROTOCOL,
+                        tmux_socket: "/tmp/tmux".into(),
+                        build: Default::default(),
+                    })
+                    .unwrap()),
+                    "ui_take" => Ok(json!({
+                        "call": params["call"],
+                        "page": "settings",
+                        "node": "add-binding",
+                        "action": "add_binding",
+                        "args": {},
+                        "context": {"fields": {"chat_id": "-1002", "target": "api", "allowed_user_ids": "11"}},
+                        "caller": {"owner": false}
+                    })),
+                    "ui_reply" => {
+                        let _ = reply_tx.send(params);
+                        Ok(json!({}))
+                    }
+                    _ => Ok(json!({})),
+                };
+                if write_frame(&mut writer, &Frame::response(id, reply, "too_large")).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let client = Client::connect(&sock, crate::PLUGIN).unwrap();
+        let mut store = StateStore::open_in(tmp.path().join("state")).unwrap();
+        let s = settings();
+        let mut manager = UiManager::new();
+        let changed = manager
+            .handle_call(&client, 42, &s, &mut store, &[], &[])
+            .unwrap();
+        assert!(!changed);
+        assert!(store.data.ui_bindings.is_empty());
+
+        let reply = reply_rx.recv().unwrap();
+        assert_eq!(reply["call"], 42);
+        assert!(
+            reply["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("Only the owner"))
+        );
     }
 }

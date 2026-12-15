@@ -107,14 +107,23 @@ fn validate_state(data: &PersistedState) -> Result<()> {
     if let Some(id) = data.last_update_id {
         ensure!(id >= 0, "Persisted last_update_id must be non-negative");
     }
-    let mut seen = HashSet::with_capacity(data.ui_bindings.len());
+    let mut seen_chats = HashSet::with_capacity(data.ui_bindings.len());
+    let mut seen_ids = HashSet::with_capacity(data.ui_bindings.len());
     for binding in &data.ui_bindings {
         validate_binding(binding)?;
         ensure!(
-            seen.insert(binding.chat_id),
+            seen_chats.insert(binding.chat_id),
             "Duplicate UI binding for chat_id {}",
             binding.chat_id
         );
+        if let Some(id) = binding
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            ensure!(seen_ids.insert(id), "Duplicate UI binding for id {id}");
+        }
     }
     Ok(())
 }

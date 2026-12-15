@@ -64,6 +64,7 @@ pub fn validate(settings: &Settings) -> Result<()> {
         );
     }
     let mut seen_chats = HashSet::with_capacity(settings.groups.len());
+    let mut seen_ids = HashSet::with_capacity(settings.groups.len());
     for group in &settings.groups {
         validate_binding(group)?;
         ensure!(
@@ -71,6 +72,9 @@ pub fn validate(settings: &Settings) -> Result<()> {
             "Duplicate Telegram group chat_id {}",
             group.chat_id
         );
+        if let Some(id) = group.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            ensure!(seen_ids.insert(id), "Duplicate Telegram group id {id}");
+        }
     }
     Ok(())
 }
@@ -205,6 +209,15 @@ title = "^backend-.*"
         // Duplicate chat_id
         let mut s = base.clone();
         s.groups.push(s.groups[0].clone());
+        assert!(validate(&s).is_err());
+
+        // Duplicate non-empty id
+        let mut s = base.clone();
+        s.groups[0].title = None;
+        s.groups[0].id = Some("conv-dup".into());
+        let mut second = s.groups[0].clone();
+        second.chat_id = -1009999999999;
+        s.groups.push(second);
         assert!(validate(&s).is_err());
 
         // Zero or negative allowed_user_ids

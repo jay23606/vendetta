@@ -3,7 +3,10 @@
 use crate::config::GroupBinding;
 use anyhow::{Context, Result};
 use regex::Regex;
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 use vendetta_protocol::{
     AgentInfo, Declared, State,
     rpc::{agents::HistoryListing, projects::CheckoutRef},
@@ -74,12 +77,31 @@ impl TargetAgent {
     }
 }
 
-/// Strict 1:1 resolution result for a [`GroupBinding`].
+/// Strict 1:1 resolution result for a single [`GroupBinding`].
 #[derive(Clone, Debug)]
 pub enum Resolution {
     None,
     Exact(TargetAgent),
     Ambiguous(usize),
+}
+
+/// Resolution result for a [`GroupBinding`] in the context of all configured
+/// and UI-managed bindings, flagging 1:1 exclusivity conflicts.
+#[derive(Clone, Debug)]
+pub enum BindingStatus {
+    None,
+    Exact(TargetAgent),
+    Ambiguous(usize),
+    Conflicted(String),
+    Invalid(String),
+}
+
+/// Aggregate resolution of all bindings, including conflict sets.
+#[derive(Clone, Debug, Default)]
+pub struct ResolvedBindings {
+    pub per_binding: Vec<BindingStatus>,
+    pub conflicted_chats: HashSet<i64>,
+    pub conflicted_keys: HashSet<String>,
 }
 
 struct Candidate<'a> {
@@ -193,9 +215,8 @@ fn matches_id(candidate: &Candidate<'_>, expected: &str) -> bool {
     .any(|value| !value.is_empty() && value == expected)
 }
 
-/// Resolves `binding` strictly 1:1 against `agents` (and resumable `history`
-/// when `binding.auto_resume` is true). Live agents win on `conversation_key`
-/// deduplication.
+/// Resolves `binding` strictly 1:1 against `agents`, falling back to resumable
+/// `history` only when zero live agents match and `binding.auto_resume` is true.
 pub fn resolve_binding(
     binding: &GroupBinding,
     agents: &[AgentInfo],
@@ -212,19 +233,21 @@ pub fn resolve_binding(
     let project_filter = binding.project.as_deref();
     let id_filter = binding.id.as_deref();
 
-    let mut seen_keys = HashSet::new();
-    let mut matches = Vec::new();
-
+    let mut live_matches = Vec::new();
     for agent in agents {
         let candidate = Candidate::from_live(agent);
         if candidate.matches(project_filter, id_filter, title_regex.as_ref()) {
-            if !agent.conversation_key.is_empty() {
-                seen_keys.insert(agent.conversation_key.as_str());
-            }
-            matches.push(TargetAgent::Live(Box::new(agent.clone())));
+            live_matches.push(TargetAgent::Live(Box::new(agent.clone())));
         }
     }
+    if !live_matches.is_empty() {
+        return Ok(match live_matches.len() {
+            1 => Resolution::Exact(live_matches.into_iter().next().expect("checked len == 1")),
+            count => Resolution::Ambiguous(count),
+        });
+    }
 
+    let mut history_matches = Vec::new();
     if binding.auto_resume {
         for entry in history {
             let resumable = entry.exited
@@ -235,23 +258,156 @@ pub fn resolve_binding(
             if !resumable {
                 continue;
             }
-            if !entry.conversation_key.is_empty()
-                && !seen_keys.insert(entry.conversation_key.as_str())
-            {
-                continue;
-            }
             let candidate = Candidate::from_history(entry);
             if candidate.matches(project_filter, id_filter, title_regex.as_ref()) {
-                matches.push(TargetAgent::History(Box::new(entry.clone())));
+                history_matches.push(TargetAgent::History(Box::new(entry.clone())));
             }
         }
     }
 
-    Ok(match matches.len() {
+    Ok(match history_matches.len() {
         0 => Resolution::None,
-        1 => Resolution::Exact(matches.into_iter().next().expect("checked len == 1")),
+        1 => Resolution::Exact(
+            history_matches
+                .into_iter()
+                .next()
+                .expect("checked len == 1"),
+        ),
         count => Resolution::Ambiguous(count),
     })
+}
+
+/// Resolves every binding in `bindings` while enforcing strict 1:1 exclusivity
+/// across `chat_id`s, explicit `id`s, and resolved `conversation_key`s.
+pub fn resolve_all_bindings(
+    bindings: &[&GroupBinding],
+    agents: &[AgentInfo],
+    history: &[HistoryListing],
+) -> ResolvedBindings {
+    let raw: Vec<Result<Resolution>> = bindings
+        .iter()
+        .map(|b| resolve_binding(b, agents, history))
+        .collect();
+
+    let mut chat_counts: HashMap<i64, usize> = HashMap::new();
+    let mut id_counts: HashMap<&str, usize> = HashMap::new();
+    let mut key_counts: HashMap<String, usize> = HashMap::new();
+
+    for (binding, res) in bindings.iter().zip(&raw) {
+        *chat_counts.entry(binding.chat_id).or_insert(0) += 1;
+        if let Some(id) = binding
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            *id_counts.entry(id).or_insert(0) += 1;
+        }
+        if let Ok(Resolution::Exact(target)) = res {
+            let key = target.conversation_key();
+            if !key.is_empty() {
+                *key_counts.entry(key.to_owned()).or_insert(0) += 1;
+            }
+        }
+    }
+
+    let conflicted_chats: HashSet<i64> = chat_counts
+        .into_iter()
+        .filter_map(|(chat_id, count)| (count >= 2).then_some(chat_id))
+        .collect();
+    let conflicted_ids: HashSet<&str> = id_counts
+        .into_iter()
+        .filter_map(|(id, count)| (count >= 2).then_some(id))
+        .collect();
+
+    let mut conflicted_keys: HashSet<String> = key_counts
+        .iter()
+        .filter(|(_, count)| **count >= 2)
+        .map(|(key, _)| key.clone())
+        .collect();
+
+    // Also flag when an explicit `id` targets a `conversation_key` resolved by
+    // another binding (even if the explicit-id binding has `auto_resume = false`).
+    for (idx, binding) in bindings.iter().enumerate() {
+        if let Some(explicit) = binding
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let other_resolves_to_explicit = raw.iter().enumerate().any(|(j, res)| {
+                j != idx
+                    && matches!(res, Ok(Resolution::Exact(t)) if t.conversation_key() == explicit)
+            });
+            if other_resolves_to_explicit {
+                conflicted_keys.insert(explicit.to_owned());
+            }
+        }
+    }
+
+    // Any conversation resolved by a conflicted chat_id or id binding is also
+    // treated as conflicted so replies and prompts stay blocked.
+    for (binding, res) in bindings.iter().zip(&raw) {
+        let binding_id_clashes = binding
+            .id
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|id| conflicted_ids.contains(id));
+        if (conflicted_chats.contains(&binding.chat_id) || binding_id_clashes)
+            && let Ok(Resolution::Exact(target)) = res
+            && !target.conversation_key().is_empty()
+        {
+            conflicted_keys.insert(target.conversation_key().to_owned());
+        }
+    }
+
+    let mut per_binding = Vec::with_capacity(bindings.len());
+    for (binding, res) in bindings.iter().zip(raw) {
+        if conflicted_chats.contains(&binding.chat_id) {
+            per_binding.push(BindingStatus::Conflicted(
+                "Conflict: duplicate Telegram group chat_id".to_owned(),
+            ));
+            continue;
+        }
+        if let Some(id) = binding
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && (conflicted_ids.contains(id) || conflicted_keys.contains(id))
+        {
+            per_binding.push(BindingStatus::Conflicted(
+                "Conflict: multiple groups target this conversation".to_owned(),
+            ));
+            continue;
+        }
+        let status = match res {
+            Ok(Resolution::Exact(target)) => {
+                if conflicted_keys.contains(target.conversation_key()) {
+                    let count = key_counts
+                        .get(target.conversation_key())
+                        .copied()
+                        .unwrap_or(2)
+                        .max(2);
+                    BindingStatus::Conflicted(format!(
+                        "Conflict: {count} groups target this conversation"
+                    ))
+                } else {
+                    BindingStatus::Exact(target)
+                }
+            }
+            Ok(Resolution::Ambiguous(n)) => BindingStatus::Ambiguous(n),
+            Ok(Resolution::None) => BindingStatus::None,
+            Err(err) => BindingStatus::Invalid(format!("{err:#}")),
+        };
+        per_binding.push(status);
+    }
+
+    ResolvedBindings {
+        per_binding,
+        conflicted_chats,
+        conflicted_keys,
+    }
 }
 
 #[cfg(test)]
@@ -491,6 +647,69 @@ mod tests {
             )
             .unwrap(),
             Resolution::None
+        ));
+    }
+
+    #[test]
+    fn live_agent_ignores_older_exited_history_with_same_title() {
+        let agents = vec![live_agent("a1", "k-live", "ops", "vendetta")];
+        let history = vec![history_entry("h-old", "k-old", "ops", true, false)];
+
+        match resolve_binding(&binding(None, Some("^ops$"), None), &agents, &history).unwrap() {
+            Resolution::Exact(TargetAgent::Live(agent)) => {
+                assert_eq!(agent.conversation_key, "k-live");
+            }
+            other => panic!("expected Exact(Live), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resolve_all_bindings_flags_target_overlaps_and_chat_id_clashes() {
+        let agents = vec![
+            live_agent("a1", "k1", "backend-api", "vendetta"),
+            live_agent("a2", "k2", "frontend", "vendetta"),
+        ];
+
+        // Target overlap: two different groups resolve to k1.
+        let mut g1 = binding(None, Some("^backend-api$"), None);
+        g1.chat_id = -1001;
+        let mut g2 = binding(None, None, Some("k1"));
+        g2.chat_id = -1002;
+        let mut g3 = binding(None, Some("^frontend$"), None);
+        g3.chat_id = -1003;
+
+        let resolved = resolve_all_bindings(&[&g1, &g2, &g3], &agents, &[]);
+        assert!(resolved.conflicted_keys.contains("k1"));
+        assert!(!resolved.conflicted_keys.contains("k2"));
+        assert!(matches!(
+            resolved.per_binding[0],
+            BindingStatus::Conflicted(_)
+        ));
+        assert!(matches!(
+            resolved.per_binding[1],
+            BindingStatus::Conflicted(_)
+        ));
+        assert!(matches!(
+            resolved.per_binding[2],
+            BindingStatus::Exact(TargetAgent::Live(_))
+        ));
+
+        // chat_id clash: two bindings share chat_id -1001.
+        let mut c1 = binding(None, Some("^backend-api$"), None);
+        c1.chat_id = -1001;
+        let mut c2 = binding(None, Some("^frontend$"), None);
+        c2.chat_id = -1001;
+        let resolved = resolve_all_bindings(&[&c1, &c2], &agents, &[]);
+        assert!(resolved.conflicted_chats.contains(&-1001));
+        assert!(resolved.conflicted_keys.contains("k1"));
+        assert!(resolved.conflicted_keys.contains("k2"));
+        assert!(matches!(
+            resolved.per_binding[0],
+            BindingStatus::Conflicted(_)
+        ));
+        assert!(matches!(
+            resolved.per_binding[1],
+            BindingStatus::Conflicted(_)
         ));
     }
 }

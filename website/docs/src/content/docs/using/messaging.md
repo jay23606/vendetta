@@ -337,7 +337,12 @@ title = "^backend-.*"                # regex matched against the agent's title
   `allowed_user_ids` (or the top-level `allowed_user_ids` default when empty) can reach an
   agent, and only when they mention `@bot` or reply to one of the bot's messages.
   `/status` and `/help` answer locally; other messages go to the bound agent, and final
-  replies are posted back to the group.
+  replies are posted back to the group. Only replies to turns initiated from the group
+  are posted back to the group; owner terminal and app turns stay private.
+- **Fleet lease.** On a fleet with a [coordinator](/running/coordinator/#jobs-that-run-once),
+  `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
+  one host polls the bot token at a time; while the coordinator is unreachable, it keeps
+  running on its current holder.
 - **Strict 1:1 binding.** Each `[[plugins.telegram-group.groups]]` entry binds one
   negative `chat_id` using `title` (regex) and/or exact `id` (`conversation_key`,
   `process_key`, `session_id`, `id`, or `declared.id`), optionally narrowed by `project`.
