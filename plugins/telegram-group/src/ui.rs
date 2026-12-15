@@ -745,7 +745,6 @@ pub fn build_settings_page(
     );
 
     json!({
-        "version": 1,
         "page": SETTINGS_PAGE,
         "title": "Telegram group",
         "root": "top",
@@ -955,7 +954,6 @@ pub fn build_chat_page(
     );
 
     json!({
-        "version": 1,
         "page": page_id,
         "title": "Telegram group",
         "root": "top",
@@ -1156,7 +1154,6 @@ mod tests {
         .unwrap();
 
         let page = build_settings_page(Some(&bot), Some("poll timeout"), &s, &ui, &[], &[]);
-        assert_eq!(page["version"], 1);
         assert_eq!(page["page"], "settings");
         assert_eq!(page["root"], "top");
         assert!(
@@ -1212,7 +1209,6 @@ mod tests {
         assert!(cpage_id.starts_with("chat-"));
         assert!(cpage_id.len() <= 64);
         let cpage = build_chat_page(&cpage_id, "conv-1", &s, &ui, &[], &[]);
-        assert_eq!(cpage["version"], 1);
         assert_eq!(cpage["page"], cpage_id);
         assert!(cpage["nodes"].get("chat-stop-0").is_some());
         assert!(cpage["nodes"]["chat-stop-0"]["confirm"].is_string());
