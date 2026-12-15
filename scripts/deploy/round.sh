@@ -92,9 +92,11 @@ mkdir -p "$LOG_DIR"
 # A round is gentle: one cargo build at a time (the tier's, then each host's), CARGO_BUILD_JOBS at
 # half the cores, every heavy step at nice 19 and idle IO in the tests slice.
 export CARGO_BUILD_JOBS="$LOAD_JOBS"
+# The scope already puts the step in the slice, so tests/slot inside it must not open its own:
+# exec'd from the same PID, its scope name would collide with this one.
 gentle() {
     if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --user --scope --quiet --collect --slice="$SLICE" nice -n 19 ionice -c3 "$@"
+        VENDETTA_IN_SLICE=1 systemd-run --user --scope --quiet --collect --slice="$SLICE" nice -n 19 ionice -c3 "$@"
     else
         nice -n 19 ionice -c3 "$@"
     fi
