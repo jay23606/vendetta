@@ -39,6 +39,7 @@
     "placement": {
       "description": "The placement rules every joined worker takes instead of its own.\n\nGuide: [Placement rules](coordinator.md#placement-rules)",
       "items": {
+        "additionalProperties": false,
         "description": "One `[[placement]]` rule: exactly one of `deny` and `allow`.",
         "properties": {
           "allow": {
@@ -98,6 +99,7 @@
             "type": "object"
           },
           "on": {
+            "additionalProperties": false,
             "description": "The places it applies to, every key given matching; absent: every place.",
             "properties": {
               "kind": {

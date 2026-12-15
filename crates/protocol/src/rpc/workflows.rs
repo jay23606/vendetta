@@ -136,7 +136,7 @@ impl Team {
 
 /// How managers run their teams: only what the worker enforces.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Manager {
     /// A member's news unanswered this long reminds its manager (`[teams]
     /// remind_after`'s form: `15m`, `2h`, `off`).

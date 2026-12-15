@@ -16,7 +16,7 @@ pub const DELEGABLE: &[&str] = &[
 ];
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Owner-only methods agents may call in the owner's place, once the
     /// owner confirms them (`vendetta owner confirm`).

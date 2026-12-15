@@ -141,7 +141,7 @@ pub struct Config {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Updates {
     /// The Ed25519 keys (base64) whose releases this worker installs, beside
     /// its own (`vendetta release key` on the host that publishes them).
@@ -492,7 +492,10 @@ mod tests {
         assert!(config.plugins.contains_key("hud"));
         assert_eq!(unknown, ["future_section", "schedules.extra"]);
 
-        // Type errors and bad syntax are still rejected.
+        // Strict sections, type errors, and bad syntax are still rejected.
+        assert!(
+            parse("[[secrets.allow]]\nitem = \"pass://Agents/x\"\naccess = [\"read\"]\n").is_err()
+        );
         assert!(parse("icons = 123").is_err());
         assert!(parse("[schedules]\nkeep_finished = \"abc\"").is_err());
         assert!(parse("[broken\n").is_err());

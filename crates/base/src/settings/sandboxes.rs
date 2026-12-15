@@ -13,7 +13,7 @@ use std::{
 pub const INSIDE_ENV: &str = vendetta_protocol::SANDBOX_ENV;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// The provisioner, `vendetta-provision-NAME`: `docker` or `podman`
     /// ship with Vendetta.
@@ -60,6 +60,7 @@ pub struct Settings {
 /// the `ssh` provisioner, which is given this table as it is; or, with
 /// `vendetta`, one whose own Vendetta runs them, attached to and never made.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct HostSettings {
     /// The SSH destination: `user@host`, or a host in `ssh_config`.
     pub ssh: String,

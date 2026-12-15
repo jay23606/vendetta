@@ -15,7 +15,7 @@ const MAX_AFTER_MS: i64 = 6 * DAY_MS;
 
 /// `[auto_delete]`.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Delete stopped conversations once `after` has passed.
     pub enabled: bool,

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// `[claude]`: where this worker's targets' Claude login comes from when
 /// their entry names no source.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// `auto`: the coordinator's while joined to one that runs it, else this
     /// worker's own; `own` or `coordinator` always.

@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 /// `[person]` in a person's config.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     /// Their name: the admin's registry's.
     pub name: String,
@@ -50,7 +51,7 @@ impl Settings {
 /// `[people]` in the admin's config: what each person's sandboxes may use,
 /// and whether each person gets a Master.
 #[derive(Clone, Debug, Deserialize, PartialEq, schemars::JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Limits {
     /// Make each person's Master: an agent in their `master` sandbox project.
     pub master: bool,

@@ -809,7 +809,7 @@ mod tests {
                 "skip_projects[0]",
             ),
             ("[auto_delete]\nafter = \"8d\"\n", "6d"),
-            ("[auto_delete]\nenabled = \"yes\"\n", "invalid type"),
+            ("[auto_delete]\nonly = []\n", "unknown field"),
         ] {
             std::fs::write(file.path(), source).unwrap();
             let error = format!(

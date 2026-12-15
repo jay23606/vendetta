@@ -15,6 +15,7 @@ pub const MAX_REASON: usize = 300;
 
 /// One `[[placement]]` rule: exactly one of `deny` and `allow`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Rule {
     /// The harnesses it denies: an id, a list of ids, or `"*"` for all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +58,7 @@ impl Harnesses {
 
 /// Which places a rule applies to.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct On {
     /// A worker's name: its host and its sandboxes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,6 +286,10 @@ mod tests {
                 "variant",
             ),
             (
+                "[[placement]]\ndeny = \"claude\"\non = { place = \"x\" }",
+                "unknown field",
+            ),
+            (
                 "[[placement]]\ndeny = \"claude\"\non = { kind = \"vm\" }",
                 "variant",
             ),
@@ -294,6 +300,10 @@ mod tests {
             (
                 "[[placement]]\ndeny = \"claude\"\nlogin = { claude = \"theirs\" }",
                 "variant",
+            ),
+            (
+                "[[placement]]\ndeny = \"claude\"\nwhy = \"x\"",
+                "unknown field",
             ),
             ("[[placement]]\ndeny = \"claude\"\nreason = \"\"", "reason"),
             (
