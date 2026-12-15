@@ -563,7 +563,16 @@ impl State {
     pub(super) fn push_quiet(&mut self, message: wire::Message) {
         self.track_unread(&message);
         let messages = self.messages.entry(message.topic.clone()).or_default();
-        messages.push_back(message);
+        let key = order_key(&message);
+        if messages.back().is_none_or(|last| order_key(last) <= key) {
+            messages.push_back(message);
+        } else {
+            let at = messages
+                .iter()
+                .rposition(|shown| order_key(shown) <= key)
+                .map_or(0, |index| index + 1);
+            messages.insert(at, message);
+        }
         while messages.len() > MAX_TOPIC_MESSAGES {
             messages.pop_front();
         }

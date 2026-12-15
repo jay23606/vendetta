@@ -596,3 +596,35 @@ fn commands_outlive_a_restart_and_one_running_then_reads_uncertain() {
         (json!(false), json!(true))
     );
 }
+
+#[test]
+fn snapshot_keeps_newest_live_messages_after_late_history_backfill() {
+    let (_directory, hub, mut app) = hub();
+    let destination = topic(&mut app);
+    let rendered = app.render("Live reply", Format::Plain).unwrap();
+    app.send(&destination, rendered.last().unwrap()).unwrap();
+    let entries: Vec<crate::HistoryEntry> = (1..=25)
+        .map(|key| crate::HistoryEntry {
+            owner: key % 2 == 1,
+            text: format!("History {key}"),
+            ts_ms: 1_700_000_000_000 + key as i64,
+            key,
+            response: false,
+            thinking: false,
+            anchor: None,
+            origin: None,
+            files: Vec::new(),
+        })
+        .collect();
+    app.show_history(&destination, &entries).unwrap();
+    let state = hub.lock();
+    let texts: Vec<String> = state
+        .snapshot("d", wire::Features::default(), &HashSet::new())
+        .messages
+        .into_iter()
+        .map(|message| message.text)
+        .collect();
+    assert_eq!(texts.len(), crate::app::SNAPSHOT_MESSAGES);
+    assert_eq!(texts.last().map(String::as_str), Some("Live reply"));
+    assert_eq!(texts.first().map(String::as_str), Some("History 7"));
+}
