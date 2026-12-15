@@ -3881,11 +3881,14 @@ fn scan_agents(
         return;
     };
     let mut agents: Vec<Value> = listing["agents"].as_array().cloned().unwrap_or_default();
+    // Typed terminal input resets inactivity without touching a transcript.
+    let revisions = host.input_revisions();
     // Its own change is this worker's Agents event, which its fleet hears;
     // another worker's change reached them as that worker's own.
+    let own_agents = without_handles(&agents);
     let own = fingerprint(&(
-        serde_json::to_string(&without_handles(&agents)).unwrap_or_default(),
-        host.input_revisions(),
+        serde_json::to_string(&own_agents).unwrap_or_default(),
+        &revisions,
     ));
     if changed(&mut observed.own_agents, own) {
         events.push(Event::Agents);
@@ -3894,17 +3897,22 @@ fn scan_agents(
         use crate::control::methods::{ListPart, ListReading};
         observed.fleet_agents = control.list_part(ListReading::Agents, ListPart::Fleet).ok();
     }
-    agents.extend(observed.fleet_agents.iter().flatten().cloned());
-    let agents = without_handles(&agents);
-    // Typed terminal input resets inactivity without touching a transcript.
-    let revisions = host.input_revisions();
-    if changed(
-        &mut observed.agents,
-        fingerprint(&(
+    let has_fleet = observed
+        .fleet_agents
+        .as_ref()
+        .is_some_and(|fleet| !fleet.is_empty());
+    let (agents, all_hash) = if has_fleet {
+        agents.extend(observed.fleet_agents.iter().flatten().cloned());
+        let agents = without_handles(&agents);
+        let hash = fingerprint(&(
             serde_json::to_string(&agents).unwrap_or_default(),
-            revisions,
-        )),
-    ) {
+            &revisions,
+        ));
+        (agents, hash)
+    } else {
+        (own_agents, own)
+    };
+    if changed(&mut observed.agents, all_hash) {
         observed.listing = Some(Arc::new(agents.clone()));
     }
     let live: HashSet<_> = agents

@@ -642,6 +642,8 @@ fn name_arguments(provider: &str, name: Option<&str>) -> Result<Vec<String>> {
     vendetta_agents::agents::harnesses::name_arguments(provider, name)
 }
 
+type DiscoveredSessions = (Vec<TmuxSession>, Vec<(String, String)>);
+
 impl Control {
     pub(crate) fn new(terminals: Arc<vendetta_agents::terminals::terminal::Terminals>) -> Self {
         let namespace = format!(
@@ -1258,7 +1260,6 @@ impl Control {
         };
         // Of the generation it starts in: a change while it runs makes it stale.
         let (generation, launches) = (scan_generation(), launch_generation());
-        let server = self.terminals.server_key()?;
         let mut panes = self.terminals.panes()?;
         self.unplaced = self.monitor.refresh(&mut panes);
         self.terminals.observe_master_start(&server, &panes);
@@ -4506,9 +4507,16 @@ impl Control {
     }
 
     fn discover_sessions(&mut self) -> Result<Vec<TmuxSession>> {
+        self.discover_sessions_and_history()
+            .map(|(sessions, _)| sessions)
+    }
+
+    /// Discovers open tmux sessions along with `(project, cwd)` pairs from
+    /// history so `list_tmux_sessions` does not scan and refresh history twice.
+    fn discover_sessions_and_history(&mut self) -> Result<DiscoveredSessions> {
         let (current, found) = self.terminals.sessions()?;
         if found.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         let (server, panes) = self.snapshot()?;
         ensure!(
@@ -4518,11 +4526,13 @@ impl Control {
         // Match a newly opened chooser's history, grouping each project at its
         // highest-ranked agent. Terminal activity alone misses use from chats and the apps.
         let mut ranks = HashMap::new();
+        let mut projects = Vec::new();
         for (rank, entry) in history::refresh(&panes, &self.unplaced, usize::MAX)
             .into_iter()
             .enumerate()
         {
-            ranks.entry(entry.project).or_insert(rank);
+            ranks.entry(entry.project.clone()).or_insert(rank);
+            projects.push((entry.project, entry.cwd));
         }
         let mut sessions = Vec::new();
         for session in found {
@@ -4573,7 +4583,7 @@ impl Control {
                 .then_with(|| a.tmux_session_name.cmp(&b.tmux_session_name))
                 .then_with(|| a.tmux_session_id.cmp(&b.tmux_session_id))
         });
-        Ok(sessions)
+        Ok((sessions, projects))
     }
 
     /// Projects a new agent can start in beyond the open sessions: history's
@@ -4584,15 +4594,9 @@ impl Control {
     pub(crate) fn known_projects(
         &mut self,
         open: &[(String, String)],
+        mut found: Vec<(String, String)>,
     ) -> Vec<vendetta_protocol::rpc::agents::KnownProject> {
         let state = vendetta_protocol::state_directory();
-        let mut found: Vec<(String, String)> = match self.snapshot() {
-            Ok((_, panes)) => history::refresh(&panes, &self.unplaced, usize::MAX)
-                .into_iter()
-                .map(|entry| (entry.project, entry.cwd))
-                .collect(),
-            Err(_) => Vec::new(),
-        };
         found.extend(vendetta_projects::projects::file::folders());
         found.retain(|(name, folder)| !name.is_empty() && !Path::new(folder).starts_with(&state));
         let seen: Vec<(String, String)> = open.iter().chain(&found).cloned().collect();

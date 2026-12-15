@@ -125,11 +125,11 @@ unlinked people's endpoints all at once within 300 ms, and none once the worker 
 
 ## Allocate less on hot paths
 
-Every process with a heartbeat uses one glibc arena (`few_arenas`), so its threads share one
-malloc lock. That keeps the worker's heap small (arena max 1: bench anon 23.7 → 22.7 MB), but a
-thread that allocates in a tight loop makes the others wait: live, 5,126 futex calls in 3 s on
-that lock, from the threads doing full scans (#349). Reuse buffers in loops; avoid building
-large intermediate collections per call.
+Every process with a heartbeat uses two glibc arenas (`few_arenas`, `M_ARENA_MAX=2`), splitting
+the malloc lock without letting per-thread arenas bloat RSS (arena max 1 → 2: bench 5-running
+`vendetta` CPU 9.47 → 8.17%, +1.1 MB anon heap; concurrent readers 27.2 → 25.0 ms). Still, a
+thread that allocates in a tight loop makes others sharing that arena wait (#349): reuse buffers
+in loops; avoid building large intermediate collections per call.
 
 ## Read through the coordinator only what another worker changed
 

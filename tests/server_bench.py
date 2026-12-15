@@ -1227,7 +1227,7 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
     plain.close()
     if args.blobs:
         blob_phase(env, token, port, snapshot, agents[args.running], state, worker)
-    concurrent_readers_check(worker.pid, env, args.agents)
+    concurrent_readers_check(worker.pid, env, args.agents + args.managed)
     stop.set()
     running.join()
     control.close()
