@@ -7,6 +7,6 @@
 - **Config:** add `[deploy]` to `config.toml` only once the installed worker knows the section (7a944806d or later): an older worker rejects the whole file and alerts the owner. Until then pass `--config PATH` with a copy.
 - **Quiet window:** a host is active while a Claude proxy connection moves bytes or opens within 2 s. Match processes by binary path (names are cut to 15 characters) and keep remote scripts mawk-safe.
 - **Sampler:** a restart pauses heartbeats for seconds; only an agent stale for 15 samples in a row, or still stale at the end, fails the round.
-- **Gates/rollback:** rerun-pass = flake; unshipped/external fail = file & ship. Missing web, stale worker, or switch/probe fail blocks push; `--rollback TAG` restores gated.
+- **Gates/rollback:** rerun-pass = flake; unshipped/external fail = file & ship. Missing web, stale worker, or switch/probe fail blocks push; `--rollback TAG` restores gated. Every configured probe target must reply; a target that never lists fails the round.
 - **Post-push:** `people_after.sh`, `ios_after.sh`, `agent_after.sh`, `tf_after.sh` (`ios/` changed: build → `vendetta secret exec` sign/upload → `VALID`).
 - **Report:** commit, duration, tier/web/probe/sampler, flakes, async logs.

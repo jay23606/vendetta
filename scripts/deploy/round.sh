@@ -553,10 +553,14 @@ for t in json.loads(sys.argv[1]):
 ' "$targets_json" | while read -r pname pproj pcwd; do
         local args=(--provider "$provider" --ephemeral --cwd "$pcwd" --name "deploy probe $pname" --prompt "Reply with exactly: probe-ok")
         [ -n "$pproj" ] && args+=(--project "$pproj")
-        vendetta agent create "${args[@]}" >/dev/null 2>&1 || true
+        vendetta agent create "${args[@]}" > "$LOG_DIR/probe-create-$pname-$tag.log" 2>&1 \
+            || echo "warning: probe $pname not created (see $LOG_DIR/probe-create-$pname-$tag.log)" >&2
     done
 
-    vendetta agent list 2>/dev/null | python3 -c '
+    # Every configured target must reply: an agent another place starts can list a few seconds late.
+    local expected=$count ok=0 deadline=$(( $(date +%s) + timeout_secs ))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        vendetta agent list 2>/dev/null | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 a = d if isinstance(d, list) else d.get("agents", [])
@@ -564,9 +568,9 @@ for x in a:
     if (x.get("title") or "").startswith("deploy probe"):
         print(x.get("conversation_key"))
 ' > "$LOG_DIR/probes-$tag.txt"
-
-    local expected ok=0 deadline=$(( $(date +%s) + timeout_secs ))
-    expected=$(wc -l < "$LOG_DIR/probes-$tag.txt")
+        [ "$(wc -l < "$LOG_DIR/probes-$tag.txt")" -ge "$expected" ] && break
+        sleep 2
+    done
     while [ "$(date +%s)" -lt "$deadline" ]; do
         ok=$(while read -r k; do
             vendetta agent transcript "$k" --limit 2 2>&1 | grep -o "probe-ok" | head -1 || true
