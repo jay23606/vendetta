@@ -667,6 +667,101 @@ mod tests {
     }
 
     #[test]
+    fn forum_supergroup_topics_preserve_thread_id_for_mentions_and_bot_replies() {
+        let bot = bot_identity();
+        let b = binding(-1001, vec![888]);
+        let mut tracker = BotMessageTracker::default();
+        tracker.record(-1001, 444);
+        let find = |cid| (cid == b.chat_id).then_some(&b);
+
+        // Mention inside a forum topic (with is_forum=true and forum_topic_created stub).
+        let mention_in_topic = json!({
+            "update_id": 200,
+            "message": {
+                "message_id": 101,
+                "message_thread_id": 77,
+                "from": {"id": 888, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup", "is_forum": true},
+                "date": 1700000000,
+                "reply_to_message": {
+                    "message_id": 77,
+                    "from": {"id": bot.id, "is_bot": true},
+                    "chat": {"id": -1001, "type": "supergroup", "is_forum": true},
+                    "forum_topic_created": {"name": "Deploy", "icon_color": 7322096}
+                },
+                "text": "@my_group_bot status?",
+                "entities": [{"type": "mention", "offset": 0, "length": 13}]
+            }
+        });
+        let inbound = decode_update(&mention_in_topic, &bot, find, &[], &tracker)
+            .unwrap()
+            .inbound
+            .unwrap();
+        assert_eq!(inbound.thread_id, Some(77));
+        assert_eq!(
+            inbound.action,
+            InboundAction::Prompt {
+                text: "[Telegram @alice]: status?".into()
+            }
+        );
+
+        // Plain message in the same topic (even with forum_topic_created stub) is ignored.
+        let plain_in_topic = json!({
+            "update_id": 201,
+            "message": {
+                "message_id": 102,
+                "message_thread_id": 77,
+                "from": {"id": 888, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup", "is_forum": true},
+                "date": 1700000001,
+                "reply_to_message": {
+                    "message_id": 77,
+                    "from": {"id": bot.id, "is_bot": true},
+                    "chat": {"id": -1001, "type": "supergroup", "is_forum": true},
+                    "forum_topic_created": {"name": "Deploy", "icon_color": 7322096}
+                },
+                "text": "just talking in topic"
+            }
+        });
+        assert!(
+            decode_update(&plain_in_topic, &bot, find, &[], &tracker)
+                .unwrap()
+                .inbound
+                .is_none()
+        );
+
+        // Reply to a bot message inside the forum topic counts and preserves thread_id.
+        let reply_in_topic = json!({
+            "update_id": 202,
+            "message": {
+                "message_id": 103,
+                "message_thread_id": 77,
+                "from": {"id": 888, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup", "is_forum": true},
+                "date": 1700000002,
+                "reply_to_message": {
+                    "message_id": 444,
+                    "message_thread_id": 77,
+                    "chat": {"id": -1001, "type": "supergroup", "is_forum": true},
+                    "text": "Previous bot reply"
+                },
+                "text": "follow up"
+            }
+        });
+        let inbound = decode_update(&reply_in_topic, &bot, find, &[], &tracker)
+            .unwrap()
+            .inbound
+            .unwrap();
+        assert_eq!(inbound.thread_id, Some(77));
+        assert_eq!(
+            inbound.action,
+            InboundAction::Prompt {
+                text: "[Telegram @alice]: follow up\n\n[Replying to]: Previous bot reply".into()
+            }
+        );
+    }
+
+    #[test]
     fn mention_stripping_utf16_and_commands_work() {
         let bot = bot_identity();
         let b = binding(-1001, vec![]);
