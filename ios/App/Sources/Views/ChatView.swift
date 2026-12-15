@@ -1599,6 +1599,13 @@ final class PullTracker {
             reportedRows = [:]
             anchor = nil
         }
+        #if DEBUG
+            probed.attaches += 1
+            if number == 0 {
+                Self.made += 1
+                number = Self.made
+            }
+        #endif
         scrollView = scroll
         attached = true
         observation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
@@ -1914,6 +1921,11 @@ final class PullTracker {
     func blank() -> Bool {
         guard let scroll = scrollView, !covered, !scroll.isDragging, !scroll.isDecelerating, holdsRows else { return false }
         if let animating, Date.now < animating.until { return false }
+        return uncovered(scroll)
+    }
+
+    /// Whether part of what shows has no row laid out under it.
+    private func uncovered(_ scroll: UIScrollView) -> Bool {
         // The stack laid out no row at all, as around an offset past the content
         // when the chat shrank under it (a new turn folding the last one's responses).
         if rows.isEmpty { return true }
@@ -1967,11 +1979,18 @@ final class PullTracker {
                 "blank chat rebuilt (\(self.rebuilds)): offset \(scroll.contentOffset.y) size \(scroll.contentSize.height) height \(scroll.bounds.height) rows \(self.rows.count) following \(self.following)")
             anchor = nil
             following = true
+            #if DEBUG
+                probed.rebuilds += 1
+            #endif
             rebuild()
             return
         }
         guard revealing < 3 else { return }
         revealing += 1
+        Self.log.notice("blank chat revealed at its end (\(self.revealing))")
+        #if DEBUG
+            probed.reveals += 1
+        #endif
         anchor = nil
         following = true
         settlingUntil = max(settlingUntil, .now.addingTimeInterval(0.5))
@@ -2003,9 +2022,59 @@ final class PullTracker {
         /// Whether a chat shows its frame probe (`MUX_FRAME_PROBE=1`), for the UI tests that read it.
         static let probesFrames = ProcessInfo.processInfo.environment["MUX_FRAME_PROBE"] == "1"
 
+        /// Shown frames with part of the screen holding no row, the longest run of them,
+        /// and the chat's own repairs: reveals of its end and new lists.
+        @ObservationIgnored private var probed = (blank: 0, blankRun: 0, longestRun: 0, rebuilds: 0, reveals: 0, attaches: 0)
+        /// Trackers that drove a chat in this run: each a chat's scroll view and window made anew.
+        static var made = 0
+        @ObservationIgnored private var number = 0
+        @ObservationIgnored private var blankSince: CFTimeInterval?
+        @ObservationIgnored private var longestBlank: CFTimeInterval = 0
+        /// Display frames the main thread missed, as Instruments' hitches count them on a
+        /// device (not on a simulator): a frame shown later than its vsync, by how much.
+        @ObservationIgnored private var hitches = (count: 0, total: 0.0, most: 0.0, frames: 0, first: 0.0, last: 0.0)
+
         var frames: String {
-            String(format: "away committed %d shown %d most %.1f before %d | ", framesAway.committed, framesAway.shown, mostAway, framesBefore)
+            String(
+                format: "away committed %d shown %d most %.1f before %d blank %d longest %d ms %d frames rebuilds %d reveals %d attaches %d tracker %d hitches %d total %d ms most %d ms frames %d over %d ms | ",
+                framesAway.committed, framesAway.shown, mostAway, framesBefore, probed.blank, Int(longestBlank * 1000),
+                probed.longestRun, probed.rebuilds, probed.reveals, probed.attaches, number, hitches.count,
+                Int(hitches.total * 1000), Int(hitches.most * 1000), hitches.frames, Int((hitches.last - hitches.first) * 1000))
                 + trail.joined(separator: " ")
+        }
+
+        /// A display frame: late past half a frame, a hitch of how late it is.
+        fileprivate func checkHitch(_ link: CADisplayLink) {
+            let period = link.targetTimestamp - link.timestamp
+            if hitches.frames > 0, period > 0 {
+                let late = link.timestamp - hitches.last - period
+                if late > period / 2 {
+                    hitches.count += 1
+                    hitches.total += late
+                    hitches.most = max(hitches.most, late)
+                }
+            } else {
+                hitches.first = link.timestamp
+            }
+            hitches.frames += 1
+            hitches.last = link.timestamp
+        }
+
+        /// Counts a shown frame with part of the screen blank, scrolling or not.
+        fileprivate func checkBlank() {
+            guard let scroll = scrollView, holdsRows, !covered, scroll.window != nil else { return }
+            let now = CACurrentMediaTime()
+            if uncovered(scroll) {
+                probed.blank += 1
+                probed.blankRun += 1
+                probed.longestRun = max(probed.longestRun, probed.blankRun)
+                let since = blankSince ?? now
+                blankSince = since
+                longestBlank = max(longestBlank, now - since)
+            } else {
+                probed.blankRun = 0
+                blankSince = nil
+            }
         }
 
         /// Checks each frame as Core Animation commits it (after its commit observer,
@@ -2024,6 +2093,21 @@ final class PullTracker {
             let link = CADisplayLink(target: FrameTarget(self), selector: #selector(FrameTarget.tick(_:)))
             link.add(to: .main, forMode: .common)
             frameLink = link
+            // Measured without UI tests, whose queries cost the app's main thread: read from
+            // `perf-probe.log` in the app's temporary folder.
+            if ProcessInfo.processInfo.environment["MUX_PERF_PRINT"] == "1" {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("perf-probe.log")
+                if !FileManager.default.fileExists(atPath: url.path) { FileManager.default.createFile(atPath: url.path, contents: nil) }
+                let file = try? FileHandle(forWritingTo: url)
+                Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+                    MainActor.assumeIsolated {
+                        guard let self, let file else { return timer.invalidate() }
+                        let line = "PERF probe \(Date().timeIntervalSince1970) \(self.frames.components(separatedBy: " | ")[0])\n"
+                        file.seekToEndOfFile()
+                        file.write(Data(line.utf8))
+                    }
+                }
+            }
         }
 
         private final class FrameTarget: NSObject {
@@ -2033,6 +2117,8 @@ final class PullTracker {
                 MainActor.assumeIsolated {
                     guard let tracker else { return link.invalidate() }
                     tracker.checkFrame(shown: true)
+                    tracker.checkBlank()
+                    tracker.checkHitch(link)
                 }
             }
         }

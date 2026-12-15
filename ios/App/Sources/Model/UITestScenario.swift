@@ -266,7 +266,10 @@ final class MockServer: SocketFactory, @unchecked Sendable {
         socket.server = self
         guard MockFleet.admit(url, socket) else { throw SessionError(message: "Unavailable") }
         MockSocket.live = socket
-        Task { @MainActor in MockArrivals.start() }
+        Task { @MainActor in
+            MockArrivals.start()
+            MockPerf.start()
+        }
         return socket
     }
 }
@@ -924,6 +927,7 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
         if handleVoiceCall(frame) { return }
         switch frame["type"].string {
         case "hello":
+            let missed = MockPerf.connected()
             if Self.resumes, frame["token"].string == MockServer.token, frame["epoch"] == "mock",
                 let cursor = frame["cursor"].string.flatMap(UInt64.init)
             {
@@ -937,6 +941,14 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
                 push(uiFrame())
                 push(lanesFrame())
                 pushLost()
+                // What the app missed while away, as one batch after the welcome.
+                if !missed.isEmpty {
+                    let events: [JSON] = missed.map { message in
+                        seq += 1
+                        return ["type": "message", "message": message, "seq": .number(Double(seq))]
+                    }
+                    push(["type": "events", "seq": .number(Double(seq)), "events": .array(events)])
+                }
                 return
             }
             if frame["token"].string == MockServer.token {
@@ -1727,6 +1739,13 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
             Self.olderRequests.append(frame)
             let before = frame["before"].string == "" ? UInt64.max : UInt64(frame["before"].string ?? "") ?? 0
             let limit = frame["limit"].int ?? 50
+            if let perf = MockPerf.older(frame["topic"].string ?? "", before: before, limit: limit) {
+                push([
+                    "type": "older_result", "request": frame["request"], "topic": frame["topic"], "before": frame["before"],
+                    "messages": .array(perf.messages), "more": .bool(perf.more),
+                ])
+                break
+            }
             let held = (Self.olderHeld[frame["topic"].string ?? ""] ?? []).filter {
                 (UInt64($0["id"].string ?? "") ?? 0) < before
             }

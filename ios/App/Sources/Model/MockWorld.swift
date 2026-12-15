@@ -252,6 +252,7 @@ extension MockSocket {
         ] + Self.newGroups.sorted { $0.key < $1.key }.map { ["id": .string($0.value), "name": .string($0.key)] }
             // Projects whose chats are all gone (MUX_GROUPS, comma-separated), as auto-delete leaves them.
             + (ProcessInfo.processInfo.environment["MUX_GROUPS"] ?? "").split(separator: ",").map { ["id": .string("g-\($0)"), "name": .string(String($0))] }
+            + MockPerf.groups()
         var topics: [JSON] = []
         topics.append(Self.topic("t-master", "Master", "idle", group: "g-master", master: true))
         // A chat beside the Master in Chats (MUX_CHATS=1).
@@ -276,6 +277,7 @@ extension MockSocket {
             topics.append(Self.topic("t-long", "Manage Team Agents and Their Changes", "running", group: "g-mux"))
             Self.holdLongChat()
         }
+        topics += MockPerf.topics()
         topics.append(Self.topic("t-notes", "Wire the release notes into the docs site", "running", group: "g-mux"))
         topics.append(Self.topic("t-audit", "Audit the voice limit across every client", "idle", group: "g-mux"))
         topics.append(Self.topic("t-store", "Storefront lead", "idle", group: "g-shop"))
@@ -524,6 +526,7 @@ extension MockSocket {
             messages.append(message(90 + index, "t-checklist", "agent", 3 + Double(index) * 0.2, text))
         }
         messages += Self.progressMessages(message)
+        messages += MockPerf.snapshotMessages()
         var snapshot: [String: JSON] = ["type": "snapshot", "epoch": "mock", "device": "mock-device"]
         snapshot["progress"] = Self.progressSnapshot()
         snapshot["harnesses"] = Self.harnesses
@@ -588,7 +591,8 @@ extension MockSocket {
             all.removeAll { $0["topic"].string == topic && dropped.contains($0["id"].string ?? "") }
         }
         snapshot["messages"] = .array(all)
-        snapshot["older"] = .array(Self.olderHeld.filter { !$0.value.isEmpty }.keys.sorted().map(JSON.string))
+        snapshot["older"] = .array(
+            (Self.olderHeld.filter { !$0.value.isEmpty }.keys.sorted() + (0..<MockPerf.agents).map(MockPerf.topic)).map(JSON.string))
         snapshot["root_read"] = "0"
         snapshot["pinned"] = Self.pinnedValue
         snapshot["list"] = listValue(.object(snapshot))
