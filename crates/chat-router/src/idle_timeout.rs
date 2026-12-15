@@ -349,7 +349,7 @@ impl Router {
     }
 
     fn idle_status(&mut self, agent: &Agent) -> Result<IdleStatus> {
-        if let Some(status) = self.cached_idle(agent) {
+        if let Some(status) = self.cached_idle(agent, self.idle_timeout.timeout_secs) {
             return Ok(status);
         }
         let status: IdleStatus =

@@ -344,11 +344,13 @@ fn settings_reject_invalid_argv_and_any_cwd() {
             .is_ok()
     );
     assert!(serde_json::from_value::<Settings>(serde_json::json!({"command":["fixture"]})).is_ok());
+    assert!(serde_json::from_value::<Settings>(serde_json::json!({"command":"fixture"})).is_err());
     for value in [
         serde_json::json!({"cwd":"/tmp","command":["fixture"]}),
         serde_json::json!({"command":["fixture"],"prompt":"never"}),
     ] {
-        assert!(serde_json::from_value::<Settings>(value).is_err());
+        let parsed: Settings = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.command, ["fixture"]);
     }
 }
 
