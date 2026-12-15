@@ -4214,9 +4214,7 @@ impl Control {
             "native bridge is not ready"
         );
         self.composer_empty(&agent, &pane, stale)?;
-        let mut entry = history::live_entries(std::slice::from_ref(&pane), &[])
-            .into_iter()
-            .find(|entry| entry.pid == agent.pid)
+        let mut entry = history::live_entry(Some(&pane), &agent, &identity.start)
             .context("missing exact history identity")?;
         let hint = history::session_file(
             &identity.boot,

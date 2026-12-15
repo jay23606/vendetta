@@ -1310,59 +1310,68 @@ fn refresh_journals(
     live
 }
 
+/// Builds a history [`Entry`] for one live agent whose `process_start` is already known.
+pub fn live_entry(
+    pane: Option<&Pane>,
+    agent: &crate::agents::discovery::Agent,
+    process_start: &str,
+) -> Option<Entry> {
+    if process_start.is_empty() {
+        return None;
+    }
+    let capabilities = crate::agents::harness::capabilities(agent.provider.as_str());
+    let session_profile_id = capabilities
+        .session_profiles
+        .then(|| crate::agents::session_profiles::process_marker(agent.pid, process_start))
+        .flatten();
+    Some(Entry {
+        boot: boot_id().to_owned(),
+        server: pane.map(|pane| pane.server.clone()).unwrap_or_default(),
+        managed: pane.is_some_and(|pane| pane.managed_project.is_some()),
+        pane: pane.map(|pane| pane.id.clone()).unwrap_or_default(),
+        tmux_session: pane.map(|pane| pane.session.clone()).unwrap_or_default(),
+        provider: agent.provider.to_string(),
+        pid: agent.pid,
+        process_start: process_start.to_owned(),
+        session_id: agent.session_id.clone(),
+        session_profile_id,
+        cwd: vendetta_protocol::process::cwd(agent.pid)
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| agent.cwd.clone()),
+        session_file: String::new(),
+        exited: false,
+        state: agent.state,
+        activity: None,
+        detail: agent.detail.clone(),
+        updated_ms: agent.updated_ms,
+        // For supported transcripts, only exact conversation metadata
+        // or previously saved metadata may supply a history title.
+        title: if capabilities.conversation_titles {
+            String::new()
+        } else if let (true, Some(pane)) = (capabilities.titles_pane, pane) {
+            // Until the agent titles its pane, tmux's is the host's name: no
+            // title, so the conversation keeps the one it had.
+            crate::agents::titles::terminal(&pane.title).to_owned()
+        } else {
+            agent.title.clone()
+        },
+        project: pane.map_or_else(
+            || crate::agents::discovery::project(&agent.cwd),
+            |pane| pane.project().to_owned(),
+        ),
+        tab: pane
+            .map(|pane| format!("{}: {}", pane.window_index, pane.window_name))
+            .unwrap_or_default(),
+        background: Vec::new(),
+    })
+}
+
 pub fn live_entries(panes: &[Pane], unplaced: &[Discovered]) -> Vec<Entry> {
     // A process whose start time cannot be read has exited since the scan:
     // it is no live agent, and an identity without its start names nothing.
     let entry = |pane: Option<&Pane>, agent: &crate::agents::discovery::Agent| {
         let process_start = crate::agents::discovery::process_start(agent.pid);
-        if process_start.is_empty() {
-            return None;
-        }
-        let capabilities = crate::agents::harness::capabilities(agent.provider.as_str());
-        let session_profile_id = capabilities
-            .session_profiles
-            .then(|| crate::agents::session_profiles::process_marker(agent.pid, &process_start))
-            .flatten();
-        Some(Entry {
-            boot: boot_id().to_owned(),
-            server: pane.map(|pane| pane.server.clone()).unwrap_or_default(),
-            managed: pane.is_some_and(|pane| pane.managed_project.is_some()),
-            pane: pane.map(|pane| pane.id.clone()).unwrap_or_default(),
-            tmux_session: pane.map(|pane| pane.session.clone()).unwrap_or_default(),
-            provider: agent.provider.to_string(),
-            pid: agent.pid,
-            process_start,
-            session_id: agent.session_id.clone(),
-            session_profile_id,
-            cwd: vendetta_protocol::process::cwd(agent.pid)
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|| agent.cwd.clone()),
-            session_file: String::new(),
-            exited: false,
-            state: agent.state,
-            activity: None,
-            detail: agent.detail.clone(),
-            updated_ms: agent.updated_ms,
-            // For supported transcripts, only exact conversation metadata
-            // or previously saved metadata may supply a history title.
-            title: if capabilities.conversation_titles {
-                String::new()
-            } else if let (true, Some(pane)) = (capabilities.titles_pane, pane) {
-                // Until the agent titles its pane, tmux's is the host's name: no
-                // title, so the conversation keeps the one it had.
-                crate::agents::titles::terminal(&pane.title).to_owned()
-            } else {
-                agent.title.clone()
-            },
-            project: pane.map_or_else(
-                || crate::agents::discovery::project(&agent.cwd),
-                |pane| pane.project().to_owned(),
-            ),
-            tab: pane
-                .map(|pane| format!("{}: {}", pane.window_index, pane.window_name))
-                .unwrap_or_default(),
-            background: Vec::new(),
-        })
+        live_entry(pane, agent, &process_start)
     };
     let mut entries: Vec<_> = ranked_agents(panes, usize::MAX)
         .into_iter()

@@ -166,11 +166,80 @@ pub fn remote_name(common: &Path) -> Option<String> {
     get(&config, "remote", remote, "url").map(|_| remote.to_owned())
 }
 
-/// The URL of [`remote_name`]'s remote.
+type GitFileStamp = (u64, u64, i64, i64);
+
+fn git_file_stamp(path: &Path) -> Option<GitFileStamp> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::metadata(path).ok()?;
+        Some((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec()))
+    }
+    #[cfg(not(unix))]
+    {
+        let meta = std::fs::metadata(path).ok()?;
+        let mtime = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some((
+            0,
+            meta.len(),
+            mtime.as_secs() as i64,
+            mtime.subsec_nanos() as i64,
+        ))
+    }
+}
+
+type RemoteUrlCache = std::collections::HashMap<
+    PathBuf,
+    (Option<GitFileStamp>, Option<GitFileStamp>, Option<String>),
+>;
+
+vendetta_instance::instance_local! {
+    static REMOTE_URLS: std::sync::Mutex<Option<RemoteUrlCache>> = std::sync::Mutex::new(None);
+}
+
+/// The URL of [`remote_name`]'s remote, cached by `.git/config` and `HEAD`
+/// stamps so listing projects does not re-read `.git/config` for every repo.
 pub fn remote_url(common: &Path) -> Option<String> {
-    let remote = remote_name(common)?;
-    let config = entries(&read(&common.join("config")).unwrap_or_default());
-    get(&config, "remote", &remote, "url").map(str::to_owned)
+    let config_path = common.join("config");
+    let head_path = common.join("HEAD");
+    let config_stamp = git_file_stamp(&config_path);
+    let head_stamp = git_file_stamp(&head_path);
+    {
+        let cache = REMOTE_URLS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((was_cfg, was_head, url)) = cache.as_ref().and_then(|c| c.get(common))
+            && *was_cfg == config_stamp
+            && *was_head == head_stamp
+        {
+            return url.clone();
+        }
+    }
+    let config = entries(&read(&config_path).unwrap_or_default());
+    let url = get(&config, "remote", "origin", "url")
+        .or_else(|| {
+            let head = read(&head_path)?;
+            let branch = head.trim().strip_prefix("ref: refs/heads/")?;
+            let remote = get(&config, "branch", branch, "remote")?;
+            get(&config, "remote", remote, "url")
+        })
+        .map(str::to_owned);
+    let mut cache = REMOTE_URLS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let cache = cache.get_or_insert_with(std::collections::HashMap::new);
+    if cache.len() >= 512 && !cache.contains_key(common) {
+        cache.clear();
+    }
+    cache.insert(
+        common.to_path_buf(),
+        (config_stamp, head_stamp, url.clone()),
+    );
+    url
 }
 
 /// A small file of the repository's, such as a ref, bounded.

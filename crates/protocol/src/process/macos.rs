@@ -185,6 +185,10 @@ fn has_terminal(info: &libc::proc_bsdinfo) -> bool {
     info.e_tdev != u32::MAX && info.e_tdev != 0
 }
 
+pub fn start_and_terminal(pid: u32) -> (String, bool) {
+    (running_start(pid).unwrap_or_default(), terminal(pid))
+}
+
 pub fn terminal(pid: u32) -> bool {
     bsd(pid).is_some_and(|info| has_terminal(&info))
 }
