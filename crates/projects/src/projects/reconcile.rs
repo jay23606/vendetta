@@ -861,7 +861,14 @@ impl Reconciler {
                 }
             }
             let trusted = trust.trusts(&folder);
-            bind(&folder, checked.as_ref(), trusted, &places_for(&folder))?;
+            let live = self.everyone();
+            bind(
+                &folder,
+                checked.as_ref(),
+                trusted,
+                &places_for(&folder),
+                &live,
+            )?;
         }
         Ok(())
     }
@@ -1046,7 +1053,9 @@ impl Reconciler {
                 start = Some((declared.clone(), spec, project));
             }
         }
-        if let Some((declared, spec, project)) = start {
+        if let Some((declared, spec, project)) = start
+            && vendetta_base::config::load_current().is_ok()
+        {
             self.starts.push_back(now);
             heartbeat.beat();
             self.started = true;
@@ -3157,20 +3166,36 @@ fn places_for(folder: &str) -> crate::projects::placement::Places {
     }
 }
 
+/// Whether the bound agent is currently alive, either as a local process or
+/// in the worker's live agent listing (including sandboxes and fleet).
+fn binding_alive(bound: &Declared, live: &[Value]) -> bool {
+    process_alive(bound.process_key.as_deref())
+        || live.iter().any(|agent| {
+            ["conversation_key", "process_key"].iter().any(|field| {
+                agent[*field]
+                    .as_str()
+                    .is_some_and(|value| bound.names(value))
+            })
+        })
+}
+
 /// `places` without those where placement rules deny `provider`.
+/// Returns `Err` when placement can't be judged (e.g. config or sharing
+/// grants can't be read).
 fn allowed_places(
     places: &crate::projects::placement::Places,
     provider: &str,
-) -> crate::projects::placement::Places {
-    crate::projects::placement::Places {
-        candidates: places
-            .candidates
-            .iter()
-            .filter(|candidate| crate::rules::harness_denied(&candidate.place, provider).is_none())
-            .cloned()
-            .collect(),
-        default: places.default.clone(),
+) -> Result<crate::projects::placement::Places> {
+    let mut candidates = Vec::new();
+    for candidate in &places.candidates {
+        if crate::rules::harness_denied(&candidate.place, provider)?.is_none() {
+            candidates.push(candidate.clone());
+        }
     }
+    Ok(crate::projects::placement::Places {
+        candidates,
+        default: places.default.clone(),
+    })
 }
 
 /// Why `provider` waits for a place in `folder`'s project: placement rules
@@ -3181,9 +3206,9 @@ fn denied_everywhere(folder: &str, provider: &str) -> Option<String> {
         .candidates
         .iter()
         .map(|candidate| crate::rules::harness_denied(&candidate.place, provider));
-    let first = reasons.next()??;
+    let first = reasons.next()?.ok()??;
     reasons
-        .all(|reason| reason.is_some())
+        .all(|reason| matches!(reason, Ok(Some(_))))
         .then(|| format!("placement rules deny {provider} on every place: {first}"))
 }
 
@@ -3267,9 +3292,13 @@ fn bind(
     checked: Option<&Checked>,
     trusted: bool,
     places: &crate::projects::placement::Places,
+    live: &[Value],
 ) -> Result<()> {
     use crate::projects::placement::{decide, random};
     use vendetta_agents::agents::bindings::Placed;
+    if checked.is_some() && vendetta_base::config::load_current().is_err() {
+        return Ok(());
+    }
     bindings::update(|store| {
         let Some(checked) = checked else {
             for agent in store
@@ -3299,72 +3328,103 @@ fn bind(
             agent.untrusted = false;
         }
         for agent in &checked.agents {
-            let existing = store
+            // Places where placement rules deny its harness drop out; an
+            // unreadable config or sharing grant leaves bindings untouched.
+            let Ok(allowed) = allowed_places(places, agent.provider.as_str()) else {
+                continue;
+            };
+            let current = store
                 .agents
-                .iter_mut()
-                .find(|bound| bound.folder == folder && bound.id == agent.id && !bound.superseded);
-            // Where it runs: as it was placed, or, bound before agents were
-            // placed, in its file's root.
-            let current = existing.as_ref().and_then(|bound| {
-                bound.place.clone().or_else(|| {
-                    places
-                        .candidates
-                        .iter()
-                        .find(|c| c.root == folder)
-                        .map(|c| Placed {
-                            place: c.place.clone(),
-                            root: c.root.clone(),
-                            selector: String::new(),
-                        })
-                })
-            });
-            // Places where placement rules deny its harness drop out.
-            let allowed = allowed_places(places, agent.provider.as_str());
+                .iter()
+                .find(|bound| bound.folder == folder && bound.id == agent.id && !bound.superseded)
+                .and_then(|bound| {
+                    bound.place.clone().or_else(|| {
+                        places
+                            .candidates
+                            .iter()
+                            .find(|c| c.root == folder)
+                            .map(|c| Placed {
+                                place: c.place.clone(),
+                                root: c.root.clone(),
+                                selector: String::new(),
+                            })
+                    })
+                });
             let placed = decide(current.as_ref(), agent.on.as_ref(), &allowed, random);
             let cwd = placed
                 .as_ref()
                 .map(|placed| cwd_in(folder, &agent.cwd, &placed.root));
+            let target_cwd = cwd.as_deref().unwrap_or(agent.cwd.as_str());
+            let reclaimable_alive = store.agents.iter().rev().any(|bound| {
+                let same_root =
+                    bound.place.as_ref().map(|p| &p.root) == placed.as_ref().map(|p| &p.root);
+                bound.folder == folder
+                    && bound.id == agent.id
+                    && bound.superseded
+                    && bound.provider == agent.provider.as_str()
+                    && bound.cwd == target_cwd
+                    && binding_alive(bound, live)
+                    && (placed.is_none() || bound.place.is_none() || same_root)
+            });
+            let existing = store
+                .agents
+                .iter_mut()
+                .find(|bound| bound.folder == folder && bound.id == agent.id && !bound.superseded);
             if let Some(bound) = existing {
-                let same_place = match (&placed, &bound.place) {
-                    (Some(placed), Some(was)) => {
-                        placed.place == was.place && placed.root == was.root
-                    }
-                    (Some(placed), None) => placed.root == folder,
-                    (None, None) => bound.session_id.is_none(),
-                    (None, Some(_)) => false,
-                };
-                if bound.provider == agent.provider.as_str()
-                    && same_place
-                    && cwd.as_ref().is_none_or(|cwd| *cwd == bound.cwd)
+                if bound.key().is_none()
+                    && bound.session_id.is_none()
+                    && bound.starting.is_none()
+                    && reclaimable_alive
                 {
-                    let spec = agent.spec(&checked.project);
-                    if bound.spec != spec {
-                        bound.spec = spec;
+                    bound.superseded = true;
+                } else {
+                    let alive = binding_alive(bound, live);
+                    let same_place = match (&placed, &bound.place) {
+                        (Some(placed), Some(was)) => {
+                            placed.place == was.place && placed.root == was.root
+                        }
+                        (Some(placed), None) => placed.root == folder,
+                        (None, None) => bound.session_id.is_none() || alive,
+                        (None, Some(_)) => alive,
+                    };
+                    if bound.provider == agent.provider.as_str()
+                        && same_place
+                        && cwd.as_ref().is_none_or(|cwd| *cwd == bound.cwd)
+                    {
+                        let spec = agent.spec(&checked.project);
+                        if bound.spec != spec {
+                            bound.spec = spec;
+                        }
+                        if placed.is_some() && bound.place != placed {
+                            bound.place = placed;
+                        }
+                        continue;
                     }
-                    if bound.place != placed {
-                        bound.place = placed;
-                    }
-                    continue;
+                    // Another provider, folder, or place: the old conversation
+                    // runs on, unmanaged.
+                    bound.superseded = true;
                 }
-                // Another provider, folder, or place: the old conversation
-                // runs on, unmanaged.
-                bound.superseded = true;
             }
             let cwd = cwd.unwrap_or_else(|| agent.cwd.clone());
             // An id back in the file takes back its conversation, the newest
-            // left with its provider, folder, and place.
+            // left with its provider, folder, and place (or a matching alive one).
             if let Some(bound) = store.agents.iter_mut().rev().find(|bound| {
+                let same_root =
+                    bound.place.as_ref().map(|p| &p.root) == placed.as_ref().map(|p| &p.root);
+                let reclaim_alive = binding_alive(bound, live)
+                    && (placed.is_none() || bound.place.is_none() || same_root);
                 bound.folder == folder
                     && bound.id == agent.id
                     && bound.superseded
                     && bound.provider == agent.provider.as_str()
                     && bound.cwd == cwd
-                    && placed.is_some()
-                    && bound.place.as_ref().map(|p| &p.root) == placed.as_ref().map(|p| &p.root)
+                    && ((placed.is_some() && same_root) || reclaim_alive)
             }) {
                 bound.superseded = false;
                 bound.spec = agent.spec(&checked.project);
-                bound.place = placed;
+                if placed.is_some() {
+                    bound.place = placed;
+                }
                 continue;
             }
             // The store is bounded: the oldest superseded binding goes first.
@@ -3775,5 +3835,154 @@ mod tests {
         .unwrap();
         assert_eq!(found.id, "a1");
         assert_eq!((spy.calls_in_read, spy.calls_direct), (1, 1));
+    }
+
+    fn checked_one(folder: &str, id: &str, provider: &str) -> Checked {
+        Checked {
+            folder: folder.into(),
+            project: "shop".into(),
+            note: None,
+            agents: vec![file::Agent {
+                id: id.into(),
+                name: None,
+                provider: vendetta_protocol::ProviderId::new(provider).unwrap(),
+                model: None,
+                effort: None,
+                cwd: folder.into(),
+                brief: None,
+                manager: false,
+                managed_by: None,
+                idle_stop: None,
+                on: None,
+                role: None,
+            }],
+            schedules: Vec::new(),
+            workflows: Vec::new(),
+        }
+    }
+
+    fn places_for_test(place: &str, root: &str) -> crate::projects::placement::Places {
+        crate::projects::placement::Places {
+            candidates: vec![crate::projects::placement::Candidate {
+                place: place.into(),
+                root: root.into(),
+                os: "linux".into(),
+                tags: Vec::new(),
+                alias: None,
+            }],
+            default: place.into(),
+        }
+    }
+
+    #[test]
+    fn unreadable_config_leaves_bindings_untouched_until_restored() {
+        vendetta_layers_testing::serve();
+        let config = vendetta_base::config::default_path();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "").unwrap();
+        let mut cfg = vendetta_base::config::Config::default();
+        cfg.placement
+            .push(vendetta_base::settings::placement::Rule {
+                deny: Some(vendetta_base::settings::placement::Harnesses::One(
+                    "claude".into(),
+                )),
+                reason: Some("no".into()),
+                ..Default::default()
+            });
+        vendetta_base::placement::configure(&cfg);
+
+        let folder = "/r/shop";
+        let places = places_for_test("shop", folder);
+        let checked = checked_one(folder, "ceo", "fixture");
+        let mut orig = bound(folder, Some("orig-session"));
+        orig.id = "ceo".into();
+        orig.conversation_key = Some("conv-orig".into());
+        orig.place = Some(bindings::Placed {
+            place: "shop".into(),
+            root: folder.into(),
+            selector: String::new(),
+        });
+        bindings::update(|store| {
+            store.agents.push(orig.clone());
+            Ok(())
+        })
+        .unwrap();
+
+        // Config breaks: bind() must leave existing bindings untouched.
+        std::fs::write(&config, "[nonexistent_section]\nunknown = 1\n").unwrap();
+        bind(folder, Some(&checked), true, &places, &[]).unwrap();
+        let store = bindings::store().unwrap();
+        assert_eq!(store.agents.len(), 1);
+        assert!(!store.agents[0].superseded);
+        assert_eq!(store.agents[0].session_id.as_deref(), Some("orig-session"));
+
+        // Config restored: still the same single binding, no new agents.
+        std::fs::write(&config, "").unwrap();
+        bind(folder, Some(&checked), true, &places, &[]).unwrap();
+        let store = bindings::store().unwrap();
+        assert_eq!(store.agents.len(), 1);
+        assert!(!store.agents[0].superseded);
+        assert_eq!(store.agents[0].session_id.as_deref(), Some("orig-session"));
+    }
+
+    #[test]
+    fn bind_never_supersedes_alive_agent_when_placement_is_none() {
+        vendetta_layers_testing::serve();
+        let folder = "/r/shop";
+        let checked = checked_one(folder, "a", "fixture");
+        let mut orig = bound(folder, Some("s1"));
+        orig.conversation_key = Some("c1".into());
+        orig.place = Some(bindings::Placed {
+            place: "shop".into(),
+            root: folder.into(),
+            selector: String::new(),
+        });
+        bindings::update(|store| {
+            store.agents.push(orig.clone());
+            Ok(())
+        })
+        .unwrap();
+
+        let empty_places = crate::projects::placement::Places::default();
+        let live = [json!({"conversation_key": "c1"})];
+        bind(folder, Some(&checked), true, &empty_places, &live).unwrap();
+
+        let store = bindings::store().unwrap();
+        assert_eq!(store.agents.len(), 1);
+        assert!(!store.agents[0].superseded);
+        assert_eq!(store.agents[0].place, orig.place);
+        assert_eq!(store.agents[0].session_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn bind_reclaims_alive_superseded_binding_instead_of_starting_new() {
+        vendetta_layers_testing::serve();
+        let folder = "/r/shop";
+        let places = places_for_test("shop", folder);
+        let checked = checked_one(folder, "a", "fixture");
+        let mut orig = bound(folder, Some("s1"));
+        orig.conversation_key = Some("c1".into());
+        orig.superseded = true;
+        orig.place = Some(bindings::Placed {
+            place: "shop".into(),
+            root: folder.into(),
+            selector: String::new(),
+        });
+        let empty = bound(folder, None);
+        bindings::update(|store| {
+            store.agents.push(orig);
+            store.agents.push(empty);
+            Ok(())
+        })
+        .unwrap();
+
+        let live = [json!({"conversation_key": "c1"})];
+        bind(folder, Some(&checked), true, &places, &live).unwrap();
+
+        let store = bindings::store().unwrap();
+        assert_eq!(store.agents.len(), 1);
+        assert!(!store.agents[0].superseded);
+        assert_eq!(store.agents[0].session_id.as_deref(), Some("s1"));
+        assert_eq!(store.agents[0].conversation_key.as_deref(), Some("c1"));
     }
 }

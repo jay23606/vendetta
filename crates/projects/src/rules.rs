@@ -165,11 +165,13 @@ fn verdict(name: &str, provider: &str) -> Option<anyhow::Result<Verdict>> {
 }
 
 /// Whether rules deny every start of `provider` on place `name`, saying why;
-/// a place whose logins can't be judged is denied too.
-pub fn harness_denied(name: &str, provider: &str) -> Option<String> {
-    match verdict(name, provider)? {
-        Ok(verdict) => verdict.denied,
-        Err(error) => Some(format!("{error:#}")),
+/// returns `Err` when placement rules can't be judged (e.g. an unreadable
+/// config or sharing grants), so callers treat it as unknown rather than denied.
+pub fn harness_denied(name: &str, provider: &str) -> anyhow::Result<Option<String>> {
+    match verdict(name, provider) {
+        None => Ok(None),
+        Some(Ok(verdict)) => Ok(verdict.denied),
+        Some(Err(error)) => Err(error),
     }
 }
 
@@ -317,4 +319,32 @@ pub fn options<'a>(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_config_is_unknown_not_a_placement_denial() {
+        vendetta_layers_testing::serve();
+        let config = vendetta_base::config::default_path();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "[nonexistent_section]\nunknown = 1\n").unwrap();
+        let mut cfg = vendetta_base::config::Config::default();
+        cfg.placement
+            .push(vendetta_base::settings::placement::Rule {
+                deny: Some(vendetta_base::settings::placement::Harnesses::One(
+                    "claude".into(),
+                )),
+                reason: Some("no".into()),
+                ..Default::default()
+            });
+        vendetta_base::placement::configure(&cfg);
+        let denied = harness_denied("my-sandbox", "claude");
+        assert!(
+            denied.is_err(),
+            "expected unknown (Err) when config.toml fails to parse, got {denied:?}"
+        );
+    }
 }
