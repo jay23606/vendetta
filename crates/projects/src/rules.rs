@@ -330,7 +330,7 @@ mod tests {
         vendetta_layers_testing::serve();
         let config = vendetta_base::config::default_path();
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        std::fs::write(&config, "[nonexistent_section]\nunknown = 1\n").unwrap();
+        std::fs::write(&config, "not = [valid toml\n").unwrap();
         let mut cfg = vendetta_base::config::Config::default();
         cfg.placement
             .push(vendetta_base::settings::placement::Rule {

@@ -695,20 +695,26 @@ mod tests {
 
     #[test]
     fn harness_unknown_fields_and_invalid_types_are_rejected() {
+        vendetta_layers_testing::serve();
         for source in [
             "[harnesses]\ndefault = \"Claude\"",
             "[harnesses.unknown]\nargs = []",
             "[harnesses]\nargs = []",
-            "[harnesses.fixture]\nyolo = true",
-            "[harnesses.codex]\nyolo = false",
             "[harnesses.fixture]\nargs = '--verbose'",
             "[harnesses.fixture]\nargs = [1]",
             "[harnesses.codex]\nenv = []",
             "[harnesses.codex]\nenv = { KEY = false }",
-            "[harnesses.codex]\npermission = 'allow'",
             "[harnesses.fixture]\nteam = { effort = 'sideways' }",
         ] {
             assert!(parse(source).is_err(), "{source}");
+        }
+        // Unknown keys on a harness table are ignored rather than failing load.
+        for source in [
+            "[harnesses.fixture]\nyolo = true",
+            "[harnesses.codex]\nyolo = false",
+            "[harnesses.codex]\npermission = 'allow'",
+        ] {
+            assert!(parse(source).is_ok(), "{source}");
         }
     }
 
