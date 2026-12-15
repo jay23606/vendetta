@@ -2,22 +2,43 @@
 //! the overview's agents and projects, and references to chats.
 use super::*;
 
-/// The app router's bound topics: each conversation's provider and key by
-/// chat ID. Read again only when a state file changed.
-pub(super) fn bindings(shared: &Shared) -> std::collections::HashMap<String, Value> {
+pub(super) struct CachedBindings {
+    pub(super) topics: std::collections::HashMap<String, Value>,
+    pub(super) chats: std::collections::HashMap<String, String>,
+}
+
+/// The app router's bound topics and conversation-to-chat map, read again
+/// only when a state file changed.
+pub(super) fn cached_bindings(shared: &Shared) -> Arc<CachedBindings> {
     let stamp = state_stamp(shared);
     let mut cached = shared
         .bindings
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((read, chats)) = cached.as_ref()
+    if let Some((read, bindings)) = cached.as_ref()
         && *read == stamp
     {
-        return chats.clone();
+        return Arc::clone(bindings);
     }
-    let chats = read_bindings(shared);
-    *cached = Some((stamp, chats.clone()));
-    chats
+    let topics = read_bindings(shared);
+    let chats = topics
+        .iter()
+        .filter_map(|(thread, topic)| {
+            Some((
+                topic["conversation_key"].as_str()?.to_owned(),
+                thread.clone(),
+            ))
+        })
+        .collect();
+    let built = Arc::new(CachedBindings { topics, chats });
+    *cached = Some((stamp, Arc::clone(&built)));
+    built
+}
+
+/// The app router's bound topics: each conversation's provider and key by
+/// chat ID. Read again only when a state file changed.
+pub(super) fn bindings(shared: &Shared) -> std::collections::HashMap<String, Value> {
+    cached_bindings(shared).topics.clone()
 }
 
 fn read_bindings(shared: &Shared) -> std::collections::HashMap<String, Value> {
@@ -64,12 +85,7 @@ pub(super) fn link_chats(shared: &Shared, items: &mut Value, key: impl Fn(&Value
 /// Each app chat by the conversation it is bound to, from the app routers'
 /// state files: read once for every list a reply links.
 pub(super) fn chats(shared: &Shared) -> std::collections::HashMap<String, String> {
-    bindings(shared)
-        .into_iter()
-        .filter_map(|(thread, topic)| {
-            Some((topic["conversation_key"].as_str()?.to_owned(), thread))
-        })
-        .collect()
+    cached_bindings(shared).chats.clone()
 }
 
 /// [`link_chats`] with the chats already read.
@@ -208,17 +224,49 @@ pub(super) fn names(text: &str, name: &str) -> bool {
 
 /// History as the app lists it: clean titles, live agents first (running
 /// ones, and managers whose team works, before the rest), then by recent
+/// activity. Links bound chats and resolves avatars in a single pass.
+pub(super) fn history_entries_for(shared: &Shared, entries: &Value) -> Vec<wire::HistoryEntry> {
+    let cached = cached_bindings(shared);
+    let hub = shared.hub.lock();
+    history_entries_with(entries, |entry| {
+        let topic = entry["conversation_key"]
+            .as_str()
+            .and_then(|key| cached.chats.get(key))
+            .filter(|thread| hub.topic(thread).is_some())
+            .cloned()
+            .or_else(|| entry["topic"].as_str().map(str::to_owned));
+        let avatar = hub.history_avatar(topic.as_deref(), entry["picture"].as_str());
+        (topic, avatar)
+    })
+}
+
+/// History as the app lists it: clean titles, live agents first (running
+/// ones, and managers whose team works, before the rest), then by recent
 /// activity.
 pub(super) fn history_entries(entries: &Value) -> Vec<wire::HistoryEntry> {
+    history_entries_with(entries, |entry| {
+        (
+            entry["topic"].as_str().map(str::to_owned),
+            serde_json::from_value(entry["avatar"].clone()).ok(),
+        )
+    })
+}
+
+fn history_entries_with(
+    entries: &Value,
+    resolve: impl Fn(&Value) -> (Option<String>, Option<wire::Avatar>),
+) -> Vec<wire::HistoryEntry> {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let mut entries: Vec<wire::HistoryEntry> = entries
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|entry| {
+            let id = entry["id"].as_str()?.to_owned();
             let provider = text(&entry["provider"]);
+            let (topic, avatar) = resolve(entry);
             Some(wire::HistoryEntry {
-                id: entry["id"].as_str()?.to_owned(),
+                id,
                 title: display_title(&entry["title"], &provider),
                 project: entry["project"]
                     .as_str()
@@ -248,7 +296,7 @@ pub(super) fn history_entries(entries: &Value) -> Vec<wire::HistoryEntry> {
                     _ => wire::TopicState::Unknown,
                 },
                 updated_ms: entry["updated_ms"].as_i64().unwrap_or_default(),
-                topic: entry["topic"].as_str().map(str::to_owned),
+                topic,
                 conversation_key: text(&entry["conversation_key"]),
                 muted: entry["muted"] == true,
                 kept: entry["kept"].as_bool().unwrap_or(false),
@@ -257,8 +305,7 @@ pub(super) fn history_entries(entries: &Value) -> Vec<wire::HistoryEntry> {
                 sandbox: crate::app_wire::sandbox_from_entry(entry),
                 declared: crate::app_wire::declared_from_entry(entry),
                 shared: None,
-                // Set by the history handler from the hub's chats and the entry's picture.
-                avatar: serde_json::from_value(entry["avatar"].clone()).ok(),
+                avatar,
             })
         })
         .collect();

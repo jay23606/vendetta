@@ -1324,13 +1324,7 @@ pub(super) fn spawn_call(
                     |run| &run["receipt"]["conversation_key"],
                 );
             } else if method == "list_history" {
-                link_chats(
-                    worker,
-                    &mut value["entries"],
-                    |entry| &entry["conversation_key"],
-                );
-                worker.hub.lock().history_avatars(&mut value["entries"]);
-                value = json!({"entries": history_entries(&value["entries"])});
+                value = json!({"entries": history_entries_for(worker, &value["entries"])});
             } else if method == "list_projects" {
                 let mut projects = projects(&value);
                 {

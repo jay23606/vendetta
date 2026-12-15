@@ -192,24 +192,34 @@ impl State {
         })
     }
 
+    /// The `avatar` a `history` entry would show: the owner's picture for its
+    /// chat (`topic`), else the one drawn for its conversation (`picture`).
+    pub(crate) fn history_avatar(
+        &self,
+        topic: Option<&str>,
+        picture: Option<&str>,
+    ) -> Option<wire::Avatar> {
+        let own = topic
+            .and_then(|topic| self.persisted.topics.get(topic))
+            .filter(|meta| !meta.deleted)
+            .and_then(|meta| meta.avatar.clone());
+        own.or_else(|| {
+            let id = picture.filter(|id| is_picture(id))?;
+            Some(wire::Avatar {
+                emoji: None,
+                image: Some(id.to_owned()),
+                generated: Some(true),
+            })
+        })
+    }
+
     /// Sets each `history` entry's `avatar` as its chat would show it: the
     /// owner's picture for its chat (`topic`), else the one drawn for its
     /// conversation (`picture`).
+    #[cfg(test)]
     pub(crate) fn history_avatars(&self, entries: &mut Value) {
         for entry in entries.as_array_mut().into_iter().flatten() {
-            let own = entry["topic"]
-                .as_str()
-                .and_then(|topic| self.persisted.topics.get(topic))
-                .filter(|meta| !meta.deleted)
-                .and_then(|meta| meta.avatar.clone());
-            let avatar = own.or_else(|| {
-                let id = entry["picture"].as_str().filter(|id| is_picture(id))?;
-                Some(wire::Avatar {
-                    emoji: None,
-                    image: Some(id.to_owned()),
-                    generated: Some(true),
-                })
-            });
+            let avatar = self.history_avatar(entry["topic"].as_str(), entry["picture"].as_str());
             if let (Some(avatar), Some(object)) = (avatar, entry.as_object_mut()) {
                 object.insert("avatar".into(), json!(avatar));
             }

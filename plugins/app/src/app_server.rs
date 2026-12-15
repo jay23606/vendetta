@@ -169,7 +169,7 @@ struct Shared {
     page_state: page_state::Live,
     /// The router's bound chats as [`bindings`] last read them, with the
     /// [`state_stamp`] of the files they came from.
-    bindings: Mutex<Option<(u64, std::collections::HashMap<String, Value>)>>,
+    bindings: Mutex<Option<(u64, Arc<projections::CachedBindings>)>>,
     /// Voice calls' hub.
     voice: std::sync::OnceLock<Arc<crate::voice::Hub>>,
     stop: Arc<AtomicBool>,
