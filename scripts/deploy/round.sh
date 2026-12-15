@@ -549,8 +549,8 @@ step_probes() {
     python3 -c '
 import json, os, sys
 for t in json.loads(sys.argv[1]):
-    print(t.get("name","probe"), t.get("project",""), os.path.expanduser(t["cwd"]))
-' "$targets_json" | while read -r pname pproj pcwd; do
+    print(t.get("name","probe"), t.get("project",""), os.path.expanduser(t["cwd"]), sep="\x1f")
+' "$targets_json" | while IFS=$'\x1f' read -r pname pproj pcwd; do
         local args=(--provider "$provider" --ephemeral --cwd "$pcwd" --name "deploy probe $pname" --prompt "Reply with exactly: probe-ok")
         [ -n "$pproj" ] && args+=(--project "$pproj")
         vendetta agent create "${args[@]}" > "$LOG_DIR/probe-create-$pname-$tag.log" 2>&1 \
@@ -559,6 +559,7 @@ for t in json.loads(sys.argv[1]):
 
     # Every configured target must reply: an agent another place starts can list a few seconds late.
     local expected=$count ok=0 deadline=$(( $(date +%s) + timeout_secs ))
+    : > "$LOG_DIR/probes-$tag.txt"
     while [ "$(date +%s)" -lt "$deadline" ]; do
         vendetta agent list 2>/dev/null | python3 -c '
 import json, sys
@@ -567,17 +568,17 @@ a = d if isinstance(d, list) else d.get("agents", [])
 for x in a:
     if (x.get("title") or "").startswith("deploy probe"):
         print(x.get("conversation_key"))
-' > "$LOG_DIR/probes-$tag.txt"
-        [ "$(wc -l < "$LOG_DIR/probes-$tag.txt")" -ge "$expected" ] && break
-        sleep 2
-    done
-    while [ "$(date +%s)" -lt "$deadline" ]; do
+' > "$LOG_DIR/probes-$tag.list"
+        # Keep every key seen: a probe that replied stays counted.
+        sort -u "$LOG_DIR/probes-$tag.list" "$LOG_DIR/probes-$tag.txt" 2>/dev/null > "$LOG_DIR/probes-$tag.new"
+        mv -f "$LOG_DIR/probes-$tag.new" "$LOG_DIR/probes-$tag.txt"
         ok=$(while read -r k; do
             vendetta agent transcript "$k" --limit 2 2>&1 | grep -o "probe-ok" | head -1 || true
         done < "$LOG_DIR/probes-$tag.txt" | grep -c "probe-ok" || true)
-        [ "$ok" = "$expected" ] && break
+        [ "$ok" -ge "$expected" ] && break
         sleep 2
     done
+    rm -f "$LOG_DIR/probes-$tag.list"
     while read -r k; do
         for _ in 1 2 3; do
             vendetta agent delete "$k" >/dev/null 2>&1 && break || sleep 5
@@ -590,7 +591,7 @@ for x in a:
         sleep 1
     done
     [ "$left" = 0 ] || echo "warning: $left probe agents left (ephemeral: removed when idle)"
-    [ "$ok" = "$expected" ] || { echo "FAIL [probes]: $ok of $expected probes replied" >&2; exit 1; }
+    [ "$ok" -ge "$expected" ] || { echo "FAIL [probes]: $ok of $expected probes replied" >&2; exit 1; }
     echo "probes ok: $ok of $expected"
 }
 
