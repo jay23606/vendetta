@@ -304,3 +304,42 @@ retry.
 `worker.log` records each message's handling as `messaging_delivery` lines with IDs
 and fixed categories, never content; a `rejected` line's `reason` says why, such as
 `question_open` or `worker_not_running`. [Delivery log](delivery-log.md) lists every code. Bot chats are not end-to-end encrypted.
+
+## Telegram group
+
+`[plugins.telegram-group]` (`vendetta-telegram-group`) shares a single agent 1:1 with a
+Telegram group chat. Give it its own bot token, separate from `[plugins.telegram]`, so two
+pollers never share one bot:
+
+```toml
+[plugins.telegram-group]
+token = { env = "VENDETTA_TELEGRAM_GROUP_TOKEN" }
+allowed_user_ids = [123456789]       # default whitelist of Telegram user IDs
+
+[[plugins.telegram-group.groups]]
+chat_id = -1001234567890             # negative group or supergroup chat ID
+project = "vendetta"                 # optional project name, id, path, or basename
+title = "^backend-.*"                # regex matched against the agent's title
+# id = "vendetta:conversation:..."   # or exact conversation_key, process_key, session_id, id, or declared.id
+# allowed_user_ids = [123456789, 987654321]  # overrides top-level allowed_user_ids when non-empty
+# auto_resume = true                 # resume an exited or idle-stopped match on message
+# label = "ops-group"                # optional 1–40 char single-line prompt label
+```
+
+- **Authorization and addressing.** Only positive user IDs listed in the group's
+  `allowed_user_ids` (or the top-level `allowed_user_ids` default when empty) can reach an
+  agent, and only when they mention `@bot` or reply to one of the bot's messages.
+  `/status` and `/help` answer locally; other messages go to the bound agent, and final
+  replies are posted back to the group.
+- **Strict 1:1 binding.** Each `[[plugins.telegram-group.groups]]` entry binds one
+  negative `chat_id` using `title` (regex) and/or exact `id` (`conversation_key`,
+  `process_key`, `session_id`, `id`, or `declared.id`), optionally narrowed by `project`.
+  Resolution is strictly 1:1: ambiguous matches (more than one matching agent or
+  resumable conversation) are refused rather than picking arbitrarily. `auto_resume`
+  defaults to `true`.
+- **Managing bindings in the apps.** You can also add, inspect, and remove bindings or
+  edit per-group whitelists from **Settings → Telegram group** or from a chat's actions
+  menu (**Telegram group**).
+- **Sandboxing.** Because whitelisted group members can prompt the bound agent, run
+  shared agents inside a [sandbox](sandboxes.md) project whenever other people are
+  listed in `allowed_user_ids`.

@@ -1,0 +1,21 @@
+[package]
+name = "vendetta-telegram-bot"
+version = "0.1.0"
+edition = "2024"
+description = "Shared Telegram Bot API client and Markdown entity renderer for Vendetta"
+license = "AGPL-3.0-only"
+
+[lib]
+name = "vendetta_telegram_bot"
+
+[features]
+# Loopback test endpoint and timeout overrides for dependent crates' tests.
+testing = []
+
+[dependencies]
+anyhow.workspace = true
+pulldown-cmark.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+vendetta-http = { path = "../http" }

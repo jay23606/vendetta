@@ -5220,18 +5220,45 @@ dependencies = [
  "image-webp",
  "parking_lot",
  "png",
- "pulldown-cmark",
  "schemars",
  "serde",
  "serde_json",
  "tempfile",
- "ureq",
  "vendetta-chat-router",
  "vendetta-credentials",
- "vendetta-http",
  "vendetta-media",
  "vendetta-protocol",
+ "vendetta-telegram-bot",
  "vendetta-transcription",
+]
+
+[[package]]
+name = "vendetta-telegram-bot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "pulldown-cmark",
+ "serde",
+ "serde_json",
+ "ureq",
+ "vendetta-http",
+]
+
+[[package]]
+name = "vendetta-telegram-group"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "parking_lot",
+ "regex",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vendetta-credentials",
+ "vendetta-protocol",
+ "vendetta-telegram-bot",
+ "vendetta-ui-common",
 ]
 
 [[package]]

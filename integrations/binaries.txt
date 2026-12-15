@@ -18,6 +18,7 @@ bin vendetta
 bin vendetta-tui
 bin vendetta-app
 bin vendetta-telegram
+bin vendetta-telegram-group
 bin vendetta-discord
 bin vendetta-hud-kitty
 bin vendetta-terminal-tmux

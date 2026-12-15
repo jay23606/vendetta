@@ -4,83 +4,44 @@ use super::{
     ReplyText, TelegramSettings, Transport, inbox::Inbox,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use vendetta_media::{Image, MAX_IMAGE_BYTES};
-use vendetta_transcription::{Audio, MAX_AUDIO_BYTES};
-
-/// Telegram will not serve a file this large to a bot.
-#[derive(Debug)]
-struct FileTooBig;
-
-impl std::fmt::Display for FileTooBig {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Telegram file is too big to download")
-    }
-}
-
-impl std::error::Error for FileTooBig {}
-
-/// The most the Bot API's getFile serves; a larger voice note is told, never fetched.
-const MAX_VOICE_DOWNLOAD: usize = 20 * 1024 * 1024;
-/// Telegram's own upload ceiling: a voice note's reported size within it is kept.
-const MAX_VOICE_REFERENCE: usize = 2 * 1024 * 1024 * 1024;
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet, hash_map::RandomState},
-    hash::BuildHasher,
-    io::Read,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    collections::{HashMap, HashSet},
+    sync::{Arc, atomic::AtomicBool, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
+use vendetta_media::{Image, MAX_IMAGE_BYTES};
+use vendetta_telegram_bot::api::{
+    self, BotClient, FILE_TIMEOUT, FileTooBig, MAX_CALLBACK_ID, MAX_REPLY_FILE_BYTES,
+    MAX_VOICE_DOWNLOAD, MAX_VOICE_REFERENCE, MessageNotModified, RequestBody, STOP_INTERVAL,
+    check_stop, file_reference, opaque,
+};
+#[cfg(test)]
+use vendetta_telegram_bot::api::{MAX_FILE_ID, MAX_RESPONSE};
+use vendetta_transcription::{Audio, MAX_AUDIO_BYTES};
 
 #[path = "rendering.rs"]
 mod rendering;
 
-const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
-/// The largest linked document a reply sends: one upload stays within
-/// [`FILE_TIMEOUT`] on a slow link, well below Telegram's 50 MB.
-const MAX_REPLY_FILE_BYTES: u64 = 20 * 1024 * 1024;
-const FILE_TIMEOUT: Duration = Duration::from_secs(45);
-const MAX_RESPONSE: u64 = 2 * 1024 * 1024;
-const STOP_INTERVAL: Duration = Duration::from_millis(25);
-const MAX_RETRY_AFTER: u64 = 3;
-const MAX_FILE_ID: usize = 512;
-const MAX_CALLBACK_ID: usize = 256;
-
-enum RequestBody<'a> {
-    Json(&'a Value),
-    Multipart {
-        prefix: &'a str,
-        image: &'a [u8],
-        suffix: &'a str,
-        content_type: &'a str,
-    },
-}
-
-#[derive(Debug)]
-struct MessageNotModified;
-
-impl std::fmt::Display for MessageNotModified {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Telegram message is not modified")
+fn map_api_error(error: anyhow::Error) -> anyhow::Error {
+    if let Some(refused) = error.downcast_ref::<api::Refused>() {
+        return anyhow::Error::new(super::Refused {
+            retry_after: refused.retry_after,
+        })
+        .context(error.to_string());
     }
+    if error.downcast_ref::<api::MessageGone>().is_some() {
+        return anyhow::Error::new(super::MessageGone).context(error.to_string());
+    }
+    error
 }
 
-impl std::error::Error for MessageNotModified {}
-
-// Deliberately not Debug: the API URL necessarily embeds the credential.
 pub(crate) struct Telegram {
-    agent: ureq::Agent,
-    token: String,
-    account: String,
+    client: BotClient,
     owner: String,
     username: Option<String>,
     owner_id: i64,
-    stop: Arc<AtomicBool>,
     inbox: Option<Arc<Inbox>>,
     /// A long poll left running when core events cut the wait short. Telegram
     /// confirms updates only by a later offset, so its reply stays valid for
@@ -97,10 +58,6 @@ pub(crate) struct Telegram {
     newest: std::sync::Mutex<HashMap<Option<String>, i64>>,
     /// A final reply's linked documents, checked and sent as documents.
     files: crate::linked_files::LinkedFiles,
-    #[cfg(test)]
-    endpoint: Option<String>,
-    #[cfg(test)]
-    request_timeout: Duration,
 }
 
 impl Telegram {
@@ -111,27 +68,21 @@ impl Telegram {
             "Telegram owner must be a positive numeric user ID"
         );
         let token = settings.token.load(&stop)?;
-        let mut client = Self::new(token, settings.owner_id, stop)?;
+        let mut client = Self::new(BotClient::new(token, stop)?, settings.owner_id)?;
         client.verify_identity()?;
         Ok(client)
     }
 
-    fn new(token: String, owner_id: i64, stop: Arc<AtomicBool>) -> Result<Self> {
+    fn new(client: BotClient, owner_id: i64) -> Result<Self> {
         ensure!(
             owner_id > 0,
             "Telegram owner must be a positive numeric user ID"
         );
-        let account = token_account(&token)?;
-        // The explicit 429 branch below is the sole retry.
-        let config = vendetta_http::strict(HTTP_TIMEOUT).https_only(true).build();
         Ok(Self {
-            agent: ureq::Agent::new_with_config(config),
-            token,
-            account,
+            client,
             owner: owner_id.to_string(),
             owner_id,
             username: None,
-            stop,
             inbox: None,
             inflight: None,
             muted: HashSet::new(),
@@ -139,10 +90,6 @@ impl Telegram {
             alerting: false,
             newest: Default::default(),
             files: crate::linked_files::LinkedFiles::new(MAX_REPLY_FILE_BYTES),
-            #[cfg(test)]
-            endpoint: None,
-            #[cfg(test)]
-            request_timeout: HTTP_TIMEOUT,
         })
     }
 
@@ -153,82 +100,26 @@ impl Telegram {
         api_base: &str,
         token: &str,
     ) -> Result<Self> {
-        let address = api_base
-            .strip_prefix("http://")
-            .and_then(|address| address.parse::<std::net::SocketAddr>().ok())
-            .filter(|address| address.ip().is_loopback())
-            .ok_or_else(|| anyhow!("Telegram test endpoint must be a loopback address"))?;
-        let mut client = Self::new(token.to_owned(), settings.owner_id, stop)?;
-        client.use_endpoint(Some(format!("http://{address}")));
+        let mut client = Self::new(
+            BotClient::for_test(token, api_base, stop)?,
+            settings.owner_id,
+        )?;
         client.verify_identity()?;
         Ok(client)
     }
 
-    /// Points the client at a loopback test endpoint, reached over plain
-    /// HTTP and never through a proxy.
-    #[cfg(test)]
-    fn use_endpoint(&mut self, endpoint: Option<String>) {
-        if endpoint.is_some() {
-            let config = vendetta_http::strict(HTTP_TIMEOUT)
-                .https_only(false)
-                .proxy(None)
-                .build();
-            self.agent = ureq::Agent::new_with_config(config);
-        }
-        self.endpoint = endpoint;
-    }
-
     fn verify_identity(&mut self) -> Result<()> {
-        let identity = self.request("getMe", &json!({}))?;
+        let identity = self.client.get_me().map_err(map_api_error)?;
         ensure!(
-            identity["is_bot"] == true
-                && identity["id"].as_i64().map(|id| id.to_string()).as_ref() == Some(&self.account),
-            "Telegram credential does not match bot identity"
-        );
-        ensure!(
-            identity["has_topics_enabled"] == true,
+            identity.has_topics_enabled,
             "Enable private-chat topics for the Telegram bot before starting messaging"
         );
-        self.username = identity["username"]
-            .as_str()
-            .filter(|name| {
-                !name.is_empty()
-                    && name.len() <= 32
-                    && name
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-            })
-            .map(str::to_owned);
+        self.username = identity.username;
         Ok(())
     }
 
-    fn deadline(&self) -> Instant {
-        #[cfg(test)]
-        let timeout = self.request_timeout;
-        #[cfg(not(test))]
-        let timeout = HTTP_TIMEOUT;
-        Instant::now() + timeout
-    }
-
-    fn download_deadline(&self) -> Instant {
-        #[cfg(test)]
-        let timeout = self.request_timeout;
-        // Covers `getFile` and the transfer: a phone upload can still be settling.
-        #[cfg(not(test))]
-        let timeout = Duration::from_secs(60);
-        Instant::now() + timeout
-    }
-
-    fn endpoint(&self) -> &str {
-        #[cfg(test)]
-        if let Some(endpoint) = &self.endpoint {
-            return endpoint;
-        }
-        "https://api.telegram.org"
-    }
-
     fn request(&self, method: &'static str, payload: &Value) -> Result<Value> {
-        self.request_body(method, RequestBody::Json(payload), self.deadline())
+        self.request_body(method, RequestBody::Json(payload), self.client.deadline())
     }
 
     fn request_body(
@@ -247,162 +138,27 @@ impl Telegram {
         deadline: Instant,
         allow_retry: bool,
     ) -> Result<Value> {
-        let mut retried = false;
-        let url = format!("{}/bot{}/{method}", self.endpoint(), self.token);
-        loop {
-            check_stop(&self.stop)?;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            ensure!(!remaining.is_zero(), "Telegram operation deadline exceeded");
-            let request = self
-                .agent
-                .post(&url)
-                .config()
-                .timeout_global(Some(remaining));
-            let request = request.build();
-            let response = match &body {
-                RequestBody::Json(payload) => request.send_json(payload),
-                RequestBody::Multipart {
-                    prefix,
-                    image,
-                    suffix,
-                    content_type,
-                } => {
-                    // Rebuild the borrowed reader only after an explicit 429.
-                    // The image itself is never cloned or encoded as text.
-                    let mut reader = prefix.as_bytes().chain(*image).chain(suffix.as_bytes());
-                    request
-                        .header("Content-Type", *content_type)
-                        .header(
-                            "Content-Length",
-                            (prefix.len() + image.len() + suffix.len()).to_string(),
-                        )
-                        .send(ureq::SendBody::from_reader(&mut reader))
-                }
-            };
-            let mut response = response
-                // Never retain ureq errors: even their source chains can contain
-                // credential URLs or fragments of untrusted response bodies.
-                .map_err(|_| {
-                    anyhow!("Telegram {method} transport failure; outcome may be uncertain")
-                })?;
-            let status = response.status().as_u16();
-            let mut envelope: Value = response
-                .body_mut()
-                .with_config()
-                .limit(MAX_RESPONSE)
-                .read_json()
-                .map_err(|_| {
-                    anyhow!(
-                        "Telegram {method} invalid or oversized response; outcome may be uncertain"
-                    )
-                })?;
-            if (status == 429 || status == 200)
-                && envelope["ok"] == false
-                && envelope["error_code"] == 429
+        let result = self
+            .client
+            .request_body_with_retry(method, body, deadline, allow_retry)
+            .map_err(map_api_error)?;
+        self.note_sent_messages(method, &result);
+        Ok(result)
+    }
+
+    fn note_sent_messages(&self, method: &str, result: &Value) {
+        if method.starts_with("send") {
+            for message in result
+                .as_array()
+                .map_or(std::slice::from_ref(result), Vec::as_slice)
             {
-                let requested = envelope["parameters"]["retry_after"].as_u64();
-                // A rate limit is an explicit refusal: nothing was sent.
-                let refused = || {
-                    let retry_after = Duration::from_secs(requested.unwrap_or(1).clamp(1, 300));
-                    anyhow::Error::new(super::Refused {
-                        retry_after: Some(retry_after),
-                    })
-                    .context(format!("Telegram {method} rate limited; not retried"))
-                };
-                let delay = match requested {
-                    Some(delay) if allow_retry && delay <= MAX_RETRY_AFTER && !retried => {
-                        Duration::from_secs(delay)
-                    }
-                    _ => return Err(refused()),
-                };
-                if Instant::now() + delay >= deadline {
-                    return Err(refused());
-                }
-                wait_until(Instant::now() + delay, &self.stop)?;
-                retried = true;
-                continue;
-            }
-            if matches!(method, "editMessageText" | "editMessageReplyMarkup")
-                && (status == 400 || status == 200)
-                && envelope["ok"] == false
-                && envelope["error_code"] == 400
-                && matches!(
-                    envelope["description"].as_str(),
-                    Some("Bad Request: message is not modified")
-                        | Some(
-                            "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
-                        )
-                )
-            {
-                return Err(MessageNotModified.into());
-            }
-            if method == "getFile"
-                && status == 400
-                && envelope["ok"] == false
-                && envelope["description"]
-                    .as_str()
-                    .is_some_and(|description| description.contains("file is too big"))
-            {
-                return Err(FileTooBig.into());
-            }
-            if (400..500).contains(&status)
-                && envelope["ok"] == false
-                && envelope["error_code"].as_u64() == Some(u64::from(status))
-            {
-                let description: String = envelope["description"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .filter(|c| c.is_ascii_graphic() || *c == ' ')
-                    .take(120)
-                    .collect();
-                let refused = if method == "editMessageText"
-                    && status == 400
-                    && [
-                        "Bad Request: message to edit not found",
-                        "Bad Request: message can't be edited",
-                        "Bad Request: MESSAGE_TOO_LONG",
-                        "Bad Request: message is too long",
-                    ]
-                    .contains(&description.as_str())
-                {
-                    anyhow::Error::new(super::MessageGone)
-                } else {
-                    anyhow::Error::new(super::Refused { retry_after: None })
-                };
-                return Err(refused.context(format!(
-                    "Telegram {method} refused ({status}): {description}"
-                )));
-            }
-            ensure!(
-                (200..300).contains(&status),
-                "Telegram {method} HTTP failure ({status}); outcome may be uncertain"
-            );
-            ensure!(
-                envelope["ok"] == true,
-                "Telegram {method} rejected the request"
-            );
-            let result = envelope
-                .get_mut("result")
-                .map(Value::take)
-                .filter(|result| !result.is_null())
-                .ok_or_else(|| {
-                    anyhow!("Telegram {method} invalid success response; outcome may be uncertain")
-                })?;
-            if method.starts_with("send") {
-                for message in result
-                    .as_array()
-                    .map_or(std::slice::from_ref(&result), Vec::as_slice)
-                {
-                    if let Some(id) = message["message_id"].as_i64() {
-                        let thread = message["message_thread_id"]
-                            .as_i64()
-                            .map(|id| id.to_string());
-                        self.note_newest(thread, id);
-                    }
+                if let Some(id) = message["message_id"].as_i64() {
+                    let thread = message["message_thread_id"]
+                        .as_i64()
+                        .map(|id| id.to_string());
+                    self.note_newest(thread, id);
                 }
             }
-            return Ok(result);
         }
     }
 
@@ -468,88 +224,6 @@ impl Telegram {
         Ok(())
     }
 
-    fn download_file(
-        &self,
-        id: &str,
-        unique_id: &str,
-        size: Option<u64>,
-        limit: usize,
-        allow_retry: bool,
-    ) -> Result<Vec<u8>> {
-        ensure!(
-            opaque(id, MAX_FILE_ID)
-                && opaque(unique_id, MAX_FILE_ID)
-                && size.is_none_or(|size| size <= limit as u64),
-            "Invalid or oversized Telegram file reference"
-        );
-        let deadline = self.download_deadline();
-        let payload = json!({"file_id": id});
-        let file = self.request_body_with_retry(
-            "getFile",
-            RequestBody::Json(&payload),
-            deadline,
-            allow_retry,
-        )?;
-        if file["file_size"]
-            .as_u64()
-            .is_some_and(|size| size > limit as u64)
-        {
-            return Err(FileTooBig.into());
-        }
-        let (_, returned_unique_id, _) = file_reference(&file, limit)
-            .ok_or_else(|| anyhow!("Telegram returned an invalid or oversized file"))?;
-        ensure!(
-            returned_unique_id == unique_id,
-            "Telegram returned a different file"
-        );
-        let path = file["file_path"]
-            .as_str()
-            .filter(|path| valid_file_path(path))
-            .ok_or_else(|| anyhow!("Telegram returned an invalid file path"))?;
-        check_stop(&self.stop)?;
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        ensure!(!remaining.is_zero(), "Telegram operation deadline exceeded");
-        let url = format!("{}/file/bot{}/{path}", self.endpoint(), self.token);
-        let request = self
-            .agent
-            .get(&url)
-            .config()
-            .timeout_global(Some(remaining));
-        let mut response = request
-            .build()
-            .call()
-            .map_err(|_| anyhow!("Telegram file download transport failure"))?;
-        ensure!(
-            response.status().as_u16() == 200,
-            "Telegram file download HTTP failure"
-        );
-        if let Some(length) = response.headers().get("content-length") {
-            let length = length
-                .to_str()
-                .ok()
-                .and_then(|length| length.parse::<u64>().ok())
-                .context("Telegram file download has an invalid length")?;
-            if length > limit as u64 {
-                return Err(FileTooBig.into());
-            }
-        }
-        // ureq's limit is exclusive: reserve an EOF probe byte, then enforce the bound.
-        // Only the error's kind is kept: its source can hold response fragments.
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(limit as u64 + 1)
-            .read_to_vec()
-            .map_err(|error| match error {
-                ureq::Error::BodyExceedsLimit(_) => anyhow::Error::new(FileTooBig),
-                _ => anyhow!("Telegram file download invalid or oversized response"),
-            })?;
-        check_stop(&self.stop)?;
-        if bytes.len() > limit {
-            return Err(FileTooBig.into());
-        }
-        Ok(bytes)
-    }
     fn decode_updates(&self, result: &Value) -> Result<Vec<Incoming>> {
         let updates = result
             .as_array()
@@ -560,7 +234,7 @@ impl Telegram {
         );
         let mut incoming = updates
             .iter()
-            .map(|update| decode_update(update, self.owner_id, &self.account))
+            .map(|update| decode_update(update, self.owner_id, self.client.account()))
             .collect::<Result<Vec<_>>>()?;
         incoming.sort_by_key(|update| update.sequence);
         for update in &incoming {
@@ -569,18 +243,6 @@ impl Telegram {
             }
         }
         Ok(incoming)
-    }
-
-    /// An independent client for one background request with the same identity.
-    fn clone_client(&self) -> Result<Self> {
-        let mut poller = Self::new(self.token.clone(), self.owner_id, self.stop.clone())?;
-        poller.username = self.username.clone();
-        #[cfg(test)]
-        {
-            poller.use_endpoint(self.endpoint.clone());
-            poller.request_timeout = self.request_timeout;
-        }
-        Ok(poller)
     }
 }
 
@@ -622,7 +284,7 @@ impl Transport for Telegram {
         "telegram"
     }
     fn account(&self) -> &str {
-        &self.account
+        self.client.account()
     }
     fn owner(&self) -> &str {
         &self.owner
@@ -643,29 +305,30 @@ impl Transport for Telegram {
         _destinations: &[Destination],
         _history: &[super::HistoryCursor],
     ) -> Result<Vec<Incoming>> {
-        let mut payload = json!({"timeout": 2, "limit": 100, "allowed_updates": []});
         if let Some(offset) = offset {
             // Negative offsets explicitly discard Telegram's pending queue.
             ensure!(
                 offset >= 0,
                 "Telegram polling offset must not discard pending updates"
             );
-            payload["offset"] = json!(offset);
         }
         let Some(inbox) = self.inbox.clone() else {
-            let result = self.request("getUpdates", &payload)?;
+            let result = self
+                .client
+                .get_updates(offset, 2, 100, &[])
+                .map_err(map_api_error)?;
             return self.decode_updates(&result);
         };
         let receiver = match self.inflight.take() {
             Some((pending, receiver)) if pending == offset => receiver,
             _ => {
-                let poller = self.clone_client()?;
+                let poller = self.client.clone_client()?;
                 let (sender, receiver) = mpsc::channel();
                 let notify = inbox.clone();
                 thread::Builder::new()
                     .name("telegram-poll".into())
                     .spawn(move || {
-                        let _ = sender.send(poller.request("getUpdates", &payload));
+                        let _ = sender.send(poller.get_updates(offset, 2, 100, &[]));
                         notify.notify();
                     })?;
                 receiver
@@ -674,7 +337,7 @@ impl Transport for Telegram {
         let mut seen = inbox.generation();
         loop {
             match receiver.try_recv() {
-                Ok(result) => return self.decode_updates(&result?),
+                Ok(result) => return self.decode_updates(&result.map_err(map_api_error)?),
                 Err(mpsc::TryRecvError::Disconnected) => {
                     bail!("Telegram update poll ended without a reply")
                 }
@@ -684,7 +347,7 @@ impl Transport for Telegram {
                 self.inflight = Some((offset, receiver));
                 return Ok(Vec::new());
             }
-            check_stop(&self.stop)?;
+            check_stop(self.client.stop())?;
             seen = inbox.wait(seen, STOP_INTERVAL);
         }
     }
@@ -745,7 +408,7 @@ impl Transport for Telegram {
             self.request_body_with_retry(
                 "deleteForumTopic",
                 RequestBody::Json(&payload),
-                self.deadline(),
+                self.client.deadline(),
                 false,
             )? == true,
             "Telegram deleteForumTopic invalid success response; outcome may be uncertain"
@@ -779,30 +442,19 @@ impl Transport for Telegram {
         message_id: &str,
         outcome: InputOutcome,
     ) -> Result<()> {
-        let mut payload = self.destination(destination, false)?;
+        let _ = self.destination(destination, false)?;
         let id = message_id
             .parse::<i64>()
             .ok()
             .filter(|id| *id > 0 && !message_id.starts_with(['0', '+']))
             .ok_or_else(|| anyhow!("Invalid Telegram message ID"))?;
-        payload.as_object_mut().unwrap().remove("message_thread_id");
-        payload["message_id"] = json!(id);
         let emoji = match outcome {
             InputOutcome::Accepted => "\u{1f44d}",
             InputOutcome::Rejected => "\u{1f44e}",
         };
-        payload["reaction"] = json!([{"type": "emoji", "emoji": emoji}]);
-        payload["is_big"] = json!(false);
-        ensure!(
-            self.request_body_with_retry(
-                "setMessageReaction",
-                RequestBody::Json(&payload),
-                self.deadline(),
-                false,
-            )? == true,
-            "Telegram input acknowledgement returned an invalid result"
-        );
-        Ok(())
+        self.client
+            .set_message_reaction(self.owner_id, id, emoji, false)
+            .map_err(map_api_error)
     }
 
     fn send(&mut self, destination: &Destination, message: &Rendered) -> Result<()> {
@@ -933,23 +585,29 @@ impl Transport for Telegram {
     }
 
     fn download(&mut self, photo: &RemotePhoto) -> Result<Image> {
-        Image::from_bytes(self.download_file(
-            &photo.id,
-            &photo.unique_id,
-            photo.size,
-            MAX_IMAGE_BYTES,
-            true,
-        )?)
+        Image::from_bytes(
+            self.client
+                .download_file(
+                    &photo.id,
+                    &photo.unique_id,
+                    photo.size,
+                    MAX_IMAGE_BYTES,
+                    true,
+                )
+                .map_err(map_api_error)?,
+        )
     }
 
     fn download_document(&mut self, document: &RemoteDocument) -> Result<Vec<u8>> {
-        self.download_file(
-            &document.id,
-            &document.unique_id,
-            document.size,
-            MAX_DOCUMENT_BYTES,
-            true,
-        )
+        self.client
+            .download_file(
+                &document.id,
+                &document.unique_id,
+                document.size,
+                MAX_DOCUMENT_BYTES,
+                true,
+            )
+            .map_err(map_api_error)
     }
 
     fn download_voice(&mut self, voice: &RemoteVoice) -> Result<Audio> {
@@ -964,6 +622,7 @@ impl Transport for Telegram {
             .into());
         }
         let bytes = self
+            .client
             .download_file(
                 &voice.id,
                 &voice.unique_id,
@@ -976,7 +635,7 @@ impl Transport for Telegram {
                 Some(_) => anyhow::Error::new(crate::OversizedVoice(
                     "This voice note is over 20 MB, more than Telegram lets Vendetta download; send it in shorter parts".into(),
                 )),
-                None => error,
+                None => map_api_error(error),
             })?;
         Audio::from_bytes(bytes)
     }
@@ -996,63 +655,35 @@ impl Transport for Telegram {
         );
         let converted = image.webp_photo()?;
         let image = converted.as_ref().unwrap_or(image);
-        let (method, field) = if image.photo_compatible() {
-            ("sendPhoto", "photo")
+        let thread_id = payload["message_thread_id"].as_i64();
+        let silent = self.silent(destination);
+        let filename = format!("image.{}", image.extension());
+        let result = if image.photo_compatible() {
+            self.client.send_photo_bytes(
+                self.owner_id,
+                thread_id,
+                silent,
+                caption,
+                &filename,
+                image.mime(),
+                image.bytes(),
+            )
         } else {
-            ("sendDocument", "document")
-        };
-        // Choose a delimiter absent from every untrusted body segment. No
-        // provider filename, URL, MIME hint, or destination enters these headers.
-        let boundary = format!("vendetta-image-{:016x}", RandomState::new().hash_one(0_u8));
-        ensure!(
-            !image
-                .bytes()
-                .windows(boundary.len())
-                .any(|part| part == boundary.as_bytes())
-                && !caption.is_some_and(|caption| caption.contains(&boundary)),
-            "Telegram image multipart delimiter collision"
-        );
-        let mut prefix = format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{}\r\n",
-            self.owner_id
-        );
-        if let Some(thread) = payload["message_thread_id"].as_i64() {
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"message_thread_id\"\r\n\r\n{thread}\r\n"
-            ));
-        }
-        if self.silent(destination) {
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"disable_notification\"\r\n\r\ntrue\r\n"
-            ));
-        }
-        if method == "sendDocument" {
             // Keep non-photo WebP files as documents, not automatically detected stickers.
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"disable_content_type_detection\"\r\n\r\ntrue\r\n"
-            ));
+            self.client.send_document_bytes(
+                self.owner_id,
+                thread_id,
+                silent,
+                true,
+                caption,
+                &filename,
+                image.mime(),
+                image.bytes(),
+                self.client.deadline(),
+            )
         }
-        if let Some(caption) = caption {
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{caption}\r\n"
-            ));
-        }
-        prefix.push_str(&format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"image.{}\"\r\nContent-Type: {}\r\n\r\n",
-            image.extension(), image.mime()
-        ));
-        let suffix = format!("\r\n--{boundary}--\r\n");
-        let content_type = format!("multipart/form-data; boundary={boundary}");
-        let result = self.request_body(
-            method,
-            RequestBody::Multipart {
-                prefix: &prefix,
-                image: image.bytes(),
-                suffix: &suffix,
-                content_type: &content_type,
-            },
-            self.deadline(),
-        )?;
+        .map_err(map_api_error)?;
+        self.note_sent_messages("send", &result);
         self.check_sent(&result, &payload)
     }
 
@@ -1115,51 +746,21 @@ impl Transport for Telegram {
                 && label.encode_utf16().count() <= 1024
                 && !label.chars().any(char::is_control)
         });
-        let boundary = format!("vendetta-file-{:016x}", RandomState::new().hash_one(0_u8));
-        ensure!(
-            !file
-                .bytes
-                .windows(boundary.len())
-                .any(|part| part == boundary.as_bytes())
-                && !caption.is_some_and(|caption| caption.contains(&boundary))
-                && !file.name.contains(&boundary),
-            "Telegram document multipart delimiter collision"
-        );
-        let mut prefix = format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{}\r\n",
-            self.owner_id
-        );
-        if let Some(thread) = payload["message_thread_id"].as_i64() {
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"message_thread_id\"\r\n\r\n{thread}\r\n"
-            ));
-        }
-        if self.silent(destination) {
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"disable_notification\"\r\n\r\ntrue\r\n"
-            ));
-        }
-        if let Some(caption) = caption {
-            prefix.push_str(&format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{caption}\r\n"
-            ));
-        }
-        prefix.push_str(&format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
-            file.name, file.mime
-        ));
-        let suffix = format!("\r\n--{boundary}--\r\n");
-        let content_type = format!("multipart/form-data; boundary={boundary}");
-        let result = self.request_body(
-            "sendDocument",
-            RequestBody::Multipart {
-                prefix: &prefix,
-                image: &file.bytes,
-                suffix: &suffix,
-                content_type: &content_type,
-            },
-            Instant::now() + FILE_TIMEOUT,
-        )?;
+        let result = self
+            .client
+            .send_document_bytes(
+                self.owner_id,
+                payload["message_thread_id"].as_i64(),
+                self.silent(destination),
+                false,
+                caption,
+                &file.name,
+                &file.mime,
+                &file.bytes,
+                Instant::now() + FILE_TIMEOUT,
+            )
+            .map_err(map_api_error)?;
+        self.note_sent_messages("send", &result);
         self.check_sent(&result, &payload)
     }
 
@@ -1656,41 +1257,8 @@ fn remote_voice(file: &Value) -> Option<RemoteVoice> {
     })
 }
 
-fn file_reference(file: &Value, limit: usize) -> Option<(&str, &str, Option<u64>)> {
-    let id = file["file_id"]
-        .as_str()
-        .filter(|id| opaque(id, MAX_FILE_ID))?;
-    let unique_id = file["file_unique_id"]
-        .as_str()
-        .filter(|id| opaque(id, MAX_FILE_ID))?;
-    let size = match file.get("file_size") {
-        Some(size) => Some(size.as_u64().filter(|size| *size <= limit as u64)?),
-        None => None,
-    };
-    Some((id, unique_id, size))
-}
-
-fn opaque(value: &str, limit: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= limit
-        && !value
-            .chars()
-            .any(|character| character.is_control() || character.is_whitespace())
-}
-
 fn callback_data(data: &str) -> bool {
     !data.is_empty() && data.len() <= 64 && !data.chars().any(char::is_control)
-}
-
-fn valid_file_path(path: &str) -> bool {
-    !path.is_empty()
-        && path.len() <= 1024
-        && path
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-'))
-        && path
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 fn inline_keyboard(markup: &Value) -> Result<Value> {
@@ -1731,24 +1299,6 @@ fn inline_keyboard(markup: &Value) -> Result<Value> {
     Ok(markup.clone())
 }
 
-fn token_account(token: &str) -> Result<String> {
-    let (id, secret) = token
-        .split_once(':')
-        .ok_or_else(|| anyhow!("Invalid Telegram bot credential"))?;
-    ensure!(
-        !id.is_empty()
-            && id.bytes().all(|byte| byte.is_ascii_digit())
-            && !id.starts_with('0')
-            && id.parse::<i64>().is_ok_and(|id| id > 0)
-            && (30..=128).contains(&secret.len())
-            && secret
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'),
-        "Invalid Telegram bot credential"
-    );
-    Ok(id.to_owned())
-}
-
 fn topic_name(name: &str) -> Result<&str> {
     let name = name.trim();
     ensure!(
@@ -1763,22 +1313,6 @@ fn topic_name(name: &str) -> Result<&str> {
         }
     }
     Ok(name)
-}
-
-fn check_stop(stop: &AtomicBool) -> Result<()> {
-    ensure!(
-        !stop.load(Ordering::Relaxed),
-        "Telegram messaging is stopping"
-    );
-    Ok(())
-}
-
-fn wait_until(deadline: Instant, stop: &AtomicBool) -> Result<()> {
-    ensure!(
-        vendetta_chat_router::sleep_until(deadline, stop),
-        "Telegram messaging is stopping"
-    );
-    Ok(())
 }
 
 #[cfg(test)]

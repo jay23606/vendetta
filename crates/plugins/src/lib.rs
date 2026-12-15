@@ -234,7 +234,7 @@ const KEYS: Manifest = Manifest {
     ..HOST_ONLY
 };
 
-const SHIPPED: [(&str, Manifest); 36] = [
+const SHIPPED: [(&str, Manifest); 37] = [
     (
         APP,
         Manifest {
@@ -261,6 +261,7 @@ const SHIPPED: [(&str, Manifest); 36] = [
             ..NONE
         },
     ),
+    ("telegram-group", HOST_ONLY),
     (
         "discord",
         Manifest {
