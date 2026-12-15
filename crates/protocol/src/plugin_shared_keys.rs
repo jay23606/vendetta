@@ -33,6 +33,7 @@ pub const SHIPPED: &[(&str, &[(&str, &str)])] = &[
     ("speech", &[]),
     ("tailscale", &[]),
     ("telegram", &[("idle_timeout.enabled", "bool"), ("idle_timeout.timeout_secs", "integer 1 9000000000000000"), ("progress.commentary", "bool"), ("progress.reasoning", "bool"), ("progress.separate_responses", "bool"), ("progress.tool_calls", "bool"), ("voice.max_seconds", "integer 60 1800")]),
+    ("telegram-group", &[]),
     ("terminal-kitty", &[("keys.agents", "string"), ("keys.chooser", "string"), ("keys.history", "string"), ("keys.layout", "string"), ("keys.master", "string"), ("keys.overview", "string"), ("keys.previous", "string"), ("popup", "one of auto panel overlay"), ("tab_labels", "bool")]),
     ("terminal-tmux", &[("keys.agents", "string"), ("keys.chooser", "string"), ("keys.history", "string"), ("keys.layout", "string"), ("keys.master", "string"), ("keys.overview", "string"), ("keys.previous", "string"), ("program_status", "bool"), ("tab_label_width", "integer 8 200"), ("tab_labels", "bool")]),
     ("tools", &[]),

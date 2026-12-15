@@ -2444,7 +2444,7 @@ each link `{"credentials": {versions: [[name, version]]}}` when any changed. A
 
 A job that must run once for all the workers runs on the one holding its lease:
 `chat:PLATFORM:ACCOUNT` (Telegram and Discord polling; `ACCOUNT` is the plugin's
-`owner_id`, never its token), `forges`, `personal-hub`, and `refresh:CREDENTIAL` (a
+`owner_id`, never its token), `telegram-group`, `forges`, `personal-hub`, and `refresh:CREDENTIAL` (a
 synced credential's refresh). A grant is `{job, holder, epoch, expires_ms}`, for 60 s
 unless renewed; `holder` is a worker id, empty while none holds it. `epoch` rises with
 each grant of a job, restarts included. On the link only, worker to coordinator, as
@@ -2467,7 +2467,7 @@ nothing new for 60 s, so holders renew first. It grants to the Master's worker
 (`[coordinator] master_worker`, else the first enrolled) while that worker is linked
 and asks for the job, and for 20 s after it links, so it asks first; otherwise to the
 first linked worker that asks. While the
-coordinator cannot be reached, `chat:*` and `forges` run on with their holder;
+coordinator cannot be reached, `chat:*`, `telegram-group`, and `forges` run on with their holder;
 `personal-hub` and `refresh:*` stop when their grant expires. Removing or leaving a
 worker drops its grants.
 

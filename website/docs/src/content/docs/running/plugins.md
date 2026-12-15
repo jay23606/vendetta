@@ -1,7 +1,7 @@
 ---
 title: "Plugins"
 description: "A plugin is a separate program that the worker starts, keeps running, and stops with itself."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-15
 lead: false
 ---
 
@@ -18,6 +18,7 @@ plugin can ask but never decide.
 | Plugin | What it does | Turn it on with | Guide |
 |---|---|---|---|
 | `telegram` | A Telegram topic for each conversation | `[plugins.telegram]` | [Messaging](/using/messaging/) |
+| `telegram-group` | Share a single agent 1:1 in a Telegram group chat (mentions and replies) | `[plugins.telegram-group]` | [Messaging](/using/messaging/#telegram-group) |
 | `discord` | A Discord channel for each conversation, with status cards | `[plugins.discord]` | [Messaging](/using/messaging/) |
 | `app` | The endpoint the iPhone and web apps connect to | `[plugins.app]` | [Apps](/using/apps/) |
 | `hud` | Cards over every window: agents, tasks, alerts, and your own sections. Hyprland, or macOS with the Vendetta app | `[plugins.hud]` | [Desktop HUD](/using/hud/#desktop-hud) |
@@ -553,18 +554,18 @@ owner keeps. No table grants it.
 
 On a worker that joined a [coordinator](/running/coordinator/), a plugin that must run once for
 all your workers runs only on the worker that holds its lease. Vendetta's `telegram`
-and `discord` (job `chat:NAME:OWNER_ID`), `forges`, and `personal-hub` have one. Your
-own plugin takes `lease` in its table:
+and `discord` (job `chat:NAME:OWNER_ID`), `telegram-group`, `forges`, and `personal-hub`
+have one. Your own plugin takes `lease` in its table:
 
 ```toml
 [plugins.pager]
 command = ["pager"]
-lease = "chat"        # chat (needs owner_id), personal-hub, or forges
+lease = "chat"        # chat (needs owner_id), telegram-group, personal-hub, or forges
 owner_id = "me"
 ```
 
 Elsewhere the plugin reads `standby` and is not started; it starts when its worker gets
-the lease and stops when it loses it. `chat` and `forges` keep running while the
+the lease and stops when it loses it. `chat`, `telegram-group`, and `forges` keep running while the
 coordinator is unreachable; `personal-hub` stops within a minute. Without a
 `[coordinator]` table, `lease` is ignored and the plugin runs as any other.
 

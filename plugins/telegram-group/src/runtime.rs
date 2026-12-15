@@ -1,0 +1,3158 @@
+//! Runtime event loop for `vendetta-telegram-group`.
+//!
+//! Uses two control-socket connections (`feed` for subscriptions and reads,
+//! `actions` for `resume_agent` and `plugin_prompt`), a background Telegram
+//! `getUpdates` poller thread, a 120s `Heartbeat`, and `watch_termination`.
+
+use crate::{
+    PLUGIN,
+    config::{GroupBinding, Settings, validate},
+    resolve::{BindingStatus, ResolvedBindings, TargetAgent, resolve_all_bindings},
+    state::StateStore,
+    telegram_io::{
+        BotMessageTracker, InboundAction, decode_update, get_updates_long_poll, send_chunk,
+    },
+    ui::{UiContext, UiManager},
+};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use vendetta_protocol::{
+    AgentInfo, Client, Event, Heartbeat, State, Topic,
+    rpc::{
+        agents::{HistoryListing, ListAgents, ListHistory},
+        conversation::{ReadAgentMessages, ReadFinal},
+        launch::ResumeAgent,
+        plugins::PluginPrompt,
+    },
+    terminating, uncertain,
+};
+use vendetta_telegram_bot::{
+    api::{self, BotClient, BotIdentity},
+    render::{Chunk, MAX_UNITS, render_markdown_default, render_plain},
+};
+use vendetta_ui_common::plugin::{config_flag, plugin_table};
+
+const HEARTBEAT_LIMIT: Duration = Duration::from_secs(120);
+const POLL_TIMEOUT_SECS: u64 = 25;
+const POLL_ERROR_BACKOFF: Duration = Duration::from_secs(2);
+const EVENT_WAIT: Duration = Duration::from_millis(150);
+const TYPING_INTERVAL: Duration = Duration::from_secs(4);
+const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
+const RESUME_WAIT: Duration = Duration::from_secs(10);
+const RESUME_POLL: Duration = Duration::from_millis(150);
+const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const HISTORY_LIMIT: usize = 200;
+const MAX_TRANSCRIPT_PAGES: usize = 64;
+
+/// Runtime tuning parameters (overridable in loopback tests).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PollConfig {
+    pub poll_timeout_secs: u64,
+    pub event_wait: Duration,
+    pub typing_interval: Duration,
+}
+
+impl Default for PollConfig {
+    fn default() -> Self {
+        Self {
+            poll_timeout_secs: POLL_TIMEOUT_SECS,
+            event_wait: EVENT_WAIT,
+            typing_interval: TYPING_INTERVAL,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct AttentionState {
+    question_pending: bool,
+    approval: bool,
+}
+
+impl AttentionState {
+    fn of(agent: &AgentInfo) -> Self {
+        Self {
+            question_pending: agent.question_pending,
+            approval: agent.state == State::Approval,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct GroupTurn {
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    idle_since: Option<Instant>,
+    last_typing_at: Option<Instant>,
+    submitted: bool,
+    seen_busy: bool,
+    replied: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PendingSend {
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    chunk: Chunk,
+    next_attempt_at: Instant,
+}
+
+enum PollEvent {
+    Updates(Vec<Value>),
+    Healthy,
+    Error(String),
+}
+
+enum ActionJob {
+    DeliverPrompt {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        binding: GroupBinding,
+        prompt_text: String,
+        target_key: String,
+        needs_resume: bool,
+        already_baselined: bool,
+    },
+}
+
+enum ActionOutcome {
+    Submitted {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        conversation_key: String,
+        agent_id: String,
+        baseline_cursor: Option<String>,
+    },
+    Rejected {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        conversation_key: String,
+        reason: String,
+    },
+    Failed {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        conversation_key: String,
+        error: String,
+    },
+    Uncertain {
+        chat_id: i64,
+        thread_id: Option<i64>,
+        message_id: i64,
+        conversation_key: String,
+    },
+}
+
+/// Entry point invoked by `vendetta-telegram-group`.
+pub fn run() -> Result<()> {
+    let explicit = config_flag(
+        "vendetta-telegram-group",
+        env!("CARGO_PKG_VERSION"),
+        "Telegram group bridge plugin; started by the notification worker",
+    );
+    vendetta_protocol::supervise()?;
+    let table = plugin_table::<Settings>(explicit.as_deref(), PLUGIN)?;
+    let settings = table
+        .settings
+        .context("plugins.telegram-group is not configured")?;
+    validate(&settings)?;
+
+    let state = StateStore::open_default()?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let token = settings.token.load(&stop)?;
+    let bot = BotClient::new(token, stop.clone())?;
+    let identity = bot.get_me()?;
+
+    let feed = Client::from_env(PLUGIN)?;
+    let actions = Client::from_env(PLUGIN)?;
+    run_loop(
+        settings,
+        state,
+        bot,
+        identity,
+        feed,
+        actions,
+        stop,
+        PollConfig::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_loop(
+    settings: Settings,
+    mut state: StateStore,
+    bot: BotClient,
+    identity: BotIdentity,
+    feed: Client,
+    actions: Client,
+    stop: Arc<AtomicBool>,
+    config: PollConfig,
+) -> Result<()> {
+    feed.subscribe(&[
+        Topic::Agents,
+        Topic::Transcripts,
+        Topic::History,
+        Topic::UiCalls,
+        Topic::Resync,
+    ])?;
+    feed.call("report_health", json!({"state": "running"}))?;
+
+    let heartbeat = Heartbeat::new("telegram-group", HEARTBEAT_LIMIT);
+    let mut tracker = BotMessageTracker::default();
+    let mut ui = UiManager::new();
+
+    let mut agents = fetch_agents(&feed)?;
+    let mut history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
+    let mut cursors: HashMap<String, String> = HashMap::new();
+    let mut attention: HashMap<String, AttentionState> = HashMap::new();
+    let mut in_flight_keys: HashSet<String> = HashSet::new();
+    let mut active_turns: HashMap<String, GroupTurn> = HashMap::new();
+    let mut outbound_queue: VecDeque<PendingSend> = VecDeque::new();
+    let mut bot_error: Option<String> = None;
+
+    let mut resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
+
+    // Baseline existing bound conversations at startup so historical messages are never replayed.
+    sync_baselines(
+        &feed,
+        &agents,
+        &resolved,
+        &in_flight_keys,
+        &mut cursors,
+        &mut attention,
+        &heartbeat,
+    );
+    ui.sync_pages(
+        &feed,
+        &UiContext {
+            bot: Some(&identity),
+            bot_error: bot_error.as_deref(),
+            settings: &settings,
+            ui_bindings: &state.data.ui_bindings,
+            agents: &agents,
+            history: &history,
+        },
+    )?;
+
+    let (poll_tx, poll_rx) = mpsc::channel::<PollEvent>();
+    let poll_bot = bot.clone_client()?;
+    let initial_offset = state.data.last_update_id.map(|id| id.saturating_add(1));
+    let poll_stop = stop.clone();
+    let poll_timeout = config.poll_timeout_secs;
+    thread::Builder::new()
+        .name("telegram-group-poll".into())
+        .spawn(move || {
+            poll_updates_loop(poll_bot, initial_offset, poll_timeout, poll_tx, poll_stop);
+        })
+        .context("Start Telegram poll thread")?;
+
+    let (action_tx, action_rx) = mpsc::channel::<ActionJob>();
+    let (outcome_tx, outcome_rx) = mpsc::channel::<ActionOutcome>();
+    let action_stop = stop.clone();
+    let action_handle = thread::Builder::new()
+        .name("telegram-group-actions".into())
+        .spawn(move || {
+            actions_worker(actions, action_rx, outcome_tx, action_stop);
+        })
+        .context("Start Telegram group actions thread")?;
+
+    let result = (|| -> Result<()> {
+        while !terminating() && !stop.load(Ordering::Relaxed) {
+            heartbeat.beat();
+            ensure!(!feed.closed(), "Control connection closed");
+
+            // 1. Process inbound Telegram updates and poll health from the poller thread.
+            while let Ok(poll_event) = poll_rx.try_recv() {
+                match poll_event {
+                    PollEvent::Healthy => {
+                        bot_error = None;
+                    }
+                    PollEvent::Error(err) => {
+                        bot_error = Some(err);
+                    }
+                    PollEvent::Updates(updates) => {
+                        bot_error = None;
+                        for update in updates {
+                            let decoded = decode_update(
+                                &update,
+                                &identity,
+                                |chat_id| find_binding(&settings, &state.data.ui_bindings, chat_id),
+                                &settings.allowed_user_ids,
+                                &tracker,
+                            );
+                            let decoded = match decoded {
+                                Ok(decoded) => decoded,
+                                Err(err) => {
+                                    eprintln!(
+                                        "vendetta-telegram-group: ignore malformed update: {err:#}"
+                                    );
+                                    continue;
+                                }
+                            };
+                            state.set_last_update_id(decoded.update_id)?;
+                            let Some(inbound) = decoded.inbound else {
+                                continue;
+                            };
+                            let Some((binding, status)) = find_binding_with_status(
+                                &settings,
+                                &state.data.ui_bindings,
+                                &resolved,
+                                inbound.chat_id,
+                            ) else {
+                                continue;
+                            };
+                            match inbound.action {
+                                InboundAction::Help => {
+                                    let uname = identity.username.as_deref().unwrap_or("bot");
+                                    let text = format!(
+                                        "Mention @{uname} or reply to one of my messages to prompt the bound agent.\nCommands: /status, /help"
+                                    );
+                                    enqueue_plain(
+                                        &mut outbound_queue,
+                                        inbound.chat_id,
+                                        inbound.thread_id,
+                                        Some(inbound.message_id),
+                                        &text,
+                                    );
+                                }
+                                InboundAction::Status => {
+                                    let msg = format_status_message(status, inbound.chat_id);
+                                    enqueue_plain(
+                                        &mut outbound_queue,
+                                        inbound.chat_id,
+                                        inbound.thread_id,
+                                        Some(inbound.message_id),
+                                        &msg,
+                                    );
+                                }
+                                InboundAction::Prompt { text } => match status {
+                                    BindingStatus::Exact(target)
+                                        if !resolved
+                                            .conflicted_keys
+                                            .contains(target.conversation_key()) =>
+                                    {
+                                        let target_key = target.conversation_key().to_owned();
+                                        let live_busy = match target {
+                                            TargetAgent::Live(agent) => {
+                                                agent_is_busy_or_waiting(agent)
+                                            }
+                                            TargetAgent::History(_) => false,
+                                        };
+                                        if active_turns.contains_key(&target_key) || live_busy {
+                                            let _ = bot.set_message_reaction(
+                                                inbound.chat_id,
+                                                inbound.message_id,
+                                                "👎",
+                                                false,
+                                            );
+                                            enqueue_plain(
+                                                &mut outbound_queue,
+                                                inbound.chat_id,
+                                                inbound.thread_id,
+                                                Some(inbound.message_id),
+                                                "Agent is busy right now; try again once it is ready.",
+                                            );
+                                        } else {
+                                            let needs_resume = !target.is_live();
+                                            let already_baselined =
+                                                cursors.contains_key(&target_key);
+                                            in_flight_keys.insert(target_key.clone());
+                                            active_turns.insert(
+                                                target_key.clone(),
+                                                GroupTurn {
+                                                    chat_id: inbound.chat_id,
+                                                    thread_id: inbound.thread_id,
+                                                    reply_to_message_id: Some(inbound.message_id),
+                                                    idle_since: None,
+                                                    last_typing_at: None,
+                                                    submitted: false,
+                                                    seen_busy: false,
+                                                    replied: false,
+                                                },
+                                            );
+                                            let _ = action_tx.send(ActionJob::DeliverPrompt {
+                                                chat_id: inbound.chat_id,
+                                                thread_id: inbound.thread_id,
+                                                message_id: inbound.message_id,
+                                                binding: binding.clone(),
+                                                prompt_text: text,
+                                                target_key,
+                                                needs_resume,
+                                                already_baselined,
+                                            });
+                                        }
+                                    }
+                                    BindingStatus::Exact(_) | BindingStatus::Conflicted(_) => {
+                                        let _ = bot.set_message_reaction(
+                                            inbound.chat_id,
+                                            inbound.message_id,
+                                            "👎",
+                                            false,
+                                        );
+                                        enqueue_plain(
+                                            &mut outbound_queue,
+                                            inbound.chat_id,
+                                            inbound.thread_id,
+                                            Some(inbound.message_id),
+                                            "This Telegram group binding conflicts with another group; resolve the conflict in Vendetta.",
+                                        );
+                                    }
+                                    BindingStatus::None => {
+                                        let _ = bot.set_message_reaction(
+                                            inbound.chat_id,
+                                            inbound.message_id,
+                                            "👎",
+                                            false,
+                                        );
+                                        enqueue_plain(
+                                            &mut outbound_queue,
+                                            inbound.chat_id,
+                                            inbound.thread_id,
+                                            Some(inbound.message_id),
+                                            "No matching agent found for this group binding.",
+                                        );
+                                    }
+                                    BindingStatus::Ambiguous(count) => {
+                                        let _ = bot.set_message_reaction(
+                                            inbound.chat_id,
+                                            inbound.message_id,
+                                            "👎",
+                                            false,
+                                        );
+                                        enqueue_plain(
+                                            &mut outbound_queue,
+                                            inbound.chat_id,
+                                            inbound.thread_id,
+                                            Some(inbound.message_id),
+                                            &format!(
+                                                "Group binding is ambiguous ({count} matching agents); narrow the title or id."
+                                            ),
+                                        );
+                                    }
+                                    BindingStatus::Invalid(err) => {
+                                        eprintln!(
+                                            "vendetta-telegram-group: invalid group binding for chat {}: {err}",
+                                            inbound.chat_id
+                                        );
+                                        let _ = bot.set_message_reaction(
+                                            inbound.chat_id,
+                                            inbound.message_id,
+                                            "👎",
+                                            false,
+                                        );
+                                        enqueue_plain(
+                                            &mut outbound_queue,
+                                            inbound.chat_id,
+                                            inbound.thread_id,
+                                            Some(inbound.message_id),
+                                            "This group binding configuration is invalid; check Vendetta settings.",
+                                        );
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Process completed prompt/resume actions.
+            while let Ok(outcome) = outcome_rx.try_recv() {
+                match outcome {
+                    ActionOutcome::Submitted {
+                        chat_id,
+                        thread_id,
+                        message_id,
+                        conversation_key,
+                        agent_id,
+                        baseline_cursor,
+                    } => {
+                        in_flight_keys.remove(&conversation_key);
+                        if let Some(cursor) = baseline_cursor {
+                            cursors.entry(conversation_key.clone()).or_insert(cursor);
+                        }
+                        let _ = bot.set_message_reaction(chat_id, message_id, "👍", false);
+                        let _ = bot.send_chat_action(chat_id, thread_id, "typing");
+                        // Refresh agents so `is_busy` / `seen_busy` reflects the post-submit state
+                        // (and newly resumed agents appear immediately for `deliver_for_conversation`).
+                        if let Ok(fresh_agents) = fetch_agents(&feed) {
+                            agents = fresh_agents;
+                            resolved = resolve_current(
+                                &settings,
+                                &state.data.ui_bindings,
+                                &agents,
+                                &history,
+                            );
+                        }
+                        let live_agent = agents
+                            .iter()
+                            .find(|a| a.conversation_key == conversation_key);
+                        let read_agent_id = live_agent
+                            .map(|a| a.id.as_str())
+                            .unwrap_or(agent_id.as_str());
+                        let is_busy = live_agent.is_some_and(agent_is_busy_or_waiting);
+                        let is_conflicted = resolved.conflicted_keys.contains(&conversation_key)
+                            || resolved.conflicted_chats.contains(&chat_id);
+                        active_turns
+                            .entry(conversation_key.clone())
+                            .and_modify(|turn| {
+                                turn.last_typing_at = Some(Instant::now());
+                                turn.idle_since = None;
+                                turn.submitted = true;
+                                if is_busy {
+                                    turn.seen_busy = true;
+                                }
+                            })
+                            .or_insert_with(|| GroupTurn {
+                                chat_id,
+                                thread_id,
+                                reply_to_message_id: Some(message_id),
+                                idle_since: None,
+                                last_typing_at: Some(Instant::now()),
+                                submitted: true,
+                                seen_busy: is_busy,
+                                replied: false,
+                            });
+                        deliver_for_conversation(
+                            &feed,
+                            &mut outbound_queue,
+                            &conversation_key,
+                            read_agent_id,
+                            is_busy,
+                            is_conflicted,
+                            &mut cursors,
+                            &mut active_turns,
+                            &heartbeat,
+                        );
+                    }
+                    ActionOutcome::Rejected {
+                        chat_id,
+                        thread_id,
+                        message_id,
+                        conversation_key,
+                        reason,
+                    } => {
+                        eprintln!(
+                            "vendetta-telegram-group: prompt rejected for chat {chat_id} ({conversation_key}): {reason}"
+                        );
+                        in_flight_keys.remove(&conversation_key);
+                        active_turns.remove(&conversation_key);
+                        let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+                        enqueue_plain(
+                            &mut outbound_queue,
+                            chat_id,
+                            thread_id,
+                            Some(message_id),
+                            "Agent could not accept the prompt right now.",
+                        );
+                    }
+                    ActionOutcome::Failed {
+                        chat_id,
+                        thread_id,
+                        message_id,
+                        conversation_key,
+                        error,
+                    } => {
+                        eprintln!(
+                            "vendetta-telegram-group: prompt delivery failed for chat {chat_id} ({conversation_key}): {error}"
+                        );
+                        in_flight_keys.remove(&conversation_key);
+                        active_turns.remove(&conversation_key);
+                        let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+                        enqueue_plain(
+                            &mut outbound_queue,
+                            chat_id,
+                            thread_id,
+                            Some(message_id),
+                            "Failed to deliver prompt to the agent.",
+                        );
+                    }
+                    ActionOutcome::Uncertain {
+                        chat_id,
+                        thread_id,
+                        message_id,
+                        conversation_key,
+                    } => {
+                        in_flight_keys.remove(&conversation_key);
+                        active_turns.remove(&conversation_key);
+                        enqueue_plain(
+                            &mut outbound_queue,
+                            chat_id,
+                            thread_id,
+                            Some(message_id),
+                            "Prompt delivery to the agent is uncertain; not retrying.",
+                        );
+                    }
+                }
+            }
+
+            // Flush any immediate responses before waiting on control-socket events.
+            drain_outbound_queue(&bot, &mut tracker, &mut outbound_queue, &heartbeat);
+
+            // 3. Wait for and drain control-socket events.
+            let mut events = Vec::new();
+            if let Some(first) = feed.next_event(config.event_wait)? {
+                events.push(first);
+                events.extend(feed.drain_events()?);
+            }
+
+            let mut refresh_agents = false;
+            let mut refresh_history = false;
+            let mut resync = false;
+            let mut transcript_processes: HashSet<String> = HashSet::new();
+            let mut ui_calls: Vec<u64> = Vec::new();
+            let mut ui_wanted: Vec<String> = Vec::new();
+
+            for event in events {
+                match event {
+                    Event::Agents => refresh_agents = true,
+                    Event::History => refresh_history = true,
+                    Event::Transcript { process_key } => {
+                        transcript_processes.insert(process_key);
+                    }
+                    Event::UiCall { call, plugin } if plugin == PLUGIN => {
+                        ui_calls.push(call);
+                    }
+                    Event::UiWanted { plugin, page } if plugin == PLUGIN => {
+                        ui_wanted.push(page);
+                    }
+                    Event::Resync => {
+                        resync = true;
+                        refresh_agents = true;
+                        refresh_history = true;
+                    }
+                    _ => {}
+                }
+            }
+
+            if refresh_agents {
+                agents = fetch_agents(&feed)?;
+            }
+            if refresh_history {
+                history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
+            }
+
+            let mut bindings_changed = false;
+            for call in ui_calls {
+                heartbeat.beat();
+                if ui.handle_call(&feed, call, &settings, &mut state, &agents, &history)? {
+                    bindings_changed = true;
+                }
+            }
+            if bindings_changed {
+                history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
+            }
+
+            for page in ui_wanted {
+                heartbeat.beat();
+                ui.handle_wanted(
+                    &feed,
+                    &page,
+                    &settings,
+                    &state.data.ui_bindings,
+                    &agents,
+                    &history,
+                )?;
+            }
+
+            if refresh_agents || refresh_history || bindings_changed {
+                resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
+            }
+
+            // Baseline any newly bound or newly started live conversations (excluding in-flight resumes).
+            sync_baselines(
+                &feed,
+                &agents,
+                &resolved,
+                &in_flight_keys,
+                &mut cursors,
+                &mut attention,
+                &heartbeat,
+            );
+
+            // Notify on transitions to question_pending or State::Approval.
+            if refresh_agents {
+                check_attention_transitions(
+                    &settings,
+                    &state.data.ui_bindings,
+                    &resolved,
+                    &active_turns,
+                    &mut outbound_queue,
+                    &mut attention,
+                );
+            }
+
+            // Read and deliver completed replies for bound agents whose transcript grew (or on resync).
+            if resync || !transcript_processes.is_empty() {
+                deliver_new_replies(
+                    &feed,
+                    &mut outbound_queue,
+                    &agents,
+                    &resolved,
+                    resync,
+                    &transcript_processes,
+                    &mut cursors,
+                    &mut active_turns,
+                    &heartbeat,
+                );
+            }
+
+            // If a submitted turn that was seen busy has returned to idle without replying yet,
+            // read its transcript once before retiring so replies written at turn end aren't missed.
+            flush_finishing_turns(
+                &feed,
+                &mut outbound_queue,
+                &resolved,
+                &mut cursors,
+                &mut active_turns,
+                &heartbeat,
+            );
+
+            // Keep typing indicator alive while a group-triggered turn is running,
+            // and retire completed turns (`replied` or `seen_busy -> idle`, else TTL if never started).
+            refresh_typing(&bot, &resolved, &mut active_turns, config.typing_interval);
+
+            // Drain outbound queue each loop tick (handling 429 retry_after backoff).
+            drain_outbound_queue(&bot, &mut tracker, &mut outbound_queue, &heartbeat);
+
+            heartbeat.beat();
+            ui.sync_pages(
+                &feed,
+                &UiContext {
+                    bot: Some(&identity),
+                    bot_error: bot_error.as_deref(),
+                    settings: &settings,
+                    ui_bindings: &state.data.ui_bindings,
+                    agents: &agents,
+                    history: &history,
+                },
+            )?;
+        }
+        Ok(())
+    })();
+
+    stop.store(true, Ordering::Release);
+    drop(action_tx);
+    let _ = action_handle.join();
+    result
+}
+
+fn poll_updates_loop(
+    bot: BotClient,
+    mut next_offset: Option<i64>,
+    timeout_secs: u64,
+    tx: mpsc::Sender<PollEvent>,
+    stop: Arc<AtomicBool>,
+) {
+    let mut had_error = false;
+    while !stop.load(Ordering::Relaxed) && !terminating() {
+        match get_updates_long_poll(&bot, next_offset, timeout_secs) {
+            Ok(updates) => {
+                if let Some(max_id) = updates.iter().filter_map(|u| u["update_id"].as_i64()).max() {
+                    next_offset = Some(max_id.saturating_add(1));
+                }
+                if !updates.is_empty() {
+                    had_error = false;
+                    if tx.send(PollEvent::Updates(updates)).is_err() {
+                        break;
+                    }
+                } else if had_error {
+                    had_error = false;
+                    if tx.send(PollEvent::Healthy).is_err() {
+                        break;
+                    }
+                }
+            }
+            Err(err) => {
+                if stop.load(Ordering::Relaxed) || terminating() {
+                    break;
+                }
+                eprintln!("vendetta-telegram-group: getUpdates error: {err:#}");
+                had_error = true;
+                let _ = tx.send(PollEvent::Error(format!("{err:#}")));
+                if vendetta_telegram_bot::api::wait_until(
+                    Instant::now() + POLL_ERROR_BACKOFF,
+                    &stop,
+                )
+                .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn actions_worker(
+    actions: Client,
+    rx: mpsc::Receiver<ActionJob>,
+    tx: mpsc::Sender<ActionOutcome>,
+    stop: Arc<AtomicBool>,
+) {
+    while let Ok(job) = rx.recv() {
+        if stop.load(Ordering::Relaxed) || terminating() {
+            break;
+        }
+        match job {
+            ActionJob::DeliverPrompt {
+                chat_id,
+                thread_id,
+                message_id,
+                binding,
+                prompt_text,
+                target_key,
+                needs_resume,
+                already_baselined,
+            } => {
+                let outcome = execute_deliver_prompt(
+                    &actions,
+                    chat_id,
+                    thread_id,
+                    message_id,
+                    &binding,
+                    &prompt_text,
+                    &target_key,
+                    needs_resume,
+                    already_baselined,
+                    &stop,
+                );
+                if tx.send(outcome).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_deliver_prompt(
+    actions: &Client,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    message_id: i64,
+    binding: &GroupBinding,
+    prompt_text: &str,
+    target_key: &str,
+    needs_resume: bool,
+    already_baselined: bool,
+    stop: &AtomicBool,
+) -> ActionOutcome {
+    let fail = |error: String| ActionOutcome::Failed {
+        chat_id,
+        thread_id,
+        message_id,
+        conversation_key: target_key.to_owned(),
+        error,
+    };
+
+    let live_agent = if needs_resume {
+        let hist = match actions.request_timeout(
+            &ListHistory {
+                limit: None,
+                conversation_key: Some(target_key.to_owned()),
+                conversation_keys: Vec::new(),
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(list) => list,
+            Err(err) => return fail(format!("{err:#}")),
+        };
+        let Some(entry) = hist
+            .entries
+            .into_iter()
+            .find(|e| e.conversation_key == target_key)
+        else {
+            return fail("Conversation is no longer available to resume".into());
+        };
+        if let Err(err) = actions.request_timeout(&ResumeAgent { id: entry.id }, RPC_TIMEOUT) {
+            return fail(format!("Could not resume agent: {err:#}"));
+        }
+        let deadline = Instant::now() + RESUME_WAIT;
+        loop {
+            if stop.load(Ordering::Relaxed) || terminating() {
+                return fail("Plugin is stopping".into());
+            }
+            match actions.request_timeout(&ListAgents {}, RPC_TIMEOUT) {
+                Ok(list) => {
+                    if let Some(found) = list
+                        .agents
+                        .into_iter()
+                        .find(|a| a.conversation_key == target_key)
+                    {
+                        break found;
+                    }
+                }
+                Err(err) => return fail(format!("{err:#}")),
+            }
+            if Instant::now() >= deadline {
+                return fail("Resumed agent did not become live in time".into());
+            }
+            thread::sleep(RESUME_POLL);
+        }
+    } else {
+        let list = match actions.request_timeout(&ListAgents {}, RPC_TIMEOUT) {
+            Ok(list) => list,
+            Err(err) => return fail(format!("{err:#}")),
+        };
+        let Some(found) = list
+            .agents
+            .into_iter()
+            .find(|a| a.conversation_key == target_key)
+        else {
+            return fail("Bound agent is no longer live".into());
+        };
+        found
+    };
+
+    let baseline_cursor = if !already_baselined {
+        match actions.request_timeout(
+            &ReadAgentMessages {
+                id: live_agent.id.clone(),
+                cursor: None,
+                since_start: false,
+                load_images: false,
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(resp) if resp.supported => Some(resp.cursor),
+            Ok(_) => None,
+            Err(err) => return fail(format!("{err:#}")),
+        }
+    } else {
+        None
+    };
+
+    // Never retry an uncertain plugin_prompt!
+    let agent_id = live_agent.id.clone();
+    match actions.request_timeout(
+        &PluginPrompt {
+            id: live_agent.id,
+            text: prompt_text.to_owned(),
+            label: binding.label.clone(),
+            require_idle: true,
+        },
+        RPC_TIMEOUT,
+    ) {
+        Ok(receipt) if receipt.submitted => ActionOutcome::Submitted {
+            chat_id,
+            thread_id,
+            message_id,
+            conversation_key: target_key.to_owned(),
+            agent_id,
+            baseline_cursor,
+        },
+        Ok(receipt) => ActionOutcome::Rejected {
+            chat_id,
+            thread_id,
+            message_id,
+            conversation_key: target_key.to_owned(),
+            reason: receipt
+                .message
+                .or(receipt.reason)
+                .unwrap_or_else(|| "rejected".into()),
+        },
+        Err(err) if uncertain(&err) => ActionOutcome::Uncertain {
+            chat_id,
+            thread_id,
+            message_id,
+            conversation_key: target_key.to_owned(),
+        },
+        Err(err) => fail(format!("{err:#}")),
+    }
+}
+
+fn all_bindings<'a>(
+    settings: &'a Settings,
+    ui_bindings: &'a [GroupBinding],
+) -> Vec<&'a GroupBinding> {
+    settings.groups.iter().chain(ui_bindings.iter()).collect()
+}
+
+fn resolve_current(
+    settings: &Settings,
+    ui_bindings: &[GroupBinding],
+    agents: &[AgentInfo],
+    history: &[HistoryListing],
+) -> ResolvedBindings {
+    let bindings = all_bindings(settings, ui_bindings);
+    resolve_all_bindings(&bindings, agents, history)
+}
+
+fn find_binding<'a>(
+    settings: &'a Settings,
+    ui_bindings: &'a [GroupBinding],
+    chat_id: i64,
+) -> Option<&'a GroupBinding> {
+    all_bindings(settings, ui_bindings)
+        .into_iter()
+        .find(|b| b.chat_id == chat_id)
+}
+
+fn find_binding_with_status<'a>(
+    settings: &'a Settings,
+    ui_bindings: &'a [GroupBinding],
+    resolved: &'a ResolvedBindings,
+    chat_id: i64,
+) -> Option<(&'a GroupBinding, &'a BindingStatus)> {
+    all_bindings(settings, ui_bindings)
+        .into_iter()
+        .zip(resolved.per_binding.iter())
+        .find(|(b, _)| b.chat_id == chat_id)
+}
+
+fn fetch_agents(client: &Client) -> Result<Vec<AgentInfo>> {
+    Ok(client.request_timeout(&ListAgents {}, RPC_TIMEOUT)?.agents)
+}
+
+fn fetch_history(
+    client: &Client,
+    settings: &Settings,
+    ui_bindings: &[GroupBinding],
+    heartbeat: &Heartbeat,
+) -> Result<Vec<HistoryListing>> {
+    heartbeat.beat();
+    let mut entries = client
+        .request_timeout(
+            &ListHistory {
+                limit: Some(HISTORY_LIMIT),
+                conversation_key: None,
+                conversation_keys: Vec::new(),
+            },
+            RPC_TIMEOUT,
+        )?
+        .entries;
+
+    let mut seen: HashSet<String> = entries.iter().map(|e| e.conversation_key.clone()).collect();
+    let missing_keys: Vec<String> = all_bindings(settings, ui_bindings)
+        .into_iter()
+        .filter(|b| b.auto_resume)
+        .filter_map(|b| b.id.as_deref())
+        .filter(|id| id.starts_with("vendetta:") && !seen.contains(*id))
+        .map(str::to_owned)
+        .collect();
+
+    if !missing_keys.is_empty() {
+        heartbeat.beat();
+        let extra = client
+            .request_timeout(
+                &ListHistory {
+                    limit: None,
+                    conversation_key: None,
+                    conversation_keys: missing_keys,
+                },
+                RPC_TIMEOUT,
+            )?
+            .entries;
+        for entry in extra {
+            heartbeat.beat();
+            if seen.insert(entry.conversation_key.clone()) {
+                entries.push(entry);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+fn sync_baselines(
+    feed: &Client,
+    agents: &[AgentInfo],
+    resolved: &ResolvedBindings,
+    in_flight_keys: &HashSet<String>,
+    cursors: &mut HashMap<String, String>,
+    attention: &mut HashMap<String, AttentionState>,
+    heartbeat: &Heartbeat,
+) {
+    let mut baseline_targets: Vec<&AgentInfo> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+
+    for status in &resolved.per_binding {
+        if let BindingStatus::Exact(TargetAgent::Live(agent)) = status
+            && !agent.conversation_key.is_empty()
+            && seen.insert(agent.conversation_key.as_str())
+        {
+            baseline_targets.push(agent);
+        }
+    }
+    for agent in agents {
+        if !agent.conversation_key.is_empty()
+            && resolved.conflicted_keys.contains(&agent.conversation_key)
+            && seen.insert(agent.conversation_key.as_str())
+        {
+            baseline_targets.push(agent);
+        }
+    }
+
+    for agent in baseline_targets {
+        heartbeat.beat();
+        let key = &agent.conversation_key;
+        attention
+            .entry(key.clone())
+            .or_insert_with(|| AttentionState::of(agent));
+        if !cursors.contains_key(key) && !in_flight_keys.contains(key) {
+            match feed.request_timeout(
+                &ReadAgentMessages {
+                    id: agent.id.clone(),
+                    cursor: None,
+                    since_start: false,
+                    load_images: false,
+                },
+                RPC_TIMEOUT,
+            ) {
+                Ok(resp) if resp.supported => {
+                    cursors.insert(key.clone(), resp.cursor);
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    eprintln!("vendetta-telegram-group: baseline read_agent_messages: {err:#}");
+                }
+            }
+        }
+    }
+}
+
+fn check_attention_transitions(
+    settings: &Settings,
+    ui_bindings: &[GroupBinding],
+    resolved: &ResolvedBindings,
+    active_turns: &HashMap<String, GroupTurn>,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    attention: &mut HashMap<String, AttentionState>,
+) {
+    let mut updated: HashMap<String, AttentionState> = HashMap::new();
+
+    for (binding, status) in all_bindings(settings, ui_bindings)
+        .into_iter()
+        .zip(resolved.per_binding.iter())
+    {
+        let BindingStatus::Exact(TargetAgent::Live(agent)) = status else {
+            continue;
+        };
+        let key = &agent.conversation_key;
+        if key.is_empty() || resolved.conflicted_keys.contains(key) {
+            continue;
+        }
+        let now = AttentionState::of(agent);
+        let prev = attention.get(key).copied().unwrap_or(now);
+        updated.insert(key.clone(), now);
+
+        let became_question = !prev.question_pending && now.question_pending;
+        let became_approval = !prev.approval && now.approval;
+        let notice = match (became_question, became_approval) {
+            (true, true) => Some("Agent is waiting for owner input/approval in Vendetta."),
+            (true, false) => Some("Agent is waiting for owner input in Vendetta."),
+            (false, true) => Some("Agent is waiting for owner approval in Vendetta."),
+            (false, false) => None,
+        };
+        if let Some(msg) = notice {
+            let thread_id = active_turns
+                .get(key)
+                .filter(|turn| turn.chat_id == binding.chat_id)
+                .and_then(|turn| turn.thread_id);
+            enqueue_plain(outbound_queue, binding.chat_id, thread_id, None, msg);
+        }
+    }
+
+    for (key, state) in updated {
+        attention.insert(key, state);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deliver_new_replies(
+    feed: &Client,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    agents: &[AgentInfo],
+    resolved: &ResolvedBindings,
+    resync: bool,
+    transcript_processes: &HashSet<String>,
+    cursors: &mut HashMap<String, String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    heartbeat: &Heartbeat,
+) {
+    let mut processed_keys: HashSet<String> = HashSet::new();
+
+    for status in &resolved.per_binding {
+        heartbeat.beat();
+        let BindingStatus::Exact(TargetAgent::Live(agent)) = status else {
+            continue;
+        };
+        if !resync && !transcript_processes.contains(&agent.process_key) {
+            continue;
+        }
+        let key = &agent.conversation_key;
+        if key.is_empty() || !processed_keys.insert(key.clone()) {
+            continue;
+        }
+        deliver_for_conversation(
+            feed,
+            outbound_queue,
+            key,
+            &agent.id,
+            agent_is_busy_or_waiting(agent),
+            resolved.conflicted_keys.contains(key),
+            cursors,
+            active_turns,
+            heartbeat,
+        );
+    }
+
+    for agent in agents {
+        heartbeat.beat();
+        let key = &agent.conversation_key;
+        if key.is_empty() || !resolved.conflicted_keys.contains(key) {
+            continue;
+        }
+        if !resync && !transcript_processes.contains(&agent.process_key) {
+            continue;
+        }
+        if !processed_keys.insert(key.clone()) {
+            continue;
+        }
+        deliver_for_conversation(
+            feed,
+            outbound_queue,
+            key,
+            &agent.id,
+            agent_is_busy_or_waiting(agent),
+            true,
+            cursors,
+            active_turns,
+            heartbeat,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn deliver_for_conversation(
+    feed: &Client,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    key: &str,
+    agent_id: &str,
+    is_busy_or_waiting: bool,
+    is_conflicted: bool,
+    cursors: &mut HashMap<String, String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    heartbeat: &Heartbeat,
+) {
+    let Some(mut cursor) = cursors.get(key).cloned() else {
+        return;
+    };
+    let mut collected = Vec::new();
+    for _ in 0..MAX_TRANSCRIPT_PAGES {
+        heartbeat.beat();
+        let resp = match feed.request_timeout(
+            &ReadAgentMessages {
+                id: agent_id.to_owned(),
+                cursor: Some(cursor.clone()),
+                since_start: false,
+                load_images: false,
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(resp) => resp,
+            Err(err) => {
+                eprintln!("vendetta-telegram-group: read_agent_messages error: {err:#}");
+                break;
+            }
+        };
+        if !resp.supported {
+            break;
+        }
+        cursor = resp.cursor;
+        if resp.reset {
+            // Cursor reset to transcript end; do not replay old entries.
+            break;
+        }
+        collected.extend(resp.messages);
+        if !resp.has_more {
+            break;
+        }
+    }
+    // Always advance the cursor so non-group owner turns or conflicted-period
+    // messages do not sit unread.
+    cursors.insert(key.to_owned(), cursor);
+
+    if is_conflicted {
+        active_turns.remove(key);
+        return;
+    }
+
+    if collected.is_empty() {
+        return;
+    }
+
+    // Only enqueue/send replies when the turn was started from a Telegram group.
+    let Some(turn) = active_turns.get_mut(key) else {
+        return;
+    };
+
+    for msg in collected {
+        heartbeat.beat();
+        let mut body = msg.text;
+        if body.trim().is_empty()
+            && let Some(reference) = msg.final_reference
+            && let Ok(full) = feed.request_timeout(&ReadFinal { reference }, RPC_TIMEOUT)
+        {
+            body = full.text;
+        }
+        if body.trim().is_empty() {
+            continue;
+        }
+        let chunks = render_markdown_default(&body);
+        if chunks.iter().any(|c| !c.text.trim().is_empty()) {
+            enqueue_chunks(
+                outbound_queue,
+                turn.chat_id,
+                turn.thread_id,
+                turn.reply_to_message_id,
+                chunks,
+            );
+            turn.reply_to_message_id = None;
+            turn.replied = true;
+        }
+    }
+
+    if !is_busy_or_waiting && turn.replied {
+        active_turns.remove(key);
+    }
+}
+
+fn enqueue_plain(
+    queue: &mut VecDeque<PendingSend>,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    text: &str,
+) {
+    let chunks = render_plain(text, MAX_UNITS);
+    enqueue_chunks(queue, chat_id, thread_id, reply_to_message_id, chunks);
+}
+
+fn enqueue_chunks(
+    queue: &mut VecDeque<PendingSend>,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    chunks: Vec<Chunk>,
+) {
+    let now = Instant::now();
+    let mut first = true;
+    for chunk in chunks {
+        if chunk.text.trim().is_empty() {
+            continue;
+        }
+        let rid = if first {
+            first = false;
+            reply_to_message_id
+        } else {
+            None
+        };
+        queue.push_back(PendingSend {
+            chat_id,
+            thread_id,
+            reply_to_message_id: rid,
+            chunk,
+            next_attempt_at: now,
+        });
+    }
+}
+
+fn drain_outbound_queue(
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    queue: &mut VecDeque<PendingSend>,
+    heartbeat: &Heartbeat,
+) {
+    drain_outbound_queue_at(bot, tracker, queue, heartbeat, Instant::now());
+}
+
+fn drain_outbound_queue_at(
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    queue: &mut VecDeque<PendingSend>,
+    heartbeat: &Heartbeat,
+    now: Instant,
+) {
+    while let Some(front) = queue.front_mut() {
+        heartbeat.beat();
+        if front.next_attempt_at > now {
+            break;
+        }
+        match send_chunk(
+            bot,
+            tracker,
+            front.chat_id,
+            front.thread_id,
+            front.reply_to_message_id,
+            &front.chunk,
+        ) {
+            Ok(_) => {
+                queue.pop_front();
+            }
+            Err(err) => {
+                if let Some(refused) = err.downcast_ref::<api::Refused>()
+                    && let Some(delay) = refused.retry_after
+                {
+                    let clamped = delay.clamp(Duration::from_secs(1), Duration::from_secs(60));
+                    front.next_attempt_at = now + clamped;
+                    eprintln!(
+                        "vendetta-telegram-group: Telegram rate limited chat {}; retrying chunk in {}s",
+                        front.chat_id,
+                        clamped.as_secs()
+                    );
+                    break;
+                }
+                eprintln!(
+                    "vendetta-telegram-group: dropping outbound chunk for chat {}: {err:#}",
+                    front.chat_id
+                );
+                queue.pop_front();
+            }
+        }
+    }
+}
+
+fn flush_finishing_turns(
+    feed: &Client,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    resolved: &ResolvedBindings,
+    cursors: &mut HashMap<String, String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    heartbeat: &Heartbeat,
+) {
+    let candidates: Vec<(String, String, bool)> = resolved
+        .per_binding
+        .iter()
+        .filter_map(|status| {
+            let BindingStatus::Exact(TargetAgent::Live(agent)) = status else {
+                return None;
+            };
+            let key = &agent.conversation_key;
+            let turn = active_turns.get(key)?;
+            if turn.submitted
+                && (turn.seen_busy || turn.replied)
+                && !agent_is_busy_or_waiting(agent)
+            {
+                Some((
+                    key.clone(),
+                    agent.id.clone(),
+                    resolved.conflicted_keys.contains(key),
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    for (key, agent_id, is_conflicted) in candidates {
+        deliver_for_conversation(
+            feed,
+            outbound_queue,
+            &key,
+            &agent_id,
+            false,
+            is_conflicted,
+            cursors,
+            active_turns,
+            heartbeat,
+        );
+    }
+}
+
+fn agent_is_busy_or_waiting(agent: &AgentInfo) -> bool {
+    agent.state == State::Running || agent.state == State::Approval || agent.question_pending
+}
+
+fn refresh_typing(
+    bot: &BotClient,
+    resolved: &ResolvedBindings,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    typing_interval: Duration,
+) {
+    refresh_typing_at(bot, resolved, active_turns, typing_interval, Instant::now());
+}
+
+fn refresh_typing_at(
+    bot: &BotClient,
+    resolved: &ResolvedBindings,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    typing_interval: Duration,
+    now: Instant,
+) {
+    let mut live_running: HashSet<String> = HashSet::new();
+    let mut live_busy_or_waiting: HashSet<String> = HashSet::new();
+    for status in &resolved.per_binding {
+        if let BindingStatus::Exact(TargetAgent::Live(agent)) = status {
+            if agent.state == State::Running {
+                live_running.insert(agent.conversation_key.clone());
+            }
+            if agent_is_busy_or_waiting(agent) {
+                live_busy_or_waiting.insert(agent.conversation_key.clone());
+            }
+        }
+    }
+
+    active_turns.retain(|key, turn| {
+        if live_busy_or_waiting.contains(key) {
+            if turn.submitted {
+                turn.seen_busy = true;
+            }
+            turn.idle_since = None;
+            return true;
+        }
+        if turn.replied || (turn.submitted && turn.seen_busy) {
+            return false;
+        }
+        let since = *turn.idle_since.get_or_insert(now);
+        now.saturating_duration_since(since) < TURN_REPLY_TTL
+    });
+
+    for (key, turn) in active_turns.iter_mut() {
+        if !live_running.contains(key) {
+            continue;
+        }
+        let due = turn
+            .last_typing_at
+            .is_none_or(|prev| now.saturating_duration_since(prev) >= typing_interval);
+        if due {
+            let _ = bot.send_chat_action(turn.chat_id, turn.thread_id, "typing");
+            turn.last_typing_at = Some(now);
+        }
+    }
+}
+
+fn format_status_message(status: &BindingStatus, chat_id: i64) -> String {
+    match status {
+        BindingStatus::Exact(target) => {
+            let title = if target.title().trim().is_empty() {
+                target.conversation_key()
+            } else {
+                target.title()
+            };
+            let project = target.project_label();
+            if project.is_empty() {
+                format!("{title}: {}", target.state_summary())
+            } else {
+                format!("{title} ({project}): {}", target.state_summary())
+            }
+        }
+        BindingStatus::None => "No matching agent found for this group binding.".to_owned(),
+        BindingStatus::Ambiguous(n) => {
+            format!("Binding is ambiguous ({n} matching agents); narrow the title or id.")
+        }
+        BindingStatus::Conflicted(_) => {
+            "Group binding conflicts with another binding; resolve the conflict in Vendetta."
+                .to_owned()
+        }
+        BindingStatus::Invalid(err) => {
+            eprintln!("vendetta-telegram-group: invalid group binding for chat {chat_id}: {err}");
+            "Invalid group binding configuration; check Vendetta settings.".to_owned()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use parking_lot::Mutex;
+    use std::{
+        io::{BufReader, Read as _, Write as _},
+        net::TcpListener,
+        os::unix::net::UnixListener,
+    };
+    use vendetta_protocol::{Frame, ProviderId, Welcome, read_frame, write_frame};
+
+    #[derive(Default)]
+    struct MockBotState {
+        updates: Vec<Value>,
+        sent_messages: Vec<Value>,
+        reactions: Vec<Value>,
+        send_scripted_errors: VecDeque<(u16, Value)>,
+        fail_get_updates_remaining: usize,
+    }
+
+    fn start_mock_bot_api(state: Arc<Mutex<MockBotState>>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let state = state.clone();
+                thread::spawn(move || {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    loop {
+                        let Ok(n) = stream.read(&mut tmp) else { return };
+                        if n == 0 {
+                            return;
+                        }
+                        buf.extend_from_slice(&tmp[..n]);
+                        if let Some(hdr_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            let headers = String::from_utf8_lossy(&buf[..hdr_end]);
+                            let content_len = headers
+                                .lines()
+                                .find_map(|line| {
+                                    let (k, v) = line.split_once(':')?;
+                                    k.eq_ignore_ascii_case("content-length")
+                                        .then(|| v.trim().parse::<usize>().ok())
+                                        .flatten()
+                                })
+                                .unwrap_or(0);
+                            if buf.len() >= hdr_end + 4 + content_len {
+                                let path = headers
+                                    .lines()
+                                    .next()
+                                    .unwrap_or("")
+                                    .split_whitespace()
+                                    .nth(1)
+                                    .unwrap_or("")
+                                    .to_owned();
+                                let method = path.rsplit('/').next().unwrap_or("");
+                                let payload: Value = serde_json::from_slice(
+                                    &buf[hdr_end + 4..hdr_end + 4 + content_len],
+                                )
+                                .unwrap_or(Value::Null);
+                                let (status, body_val) = {
+                                    let mut guard = state.lock();
+                                    match method {
+                                        "getMe" => (
+                                            200u16,
+                                            json!({"ok": true, "result": {"id": 999, "is_bot": true, "username": "grp_bot"}}),
+                                        ),
+                                        "getUpdates" => {
+                                            if guard.fail_get_updates_remaining > 0 {
+                                                guard.fail_get_updates_remaining -= 1;
+                                                (
+                                                    500u16,
+                                                    json!({"ok": false, "error_code": 500, "description": "Internal error"}),
+                                                )
+                                            } else {
+                                                let offset =
+                                                    payload["offset"].as_i64().unwrap_or(0);
+                                                let has_updates = |g: &MockBotState| {
+                                                    g.updates.iter().any(|u| {
+                                                        u["update_id"].as_i64().unwrap_or(0)
+                                                            >= offset
+                                                    })
+                                                };
+                                                if !has_updates(&guard) {
+                                                    // Throttle empty long-polls without a busy TCP loop.
+                                                    let idle_wait = parking_lot::Condvar::new();
+                                                    let _ = idle_wait.wait_for(
+                                                        &mut guard,
+                                                        Duration::from_millis(25),
+                                                    );
+                                                }
+                                                let batch: Vec<Value> = guard
+                                                    .updates
+                                                    .iter()
+                                                    .filter(|u| {
+                                                        u["update_id"].as_i64().unwrap_or(0)
+                                                            >= offset
+                                                    })
+                                                    .cloned()
+                                                    .collect();
+                                                (200u16, json!({"ok": true, "result": batch}))
+                                            }
+                                        }
+                                        "sendMessage" => {
+                                            if let Some((err_status, err_body)) =
+                                                guard.send_scripted_errors.pop_front()
+                                            {
+                                                (err_status, err_body)
+                                            } else {
+                                                let id = 800 + guard.sent_messages.len() as i64;
+                                                guard.sent_messages.push(payload.clone());
+                                                (
+                                                    200u16,
+                                                    json!({"ok": true, "result": {"message_id": id, "chat": {"id": payload["chat_id"]}}}),
+                                                )
+                                            }
+                                        }
+                                        "setMessageReaction" => {
+                                            guard.reactions.push(payload);
+                                            (200u16, json!({"ok": true, "result": true}))
+                                        }
+                                        "sendChatAction" => {
+                                            (200u16, json!({"ok": true, "result": true}))
+                                        }
+                                        _ => (200u16, json!({"ok": true, "result": true})),
+                                    }
+                                };
+                                let body = body_val.to_string();
+                                let resp = format!(
+                                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                    body.len()
+                                );
+                                let _ = stream.write_all(resp.as_bytes());
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[derive(Default)]
+    struct MockControlState {
+        agents: Vec<Value>,
+        history: Vec<Value>,
+        resume_into_agent: Option<Value>,
+        append_reply_on_prompt: Option<Value>,
+        messages: Vec<Value>,
+        cursor: usize,
+        prompts: Vec<Value>,
+        fail_prompt_uncertain: bool,
+        reject_prompt_reason: Option<String>,
+        contributions_published: bool,
+        settings_pages: Vec<Value>,
+        feed_writer: Option<Arc<Mutex<std::os::unix::net::UnixStream>>>,
+    }
+
+    fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlState>>) {
+        let listener = UnixListener::bind(sock_path).unwrap();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { break };
+                let state = state.clone();
+                thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let writer = Arc::new(Mutex::new(stream));
+                    while let Ok(Some(frame)) = read_frame(&mut reader) {
+                        let Frame::Request { id, method, params } = frame else {
+                            continue;
+                        };
+                        let reply = match method.as_str() {
+                            "hello" => Ok(serde_json::to_value(Welcome {
+                                protocol: vendetta_protocol::PROTOCOL,
+                                tmux_socket: "/tmp/tmux".into(),
+                                build: Default::default(),
+                            })
+                            .unwrap()),
+                            "subscribe" => {
+                                state.lock().feed_writer = Some(writer.clone());
+                                Ok(json!({}))
+                            }
+                            "report_health" => Ok(json!({})),
+                            "ui_set_page" => {
+                                if params["page"] == "settings" {
+                                    state.lock().settings_pages.push(params);
+                                }
+                                Ok(json!({}))
+                            }
+                            "ui_set_contributions" => {
+                                state.lock().contributions_published = true;
+                                Ok(json!({}))
+                            }
+                            "list_agents" => Ok(json!({"agents": state.lock().agents.clone()})),
+                            "list_history" => Ok(json!({"entries": state.lock().history.clone()})),
+                            "resume_agent" => {
+                                let mut guard = state.lock();
+                                if let Some(agent) = guard.resume_into_agent.take() {
+                                    guard.agents.push(agent);
+                                }
+                                Ok(json!({}))
+                            }
+                            "read_agent_messages" => {
+                                let mut guard = state.lock();
+                                if params["cursor"].is_null() {
+                                    // Baseline: skip existing historical messages!
+                                    guard.cursor = guard.messages.len();
+                                    Ok(json!({
+                                        "id": params["id"],
+                                        "cursor": guard.cursor.to_string(),
+                                        "messages": [],
+                                        "supported": true,
+                                        "has_more": false,
+                                        "reset": false,
+                                        "untrusted": true,
+                                        "local_root": null
+                                    }))
+                                } else {
+                                    let start: usize = params["cursor"]
+                                        .as_str()
+                                        .and_then(|s| s.parse().ok())
+                                        .unwrap_or(0);
+                                    let msgs = if start < guard.messages.len() {
+                                        guard.messages[start..].to_vec()
+                                    } else {
+                                        Vec::new()
+                                    };
+                                    guard.cursor = guard.messages.len();
+                                    Ok(json!({
+                                        "id": params["id"],
+                                        "cursor": guard.cursor.to_string(),
+                                        "messages": msgs,
+                                        "supported": true,
+                                        "has_more": false,
+                                        "reset": false,
+                                        "untrusted": true,
+                                        "local_root": null
+                                    }))
+                                }
+                            }
+                            "plugin_prompt" => {
+                                let mut guard = state.lock();
+                                guard.prompts.push(params.clone());
+                                if guard.fail_prompt_uncertain {
+                                    // Drop connection immediately to simulate uncertain delivery!
+                                    drop(guard);
+                                    let _ = writer.lock().shutdown(std::net::Shutdown::Both);
+                                    return;
+                                }
+                                if let Some(reason) = guard.reject_prompt_reason.take() {
+                                    Ok(json!({
+                                        "id": params["id"],
+                                        "submitted": false,
+                                        "reason": reason
+                                    }))
+                                } else {
+                                    if let Some(msg) = guard.append_reply_on_prompt.take() {
+                                        guard.messages.push(msg);
+                                    }
+                                    Ok(json!({"id": params["id"], "submitted": true}))
+                                }
+                            }
+                            _ => Ok(json!({})),
+                        };
+                        let mut writer_guard = writer.lock();
+                        if write_frame(&mut *writer_guard, &Frame::response(id, reply, "too_large"))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    fn sample_agent(state: &str, question_pending: bool) -> Value {
+        json!({
+            "id": "ag-1",
+            "provider": ProviderId::new("codex").unwrap(),
+            "session_id": "s1",
+            "title": "backend-api",
+            "state": state,
+            "pid": 123,
+            "process_key": "proc-1",
+            "project": "vendetta",
+            "project_id": "p1",
+            "project_name": "Vendetta",
+            "cwd": "/tmp",
+            "conversation_key": "conv-1",
+            "question_pending": question_pending
+        })
+    }
+
+    #[test]
+    fn loopback_end_to_end_baselines_history_prompts_agent_and_delivers_reply() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("ctrl.sock");
+        let ctrl_state = Arc::new(Mutex::new(MockControlState {
+            agents: vec![sample_agent("input", false)],
+            // Historical message present BEFORE startup must NEVER be replayed.
+            messages: vec![
+                json!({"id": "old-1", "text": "historical secret", "schedule_run": null}),
+            ],
+            ..Default::default()
+        }));
+        start_mock_control(&sock, ctrl_state.clone());
+
+        let bot_state = Arc::new(Mutex::new(MockBotState::default()));
+        let api_base = start_mock_bot_api(bot_state.clone());
+        let token = format!("999:{}", "x".repeat(35));
+        let stop = Arc::new(AtomicBool::new(false));
+        let bot = BotClient::for_test(&token, &api_base, stop.clone()).unwrap();
+        let identity = bot.get_me().unwrap();
+
+        let settings: Settings = serde_json::from_value(json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{
+                "chat_id": -1001,
+                "project": "vendetta",
+                "title": "^backend-api$",
+                "label": "tg-group"
+            }]
+        }))
+        .unwrap();
+        let store = StateStore::open_in(tmp.path().join("state")).unwrap();
+        let feed = Client::connect(&sock, PLUGIN).unwrap();
+        let actions = Client::connect(&sock, PLUGIN).unwrap();
+
+        let stop_loop = stop.clone();
+        let handle = thread::spawn(move || {
+            run_loop(
+                settings,
+                store,
+                bot,
+                identity,
+                feed,
+                actions,
+                stop_loop,
+                PollConfig {
+                    poll_timeout_secs: 0,
+                    event_wait: Duration::from_millis(20),
+                    typing_interval: Duration::from_secs(60),
+                },
+            )
+        });
+
+        // Wait for startup baseline and initial UI publish, then confirm no historical message replayed.
+        let baseline_deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < baseline_deadline && !ctrl_state.lock().contributions_published {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ctrl_state.lock().contributions_published);
+        assert!(bot_state.lock().sent_messages.is_empty());
+
+        // Inject /status and a @grp_bot prompt update.
+        {
+            let mut b = bot_state.lock();
+            b.updates.push(json!({
+                "update_id": 1,
+                "message": {
+                    "message_id": 10,
+                    "from": {"id": 42, "is_bot": false, "username": "alice"},
+                    "chat": {"id": -1001, "type": "supergroup"},
+                    "date": 1700000000,
+                    "text": "/status@grp_bot",
+                    "entities": [{"type": "bot_command", "offset": 0, "length": 15}]
+                }
+            }));
+            b.updates.push(json!({
+                "update_id": 2,
+                "message": {
+                    "message_id": 11,
+                    "from": {"id": 42, "is_bot": false, "username": "alice"},
+                    "chat": {"id": -1001, "type": "supergroup"},
+                    "date": 1700000001,
+                    "text": "@grp_bot run checks",
+                    "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                }
+            }));
+        }
+
+        // Wait for plugin_prompt to be received by mock control.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && ctrl_state.lock().prompts.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let prompts = ctrl_state.lock().prompts.clone();
+        assert_eq!(prompts.len(), 1);
+        assert_eq!(prompts[0]["text"], "[Telegram @alice]: run checks");
+        assert_eq!(prompts[0]["label"], "tg-group");
+        assert_eq!(prompts[0]["require_idle"], true);
+
+        // Push a new completed agent message and Transcript event.
+        {
+            let mut c = ctrl_state.lock();
+            c.messages
+                .push(json!({"id": "m2", "text": "**All tests passed**", "schedule_run": null}));
+            if let Some(writer) = c.feed_writer.clone() {
+                drop(c);
+                let mut guard = writer.lock();
+                let _ = write_frame(
+                    &mut *guard,
+                    &Frame::Event {
+                        seq: 1,
+                        event: Event::Transcript {
+                            process_key: "proc-1".into(),
+                        },
+                    },
+                );
+            }
+        }
+
+        // Push Agents transition to question_pending = true.
+        {
+            let mut c = ctrl_state.lock();
+            c.agents = vec![sample_agent("input", true)];
+            if let Some(writer) = c.feed_writer.clone() {
+                drop(c);
+                let mut guard = writer.lock();
+                let _ = write_frame(
+                    &mut *guard,
+                    &Frame::Event {
+                        seq: 2,
+                        event: Event::Agents,
+                    },
+                );
+            }
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && bot_state.lock().sent_messages.len() < 3 {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        stop.store(true, Ordering::Release);
+        handle.join().unwrap().unwrap();
+
+        let sent = bot_state.lock().sent_messages.clone();
+        assert!(sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("backend-api") && t.contains("ready"))
+        }));
+        let reply = sent
+            .iter()
+            .find(|m| m["text"] == "All tests passed")
+            .expect("missing agent reply");
+        assert_eq!(reply["reply_to_message_id"], 11);
+        assert!(reply.get("entities").is_some());
+        assert!(
+            sent.iter()
+                .any(|m| m["text"] == "Agent is waiting for owner input in Vendetta.")
+        );
+        assert!(
+            bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| { r["message_id"] == 11 && r["reaction"][0]["emoji"] == "👍" })
+        );
+    }
+
+    #[test]
+    fn uncertain_plugin_prompt_is_never_retried() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("ctrl.sock");
+        let ctrl_state = Arc::new(Mutex::new(MockControlState {
+            agents: vec![sample_agent("input", false)],
+            fail_prompt_uncertain: true,
+            ..Default::default()
+        }));
+        start_mock_control(&sock, ctrl_state.clone());
+
+        let bot_state = Arc::new(Mutex::new(MockBotState {
+            updates: vec![json!({
+                "update_id": 1,
+                "message": {
+                    "message_id": 20,
+                    "from": {"id": 42, "is_bot": false, "username": "alice"},
+                    "chat": {"id": -1001, "type": "supergroup"},
+                    "date": 1700000000,
+                    "text": "@grp_bot deploy",
+                    "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                }
+            })],
+            ..Default::default()
+        }));
+        let api_base = start_mock_bot_api(bot_state.clone());
+        let token = format!("999:{}", "x".repeat(35));
+        let stop = Arc::new(AtomicBool::new(false));
+        let bot = BotClient::for_test(&token, &api_base, stop.clone()).unwrap();
+        let identity = bot.get_me().unwrap();
+
+        let settings: Settings = serde_json::from_value(json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }))
+        .unwrap();
+        let store = StateStore::open_in(tmp.path().join("state")).unwrap();
+        let feed = Client::connect(&sock, PLUGIN).unwrap();
+        let actions = Client::connect(&sock, PLUGIN).unwrap();
+
+        let stop_loop = stop.clone();
+        let handle = thread::spawn(move || {
+            run_loop(
+                settings,
+                store,
+                bot,
+                identity,
+                feed,
+                actions,
+                stop_loop,
+                PollConfig {
+                    poll_timeout_secs: 0,
+                    event_wait: Duration::from_millis(20),
+                    typing_interval: Duration::from_secs(60),
+                },
+            )
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        stop.store(true, Ordering::Release);
+        handle.join().unwrap().unwrap();
+
+        // Exactly 1 plugin_prompt attempt, never retried.
+        assert_eq!(ctrl_state.lock().prompts.len(), 1);
+        assert!(bot_state.lock().sent_messages.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("uncertain") && t.contains("not retrying"))
+        }));
+    }
+
+    struct TestHarness {
+        _tmp: tempfile::TempDir,
+        ctrl_state: Arc<Mutex<MockControlState>>,
+        bot_state: Arc<Mutex<MockBotState>>,
+        stop: Arc<AtomicBool>,
+        handle: Option<thread::JoinHandle<Result<()>>>,
+    }
+
+    impl TestHarness {
+        fn start(ctrl_init: MockControlState, bot_init: MockBotState, settings_val: Value) -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let sock = tmp.path().join("ctrl.sock");
+            let ctrl_state = Arc::new(Mutex::new(ctrl_init));
+            start_mock_control(&sock, ctrl_state.clone());
+
+            let bot_state = Arc::new(Mutex::new(bot_init));
+            let api_base = start_mock_bot_api(bot_state.clone());
+            let token = format!("999:{}", "x".repeat(35));
+            let stop = Arc::new(AtomicBool::new(false));
+            let bot = BotClient::for_test(&token, &api_base, stop.clone()).unwrap();
+            let identity = bot.get_me().unwrap();
+
+            let settings: Settings = serde_json::from_value(settings_val).unwrap();
+            let store = StateStore::open_in(tmp.path().join("state")).unwrap();
+            let feed = Client::connect(&sock, PLUGIN).unwrap();
+            let actions = Client::connect(&sock, PLUGIN).unwrap();
+
+            let stop_loop = stop.clone();
+            let handle = thread::spawn(move || {
+                run_loop(
+                    settings,
+                    store,
+                    bot,
+                    identity,
+                    feed,
+                    actions,
+                    stop_loop,
+                    PollConfig {
+                        poll_timeout_secs: 0,
+                        event_wait: Duration::from_millis(20),
+                        typing_interval: Duration::from_secs(60),
+                    },
+                )
+            });
+
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < deadline && !ctrl_state.lock().contributions_published {
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert!(ctrl_state.lock().contributions_published);
+
+            Self {
+                _tmp: tmp,
+                ctrl_state,
+                bot_state,
+                stop,
+                handle: Some(handle),
+            }
+        }
+
+        fn emit_event(&self, seq: u64, event: Event) {
+            let writer = self.ctrl_state.lock().feed_writer.clone();
+            if let Some(writer) = writer {
+                let mut guard = writer.lock();
+                let _ = write_frame(&mut *guard, &Frame::Event { seq, event });
+            }
+        }
+
+        fn finish(mut self) {
+            self.stop.store(true, Ordering::Release);
+            if let Some(handle) = self.handle.take() {
+                handle.join().unwrap().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn owner_prompted_turn_does_not_leak_to_group_while_group_turn_posts() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState::default(),
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        // Owner prompts the agent directly: Transcript grows without any active group turn.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.messages.push(json!({
+                "id": "m-owner",
+                "text": "owner-only secret reply",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(
+            1,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+
+        // Wait for cursor to advance past m-owner (cursor == 2).
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(harness.ctrl_state.lock().cursor, 2);
+        assert!(harness.bot_state.lock().sent_messages.is_empty());
+
+        // Now a group user sends a prompt and receives a group reply.
+        harness.bot_state.lock().updates.push(json!({
+            "update_id": 1,
+            "message": {
+                "message_id": 15,
+                "from": {"id": 42, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup"},
+                "date": 1700000001,
+                "text": "@grp_bot summarize",
+                "entities": [{"type": "mention", "offset": 0, "length": 8}]
+            }
+        }));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 15 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.messages.push(json!({
+                "id": "m-group",
+                "text": "group-visible reply",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(
+            2,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["text"], "group-visible reply");
+        assert!(!sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("owner-only") || t.contains("preexisting"))
+        }));
+    }
+
+    #[test]
+    fn forum_thread_id_preserved_across_multiple_replies_in_one_turn() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 11,
+                        "message_thread_id": 77,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot multi",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 11 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // First reply while agent is State::Running.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("running", false)];
+            c.messages
+                .push(json!({"id": "m1", "text": "part one", "schedule_run": null}));
+        }
+        harness.emit_event(1, Event::Agents);
+        harness.emit_event(
+            2,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Second reply in the same turn, finishing into State::Input.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("input", false)];
+            c.messages
+                .push(json!({"id": "m2", "text": "part two", "schedule_run": null}));
+        }
+        harness.emit_event(3, Event::Agents);
+        harness.emit_event(
+            4,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.len() < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["text"], "part one");
+        assert_eq!(sent[0]["message_thread_id"], 77);
+        assert_eq!(sent[0]["reply_to_message_id"], 11);
+
+        assert_eq!(sent[1]["text"], "part two");
+        assert_eq!(sent[1]["message_thread_id"], 77);
+        assert!(sent[1].get("reply_to_message_id").is_none());
+    }
+
+    #[test]
+    fn conflicted_groups_refuse_prompt_and_reply_delivery() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 30,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot run",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [
+                    {"chat_id": -1001, "title": "^backend-api$"},
+                    {"chat_id": -1002, "project": "vendetta", "title": "^backend-"}
+                ]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Also emit a transcript message while conflicted: cursor advances, no reply posted.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.messages
+                .push(json!({"id": "m-conf", "text": "must not deliver", "schedule_run": null}));
+        }
+        harness.emit_event(
+            1,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 1 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let reactions = harness.bot_state.lock().reactions.clone();
+        harness.finish();
+
+        assert!(
+            prompts.is_empty(),
+            "conflicted group must not submit prompts"
+        );
+        assert!(
+            reactions
+                .iter()
+                .any(|r| r["message_id"] == 30 && r["reaction"][0]["emoji"] == "👎")
+        );
+        assert!(
+            sent.iter()
+                .any(|m| { m["text"].as_str().is_some_and(|t| t.contains("conflict")) })
+        );
+        assert!(!sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("must not deliver"))
+        }));
+    }
+
+    #[test]
+    fn outbound_queue_retries_429_without_losing_tail_chunks_and_drops_uncertain() {
+        let bot_state = Arc::new(Mutex::new(MockBotState {
+            // Two consecutive 429s cause BotClient::request to return Refused { retry_after: Some(1s) }.
+            send_scripted_errors: VecDeque::from([
+                (
+                    429,
+                    json!({
+                        "ok": false,
+                        "error_code": 429,
+                        "description": "Too Many Requests",
+                        "parameters": {"retry_after": 1}
+                    }),
+                ),
+                (
+                    429,
+                    json!({
+                        "ok": false,
+                        "error_code": 429,
+                        "description": "Too Many Requests",
+                        "parameters": {"retry_after": 1}
+                    }),
+                ),
+            ]),
+            ..Default::default()
+        }));
+        let api_base = start_mock_bot_api(bot_state.clone());
+        let token = format!("999:{}", "x".repeat(35));
+        let stop = Arc::new(AtomicBool::new(false));
+        let bot = BotClient::for_test(&token, &api_base, stop.clone()).unwrap();
+        let mut tracker = BotMessageTracker::default();
+        let heartbeat = Heartbeat::new("tg-group-test", Duration::from_secs(60));
+        let mut queue: VecDeque<PendingSend> = VecDeque::new();
+
+        // Two chunks: head + tail.
+        let long_text = format!("{}\n\n{}", "A".repeat(3500), "B".repeat(1200));
+        enqueue_plain(&mut queue, -1001, Some(55), Some(12), &long_text);
+        assert_eq!(queue.len(), 2);
+
+        let t0 = queue.front().unwrap().next_attempt_at;
+        // First drain hits 429 -> chunk 1 stays at front with next_attempt_at > t0, chunk 2 preserved.
+        drain_outbound_queue_at(&bot, &mut tracker, &mut queue, &heartbeat, t0);
+        assert_eq!(queue.len(), 2);
+        assert!(queue.front().unwrap().next_attempt_at >= t0 + Duration::from_secs(1));
+        assert!(bot_state.lock().sent_messages.is_empty());
+
+        // Before retry_after elapses, drain skips without calling Telegram again.
+        drain_outbound_queue_at(
+            &bot,
+            &mut tracker,
+            &mut queue,
+            &heartbeat,
+            t0 + Duration::from_millis(500),
+        );
+        assert_eq!(queue.len(), 2);
+        assert!(bot_state.lock().sent_messages.is_empty());
+
+        // After retry_after elapses, both chunks deliver in order.
+        drain_outbound_queue_at(
+            &bot,
+            &mut tracker,
+            &mut queue,
+            &heartbeat,
+            t0 + Duration::from_millis(1100),
+        );
+        assert!(queue.is_empty());
+        let sent = bot_state.lock().sent_messages.clone();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["reply_to_message_id"], 12);
+        assert_eq!(sent[0]["message_thread_id"], 55);
+        assert!(sent[1].get("reply_to_message_id").is_none());
+        assert_eq!(sent[1]["message_thread_id"], 55);
+
+        // Permanent 400 and uncertain 500 errors are dropped immediately, never replayed.
+        bot_state.lock().send_scripted_errors.push_back((
+            400,
+            json!({"ok": false, "error_code": 400, "description": "Bad Request: chat not found"}),
+        ));
+        bot_state.lock().send_scripted_errors.push_back((
+            500,
+            json!({"ok": false, "error_code": 500, "description": "Internal server error"}),
+        ));
+        enqueue_plain(&mut queue, -1001, None, None, "permanent fail");
+        enqueue_plain(&mut queue, -1001, None, None, "uncertain fail");
+        drain_outbound_queue(&bot, &mut tracker, &mut queue, &heartbeat);
+        assert!(queue.is_empty());
+        assert_eq!(bot_state.lock().sent_messages.len(), 2);
+    }
+
+    #[test]
+    fn immediate_read_after_submitted_delivers_fast_post_resume_reply() {
+        let history_entry = serde_json::to_value(HistoryListing {
+            entry: vendetta_protocol::history::Entry {
+                boot: "b".into(),
+                server: String::new(),
+                managed: true,
+                pane: String::new(),
+                tmux_session: String::new(),
+                provider: "codex".into(),
+                pid: 10,
+                process_start: "9".into(),
+                session_id: "s1".into(),
+                cwd: "/tmp".into(),
+                session_file: String::new(),
+                session_profile_id: None,
+                exited: true,
+                state: State::Idle,
+                activity: None,
+                detail: String::new(),
+                background: Vec::new(),
+                updated_ms: 100,
+                title: "backend-api".into(),
+                project: "vendetta".into(),
+                tab: String::new(),
+            },
+            id: "ag-1".into(),
+            project_id: "p1".into(),
+            project_name: Some("Vendetta".into()),
+            checkout: None,
+            branch: None,
+            exited: true,
+            starting: false,
+            resumed: false,
+            named: true,
+            conversation_key: "conv-1".into(),
+            process_key: "proc-1".into(),
+            master: false,
+            manager: false,
+            managers: Vec::new(),
+            muted: false,
+            kept: false,
+            team_working: false,
+            ephemeral: false,
+            deletes_ms: None,
+            created_ms: None,
+            declared: None,
+            annotations: Default::default(),
+            picture: None,
+            sandbox: None,
+            worker: None,
+            shared: None,
+        })
+        .unwrap();
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: Vec::new(),
+                history: vec![history_entry],
+                resume_into_agent: Some(sample_agent("input", false)),
+                // Appends reply immediately inside plugin_prompt WITHOUT emitting Event::Transcript!
+                append_reply_on_prompt: Some(
+                    json!({"id": "m-fast", "text": "fast post-resume reply", "schedule_run": null}),
+                ),
+                messages: vec![json!({"id": "old-0", "text": "old", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 44,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot wake up",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["text"], "fast post-resume reply");
+        assert_eq!(sent[0]["reply_to_message_id"], 44);
+    }
+
+    #[test]
+    fn approval_notice_and_bot_error_propagation_in_settings_ui() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                ..Default::default()
+            },
+            MockBotState {
+                fail_get_updates_remaining: 1,
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        // Wait until Settings page publishes a `bot-error` notice from poll_updates_loop.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .ctrl_state
+                .lock()
+                .settings_pages
+                .iter()
+                .any(|p| p["nodes"].get("bot-error").is_some())
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            harness
+                .ctrl_state
+                .lock()
+                .settings_pages
+                .iter()
+                .any(|p| p["nodes"].get("bot-error").is_some())
+        );
+
+        // After POLL_ERROR_BACKOFF (2s), next getUpdates succeeds and clears `bot-error`.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline
+            && !harness
+                .ctrl_state
+                .lock()
+                .settings_pages
+                .last()
+                .is_some_and(|p| {
+                    p["nodes"].get("bot-error").is_none()
+                        && p["nodes"]["head"]["subtitle"]
+                            .as_str()
+                            .is_some_and(|s| s.contains("Bot @grp_bot"))
+                })
+        {
+            thread::sleep(Duration::from_millis(25));
+        }
+        let last_page = harness
+            .ctrl_state
+            .lock()
+            .settings_pages
+            .last()
+            .unwrap()
+            .clone();
+        assert!(last_page["nodes"].get("bot-error").is_none());
+
+        // Transition agent to State::Approval and verify approval notice is sent.
+        harness.ctrl_state.lock().agents = vec![sample_agent("approval", false)];
+        harness.emit_event(1, Event::Agents);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert!(
+            sent.iter()
+                .any(|m| m["text"] == "Agent is waiting for owner approval in Vendetta.")
+        );
+    }
+
+    #[test]
+    fn active_turn_survives_turn_reply_ttl_while_busy_and_expires_once_idle() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sock = tmp.path().join("ctrl.sock");
+        let ctrl_state = Arc::new(Mutex::new(MockControlState {
+            agents: vec![sample_agent("running", false)],
+            messages: vec![
+                json!({"id": "m-long", "text": "long-running reply", "schedule_run": null}),
+            ],
+            ..Default::default()
+        }));
+        start_mock_control(&sock, ctrl_state);
+        let feed = Client::connect(&sock, PLUGIN).unwrap();
+
+        let bot_state = Arc::new(Mutex::new(MockBotState::default()));
+        let api_base = start_mock_bot_api(bot_state);
+        let token = format!("999:{}", "x".repeat(35));
+        let stop = Arc::new(AtomicBool::new(false));
+        let bot = BotClient::for_test(&token, &api_base, stop).unwrap();
+        let heartbeat = Heartbeat::new("tg-group-ttl-test", Duration::from_secs(60));
+
+        let binding: GroupBinding = serde_json::from_value(json!({
+            "chat_id": -1001,
+            "title": "^backend-api$"
+        }))
+        .unwrap();
+        let bindings = vec![&binding];
+        let agent_running: AgentInfo =
+            serde_json::from_value(sample_agent("running", false)).unwrap();
+        let agent_approval: AgentInfo =
+            serde_json::from_value(sample_agent("approval", false)).unwrap();
+        let agent_question: AgentInfo =
+            serde_json::from_value(sample_agent("input", true)).unwrap();
+        let agent_idle: AgentInfo = serde_json::from_value(sample_agent("input", false)).unwrap();
+
+        let resolved_running = resolve_all_bindings(&bindings, &[agent_running], &[]);
+        let resolved_approval = resolve_all_bindings(&bindings, &[agent_approval], &[]);
+        let resolved_question = resolve_all_bindings(&bindings, &[agent_question], &[]);
+        let resolved_idle = resolve_all_bindings(&bindings, &[agent_idle], &[]);
+
+        let t0 = Instant::now();
+        let mut active_turns = HashMap::new();
+        active_turns.insert(
+            "conv-1".to_owned(),
+            GroupTurn {
+                chat_id: -1001,
+                thread_id: Some(77),
+                reply_to_message_id: Some(11),
+                idle_since: None,
+                last_typing_at: None,
+                submitted: true,
+                seen_busy: false,
+                replied: false,
+            },
+        );
+
+        // Well past TURN_REPLY_TTL from started_at while State::Running -> turn stays active.
+        let t1 = t0 + TURN_REPLY_TTL + Duration::from_secs(120);
+        refresh_typing_at(
+            &bot,
+            &resolved_running,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            t1,
+        );
+        assert!(active_turns.contains_key("conv-1"));
+        assert_eq!(active_turns["conv-1"].idle_since, None);
+
+        // Also stays active while waiting on State::Approval and question_pending.
+        let t2 = t1 + TURN_REPLY_TTL + Duration::from_secs(120);
+        refresh_typing_at(
+            &bot,
+            &resolved_approval,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            t2,
+        );
+        assert!(active_turns.contains_key("conv-1"));
+        assert_eq!(active_turns["conv-1"].idle_since, None);
+
+        let t3 = t2 + TURN_REPLY_TTL + Duration::from_secs(120);
+        refresh_typing_at(
+            &bot,
+            &resolved_question,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            t3,
+        );
+        assert!(active_turns.contains_key("conv-1"));
+        assert_eq!(active_turns["conv-1"].idle_since, None);
+
+        // Completing the long-running turn still delivers the reply to the group.
+        let mut cursors = HashMap::from([("conv-1".to_owned(), "0".to_owned())]);
+        let mut outbound_queue = VecDeque::new();
+        deliver_for_conversation(
+            &feed,
+            &mut outbound_queue,
+            "conv-1",
+            "ag-1",
+            false,
+            false,
+            &mut cursors,
+            &mut active_turns,
+            &heartbeat,
+        );
+        assert_eq!(outbound_queue.len(), 1);
+        assert_eq!(outbound_queue[0].chunk.text, "long-running reply");
+        assert_eq!(outbound_queue[0].thread_id, Some(77));
+        assert_eq!(outbound_queue[0].reply_to_message_id, Some(11));
+        assert!(!active_turns.contains_key("conv-1"));
+
+        // A submitted turn that has not been seen busy uses TURN_REPLY_TTL while idle.
+        active_turns.insert(
+            "conv-1".to_owned(),
+            GroupTurn {
+                chat_id: -1001,
+                thread_id: None,
+                reply_to_message_id: Some(12),
+                idle_since: None,
+                last_typing_at: None,
+                submitted: true,
+                seen_busy: false,
+                replied: false,
+            },
+        );
+        refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t3);
+        assert_eq!(active_turns["conv-1"].idle_since, Some(t3));
+
+        let t4 = t3 + TURN_REPLY_TTL - Duration::from_secs(5);
+        refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t4);
+        assert!(active_turns.contains_key("conv-1"));
+
+        refresh_typing_at(
+            &bot,
+            &resolved_idle,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            t3 + TURN_REPLY_TTL,
+        );
+        assert!(!active_turns.contains_key("conv-1"));
+
+        // Once seen busy after Submitted, returning to idle retires the turn immediately even without a reply.
+        active_turns.insert(
+            "conv-1".to_owned(),
+            GroupTurn {
+                chat_id: -1001,
+                thread_id: None,
+                reply_to_message_id: Some(13),
+                idle_since: None,
+                last_typing_at: None,
+                submitted: true,
+                seen_busy: false,
+                replied: false,
+            },
+        );
+        refresh_typing_at(
+            &bot,
+            &resolved_running,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            t4,
+        );
+        assert!(active_turns["conv-1"].seen_busy);
+        assert_eq!(active_turns["conv-1"].idle_since, None);
+
+        let t5 = t4 + Duration::from_secs(1);
+        refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t5);
+        assert!(!active_turns.contains_key("conv-1"));
+    }
+
+    #[test]
+    fn empty_group_turn_retires_immediately_and_does_not_leak_subsequent_owner_reply() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 60,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot run silent task",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Agent runs the group turn (`Running`), then finishes (`Input`) with NO text reply.
+        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(1, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(2, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Next, owner sends a private prompt and agent replies; it must NOT leak to the group,
+        // and a follow-up group prompt must NOT be blocked as busy.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.messages.push(json!({
+                "id": "m-owner",
+                "text": "private owner answer",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(
+            3,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        harness.bot_state.lock().updates.push(json!({
+            "update_id": 2,
+            "message": {
+                "message_id": 61,
+                "from": {"id": 42, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup"},
+                "date": 1700000005,
+                "text": "@grp_bot follow-up question",
+                "entities": [{"type": "mention", "offset": 0, "length": 8}]
+            }
+        }));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().prompts.len() < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(prompts.len(), 2, "second group prompt must not be blocked");
+        assert!(!sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("private owner answer"))
+        }));
+    }
+
+    #[test]
+    fn busy_agent_refuses_group_prompt_and_prevents_owner_turn_leak() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("running", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 50,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot interfere",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Owner's running turn completes and writes a reply: it must NOT leak to the group.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("input", false)];
+            c.messages.push(json!({
+                "id": "m-owner",
+                "text": "owner-only secret reply",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(1, Event::Agents);
+        harness.emit_event(
+            2,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let reactions = harness.bot_state.lock().reactions.clone();
+        let cursor = harness.ctrl_state.lock().cursor;
+        harness.finish();
+
+        assert!(
+            prompts.is_empty(),
+            "busy agent must not receive PluginPrompt"
+        );
+        assert!(
+            reactions
+                .iter()
+                .any(|r| r["message_id"] == 50 && r["reaction"][0]["emoji"] == "👎")
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0]["text"],
+            "Agent is busy right now; try again once it is ready."
+        );
+        assert_eq!(cursor, 2);
+        assert!(!sent.iter().any(|m| {
+            m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("owner-only secret reply"))
+        }));
+    }
+
+    #[test]
+    fn rejected_require_idle_prompt_clears_turn_and_prevents_owner_leak() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                reject_prompt_reason: Some("busy".into()),
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 60,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot race",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Owner's concurrent turn writes a reply; since PluginPrompt rejected, active_turns is clear.
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.messages.push(json!({
+                "id": "m-owner",
+                "text": "owner-only after race",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(
+            1,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let reactions = harness.bot_state.lock().reactions.clone();
+        harness.finish();
+
+        assert_eq!(prompts.len(), 1);
+        assert_eq!(prompts[0]["require_idle"], true);
+        assert!(
+            reactions
+                .iter()
+                .any(|r| r["message_id"] == 60 && r["reaction"][0]["emoji"] == "👎")
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0]["text"],
+            "Agent could not accept the prompt right now."
+        );
+    }
+}

@@ -1,6 +1,10 @@
 use super::*;
 use base64::Engine;
-use std::{collections::VecDeque, sync::mpsc};
+use std::{
+    collections::VecDeque,
+    sync::{atomic::Ordering, mpsc},
+    time::Duration,
+};
 use vendetta_chat_router::testing::*;
 
 #[test]
@@ -72,7 +76,7 @@ fn input_acknowledgement_rejects_failures_without_retry() {
         ] {
             let server = Server::new(vec![identity(), reply]);
             let mut bot = server.connect(Arc::new(AtomicBool::new(false)));
-            bot.request_timeout = Duration::from_millis(500);
+            bot.client.request_timeout = Duration::from_millis(500);
             let error = bot
                 .acknowledge_input(&destination(), "8", outcome)
                 .unwrap_err();
@@ -1009,7 +1013,7 @@ fn stalled_http_response_obeys_total_deadline() {
     };
     let server = Server::new(vec![identity(), reply]);
     let mut bot = server.connect(Arc::new(AtomicBool::new(false)));
-    bot.request_timeout = Duration::from_millis(500);
+    bot.client.request_timeout = Duration::from_millis(500);
     let rendered = bot.render("message", Format::Plain).unwrap().remove(0);
     let start = Instant::now();
     assert!(bot.send(&destination(), &rendered).is_err());
@@ -1978,7 +1982,7 @@ fn voice_download_never_retries_or_exposes_private_errors() {
     ] {
         let server = Server::new(vec![identity(), file_reply(voice_file_info()), reply]);
         let mut bot = server.connect(Arc::new(AtomicBool::new(false)));
-        bot.request_timeout = Duration::from_millis(500);
+        bot.client.request_timeout = Duration::from_millis(500);
         let start = Instant::now();
         let error = format!("{:#}", bot.download_voice(&voice()).err().unwrap());
         assert!(
@@ -2310,7 +2314,7 @@ fn download_redirects_errors_and_deadlines_never_leak_credentials() {
             reply,
         ]);
         let mut bot = server.connect(Arc::new(AtomicBool::new(false)));
-        bot.request_timeout = Duration::from_millis(500);
+        bot.client.request_timeout = Duration::from_millis(500);
         let start = Instant::now();
         let error = format!("{:#}", bot.download(&photo()).err().unwrap());
         assert!(

@@ -19,20 +19,19 @@ test = false
 anyhow.workspace = true
 base64.workspace = true
 chrono.workspace = true
-pulldown-cmark.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ureq.workspace = true
 vendetta-chat-router = { path = "../../crates/chat-router" }
 vendetta-credentials = { path = "../../crates/credentials" }
-vendetta-http = { path = "../../crates/http" }
 vendetta-media = { path = "../../crates/media" }
 vendetta-protocol = { path = "../../crates/protocol" }
+vendetta-telegram-bot = { path = "../../crates/telegram" }
 vendetta-transcription = { path = "../../crates/transcription" }
 
 [dev-dependencies]
 vendetta-chat-router = { path = "../../crates/chat-router", features = ["testing"] }
+vendetta-telegram-bot = { path = "../../crates/telegram", features = ["testing"] }
 image-webp.workspace = true
 png.workspace = true
 parking_lot.workspace = true
