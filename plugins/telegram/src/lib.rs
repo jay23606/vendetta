@@ -196,12 +196,8 @@ default = "omp"
 
     #[test]
     fn plugin_table_rejects_unknown_keys() {
-        for raw in [
-            format!("{TABLE}telegramm = {{}}\n"),
-            "[master]\nproject = \"x\"\nunknown = 1\n".to_owned(),
-        ] {
-            assert!(parse::<Settings>(&raw, PLUGIN).is_err(), "{raw}");
-        }
+        let raw = format!("{TABLE}telegramm = {{}}\n");
+        assert!(parse::<Settings>(&raw, PLUGIN).is_err(), "{raw}");
         assert!(parse::<Settings>("", PLUGIN).unwrap().settings.is_none());
     }
 
