@@ -3731,10 +3731,6 @@ fn scan(
         &mut observed.config,
         fingerprint(&vendetta_agents::agents::auto_delete::stamp().ok()),
     );
-    // What changes a listing makes every scan before it stale for reads.
-    if statuses || names || teams || mutes || kept || projects {
-        crate::control::methods::invalidate_scans();
-    }
     if statuses {
         settle_statuses(observed);
     }
@@ -3824,7 +3820,6 @@ fn status_events(
         ),
     };
     if changed(&mut observed.statuses, stamp) {
-        crate::control::methods::invalidate_scans();
         settle_statuses(observed);
         control.reuse_process_table(Some(agent_scan()));
         scan_agents(control, host, observed, &mut events);

@@ -256,6 +256,41 @@ fn the_coordinators_reads_list_on_a_scan_up_to_a_second_old_unless_a_launch_came
     assert!(!old(RELAYED_READ.as_millis() as u64 + 10));
 }
 
+#[test]
+fn concurrent_readers_trigger_one_snapshot() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let shared = SharedScan::default();
+    let readers = 8;
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(readers));
+    let handles: Vec<_> = (0..readers)
+        .map(|_| {
+            let path = dir.path().join("no-tmux");
+            let shared = shared.clone();
+            let barrier = barrier.clone();
+            vendetta_instance::spawn(move || {
+                let host = vendetta_agents::terminals::terminal::open(Some(path)).unwrap();
+                let mut control = Control::new(host).sharing_scans(shared);
+                barrier.wait();
+                let before = vendetta_protocol::process::opens();
+                control
+                    .read(|control| control.call("list_agents", json!({})))
+                    .unwrap();
+                vendetta_protocol::process::opens() - before
+            })
+        })
+        .collect();
+    let opens: Vec<u64> = handles
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect();
+    let scanned = opens.iter().filter(|&&count| count > 0).count();
+    assert_eq!(
+        scanned, 1,
+        "expected 1 concurrent reader to scan /proc, got {scanned}: {opens:?}"
+    );
+}
+
 fn plugin_control(supervised: bool) -> (tempfile::TempDir, Control) {
     let dir = vendetta_layers_testing::tempdir().unwrap();
     let host =
