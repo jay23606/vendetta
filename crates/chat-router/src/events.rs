@@ -54,7 +54,7 @@ pub(super) struct Idle {
 /// How long an inspection survives agents events while its agent's listing
 /// stays the same. Every change while any agent runs is an agents event; a
 /// stop is guarded by the worker's own fresh inspection either way.
-const IDLE_RECHECK: Duration = Duration::from_secs(10);
+const IDLE_RECHECK: Duration = Duration::from_secs(60);
 
 /// What the router reads from `list_history`.
 pub(super) struct History {
@@ -461,13 +461,18 @@ impl Router {
         self.observed.failed.remove(process_key);
     }
 
-    pub(super) fn cached_idle(&self, agent: &Agent) -> Option<super::idle_timeout::IdleStatus> {
+    pub(super) fn cached_idle(
+        &self,
+        agent: &Agent,
+        timeout_secs: u64,
+    ) -> Option<super::idle_timeout::IdleStatus> {
         self.observed.inbox.as_ref()?;
+        let recheck = IDLE_RECHECK.min(Duration::from_secs((timeout_secs / 2).max(10)));
         self.observed
             .idle
             .get(&agent.conversation_key)
             .filter(|idle| idle.process_key == agent.process_key)
-            .filter(|idle| !idle.carried || idle.at.elapsed() < IDLE_RECHECK)
+            .filter(|idle| !idle.carried || idle.at.elapsed() < recheck)
             .map(|idle| idle.status.clone())
     }
 
