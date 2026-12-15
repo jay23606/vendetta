@@ -314,6 +314,7 @@ pollers never share one bot:
 ```toml
 [plugins.telegram-group]
 token = { env = "VENDETTA_TELEGRAM_GROUP_TOKEN" }
+# members = "listed"                 # "listed" (default) or "everyone"
 allowed_user_ids = [123456789]       # default whitelist of Telegram user IDs
 
 [[plugins.telegram-group.groups]]
@@ -321,19 +322,26 @@ chat_id = -1001234567890             # negative group or supergroup chat ID
 project = "vendetta"                 # optional project name, id, path, or basename
 title = "^backend-.*"                # regex matched against the agent's title
 # id = "vendetta:conversation:..."   # or exact conversation_key, process_key, session_id, id, or declared.id
+# members = "everyone"               # per-group override: "listed" (default) or "everyone"
 # allowed_user_ids = [123456789, 987654321]  # overrides top-level allowed_user_ids when non-empty
 # auto_resume = true                 # resume an exited or idle-stopped match on message
 # label = "ops-group"                # optional 1–40 char single-line prompt label
 ```
 
-- **Authorization and addressing.** Only positive user IDs listed in the group's
-  `allowed_user_ids` (or the top-level `allowed_user_ids` default when empty) can reach an
-  agent, and only when they mention `@bot` or reply to one of the bot's messages.
+- **Authorization and addressing.** By default (`members = "listed"`), only positive user
+  IDs listed in the group's `allowed_user_ids` (or the top-level `allowed_user_ids`
+  default when empty; an empty list allows nobody) can reach an agent. Setting
+  `members = "everyone"` (on `[plugins.telegram-group]` or per group) allows any human
+  member in that bound group to prompt the agent; bots, unbound chats, and messages
+  without a `@bot` mention or reply to one of the bot's messages are still rejected.
   `/status` and `/help` answer locally; other messages prompt the bound agent only while
   it is idle (if the agent is busy with an owner or another group turn, the prompt is
-  refused so turns never interleave), and final replies are posted back to the group.
-  Only replies to turns started from the group are posted back to the group (a prompt
-  you send while a group turn is still running may be answered there too).
+  refused so turns never interleave), and final replies are posted back to the group (and
+  the same forum topic `message_thread_id` when sent in a supergroup with topics enabled).
+  Bot privacy mode (`can_read_all_group_messages = false`, Telegram's default) is fine:
+  Telegram still delivers `@bot` mentions, `/status`/`/help` commands, and replies to the
+  bot's messages. Only replies to turns started from the group are posted back to the
+  group (a prompt you send while a group turn is still running may be answered there too).
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
   one host polls the bot token at a time; while the coordinator is unreachable, it keeps
@@ -344,10 +352,13 @@ title = "^backend-.*"                # regex matched against the agent's title
   Resolution is strictly 1:1: ambiguous matches (more than one matching agent or
   resumable conversation) are refused rather than picking arbitrarily. `auto_resume`
   defaults to `true`.
-- **Managing bindings in the apps.** You can also add, inspect, and remove bindings or
-  edit per-group whitelists from **Settings → Telegram group** or from a chat's actions
-  menu (**Telegram group**). App-created bindings are kept in that worker's local state;
-  put bindings in `config.toml` on every eligible worker if the lease moves between hosts.
-- **Sandboxing.** Because whitelisted group members can prompt the bound agent, run
-  shared agents inside a [sandbox](sandboxes.md) project whenever other people are
-  listed in `allowed_user_ids`.
+- **Managing bindings in the apps.** You can also add, inspect, and remove bindings,
+  edit per-group whitelists, or toggle everyone-mode from **Settings → Telegram group** or
+  from a chat's actions menu (**Telegram group**). App-created bindings are kept in that
+  worker's local state; put bindings in `config.toml` on every eligible worker if the
+  lease moves between hosts.
+- **Sandboxing.** Because group members can prompt the bound agent, run shared agents
+  inside a [sandbox](sandboxes.md) project whenever other people are listed in
+  `allowed_user_ids`. **For `members = "everyone"`, always isolate the bound agent in a
+  [sandbox](sandboxes.md) project**: anyone in the group (including future members) can
+  send prompts to that agent with its workspace permissions.

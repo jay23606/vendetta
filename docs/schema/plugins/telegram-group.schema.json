@@ -50,6 +50,29 @@
               "null"
             ]
           },
+          "members": {
+            "anyOf": [
+              {
+                "description": "Who in a bound Telegram group may address the agent.",
+                "oneOf": [
+                  {
+                    "const": "listed",
+                    "description": "Only Telegram user IDs in the group's effective `allowed_user_ids` whitelist.",
+                    "type": "string"
+                  },
+                  {
+                    "const": "everyone",
+                    "description": "Any human user in the bound group (bots are still rejected).",
+                    "type": "string"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Per-group member access mode (`\"listed\"` or `\"everyone\"`); inherits `members` when omitted."
+          },
           "project": {
             "description": "Optional project filter (name, id, path, or directory basename).",
             "type": [
@@ -71,6 +94,22 @@
         "type": "object"
       },
       "type": "array"
+    },
+    "members": {
+      "default": "listed",
+      "description": "Default member access mode for bound groups (`\"listed\"` or `\"everyone\"`).",
+      "oneOf": [
+        {
+          "const": "listed",
+          "description": "Only Telegram user IDs in the group's effective `allowed_user_ids` whitelist.",
+          "type": "string"
+        },
+        {
+          "const": "everyone",
+          "description": "Any human user in the bound group (bots are still rejected).",
+          "type": "string"
+        }
+      ]
     },
     "token": {
       "anyOf": [

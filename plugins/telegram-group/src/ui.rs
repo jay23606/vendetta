@@ -5,7 +5,10 @@
 //! - `chat_menu` slot contribution -> `"chat-<slug>"` on-demand pages
 
 use crate::{
-    config::{GroupBinding, Settings, effective_whitelist, validate_binding, validate_label},
+    config::{
+        GroupBinding, GroupMembers, Settings, effective_members, effective_whitelist,
+        validate_binding, validate_label,
+    },
     resolve::{BindingStatus, Resolution, resolve_all_bindings, resolve_binding},
     state::{StateStore, UiBinding},
 };
@@ -285,6 +288,7 @@ pub(crate) fn apply_mutation(
                 project,
                 title,
                 id,
+                members: None,
                 allowed_user_ids,
                 auto_resume: true,
                 label: None,
@@ -304,6 +308,7 @@ pub(crate) fn apply_mutation(
             ensure_chat_unbound(chat_id, settings, ui_bindings)?;
             let allowed_user_ids =
                 parse_user_ids(fields["allowed_user_ids"].as_str().unwrap_or_default())?;
+            let members = parse_members_toggle(fields, settings.members);
             let label = parse_optional_trimmed(fields["label"].as_str());
             if let Some(ref lbl) = label {
                 validate_label(lbl)?;
@@ -313,6 +318,7 @@ pub(crate) fn apply_mutation(
                 project: None,
                 title: None,
                 id: Some(conversation_key.to_owned()),
+                members,
                 allowed_user_ids,
                 auto_resume: true,
                 label,
@@ -338,6 +344,13 @@ pub(crate) fn apply_mutation(
             let allowed_user_ids =
                 parse_user_ids(fields["allowed_user_ids"].as_str().unwrap_or_default())?;
             binding.allowed_user_ids = allowed_user_ids;
+            if fields
+                .get("allow_everyone")
+                .and_then(Value::as_str)
+                .is_some()
+            {
+                binding.members = parse_members_toggle(fields, settings.members);
+            }
             validate_binding(binding)?;
             Ok(json!({"notice": format!("Updated whitelist for group {chat_id}")}))
         }
@@ -686,14 +699,17 @@ pub fn build_settings_page(
             let row_key = format!("ui-row-{idx}");
             let mut row = binding_row(binding, status, settings, "App binding");
             let edit_field = user_ids_field(&binding.allowed_user_ids, &default_uids);
+            let everyone_field = allow_everyone_field(
+                effective_members(binding, settings.members) == GroupMembers::Everyone,
+            );
             row["actions"] = json!([
                 {
                     "label": "Edit whitelist",
                     "on": {"action": "edit_whitelist", "args": {"chat_id": binding.chat_id}},
                     "ask": {
                         "title": format!("Whitelist for group {}", binding.chat_id),
-                        "text": "Comma-separated positive Telegram user IDs (leave blank to use defaults).",
-                        "fields": [edit_field],
+                        "text": "Comma-separated positive Telegram user IDs (leave blank to use defaults), or allow everyone in the group.",
+                        "fields": [edit_field, everyone_field],
                         "choices": [
                             {
                                 "label": "Save whitelist",
@@ -866,6 +882,9 @@ pub fn build_chat_page(
 
         let edit_key = format!("chat-edit-{idx}");
         let edit_field = user_ids_field(&binding.allowed_user_ids, &default_uids);
+        let everyone_field = allow_everyone_field(
+            effective_members(binding, settings.members) == GroupMembers::Everyone,
+        );
         nodes.insert(
             edit_key.clone(),
             json!({
@@ -875,8 +894,8 @@ pub fn build_chat_page(
                 "on": {"action": "edit_whitelist", "args": {"chat_id": binding.chat_id}},
                 "ask": {
                     "title": format!("Whitelist for group {}", binding.chat_id),
-                    "text": "Comma-separated positive Telegram user IDs (leave blank to use defaults).",
-                    "fields": [edit_field],
+                    "text": "Comma-separated positive Telegram user IDs (leave blank to use defaults), or allow everyone in the group.",
+                    "fields": [edit_field, everyone_field],
                     "choices": [
                         {
                             "label": "Save whitelist",
@@ -917,6 +936,7 @@ pub fn build_chat_page(
     }
 
     let uid_field = user_ids_field(&settings.allowed_user_ids, &default_uids);
+    let everyone_field = allow_everyone_field(settings.members == GroupMembers::Everyone);
     let share_args = json!({"conversation_key": conversation_key});
     nodes.insert(
         "share-btn".into(),
@@ -931,7 +951,8 @@ pub fn build_chat_page(
                 "fields": [
                     {"id": "chat_id", "label": "Group chat ID", "placeholder": "-1001234567890"},
                     uid_field,
-                    {"id": "label", "label": "Prompt label (optional)", "placeholder": "Telegram group"}
+                    {"id": "label", "label": "Prompt label (optional)", "placeholder": "Telegram group"},
+                    everyone_field
                 ],
                 "choices": [
                     {
@@ -961,6 +982,25 @@ pub fn build_chat_page(
         "root": "top",
         "nodes": nodes,
     })
+}
+
+fn allow_everyone_field(checked: bool) -> Value {
+    json!({
+        "id": "allow_everyone",
+        "label": "Allow everyone in group (sandbox recommended)",
+        "kind": "toggle",
+        "value": checked,
+    })
+}
+
+fn parse_members_toggle(fields: &Value, default_members: GroupMembers) -> Option<GroupMembers> {
+    match fields.get("allow_everyone").and_then(Value::as_str) {
+        Some("true") => Some(GroupMembers::Everyone),
+        Some("false") => {
+            (default_members == GroupMembers::Everyone).then_some(GroupMembers::Listed)
+        }
+        _ => None,
+    }
 }
 
 fn user_ids_field(prefill: &[i64], default_uids: &str) -> Value {
@@ -1017,15 +1057,20 @@ fn binding_row(
         BindingStatus::None => ("No matching agent".to_owned(), "ask"),
         BindingStatus::Invalid(err) => (format!("Invalid filter: {err}"), "alarm"),
     };
-    let whitelist = effective_whitelist(binding, &settings.allowed_user_ids);
-    let whitelist_note = if whitelist.is_empty() {
-        "no users allowed".to_owned()
-    } else {
-        format!("users: {}", format_user_ids(whitelist))
+    let access_note = match effective_members(binding, settings.members) {
+        GroupMembers::Everyone => "everyone in group".to_owned(),
+        GroupMembers::Listed => {
+            let whitelist = effective_whitelist(binding, &settings.allowed_user_ids);
+            if whitelist.is_empty() {
+                "no users allowed".to_owned()
+            } else {
+                format!("users: {}", format_user_ids(whitelist))
+            }
+        }
     };
     let filter_summary = format_filter_summary(binding);
     let title = format!("Group {} · {filter_summary}", binding.chat_id);
-    let text = format!("{status_text} · {whitelist_note}");
+    let text = format!("{status_text} · {access_note}");
     json!({
         "kind": "row",
         "kicker": source,
@@ -1140,6 +1185,7 @@ mod tests {
             project: None,
             title: None,
             id: Some("conv-1".into()),
+            members: None,
             allowed_user_ids: vec![55],
             auto_resume: true,
             label: Some("team".into()),
@@ -1236,6 +1282,7 @@ mod tests {
             project: None,
             title: None,
             id: Some("conv-big".into()),
+            members: None,
             allowed_user_ids: (200_000..200_350).collect(),
             auto_resume: true,
             label: None,
@@ -1279,6 +1326,7 @@ mod tests {
             project: None,
             title: None,
             id: Some("conv-ops".into()),
+            members: None,
             allowed_user_ids: vec![55],
             auto_resume: true,
             label: None,
@@ -1352,14 +1400,37 @@ mod tests {
         let err = apply_mutation("share_chat", &dup_ui, &s, &mut ui, &agents, &[]).unwrap_err();
         assert_eq!(err.to_string(), "This Telegram group is already bound");
 
-        // Edit whitelist
+        // Edit whitelist + toggle allow_everyone
         let edit = owner_taken(
             "edit_whitelist",
             json!({"chat_id": -1002}),
-            json!({"allowed_user_ids": "99"}),
+            json!({"allowed_user_ids": "99", "allow_everyone": "true"}),
         );
         apply_mutation("edit_whitelist", &edit, &s, &mut ui, &agents, &[]).unwrap();
         assert_eq!(ui[0].allowed_user_ids, vec![99]);
+        assert_eq!(ui[0].members, Some(GroupMembers::Everyone));
+
+        // Page reflects everyone-mode in row text and toggle value
+        let spage = build_settings_page(None, None, &s, &ui, &agents, &[]);
+        assert!(
+            spage["nodes"]["ui-row-0"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("everyone in group")
+        );
+        assert_eq!(
+            spage["nodes"]["ui-row-0"]["actions"][0]["ask"]["fields"][1]["value"],
+            true
+        );
+
+        // Toggle allow_everyone back off
+        let edit_off = owner_taken(
+            "edit_whitelist",
+            json!({"chat_id": -1002}),
+            json!({"allowed_user_ids": "99", "allow_everyone": "false"}),
+        );
+        apply_mutation("edit_whitelist", &edit_off, &s, &mut ui, &agents, &[]).unwrap();
+        assert_eq!(ui[0].members, None);
 
         // Remove binding
         let remove = owner_taken("remove_binding", json!({"chat_id": -1002}), json!({}));

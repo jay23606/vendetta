@@ -515,6 +515,7 @@ mod tests {
             project: project.map(str::to_owned),
             title: title.map(str::to_owned),
             id: id.map(str::to_owned),
+            members: None,
             allowed_user_ids: vec![1],
             auto_resume: true,
             label: None,

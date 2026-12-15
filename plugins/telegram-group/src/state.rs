@@ -139,6 +139,7 @@ mod tests {
             project: Some("vendetta".into()),
             title: Some("^worker$".into()),
             id: None,
+            members: None,
             allowed_user_ids: vec![42],
             auto_resume: true,
             label: Some("group".into()),
