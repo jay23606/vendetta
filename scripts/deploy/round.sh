@@ -549,8 +549,8 @@ step_probes() {
     python3 -c '
 import json, os, sys
 for t in json.loads(sys.argv[1]):
-    print(t.get("name","probe"), t.get("project",""), os.path.expanduser(t["cwd"]), sep="\t")
-' "$targets_json" | while IFS=$'\t' read -r pname pproj pcwd; do
+    print(t.get("name","probe"), t.get("project",""), os.path.expanduser(t["cwd"]), sep="\x1f")
+' "$targets_json" | while IFS=$'\x1f' read -r pname pproj pcwd; do
         local args=(--provider "$provider" --ephemeral --cwd "$pcwd" --name "deploy probe $pname" --prompt "Reply with exactly: probe-ok")
         [ -n "$pproj" ] && args+=(--project "$pproj")
         vendetta agent create "${args[@]}" > "$LOG_DIR/probe-create-$pname-$tag.log" 2>&1 \
