@@ -120,6 +120,40 @@ fn a_save_that_changes_nothing_writes_nothing() {
 }
 
 #[test]
+fn turn_state_replies_and_idle_observations_write_the_cursors_file() {
+    let (_directory, _harness, mut router) = platform_fixture("idle", true);
+    router.tick().unwrap();
+    router.persist().unwrap();
+    let path = router.store.path.clone();
+    let before = file(&path);
+
+    router.state.topics[0].state = Some(AgentState::Running);
+    router.state.topics[0].observed_ms = Some(1_700_000_000_001);
+    router.state.topics[0].latest_reply = Some("reply-42".into());
+    router.state.idle_observations.insert(
+        router.state.topics[0].conversation_key.clone(),
+        serde_json::from_value(json!({
+            "activity_key": "act-1",
+            "process_key": router.state.topics[0].process_key,
+            "since_ms": 1_700_000_000_000i64,
+        }))
+        .unwrap(),
+    );
+    router.persist().unwrap();
+    assert_eq!(file(&path), before, "the state file was rewritten");
+
+    let (_, reopened) = StateFile::open(path).unwrap();
+    let reopened = reopened.unwrap();
+    assert_eq!(reopened.topics[0].state, Some(AgentState::Running));
+    assert_eq!(reopened.topics[0].observed_ms, Some(1_700_000_000_001));
+    assert_eq!(reopened.topics[0].latest_reply.as_deref(), Some("reply-42"));
+    assert_eq!(
+        reopened.idle_observations[&reopened.topics[0].conversation_key].activity_key,
+        "act-1"
+    );
+}
+
+#[test]
 fn a_running_turn_s_progress_edits_leave_the_state_file() {
     let (_directory, harness, mut router) = platform_fixture("idle", true);
     router.configure_progress(vendetta_protocol::ProgressContent {

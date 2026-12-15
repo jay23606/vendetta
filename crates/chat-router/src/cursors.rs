@@ -18,9 +18,11 @@ pub(super) struct Written {
     pub(super) generation: u64,
     /// The state file's hash, which the cursors file names.
     file: [u8; 32],
-    /// Everything but the topics, hashed; none before the first read or write,
-    /// and after a read whose state writes differently from the file.
+    /// Everything but the topics and idle_observations, hashed; none before the
+    /// first read or write, and after a read whose state writes differently from the file.
     rest: Option<[u8; 32]>,
+    /// `idle_observations` as the state file on disk holds it.
+    base_idle_observations: BTreeMap<String, idle_timeout::Observation>,
     /// Each topic's conversation, delivery fields, and hash as the state file holds them.
     keys: Vec<String>,
     base: Vec<Value>,
@@ -29,7 +31,7 @@ pub(super) struct Written {
     cursors: Option<Vec<u8>>,
 }
 
-/// A topic's fields that change as its agent writes and its running turn
+/// A topic's fields that change as its agent writes, transitions, and
 /// streams, which only the router reads.
 #[derive(Serialize)]
 struct Delivery<'a> {
@@ -40,6 +42,14 @@ struct Delivery<'a> {
     progress: &'a Vec<Progress>,
     #[serde(skip_serializing_if = "none")]
     running: &'a Option<RunningMessage>,
+    #[serde(skip_serializing_if = "none")]
+    state: &'a Option<AgentState>,
+    #[serde(skip_serializing_if = "none")]
+    observed_ms: &'a Option<i64>,
+    #[serde(skip_serializing_if = "none")]
+    latest_reply: &'a Option<String>,
+    #[serde(skip_serializing_if = "none")]
+    final_reference: &'a Option<vendetta_protocol::FinalReference>,
 }
 
 fn none<T>(value: &&Option<T>) -> bool {
@@ -59,6 +69,14 @@ struct DeliveryRead {
     progress: Vec<Progress>,
     #[serde(default)]
     running: Option<RunningMessage>,
+    #[serde(default)]
+    state: Option<AgentState>,
+    #[serde(default)]
+    observed_ms: Option<i64>,
+    #[serde(default)]
+    latest_reply: Option<String>,
+    #[serde(default)]
+    final_reference: Option<vendetta_protocol::FinalReference>,
 }
 
 impl<'a> Delivery<'a> {
@@ -68,6 +86,10 @@ impl<'a> Delivery<'a> {
             supported: &topic.supported,
             progress: &topic.progress,
             running: &topic.running,
+            state: &topic.state,
+            observed_ms: &topic.observed_ms,
+            latest_reply: &topic.latest_reply,
+            final_reference: &topic.final_reference,
         }
     }
 }
@@ -80,6 +102,10 @@ impl DeliveryRead {
             supported: std::mem::replace(&mut topic.supported, self.supported),
             progress: std::mem::replace(&mut topic.progress, self.progress),
             running: std::mem::replace(&mut topic.running, self.running),
+            state: std::mem::replace(&mut topic.state, self.state),
+            observed_ms: std::mem::replace(&mut topic.observed_ms, self.observed_ms),
+            latest_reply: std::mem::replace(&mut topic.latest_reply, self.latest_reply),
+            final_reference: std::mem::replace(&mut topic.final_reference, self.final_reference),
         }
     }
 }
@@ -89,6 +115,8 @@ struct Side<'a> {
     generation: u64,
     state: String,
     cursors: Vec<Moved<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    idle_observations: Option<&'a BTreeMap<String, idle_timeout::Observation>>,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +127,8 @@ struct SideRead {
     #[serde(default)]
     state: Option<String>,
     cursors: Vec<MovedRead>,
+    #[serde(default)]
+    idle_observations: Option<BTreeMap<String, idle_timeout::Observation>>,
 }
 
 #[derive(Serialize)]
@@ -125,11 +155,13 @@ fn hex(hash: &[u8; 32]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Everything in `state` but its topics, hashed.
+/// Everything in `state` but its topics and idle_observations, hashed.
 fn rest(state: &mut State) -> Result<[u8; 32]> {
     let topics = std::mem::take(&mut state.topics);
+    let idle_observations = std::mem::take(&mut state.idle_observations);
     let rest = hash(&*state);
     state.topics = topics;
+    state.idle_observations = idle_observations;
     rest
 }
 
@@ -144,6 +176,7 @@ impl Written {
             generation: state.generation,
             file,
             rest: if same { Some(rest(state)?) } else { None },
+            base_idle_observations: state.idle_observations.clone(),
             keys: state
                 .topics
                 .iter()
@@ -201,6 +234,8 @@ impl Written {
                     delivery: Delivery::of(&state.topics[index]),
                 })
                 .collect(),
+            idle_observations: (state.idle_observations != self.base_idle_observations)
+                .then_some(&state.idle_observations),
         };
         let raw = serde_json::to_vec(&side)?;
         if raw.len() > SIDE_BYTES {
@@ -246,6 +281,9 @@ impl StateFile {
                 .filter(|topic| topic.conversation_key == moved.conversation_key)
                 .context("Messaging cursors name a topic the state does not hold")?;
             moved.delivery.swap(topic);
+        }
+        if let Some(idle_observations) = side.idle_observations {
+            state.idle_observations = idle_observations;
         }
         self.written.cursors = Some(raw.clone());
         Ok(Some(raw))
