@@ -230,6 +230,15 @@ impl State {
             Some(own) if vendetta_protocol::worker_identity(key).is_none() => {
                 vendetta_protocol::worker_key(own, key).unwrap_or_else(|| key.clone())
             }
+            None if vendetta_protocol::worker_identity(key).is_none()
+                && self
+                    .persisted
+                    .topics
+                    .get(topic)
+                    .is_some_and(|meta| meta.fleet_key.is_some()) =>
+            {
+                return None;
+            }
             _ => key.clone(),
         };
         Some(vendetta_protocol::reference::conversation_hash(&fleet))
@@ -324,9 +333,21 @@ impl State {
         if self.worker_id == id {
             return;
         }
+        let before: HashMap<String, Option<String>> = self
+            .conversation_keys
+            .keys()
+            .map(|topic| (topic.clone(), self.topic_fleet_key(topic)))
+            .collect();
         self.worker_id = id;
         self.remember_fleet_keys();
-        let mut changed: Vec<String> = self.conversation_keys.keys().cloned().collect();
+        let mut changed: Vec<String> = self
+            .conversation_keys
+            .keys()
+            .filter(|topic| {
+                before.get(*topic).and_then(Option::as_ref) != self.topic_fleet_key(topic).as_ref()
+            })
+            .cloned()
+            .collect();
         changed.sort();
         for topic in changed {
             if let Some(meta) = self.persisted.topics.get(&topic).cloned()
