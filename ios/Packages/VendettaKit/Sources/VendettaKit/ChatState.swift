@@ -462,15 +462,19 @@ public struct ChatState: Codable, Equatable, Sendable {
     }
 
     public func unread(_ topic: String?) -> Int {
+        guard let list = messages[Self.key(topic)], !list.isEmpty else { return 0 }
         let read = readMarker(topic)
         var count = 0
         // Lists are in ID order: everything before the first read message is read.
-        for message in (messages[Self.key(topic)] ?? []).reversed() {
+        for message in list.reversed() {
             let id = message.numericId
             if id > 0 && id <= read { break }
             // A Progress card or update, or a quiet message, counts as read.
-            let progress = message.format == .progressCard || message.format == .progressUpdate
-            if message.from == .agent && !message.isHistory && message.quiet != true && !progress && id > read { count += 1 }
+            if id > read && message.from == .agent && !message.isHistory && message.quiet != true
+                && message.format != .progressCard && message.format != .progressUpdate
+            {
+                count += 1
+            }
         }
         return count
     }
@@ -479,7 +483,11 @@ public struct ChatState: Codable, Equatable, Sendable {
     /// agent chats and Master, without muted ones; the root command chat is
     /// not shown.
     public var totalUnread: Int {
-        UnreadTotal.of(topics.values.map { (unread($0.id), $0.muted) })
+        var total = 0
+        for topic in topics.values where !topic.muted {
+            total += unread(topic.id)
+        }
+        return total
     }
 
     public func latest(_ topic: String?) -> Message? {
