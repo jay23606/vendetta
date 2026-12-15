@@ -109,6 +109,54 @@ struct TextMatcher: Sendable {
         byte &- 0x41 < 26 ? byte | 0x20 : byte
     }
 
+    /// Folded ASCII byte for UTF-8 `0xC3 <second>` (U+00C0..U+00FF), or 0 when
+    /// it expands to multiple bytes (`ß`), is non-ASCII (`æ`), or is a symbol.
+    private static let latin1FoldTable: [UInt8] = [
+        // 0x80..0x8F: À Á Â Ã Ä Å Æ Ç È É Ê Ë Ì Í Î Ï
+        0x61, 0x61, 0x61, 0x61, 0x61, 0x61, 0x00, 0x63, 0x65, 0x65, 0x65, 0x65, 0x69, 0x69, 0x69, 0x69,
+        // 0x90..0x9F: Ð Ñ Ò Ó Ô Õ Ö × Ø Ù Ú Û Ü Ý Þ ß
+        0x00, 0x6E, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x00, 0x00, 0x75, 0x75, 0x75, 0x75, 0x79, 0x00, 0x00,
+        // 0xA0..0xAF: à á â ã ä å æ ç è é ê ë ì í î ï
+        0x61, 0x61, 0x61, 0x61, 0x61, 0x61, 0x00, 0x63, 0x65, 0x65, 0x65, 0x65, 0x69, 0x69, 0x69, 0x69,
+        // 0xB0..0xBF: ð ñ ò ó ô õ ö ÷ ø ù ú û ü ý þ ÿ
+        0x00, 0x6E, 0x6F, 0x6F, 0x6F, 0x6F, 0x6F, 0x00, 0x00, 0x75, 0x75, 0x75, 0x75, 0x79, 0x00, 0x79,
+    ]
+
+    @inline(__always)
+    static func latin1Fold(_ second: UInt8) -> UInt8 {
+        let offset = Int(second) &- 0x80
+        guard offset >= 0 && offset < 64 else { return 0 }
+        return latin1FoldTable[offset]
+    }
+
+    /// Matches `needle` against `text` starting at `start`, folding `0xC3` Latin-1
+    /// scalars inline; returns `nil` if an unhandled folding scalar is met.
+    static func matchFolded(_ needle: [UInt8], in text: UnsafeBufferPointer<UInt8>, from start: Int) -> Bool? {
+        let count = text.count
+        let length = needle.count
+        var pos = start
+        var ni = 0
+        while ni < length && pos < count {
+            let b = text[pos]
+            if b < 0x80 {
+                if lower(b) != needle[ni] { return false }
+                pos += 1
+                ni += 1
+            } else if b == 0xC3 && pos + 1 < count {
+                let f = latin1Fold(text[pos + 1])
+                if f == 0 { return nil }
+                if f != needle[ni] { return false }
+                pos += 2
+                ni += 1
+            } else {
+                return nil
+            }
+        }
+        guard ni == length else { return false }
+        if pos == count || text[pos] < 0x80 || !folds(text, at: pos) { return true }
+        return nil
+    }
+
     /// Whether the needle is in the bytes, ignoring ASCII case; nil when the
     /// text has a scalar that could fold into the needle or join the
     /// character it ends on, which only folding can decide.
@@ -122,18 +170,43 @@ struct TextMatcher: Sendable {
         while index < count {
             let byte = text[index]
             if byte >= 0x80 {
+                if byte == 0xC3 && index + 1 < count {
+                    let f = latin1Fold(text[index + 1])
+                    if f != 0 {
+                        if f == first {
+                            if let matched = matchFolded(needle, in: text, from: index) {
+                                if matched { return true }
+                            } else {
+                                unsure = true
+                            }
+                        }
+                        index += 2
+                        continue
+                    }
+                }
                 if !unsure && byte >= 0xC2 && folds(text, at: index) { unsure = true }
                 index += 1
                 continue
             }
             if lower(byte) == first && index + length <= count {
                 var offset = 1
-                while offset < length && lower(text[index + offset]) == needle[offset] { offset += 1 }
+                while offset < length {
+                    let b = text[index + offset]
+                    if b >= 0x80 { break }
+                    if lower(b) != needle[offset] { break }
+                    offset += 1
+                }
                 if offset == length {
                     let end = index + length
                     // Followed by a mark, the last character is another one.
                     if end == count || text[end] < 0x80 || !folds(text, at: end) { return true }
                     unsure = true
+                } else if text[index + offset] >= 0x80 {
+                    if let matched = matchFolded(needle, in: text, from: index) {
+                        if matched { return true }
+                    } else {
+                        unsure = true
+                    }
                 }
             }
             index += 1

@@ -120,6 +120,107 @@ fn a_save_that_changes_nothing_writes_nothing() {
 }
 
 #[test]
+fn turn_state_replies_and_idle_observations_write_the_cursors_file() {
+    let (_directory, _harness, mut router) = platform_fixture("idle", true);
+    router.tick().unwrap();
+    router.persist().unwrap();
+    let path = router.store.path.clone();
+    let before = file(&path);
+
+    router.state.topics[0].state = Some(AgentState::Running);
+    router.state.topics[0].observed_ms = Some(1_700_000_000_001);
+    router.state.topics[0].latest_reply = Some("reply-42".into());
+    router.state.idle_observations.insert(
+        router.state.topics[0].conversation_key.clone(),
+        serde_json::from_value(json!({
+            "activity_key": "act-1",
+            "process_key": router.state.topics[0].process_key,
+            "since_ms": 1_700_000_000_000i64,
+        }))
+        .unwrap(),
+    );
+    router.persist().unwrap();
+    assert_eq!(file(&path), before, "the state file was rewritten");
+
+    let (_, reopened) = StateFile::open(path).unwrap();
+    let reopened = reopened.unwrap();
+    assert_eq!(reopened.topics[0].state, Some(AgentState::Running));
+    assert_eq!(reopened.topics[0].observed_ms, Some(1_700_000_000_001));
+    assert_eq!(reopened.topics[0].latest_reply.as_deref(), Some("reply-42"));
+    assert_eq!(
+        reopened.idle_observations[&reopened.topics[0].conversation_key].activity_key,
+        "act-1"
+    );
+}
+
+#[test]
+fn pre_change_cursors_keep_state_and_latest_reply_from_state_file() {
+    let (_directory, _harness, mut router) = platform_fixture("idle", true);
+    router.tick().unwrap();
+    router.state.topics[0].state = Some(AgentState::Running);
+    router.state.topics[0].observed_ms = Some(1_700_000_000_123);
+    router.state.topics[0].latest_reply = Some("reply-before-upgrade".into());
+    // Force a full-state write so `<state>.json` itself holds Running + latest_reply,
+    // as a pre-change checkpoint did.
+    router.state.offset = Some(router.state.offset.unwrap_or(0) + 1);
+    router.persist().unwrap();
+
+    let path = router.store.path.clone();
+    let cursors = router.store.cursors_path();
+    let raw = fs::read(&path).unwrap();
+    let hash: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&raw)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let legacy_cursors = json!({
+        "generation": router.state.generation,
+        "state": hash,
+        "cursors": [{
+            "topic": 0,
+            "conversation_key": router.state.topics[0].conversation_key,
+            "cursor": "cursor-from-legacy",
+        }],
+    });
+    fs::write(&cursors, serde_json::to_vec(&legacy_cursors).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&cursors, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    let (mut store, loaded) = StateFile::open(path.clone()).unwrap();
+    let mut loaded = loaded.unwrap();
+    assert_eq!(
+        loaded.topics[0].cursor.as_deref(),
+        Some("cursor-from-legacy")
+    );
+    assert_eq!(loaded.topics[0].state, Some(AgentState::Running));
+    assert_eq!(loaded.topics[0].observed_ms, Some(1_700_000_000_123));
+    assert_eq!(
+        loaded.topics[0].latest_reply.as_deref(),
+        Some("reply-before-upgrade")
+    );
+
+    loaded.topics[0].cursor = Some("cursor-after-upgrade".into());
+    store.save(&mut loaded, true).unwrap();
+    let (_, reloaded) = StateFile::open(path).unwrap();
+    let reloaded = reloaded.unwrap();
+    assert_eq!(
+        reloaded.topics[0].cursor.as_deref(),
+        Some("cursor-after-upgrade")
+    );
+    assert_eq!(reloaded.topics[0].state, Some(AgentState::Running));
+    assert_eq!(reloaded.topics[0].observed_ms, Some(1_700_000_000_123));
+    assert_eq!(
+        reloaded.topics[0].latest_reply.as_deref(),
+        Some("reply-before-upgrade")
+    );
+}
+
+#[test]
 fn a_running_turn_s_progress_edits_leave_the_state_file() {
     let (_directory, harness, mut router) = platform_fixture("idle", true);
     router.configure_progress(vendetta_protocol::ProgressContent {

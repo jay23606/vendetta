@@ -1041,9 +1041,32 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
     if args.claude_records:
         churn.start()
     idle = Client(port)
-    idle.send({'type': 'hello', 'token': token})
+    idle.hello(token, stream=True)
     idle.until(lambda f: f['type'] in ('welcome', 'snapshot'), 'idle app', timeout=60)
+    idle_base_wire = dict(idle.wire)
+    idle_base_count = dict(idle.count)
+    idle_base_json = dict(idle.json)
+    idle_done = threading.Event()
+    idle.sock.settimeout(0.5)
+
+    def drain_idle():
+        while not idle_done.is_set():
+            try:
+                idle.receive()
+            except (OSError, AssertionError):
+                pass
+
+    idle_reader = threading.Thread(target=drain_idle, daemon=True)
+    idle_reader.start()
     window('idle, one app connected', strace=args.strace)
+    idle_done.set()
+    idle_reader.join()
+    idle_delta_count = {k: idle.count[k] - idle_base_count.get(k, 0) for k in idle.count if idle.count[k] > idle_base_count.get(k, 0)}
+    idle_delta_wire = {k: idle.wire[k] - idle_base_wire.get(k, 0) for k in idle.wire if idle.wire[k] > idle_base_wire.get(k, 0)}
+    idle_delta_json = {k: idle.json[k] - idle_base_json.get(k, 0) for k in idle.json if idle.json[k] > idle_base_json.get(k, 0)}
+    print(f'app idle wire ({args.seconds}s, {args.agents} agents): {sum(idle_delta_wire.values())} B '
+          f'({sum(idle_delta_json.values())} B json) in {sum(idle_delta_count.values())} frames'
+          + (': ' + ', '.join(f'{k}={idle_delta_count[k]}({idle_delta_wire[k]}B)' for k in sorted(idle_delta_count)) if idle_delta_count else ''))
     if calls:
         print('load calls/s: ' + '  '.join(f'{k}={v / args.seconds:.2f}' for k, v in sorted(calls.items())))
         calls.clear()
