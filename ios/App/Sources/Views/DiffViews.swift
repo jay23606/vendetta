@@ -383,6 +383,8 @@ struct UiDocumentView: View {
                 out.append(.file(key))
             case "stack" where node["axis"] != "row" && node["style"] != "strip":
                 for child in scope.shown(node) { walk(child) }
+            case "sections":
+                for child in scope.shown(node) { walk(child) }
             case "stack" where node["style"] == "media":
                 // A page's preview beside its words (above them on a phone): one block.
                 out.append(.node(key))
@@ -423,9 +425,9 @@ private struct DocNode: View {
             case "notice": DocNotice(node: node, scope: scope, gutter: gutter).padding(.top, 12)
             case "thread": UiThread(key: key, node: node).padding(.top, 8)
             case "list" where node["style"] == "notices": DocNotices(node: node, scope: scope, gutter: gutter)
-            // A grid of figures or cards keeps the page's margin; one of rows draws its own.
+            // Lists, sections, and grids keep the page's margin.
             case "list", "sections", "grid":
-                UiNodeView(key: key, scope: scope).padding(.horizontal, node["kind"] == "list" || keepsMargin(node, scope) ? gutter : 0)
+                UiNodeView(key: key, scope: scope).padding(.horizontal, gutter)
             case "section": UiNodeView(key: key, scope: scope).padding(.horizontal, gutter)
             case "stack" where node["style"] == "media": UiNodeView(key: key, scope: scope).padding(.horizontal, gutter).padding(.top, 12)
             case "row": UiNodeView(key: key, scope: scope).padding(.horizontal, gutter).padding(.top, 8)
@@ -435,14 +437,6 @@ private struct DocNode: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-}
-
-/// A grid whose cells draw no margin of their own: all figures (meters and sparklines), or all cards.
-private func keepsMargin(_ node: JSON, _ scope: UiScope) -> Bool {
-    let cells = scope.page.keys(node)
-    return node["kind"] == "grid" && !cells.isEmpty
-        && (cells.allSatisfy { ["meter", "sparkline"].contains(scope.node($0)["kind"].string ?? "") }
-            || cells.allSatisfy { scope.node($0)["style"] == "card" })
 }
 
 /// A document's notices, such as a host's warnings: one line each, its kicker
