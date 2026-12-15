@@ -1,0 +1,563 @@
+#!/usr/bin/env bash
+# Generic Vendetta deploy round driven by [deploy] in config.toml.
+# Usage:
+#   round.sh COMMIT_OR_REF TAG [--config PATH] [--dry-run] [--skip-tier] [--tier-only]
+#   round.sh --rollback TAG [--config PATH] [--dry-run]
+set -euo pipefail
+
+SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+export VENDETTA_DEPLOY_ROUND=1
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR/hypr" ]; then
+    HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1 || true)
+    export HYPRLAND_INSTANCE_SIGNATURE
+fi
+
+commit_ref=""
+tag=""
+config_path="${VENDETTA_DEPLOY_CONFIG:-}"
+dry_run="${DRY_RUN:-0}"
+skip_tier="${SKIP_TIER:-0}"
+tier_only="${TIER_ONLY:-0}"
+rollback_tag=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --config) config_path="$2"; shift 2 ;;
+        --dry-run) dry_run=1; shift ;;
+        --skip-tier) skip_tier=1; shift ;;
+        --tier-only) tier_only=1; shift ;;
+        --rollback) rollback_tag="$2"; shift 2 ;;
+        -h|--help)
+            sed -n '2,6p' "$0"
+            exit 0
+            ;;
+        -*)
+            echo "FAIL [args]: unknown flag $1" >&2
+            exit 2
+            ;;
+        *)
+            if [ -z "$commit_ref" ]; then
+                commit_ref="$1"
+            elif [ -z "$tag" ]; then
+                tag="$1"
+            else
+                echo "FAIL [args]: unexpected argument $1" >&2
+                exit 2
+            fi
+            shift
+            ;;
+    esac
+done
+
+cfg_args=()
+[ -n "$config_path" ] && cfg_args=(--config "$config_path")
+cfg_json=$(python3 "$SCRIPT_DIR/config.py" "${cfg_args[@]}" dump-json)
+
+cfg_val() {
+    python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get(sys.argv[2],""))' "$cfg_json" "$1"
+}
+
+REPO=$(cfg_val repo)
+[ -n "$REPO" ] || REPO=$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)
+WORKTREE=$(cfg_val worktree)
+[ -n "$WORKTREE" ] || WORKTREE="$REPO"
+BIN_DIR=$(cfg_val bin_dir)
+STATE_DIR=$(cfg_val state_dir)
+COMMIT_FILE=$(cfg_val commit_file)
+WORKER_UNIT=$(cfg_val worker_unit)
+WEB_URL=$(cfg_val web_url)
+REMOTE_BRANCH=$(cfg_val remote_branch)
+SLICE=$(cfg_val slice)
+LOAD_JOBS=$(cfg_val load_jobs)
+QUIET_WAIT=$(cfg_val quiet_wait_secs)
+
+LOG_DIR="$STATE_DIR/logs"
+mkdir -p "$LOG_DIR"
+
+run_cmd() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] $*"
+    else
+        "$@"
+    fi
+}
+
+ssh_hosts_json() {
+    python3 -c '
+import json, sys
+hosts = json.loads(sys.argv[1])["hosts"]
+for name, h in hosts.items():
+    if h.get("role") == "ssh":
+        print(json.dumps({"name": name, **h}))
+' "$cfg_json"
+}
+
+local_host_json() {
+    python3 -c '
+import json, sys
+hosts = json.loads(sys.argv[1])["hosts"]
+for name, h in hosts.items():
+    if h.get("role") == "local":
+        print(json.dumps({"name": name, **h}))
+        break
+' "$cfg_json"
+}
+
+agent_hosts_json() {
+    python3 -c '
+import json, sys
+hosts = json.loads(sys.argv[1])["hosts"]
+for name, h in hosts.items():
+    if h.get("role") == "agent":
+        print(json.dumps({"name": name, **h}))
+' "$cfg_json"
+}
+
+combined_active_check() {
+    python3 -c '
+import json, shlex, sys
+hosts = json.loads(sys.argv[1])["hosts"]
+script = sys.argv[2]
+checks = []
+for h in hosts.values():
+    if h.get("role") == "ssh":
+        checks.append("ssh " + shlex.quote(h["ssh"]) + " bash -s < " + shlex.quote(script))
+print(" && ".join(checks))
+' "$cfg_json" "$SCRIPT_DIR/remote_active.sh"
+}
+
+step_rollback() {
+    local rtag="$1"
+    local rdir="$STATE_DIR/rollback-$rtag"
+    if [ ! -d "$rdir/bin" ]; then
+        echo "FAIL [rollback]: no staged rollback at $rdir" >&2
+        exit 1
+    fi
+    echo "step_rollback: restoring binaries from $rdir"
+    local chk
+    chk=$(combined_active_check)
+    run_cmd bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- \
+        bash -c "cp -f '$rdir/bin/'* '$BIN_DIR/' && systemctl --user restart '$WORKER_UNIT'"
+    if [ -f "$rdir/commit" ]; then
+        run_cmd cp -f "$rdir/commit" "$COMMIT_FILE"
+    fi
+    if [ "$dry_run" != 1 ]; then
+        python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" || {
+            echo "FAIL [rollback]: stale processes remain after rollback" >&2
+            exit 1
+        }
+    fi
+    echo "rollback-done $rtag"
+}
+
+if [ -n "$rollback_tag" ]; then
+    step_rollback "$rollback_tag"
+    exit 0
+fi
+
+if [ -z "$commit_ref" ] || [ -z "$tag" ]; then
+    echo "usage: round.sh COMMIT_OR_REF TAG [--config PATH] [--dry-run] [--skip-tier] [--tier-only]" >&2
+    exit 2
+fi
+
+ROLLBACK_DIR="$STATE_DIR/rollback-$tag"
+COMMIT=$(git -C "$REPO" rev-parse "$commit_ref") || {
+    echo "FAIL [checkout]: cannot resolve $commit_ref in $REPO" >&2
+    exit 1
+}
+
+step_checkout() {
+    local head status
+    head=$(git -C "$WORKTREE" rev-parse HEAD) || { echo "FAIL [checkout]: invalid worktree $WORKTREE" >&2; exit 1; }
+    if [ "$head" != "$COMMIT" ]; then
+        echo "FAIL [checkout]: $WORKTREE is at $head, expected $COMMIT" >&2
+        exit 1
+    fi
+    status=$(git -C "$WORKTREE" status --porcelain)
+    if [ -n "$status" ]; then
+        echo "FAIL [checkout]: $WORKTREE is dirty" >&2
+        printf '%s\n' "$status" >&2
+        exit 1
+    fi
+    LAST=$(cat "$COMMIT_FILE" 2>/dev/null || true)
+    if ! git -C "$WORKTREE" cat-file -e "${LAST:-none}^{commit}" 2>/dev/null; then
+        LAST="origin/main"
+    fi
+    echo "checkout ok: $COMMIT (diff base $LAST)"
+}
+
+step_builds() {
+    local lhost
+    lhost=$(local_host_json)
+    BUILD_PIDS=()
+    if [ -n "$lhost" ] && python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1]).get("build", True) else 1)' "$lhost"; then
+        if [ "$dry_run" = 1 ]; then
+            echo "[dry-run] build_local.sh $WORKTREE"
+        else
+            bash "$SCRIPT_DIR/build_local.sh" "$WORKTREE" > "$LOG_DIR/build-$tag.log" 2>&1 &
+            BUILD_PIDS+=("local:$!")
+        fi
+    fi
+    while IFS= read -r hjson; do
+        [ -z "$hjson" ] && continue
+        local hname ssh_dest target glibc rstage rbin pkgs
+        hname=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["name"])' "$hjson")
+        ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
+        target=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("target",""))' "$hjson")
+        glibc=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("glibc",""))' "$hjson")
+        rstage=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("remote_stage_dir","~/src/vendetta-remote"))' "$hjson")
+        rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
+        pkgs=$(python3 -c 'import json,sys; print(",".join(json.loads(sys.argv[1]).get("packages",["vendetta"])))' "$hjson")
+        if [ "$dry_run" = 1 ]; then
+            echo "[dry-run] build_ssh.sh $WORKTREE $ssh_dest $target $glibc $rstage $rbin $pkgs"
+        else
+            bash "$SCRIPT_DIR/build_ssh.sh" "$WORKTREE" "$ssh_dest" "$target" "$glibc" "$rstage" "$rbin" "$pkgs" \
+                > "$LOG_DIR/sshbuild-$hname-$tag.log" 2>&1 &
+            BUILD_PIDS+=("ssh-$hname:$!")
+        fi
+    done < <(ssh_hosts_json)
+}
+
+step_tier() {
+    [ "$skip_tier" = 1 ] && { echo "tier skipped (--skip-tier)"; return 0; }
+    local round_flag=""
+    [ -f "$WORKTREE/tests/run.py" ] && grep -q "'--round'" "$WORKTREE/tests/run.py" && round_flag="--round"
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] tests/run.py --tier deploy --changed $LAST $round_flag --run"
+        return 0
+    fi
+    cd "$WORKTREE"
+    local cmd=(env "VENDETTA_TEST_CONTAINER_CPUS=$LOAD_JOBS" E2E_SHARDS=4 "CARGO_BUILD_JOBS=$LOAD_JOBS"
+        python3 tests/run.py --tier deploy --changed "$LAST" $round_flag --run)
+    if command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --user --scope --quiet --collect --slice="$SLICE" nice -n 19 "${cmd[@]}" \
+            > "$LOG_DIR/tier-$tag.log" 2>&1 || {
+            grep -E 'of [0-9]+ passed|^flaky|^failed|^slower:|^trend:' "$LOG_DIR/tier-$tag.log" | cut -c1-200 || true
+            echo "FAIL [tier]: deploy tier failed (see $LOG_DIR/tier-$tag.log); triage then --skip-tier" >&2
+            exit 1
+        }
+    else
+        "${cmd[@]}" > "$LOG_DIR/tier-$tag.log" 2>&1 || {
+            echo "FAIL [tier]: deploy tier failed (see $LOG_DIR/tier-$tag.log)" >&2
+            exit 1
+        }
+    fi
+    grep -E 'of [0-9]+ passed|^flaky|^failed|^slower:|^trend:' "$LOG_DIR/tier-$tag.log" | cut -c1-200 || true
+}
+
+step_stage_rollback() {
+    mkdir -p "$ROLLBACK_DIR/bin"
+    if [ -f "$COMMIT_FILE" ]; then
+        cp -f "$COMMIT_FILE" "$ROLLBACK_DIR/commit"
+    fi
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] staged rollback dir $ROLLBACK_DIR"
+        return 0
+    fi
+    local rel="$WORKTREE/target/release"
+    local b
+    while IFS= read -r b; do
+        [ -f "$BIN_DIR/$b" ] && cp -f "$BIN_DIR/$b" "$ROLLBACK_DIR/bin/$b"
+    done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
+    echo "rollback staged at $ROLLBACK_DIR"
+}
+
+step_stage() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] wait builds and stage changed binaries into $BIN_DIR/.rename-stage"
+        return 0
+    fi
+    for item in "${BUILD_PIDS[@]:-}"; do
+        local label="${item%%:*}"
+        local pid="${item##*:}"
+        wait "$pid" || { echo "FAIL [build]: $label failed (see $LOG_DIR)" >&2; exit 1; }
+    done
+    local rel="$WORKTREE/target/release"
+    local stage="$BIN_DIR/.rename-stage"
+    mkdir -p "$stage"
+    rm -f "$stage"/*
+    while IFS= read -r b; do
+        [ -f "$rel/$b" ] || continue
+        cmp -s "$rel/$b" "$BIN_DIR/$b" || { cp -f "$rel/$b" "$stage/$b"; echo "staged $b"; }
+    done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
+
+    while IFS= read -r hjson; do
+        [ -z "$hjson" ] && continue
+        local ssh_dest unit unit_file
+        ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
+        unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit",""))' "$hjson")
+        unit_file=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit_file",""))' "$hjson")
+        if [ -n "$unit" ] && [ -n "$unit_file" ] && [ -f "$WORKTREE/$unit_file" ]; then
+            if ! ssh "$ssh_dest" "cat .config/systemd/user/$unit" 2>/dev/null | cmp -s - "$WORKTREE/$unit_file"; then
+                scp -q "$WORKTREE/$unit_file" "$ssh_dest:.config/systemd/user/$unit"
+                ssh "$ssh_dest" 'XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user daemon-reload'
+                echo "updated remote unit $unit on $ssh_dest"
+            fi
+        fi
+    done < <(ssh_hosts_json)
+}
+
+step_switch() {
+    local chk
+    chk=$(combined_active_check)
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] gate_then.sh $QUIET_WAIT '$chk' -- swap ssh hosts, move staged binaries, restart $WORKER_UNIT"
+        return 0
+    fi
+    rm -f "$LOG_DIR/watch-$tag.stop"
+    python3 "$SCRIPT_DIR/watch_claude.py" "$LOG_DIR/watch-$tag.stop" > "$LOG_DIR/watch-$tag.log" 2>&1 &
+    WATCH_PID=$!
+
+    local swap_cmds=()
+    while IFS= read -r hjson; do
+        [ -z "$hjson" ] && continue
+        local ssh_dest rbin unit
+        ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
+        rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
+        unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit","vendetta-coordinator.service"))' "$hjson")
+        swap_cmds+=("ssh $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
+    done < <(ssh_hosts_json)
+
+    local main_pid
+    main_pid=$(systemctl --user show "$WORKER_UNIT" -p MainPID --value 2>/dev/null || echo 0)
+    [ "$main_pid" -gt 0 ] 2>/dev/null && python3 "$SCRIPT_DIR/stop_observer.py" "$main_pid" "$LOG_DIR/stop-$tag" &
+
+    bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- bash -c "
+        set -euo pipefail
+        for cmd in ${swap_cmds[*]@Q}; do eval \"\$cmd\" & done
+        if [ -d '$BIN_DIR/.rename-stage' ] && [ -n \"\$(ls -A '$BIN_DIR/.rename-stage')\" ]; then
+            for f in '$BIN_DIR/.rename-stage'/*; do mv -f \"\$f\" '$BIN_DIR/'\"\$(basename \"\$f\")\"; done
+        fi
+        systemctl --user restart '$WORKER_UNIT'
+        wait
+    " > "$LOG_DIR/switch-$tag.log" 2>&1 || {
+        touch "$LOG_DIR/watch-$tag.stop"
+        cat "$LOG_DIR/switch-$tag.log" >&2
+        echo "FAIL [switch]: switch failed" >&2
+        exit 1
+    }
+
+    for _ in $(seq 1 60); do
+        s=$(vendetta coordinator status 2>&1 | head -1 || true)
+        case "$s" in linked*|standalone*) echo "coordinator: $s"; break ;; esac
+        sleep 1
+    done
+}
+
+step_install() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] tests/slot ./install.sh"
+        return 0
+    fi
+    cd "$WORKTREE"
+    tests/slot ./install.sh > "$LOG_DIR/install-$tag.log" 2>&1 || {
+        tail -20 "$LOG_DIR/install-$tag.log" >&2
+        echo "FAIL [install]: install.sh failed" >&2
+        exit 1
+    }
+    if grep -q "web client was not built" "$LOG_DIR/install-$tag.log"; then
+        echo "FAIL [install]: install.sh skipped web client" >&2
+        exit 1
+    fi
+}
+
+step_web() {
+    local remotes=()
+    while IFS= read -r hjson; do
+        [ -z "$hjson" ] && continue
+        if python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1]).get("web") else 1)' "$hjson"; then
+            remotes+=(--remote "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")")
+        fi
+    done < <(ssh_hosts_json)
+    local url_args=()
+    [ -n "$WEB_URL" ] && url_args=(--url "$WEB_URL")
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] tests/slot scripts/deploy-web.sh ${url_args[*]} ${remotes[*]}"
+        return 0
+    fi
+    cd "$WORKTREE"
+    tests/slot scripts/deploy-web.sh "${url_args[@]}" "${remotes[@]}" > "$LOG_DIR/web-$tag.log" 2>&1 || {
+        tail -10 "$LOG_DIR/web-$tag.log" >&2
+        touch "$LOG_DIR/watch-$tag.stop"
+        echo "FAIL [web]: deploy-web.sh failed" >&2
+        exit 1
+    }
+    tail -1 "$LOG_DIR/web-$tag.log"
+}
+
+step_after_install() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] exe_check.py; gated restart of $WORKER_UNIT if stale"
+        return 0
+    fi
+    local out main chk
+    out=$(python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" || true)
+    main=$(systemctl --user show "$WORKER_UNIT" -p MainPID --value 2>/dev/null || echo 0)
+    if grep -qE "^STALE [0-9]+ vendetta $WORKER_UNIT " <<<"$out" || grep -qE "^STALE $main " <<<"$out"; then
+        echo "worker runs a replaced binary: restarting in quiet window"
+        chk=$(combined_active_check)
+        bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- systemctl --user restart "$WORKER_UNIT"
+        python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" || {
+            echo "FAIL [after_install]: stale processes remain" >&2
+            exit 1
+        }
+    fi
+}
+
+step_verify() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] verify binaries on local and ssh hosts, write $COMMIT_FILE"
+        return 0
+    fi
+    local rel="$WORKTREE/target/release"
+    local ok=0 bad=""
+    while IFS= read -r b; do
+        [ -f "$rel/$b" ] || continue
+        if cmp -s "$rel/$b" "$BIN_DIR/$b"; then ok=$((ok + 1)); else bad="$bad $b"; fi
+    done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
+    [ -z "$bad" ] || { echo "FAIL [verify]: local binaries differ:$bad" >&2; exit 1; }
+    echo "verify local: $ok binaries match"
+    echo "$COMMIT" > "$COMMIT_FILE"
+
+    while IFS= read -r hjson; do
+        [ -z "$hjson" ] && continue
+        local ssh_dest rstage rbin pkgs cfile
+        ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
+        rstage=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("remote_stage_dir","~/src/vendetta-remote"))' "$hjson")
+        rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
+        cfile="$rbin/.vendetta-commit"
+        pkgs=$(python3 -c 'import json,sys; print(" ".join(p.removesuffix("-plugin") for p in json.loads(sys.argv[1]).get("packages",["vendetta"])))' "$hjson")
+        ssh "$ssh_dest" "cd $rstage && for b in $pkgs; do cmp -s \$b $rbin/\$b || { echo \"DIFF \$b\" >&2; exit 1; }; done && echo $COMMIT > $cfile"
+    done < <(ssh_hosts_json)
+}
+
+step_probes() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] stop watch_claude.py (0 bad samples), run ephemeral Claude probes"
+        return 0
+    fi
+    touch "$LOG_DIR/watch-$tag.stop"
+    if [ -n "${WATCH_PID:-}" ]; then
+        wait "$WATCH_PID" || { echo "FAIL [watch_claude]: bad status samples detected (see $LOG_DIR/watch-$tag.log)" >&2; exit 1; }
+    fi
+    local targets_json
+    targets_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]).get("probes",{}).get("targets",[])))' "$cfg_json")
+    local count
+    count=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$targets_json")
+    [ "$count" = 0 ] && { echo "probes: none configured"; return 0; }
+
+    local provider timeout_secs
+    provider=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("provider","claude"))' "$cfg_json")
+    timeout_secs=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("timeout_secs",120))' "$cfg_json")
+
+    python3 -c '
+import json, os, sys
+for t in json.loads(sys.argv[1]):
+    print(t.get("name","probe"), t.get("project",""), os.path.expanduser(t["cwd"]))
+' "$targets_json" | while read -r pname pproj pcwd; do
+        local args=(--provider "$provider" --ephemeral --cwd "$pcwd" --name "deploy probe $pname" --prompt "Reply with exactly: probe-ok")
+        [ -n "$pproj" ] && args+=(--project "$pproj")
+        vendetta agent create "${args[@]}" >/dev/null 2>&1 || true
+    done
+
+    vendetta agent list 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+a = d if isinstance(d, list) else d.get("agents", [])
+for x in a:
+    if (x.get("title") or "").startswith("deploy probe"):
+        print(x.get("conversation_key"))
+' > "$LOG_DIR/probes-$tag.txt"
+
+    local expected ok=0 deadline=$(( $(date +%s) + timeout_secs ))
+    expected=$(wc -l < "$LOG_DIR/probes-$tag.txt")
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        ok=$(while read -r k; do
+            vendetta agent transcript "$k" --limit 2 2>&1 | grep -o "probe-ok" | head -1 || true
+        done < "$LOG_DIR/probes-$tag.txt" | grep -c "probe-ok" || true)
+        [ "$ok" = "$expected" ] && break
+        sleep 2
+    done
+    while read -r k; do
+        for _ in 1 2 3; do
+            vendetta agent delete "$k" >/dev/null 2>&1 && break || sleep 5
+        done
+    done < "$LOG_DIR/probes-$tag.txt"
+    [ "$ok" = "$expected" ] || { echo "FAIL [probes]: $ok of $expected probes replied" >&2; exit 1; }
+    echo "probes ok: $ok of $expected"
+}
+
+step_push() {
+    if [ "$dry_run" = 1 ]; then
+        echo "[dry-run] git -C $WORKTREE push origin ${COMMIT}:${REMOTE_BRANCH}"
+        return 0
+    fi
+    git -C "$WORKTREE" push origin "${COMMIT}:${REMOTE_BRANCH}" > "$LOG_DIR/push-$tag.log" 2>&1 || {
+        cat "$LOG_DIR/push-$tag.log" >&2
+        echo "FAIL [push]: origin rejected push" >&2
+        exit 1
+    }
+    echo "pushed $COMMIT to $REMOTE_BRANCH"
+}
+
+step_optional_after() {
+    local people_enabled ci_url ci_wait people_jobs
+    people_enabled=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("people",{}).get("enabled") else 0)' "$cfg_json")
+    if [ "$people_enabled" = 1 ]; then
+        ci_url=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("people",{}).get("ci_workflow_url",""))' "$cfg_json")
+        ci_wait=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("people",{}).get("ci_wait_secs",1800))' "$cfg_json")
+        people_jobs=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("people",{}).get("build_jobs",4))' "$cfg_json")
+        run_cmd bash -c "
+            if command -v systemd-run >/dev/null 2>&1; then
+                systemd-run --user --quiet --collect --unit='deploy-people-$tag' --slice='$SLICE' -p Nice=19 \
+                    ${SSH_AUTH_SOCK:+--setenv=SSH_AUTH_SOCK} \
+                    bash '$SCRIPT_DIR/people_after.sh' '$COMMIT' '$tag' '$STATE_DIR' '$BIN_DIR' '$people_jobs' '$ci_url' '$ci_wait'
+            else
+                bash '$SCRIPT_DIR/people_after.sh' '$COMMIT' '$tag' '$STATE_DIR' '$BIN_DIR' '$people_jobs' '$ci_url' '$ci_wait' &
+            fi
+        "
+    fi
+
+    local tf_json ios_after ios_wt tf_enabled
+    tf_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]).get("testflight",{})))' "$cfg_json")
+    ios_after=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("ios_after_checks") else 0)' "$tf_json")
+    ios_wt="${VENDETTA_WORKTREES:-$(dirname "$REPO")/$(basename "$REPO")-wt}/deploy-ios"
+    if [ "$ios_after" = 1 ]; then
+        if [ "$dry_run" = 1 ]; then
+            echo "[dry-run] ios_after.sh $REPO $ios_wt $COMMIT $LAST $tag $STATE_DIR"
+        elif grep -q "'--after'" "$WORKTREE/tests/run.py" && python3 "$WORKTREE/tests/run.py" --tier deploy --changed "$LAST" --after 2>/dev/null | grep -q '^Checks:'; then
+            systemd-run --user --quiet --collect --unit="deploy-ios-$tag" --slice="$SLICE" -p Nice=19 \
+                ${DEPLOY_AGENT:+--setenv=DEPLOY_AGENT="$DEPLOY_AGENT"} \
+                bash "$SCRIPT_DIR/ios_after.sh" "$REPO" "$ios_wt" "$COMMIT" "$LAST" "$tag" "$STATE_DIR"
+        fi
+    fi
+
+    while IFS= read -r hjson; do
+        [ -z "$hjson" ] && continue
+        run_cmd bash "$SCRIPT_DIR/agent_after.sh" "$COMMIT" "$tag" "$STATE_DIR" "$hjson" start || true
+    done < <(agent_hosts_json)
+
+    tf_enabled=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("enabled") else 0)' "$tf_json")
+    if [ "$tf_enabled" = 1 ]; then
+        run_cmd bash "$SCRIPT_DIR/tf_after.sh" "$REPO" "$COMMIT" "$LAST" "$tag" "$STATE_DIR" "$tf_json" start || true
+    fi
+}
+
+step_checkout
+step_builds
+step_tier
+[ "$tier_only" = 1 ] && { echo "tier-only done"; exit 0; }
+step_stage_rollback
+step_stage
+step_switch
+step_install
+step_web
+step_after_install
+step_verify
+step_probes
+step_push
+step_optional_after
+
+echo "round-done $tag $COMMIT"

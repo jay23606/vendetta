@@ -1,7 +1,7 @@
 ---
 title: "Configuration"
 description: "Vendetta reads two config files:"
-lastUpdated: 2026-12-11
+lastUpdated: 2026-12-15
 lead: false
 ---
 
@@ -73,6 +73,7 @@ Every top-level key and table of `config.toml`. Their keys and defaults:
 | `[auto_delete]` | Deleting stopped conversations from Vendetta after a while. | [Auto-delete](/using/agents/#auto-delete) |
 | `[claude]` | Where targets' Claude login comes from by default. | [Coordinator](/running/coordinator/#where-each-claude-login-comes-from) |
 | `[coordinator]` | The coordinator this worker joined; `vendetta coordinator join` writes it. Without it, the worker works alone. | [Coordinator](/running/coordinator/) |
+| `[deploy]` | Deploy round settings: checkout, hosts, roles, probes, TestFlight, and people updates. `scripts/deploy/` reads it, the worker does not. | Deploy (`docs/deploy.md`) |
 | `[harnesses]` | How this host launches each harness (`[harnesses.NAME]`). | [Harnesses](/running/configuration/#harnesses) |
 | `[hosts.NAME]` | SSH hosts that run sandboxes. | [Sandboxes](/running/sandboxes/#on-another-host) |
 | `icons` | Glyphs for the chooser and HUD: `auto` checks the installed fonts per glyph, `nerd` or `text` force one. Use `nerd` or `text` when the terminal runs on another host. |  |

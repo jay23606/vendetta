@@ -908,3 +908,12 @@ previous_file = ["["] # the previous file of a diff
 # beside its own: other hosts' `vendetta release key`.
 # [updates]
 # release_keys = ["BASE64 KEY"]
+
+# Deploy round configuration read by `scripts/deploy/` (docs/deploy.md).
+# The worker does not read this table.
+# [deploy]
+# [deploy.hosts.primary]
+# role = "local"
+# build = true
+# install = true
+# web = true
