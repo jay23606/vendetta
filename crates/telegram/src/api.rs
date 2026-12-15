@@ -87,6 +87,17 @@ pub enum RequestBody<'a> {
         suffix: &'a str,
         content_type: &'a str,
     },
+    MultipartRaw {
+        body: &'a [u8],
+        content_type: &'a str,
+    },
+}
+
+/// One photo item in a `sendMediaGroup` upload.
+pub struct MediaGroupPhoto<'a> {
+    pub filename: &'a str,
+    pub mime: &'a str,
+    pub bytes: &'a [u8],
 }
 
 /// Verified bot identity returned by [`BotClient::get_me`].
@@ -284,6 +295,13 @@ impl BotClient {
                             (prefix.len() + bytes.len() + suffix.len()).to_string(),
                         )
                         .send(ureq::SendBody::from_reader(&mut reader))
+                }
+                RequestBody::MultipartRaw { body, content_type } => {
+                    let mut slice = *body;
+                    request
+                        .header("Content-Type", *content_type)
+                        .header("Content-Length", body.len().to_string())
+                        .send(ureq::SendBody::from_reader(&mut slice))
                 }
             };
             let mut response = response
@@ -556,12 +574,38 @@ impl BotClient {
         mime: &str,
         bytes: &[u8],
     ) -> Result<Value> {
+        self.send_photo_bytes_reply(
+            chat_id,
+            thread_id,
+            None,
+            disable_notification,
+            caption,
+            filename,
+            mime,
+            bytes,
+        )
+    }
+
+    /// Uploads raw photo bytes via `sendPhoto` multipart form data, optionally replying to a message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_photo_bytes_reply(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        caption: Option<&str>,
+        filename: &str,
+        mime: &str,
+        bytes: &[u8],
+    ) -> Result<Value> {
         self.send_multipart(
             "sendPhoto",
             "photo",
             "vendetta-image",
             chat_id,
             thread_id,
+            reply_to_message_id,
             disable_notification,
             false,
             caption,
@@ -569,6 +613,85 @@ impl BotClient {
             mime,
             bytes,
             self.deadline(),
+        )
+    }
+
+    /// Uploads 2..=10 photos as a single album via `sendMediaGroup` multipart form data.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_media_group_photos(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        items: &[MediaGroupPhoto<'_>],
+        deadline: Instant,
+    ) -> Result<Value> {
+        ensure!(
+            (2..=10).contains(&items.len()),
+            "Telegram sendMediaGroup requires 2 to 10 photos"
+        );
+        let boundary = format!("vendetta-album-{:016x}", RandomState::new().hash_one(0_u8));
+        let media: Vec<Value> = items
+            .iter()
+            .enumerate()
+            .map(|(idx, item)| {
+                ensure!(
+                    !item
+                        .bytes
+                        .windows(boundary.len())
+                        .any(|part| part == boundary.as_bytes())
+                        && !item.filename.contains(&boundary),
+                    "Telegram multipart delimiter collision"
+                );
+                Ok(json!({
+                    "type": "photo",
+                    "media": format!("attach://file{idx}"),
+                }))
+            })
+            .collect::<Result<_>>()?;
+        let media_json = serde_json::to_string(&media)?;
+        let total_bytes: usize = items.iter().map(|i| i.bytes.len()).sum();
+        let mut body = Vec::with_capacity(total_bytes + 1024);
+        let mut push_field = |name: &str, value: &str| {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                )
+                .as_bytes(),
+            );
+        };
+        push_field("chat_id", &chat_id.to_string());
+        if let Some(thread) = thread_id {
+            push_field("message_thread_id", &thread.to_string());
+        }
+        if let Some(reply_id) = reply_to_message_id {
+            push_field("reply_to_message_id", &reply_id.to_string());
+        }
+        if disable_notification {
+            push_field("disable_notification", "true");
+        }
+        push_field("media", &media_json);
+        for (idx, item) in items.iter().enumerate() {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"file{idx}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+                    item.filename, item.mime
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(item.bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        self.request_body(
+            "sendMediaGroup",
+            RequestBody::MultipartRaw {
+                body: &body,
+                content_type: &content_type,
+            },
+            deadline,
         )
     }
 
@@ -586,14 +709,106 @@ impl BotClient {
         bytes: &[u8],
         deadline: Instant,
     ) -> Result<Value> {
+        self.send_document_bytes_reply(
+            chat_id,
+            thread_id,
+            None,
+            disable_notification,
+            disable_content_type_detection,
+            caption,
+            filename,
+            mime,
+            bytes,
+            deadline,
+        )
+    }
+
+    /// Uploads raw document bytes via `sendDocument` multipart form data, optionally replying to a message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_document_bytes_reply(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        disable_content_type_detection: bool,
+        caption: Option<&str>,
+        filename: &str,
+        mime: &str,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> Result<Value> {
         self.send_multipart(
             "sendDocument",
             "document",
             "vendetta-file",
             chat_id,
             thread_id,
+            reply_to_message_id,
             disable_notification,
             disable_content_type_detection,
+            caption,
+            filename,
+            mime,
+            bytes,
+            deadline,
+        )
+    }
+
+    /// Uploads raw video bytes via `sendVideo` multipart form data, optionally replying to a message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_video_bytes_reply(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        caption: Option<&str>,
+        filename: &str,
+        mime: &str,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> Result<Value> {
+        self.send_multipart(
+            "sendVideo",
+            "video",
+            "vendetta-video",
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            disable_notification,
+            false,
+            caption,
+            filename,
+            mime,
+            bytes,
+            deadline,
+        )
+    }
+
+    /// Uploads raw audio bytes via `sendAudio` multipart form data, optionally replying to a message.
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_audio_bytes_reply(
+        &self,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
+        disable_notification: bool,
+        caption: Option<&str>,
+        filename: &str,
+        mime: &str,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> Result<Value> {
+        self.send_multipart(
+            "sendAudio",
+            "audio",
+            "vendetta-audio",
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            disable_notification,
+            false,
             caption,
             filename,
             mime,
@@ -610,6 +825,7 @@ impl BotClient {
         boundary_prefix: &str,
         chat_id: i64,
         thread_id: Option<i64>,
+        reply_to_message_id: Option<i64>,
         disable_notification: bool,
         disable_content_type_detection: bool,
         caption: Option<&str>,
@@ -645,6 +861,11 @@ impl BotClient {
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"message_thread_id\"\r\n\r\n{thread}\r\n"
             ));
         }
+        if let Some(reply_id) = reply_to_message_id {
+            prefix.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"reply_to_message_id\"\r\n\r\n{reply_id}\r\n"
+            ));
+        }
         if disable_notification {
             prefix.push_str(&format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"disable_notification\"\r\n\r\ntrue\r\n"
@@ -676,6 +897,25 @@ impl BotClient {
             deadline,
         )
     }
+}
+
+/// Picks the largest `PhotoSize` object from a Telegram `photo` array by pixel area.
+pub fn pick_largest_photo(sizes: &[Value]) -> Option<&Value> {
+    if sizes.is_empty() || sizes.len() > 32 {
+        return None;
+    }
+    let mut largest = None;
+    let mut largest_area = 0;
+    for size in sizes {
+        let width = size["width"].as_u64().filter(|width| *width > 0)?;
+        let height = size["height"].as_u64().filter(|height| *height > 0)?;
+        let area = width.checked_mul(height)?;
+        if area > largest_area {
+            largest = Some(size);
+            largest_area = area;
+        }
+    }
+    largest
 }
 
 /// Validates and extracts `(file_id, file_unique_id, file_size)` from a Bot API file object.

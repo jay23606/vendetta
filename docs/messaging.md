@@ -351,6 +351,14 @@ title = "^backend-.*"                # regex matched against the agent's title
   edit per-group whitelists from **Settings → Telegram group** or from a chat's actions
   menu (**Telegram group**). App-created bindings are kept in that worker's local state;
   put bindings in `config.toml` on every eligible worker if the lease moves between hosts.
+- **Media both ways.** Addressed messages (or replies to a photo, video, audio, or
+  document while mentioning `@bot`) can include photos, image documents, documents
+  (PDF, DOCX, XLSX, etc.), videos, audio, voice notes, and multi-item albums
+  (`media_group_id`), downloaded through `getFile` into the private 24-hour expiring media
+  store and handed to the agent by private local path. When the agent's final reply links
+  local images, videos, audio, or files in Markdown, they are sent back to the group
+  (`sendPhoto`, `sendMediaGroup`, `sendVideo`, `sendAudio`, or `sendDocument`) in the same
+  forum topic, replying to the asker's message.
 - **Sandboxing.** Because whitelisted group members can prompt the bound agent, run
   shared agents inside a [sandbox](sandboxes.md) project whenever other people are
   listed in `allowed_user_ids`.

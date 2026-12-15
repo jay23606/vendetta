@@ -467,7 +467,7 @@ pub struct HeardVoice {
     pub(crate) replies: Vec<(usize, spoken::Said)>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemotePhoto {
     pub id: String,
     pub unique_id: String,
@@ -480,7 +480,7 @@ pub struct ReplyPhoto {
     pub caption: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteDocument {
     pub id: String,
     pub unique_id: String,
@@ -516,7 +516,7 @@ pub struct ReplyText {
     pub owner: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteVoice {
     pub id: String,
     pub unique_id: String,

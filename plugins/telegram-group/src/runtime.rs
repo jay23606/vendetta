@@ -10,7 +10,9 @@ use crate::{
     resolve::{BindingStatus, ResolvedBindings, TargetAgent, resolve_all_bindings},
     state::StateStore,
     telegram_io::{
-        BotMessageTracker, InboundAction, decode_update, get_updates_long_poll, send_chunk,
+        AlbumMember, BotMessageTracker, InboundAction, InboundMedia, decode_update,
+        format_group_prompt, get_updates_long_poll, send_audio, send_chunk, send_document,
+        send_media_group, send_photo, send_video,
     },
     ui::{UiContext, UiManager},
 };
@@ -18,6 +20,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -26,6 +29,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use vendetta_chat_router::{MAX_DOCUMENT_BYTES, photo_cache::Cache as PhotoCache};
+use vendetta_media::{Image, MAX_IMAGE_BYTES};
 use vendetta_protocol::{
     AgentInfo, Client, Event, Heartbeat, State, Topic,
     rpc::{
@@ -37,7 +42,7 @@ use vendetta_protocol::{
     terminating, uncertain,
 };
 use vendetta_telegram_bot::{
-    api::{self, BotClient, BotIdentity},
+    api::{self, BotClient, BotIdentity, MAX_REPLY_FILE_BYTES, MAX_VOICE_DOWNLOAD},
     render::{Chunk, MAX_UNITS, render_markdown_default, render_plain},
 };
 use vendetta_ui_common::plugin::{config_flag, plugin_table};
@@ -53,6 +58,11 @@ const RESUME_POLL: Duration = Duration::from_millis(150);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const HISTORY_LIMIT: usize = 200;
 const MAX_TRANSCRIPT_PAGES: usize = 64;
+const ALBUM_QUIET: Duration = Duration::from_secs(2);
+const ALBUM_DEADLINE: Duration = Duration::from_secs(10);
+const MAX_PENDING_ALBUMS: usize = 128;
+const MAX_COMBINED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_COMBINED_DOCUMENT_BYTES: usize = 40 * 1024 * 1024;
 
 /// Runtime tuning parameters (overridable in loopback tests).
 #[derive(Clone, Copy, Debug)]
@@ -99,13 +109,47 @@ struct GroupTurn {
     replied: bool,
 }
 
-#[derive(Clone, Debug)]
 struct PendingSend {
     chat_id: i64,
     thread_id: Option<i64>,
     reply_to_message_id: Option<i64>,
-    chunk: Chunk,
+    payload: OutboundPayload,
     next_attempt_at: Instant,
+}
+
+enum OutboundPayload {
+    Chunk(Chunk),
+    Photo(Image),
+    MediaGroup(Vec<Image>),
+    Video {
+        bytes: Vec<u8>,
+        name: String,
+        mime: String,
+        caption: Option<String>,
+    },
+    Audio {
+        bytes: Vec<u8>,
+        name: String,
+        mime: String,
+        caption: Option<String>,
+    },
+    Document {
+        bytes: Vec<u8>,
+        name: String,
+        mime: String,
+        caption: Option<String>,
+        disable_content_type_detection: bool,
+    },
+}
+
+type AlbumKey = (i64, Option<i64>, i64, String);
+
+struct PendingAlbum {
+    first: Instant,
+    last: Instant,
+    first_message_id: i64,
+    addressed_message_id: Option<i64>,
+    members: Vec<AlbumMember>,
 }
 
 enum PollEvent {
@@ -121,6 +165,7 @@ enum ActionJob {
         message_id: i64,
         binding: GroupBinding,
         prompt_text: String,
+        media: InboundMedia,
         target_key: String,
         needs_resume: bool,
         already_baselined: bool,
@@ -223,6 +268,7 @@ pub(crate) fn run_loop(
     let mut in_flight_keys: HashSet<String> = HashSet::new();
     let mut active_turns: HashMap<String, GroupTurn> = HashMap::new();
     let mut outbound_queue: VecDeque<PendingSend> = VecDeque::new();
+    let mut pending_albums: HashMap<AlbumKey, PendingAlbum> = HashMap::new();
     let mut bot_error: Option<String> = None;
 
     let mut resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
@@ -264,10 +310,19 @@ pub(crate) fn run_loop(
     let (action_tx, action_rx) = mpsc::channel::<ActionJob>();
     let (outcome_tx, outcome_rx) = mpsc::channel::<ActionOutcome>();
     let action_stop = stop.clone();
+    let action_bot = bot.clone_client()?;
+    let media_cache = PhotoCache::new(state.media_dir())?;
     let action_handle = thread::Builder::new()
         .name("telegram-group-actions".into())
         .spawn(move || {
-            actions_worker(actions, action_rx, outcome_tx, action_stop);
+            actions_worker(
+                actions,
+                action_bot,
+                media_cache,
+                action_rx,
+                outcome_tx,
+                action_stop,
+            );
         })
         .context("Start Telegram group actions thread")?;
 
@@ -340,135 +395,75 @@ pub(crate) fn run_loop(
                                         &msg,
                                     );
                                 }
-                                InboundAction::Prompt { text } => match status {
-                                    BindingStatus::Exact(target)
-                                        if !resolved
-                                            .conflicted_keys
-                                            .contains(target.conversation_key()) =>
+                                InboundAction::Prompt { text, media } => {
+                                    submit_group_prompt(
+                                        &bot,
+                                        binding,
+                                        status,
+                                        &resolved,
+                                        &cursors,
+                                        &mut in_flight_keys,
+                                        &mut active_turns,
+                                        &mut outbound_queue,
+                                        &action_tx,
+                                        inbound.chat_id,
+                                        inbound.thread_id,
+                                        inbound.message_id,
+                                        text,
+                                        media,
+                                    );
+                                }
+                                InboundAction::AlbumMember(member) => {
+                                    let key = (
+                                        inbound.chat_id,
+                                        inbound.thread_id,
+                                        inbound.user_id,
+                                        member.media_group_id.clone(),
+                                    );
+                                    let now = Instant::now();
+                                    if !pending_albums.contains_key(&key)
+                                        && pending_albums.len() >= MAX_PENDING_ALBUMS
+                                        && let Some(oldest) = pending_albums
+                                            .iter()
+                                            .min_by_key(|(_, a)| a.first)
+                                            .map(|(k, _)| k.clone())
                                     {
-                                        let target_key = target.conversation_key().to_owned();
-                                        let live_busy = match target {
-                                            TargetAgent::Live(agent) => {
-                                                agent_is_busy_or_waiting(agent)
-                                            }
-                                            TargetAgent::History(_) => false,
-                                        };
-                                        if active_turns.contains_key(&target_key) || live_busy {
-                                            let _ = bot.set_message_reaction(
-                                                inbound.chat_id,
-                                                inbound.message_id,
-                                                "👎",
-                                                false,
-                                            );
-                                            enqueue_plain(
-                                                &mut outbound_queue,
-                                                inbound.chat_id,
-                                                inbound.thread_id,
-                                                Some(inbound.message_id),
-                                                "Agent is busy right now; try again once it is ready.",
-                                            );
-                                        } else {
-                                            let needs_resume = !target.is_live();
-                                            let already_baselined =
-                                                cursors.contains_key(&target_key);
-                                            in_flight_keys.insert(target_key.clone());
-                                            active_turns.insert(
-                                                target_key.clone(),
-                                                GroupTurn {
-                                                    chat_id: inbound.chat_id,
-                                                    thread_id: inbound.thread_id,
-                                                    reply_to_message_id: Some(inbound.message_id),
-                                                    idle_since: None,
-                                                    last_typing_at: None,
-                                                    submitted: false,
-                                                    seen_busy: false,
-                                                    replied: false,
-                                                },
-                                            );
-                                            let _ = action_tx.send(ActionJob::DeliverPrompt {
-                                                chat_id: inbound.chat_id,
-                                                thread_id: inbound.thread_id,
-                                                message_id: inbound.message_id,
-                                                binding: binding.clone(),
-                                                prompt_text: text,
-                                                target_key,
-                                                needs_resume,
-                                                already_baselined,
-                                            });
-                                        }
+                                        pending_albums.remove(&oldest);
                                     }
-                                    BindingStatus::Exact(_) | BindingStatus::Conflicted(_) => {
-                                        let _ = bot.set_message_reaction(
-                                            inbound.chat_id,
-                                            inbound.message_id,
-                                            "👎",
-                                            false,
-                                        );
-                                        enqueue_plain(
-                                            &mut outbound_queue,
-                                            inbound.chat_id,
-                                            inbound.thread_id,
-                                            Some(inbound.message_id),
-                                            "This Telegram group binding conflicts with another group; resolve the conflict in Vendetta.",
-                                        );
+                                    let entry =
+                                        pending_albums.entry(key).or_insert_with(|| PendingAlbum {
+                                            first: now,
+                                            last: now,
+                                            first_message_id: inbound.message_id,
+                                            addressed_message_id: None,
+                                            members: Vec::new(),
+                                        });
+                                    entry.last = now;
+                                    if member.addressed && entry.addressed_message_id.is_none() {
+                                        entry.addressed_message_id = Some(inbound.message_id);
                                     }
-                                    BindingStatus::None => {
-                                        let _ = bot.set_message_reaction(
-                                            inbound.chat_id,
-                                            inbound.message_id,
-                                            "👎",
-                                            false,
-                                        );
-                                        enqueue_plain(
-                                            &mut outbound_queue,
-                                            inbound.chat_id,
-                                            inbound.thread_id,
-                                            Some(inbound.message_id),
-                                            "No matching agent found for this group binding.",
-                                        );
-                                    }
-                                    BindingStatus::Ambiguous(count) => {
-                                        let _ = bot.set_message_reaction(
-                                            inbound.chat_id,
-                                            inbound.message_id,
-                                            "👎",
-                                            false,
-                                        );
-                                        enqueue_plain(
-                                            &mut outbound_queue,
-                                            inbound.chat_id,
-                                            inbound.thread_id,
-                                            Some(inbound.message_id),
-                                            &format!(
-                                                "Group binding is ambiguous ({count} matching agents); narrow the title or id."
-                                            ),
-                                        );
-                                    }
-                                    BindingStatus::Invalid(err) => {
-                                        eprintln!(
-                                            "vendetta-telegram-group: invalid group binding for chat {}: {err}",
-                                            inbound.chat_id
-                                        );
-                                        let _ = bot.set_message_reaction(
-                                            inbound.chat_id,
-                                            inbound.message_id,
-                                            "👎",
-                                            false,
-                                        );
-                                        enqueue_plain(
-                                            &mut outbound_queue,
-                                            inbound.chat_id,
-                                            inbound.thread_id,
-                                            Some(inbound.message_id),
-                                            "This group binding configuration is invalid; check Vendetta settings.",
-                                        );
-                                    }
-                                },
+                                    entry.members.push(*member);
+                                }
                             }
                         }
                     }
                 }
             }
+
+            // 1b. Flush completed albums whose quiet window or max deadline has elapsed.
+            flush_pending_albums(
+                &bot,
+                &settings,
+                &state.data.ui_bindings,
+                &resolved,
+                &cursors,
+                &mut pending_albums,
+                &mut in_flight_keys,
+                &mut active_turns,
+                &mut outbound_queue,
+                &action_tx,
+                Instant::now(),
+            );
 
             // 2. Process completed prompt/resume actions.
             while let Ok(outcome) = outcome_rx.try_recv() {
@@ -504,6 +499,10 @@ pub(crate) fn run_loop(
                         let read_agent_id = live_agent
                             .map(|a| a.id.as_str())
                             .unwrap_or(agent_id.as_str());
+                        let agent_cwd = live_agent
+                            .map(|a| a.cwd.as_path())
+                            .unwrap_or_else(|| Path::new(""));
+                        let is_sandboxed = live_agent.is_some_and(|a| a.sandbox.is_some());
                         let is_busy = live_agent.is_some_and(agent_is_busy_or_waiting);
                         let is_conflicted = resolved.conflicted_keys.contains(&conversation_key)
                             || resolved.conflicted_chats.contains(&chat_id);
@@ -532,6 +531,8 @@ pub(crate) fn run_loop(
                             &mut outbound_queue,
                             &conversation_key,
                             read_agent_id,
+                            agent_cwd,
+                            is_sandboxed,
                             is_busy,
                             is_conflicted,
                             &mut cursors,
@@ -799,6 +800,8 @@ fn poll_updates_loop(
 
 fn actions_worker(
     actions: Client,
+    bot: BotClient,
+    mut media_cache: PhotoCache,
     rx: mpsc::Receiver<ActionJob>,
     tx: mpsc::Sender<ActionOutcome>,
     stop: Arc<AtomicBool>,
@@ -814,17 +817,21 @@ fn actions_worker(
                 message_id,
                 binding,
                 prompt_text,
+                media,
                 target_key,
                 needs_resume,
                 already_baselined,
             } => {
                 let outcome = execute_deliver_prompt(
                     &actions,
+                    &bot,
+                    &mut media_cache,
                     chat_id,
                     thread_id,
                     message_id,
                     &binding,
                     &prompt_text,
+                    &media,
                     &target_key,
                     needs_resume,
                     already_baselined,
@@ -841,11 +848,14 @@ fn actions_worker(
 #[allow(clippy::too_many_arguments)]
 fn execute_deliver_prompt(
     actions: &Client,
+    bot: &BotClient,
+    media_cache: &mut PhotoCache,
     chat_id: i64,
     thread_id: Option<i64>,
     message_id: i64,
     binding: &GroupBinding,
     prompt_text: &str,
+    media: &InboundMedia,
     target_key: &str,
     needs_resume: bool,
     already_baselined: bool,
@@ -936,12 +946,17 @@ fn execute_deliver_prompt(
         None
     };
 
+    let final_prompt = match prepare_prompt_with_media(bot, media_cache, prompt_text, media) {
+        Ok(prompt) => prompt,
+        Err(err) => return fail(format!("Failed to download media: {err:#}")),
+    };
+
     // Never retry an uncertain plugin_prompt!
     let agent_id = live_agent.id.clone();
     match actions.request_timeout(
         &PluginPrompt {
             id: live_agent.id,
-            text: prompt_text.to_owned(),
+            text: final_prompt,
             label: binding.label.clone(),
             require_idle: true,
         },
@@ -972,6 +987,340 @@ fn execute_deliver_prompt(
             conversation_key: target_key.to_owned(),
         },
         Err(err) => fail(format!("{err:#}")),
+    }
+}
+
+fn prepare_prompt_with_media(
+    bot: &BotClient,
+    media_cache: &mut PhotoCache,
+    base_text: &str,
+    media: &InboundMedia,
+) -> Result<String> {
+    if media.is_empty() {
+        return Ok(base_text.to_owned());
+    }
+    ensure!(
+        media.photos.len() <= 10,
+        "At most 10 photos are allowed per prompt"
+    );
+    ensure!(
+        media.documents.len() <= 10,
+        "At most 10 documents are allowed per prompt"
+    );
+
+    let mut doc_entries = Vec::new();
+    let mut doc_bytes = 0usize;
+    for doc in &media.documents {
+        if let Some(size) = doc.document.size {
+            ensure!(
+                size <= MAX_DOCUMENT_BYTES as u64,
+                "Document exceeds the 20 MiB limit"
+            );
+        }
+        let bytes = bot.download_file(
+            &doc.document.id,
+            &doc.document.unique_id,
+            doc.document.size,
+            MAX_DOCUMENT_BYTES,
+            true,
+        )?;
+        doc_bytes = doc_bytes.saturating_add(bytes.len());
+        ensure!(
+            doc_bytes <= MAX_COMBINED_DOCUMENT_BYTES,
+            "Documents exceed the combined 40 MiB limit"
+        );
+        let path = media_cache.put_document(&bytes, doc.document.file_name.as_deref())?;
+        doc_entries.push(vendetta_chat_router::document_entry(
+            &doc.label,
+            doc.document.file_name.as_deref(),
+            doc.document.mime_type.as_deref(),
+            doc.caption.as_deref(),
+            &path,
+        )?);
+    }
+
+    for voice in &media.voices {
+        let bytes = bot.download_file(
+            &voice.id,
+            &voice.unique_id,
+            voice.size,
+            MAX_VOICE_DOWNLOAD,
+            false,
+        )?;
+        let path = media_cache.put_document(&bytes, Some("voice.ogg"))?;
+        doc_entries.push(vendetta_chat_router::document_entry(
+            "Voice note",
+            Some("voice.ogg"),
+            Some("audio/ogg"),
+            None,
+            &path,
+        )?);
+    }
+
+    let mut prompt = if doc_entries.is_empty() {
+        base_text.to_owned()
+    } else {
+        vendetta_chat_router::with_documents(&doc_entries, base_text)
+    };
+
+    let mut img_bytes = 0usize;
+    for photo in &media.photos {
+        if let Some(size) = photo.size {
+            ensure!(
+                size <= MAX_IMAGE_BYTES as u64,
+                "Photo exceeds the 8 MiB limit"
+            );
+        }
+        let bytes = bot.download_file(
+            &photo.id,
+            &photo.unique_id,
+            photo.size,
+            MAX_IMAGE_BYTES,
+            true,
+        )?;
+        let image = Image::from_bytes(bytes)?;
+        img_bytes = img_bytes.saturating_add(image.bytes().len());
+        ensure!(
+            img_bytes <= MAX_COMBINED_IMAGE_BYTES,
+            "Photos exceed the combined 16 MiB limit"
+        );
+        let path = media_cache.put(&image)?;
+        prompt = vendetta_protocol::with_photo_file(&prompt, &path);
+    }
+
+    Ok(prompt)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn submit_group_prompt(
+    bot: &BotClient,
+    binding: &GroupBinding,
+    status: &BindingStatus,
+    resolved: &ResolvedBindings,
+    cursors: &HashMap<String, String>,
+    in_flight_keys: &mut HashSet<String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    action_tx: &mpsc::Sender<ActionJob>,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    message_id: i64,
+    text: String,
+    media: InboundMedia,
+) {
+    match status {
+        BindingStatus::Exact(target)
+            if !resolved.conflicted_keys.contains(target.conversation_key()) =>
+        {
+            let target_key = target.conversation_key().to_owned();
+            let live_busy = match target {
+                TargetAgent::Live(agent) => agent_is_busy_or_waiting(agent),
+                TargetAgent::History(_) => false,
+            };
+            if active_turns.contains_key(&target_key) || live_busy {
+                let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+                enqueue_plain(
+                    outbound_queue,
+                    chat_id,
+                    thread_id,
+                    Some(message_id),
+                    "Agent is busy right now; try again once it is ready.",
+                );
+            } else {
+                let needs_resume = !target.is_live();
+                let already_baselined = cursors.contains_key(&target_key);
+                in_flight_keys.insert(target_key.clone());
+                active_turns.insert(
+                    target_key.clone(),
+                    GroupTurn {
+                        chat_id,
+                        thread_id,
+                        reply_to_message_id: Some(message_id),
+                        idle_since: None,
+                        last_typing_at: None,
+                        submitted: false,
+                        seen_busy: false,
+                        replied: false,
+                    },
+                );
+                let _ = action_tx.send(ActionJob::DeliverPrompt {
+                    chat_id,
+                    thread_id,
+                    message_id,
+                    binding: binding.clone(),
+                    prompt_text: text,
+                    media,
+                    target_key,
+                    needs_resume,
+                    already_baselined,
+                });
+            }
+        }
+        BindingStatus::Exact(_) | BindingStatus::Conflicted(_) => {
+            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            enqueue_plain(
+                outbound_queue,
+                chat_id,
+                thread_id,
+                Some(message_id),
+                "This Telegram group binding conflicts with another group; resolve the conflict in Vendetta.",
+            );
+        }
+        BindingStatus::None => {
+            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            enqueue_plain(
+                outbound_queue,
+                chat_id,
+                thread_id,
+                Some(message_id),
+                "No matching agent found for this group binding.",
+            );
+        }
+        BindingStatus::Ambiguous(count) => {
+            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            enqueue_plain(
+                outbound_queue,
+                chat_id,
+                thread_id,
+                Some(message_id),
+                &format!(
+                    "Group binding is ambiguous ({count} matching agents); narrow the title or id."
+                ),
+            );
+        }
+        BindingStatus::Invalid(err) => {
+            eprintln!("vendetta-telegram-group: invalid group binding for chat {chat_id}: {err}");
+            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            enqueue_plain(
+                outbound_queue,
+                chat_id,
+                thread_id,
+                Some(message_id),
+                "This group binding configuration is invalid; check Vendetta settings.",
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flush_pending_albums(
+    bot: &BotClient,
+    settings: &Settings,
+    ui_bindings: &[GroupBinding],
+    resolved: &ResolvedBindings,
+    cursors: &HashMap<String, String>,
+    pending_albums: &mut HashMap<AlbumKey, PendingAlbum>,
+    in_flight_keys: &mut HashSet<String>,
+    active_turns: &mut HashMap<String, GroupTurn>,
+    outbound_queue: &mut VecDeque<PendingSend>,
+    action_tx: &mpsc::Sender<ActionJob>,
+    now: Instant,
+) {
+    let ready_keys: Vec<AlbumKey> = pending_albums
+        .iter()
+        .filter(|(_, album)| {
+            now.duration_since(album.last) >= ALBUM_QUIET
+                || now.duration_since(album.first) >= ALBUM_DEADLINE
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+
+    for key in ready_keys {
+        let Some(album) = pending_albums.remove(&key) else {
+            continue;
+        };
+        let Some(message_id) = album.addressed_message_id else {
+            // Unaddressed album in the group: discard without downloading.
+            continue;
+        };
+        let (chat_id, thread_id, _, _) = key;
+        let Some((binding, status)) =
+            find_binding_with_status(settings, ui_bindings, resolved, chat_id)
+        else {
+            continue;
+        };
+        if album.members.len() > 10 {
+            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            enqueue_plain(
+                outbound_queue,
+                chat_id,
+                thread_id,
+                Some(message_id),
+                "The album exceeds ten items; nothing was submitted.",
+            );
+            continue;
+        }
+        let sender = album
+            .members
+            .first()
+            .map(|m| m.sender.as_str())
+            .unwrap_or("user");
+        let captions: Vec<&str> = album
+            .members
+            .iter()
+            .map(|m| m.caption.as_str())
+            .filter(|c| !c.is_empty())
+            .collect();
+        let combined_caption = captions.join("\n");
+        let quoted = album.members.iter().find_map(|m| m.quoted_reply.as_deref());
+
+        let mut media = InboundMedia::default();
+        if let Some(rp) = album.members.iter().find_map(|m| m.reply_photo.clone()) {
+            media.photos.push(rp);
+        }
+        if let Some(rd) = album.members.iter().find_map(|m| m.reply_document.clone()) {
+            let reply_caption = album.members.iter().find_map(|m| m.reply_caption.clone());
+            media.documents.push(crate::telegram_io::GroupDocument {
+                label: "Quoted document".into(),
+                document: rd,
+                caption: reply_caption,
+            });
+        }
+        for (idx, member) in album.members.iter().enumerate() {
+            if let Some(photo) = &member.photo {
+                media.photos.push(photo.clone());
+            }
+            if let Some(doc) = &member.document {
+                media.documents.push(crate::telegram_io::GroupDocument {
+                    label: format!("Album member {} document", idx + 1),
+                    document: doc.clone(),
+                    caption: (!member.caption.is_empty()).then(|| member.caption.clone()),
+                });
+            }
+        }
+        if media.photos.len() > 10 || media.documents.len() > 10 {
+            let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
+            enqueue_plain(
+                outbound_queue,
+                chat_id,
+                thread_id,
+                Some(message_id),
+                "The album and references exceed ten attachments; nothing was submitted.",
+            );
+            continue;
+        }
+        let prompt_text = format_group_prompt(sender, &combined_caption, quoted, !media.is_empty());
+        let msg_id = if message_id > 0 {
+            message_id
+        } else {
+            album.first_message_id
+        };
+        submit_group_prompt(
+            bot,
+            binding,
+            status,
+            resolved,
+            cursors,
+            in_flight_keys,
+            active_turns,
+            outbound_queue,
+            action_tx,
+            chat_id,
+            thread_id,
+            msg_id,
+            prompt_text,
+            media,
+        );
     }
 }
 
@@ -1202,6 +1551,8 @@ fn deliver_new_replies(
             outbound_queue,
             key,
             &agent.id,
+            Path::new(&agent.cwd),
+            agent.sandbox.is_some(),
             agent_is_busy_or_waiting(agent),
             resolved.conflicted_keys.contains(key),
             cursors,
@@ -1227,6 +1578,8 @@ fn deliver_new_replies(
             outbound_queue,
             key,
             &agent.id,
+            Path::new(&agent.cwd),
+            agent.sandbox.is_some(),
             agent_is_busy_or_waiting(agent),
             true,
             cursors,
@@ -1242,6 +1595,8 @@ fn deliver_for_conversation(
     outbound_queue: &mut VecDeque<PendingSend>,
     key: &str,
     agent_id: &str,
+    agent_cwd: &Path,
+    is_sandboxed: bool,
     is_busy_or_waiting: bool,
     is_conflicted: bool,
     cursors: &mut HashMap<String, String>,
@@ -1312,15 +1667,28 @@ fn deliver_for_conversation(
         if body.trim().is_empty() {
             continue;
         }
+        let reply_anchor = turn.reply_to_message_id;
         let chunks = render_markdown_default(&body);
         if chunks.iter().any(|c| !c.text.trim().is_empty()) {
             enqueue_chunks(
                 outbound_queue,
                 turn.chat_id,
                 turn.thread_id,
-                turn.reply_to_message_id,
+                reply_anchor,
                 chunks,
             );
+            turn.reply_to_message_id = None;
+            turn.replied = true;
+        }
+        if enqueue_reply_media(
+            outbound_queue,
+            turn.chat_id,
+            turn.thread_id,
+            reply_anchor,
+            &body,
+            agent_cwd,
+            is_sandboxed,
+        ) {
             turn.reply_to_message_id = None;
             turn.replied = true;
         }
@@ -1365,10 +1733,277 @@ fn enqueue_chunks(
             chat_id,
             thread_id,
             reply_to_message_id: rid,
-            chunk,
+            payload: OutboundPayload::Chunk(chunk),
             next_attempt_at: now,
         });
     }
+}
+
+/// Extracts local images, videos, audio, and files linked in `body` (per the
+/// `vendetta` skill's Markdown rules) and enqueues them for Telegram delivery.
+/// For sandboxed agents (`is_sandboxed`), host files are never read; if the reply
+/// links local media, a short notice is enqueued instead.
+fn enqueue_reply_media(
+    queue: &mut VecDeque<PendingSend>,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    body: &str,
+    agent_cwd: &Path,
+    is_sandboxed: bool,
+) -> bool {
+    use vendetta_media::video::{Linked, MAX_AUDIO, MAX_VIDEOS};
+    if is_sandboxed {
+        let has_image = vendetta_media::image_references(body).is_ok_and(|refs| {
+            refs.iter().any(|t| {
+                matches!(
+                    vendetta_media::image_reference_path(t),
+                    Ok(Some((false, _)))
+                )
+            })
+        });
+        let has_media = vendetta_media::video::media_references(body)
+            .iter()
+            .any(|r| vendetta_media::video::media_reference_path(&r.target).is_some());
+        if has_image || has_media {
+            enqueue_plain(
+                queue,
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                "Linked files stay in the project sandbox and were not attached.",
+            );
+            return true;
+        }
+        return false;
+    }
+    let now = Instant::now();
+    let mut enqueued = false;
+
+    let resolve = |path: std::path::PathBuf| -> Option<std::path::PathBuf> {
+        if path.is_absolute() {
+            Some(vendetta_media::video::normalize_path(&path))
+        } else if agent_cwd.is_absolute() {
+            Some(vendetta_media::video::normalize_path(&agent_cwd.join(path)))
+        } else {
+            None
+        }
+    };
+
+    // 1. Images (`![alt](path)` or `[label](image.png)`).
+    if let Ok(image_refs) = vendetta_media::image_references(body)
+        && image_refs.len() <= 10
+    {
+        let mut seen_images = HashSet::new();
+        let mut photo_images = Vec::new();
+        let mut doc_images = Vec::new();
+        for target in image_refs {
+            let Ok(Some((false, path))) = vendetta_media::image_reference_path(&target) else {
+                continue;
+            };
+            let Some(resolved) = resolve(path) else {
+                continue;
+            };
+            if !seen_images.insert(resolved.clone()) {
+                continue;
+            }
+            let image = match Image::read(&resolved) {
+                Ok(img) => img,
+                Err(err) => {
+                    eprintln!(
+                        "vendetta-telegram-group: skip unreadable reply image {}: {err:#}",
+                        resolved.display()
+                    );
+                    continue;
+                }
+            };
+            let converted = match image.webp_photo() {
+                Ok(conv) => conv,
+                Err(err) => {
+                    eprintln!(
+                        "vendetta-telegram-group: skip invalid webp reply image {}: {err:#}",
+                        resolved.display()
+                    );
+                    continue;
+                }
+            };
+            let final_img = converted.unwrap_or(image);
+            if final_img.photo_compatible() {
+                photo_images.push(final_img);
+            } else {
+                doc_images.push(final_img);
+            }
+        }
+        if photo_images.len() == 1 {
+            queue.push_back(PendingSend {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                payload: OutboundPayload::Photo(photo_images.pop().unwrap()),
+                next_attempt_at: now,
+            });
+            enqueued = true;
+        } else if photo_images.len() >= 2 {
+            queue.push_back(PendingSend {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                payload: OutboundPayload::MediaGroup(photo_images),
+                next_attempt_at: now,
+            });
+            enqueued = true;
+        }
+        for img in doc_images {
+            let name = format!("image.{}", img.extension());
+            let mime = img.mime().to_owned();
+            let bytes = img.bytes().to_vec();
+            queue.push_back(PendingSend {
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                payload: OutboundPayload::Document {
+                    bytes,
+                    name,
+                    mime,
+                    caption: None,
+                    disable_content_type_detection: true,
+                },
+                next_attempt_at: now,
+            });
+            enqueued = true;
+        }
+    }
+
+    // 2. Videos, audio, subtitles, and files (`[label](path)`).
+    let mut seen_media = HashSet::new();
+    let media_refs: Vec<(Linked, std::path::PathBuf, String)> =
+        vendetta_media::video::media_references(body)
+            .into_iter()
+            .filter_map(|reference| {
+                let (kind, path) = vendetta_media::video::media_reference_path(&reference.target)?;
+                let resolved = resolve(path)?;
+                if !seen_media.insert((kind, resolved.clone())) {
+                    return None;
+                }
+                Some((kind, resolved, reference.label))
+            })
+            .collect();
+
+    let count_kind = |target: Linked| {
+        media_refs
+            .iter()
+            .filter(|(kind, _, _)| *kind == target)
+            .count()
+    };
+    let over_videos = count_kind(Linked::Video) > MAX_VIDEOS;
+    let over_audio = count_kind(Linked::Audio) > MAX_AUDIO;
+    let over_subtitles = count_kind(Linked::Subtitles) > vendetta_media::subtitles::MAX_LINKS;
+    let over_files = count_kind(Linked::File) > vendetta_media::file::MAX_FILES;
+
+    for (kind, path, label) in media_refs {
+        if (kind == Linked::Video && over_videos)
+            || (kind == Linked::Audio && over_audio)
+            || (kind == Linked::Subtitles && over_subtitles)
+            || (kind == Linked::File && over_files)
+        {
+            continue;
+        }
+        let (bytes, mime) = match read_reply_media_file(kind, &path) {
+            Ok(data) => data,
+            Err(err) => {
+                eprintln!(
+                    "vendetta-telegram-group: skip unreadable reply file {}: {err}",
+                    path.display()
+                );
+                continue;
+            }
+        };
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty() && n.len() <= 255 && !n.chars().any(char::is_control))
+            .unwrap_or("attachment")
+            .to_owned();
+        let caption = Some(label).filter(|l| {
+            !l.is_empty()
+                && *l != name
+                && l.encode_utf16().count() <= 1024
+                && !l.chars().any(char::is_control)
+        });
+        let payload = match kind {
+            Linked::Video => OutboundPayload::Video {
+                bytes,
+                name,
+                mime: mime.to_owned(),
+                caption,
+            },
+            Linked::Audio => OutboundPayload::Audio {
+                bytes,
+                name,
+                mime: mime.to_owned(),
+                caption,
+            },
+            Linked::File | Linked::Subtitles => OutboundPayload::Document {
+                bytes,
+                name,
+                mime: mime.to_owned(),
+                caption,
+                disable_content_type_detection: false,
+            },
+        };
+        queue.push_back(PendingSend {
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            payload,
+            next_attempt_at: now,
+        });
+        enqueued = true;
+    }
+
+    enqueued
+}
+
+fn read_reply_media_file(
+    kind: vendetta_media::video::Linked,
+    path: &Path,
+) -> std::result::Result<(Vec<u8>, &'static str), vendetta_media::video::Refusal> {
+    use std::io::Read;
+    use vendetta_media::video::{Linked, Refusal};
+    if kind == Linked::File {
+        return vendetta_media::file::read(path, MAX_REPLY_FILE_BYTES);
+    }
+    let (mut file, metadata) =
+        vendetta_media::video::open_within(path, MAX_REPLY_FILE_BYTES, Refusal::TooLargeHere)?;
+    if metadata.len() == 0 {
+        return Err(Refusal::Unsupported);
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    (&mut file)
+        .take(MAX_REPLY_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Refusal::Unreadable)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(Refusal::Unreadable);
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase());
+    let mime = match ext.as_deref() {
+        Some("mov") => "video/quicktime",
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mp3") => "audio/mpeg",
+        Some("wav") => "audio/wav",
+        Some("ogg" | "opus") => "audio/ogg",
+        Some("m4a") => "audio/mp4",
+        Some("flac") => "audio/flac",
+        Some("aac") => "audio/aac",
+        Some("srt" | "vtt") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+    Ok((bytes, mime))
 }
 
 fn drain_outbound_queue(
@@ -1392,15 +2027,90 @@ fn drain_outbound_queue_at(
         if front.next_attempt_at > now {
             break;
         }
-        match send_chunk(
-            bot,
-            tracker,
-            front.chat_id,
-            front.thread_id,
-            front.reply_to_message_id,
-            &front.chunk,
-        ) {
-            Ok(_) => {
+        let send_result = match &front.payload {
+            OutboundPayload::Chunk(chunk) => send_chunk(
+                bot,
+                tracker,
+                front.chat_id,
+                front.thread_id,
+                front.reply_to_message_id,
+                chunk,
+            )
+            .map(|_| ()),
+            OutboundPayload::Photo(image) => send_photo(
+                bot,
+                tracker,
+                front.chat_id,
+                front.thread_id,
+                front.reply_to_message_id,
+                image,
+            )
+            .map(|_| ()),
+            OutboundPayload::MediaGroup(images) => send_media_group(
+                bot,
+                tracker,
+                front.chat_id,
+                front.thread_id,
+                front.reply_to_message_id,
+                images,
+            )
+            .map(|_| ()),
+            OutboundPayload::Video {
+                bytes,
+                name,
+                mime,
+                caption,
+            } => send_video(
+                bot,
+                tracker,
+                front.chat_id,
+                front.thread_id,
+                front.reply_to_message_id,
+                caption.as_deref(),
+                name,
+                mime,
+                bytes,
+            )
+            .map(|_| ()),
+            OutboundPayload::Audio {
+                bytes,
+                name,
+                mime,
+                caption,
+            } => send_audio(
+                bot,
+                tracker,
+                front.chat_id,
+                front.thread_id,
+                front.reply_to_message_id,
+                caption.as_deref(),
+                name,
+                mime,
+                bytes,
+            )
+            .map(|_| ()),
+            OutboundPayload::Document {
+                bytes,
+                name,
+                mime,
+                caption,
+                disable_content_type_detection,
+            } => send_document(
+                bot,
+                tracker,
+                front.chat_id,
+                front.thread_id,
+                front.reply_to_message_id,
+                *disable_content_type_detection,
+                caption.as_deref(),
+                name,
+                mime,
+                bytes,
+            )
+            .map(|_| ()),
+        };
+        match send_result {
+            Ok(()) => {
                 queue.pop_front();
             }
             Err(err) => {
@@ -1434,7 +2144,7 @@ fn flush_finishing_turns(
     active_turns: &mut HashMap<String, GroupTurn>,
     heartbeat: &Heartbeat,
 ) {
-    let candidates: Vec<(String, String, bool)> = resolved
+    let candidates: Vec<(String, String, std::path::PathBuf, bool, bool)> = resolved
         .per_binding
         .iter()
         .filter_map(|status| {
@@ -1450,6 +2160,8 @@ fn flush_finishing_turns(
                 Some((
                     key.clone(),
                     agent.id.clone(),
+                    std::path::PathBuf::from(&agent.cwd),
+                    agent.sandbox.is_some(),
                     resolved.conflicted_keys.contains(key),
                 ))
             } else {
@@ -1458,12 +2170,14 @@ fn flush_finishing_turns(
         })
         .collect();
 
-    for (key, agent_id, is_conflicted) in candidates {
+    for (key, agent_id, cwd, is_sandboxed, is_conflicted) in candidates {
         deliver_for_conversation(
             feed,
             outbound_queue,
             &key,
             &agent_id,
+            &cwd,
+            is_sandboxed,
             false,
             is_conflicted,
             cursors,
@@ -2816,6 +3530,8 @@ mod tests {
             &mut outbound_queue,
             "conv-1",
             "ag-1",
+            Path::new("/tmp"),
+            false,
             false,
             false,
             &mut cursors,
@@ -2823,7 +3539,10 @@ mod tests {
             &heartbeat,
         );
         assert_eq!(outbound_queue.len(), 1);
-        assert_eq!(outbound_queue[0].chunk.text, "long-running reply");
+        match &outbound_queue[0].payload {
+            OutboundPayload::Chunk(chunk) => assert_eq!(chunk.text, "long-running reply"),
+            _ => panic!("expected Chunk payload"),
+        }
         assert_eq!(outbound_queue[0].thread_id, Some(77));
         assert_eq!(outbound_queue[0].reply_to_message_id, Some(11));
         assert!(!active_turns.contains_key("conv-1"));
@@ -3154,5 +3873,359 @@ mod tests {
             sent[0]["text"],
             "Agent could not accept the prompt right now."
         );
+    }
+
+    #[test]
+    fn prepare_prompt_downloads_photo_and_document_into_private_cache() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+        use std::os::unix::fs::PermissionsExt;
+
+        const TEST_PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00,
+            0x00, 0xb5, 0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0xda, 0x63, 0xfc, 0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99,
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let token = format!("123:{}", "a".repeat(35));
+        thread::spawn(move || {
+            for idx in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let (ct, body): (&str, Vec<u8>) = match idx {
+                    0 => (
+                        "application/json",
+                        serde_json::to_vec(&json!({
+                            "ok": true,
+                            "result": {
+                                "file_id": "doc-1",
+                                "file_unique_id": "u-doc-1",
+                                "file_size": 5,
+                                "file_path": "docs/spec.txt"
+                            }
+                        }))
+                        .unwrap(),
+                    ),
+                    1 => ("application/octet-stream", b"hello".to_vec()),
+                    2 => (
+                        "application/json",
+                        serde_json::to_vec(&json!({
+                            "ok": true,
+                            "result": {
+                                "file_id": "photo-1",
+                                "file_unique_id": "u-photo-1",
+                                "file_size": TEST_PNG.len(),
+                                "file_path": "photos/car.png"
+                            }
+                        }))
+                        .unwrap(),
+                    ),
+                    _ => ("image/png", TEST_PNG.to_vec()),
+                };
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&body);
+            }
+        });
+
+        let bot = BotClient::for_test(
+            &token,
+            &format!("http://{addr}"),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let media_dir = temp.path().join("state.media");
+        let mut cache = PhotoCache::new(media_dir.clone()).unwrap();
+        let media = InboundMedia {
+            photos: vec![vendetta_chat_router::RemotePhoto {
+                id: "photo-1".into(),
+                unique_id: "u-photo-1".into(),
+                size: Some(TEST_PNG.len() as u64),
+            }],
+            documents: vec![crate::telegram_io::GroupDocument {
+                label: "Current document".into(),
+                document: vendetta_chat_router::RemoteDocument {
+                    id: "doc-1".into(),
+                    unique_id: "u-doc-1".into(),
+                    size: Some(5),
+                    file_name: Some("spec.txt".into()),
+                    mime_type: Some("text/plain".into()),
+                    kept: false,
+                    video: false,
+                },
+                caption: None,
+            }],
+            voices: Vec::new(),
+        };
+
+        let prompt = prepare_prompt_with_media(
+            &bot,
+            &mut cache,
+            "[Telegram @alice]: дай ми стил кавър",
+            &media,
+        )
+        .unwrap();
+        assert!(prompt.contains("Original filename (quoted): \"spec.txt\""));
+        assert!(prompt.contains(vendetta_protocol::PHOTO_FILE_LEAD));
+        assert!(prompt.contains("дай ми стил кавър"));
+
+        let entries: Vec<_> = std::fs::read_dir(&media_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .collect();
+        assert_eq!(entries.len(), 2);
+        for entry in entries {
+            let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+    }
+
+    #[test]
+    fn flush_pending_albums_gathers_addressed_and_drops_unaddressed() {
+        let token = format!("123:{}", "a".repeat(35));
+        let bot = BotClient::for_test(
+            &token,
+            "http://127.0.0.1:1",
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        let settings: Settings = serde_json::from_value(json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{
+                "chat_id": -1001,
+                "title": "worker"
+            }]
+        }))
+        .unwrap();
+        let mut agent: AgentInfo = serde_json::from_value(sample_agent("idle", false)).unwrap();
+        agent.title = "worker".into();
+        let agents = vec![agent];
+        let resolved = resolve_current(&settings, &[], &agents, &[]);
+        let cursors = HashMap::new();
+        let mut pending_albums = HashMap::new();
+        let now = Instant::now();
+        let old = now - Duration::from_secs(5);
+
+        // Unaddressed album -> silently dropped.
+        pending_albums.insert(
+            (-1001, None, 42, "unaddressed".into()),
+            PendingAlbum {
+                first: old,
+                last: old,
+                first_message_id: 10,
+                addressed_message_id: None,
+                members: vec![AlbumMember {
+                    media_group_id: "unaddressed".into(),
+                    addressed: false,
+                    sender: "@alice".into(),
+                    caption: String::new(),
+                    quoted_reply: None,
+                    photo: Some(vendetta_chat_router::RemotePhoto {
+                        id: "p0".into(),
+                        unique_id: "u0".into(),
+                        size: None,
+                    }),
+                    document: None,
+                    reply_photo: None,
+                    reply_document: None,
+                    reply_caption: None,
+                }],
+            },
+        );
+
+        // Addressed 2-photo album -> flushed as one ActionJob::DeliverPrompt.
+        pending_albums.insert(
+            (-1001, Some(77), 42, "addressed".into()),
+            PendingAlbum {
+                first: old,
+                last: old,
+                first_message_id: 20,
+                addressed_message_id: Some(20),
+                members: vec![
+                    AlbumMember {
+                        media_group_id: "addressed".into(),
+                        addressed: true,
+                        sender: "@alice".into(),
+                        caption: "check both".into(),
+                        quoted_reply: None,
+                        photo: Some(vendetta_chat_router::RemotePhoto {
+                            id: "p1".into(),
+                            unique_id: "u1".into(),
+                            size: None,
+                        }),
+                        document: None,
+                        reply_photo: None,
+                        reply_document: None,
+                        reply_caption: None,
+                    },
+                    AlbumMember {
+                        media_group_id: "addressed".into(),
+                        addressed: false,
+                        sender: "@alice".into(),
+                        caption: String::new(),
+                        quoted_reply: None,
+                        photo: Some(vendetta_chat_router::RemotePhoto {
+                            id: "p2".into(),
+                            unique_id: "u2".into(),
+                            size: None,
+                        }),
+                        document: None,
+                        reply_photo: None,
+                        reply_document: None,
+                        reply_caption: None,
+                    },
+                ],
+            },
+        );
+
+        let mut in_flight = HashSet::new();
+        let mut active_turns = HashMap::new();
+        let mut outbound_queue = VecDeque::new();
+        let (action_tx, action_rx) = mpsc::channel();
+
+        flush_pending_albums(
+            &bot,
+            &settings,
+            &[],
+            &resolved,
+            &cursors,
+            &mut pending_albums,
+            &mut in_flight,
+            &mut active_turns,
+            &mut outbound_queue,
+            &action_tx,
+            now,
+        );
+
+        assert!(pending_albums.is_empty());
+        let job = action_rx.try_recv().expect("expected one album job");
+        assert!(action_rx.try_recv().is_err());
+        match job {
+            ActionJob::DeliverPrompt {
+                thread_id,
+                message_id,
+                prompt_text,
+                media,
+                ..
+            } => {
+                assert_eq!(thread_id, Some(77));
+                assert_eq!(message_id, 20);
+                assert_eq!(prompt_text, "[Telegram @alice]: check both");
+                assert_eq!(media.photos.len(), 2);
+                assert_eq!(media.photos[0].id, "p1");
+                assert_eq!(media.photos[1].id, "p2");
+            }
+        }
+    }
+
+    #[test]
+    fn enqueue_reply_media_handles_single_photo_album_and_documents() {
+        const TEST_PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00,
+            0x00, 0xb5, 0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0xda, 0x63, 0xfc, 0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99,
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        let img1 = dir.path().join("a.png");
+        let img2 = dir.path().join("b.png");
+        let pdf = dir.path().join("report.pdf");
+        let docx = dir.path().join("brief.docx");
+        let mp4 = dir.path().join("clip.mp4");
+        let mp3 = dir.path().join("voice.mp3");
+        std::fs::write(&img1, TEST_PNG).unwrap();
+        std::fs::write(&img2, TEST_PNG).unwrap();
+        std::fs::write(&pdf, b"%PDF-1.4\n").unwrap();
+        std::fs::write(&docx, b"PK\x03\x04").unwrap();
+        std::fs::write(&mp4, b"\x00\x00\x00\x18ftypmp42").unwrap();
+        std::fs::write(&mp3, b"ID3\x03\x00").unwrap();
+
+        // Single image + video + audio + PDF + DOCX -> Photo + Video + Audio + 2 Documents
+        // (Documents use absolute paths per vendetta_media::video::media_reference_path rules.)
+        let mut queue = VecDeque::new();
+        let body = format!(
+            "Here:\n![one](a.png)\n[Clip](clip.mp4)\n[Track](voice.mp3)\n[Report]({})\n[Brief]({})",
+            pdf.display(),
+            docx.display()
+        );
+        assert!(enqueue_reply_media(
+            &mut queue,
+            -1001,
+            Some(77),
+            Some(55),
+            &body,
+            dir.path(),
+            false,
+        ));
+        assert_eq!(queue.len(), 5);
+        assert!(matches!(queue[0].payload, OutboundPayload::Photo(_)));
+        assert_eq!(queue[0].thread_id, Some(77));
+        assert_eq!(queue[0].reply_to_message_id, Some(55));
+        assert!(matches!(queue[1].payload, OutboundPayload::Video { .. }));
+        assert!(matches!(queue[2].payload, OutboundPayload::Audio { .. }));
+        assert!(matches!(queue[3].payload, OutboundPayload::Document { .. }));
+        assert!(matches!(queue[4].payload, OutboundPayload::Document { .. }));
+
+        // Two images -> MediaGroup
+        let mut queue2 = VecDeque::new();
+        let body2 = "![one](a.png)\n![two](b.png)";
+        assert!(enqueue_reply_media(
+            &mut queue2,
+            -1001,
+            Some(77),
+            Some(55),
+            body2,
+            dir.path(),
+            false,
+        ));
+        assert_eq!(queue2.len(), 1);
+        match &queue2[0].payload {
+            OutboundPayload::MediaGroup(imgs) => assert_eq!(imgs.len(), 2),
+            _ => panic!("expected MediaGroup"),
+        }
+
+        // Sandboxed agent -> never reads host files, sends short notice instead.
+        let mut sandbox_queue = VecDeque::new();
+        assert!(enqueue_reply_media(
+            &mut sandbox_queue,
+            -1001,
+            Some(77),
+            Some(55),
+            &body,
+            dir.path(),
+            true,
+        ));
+        assert_eq!(sandbox_queue.len(), 1);
+        match &sandbox_queue[0].payload {
+            OutboundPayload::Chunk(chunk) => {
+                assert_eq!(
+                    chunk.text,
+                    "Linked files stay in the project sandbox and were not attached."
+                );
+            }
+            _ => panic!("expected Chunk notice for sandboxed agent"),
+        }
+        let mut sandbox_plain = VecDeque::new();
+        assert!(!enqueue_reply_media(
+            &mut sandbox_plain,
+            -1001,
+            Some(77),
+            Some(55),
+            "plain text without links",
+            dir.path(),
+            true,
+        ));
+        assert!(sandbox_plain.is_empty());
     }
 }
