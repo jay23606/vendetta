@@ -313,6 +313,55 @@ def connections_cost(pid, env, count, settle=10):
         client.socket.close()
 
 
+def concurrent_readers_check(pid, env, expected_agents, count=8):
+    """Has `count` subscribed connections call `list_agents` together behind
+    a barrier and checks single-flight keeps /proc read syscalls near one scan."""
+    def syscr():
+        for line in Path(f'/proc/{pid}/io').read_text().splitlines():
+            if line.startswith('syscr:'):
+                return int(line.split()[1])
+        return 0
+
+    clients = [owned_worker.Control(env, f'bench-sf-{i}') for i in range(count)]
+    try:
+        for client in clients:
+            client.call('subscribe', {'topics': ['agents']})
+        # Prime one scan to measure single-scan syscr, then let recent_read (2.25 s) expire.
+        before_one = syscr()
+        assert len(clients[0].call('list_agents')['agents']) == expected_agents
+        single = syscr() - before_one
+        time.sleep(2.5)  # sleep-ok: expire recent_read before the concurrent burst
+
+        barrier = threading.Barrier(count)
+        counts = []
+        lock = threading.Lock()
+
+        def read(client):
+            barrier.wait()
+            n = len(client.call('list_agents')['agents'])
+            with lock:
+                counts.append(n)
+
+        threads = [threading.Thread(target=read, args=(c,)) for c in clients]
+        before_burst = syscr()
+        started = time.perf_counter()
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        burst = syscr() - before_burst
+        assert counts == [expected_agents] * count, f'concurrent list_agents mismatch: {counts}'
+        print(f'concurrent readers ({count}): single syscr={single}, burst syscr={burst}, wall={elapsed_ms:.1f} ms')
+        # Single-flight should keep the burst well below count * single (allow 1 background scan).
+        assert burst <= max(single * 3, single + 5000), (
+            f'concurrent readers triggered multiple scans: single={single}, burst={burst}'
+        )
+    finally:
+        for client in clients:
+            client.socket.close()
+
+
 def tree_cpu(root):
     """CPU seconds of root and each descendant, and their names."""
     children = collections.defaultdict(list)
@@ -1155,6 +1204,7 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
     plain.close()
     if args.blobs:
         blob_phase(env, token, port, snapshot, agents[args.running], state, worker)
+    concurrent_readers_check(worker.pid, env, args.agents)
     stop.set()
     running.join()
     control.close()

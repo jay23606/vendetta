@@ -250,23 +250,64 @@ pub(crate) fn reads_recent_scan(method: &str) -> bool {
 /// The worker's newest scan ([`SharedScan`]): a read on another connection
 /// reuses it while it is younger than [`recent_read`], so the subscribers an
 /// `agents` event wakes list the scan that published it instead of each
-/// scanning again. Writes never read it.
+/// scanning again. Concurrent misses wait for the in-flight scan instead of
+/// each scanning `/proc` and the terminals in parallel. Writes never read it.
 trait Scans {
     fn offer(&self, scan: &Arc<Scan>);
     fn latest(&self) -> Option<Arc<Scan>>;
+    fn acquire(&self, reuse: impl Fn(&Arc<Scan>) -> bool) -> Result<Arc<Scan>, InFlightGuard<'_>>;
+}
+
+struct InFlightGuard<'a>(&'a SharedScan);
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        state.in_flight = false;
+        self.0.0.1.notify_all();
+    }
 }
 
 impl Scans for SharedScan {
     fn offer(&self, scan: &Arc<Scan>) {
-        let mut latest = self.0.lock().unwrap();
-        let held = latest.clone().and_then(|held| held.downcast::<Scan>().ok());
+        let mut state = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        let held = state
+            .latest
+            .clone()
+            .and_then(|held| held.downcast::<Scan>().ok());
         if held.is_none_or(|held| held.at < scan.at) {
-            *latest = Some(scan.clone());
+            state.latest = Some(scan.clone());
         }
     }
 
     fn latest(&self) -> Option<Arc<Scan>> {
-        self.0.lock().unwrap().clone()?.downcast::<Scan>().ok()
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .latest
+            .clone()?
+            .downcast::<Scan>()
+            .ok()
+    }
+
+    fn acquire(&self, reuse: impl Fn(&Arc<Scan>) -> bool) -> Result<Arc<Scan>, InFlightGuard<'_>> {
+        let mut state = self.0.0.lock().unwrap_or_else(|p| p.into_inner());
+        loop {
+            if !state.in_flight {
+                if let Some(scan) = state
+                    .latest
+                    .clone()
+                    .and_then(|held| held.downcast::<Scan>().ok())
+                    && reuse(&scan)
+                {
+                    return Ok(scan);
+                }
+                state.in_flight = true;
+                return Err(InFlightGuard(self));
+            }
+            state = self.0.1.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
     }
 }
 pub(crate) struct Control {
@@ -1189,6 +1230,29 @@ impl Control {
             self.unplaced = scan.unplaced.clone();
             return Ok((scan.server.clone(), scan.panes.clone()));
         }
+        // Single-flight across shared connections: one thread scans at a time,
+        // and concurrent readers wait for and reuse that scan if it is usable.
+        let shared = self.shared.clone();
+        let _in_flight = match shared.as_ref() {
+            Some(shared) => match shared.acquire(|scan| {
+                self.adopts
+                    && self.forgotten.is_none_or(|at| at < scan.at)
+                    && (self.scope.is_some_and(|since| {
+                        scan.at >= since
+                            && (scan.generation == scan_generation()
+                                || (self.coordinator_link && scan.launches == launch_generation()))
+                    }) || self.usable_scan(scan, recent_read()))
+            }) {
+                Ok(scan) => {
+                    self.unplaced = scan.unplaced.clone();
+                    let result = (scan.server.clone(), scan.panes.clone());
+                    self.recent = Some(scan);
+                    return Ok(result);
+                }
+                Err(guard) => Some(guard),
+            },
+            None => None,
+        };
         // Of the generation it starts in: a change while it runs makes it stale.
         let (generation, launches) = (scan_generation(), launch_generation());
         let server = self.terminals.server_key()?;
@@ -3609,6 +3673,14 @@ impl Control {
     /// stays the scope's, so every listing it composes is of one moment.
     /// On the coordinator's link, one younger than [`RELAYED_READ`] serves
     /// whatever but a launch changed since.
+    fn usable_scan(&self, scan: &Scan, age: std::time::Duration) -> bool {
+        let age_of = scan.at.elapsed();
+        (age_of < age && scan.generation == scan_generation())
+            || (self.coordinator_link
+                && age_of < age.min(RELAYED_READ)
+                && scan.launches == launch_generation())
+    }
+
     fn recent_scan(&mut self, age: std::time::Duration) -> Option<Arc<Scan>> {
         if self.adopts
             && self.scope.is_none()
@@ -3618,14 +3690,9 @@ impl Control {
         {
             self.recent = Some(scan);
         }
-        let relayed = self.coordinator_link;
-        self.recent.clone().filter(|scan| {
-            let age_of = scan.at.elapsed();
-            (age_of < age && scan.generation == scan_generation())
-                || (relayed
-                    && age_of < age.min(RELAYED_READ)
-                    && scan.launches == launch_generation())
-        })
+        self.recent
+            .clone()
+            .filter(|scan| self.usable_scan(scan, age))
     }
 
     /// That the processes a read reached are still the agent's: its own and

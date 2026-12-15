@@ -112,6 +112,21 @@ impl ListState {
         changed.fleet_agents |= failed.fleet_agents;
         changed.fleet_history |= failed.fleet_history;
     }
+
+    /// Clamps any burst timestamps recorded during a recompute so `QUIET` and
+    /// `MOST` are measured from the end of that recompute.
+    fn settled_from(&mut self, now: Instant) {
+        if let Some(first) = self.first.as_mut()
+            && *first < now
+        {
+            *first = now;
+        }
+        if let Some(latest) = self.latest.as_mut()
+            && *latest < now
+        {
+            *latest = now;
+        }
+    }
 }
 
 impl Hub {
@@ -186,67 +201,73 @@ pub(super) fn list_loop(tmux_socket: &std::path::Path, hub: &Mutex<Hub>, stop: &
         let Some(control) = control.as_mut() else {
             continue;
         };
-        let mut read = |wanted: bool,
-                        reading: ListReading,
-                        part: ListPart,
-                        name: &'static str,
-                        into: &mut Vec<Value>| {
-            if !wanted {
-                return false;
-            }
-            count(Count::ListOrderRead(name));
-            match control.list_part(reading, part) {
-                Ok(listing) => {
-                    *into = listing;
-                    false
+        let failed = control.one_moment(|control| {
+            let mut read = |wanted: bool,
+                            reading: ListReading,
+                            part: ListPart,
+                            name: &'static str,
+                            into: &mut Vec<Value>| {
+                if !wanted {
+                    return false;
                 }
-                Err(error) => {
-                    eprintln!("List order: {name}: {error:#}");
-                    true
+                count(Count::ListOrderRead(name));
+                match control.list_part(reading, part) {
+                    Ok(listing) => {
+                        *into = listing;
+                        false
+                    }
+                    Err(error) => {
+                        eprintln!("List order: {name}: {error:#}");
+                        true
+                    }
                 }
+            };
+            Changed {
+                own_agents: read(
+                    changed.own_agents,
+                    ListReading::Agents,
+                    ListPart::Own,
+                    "own agents",
+                    &mut listings.own_agents,
+                ),
+                fleet_agents: read(
+                    changed.fleet_agents,
+                    ListReading::Agents,
+                    ListPart::Fleet,
+                    "fleet agents",
+                    &mut listings.fleet_agents,
+                ),
+                own_history: read(
+                    changed.own_history,
+                    ListReading::History,
+                    ListPart::Own,
+                    "own history",
+                    &mut listings.own_history,
+                ),
+                fleet_history: read(
+                    changed.fleet_history,
+                    ListReading::History,
+                    ListPart::Fleet,
+                    "fleet history",
+                    &mut listings.fleet_history,
+                ),
+                other: false,
             }
-        };
-        let failed = Changed {
-            own_agents: read(
-                changed.own_agents,
-                ListReading::Agents,
-                ListPart::Own,
-                "own agents",
-                &mut listings.own_agents,
-            ),
-            fleet_agents: read(
-                changed.fleet_agents,
-                ListReading::Agents,
-                ListPart::Fleet,
-                "fleet agents",
-                &mut listings.fleet_agents,
-            ),
-            own_history: read(
-                changed.own_history,
-                ListReading::History,
-                ListPart::Own,
-                "own history",
-                &mut listings.own_history,
-            ),
-            fleet_history: read(
-                changed.fleet_history,
-                ListReading::History,
-                ListPart::Fleet,
-                "fleet history",
-                &mut listings.fleet_history,
-            ),
-            other: false,
-        };
+        });
         if failed.any() {
             // Read again a while later.
-            hub.lock().unwrap().list.again(failed);
+            let mut hub = hub.lock().unwrap();
+            hub.list.again(failed);
+            hub.list.settled_from(Instant::now());
             retry = Some(Instant::now() + RETRY);
             continue;
         }
         count(Count::ListOrder);
         let (agents, history) = listings.merged();
         let list = crate::control::methods::list_order_of(&agents, &history);
-        hub.lock().unwrap().list_order(list);
+        let mut hub = hub.lock().unwrap();
+        hub.list_order(list);
+        hub.list.settled_from(Instant::now());
     }
 }
 

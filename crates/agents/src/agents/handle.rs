@@ -6,17 +6,24 @@ use anyhow::Result;
 use serde_json::Value;
 use std::{
     any::Any,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Condvar, Mutex, OnceLock},
 };
 use vendetta_protocol::rpc::agents::Restarted;
 
 /// A listing as the control server publishes it: its agents.
 pub type Listing = Arc<Vec<Value>>;
 
+/// Shared scan cache and single-flight state across one worker's connections.
+#[derive(Default)]
+pub struct SharedScanState {
+    pub latest: Option<Arc<dyn Any + Send + Sync>>,
+    pub in_flight: bool,
+}
+
 /// The newest scan any of one worker's connections took, which the control
 /// keeps; areas only hand it on to the handles they open.
 #[derive(Clone, Default)]
-pub struct SharedScan(pub Arc<Mutex<Option<Arc<dyn Any + Send + Sync>>>>);
+pub struct SharedScan(pub Arc<(Mutex<SharedScanState>, Condvar)>);
 
 /// How a handle opens: on which terminals, and which of the control's
 /// limits it keeps.

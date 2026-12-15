@@ -195,8 +195,12 @@ fn set_pin(control: &mut Control, _name: &str, arguments: Value) -> Result<Value
 
 fn list_order(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: vendetta_protocol::rpc::teams::GetListOrder = serde_json::from_value(arguments)?;
-    let agents = control.list_reading(ListReading::Agents)?;
-    let history = control.list_reading(ListReading::History)?;
+    let (agents, history) = control.one_moment(|control| -> Result<_> {
+        Ok((
+            control.list_reading(ListReading::Agents)?,
+            control.list_reading(ListReading::History)?,
+        ))
+    })?;
     Ok(serde_json::to_value(list_order_of(&agents, &history))?)
 }
 
