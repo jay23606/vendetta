@@ -3,10 +3,10 @@
 use super::*;
 use vendetta_protocol::rpc::agents::{
     AgentInWindow, AgentText, BindSessionProfile, CloseAgent, CloseIdleAgent, Conversation,
-    ConversationCommands, ConversationInfo, Gone, HistoryList, HistoryListing, IdleAgentStatus,
-    InputCheck, KillAgent, KnownProject, LaunchChoices, LaunchOptions, ListHistory,
-    ListTmuxSessions, ProcessGone, ProcessReplaced, ProfileBound, ProjectItem, ReadAgent,
-    RenameAgent, Renamed, Replaced, Screen, TmuxSessions, WaitForAgent, Waited,
+    ConversationCommands, ConversationInfo, Gone, HistoryListing, IdleAgentStatus, InputCheck,
+    KillAgent, KnownProject, LaunchChoices, LaunchOptions, ListHistory, ListTmuxSessions,
+    ProcessGone, ProcessReplaced, ProfileBound, ProjectItem, ReadAgent, RenameAgent, Renamed,
+    Replaced, Screen, TmuxSessions, WaitForAgent, Waited,
 };
 use vendetta_protocol::rpc::control::{AdoptDeclared, Done, ProjectFiles, SetDeclared};
 use vendetta_protocol::rpc::harnesses::HarnessLogo;
@@ -148,12 +148,12 @@ fn harness_logo(_control: &mut Control, _name: &str, arguments: Value) -> Result
 /// session for.
 fn list_tmux_sessions(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: ListTmuxSessions = serde_json::from_value(arguments)?;
-    let sessions = control.discover_sessions()?;
+    let (sessions, history_projects) = control.discover_sessions_and_history()?;
     let open: Vec<(String, String)> = sessions
         .iter()
         .map(|session| (session.tmux_session_name.clone(), session.cwd.clone()))
         .collect();
-    let projects = control.known_projects(&open);
+    let projects = control.known_projects(&open, history_projects);
     let sessions = sessions.into_iter().map(TmuxSession::shown).collect();
     Ok(serde_json::to_value(TmuxSessions { sessions, projects })?)
 }
@@ -415,9 +415,11 @@ fn rename_agent(control: &mut Control, _name: &str, arguments: Value) -> Result<
 }
 
 fn agent_info(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
-    // Its target, live handle, and the account's other sessions: one scan
-    // between them, not one each (the apps ask every few seconds).
-    control.one_moment(|control| agent_info_now(control, name, arguments))
+    // Its target, live handle, and the account's other sessions: reuse a recent
+    // scan when fresh, or take one shared scan between them.
+    control.one_scan(recent_read(), |control| {
+        agent_info_now(control, name, arguments)
+    })
 }
 
 fn agent_info_now(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
@@ -461,8 +463,15 @@ fn agent_info_now(control: &mut Control, _name: &str, arguments: Value) -> Resul
         control.transcript_paths.insert(id.clone(), path);
     }
     // Where its live agent takes its logins, as it was started.
-    let taken = control
-        .live_pid(&conversation)
+    let pid = match &args.id {
+        Some(id) if control.agents.contains_key(id) => control
+            .agents
+            .get(id)
+            .filter(|_| control.still(id).is_ok())
+            .map(|identity| identity.pid),
+        _ => control.live_pid(&conversation),
+    };
+    let taken = pid
         .map(|pid| vendetta_agents::agents::logins::of_process(&provider, pid))
         .unwrap_or_default();
     Ok(serde_json::to_value(ConversationInfo {
@@ -900,25 +909,27 @@ fn live_working(panes: &[Pane], unplaced: &[Discovered]) -> std::collections::Ha
         .flat_map(|pane| &pane.agents)
         .chain(unplaced.iter().map(|found| &found.agent))
         .filter_map(|agent| {
+            let active = matches!(agent.state, State::Running | State::Approval)
+                || (agent.state == State::Input
+                    && vendetta_protocol::history::asks(agent.question_pending, &agent.detail))
+                || agent.question_pending;
+            if !active && agent.updated_ms != 0 {
+                return None;
+            }
             let start = discovery::process_start(agent.pid);
             if start.is_empty() {
                 return None;
             }
-            let described = json!({
-                "state": agent.state,
-                "question_pending": agent.question_pending,
-                "detail": agent.detail,
-                "starting": discovery::starting(agent.updated_ms, &start),
-            });
-            vendetta_agents::agents::teams::works(&described).then(|| {
-                conversation_key(
-                    boot,
-                    agent.provider.as_str(),
-                    agent.pid,
-                    &start,
-                    &agent.session_id,
-                )
-            })
+            if !active && !discovery::starting(agent.updated_ms, &start) {
+                return None;
+            }
+            Some(conversation_key(
+                boot,
+                agent.provider.as_str(),
+                agent.pid,
+                &start,
+                &agent.session_id,
+            ))
         })
         .collect()
 }
@@ -1056,12 +1067,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
     vendetta_agents::agents::auto_delete::mark(&mut entries, master);
     vendetta_agents::agents::bindings::mark(&mut entries);
     vendetta_agents::agents::annotations::mark(&mut entries);
-    // The marks are the shared listing's; the answer is read back as typed.
-    let entries = entries
-        .into_iter()
-        .map(serde_json::from_value)
-        .collect::<Result<Vec<HistoryListing>, _>>()?;
-    let mut listing = serde_json::to_value(HistoryList { entries })?;
+    let mut listing = json!({ "entries": entries });
     vendetta_people::people::remote::sort_history(&mut listing);
     Ok(listing)
 }
