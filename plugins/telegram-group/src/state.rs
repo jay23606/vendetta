@@ -66,6 +66,11 @@ impl StateStore {
         })
     }
 
+    /// Returns the private, expiring media directory beside `state.json`.
+    pub fn media_dir(&self) -> PathBuf {
+        vendetta_protocol::media_folder(&self.dir.join(STATE_FILE))
+    }
+
     /// Advances `last_update_id` monotonically and persists if changed.
     pub fn set_last_update_id(&mut self, update_id: i64) -> Result<()> {
         ensure!(update_id >= 0, "Telegram update_id must be non-negative");

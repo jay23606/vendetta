@@ -1152,21 +1152,7 @@ fn message_content(message: &Value, bot_message: bool) -> Option<MessageContent<
             };
             let file = if let Some(photo) = photo {
                 let sizes = photo.as_array()?;
-                if sizes.is_empty() || sizes.len() > 32 {
-                    return None;
-                }
-                let mut largest = None;
-                let mut largest_area = 0;
-                for size in sizes {
-                    let width = size["width"].as_u64().filter(|width| *width > 0)?;
-                    let height = size["height"].as_u64().filter(|height| *height > 0)?;
-                    let area = width.checked_mul(height)?;
-                    if area > largest_area {
-                        largest = Some(size);
-                        largest_area = area;
-                    }
-                }
-                largest?
+                api::pick_largest_photo(sizes)?
             } else {
                 let document = document?;
                 if !matches!(

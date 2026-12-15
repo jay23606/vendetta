@@ -69,7 +69,7 @@ impl Cache {
         Ok(cache)
     }
 
-    pub(super) fn put(&mut self, image: &Image) -> Result<PathBuf> {
+    pub fn put(&mut self, image: &Image) -> Result<PathBuf> {
         self.put_bytes(image.bytes(), "image-", image.extension())
     }
 
@@ -192,7 +192,7 @@ impl Cache {
         bail!("Cannot allocate a unique cached image name")
     }
 
-    pub(super) fn cleanup(&mut self) -> Result<()> {
+    pub fn cleanup(&mut self) -> Result<()> {
         if let Some(directory) = self.directory(false)? {
             self.clean(&directory, SystemTime::now())?;
         }
