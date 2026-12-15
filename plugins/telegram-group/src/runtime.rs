@@ -502,6 +502,7 @@ pub(crate) fn run_loop(
                         let agent_cwd = live_agent
                             .map(|a| a.cwd.as_path())
                             .unwrap_or_else(|| Path::new(""));
+                        let is_sandboxed = live_agent.is_some_and(|a| a.sandbox.is_some());
                         let is_busy = live_agent.is_some_and(agent_is_busy_or_waiting);
                         let is_conflicted = resolved.conflicted_keys.contains(&conversation_key)
                             || resolved.conflicted_chats.contains(&chat_id);
@@ -531,6 +532,7 @@ pub(crate) fn run_loop(
                             &conversation_key,
                             read_agent_id,
                             agent_cwd,
+                            is_sandboxed,
                             is_busy,
                             is_conflicted,
                             &mut cursors,
@@ -1550,6 +1552,7 @@ fn deliver_new_replies(
             key,
             &agent.id,
             Path::new(&agent.cwd),
+            agent.sandbox.is_some(),
             agent_is_busy_or_waiting(agent),
             resolved.conflicted_keys.contains(key),
             cursors,
@@ -1576,6 +1579,7 @@ fn deliver_new_replies(
             key,
             &agent.id,
             Path::new(&agent.cwd),
+            agent.sandbox.is_some(),
             agent_is_busy_or_waiting(agent),
             true,
             cursors,
@@ -1592,6 +1596,7 @@ fn deliver_for_conversation(
     key: &str,
     agent_id: &str,
     agent_cwd: &Path,
+    is_sandboxed: bool,
     is_busy_or_waiting: bool,
     is_conflicted: bool,
     cursors: &mut HashMap<String, String>,
@@ -1682,6 +1687,7 @@ fn deliver_for_conversation(
             reply_anchor,
             &body,
             agent_cwd,
+            is_sandboxed,
         ) {
             turn.reply_to_message_id = None;
             turn.replied = true;
@@ -1735,6 +1741,8 @@ fn enqueue_chunks(
 
 /// Extracts local images, videos, audio, and files linked in `body` (per the
 /// `vendetta` skill's Markdown rules) and enqueues them for Telegram delivery.
+/// For sandboxed agents (`is_sandboxed`), host files are never read; if the reply
+/// links local media, a short notice is enqueued instead.
 fn enqueue_reply_media(
     queue: &mut VecDeque<PendingSend>,
     chat_id: i64,
@@ -1742,8 +1750,33 @@ fn enqueue_reply_media(
     reply_to_message_id: Option<i64>,
     body: &str,
     agent_cwd: &Path,
+    is_sandboxed: bool,
 ) -> bool {
     use vendetta_media::video::{Linked, MAX_AUDIO, MAX_VIDEOS};
+    if is_sandboxed {
+        let has_image = vendetta_media::image_references(body).is_ok_and(|refs| {
+            refs.iter().any(|t| {
+                matches!(
+                    vendetta_media::image_reference_path(t),
+                    Ok(Some((false, _)))
+                )
+            })
+        });
+        let has_media = vendetta_media::video::media_references(body)
+            .iter()
+            .any(|r| vendetta_media::video::media_reference_path(&r.target).is_some());
+        if has_image || has_media {
+            enqueue_plain(
+                queue,
+                chat_id,
+                thread_id,
+                reply_to_message_id,
+                "Linked files stay in the project sandbox and were not attached.",
+            );
+            return true;
+        }
+        return false;
+    }
     let now = Instant::now();
     let mut enqueued = false;
 
@@ -2111,7 +2144,7 @@ fn flush_finishing_turns(
     active_turns: &mut HashMap<String, GroupTurn>,
     heartbeat: &Heartbeat,
 ) {
-    let candidates: Vec<(String, String, std::path::PathBuf, bool)> = resolved
+    let candidates: Vec<(String, String, std::path::PathBuf, bool, bool)> = resolved
         .per_binding
         .iter()
         .filter_map(|status| {
@@ -2128,6 +2161,7 @@ fn flush_finishing_turns(
                     key.clone(),
                     agent.id.clone(),
                     std::path::PathBuf::from(&agent.cwd),
+                    agent.sandbox.is_some(),
                     resolved.conflicted_keys.contains(key),
                 ))
             } else {
@@ -2136,13 +2170,14 @@ fn flush_finishing_turns(
         })
         .collect();
 
-    for (key, agent_id, cwd, is_conflicted) in candidates {
+    for (key, agent_id, cwd, is_sandboxed, is_conflicted) in candidates {
         deliver_for_conversation(
             feed,
             outbound_queue,
             &key,
             &agent_id,
             &cwd,
+            is_sandboxed,
             false,
             is_conflicted,
             cursors,
@@ -3498,6 +3533,7 @@ mod tests {
             Path::new("/tmp"),
             false,
             false,
+            false,
             &mut cursors,
             &mut active_turns,
             &heartbeat,
@@ -4130,6 +4166,7 @@ mod tests {
             Some(55),
             &body,
             dir.path(),
+            false,
         ));
         assert_eq!(queue.len(), 5);
         assert!(matches!(queue[0].payload, OutboundPayload::Photo(_)));
@@ -4150,11 +4187,45 @@ mod tests {
             Some(55),
             body2,
             dir.path(),
+            false,
         ));
         assert_eq!(queue2.len(), 1);
         match &queue2[0].payload {
             OutboundPayload::MediaGroup(imgs) => assert_eq!(imgs.len(), 2),
             _ => panic!("expected MediaGroup"),
         }
+
+        // Sandboxed agent -> never reads host files, sends short notice instead.
+        let mut sandbox_queue = VecDeque::new();
+        assert!(enqueue_reply_media(
+            &mut sandbox_queue,
+            -1001,
+            Some(77),
+            Some(55),
+            &body,
+            dir.path(),
+            true,
+        ));
+        assert_eq!(sandbox_queue.len(), 1);
+        match &sandbox_queue[0].payload {
+            OutboundPayload::Chunk(chunk) => {
+                assert_eq!(
+                    chunk.text,
+                    "Linked files stay in the project sandbox and were not attached."
+                );
+            }
+            _ => panic!("expected Chunk notice for sandboxed agent"),
+        }
+        let mut sandbox_plain = VecDeque::new();
+        assert!(!enqueue_reply_media(
+            &mut sandbox_plain,
+            -1001,
+            Some(77),
+            Some(55),
+            "plain text without links",
+            dir.path(),
+            true,
+        ));
+        assert!(sandbox_plain.is_empty());
     }
 }
