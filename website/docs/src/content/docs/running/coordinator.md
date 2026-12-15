@@ -1,7 +1,7 @@
 ---
 title: "Coordinator"
 description: "A coordinator links your workers: one per host, each running its own agents."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-15
 lead: false
 ---
 
@@ -440,7 +440,7 @@ own Master again.
 
 ## Jobs that run once
 
-Telegram, Discord, forges, and the Personal Hub run on one worker at a time, the one
+Telegram, Telegram group, Discord, forges, and the Personal Hub run on one worker at a time, the one
 holding the job's lease ([Plugins](/running/plugins/#leases)). The Master's worker
 (`master_worker`, else the first enrolled) gets each job first; on the others the plugin
 reads `standby`. `vendetta coordinator workers --json` and `coordinator_status` show who
@@ -448,7 +448,7 @@ holds what. A worker a [host](/running/hosts/) runs never holds one.
 
 - A worker that stops answering keeps its jobs for a minute; then another worker that
   runs the plugin takes them.
-- While the coordinator is down, Telegram, Discord, and forges keep running where they
+- While the coordinator is down, Telegram, Telegram group, Discord, and forges keep running where they
   were; the Personal Hub stops within a minute and resumes once the coordinator is back.
 - A restarted coordinator gives its holders a minute to renew before it moves any job.
 

@@ -27,7 +27,7 @@ These rules are the owner's: change them only when asked.
 - The Master runs on one chosen worker, decided only in `coordinator::master`. A joined worker
   starts no Master of its own while the coordinator is down, and a Master left by a move is
   never stopped for the owner.
-- A job that must run once (chat polling, forges, Personal Hub, a synced credential's
+- A job that must run once (chat and telegram-group polling, forges, Personal Hub, a synced credential's
   refresh) runs only under its lease; every write a lease guards carries its epoch. Epochs only rise.
 - People and shares stay on the admin's worker; the coordinator's proxies ask it who gets what.
 - Synced credentials are sealed per worker; the coordinator never holds a plaintext credential

@@ -670,13 +670,24 @@ pub fn build_settings_page(
     );
     ui_children.push("add-binding".into());
 
+    nodes.insert(
+        "ui-note".into(),
+        json!({
+            "kind": "text",
+            "style": "caption",
+            "tone": "muted",
+            "text": "App-created bindings stay on this worker's local state; use config.toml for shared fleet setups."
+        }),
+    );
+    ui_children.push("ui-note".into());
+
     if ui_bindings.is_empty() {
         nodes.insert(
             "ui-empty".into(),
             json!({
                 "kind": "empty",
                 "title": "No app bindings yet",
-                "text": "Bind a group here or from a chat's Telegram group menu."
+                "text": "Bind a group here or from a chat's Telegram group menu. App-created bindings stay on this worker's local state; use config.toml for shared fleet setups."
             }),
         );
         ui_children.push("ui-empty".into());
@@ -730,7 +741,12 @@ pub fn build_settings_page(
     }
     nodes.insert(
         "ui-section".into(),
-        json!({"kind": "section", "title": "App bindings", "children": ui_children}),
+        json!({
+            "kind": "section",
+            "title": "App bindings",
+            "subtitle": "Local to this worker; use config.toml for shared fleet setups.",
+            "children": ui_children
+        }),
     );
     top_children.push("ui-section".into());
 
@@ -1189,6 +1205,24 @@ mod tests {
         assert!(actions[0]["ask"]["fields"].is_array());
         assert_eq!(actions[1]["label"], "Remove");
         assert_eq!(actions[1]["ask"]["choices"][0]["label"], "Remove");
+
+        assert!(
+            nodes["ui-section"]["subtitle"]
+                .as_str()
+                .is_some_and(|s| s.contains("config.toml"))
+        );
+        assert!(
+            nodes["ui-note"]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("local state") && t.contains("config.toml"))
+        );
+        let empty_page = build_settings_page(Some(&bot), None, &s, &[], &[], &[]);
+        assert!(vendetta_plugins::ui::set_page(8801, "tg-group-layout", &empty_page).unwrap());
+        assert!(
+            empty_page["nodes"]["ui-empty"]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("local state") && t.contains("config.toml"))
+        );
 
         let cpage_id = chat_page_id("conv-1");
         assert!(cpage_id.starts_with("chat-"));

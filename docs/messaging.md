@@ -329,9 +329,11 @@ title = "^backend-.*"                # regex matched against the agent's title
 - **Authorization and addressing.** Only positive user IDs listed in the group's
   `allowed_user_ids` (or the top-level `allowed_user_ids` default when empty) can reach an
   agent, and only when they mention `@bot` or reply to one of the bot's messages.
-  `/status` and `/help` answer locally; other messages go to the bound agent, and final
-  replies are posted back to the group. Only replies to turns initiated from the group
-  are posted back to the group; owner terminal and app turns stay private.
+  `/status` and `/help` answer locally; other messages prompt the bound agent only while
+  it is idle (if the agent is busy with an owner or another group turn, the prompt is
+  refused so turns never interleave), and final replies are posted back to the group.
+  Only replies to turns initiated from the group are posted back to the group; owner
+  terminal and app turns stay private.
 - **Fleet lease.** On a fleet with a [coordinator](coordinator.md#jobs-that-run-once),
   `vendetta-telegram-group` runs under a single-worker lease (`telegram-group`) so only
   one host polls the bot token at a time; while the coordinator is unreachable, it keeps
@@ -344,7 +346,8 @@ title = "^backend-.*"                # regex matched against the agent's title
   defaults to `true`.
 - **Managing bindings in the apps.** You can also add, inspect, and remove bindings or
   edit per-group whitelists from **Settings → Telegram group** or from a chat's actions
-  menu (**Telegram group**).
+  menu (**Telegram group**). App-created bindings are kept in that worker's local state;
+  put bindings in `config.toml` on every eligible worker if the lease moves between hosts.
 - **Sandboxing.** Because whitelisted group members can prompt the bound agent, run
   shared agents inside a [sandbox](sandboxes.md) project whenever other people are
   listed in `allowed_user_ids`.

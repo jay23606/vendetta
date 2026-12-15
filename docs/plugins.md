@@ -547,18 +547,18 @@ owner keeps. No table grants it.
 
 On a worker that joined a [coordinator](coordinator.md), a plugin that must run once for
 all your workers runs only on the worker that holds its lease. Vendetta's `telegram`
-and `discord` (job `chat:NAME:OWNER_ID`), `forges`, and `personal-hub` have one. Your
-own plugin takes `lease` in its table:
+and `discord` (job `chat:NAME:OWNER_ID`), `telegram-group`, `forges`, and `personal-hub`
+have one. Your own plugin takes `lease` in its table:
 
 ```toml
 [plugins.pager]
 command = ["pager"]
-lease = "chat"        # chat (needs owner_id), personal-hub, or forges
+lease = "chat"        # chat (needs owner_id), telegram-group, personal-hub, or forges
 owner_id = "me"
 ```
 
 Elsewhere the plugin reads `standby` and is not started; it starts when its worker gets
-the lease and stops when it loses it. `chat` and `forges` keep running while the
+the lease and stops when it loses it. `chat`, `telegram-group`, and `forges` keep running while the
 coordinator is unreachable; `personal-hub` stops within a minute. Without a
 `[coordinator]` table, `lease` is ignored and the plugin runs as any other.
 
