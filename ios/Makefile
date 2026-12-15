@@ -7,6 +7,6 @@ project:
 mobile-build-ipa:
 	scripts/build-ipa.sh "$(IPA_OUTPUT)" $(BUILD_NUMBER)
 
-# Ad-hoc signed IPA for direct install: make sign-ipa IPA_INPUT=unsigned.ipa IPA_OUTPUT=signed.ipa
+# Ad-hoc signed IPA for direct install: SIGNING_DIR=/path/to/signing make sign-ipa IPA_INPUT=unsigned.ipa IPA_OUTPUT=signed.ipa
 sign-ipa:
 	scripts/sign-ipa.sh "$(IPA_INPUT)" "$(IPA_OUTPUT)"

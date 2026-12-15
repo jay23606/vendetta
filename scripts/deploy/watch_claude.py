@@ -59,9 +59,11 @@ def main() -> int:
             ):
                 try:
                     with open(f, encoding="utf-8") as fh:
-                        beat = int((now - json.load(fh).get("heartbeat_ms", 0)) / 1000)
+                        age = int((now - json.load(fh).get("heartbeat_ms", 0)) / 1000)
                 except Exception:
-                    pass
+                    continue
+                # A replaced helper's record stays until its successor prunes it: take the newest.
+                beat = age if beat is None else min(beat, age)
             state = a["state"]
             if last.get(pid) != state:
                 print(t, pid, (a.get("title") or "")[:28], last.get(pid), "->", state, "beat", beat, flush=True)

@@ -87,10 +87,10 @@ make mobile-build-ipa IPA_OUTPUT=$PWD/Vendetta.ipa
 Sign the IPA with your own Apple Developer account, or with a tool that signs on the device. To sign it on the Mac or on Linux with a distribution certificate:
 
 ```sh
-make sign-ipa IPA_INPUT=$PWD/Vendetta.ipa IPA_OUTPUT=$PWD/Vendetta-signed.ipa
+SIGNING_DIR=/path/to/signing make sign-ipa IPA_INPUT=$PWD/Vendetta.ipa IPA_OUTPUT=$PWD/Vendetta-signed.ipa
 ```
 
-`sign-ipa` needs `rcodesign` and `openssl`, and reads these from `~/.local/share/vendetta-ios/signing` (or `SIGNING_DIR`):
+`sign-ipa` needs `rcodesign` and `openssl`, and reads these from the folder `SIGNING_DIR` names:
 
 | File | Holds |
 | --- | --- |
