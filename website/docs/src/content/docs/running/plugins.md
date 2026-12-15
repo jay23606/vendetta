@@ -1,7 +1,7 @@
 ---
 title: "Plugins"
 description: "A plugin is a separate program that the worker starts, keeps running, and stops with itself."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-15
 lead: false
 ---
 
@@ -18,6 +18,7 @@ plugin can ask but never decide.
 | Plugin | What it does | Turn it on with | Guide |
 |---|---|---|---|
 | `telegram` | A Telegram topic for each conversation | `[plugins.telegram]` | [Messaging](/using/messaging/) |
+| `telegram-group` | Share a single agent 1:1 in a Telegram group chat (mentions and replies) | `[plugins.telegram-group]` | [Messaging](/using/messaging/#telegram-group) |
 | `discord` | A Discord channel for each conversation, with status cards | `[plugins.discord]` | [Messaging](/using/messaging/) |
 | `app` | The endpoint the iPhone and web apps connect to | `[plugins.app]` | [Apps](/using/apps/) |
 | `hud` | Cards over every window: agents, tasks, alerts, and your own sections. Hyprland, or macOS with the Vendetta app | `[plugins.hud]` | [Desktop HUD](/using/hud/#desktop-hud) |

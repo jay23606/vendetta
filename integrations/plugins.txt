@@ -114,3 +114,6 @@ bin vendetta-webhooks
 
 group personal-hub off Personal Hub tasks and reminders
 bin vendetta-personal-hub
+
+group telegram-group off Telegram group: share a single agent in a group chat
+bin vendetta-telegram-group

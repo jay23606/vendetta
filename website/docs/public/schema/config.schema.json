@@ -3785,6 +3785,160 @@
           "type": "object",
           "x-shared": "some"
         },
+        "telegram-group": {
+          "additionalProperties": false,
+          "description": "Telegram group bridge settings under `[plugins.telegram-group]`.",
+          "properties": {
+            "allowed_user_ids": {
+              "default": [],
+              "description": "Default Telegram user IDs allowed to address agents in bound groups.",
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "command": {
+              "default": null,
+              "description": "The argv that starts the plugin; Vendetta's own plugins default to their\nprogram beside `vendetta`.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "enabled": {
+              "default": true,
+              "description": "Run the plugin.",
+              "type": "boolean",
+              "x-shared": "yes"
+            },
+            "groups": {
+              "default": [],
+              "description": "Group-to-agent bindings configured in `config.toml`.",
+              "items": {
+                "additionalProperties": false,
+                "description": "One 1:1 binding between a Telegram group chat and a Vendetta agent.",
+                "properties": {
+                  "allowed_user_ids": {
+                    "description": "Per-group allowed Telegram user IDs; overrides `allowed_user_ids` when non-empty.",
+                    "items": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "auto_resume": {
+                    "default": true,
+                    "description": "Automatically resume an exited or idle-stopped matching conversation on message.",
+                    "type": "boolean"
+                  },
+                  "chat_id": {
+                    "description": "Telegram group or supergroup chat ID (negative integer).",
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "id": {
+                    "description": "Exact agent identifier (`conversation_key`, `process_key`, `session_id`, `id`, or `declared.id`).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "description": "Optional prompt label shown in the agent's chat (1..=40 chars, single line).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "project": {
+                    "description": "Optional project filter (name, id, path, or directory basename).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "description": "Regular expression matched against the agent's title.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "chat_id"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "source": {
+              "default": null,
+              "description": "Where it is installed from where it is enabled and missing: `\"shipped\"`\n(built with Vendetta, the default for Vendetta's own), `\"index\"` (the\nplugin index's entry of its name, the default for any other), or a\nrepository as `vendetta plugin install` takes it.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-shared": "yes"
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "The token in an environment variable.",
+                  "properties": {
+                    "env": {
+                      "description": "The environment variable that holds the token.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "env"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "The token a command prints.",
+                  "properties": {
+                    "command": {
+                      "description": "The command, program and arguments, whose output is the token.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "command"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "`{ secret = \"SCHEME://VAULT/ITEM[/FIELD]\" }`: read through the worker,\nonce you confirmed the config naming it.",
+                  "properties": {
+                    "secret": {
+                      "description": "A password manager item's field: `SCHEME://VAULT/ITEM[/FIELD]`.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "secret"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "The bot's token: from an environment variable, a command, or the password\nmanager."
+            }
+          },
+          "type": "object",
+          "x-shared": "some"
+        },
         "terminal-kitty": {
           "additionalProperties": false,
           "description": "Kitty as a terminal: its windows and tabs, the chooser over them, tab titles,\nand shortcuts.",

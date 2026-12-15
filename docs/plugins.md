@@ -11,6 +11,7 @@ plugin can ask but never decide.
 | Plugin | What it does | Turn it on with | Guide |
 |---|---|---|---|
 | `telegram` | A Telegram topic for each conversation | `[plugins.telegram]` | [Messaging](messaging.md) |
+| `telegram-group` | Share a single agent 1:1 in a Telegram group chat (mentions and replies) | `[plugins.telegram-group]` | [Messaging](messaging.md#telegram-group) |
 | `discord` | A Discord channel for each conversation, with status cards | `[plugins.discord]` | [Messaging](messaging.md) |
 | `app` | The endpoint the iPhone and web apps connect to | `[plugins.app]` | [Apps](apps.md) |
 | `hud` | Cards over every window: agents, tasks, alerts, and your own sections. Hyprland, or macOS with the Vendetta app | `[plugins.hud]` | [Desktop HUD](hud.md#desktop-hud) |
