@@ -642,6 +642,8 @@ fn name_arguments(provider: &str, name: Option<&str>) -> Result<Vec<String>> {
     vendetta_agents::agents::harnesses::name_arguments(provider, name)
 }
 
+type DiscoveredSessions = (Vec<TmuxSession>, Vec<(String, String)>);
+
 impl Control {
     pub(crate) fn new(terminals: Arc<vendetta_agents::terminals::terminal::Terminals>) -> Self {
         let namespace = format!(
@@ -4511,9 +4513,7 @@ impl Control {
 
     /// Discovers open tmux sessions along with `(project, cwd)` pairs from
     /// history so `list_tmux_sessions` does not scan and refresh history twice.
-    fn discover_sessions_and_history(
-        &mut self,
-    ) -> Result<(Vec<TmuxSession>, Vec<(String, String)>)> {
+    fn discover_sessions_and_history(&mut self) -> Result<DiscoveredSessions> {
         let (current, found) = self.terminals.sessions()?;
         if found.is_empty() {
             return Ok((Vec::new(), Vec::new()));
