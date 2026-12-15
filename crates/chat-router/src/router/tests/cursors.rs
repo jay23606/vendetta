@@ -154,6 +154,73 @@ fn turn_state_replies_and_idle_observations_write_the_cursors_file() {
 }
 
 #[test]
+fn pre_change_cursors_keep_state_and_latest_reply_from_state_file() {
+    let (_directory, _harness, mut router) = platform_fixture("idle", true);
+    router.tick().unwrap();
+    router.state.topics[0].state = Some(AgentState::Running);
+    router.state.topics[0].observed_ms = Some(1_700_000_000_123);
+    router.state.topics[0].latest_reply = Some("reply-before-upgrade".into());
+    // Force a full-state write so `<state>.json` itself holds Running + latest_reply,
+    // as a pre-change checkpoint did.
+    router.state.offset = Some(router.state.offset.unwrap_or(0) + 1);
+    router.persist().unwrap();
+
+    let path = router.store.path.clone();
+    let cursors = router.store.cursors_path();
+    let raw = fs::read(&path).unwrap();
+    let hash: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&raw)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let legacy_cursors = json!({
+        "generation": router.state.generation,
+        "state": hash,
+        "cursors": [{
+            "topic": 0,
+            "conversation_key": router.state.topics[0].conversation_key,
+            "cursor": "cursor-from-legacy",
+        }],
+    });
+    fs::write(&cursors, serde_json::to_vec(&legacy_cursors).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&cursors, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    let (mut store, loaded) = StateFile::open(path.clone()).unwrap();
+    let mut loaded = loaded.unwrap();
+    assert_eq!(
+        loaded.topics[0].cursor.as_deref(),
+        Some("cursor-from-legacy")
+    );
+    assert_eq!(loaded.topics[0].state, Some(AgentState::Running));
+    assert_eq!(loaded.topics[0].observed_ms, Some(1_700_000_000_123));
+    assert_eq!(
+        loaded.topics[0].latest_reply.as_deref(),
+        Some("reply-before-upgrade")
+    );
+
+    loaded.topics[0].cursor = Some("cursor-after-upgrade".into());
+    store.save(&mut loaded, true).unwrap();
+    let (_, reloaded) = StateFile::open(path).unwrap();
+    let reloaded = reloaded.unwrap();
+    assert_eq!(
+        reloaded.topics[0].cursor.as_deref(),
+        Some("cursor-after-upgrade")
+    );
+    assert_eq!(reloaded.topics[0].state, Some(AgentState::Running));
+    assert_eq!(reloaded.topics[0].observed_ms, Some(1_700_000_000_123));
+    assert_eq!(
+        reloaded.topics[0].latest_reply.as_deref(),
+        Some("reply-before-upgrade")
+    );
+}
+
+#[test]
 fn a_running_turn_s_progress_edits_leave_the_state_file() {
     let (_directory, harness, mut router) = platform_fixture("idle", true);
     router.configure_progress(vendetta_protocol::ProgressContent {

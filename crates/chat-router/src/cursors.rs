@@ -42,13 +42,9 @@ struct Delivery<'a> {
     progress: &'a Vec<Progress>,
     #[serde(skip_serializing_if = "none")]
     running: &'a Option<RunningMessage>,
-    #[serde(skip_serializing_if = "none")]
     state: &'a Option<AgentState>,
-    #[serde(skip_serializing_if = "none")]
     observed_ms: &'a Option<i64>,
-    #[serde(skip_serializing_if = "none")]
     latest_reply: &'a Option<String>,
-    #[serde(skip_serializing_if = "none")]
     final_reference: &'a Option<vendetta_protocol::FinalReference>,
 }
 
@@ -60,6 +56,18 @@ fn empty<T>(value: &&Vec<T>) -> bool {
     value.is_empty()
 }
 
+fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+fn swap_opt<T>(slot: &mut Option<T>, next: Option<Option<T>>) -> Option<Option<T>> {
+    next.map(|value| std::mem::replace(slot, value))
+}
+
 #[derive(Deserialize)]
 struct DeliveryRead {
     cursor: Option<String>,
@@ -69,14 +77,14 @@ struct DeliveryRead {
     progress: Vec<Progress>,
     #[serde(default)]
     running: Option<RunningMessage>,
-    #[serde(default)]
-    state: Option<AgentState>,
-    #[serde(default)]
-    observed_ms: Option<i64>,
-    #[serde(default)]
-    latest_reply: Option<String>,
-    #[serde(default)]
-    final_reference: Option<vendetta_protocol::FinalReference>,
+    #[serde(default, deserialize_with = "present")]
+    state: Option<Option<AgentState>>,
+    #[serde(default, deserialize_with = "present")]
+    observed_ms: Option<Option<i64>>,
+    #[serde(default, deserialize_with = "present")]
+    latest_reply: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    final_reference: Option<Option<vendetta_protocol::FinalReference>>,
 }
 
 impl<'a> Delivery<'a> {
@@ -102,10 +110,10 @@ impl DeliveryRead {
             supported: std::mem::replace(&mut topic.supported, self.supported),
             progress: std::mem::replace(&mut topic.progress, self.progress),
             running: std::mem::replace(&mut topic.running, self.running),
-            state: std::mem::replace(&mut topic.state, self.state),
-            observed_ms: std::mem::replace(&mut topic.observed_ms, self.observed_ms),
-            latest_reply: std::mem::replace(&mut topic.latest_reply, self.latest_reply),
-            final_reference: std::mem::replace(&mut topic.final_reference, self.final_reference),
+            state: swap_opt(&mut topic.state, self.state),
+            observed_ms: swap_opt(&mut topic.observed_ms, self.observed_ms),
+            latest_reply: swap_opt(&mut topic.latest_reply, self.latest_reply),
+            final_reference: swap_opt(&mut topic.final_reference, self.final_reference),
         }
     }
 }
