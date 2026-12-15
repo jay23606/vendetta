@@ -15,14 +15,16 @@ log_dir="$state_dir/logs"
 mkdir -p "$log_dir"
 short="${commit:0:12}"
 
+# Fields name paths on the remote host: never expanded here.
 read_field() {
-    python3 -c 'import json,os,sys; d=json.loads(sys.argv[1]); v=d.get(sys.argv[2],""); print(os.path.expanduser(v) if isinstance(v,str) else v)' "$host_json" "$1"
+    python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d.get(sys.argv[2],""))' "$host_json" "$1"
 }
 
 place=$(read_field place)
 provider=$(read_field provider); provider=${provider:-omp}
 login=$(read_field login); login=${login:-claude}
-cwd=$(read_field cwd); cwd=${cwd:-~/projects/vendetta}
+cwd=$(read_field cwd)
+[ -n "$cwd" ] && [ "${cwd#/}" != "$cwd" ] || { echo "FAIL [agent_after]: host $place needs an absolute cwd (its own path)"; exit 1; }
 worktree="$(dirname "$cwd")/$(basename "$cwd")-wt/deploy-agent"
 worker_id=$(read_field worker_id)
 coord_ssh=$(read_field coordinator_ssh)
@@ -40,7 +42,7 @@ import json, sys
 d = json.loads(sys.argv[1])
 workers = d["workers"] if isinstance(d, dict) else d
 wid = sys.argv[2]
-print(next((f"{w[\"state\"]} {w.get(\"revision\") or \"-\"}" for w in workers if w.get("id") == wid), "absent -"))
+print(next(("%s %s" % (w["state"], w.get("revision") or "-") for w in workers if w.get("id") == wid), "absent -"))
 ' "$out" "$worker_id"
 }
 
@@ -60,7 +62,7 @@ if [ "$mode" = "start" ]; then
     fi
 
     # Skip if another update agent for this worker is already running.
-    if vendetta agent list 2>/dev/null | python3 -c '
+    if python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 agents = d["agents"] if isinstance(d, dict) else d
@@ -108,7 +110,7 @@ EOF
 $script
 \`\`\`"
     out=$(vendetta agent create --place "$place" --provider "$provider" --login "$login" --cwd "$cwd" --ephemeral --name "Host update $place $short" --prompt "$prompt" 2>&1 || true)
-    key=$(vendetta agent list 2>/dev/null | python3 -c '
+    key=$(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 agents = d["agents"] if isinstance(d, dict) else d

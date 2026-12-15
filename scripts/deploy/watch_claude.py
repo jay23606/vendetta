@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Sample every live Claude agent's state once a second until the stop file appears.
 Prints each change of state, and any sample where an agent reads unknown or its
-helper heartbeat is older than 5 s. Exits non-zero if any bad samples occurred."""
+helper heartbeat is older than 5 s. A restart pauses every helper's heartbeat for a few seconds,
+so it exits non-zero only when an agent stays bad for STALE_LIMIT samples in a row (default 15,
+about 15 s) or is still bad at the last sample: live status that went stale and stayed so."""
 
 import glob
 import json
@@ -25,6 +27,9 @@ def main() -> int:
     uid = os.getuid()
     last: dict[int, str] = {}
     bad: list[tuple[str, int, str, int | None]] = []
+    limit = int(os.environ.get("STALE_LIMIT", "15"))
+    run: dict[int, int] = {}
+    worst = 0
     start = time.time()
 
     while not os.path.exists(stop):
@@ -41,10 +46,12 @@ def main() -> int:
             continue
 
         now = time.time() * 1000
+        seen = set()
         for a in agents:
             if "claude" not in str(a.get("provider")) or not a.get("pid"):
                 continue
             pid = a["pid"]
+            seen.add(pid)
             beat = None
             for f in (
                 glob.glob(f"{home}/claude-native-{pid}-*.json")
@@ -61,11 +68,19 @@ def main() -> int:
                 last[pid] = state
             if state == "unknown" or beat is None or beat > 5:
                 bad.append((t, pid, state, beat))
+                run[pid] = run.get(pid, 0) + 1
+                worst = max(worst, run[pid])
                 print(t, "BAD", pid, state, "beat", beat, flush=True)
+            else:
+                run[pid] = 0
+        for gone in set(run) - seen:
+            run[gone] = 0
         time.sleep(1)
 
-    print("samples over", int(time.time() - start), "s; bad samples:", len(bad), flush=True)
-    return 1 if bad else 0
+    still = sorted(p for p, n in run.items() if n)
+    print("samples over", int(time.time() - start), "s; bad samples:", len(bad),
+          "; longest stale run:", worst, "; still stale:", still or "none", flush=True)
+    return 1 if worst >= limit or still else 0
 
 
 if __name__ == "__main__":

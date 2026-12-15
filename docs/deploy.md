@@ -1,6 +1,6 @@
 # Deploy
 
-`scripts/deploy/round.sh` runs a release round from a clean worktree using `[deploy]` in `~/.config/vendetta/config.toml` (or `--config PATH`). The worker does not read `[deploy]`.
+`scripts/deploy/round.sh` runs a release round from a clean worktree using `[deploy]` in `~/.config/vendetta/config.toml` (or `--config PATH`). The worker does not read `[deploy]`. Each round runs from a copy of `scripts/deploy` taken when it starts, so a checkout that moves during the round, or a detached step that runs later, keeps the scripts the round began with.
 
 Worktrees (`deploy`, `deploy-ios`, `deploy-agent`, `testflight`) are derived as siblings of `repo` (`<repo>-wt/...` or `VENDETTA_WORKTREES`). The local install directory (`~/.local/bin`), worker unit (`vendetta-notify.service`), target branch (`refs/heads/main`), and app URL (`[plugins.app]`) are derived automatically. Logs, rollback snapshots, and TestFlight staging live under `${XDG_STATE_HOME:-~/.local/state}/vendetta/deploy`.
 
@@ -24,7 +24,7 @@ web = true
 # ssh = "me@coordinator.example"
 # target = "aarch64-unknown-linux-gnu"     # optional cross-compile target (uses cargo-zigbuild)
 # glibc = "2.41"                           # optional glibc version suffix for cargo-zigbuild
-# packages = ["vendetta", "vendetta-app", "vendetta-claude-proxy", "vendetta-git-proxy", "vendetta-tools"]
+# packages = ["vendetta", "vendetta-app", "vendetta-claude-proxy", "vendetta-git-proxy-plugin", "vendetta-tools"]
 # remote_stage_dir = "~/src/vendetta-remote"
 # unit = "vendetta-coordinator.service"
 # unit_file = "integrations/vendetta-coordinator.service"
@@ -37,12 +37,16 @@ web = true
 # worker_id = "<worker-id>"                # worker ID in `vendetta coordinator workers --json`
 # provider = "<provider>"                  # harness provider to launch the update agent with
 # login = "<login>"                        # provider login name
-# cwd = "~/src/vendetta"                   # repository path on the remote host
+# cwd = "/Users/me/src/vendetta"           # absolute repository path on the remote host
 # coordinator_ssh = "me@coordinator.example"  # optional SSH host to query coordinator workers; omit for local
 # launchd_labels = ["dev.vendetta.notify", "dev.vendetta.schedule"]
 
 [deploy.probes]
 provider = "claude"
+# sockets = ["~/.local/state/vendetta/coordinator/proxies/claude.sock"]  # Claude proxy sockets:
+#                                          # one request each, in turn, from the quiet window until
+#                                          # 20 s after the last restart; failures are listed
+# request_model = "claude-haiku-4-5"
 # targets = [
 #   { name = "host", project = "vendetta", cwd = "~/src/vendetta" },
 #   { name = "sandbox", cwd = "~/src/sandbox-project" },
@@ -55,12 +59,17 @@ enabled = false
 [deploy.testflight]
 enabled = false
 # build_place = "build-mac"                # Vendetta place that builds the unsigned IPA
-# build_cwd = "~/src/vendetta"             # repository path on build_place
+# build_cwd = "/Users/me/src/vendetta"     # absolute repository path on build_place
+# upload_ssh = "me@deploy-host"            # how build_place reaches this host (default user@hostname)
 # app_id = "<app-store-connect-app-id>"
-# signing_dir_secret = "pass://Deploy/AppStoreSigningDir"
+# signing_dir = "/path/to/appstore-signing"  # folder on this host, read by ios/scripts/sign-ipa.sh
+# App Store Connect API key: secret references (preferred when set)...
 # asc_key_id_secret = "pass://Deploy/ASC/key_id"
 # asc_issuer_id_secret = "pass://Deploy/ASC/issuer_id"
 # asc_key_secret = "pass://Deploy/ASC/key"
+# ...or two files on this host:
+# asc_key_json = "/path/to/asc-key.json"
+# asc_key_file = "/path/to/AuthKey.p8"
 # ios_after_checks = true
 ```
 
@@ -70,4 +79,8 @@ enabled = false
 scripts/deploy/round.sh COMMIT_OR_REF TAG [--config PATH] [--dry-run] [--skip-tier] [--tier-only] [--rollback TAG]
 ```
 
-Secrets are always referenced through `vendetta secret` (`pass://...`), never paths to key files in the repo.
+Secrets are referenced through `vendetta secret` (`pass://...`) or as paths to files on the deploy host, never paths into the repo. The signing folder and key files stay on the deploy host: the build place only builds the unsigned IPA.
+
+- `signing_dir`: the distribution signing set `ios/scripts/sign-ipa.sh` reads: `adhoc.p12` and `adhoc.password` (certificate and its password), `adhoc.mobileprovision` (the app's App Store profile), optionally `share.mobileprovision` and `widget.mobileprovision` (the share and Live Activities extensions') and `display_name`.
+- `asc_key_*_secret`: the App Store Connect API key's ID, issuer ID and `.p8` text. Used when `asc_key_secret` is set.
+- `asc_key_json` and `asc_key_file`: otherwise, a JSON file `{"key_id": "...", "issuer_id": "..."}` and the key's `.p8` file.

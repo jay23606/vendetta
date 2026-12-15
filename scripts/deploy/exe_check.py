@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """List this user's processes running a Vendetta binary from bin_dir whose file was
-replaced or deleted since they started (/proc/PID/exe differs from the installed file)."""
+replaced or deleted since they started (/proc/PID/exe differs from the installed file).
+With --unit, only stale processes of that systemd unit fail the check; others (person workers,
+detached jobs that restart on their own) are listed."""
 
 import argparse
 import os
@@ -47,12 +49,14 @@ def check_stale(bin_dir: str) -> tuple[int, list[tuple[str, str, str, str]]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check for stale Vendetta processes")
     parser.add_argument("--bin-dir", default="~/.local/bin", help="Installed binary directory")
+    parser.add_argument("--unit", default="", help="Fail only on stale processes of this unit")
     args = parser.parse_args()
     ok, stale = check_stale(args.bin_dir)
     print(f"{ok} current")
     for s in stale:
         print("STALE", *s)
-    return 1 if stale else 0
+    failing = [s for s in stale if not args.unit or s[2] == args.unit]
+    return 1 if failing else 0
 
 
 if __name__ == "__main__":

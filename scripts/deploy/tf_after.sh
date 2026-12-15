@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # TestFlight pipeline when ios/ changed:
 # 1. Build unsigned IPA on build_place via ephemeral agent, copy IPA + sha256 to stage_dir.
-# 2. Verify sha256, sign with ios/scripts/sign-ipa.sh using vendetta secret exec.
-# 3. Upload with ios/scripts/testflight-upload.py using vendetta secret exec, wait for VALID.
+# 2. Verify sha256, sign with ios/scripts/sign-ipa.sh and signing_dir (a folder on this host).
+# 3. Upload with ios/scripts/testflight-upload.py and the App Store Connect key, wait for VALID.
+# The key comes from the asc_*_secret references through `vendetta secret exec` when set, or else from
+# asc_key_json (key_id, issuer_id) and asc_key_file on this host. Keys never leave this host.
 # Usage: tf_after.sh REPO COMMIT LAST TAG STATE_DIR TF_JSON start|poll [N] [AGENT_KEY]
 set -euo pipefail
 
@@ -24,23 +26,39 @@ tf_get() {
 }
 
 build_place=$(tf_get build_place)
-build_cwd=$(tf_get build_cwd); build_cwd=${build_cwd:-~/projects/vendetta}
+# build_cwd is a path on build_place: never expanded here.
+build_cwd=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_cwd",""))' "$tf_json")
+build_provider=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_provider","omp"))' "$tf_json")
+build_login=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("build_login","claude"))' "$tf_json")
 build_worktree="$(dirname "$build_cwd")/$(basename "$build_cwd")-wt/testflight"
 stage_dir="$state_dir/testflight"
-upload_host="$(id -un)@$(uname -n)"
+# How build_place reaches this host to copy the IPA back (ssh destination).
+upload_host=$(tf_get upload_ssh); upload_host=${upload_host:-$(id -un)@$(uname -n)}
 app_id=$(tf_get app_id)
-signing_dir_secret=$(tf_get signing_dir_secret)
+signing_dir=$(tf_get signing_dir)
+asc_key_json=$(tf_get asc_key_json)
+asc_key_file=$(tf_get asc_key_file)
 asc_key_id_secret=$(tf_get asc_key_id_secret)
 asc_issuer_id_secret=$(tf_get asc_issuer_id_secret)
 asc_key_secret=$(tf_get asc_key_secret)
 
+# Runs CMD with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_FILE or ASC_KEY_P8 set.
+with_asc() {
+    if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
+        ASC_KEY_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key_id"])' "$asc_key_json") \
+        ASC_ISSUER_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issuer_id"])' "$asc_key_json") \
+        ASC_KEY_FILE="$asc_key_file" "$@"
+    else
+        vendetta secret exec \
+            --env ASC_KEY_ID="$asc_key_id_secret" \
+            --env ASC_ISSUER_ID="$asc_issuer_id_secret" \
+            --env ASC_KEY_P8="$asc_key_secret" -- "$@"
+    fi
+}
+
 asc_get() {
     local path="$1"
-    vendetta secret exec \
-        --env ASC_KEY_ID="$asc_key_id_secret" \
-        --env ASC_ISSUER_ID="$asc_issuer_id_secret" \
-        --env ASC_KEY_P8="$asc_key_secret" \
-        -- python3 -c '
+    with_asc python3 -c '
 import base64, json, os, subprocess, tempfile, time, urllib.request, sys
 
 def jwt():
@@ -48,12 +66,15 @@ def jwt():
     hdr = base64.urlsafe_b64encode(json.dumps({"alg":"ES256","kid":os.environ["ASC_KEY_ID"],"typ":"JWT"}).encode()).rstrip(b"=").decode()
     pay = base64.urlsafe_b64encode(json.dumps({"iss":os.environ["ASC_ISSUER_ID"],"iat":now,"exp":now+600,"aud":"appstoreconnect-v1"}).encode()).rstrip(b"=").decode()
     inp = f"{hdr}.{pay}".encode()
-    with tempfile.NamedTemporaryFile("w", delete=False) as f:
-        f.write(os.environ["ASC_KEY_P8"]); kp = f.name
-    try:
-        sig = subprocess.check_output(["openssl","dgst","-sha256","-sign",kp], input=inp)
-    finally:
-        os.unlink(kp)
+    if os.environ.get("ASC_KEY_FILE"):
+        sig = subprocess.check_output(["openssl","dgst","-sha256","-sign",os.environ["ASC_KEY_FILE"]], input=inp)
+    else:
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write(os.environ["ASC_KEY_P8"]); kp = f.name
+        try:
+            sig = subprocess.check_output(["openssl","dgst","-sha256","-sign",kp], input=inp)
+        finally:
+            os.unlink(kp)
     def r32(b, i):
         assert b[i] == 0x02; n = b[i+1]; return int.from_bytes(b[i+2:i+2+n],"big").to_bytes(32,"big"), i+2+n
     at = 2 if sig[1] < 0x80 else 3
@@ -68,6 +89,11 @@ with urllib.request.urlopen(req, timeout=30) as resp:
 
 if [ "$mode" = "start" ]; then
     exec > "$log_dir/tf-$tag.log" 2>&1
+    [ -n "$build_cwd" ] && [ "${build_cwd#/}" != "$build_cwd" ] || { echo "FAIL [testflight]: build_cwd must be an absolute path on $build_place"; echo "tf-done 1"; exit 1; }
+    [ -d "$signing_dir" ] || { echo "FAIL [testflight]: signing_dir $signing_dir is not a folder"; echo "tf-done 1"; exit 1; }
+    if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
+        [ -f "$asc_key_file" ] && [ -f "$asc_key_json" ] || { echo "FAIL [testflight]: asc_key_file or asc_key_json missing"; echo "tf-done 1"; exit 1; }
+    fi
     echo "start $(date +%T) $commit (diff from $last)"
     if git -C "$repo" diff --quiet "$last" "$commit" -- ios/; then
         echo "no ios/ change: skipped"
@@ -107,14 +133,14 @@ EOF
 \`\`\`bash
 $script
 \`\`\`"
-    out=$(vendetta agent create --place "$build_place" --provider omp --login claude --cwd "$build_cwd" --ephemeral --name "TestFlight $build_num" --prompt "$prompt" 2>&1 || true)
-    key=$(vendetta agent list 2>/dev/null | python3 -c '
+    out=$(vendetta agent create --place "$build_place" --provider "$build_provider" --login "$build_login" --cwd "$build_cwd" --ephemeral --name "Host update TestFlight $build_num" --prompt "$prompt" 2>&1 || true)
+    key=$(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 agents = d["agents"] if isinstance(d, dict) else d
 title = sys.argv[2]
 print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == title), ""))
-' "$(vendetta agent list 2>/dev/null)" "TestFlight $build_num")
+'  "$(vendetta agent list 2>/dev/null)" "Host update TestFlight $build_num")
     if [ -z "$key" ]; then
         echo "$out" | tail -5
         echo "FAIL [testflight]: no build agent started"
@@ -153,16 +179,11 @@ scripts_dir="$stage_dir/scripts-$build_num"
 mkdir -p "$scripts_dir"
 git -C "$repo" archive "$commit" ios/scripts | tar -x -C "$scripts_dir" || finish 1
 
-vendetta secret exec --env SIGNING_DIR="$signing_dir_secret" -- \
-    bash "$scripts_dir/ios/scripts/sign-ipa.sh" "$ipa" "$stage_dir/appstore-$build_num.ipa" \
+SIGNING_DIR="$signing_dir" bash "$scripts_dir/ios/scripts/sign-ipa.sh" "$ipa" "$stage_dir/appstore-$build_num.ipa" \
     > "$stage_dir/sign-$build_num.log" 2>&1 || { tail -5 "$stage_dir/sign-$build_num.log"; echo "FAIL [testflight]: signing failed"; finish 1; }
 echo "$(date +%T) signed"
 
-vendetta secret exec \
-    --env ASC_KEY_ID="$asc_key_id_secret" \
-    --env ASC_ISSUER_ID="$asc_issuer_id_secret" \
-    --env ASC_KEY_P8="$asc_key_secret" -- \
-    timeout 1800 python3 -I "$scripts_dir/ios/scripts/testflight-upload.py" "$stage_dir/appstore-$build_num.ipa" \
+with_asc timeout 1800 python3 -I "$scripts_dir/ios/scripts/testflight-upload.py" "$stage_dir/appstore-$build_num.ipa" \
     > "$stage_dir/upload-$build_num.log" 2>&1 || { tail -5 "$stage_dir/upload-$build_num.log"; echo "FAIL [testflight]: upload failed"; finish 1; }
 echo "$(date +%T) uploaded"
 
