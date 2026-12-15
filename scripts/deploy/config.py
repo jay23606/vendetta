@@ -30,12 +30,20 @@ def expand(val: str) -> str:
 
 
 def derive_repo() -> str:
+    """The main checkout of the repository holding this script, also when it runs from one of
+    its worktrees (or a copy of scripts/deploy, which names it in VENDETTA_DEPLOY_REPO)."""
+    if os.environ.get("VENDETTA_DEPLOY_REPO"):
+        return os.environ["VENDETTA_DEPLOY_REPO"]
     res = subprocess.run(
-        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
+        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse",
+         "--path-format=absolute", "--git-common-dir"],
         capture_output=True,
         text=True,
     )
-    return res.stdout.strip() if res.returncode == 0 else ""
+    if res.returncode != 0:
+        return ""
+    common = Path(res.stdout.strip())
+    return str(common.parent if common.name == ".git" else common)
 
 
 def derive_worktree(repo: str, name: str) -> str:
@@ -51,11 +59,12 @@ def derive_web_url(raw: dict) -> str:
     if isinstance(app, dict):
         if isinstance(app.get("port"), int):
             return f"http://127.0.0.1:{app['port']}/"
-        bind = app.get("bind")
-        if isinstance(bind, str) and ":" in bind:
-            port = bind.rsplit(":", 1)[-1]
-            if port.isdigit():
-                return f"http://127.0.0.1:{port}/"
+        for key in ("listen", "bind"):
+            bind = app.get(key)
+            if isinstance(bind, str) and ":" in bind:
+                port = bind.rsplit(":", 1)[-1]
+                if port.isdigit():
+                    return f"http://127.0.0.1:{port}/"
     return ""
 
 
@@ -122,7 +131,11 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("dump-json", help="Validate and print resolved config as JSON")
     sub.add_parser("check", help="Validate config and exit 0")
+    sub.add_parser("repo", help="Print the repository these scripts belong to")
     args = parser.parse_args()
+    if args.cmd == "repo":
+        print(derive_repo())
+        return 0
 
     path = args.config or Path(os.environ.get("VENDETTA_DEPLOY_CONFIG") or default_config_path())
     cfg = load_deploy_config(path)

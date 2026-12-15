@@ -8,6 +8,8 @@ set -euo pipefail
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 export VENDETTA_DEPLOY_ROUND=1
+# Detached steps alert the agent that runs the round (if any) when they fail.
+DEPLOY_AGENT="${DEPLOY_AGENT:-$(vendetta agent key 2>/dev/null || true)}"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
 if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR/hypr" ]; then
     HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1 || true)
@@ -21,6 +23,7 @@ dry_run="${DRY_RUN:-0}"
 skip_tier="${SKIP_TIER:-0}"
 tier_only="${TIER_ONLY:-0}"
 rollback_tag=""
+orig_args=("$@")
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -50,6 +53,16 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+# Run from a copy of scripts/deploy taken at the start: detached steps re-run these scripts
+# minutes later, and a checkout that moves meanwhile must not change them.
+if [ -z "${VENDETTA_DEPLOY_SNAPSHOT:-}" ]; then
+    snap_tag="${tag:-rollback-$rollback_tag}"
+    snap="${XDG_STATE_HOME:-$HOME/.local/state}/vendetta/deploy/scripts-$snap_tag"
+    rm -rf "$snap" && mkdir -p "$snap" && cp -p "$SCRIPT_DIR"/*.sh "$SCRIPT_DIR"/*.py "$snap"/
+    VENDETTA_DEPLOY_REPO="${VENDETTA_DEPLOY_REPO:-$(python3 "$SCRIPT_DIR/config.py" repo 2>/dev/null || true)}" \
+        VENDETTA_DEPLOY_SNAPSHOT=1 exec bash "$snap/round.sh" "${orig_args[@]}"
+fi
 
 cfg_args=()
 [ -n "$config_path" ] && cfg_args=(--config "$config_path")
@@ -115,6 +128,18 @@ for name, h in hosts.items():
 ' "$cfg_json"
 }
 
+# One line per SSH host: "DEST BIN_DIR STAGE_DIR UNIT BIN1,BIN2,...".
+ssh_hosts_lines() {
+    python3 -c '
+import json, sys
+for h in json.loads(sys.argv[1])["hosts"].values():
+    if h.get("role") == "ssh":
+        bins = ",".join(p.removesuffix("-plugin") for p in h.get("packages", ["vendetta"]))
+        print(h["ssh"], h.get("bin_dir", "~/.local/bin"), h.get("remote_stage_dir", "~/src/vendetta-remote"),
+              h.get("unit", "vendetta-coordinator.service"), bins)
+' "$cfg_json"
+}
+
 combined_active_check() {
     python3 -c '
 import json, shlex, sys
@@ -124,7 +149,9 @@ checks = []
 for h in hosts.values():
     if h.get("role") == "ssh":
         checks.append("ssh " + shlex.quote(h["ssh"]) + " bash -s < " + shlex.quote(script))
-print(" && ".join(checks))
+# Each host prints "ACTIVE OPEN"; quiet ("0 ...") only when every host is quiet.
+if checks:
+    print("{ " + " && ".join(checks) + "; } | awk '\''{a += $1; o += $2} END {if (NR == 0) exit 1; print a, o}'\''")
 ' "$cfg_json" "$SCRIPT_DIR/remote_active.sh"
 }
 
@@ -138,14 +165,20 @@ step_rollback() {
     echo "step_rollback: restoring binaries from $rdir"
     local chk
     chk=$(combined_active_check)
+    # Each SSH host's binaries and unit file staged by that round go back too, in the same window.
+    local remote=""
+    while read -r dest rbin rstage unit bins; do
+        [ -n "$dest" ] || continue
+        remote+="ssh $(printf '%q' "$dest") 'export XDG_RUNTIME_DIR=/run/user/\$(id -u); r=~/.cache/vendetta-deploy/rollback-$rtag; [ -d \$r ] || exit 0; for b in \$r/*; do n=\${b##*/}; case \$n in *.service) cp -f \$b ~/.config/systemd/user/\$n; systemctl --user daemon-reload;; *) cp -f \$b $rbin/.\$n.rb && mv -f $rbin/.\$n.rb $rbin/\$n;; esac; done; systemctl --user restart $unit; echo restored $dest' & "
+    done < <(ssh_hosts_lines)
     run_cmd bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- \
-        bash -c "cp -f '$rdir/bin/'* '$BIN_DIR/' && systemctl --user restart '$WORKER_UNIT'"
+        bash -c "$remote cp -f '$rdir/bin/'* '$BIN_DIR/' && systemctl --user restart '$WORKER_UNIT'; wait"
     if [ -f "$rdir/commit" ]; then
         run_cmd cp -f "$rdir/commit" "$COMMIT_FILE"
     fi
     if [ "$dry_run" != 1 ]; then
-        python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" || {
-            echo "FAIL [rollback]: stale processes remain after rollback" >&2
+        python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" --unit "$WORKER_UNIT" || {
+            echo "FAIL [rollback]: the worker runs a replaced binary after rollback" >&2
             exit 1
         }
     fi
@@ -262,6 +295,11 @@ step_stage_rollback() {
         [ -f "$BIN_DIR/$b" ] && cp -f "$BIN_DIR/$b" "$ROLLBACK_DIR/bin/$b"
     done < <( (grep -E '^bin ' "$WORKTREE/integrations/binaries.txt" | awk '{print $2}'; echo vendetta-hud; echo vendetta-dictation-hyprland) | awk '!s[$0]++' )
     echo "rollback staged at $ROLLBACK_DIR"
+    while read -r dest rbin rstage unit bins; do
+        [ -n "$dest" ] || continue
+        ssh "$dest" "r=~/.cache/vendetta-deploy/rollback-$tag; rm -rf \$r && mkdir -p \$r && for b in ${bins//,/ }; do [ -f $rbin/\$b ] && cp -p $rbin/\$b \$r/; done; [ -f ~/.config/systemd/user/$unit ] && cp -p ~/.config/systemd/user/$unit \$r/; ls \$r | wc -l" \
+            | sed "s|^|rollback staged on $dest: |" || { echo "FAIL [rollback]: cannot stage on $dest" >&2; exit 1; }
+    done < <(ssh_hosts_lines)
 }
 
 step_stage() {
@@ -320,18 +358,35 @@ step_switch() {
         swap_cmds+=("ssh $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
     done < <(ssh_hosts_json)
 
-    local main_pid
-    main_pid=$(systemctl --user show "$WORKER_UNIT" -p MainPID --value 2>/dev/null || echo 0)
-    [ "$main_pid" -gt 0 ] 2>/dev/null && python3 "$SCRIPT_DIR/stop_observer.py" "$main_pid" "$LOG_DIR/stop-$tag" &
+    # Claude requests through [deploy.probes] sockets, from the quiet window until after the
+    # post-install restart: their failures are the requests a restart cut.
+    local req_cmd=""
+    REQ_SOCKETS=$(python3 -c 'import json,os,sys; print(" ".join(os.path.expanduser(x) for x in json.loads(sys.argv[1]).get("probes",{}).get("sockets",[])))' "$cfg_json")
+    if [ -n "$REQ_SOCKETS" ]; then
+        local model
+        model=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("probes",{}).get("request_model","claude-haiku-4-5"))' "$cfg_json")
+        rm -f "$LOG_DIR/requests-$tag.stop" "$LOG_DIR/requests-$tag.log"
+        req_cmd="bash '$SCRIPT_DIR/request_probe.sh' '$LOG_DIR/requests-$tag.stop' '$model' $REQ_SOCKETS > '$LOG_DIR/requests-$tag.log' 2>&1 &"
+    fi
 
+    # In the quiet window: each remote host's swap, and this host's (the worker restarts only
+    # when one of its binaries is staged), at once; the stop observer starts just before.
     bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- bash -c "
-        set -euo pipefail
-        for cmd in ${swap_cmds[*]@Q}; do eval \"\$cmd\" & done
+        set -uo pipefail
+        $req_cmd
+        pids=()
+        for cmd in ${swap_cmds[*]@Q}; do eval \"\$cmd\" & pids+=(\$!); done
         if [ -d '$BIN_DIR/.rename-stage' ] && [ -n \"\$(ls -A '$BIN_DIR/.rename-stage')\" ]; then
             for f in '$BIN_DIR/.rename-stage'/*; do mv -f \"\$f\" '$BIN_DIR/'\"\$(basename \"\$f\")\"; done
+            main=\$(systemctl --user show '$WORKER_UNIT' -p MainPID --value 2>/dev/null || echo 0)
+            [ \"\$main\" -gt 0 ] 2>/dev/null && python3 '$SCRIPT_DIR/stop_observer.py' \"\$main\" '$LOG_DIR/stop-$tag' &
+            systemctl --user restart '$WORKER_UNIT'; echo \"\$(date -u +%T) worker restart exit \$?\"
+        else
+            echo 'nothing staged here: worker not restarted'
         fi
-        systemctl --user restart '$WORKER_UNIT'
-        wait
+        e=0
+        for p in \"\${pids[@]}\"; do wait \"\$p\" || e=1; done
+        exit \$e
     " > "$LOG_DIR/switch-$tag.log" 2>&1 || {
         touch "$LOG_DIR/watch-$tag.stop"
         cat "$LOG_DIR/switch-$tag.log" >&2
@@ -339,11 +394,14 @@ step_switch() {
         exit 1
     }
 
+    grep -E 'quiet window|remote-swap|worker restart|nothing staged' "$LOG_DIR/switch-$tag.log" | cut -c1-160 || true
+    local s=""
     for _ in $(seq 1 60); do
         s=$(vendetta coordinator status 2>&1 | head -1 || true)
-        case "$s" in linked*|standalone*) echo "coordinator: $s"; break ;; esac
+        case "$s" in linked*|standalone*) break ;; esac
         sleep 1
     done
+    echo "coordinator: ${s:-no answer}"
 }
 
 step_install() {
@@ -399,11 +457,27 @@ step_after_install() {
         echo "worker runs a replaced binary: restarting in quiet window"
         chk=$(combined_active_check)
         bash "$SCRIPT_DIR/gate_then.sh" "$QUIET_WAIT" "$chk" -- systemctl --user restart "$WORKER_UNIT"
-        python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" || {
-            echo "FAIL [after_install]: stale processes remain" >&2
+        python3 "$SCRIPT_DIR/exe_check.py" --bin-dir "$BIN_DIR" --unit "$WORKER_UNIT" | tail -3 || {
+            echo "FAIL [after_install]: the worker still runs a replaced binary" >&2
             exit 1
         }
     fi
+    # Other stale processes (person workers, detached jobs) restart on their own: listed only.
+    grep '^STALE' <<<"$out" | grep -v " $WORKER_UNIT " | cut -c1-120 || true
+    if sleep 5 && vendetta notify status 2>/dev/null | grep -i "replaced" | grep -vi "attach pane"; then
+        echo "FAIL [after_install]: the worker reports a replaced binary" >&2
+        exit 1
+    fi
+}
+
+# Stops the request probes 20 s after the last restart and reports what they saw.
+step_requests() {
+    [ -n "${REQ_SOCKETS:-}" ] && [ "$dry_run" != 1 ] || return 0
+    sleep 20
+    touch "$LOG_DIR/requests-$tag.stop"
+    for _ in $(seq 1 90); do grep -q '^requests ok=' "$LOG_DIR/requests-$tag.log" 2>/dev/null && break; sleep 1; done
+    grep -v '^requests ok=' "$LOG_DIR/requests-$tag.log" | head -20 | cut -c1-200 || true
+    grep '^requests ok=' "$LOG_DIR/requests-$tag.log" || echo "requests: no summary (see $LOG_DIR/requests-$tag.log)"
 }
 
 step_verify() {
@@ -429,7 +503,16 @@ step_verify() {
         rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
         cfile="$rbin/.vendetta-commit"
         pkgs=$(python3 -c 'import json,sys; print(" ".join(p.removesuffix("-plugin") for p in json.loads(sys.argv[1]).get("packages",["vendetta"])))' "$hjson")
-        ssh "$ssh_dest" "cd $rstage && for b in $pkgs; do cmp -s \$b $rbin/\$b || { echo \"DIFF \$b\" >&2; exit 1; }; done && echo $COMMIT > $cfile"
+        local rdir="$rstage"
+        [ -n "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("target",""))' "$hjson")" ] || rdir="$rstage/target/release"
+        ssh "$ssh_dest" "cd $rdir && for b in $pkgs; do cmp -s \$b $rbin/\$b || { echo \"DIFF \$b\" >&2; exit 1; }; done && echo $COMMIT > $cfile" || {
+            echo "FAIL [verify]: $ssh_dest binaries differ from the build" >&2; exit 1; }
+        # A process still on a replaced binary (a plugin the swap missed) fails the round.
+        local stale
+        local rpat="${rbin/#\~/\$HOME}"
+        stale=$(ssh "$ssh_dest" "for p in \$(pgrep -u \$(id -u) -f \"$rpat/vendetta\"); do case \"\$(readlink /proc/\$p/exe)\" in *deleted*) echo \"\$p \$(tr '\\0' ' ' < /proc/\$p/cmdline | cut -c1-80)\";; esac; done" || true)
+        [ -z "$stale" ] || { echo "FAIL [verify]: $ssh_dest runs replaced binaries: $stale" >&2; exit 1; }
+        echo "verify $ssh_dest: binaries match, none stale"
     done < <(ssh_hosts_json)
 }
 
@@ -485,6 +568,13 @@ for x in a:
             vendetta agent delete "$k" >/dev/null 2>&1 && break || sleep 5
         done
     done < "$LOG_DIR/probes-$tag.txt"
+    local left=0
+    for _ in $(seq 1 20); do
+        left=$(vendetta agent list 2>/dev/null | grep -c '"deploy probe ' || true)
+        [ "$left" = 0 ] && break
+        sleep 1
+    done
+    [ "$left" = 0 ] || echo "warning: $left probe agents left (ephemeral: removed when idle)"
     [ "$ok" = "$expected" ] || { echo "FAIL [probes]: $ok of $expected probes replied" >&2; exit 1; }
     echo "probes ok: $ok of $expected"
 }
@@ -555,6 +645,7 @@ step_switch
 step_install
 step_web
 step_after_install
+step_requests
 step_verify
 step_probes
 step_push

@@ -2,7 +2,9 @@
 
 `scripts/deploy/round.sh COMMIT TAG` from a clean worktree (`[deploy]`, `docs/deploy.md`; logs/rollbacks: `$XDG_STATE_HOME/vendetta/deploy`).
 
-- **Steps:** checkout → builds + `--tier deploy --changed LAST` → stage rollback/bins → gated switch (`remote_active.sh`, 15m; `remote_swap.sh`) → `install.sh` + `deploy-web.sh` → `exe_check.py` (re-gate if stale) → verify hashes → probes + `watch_claude.py` (0 bad/fail) → push `origin`.
+- **Steps:** snapshot `scripts/deploy` → checkout → builds + `--tier deploy --changed LAST` → stage rollback (this host and SSH hosts) and bins → gated switch (`remote_active.sh` on every SSH host, 15m; `remote_swap.sh`; this worker restarts only if staged) → `install.sh` + `deploy-web.sh` → `exe_check.py --unit` (re-gate if the worker is stale) → request probes report → verify hashes and no stale remote process → probes + `watch_claude.py` → push `origin`.
+- **Quiet window:** a host is active while a Claude proxy connection moves bytes or opens within 2 s. Match processes by binary path (names are cut to 15 characters) and keep remote scripts mawk-safe.
+- **Sampler:** a restart pauses heartbeats for seconds; only an agent stale for 15 samples in a row, or still stale at the end, fails the round.
 - **Gates/rollback:** rerun-pass = flake; unshipped/external fail = file & ship. Missing web, stale worker, or switch/probe fail blocks push; `--rollback TAG` restores gated.
 - **Post-push:** `people_after.sh`, `ios_after.sh`, `agent_after.sh`, `tf_after.sh` (`ios/` changed: build → `vendetta secret exec` sign/upload → `VALID`).
 - **Report:** commit, duration, tier/web/probe/sampler, flakes, async logs.
