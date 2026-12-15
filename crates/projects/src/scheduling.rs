@@ -15,7 +15,7 @@ pub struct Worker;
 
 impl vendetta_scheduler::Agents for Worker {
     fn check_place(&self, place: &str, provider: &str) -> anyhow::Result<()> {
-        if let Some(why) = crate::rules::harness_denied(place, provider) {
+        if let Some(why) = crate::rules::harness_denied(place, provider)? {
             let place = crate::rules::place(place).map_or_else(|| place.to_owned(), |p| p.name);
             anyhow::bail!(
                 "{}: {provider} may not run on {place}: {why}",
