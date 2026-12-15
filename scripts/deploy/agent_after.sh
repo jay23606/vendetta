@@ -62,7 +62,7 @@ if [ "$mode" = "start" ]; then
     fi
 
     # Skip if another update agent for this worker is already running.
-    if vendetta agent list 2>/dev/null | python3 -c '
+    if python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 agents = d["agents"] if isinstance(d, dict) else d
@@ -110,7 +110,7 @@ EOF
 $script
 \`\`\`"
     out=$(vendetta agent create --place "$place" --provider "$provider" --login "$login" --cwd "$cwd" --ephemeral --name "Host update $place $short" --prompt "$prompt" 2>&1 || true)
-    key=$(vendetta agent list 2>/dev/null | python3 -c '
+    key=$(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 agents = d["agents"] if isinstance(d, dict) else d

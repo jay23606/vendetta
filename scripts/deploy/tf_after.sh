@@ -134,7 +134,7 @@ EOF
 $script
 \`\`\`"
     out=$(vendetta agent create --place "$build_place" --provider "$build_provider" --login "$build_login" --cwd "$build_cwd" --ephemeral --name "Host update TestFlight $build_num" --prompt "$prompt" 2>&1 || true)
-    key=$(vendetta agent list 2>/dev/null | python3 -c '
+    key=$(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 agents = d["agents"] if isinstance(d, dict) else d
