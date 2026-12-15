@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 /// `[teams]`: how the worker follows up the team updates it sends.
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Settings {
     /// How long after a team update a manager that has not acted on a member's
     /// finished turn, question, or error is reminded of it, once: `15m`, `1h`,

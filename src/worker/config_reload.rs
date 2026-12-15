@@ -58,6 +58,9 @@ pub(crate) fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
                 return check_shared(&path);
             }
             let loaded = Loaded::read(&path)?;
+            for key in &loaded.unknown {
+                eprintln!("Warning: {}: unknown key `{key}` ignored", path.display());
+            }
             vendetta_plugins::commands::report(&loaded.config.plugins, &crate::builtin_commands());
             check_tui(&loaded, &path)?;
             let joined = loaded.config.coordinator.is_some();
@@ -155,30 +158,37 @@ fn check_tui(loaded: &Loaded, path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The config file as read: parsed and validated, and its tables as written.
+/// The config file as read: parsed and validated, its tables as written, and
+/// any unknown keys or tables that were ignored.
 pub(super) struct Loaded {
     pub(super) config: Config,
     pub(super) raw: toml::Table,
+    pub(super) unknown: Vec<String>,
 }
 
 impl Loaded {
     /// The file at `path`, or the defaults while there is none.
     pub(super) fn read(path: &Path) -> Result<Self> {
         let text = match std::fs::read_to_string(path) {
-            Ok(text) => vendetta_base::config::layered(path, &text)?,
+            Ok(text) => vendetta_base::config::layered_with_unknown(path, &text)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Self {
                     config: Config::default(),
                     raw: toml::Table::new(),
+                    unknown: Vec::new(),
                 });
             }
             Err(error) => return Err(error).with_context(|| format!("Read {}", path.display())),
         };
-        let (text, config) = text;
+        let (text, config, unknown) = text;
         let raw = text
             .parse::<toml::Table>()
             .with_context(|| format!("Parse {}", path.display()))?;
-        Ok(Self { config, raw })
+        Ok(Self {
+            config,
+            raw,
+            unknown,
+        })
     }
 }
 
@@ -303,6 +313,23 @@ pub(super) enum Trigger {
 
 vendetta_instance::instance_local! {
     static ASKS: Mutex<Option<Asks>> = Mutex::new(None);
+}
+
+vendetta_instance::instance_local! {
+    static WARNED_UNKNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+}
+
+/// Logs each unknown key or table in `unknown` once per worker instance.
+pub(super) fn warn_unknown(path: &Path, unknown: &[String]) {
+    if unknown.is_empty() {
+        return;
+    }
+    let mut seen = WARNED_UNKNOWN.lock().unwrap();
+    for key in unknown {
+        if seen.insert(key.clone()) {
+            eprintln!("Warning: {}: unknown key `{key}` ignored", path.display());
+        }
+    }
 }
 
 /// Where triggers go, and what wakes the loop for them.
@@ -469,10 +496,22 @@ mod tests {
         let directory = vendetta_layers_testing::tempdir().unwrap();
         let path = directory.path().join("config.toml");
         assert!(Loaded::read(&path).unwrap().raw.is_empty());
-        for invalid in ["refresh_ms = 1", "[plugins.hud\n", "typo = 1"] {
+        for invalid in [
+            "icons = 1",
+            "[plugins.hud\n",
+            "[schedules]\nkeep_finished = \"x\"",
+        ] {
             std::fs::write(&path, invalid).unwrap();
             assert!(Loaded::read(&path).is_err(), "{invalid}");
         }
+        std::fs::write(
+            &path,
+            "[future_table]\na = 1\n[worker]\nunknown_key = 'v'\ntags = ['gpu']\n",
+        )
+        .unwrap();
+        let read = Loaded::read(&path).unwrap();
+        assert_eq!(read.config.worker.tags, ["gpu"]);
+        assert_eq!(read.unknown, ["future_table", "worker.unknown_key"]);
     }
 
     #[test]

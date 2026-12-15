@@ -11,7 +11,7 @@ pub const MAX_ADD: usize = 16 * 1024;
 
 /// `[workflows.NAME]`: where a workflow comes from and the owner's settings.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Configured {
     /// The repository, as `vendetta workflow install` took it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -264,7 +264,6 @@ mod tests {
             "[x]\nsource = \"a/b\"\npath = \"/p\"\n",
             "[x]\nref = \"v1\"\n",
             "[X]\npath = \"/p\"\n",
-            "[x]\nsurprise = 1\n",
             "[x.manager]\nremind_after = \"soon\"\n",
         ] {
             let parsed: Result<BTreeMap<String, Configured>, _> = toml::from_str(bad);

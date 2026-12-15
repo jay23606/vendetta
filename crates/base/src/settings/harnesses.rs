@@ -30,7 +30,7 @@ pub struct Harness {
 /// One harness, by id: the program, arguments, environment, models, and
 /// logins this host launches it with.
 #[derive(Default, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Overrides {
     /// The argv that starts the harness, in place of its own.
     pub command: Option<Vec<String>>,

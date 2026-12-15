@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
   "properties": {
     "auto_delete": {
       "additionalProperties": false,
@@ -98,7 +97,6 @@
     },
     "harnesses": {
       "additionalProperties": {
-        "additionalProperties": false,
         "description": "One harness, by id: the program, arguments, environment, models, and\nlogins this host launches it with.",
         "properties": {
           "args": {
@@ -268,7 +266,6 @@
       "x-shared": "yes"
     },
     "instances": {
-      "additionalProperties": false,
       "description": "What people you add see you called.\n\nGuide: [People](people.md)",
       "properties": {
         "display_name": {
@@ -283,7 +280,6 @@
       "type": "object"
     },
     "launch": {
-      "additionalProperties": false,
       "description": "Where launches go: the terminal, and the window for agents outside one.\n\nGuide: [Terminals](terminals.md)",
       "properties": {
         "terminal": {
@@ -305,11 +301,9 @@
       "x-shared": "some"
     },
     "master": {
-      "additionalProperties": false,
       "description": "The Master: how it starts, and session profiles. No Master without `[master.start]`.\n\nGuide: [Master](master.md)",
       "properties": {
         "sessions": {
-          "additionalProperties": false,
           "description": "Session profiles for the Master's launches.",
           "properties": {
             "profiles": {
@@ -376,7 +370,6 @@
           "type": "object"
         },
         "start": {
-          "additionalProperties": false,
           "description": "How the Master starts: its harness's own launcher, given `arguments`, or a\n`command` of the owner's instead. It runs in Chats, in the Master's folder.",
           "properties": {
             "arguments": {
@@ -413,7 +406,6 @@
       "type": "object"
     },
     "notifications": {
-      "additionalProperties": false,
       "description": "What desktop and ntfy alerts show.\n\nGuide: [Notifications](notifications.md)",
       "properties": {
         "include_reply": {
@@ -4860,7 +4852,6 @@
       "type": "object"
     },
     "schedules": {
-      "additionalProperties": false,
       "description": "How many finished one-time schedules the scheduler keeps.\n\nGuide: [Schedules](scheduling.md)",
       "properties": {
         "keep_finished": {
@@ -4946,7 +4937,6 @@
       "type": "object"
     },
     "teams": {
-      "additionalProperties": false,
       "description": "What a manager hears of its team: reminders, held turns, idle members.\n\nGuide: [Managers](master.md#managers)",
       "properties": {
         "hold_background": {
@@ -5074,7 +5064,6 @@
       "type": "object"
     },
     "worker": {
-      "additionalProperties": false,
       "description": "This host as a place agents run: its tags.\n\nGuide: [Places](projects.md#places)",
       "properties": {
         "tags": {
@@ -5090,7 +5079,6 @@
     },
     "workflows": {
       "additionalProperties": {
-        "additionalProperties": false,
         "description": "`[workflows.NAME]`: where a workflow comes from and the owner's settings.",
         "properties": {
           "add": {

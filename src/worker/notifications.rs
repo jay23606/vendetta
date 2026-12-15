@@ -418,6 +418,7 @@ pub(crate) fn run(
         None => std::path::absolute(vendetta_base::config::default_path())?,
     };
     let mut current = crate::worker::config_reload::Loaded::read(&watched)?;
+    crate::worker::config_reload::warn_unknown(&watched, &current.unknown);
     vendetta_base::settings::placement::warn_ignored(
         &vendetta_base::settings::placement::own_rules(&watched),
         current.config.coordinator.is_some(),
@@ -1036,6 +1037,7 @@ fn reload(
     supervisor: Option<&mut Supervisor>,
 ) -> Result<crate::worker::config_reload::Outcome> {
     let new = crate::worker::config_reload::Loaded::read(watched)?;
+    crate::worker::config_reload::warn_unknown(watched, &new.unknown);
     vendetta_base::settings::placement::warn_ignored(
         &vendetta_base::settings::placement::own_rules(watched),
         new.config.coordinator.is_some(),

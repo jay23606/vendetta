@@ -988,11 +988,11 @@ fn a_reload_applies_a_valid_file_keeps_the_last_good_one_and_asks_a_restart_for_
     wait("plugin one did not restart", &|| count("one") == 3);
 
     // An invalid edit changes nothing and tells the owner why, on one line.
-    save(&source(true, 3, "tmux.sock", "refresh_ms = 1\n"));
+    save(&source(true, 3, "tmux.sock", "icons = 1\n"));
     let invalid = reload(&path, &mut current, Some(&mut supervisor)).unwrap_err();
     let text = crate::worker::config_reload::alert_text(&invalid);
     assert!(
-        text.starts_with("config.toml was not applied") && text.contains("refresh_ms"),
+        text.starts_with("config.toml was not applied") && text.contains("icons"),
         "{text}"
     );
     assert_eq!(
