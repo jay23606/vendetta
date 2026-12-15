@@ -1222,10 +1222,12 @@ impl Control {
     }
 
     fn snapshot(&mut self) -> Result<(String, Vec<Pane>)> {
+        let server = self.terminals.server_key()?;
         // Within one read that opened a scope, every listing it composes is
         // of the same moment.
         if let (Some(since), Some(scan)) = (self.scope, &self.recent)
             && scan.at >= since
+            && scan.server == server
         {
             self.unplaced = scan.unplaced.clone();
             return Ok((scan.server.clone(), scan.panes.clone()));
@@ -1237,6 +1239,7 @@ impl Control {
             Some(shared) => match shared.acquire(|scan| {
                 self.adopts
                     && self.forgotten.is_none_or(|at| at < scan.at)
+                    && scan.server == server
                     && (self.scope.is_some_and(|since| {
                         scan.at >= since
                             && (scan.generation == scan_generation()

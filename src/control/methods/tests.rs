@@ -291,6 +291,49 @@ fn concurrent_readers_trigger_one_snapshot() {
     );
 }
 
+#[test]
+fn snapshot_rescans_on_server_change_keeping_single_flight() {
+    vendetta_layers_testing::serve();
+    let dir = vendetta_layers_testing::tempdir().unwrap();
+    let path = dir.path().join("no-tmux");
+    let shared = SharedScan::default();
+    shared.offer(&scan_at(std::time::Instant::now(), "other-server"));
+
+    let host = vendetta_agents::terminals::terminal::open(Some(path.clone())).unwrap();
+    let expected_server = host.server_key().unwrap();
+    assert_ne!(expected_server, "other-server");
+
+    let readers = 8;
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(readers));
+    let handles: Vec<_> = (0..readers)
+        .map(|_| {
+            let path = path.clone();
+            let shared = shared.clone();
+            let barrier = barrier.clone();
+            vendetta_instance::spawn(move || {
+                let host = vendetta_agents::terminals::terminal::open(Some(path)).unwrap();
+                let mut control = Control::new(host).sharing_scans(shared);
+                barrier.wait();
+                let before = vendetta_protocol::process::opens();
+                let (server, _) = control.read(|control| control.snapshot()).unwrap();
+                (server, vendetta_protocol::process::opens() - before)
+            })
+        })
+        .collect();
+    let results: Vec<(String, u64)> = handles
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect();
+    for (server, _) in &results {
+        assert_eq!(server, &expected_server);
+    }
+    let scanned = results.iter().filter(|(_, count)| *count > 0).count();
+    assert_eq!(
+        scanned, 1,
+        "expected 1 concurrent reader to rescan /proc after server change, got {scanned}: {results:?}"
+    );
+}
+
 fn plugin_control(supervised: bool) -> (tempfile::TempDir, Control) {
     let dir = vendetta_layers_testing::tempdir().unwrap();
     let host =
