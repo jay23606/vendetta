@@ -23,7 +23,7 @@ place=$(read_field place)
 provider=$(read_field provider); provider=${provider:-omp}
 login=$(read_field login); login=${login:-claude}
 cwd=$(read_field cwd); cwd=${cwd:-~/projects/vendetta}
-worktree=$(read_field worktree); worktree=${worktree:-~/projects/vendetta-wt/deploy-agent}
+worktree="$(dirname "$cwd")/$(basename "$cwd")-wt/deploy-agent"
 worker_id=$(read_field worker_id)
 coord_ssh=$(read_field coordinator_ssh)
 launchd_csv=$(python3 -c 'import json,sys; print(",".join(json.loads(sys.argv[1]).get("launchd_labels", [])))' "$host_json")

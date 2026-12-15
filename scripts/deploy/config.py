@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Parse and validate the [deploy] section from Vendetta's config.toml."""
+"""Parse and validate the [deploy] section from Vendetta's config.toml, deriving
+worktrees, paths, and app URL from the repository and config."""
 
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -27,6 +29,36 @@ def expand(val: str) -> str:
     return os.path.expanduser(os.path.expandvars(val))
 
 
+def derive_repo() -> str:
+    res = subprocess.run(
+        ["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+    )
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def derive_worktree(repo: str, name: str) -> str:
+    base = os.environ.get("VENDETTA_WORKTREES")
+    if base:
+        return str(Path(expand(base)) / name)
+    r = Path(repo)
+    return str(r.parent / f"{r.name}-wt" / name)
+
+
+def derive_web_url(raw: dict) -> str:
+    app = raw.get("plugins", {}).get("app", {})
+    if isinstance(app, dict):
+        if isinstance(app.get("port"), int):
+            return f"http://127.0.0.1:{app['port']}/"
+        bind = app.get("bind")
+        if isinstance(bind, str) and ":" in bind:
+            port = bind.rsplit(":", 1)[-1]
+            if port.isdigit():
+                return f"http://127.0.0.1:{port}/"
+    return ""
+
+
 def load_deploy_config(config_path: Path) -> dict:
     if not config_path.is_file():
         raise SystemExit(f"deploy config not found: {config_path}")
@@ -36,21 +68,25 @@ def load_deploy_config(config_path: Path) -> dict:
     if not isinstance(deploy, dict):
         raise SystemExit(f"missing [deploy] table in {config_path}")
 
-    bin_dir = expand(deploy.get("bin_dir", "~/.local/bin"))
-    state_dir = expand(deploy.get("state_dir", str(default_state_dir())))
+    repo = expand(deploy["repo"]) if "repo" in deploy else derive_repo()
+    if not repo:
+        raise SystemExit("cannot derive [deploy] repo; set repo in config.toml")
+    worktree = expand(deploy["worktree"]) if "worktree" in deploy else derive_worktree(repo, "deploy")
+    bin_dir = expand("~/.local/bin")
+    state_dir = str(default_state_dir())
+
     cfg = {
-        "repo": expand(deploy["repo"]) if "repo" in deploy else "",
-        "worktree": expand(deploy["worktree"]) if "worktree" in deploy else "",
+        "repo": repo,
+        "worktree": worktree,
         "bin_dir": bin_dir,
         "state_dir": state_dir,
-        "commit_file": expand(deploy.get("commit_file", f"{bin_dir}/.vendetta-commit")),
-        "worker_unit": deploy.get("worker_unit", "vendetta-notify.service"),
-        "web_url": deploy.get("web_url", "http://127.0.0.1:8743/"),
-        "remote_branch": deploy.get("remote_branch", "refs/heads/main"),
-        "slice": deploy.get("slice", "vendetta_tests.slice"),
-        "load_jobs": int(deploy.get("load_jobs", 8)),
-        "quiet_wait_secs": int(deploy.get("quiet_wait_secs", 900)),
-        "quiet_window_secs": int(deploy.get("quiet_window_secs", 2)),
+        "commit_file": f"{bin_dir}/.vendetta-commit",
+        "worker_unit": "vendetta-notify.service",
+        "web_url": derive_web_url(raw),
+        "remote_branch": "refs/heads/main",
+        "slice": "vendetta_tests.slice",
+        "load_jobs": 8,
+        "quiet_wait_secs": 900,
         "hosts": {},
         "probes": deploy.get("probes", {}),
         "people": deploy.get("people", {}),

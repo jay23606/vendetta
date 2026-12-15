@@ -117,14 +117,15 @@ for name, h in hosts.items():
 
 combined_active_check() {
     python3 -c '
-import json, sys
+import json, shlex, sys
 hosts = json.loads(sys.argv[1])["hosts"]
+script = sys.argv[2]
 checks = []
 for h in hosts.values():
-    if h.get("role") == "ssh" and h.get("active_check"):
-        checks.append("ssh " + h["ssh"] + " " + json.dumps(h["active_check"]))
+    if h.get("role") == "ssh":
+        checks.append("ssh " + shlex.quote(h["ssh"]) + " bash -s < " + shlex.quote(script))
 print(" && ".join(checks))
-' "$cfg_json"
+' "$cfg_json" "$SCRIPT_DIR/remote_active.sh"
 }
 
 step_rollback() {
@@ -312,10 +313,11 @@ step_switch() {
     local swap_cmds=()
     while IFS= read -r hjson; do
         [ -z "$hjson" ] && continue
-        local ssh_dest swap_cmd
+        local ssh_dest rbin unit
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
-        swap_cmd=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("swap_cmd",""))' "$hjson")
-        [ -n "$swap_cmd" ] && swap_cmds+=("ssh $ssh_dest $(printf '%q' "$swap_cmd")")
+        rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
+        unit=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("unit","vendetta-coordinator.service"))' "$hjson")
+        swap_cmds+=("ssh $(printf '%q' "$ssh_dest") bash -s -- $(printf '%q' "$unit") $(printf '%q' "$rbin") < $(printf '%q' "$SCRIPT_DIR/remote_swap.sh")")
     done < <(ssh_hosts_json)
 
     local main_pid
@@ -369,12 +371,14 @@ step_web() {
             remotes+=(--remote "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")")
         fi
     done < <(ssh_hosts_json)
+    local url_args=()
+    [ -n "$WEB_URL" ] && url_args=(--url "$WEB_URL")
     if [ "$dry_run" = 1 ]; then
-        echo "[dry-run] tests/slot scripts/deploy-web.sh --url $WEB_URL ${remotes[*]}"
+        echo "[dry-run] tests/slot scripts/deploy-web.sh ${url_args[*]} ${remotes[*]}"
         return 0
     fi
     cd "$WORKTREE"
-    tests/slot scripts/deploy-web.sh --url "$WEB_URL" "${remotes[@]}" > "$LOG_DIR/web-$tag.log" 2>&1 || {
+    tests/slot scripts/deploy-web.sh "${url_args[@]}" "${remotes[@]}" > "$LOG_DIR/web-$tag.log" 2>&1 || {
         tail -10 "$LOG_DIR/web-$tag.log" >&2
         touch "$LOG_DIR/watch-$tag.stop"
         echo "FAIL [web]: deploy-web.sh failed" >&2
@@ -423,7 +427,7 @@ step_verify() {
         ssh_dest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["ssh"])' "$hjson")
         rstage=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("remote_stage_dir","~/src/vendetta-remote"))' "$hjson")
         rbin=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("bin_dir","~/.local/bin"))' "$hjson")
-        cfile=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("commit_file","~/.local/bin/.vendetta-commit"))' "$hjson")
+        cfile="$rbin/.vendetta-commit"
         pkgs=$(python3 -c 'import json,sys; print(" ".join(p.removesuffix("-plugin") for p in json.loads(sys.argv[1]).get("packages",["vendetta"])))' "$hjson")
         ssh "$ssh_dest" "cd $rstage && for b in $pkgs; do cmp -s \$b $rbin/\$b || { echo \"DIFF \$b\" >&2; exit 1; }; done && echo $COMMIT > $cfile"
     done < <(ssh_hosts_json)
@@ -519,7 +523,7 @@ step_optional_after() {
     local tf_json ios_after ios_wt tf_enabled
     tf_json=$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]).get("testflight",{})))' "$cfg_json")
     ios_after=$(python3 -c 'import json,sys; print(1 if json.loads(sys.argv[1]).get("ios_after_checks") else 0)' "$tf_json")
-    ios_wt=$(python3 -c 'import json,os,sys; print(os.path.expanduser(json.loads(sys.argv[1]).get("ios_worktree","../vendetta-wt/deploy-ios")))' "$tf_json")
+    ios_wt="${VENDETTA_WORKTREES:-$(dirname "$REPO")/$(basename "$REPO")-wt}/deploy-ios"
     if [ "$ios_after" = 1 ]; then
         if [ "$dry_run" = 1 ]; then
             echo "[dry-run] ios_after.sh $REPO $ios_wt $COMMIT $LAST $tag $STATE_DIR"

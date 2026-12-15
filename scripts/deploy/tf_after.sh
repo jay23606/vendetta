@@ -23,11 +23,11 @@ tf_get() {
     python3 -c 'import json,os,sys; d=json.loads(sys.argv[1]); v=d.get(sys.argv[2],""); print(os.path.expanduser(str(v)))' "$tf_json" "$1"
 }
 
-build_place=$(tf_get build_place); build_place=${build_place:-mac}
+build_place=$(tf_get build_place)
 build_cwd=$(tf_get build_cwd); build_cwd=${build_cwd:-~/projects/vendetta}
-build_worktree=$(tf_get build_worktree); build_worktree=${build_worktree:-~/projects/vendetta-wt/testflight}
-upload_dest=$(tf_get upload_dest)
-stage_dir=$(tf_get stage_dir); stage_dir=${stage_dir:-$state_dir/testflight}
+build_worktree="$(dirname "$build_cwd")/$(basename "$build_cwd")-wt/testflight"
+stage_dir="$state_dir/testflight"
+upload_host="$(id -un)@$(uname -n)"
 app_id=$(tf_get app_id)
 signing_dir_secret=$(tf_get signing_dir_secret)
 asc_key_id_secret=$(tf_get asc_key_id_secret)
@@ -82,10 +82,7 @@ print(max(int(b["attributes"]["version"]) for b in json.load(sys.stdin)["data"])
     echo "build $build_num (App Store Connect highest is $last_build)"
     mkdir -p "$stage_dir"
 
-    copy_cmd="cp -f \"\$O\" \"$stage_dir/vendetta-\$N.ipa\" && cp -f \"\$O.sha256\" \"$stage_dir/vendetta-\$N.ipa.sha256\""
-    if [ -n "$upload_dest" ]; then
-        copy_cmd="scp -q \"\$O\" \"$upload_dest/vendetta-\$N.ipa\" && scp -q \"\$O.sha256\" \"$upload_dest/vendetta-\$N.ipa.sha256\""
-    fi
+    copy_cmd="scp -q \"\$O\" \"$upload_host:$stage_dir/vendetta-\$N.ipa\" && scp -q \"\$O.sha256\" \"$upload_host:$stage_dir/vendetta-\$N.ipa.sha256\""
 
     script=$(cat <<EOF
 set -u

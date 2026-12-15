@@ -3,6 +3,7 @@
 No real hosts, no logins, no network."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -27,11 +28,15 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
         repo = base / "repo"
-        wt = base / "worktree"
-        bin_dir = base / "bin"
-        state_dir = base / "state"
+        wt_root = base / "repo-wt"
+        wt = wt_root / "deploy"
+        home = base / "home"
+        bin_dir = home / ".local" / "bin"
+        state_home = base / "state"
         repo.mkdir()
-        bin_dir.mkdir()
+        bin_dir.mkdir(parents=True)
+
+        env = {**os.environ, "HOME": str(home), "XDG_STATE_HOME": str(state_home)}
 
         git(repo, "init", "-b", "main")
         git(repo, "config", "user.name", "Test")
@@ -44,14 +49,11 @@ def main() -> int:
 
         cfg_path = base / "config.toml"
         cfg_path.write_text(f"""
+[plugins.app]
+port = 9999
+
 [deploy]
 repo = "{repo}"
-worktree = "{wt}"
-bin_dir = "{bin_dir}"
-state_dir = "{state_dir}"
-worker_unit = "vendetta-notify.service"
-web_url = "http://127.0.0.1:8743/"
-remote_branch = "refs/heads/main"
 
 [deploy.hosts.primary]
 role = "local"
@@ -65,17 +67,15 @@ ssh = "user@coord.example"
 target = "aarch64-unknown-linux-gnu"
 glibc = "2.41"
 packages = ["vendetta", "vendetta-app"]
-active_check = "true"
-swap_cmd = "true"
 web = true
 
-[deploy.hosts.remote_mac]
+[deploy.hosts.remote_builder]
 role = "agent"
-place = "mac"
-provider = "omp"
-login = "claude"
-cwd = "~/projects/vendetta"
-worker_id = "0123456789abcdef"
+place = "build-mac"
+provider = "test-provider"
+login = "test-login"
+cwd = "~/src/vendetta"
+worker_id = "worker-placeholder"
 
 [deploy.probes]
 provider = "claude"
@@ -83,31 +83,32 @@ targets = [{{ name = "host", project = "vendetta", cwd = "{wt}" }}]
 
 [deploy.people]
 enabled = true
-build_jobs = 2
 
 [deploy.testflight]
 enabled = true
+build_place = "build-mac"
 ios_after_checks = true
-ios_worktree = "{base / 'ios-wt'}"
 """)
 
-        # 1. Config check & dump-json
-        res = run([sys.executable, str(SCRIPTS / "config.py"), "--config", str(cfg_path), "check"])
+        # 1. Config check & dump-json (verifies derived worktree, bin_dir, web_url)
+        res = run([sys.executable, str(SCRIPTS / "config.py"), "--config", str(cfg_path), "check"], env=env)
         assert res.returncode == 0, res.stderr
-        res = run([sys.executable, str(SCRIPTS / "config.py"), "--config", str(cfg_path), "dump-json"])
+        res = run([sys.executable, str(SCRIPTS / "config.py"), "--config", str(cfg_path), "dump-json"], env=env)
         assert res.returncode == 0, res.stderr
         parsed = json.loads(res.stdout)
-        assert set(parsed["hosts"].keys()) == {"primary", "remote_coord", "remote_mac"}
+        assert set(parsed["hosts"].keys()) == {"primary", "remote_coord", "remote_builder"}
+        assert parsed["worktree"] == str(wt)
+        assert parsed["web_url"] == "http://127.0.0.1:9999/"
 
         # 2. Invalid config rejected
         bad_cfg = base / "bad.toml"
         bad_cfg.write_text('[deploy.hosts.x]\nrole = "ssh"\n')
-        res = run([sys.executable, str(SCRIPTS / "config.py"), "--config", str(bad_cfg), "check"])
+        res = run([sys.executable, str(SCRIPTS / "config.py"), "--config", str(bad_cfg), "check"], env=env)
         assert res.returncode != 0
         assert "requires 'ssh'" in res.stderr
 
         # 3. Full dry-run round
-        res = run(["bash", str(SCRIPTS / "round.sh"), commit, "r1", "--config", str(cfg_path), "--dry-run"])
+        res = run(["bash", str(SCRIPTS / "round.sh"), commit, "r1", "--config", str(cfg_path), "--dry-run"], env=env)
         assert res.returncode == 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
         for expected in (
             f"checkout ok: {commit}",
@@ -116,26 +117,27 @@ ios_worktree = "{base / 'ios-wt'}"
             "[dry-run] tests/run.py --tier deploy",
             "[dry-run] staged rollback dir",
             "[dry-run] gate_then.sh",
+            "remote_active.sh",
             "[dry-run] tests/slot ./install.sh",
-            "[dry-run] tests/slot scripts/deploy-web.sh",
+            "[dry-run] tests/slot scripts/deploy-web.sh --url http://127.0.0.1:9999/",
             f"[dry-run] git -C {wt} push origin {commit}:refs/heads/main",
             "round-done r1",
         ):
             assert expected in res.stdout, f"missing {expected!r} in:\n{res.stdout}"
 
         # 4. Dry-run rollback
-        res = run(["bash", str(SCRIPTS / "round.sh"), "--rollback", "r1", "--config", str(cfg_path), "--dry-run"])
+        res = run(["bash", str(SCRIPTS / "round.sh"), "--rollback", "r1", "--config", str(cfg_path), "--dry-run"], env=env)
         assert res.returncode == 0, res.stderr
         assert "rollback-done r1" in res.stdout
 
         # 5. Dirty worktree fails checkout check
         (wt / "dirty.txt").write_text("x\n")
-        res = run(["bash", str(SCRIPTS / "round.sh"), commit, "r2", "--config", str(cfg_path), "--dry-run"])
+        res = run(["bash", str(SCRIPTS / "round.sh"), commit, "r2", "--config", str(cfg_path), "--dry-run"], env=env)
         assert res.returncode != 0
         assert "FAIL [checkout]:" in res.stderr
 
         # 6. exe_check on empty bin_dir
-        res = run([sys.executable, str(SCRIPTS / "exe_check.py"), "--bin-dir", str(bin_dir)])
+        res = run([sys.executable, str(SCRIPTS / "exe_check.py"), "--bin-dir", str(bin_dir)], env=env)
         assert res.returncode == 0, res.stderr
         assert "0 current" in res.stdout
 
