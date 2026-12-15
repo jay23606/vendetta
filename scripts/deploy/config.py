@@ -94,7 +94,8 @@ def load_deploy_config(config_path: Path) -> dict:
         "web_url": derive_web_url(raw),
         "remote_branch": "refs/heads/main",
         "slice": "vendetta_tests.slice",
-        "load_jobs": 8,
+        # Cargo jobs for every build in a round: half the cores unless [deploy] build_jobs says.
+        "load_jobs": int(deploy.get("build_jobs", max(2, (os.cpu_count() or 4) // 2))),
         "quiet_wait_secs": 900,
         "hosts": {},
         "probes": deploy.get("probes", {}),

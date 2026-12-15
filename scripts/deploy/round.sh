@@ -89,6 +89,18 @@ QUIET_WAIT=$(cfg_val quiet_wait_secs)
 LOG_DIR="$STATE_DIR/logs"
 mkdir -p "$LOG_DIR"
 
+# A round is gentle: one cargo build at a time (the tier's, then each host's), CARGO_BUILD_JOBS at
+# half the cores, every heavy step at nice 19 and idle IO in the tests slice.
+export CARGO_BUILD_JOBS="$LOAD_JOBS"
+gentle() {
+    if command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --user --scope --quiet --collect --slice="$SLICE" -p IOSchedulingClass=idle \
+            nice -n 19 "$@"
+    else
+        nice -n 19 ionice -c3 "$@"
+    fi
+}
+
 run_cmd() {
     if [ "$dry_run" = 1 ]; then
         echo "[dry-run] $*"
@@ -224,13 +236,14 @@ step_checkout() {
 step_builds() {
     local lhost
     lhost=$(local_host_json)
-    BUILD_PIDS=()
     if [ -n "$lhost" ] && python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1]).get("build", True) else 1)' "$lhost"; then
         if [ "$dry_run" = 1 ]; then
             echo "[dry-run] build_local.sh $WORKTREE"
         else
-            bash "$SCRIPT_DIR/build_local.sh" "$WORKTREE" > "$LOG_DIR/build-$tag.log" 2>&1 &
-            BUILD_PIDS+=("local:$!")
+            echo "build local: start $(date +%T)"
+            gentle bash "$SCRIPT_DIR/build_local.sh" "$WORKTREE" > "$LOG_DIR/build-$tag.log" 2>&1 \
+                || { tail -5 "$LOG_DIR/build-$tag.log" >&2; echo "FAIL [build]: local (see $LOG_DIR/build-$tag.log)" >&2; exit 1; }
+            echo "build local: done $(date +%T)"
         fi
     fi
     while IFS= read -r hjson; do
@@ -246,9 +259,11 @@ step_builds() {
         if [ "$dry_run" = 1 ]; then
             echo "[dry-run] build_ssh.sh $WORKTREE $ssh_dest $target $glibc $rstage $rbin $pkgs"
         else
-            bash "$SCRIPT_DIR/build_ssh.sh" "$WORKTREE" "$ssh_dest" "$target" "$glibc" "$rstage" "$rbin" "$pkgs" \
-                > "$LOG_DIR/sshbuild-$hname-$tag.log" 2>&1 &
-            BUILD_PIDS+=("ssh-$hname:$!")
+            echo "build $hname: start $(date +%T)"
+            gentle bash "$SCRIPT_DIR/build_ssh.sh" "$WORKTREE" "$ssh_dest" "$target" "$glibc" "$rstage" "$rbin" "$pkgs" \
+                > "$LOG_DIR/sshbuild-$hname-$tag.log" 2>&1 \
+                || { tail -5 "$LOG_DIR/sshbuild-$hname-$tag.log" >&2; echo "FAIL [build]: $hname (see $LOG_DIR)" >&2; exit 1; }
+            echo "build $hname: done $(date +%T)"
         fi
     done < <(ssh_hosts_json)
 }
@@ -265,8 +280,7 @@ step_tier() {
     local cmd=(env "VENDETTA_TEST_CONTAINER_CPUS=$LOAD_JOBS" E2E_SHARDS=4 "CARGO_BUILD_JOBS=$LOAD_JOBS"
         python3 tests/run.py --tier deploy --changed "$LAST" $round_flag --run)
     if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --user --scope --quiet --collect --slice="$SLICE" nice -n 19 "${cmd[@]}" \
-            > "$LOG_DIR/tier-$tag.log" 2>&1 || {
+        gentle "${cmd[@]}" > "$LOG_DIR/tier-$tag.log" 2>&1 || {
             grep -E 'of [0-9]+ passed|^flaky|^failed|^slower:|^trend:' "$LOG_DIR/tier-$tag.log" | cut -c1-200 || true
             echo "FAIL [tier]: deploy tier failed (see $LOG_DIR/tier-$tag.log); triage then --skip-tier" >&2
             exit 1
@@ -307,11 +321,7 @@ step_stage() {
         echo "[dry-run] wait builds and stage changed binaries into $BIN_DIR/.rename-stage"
         return 0
     fi
-    for item in "${BUILD_PIDS[@]:-}"; do
-        local label="${item%%:*}"
-        local pid="${item##*:}"
-        wait "$pid" || { echo "FAIL [build]: $label failed (see $LOG_DIR)" >&2; exit 1; }
-    done
+    # The builds ran to completion in step_builds, one at a time.
     local rel="$WORKTREE/target/release"
     local stage="$BIN_DIR/.rename-stage"
     mkdir -p "$stage"
@@ -410,7 +420,7 @@ step_install() {
         return 0
     fi
     cd "$WORKTREE"
-    tests/slot ./install.sh > "$LOG_DIR/install-$tag.log" 2>&1 || {
+    gentle tests/slot ./install.sh > "$LOG_DIR/install-$tag.log" 2>&1 || {
         tail -20 "$LOG_DIR/install-$tag.log" >&2
         echo "FAIL [install]: install.sh failed" >&2
         exit 1
@@ -436,7 +446,7 @@ step_web() {
         return 0
     fi
     cd "$WORKTREE"
-    tests/slot scripts/deploy-web.sh "${url_args[@]}" "${remotes[@]}" > "$LOG_DIR/web-$tag.log" 2>&1 || {
+    gentle tests/slot scripts/deploy-web.sh "${url_args[@]}" "${remotes[@]}" > "$LOG_DIR/web-$tag.log" 2>&1 || {
         tail -10 "$LOG_DIR/web-$tag.log" >&2
         touch "$LOG_DIR/watch-$tag.stop"
         echo "FAIL [web]: deploy-web.sh failed" >&2
@@ -636,8 +646,8 @@ step_optional_after() {
 }
 
 step_checkout
-step_builds
 step_tier
+step_builds
 [ "$tier_only" = 1 ] && { echo "tier-only done"; exit 0; }
 step_stage_rollback
 step_stage
