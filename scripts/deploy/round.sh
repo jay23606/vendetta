@@ -94,8 +94,7 @@ mkdir -p "$LOG_DIR"
 export CARGO_BUILD_JOBS="$LOAD_JOBS"
 gentle() {
     if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --user --scope --quiet --collect --slice="$SLICE" -p IOSchedulingClass=idle \
-            nice -n 19 "$@"
+        systemd-run --user --scope --quiet --collect --slice="$SLICE" nice -n 19 ionice -c3 "$@"
     else
         nice -n 19 ionice -c3 "$@"
     fi
