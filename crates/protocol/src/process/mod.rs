@@ -79,6 +79,11 @@ pub fn terminal(pid: u32) -> bool {
     imp::terminal(pid)
 }
 
+/// Start time (when running, empty on zombie) and controlling terminal in one read.
+pub fn start_and_terminal(pid: u32) -> (String, bool) {
+    imp::start_and_terminal(pid)
+}
+
 /// The device number of a process's controlling terminal; `None` when it
 /// has none or is gone.
 pub fn controlling_terminal(pid: u32) -> Option<u64> {

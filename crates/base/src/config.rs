@@ -450,9 +450,70 @@ pub fn running() -> Option<&'static std::path::Path> {
     RUNNING.get().and_then(Option::as_deref)
 }
 
-/// The configuration the worker and its commands run with now.
+type FileStamp = (u64, u64, i64, i64);
+
+fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::metadata(path).ok()?;
+        Some((meta.ino(), meta.len(), meta.mtime(), meta.mtime_nsec()))
+    }
+    #[cfg(not(unix))]
+    {
+        let meta = std::fs::metadata(path).ok()?;
+        let mtime = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some((
+            0,
+            meta.len(),
+            mtime.as_secs() as i64,
+            mtime.subsec_nanos() as i64,
+        ))
+    }
+}
+
+struct CachedConfig {
+    path: PathBuf,
+    own: Option<FileStamp>,
+    shared: Option<FileStamp>,
+    config: Config,
+}
+
+vendetta_instance::instance_local! {
+    static CURRENT_CACHE: std::sync::Mutex<Option<CachedConfig>> = std::sync::Mutex::new(None);
+}
+
+/// The configuration the worker and its commands run with now, cached until
+/// `config.toml` or `shared.toml` changes.
 pub fn load_current() -> Result<Config> {
-    Config::load(running().map(ToOwned::to_owned))
+    let explicit = running().map(ToOwned::to_owned);
+    let path = explicit.clone().unwrap_or_else(default_path);
+    let own = file_stamp(&path);
+    let shared = file_stamp(&vendetta_protocol::config::shared_path(&path));
+    if let Some(cached) = CURRENT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+        && cached.path == path
+        && cached.own == own
+        && cached.shared == shared
+    {
+        return Ok(cached.config.clone());
+    }
+    let config = Config::load(explicit)?;
+    *CURRENT_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(CachedConfig {
+        path,
+        own,
+        shared,
+        config: config.clone(),
+    });
+    Ok(config)
 }
 
 #[cfg(test)]

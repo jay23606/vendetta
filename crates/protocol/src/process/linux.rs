@@ -173,6 +173,23 @@ pub fn terminal(pid: u32) -> bool {
     with_stat(pid, |fields| fields.get(4).is_some_and(|tty| *tty != "0")).unwrap_or(false)
 }
 
+/// Start time (empty on zombie or missing process) and `terminal` in one `/proc/pid/stat` read.
+pub fn start_and_terminal(pid: u32) -> (String, bool) {
+    with_stat(pid, |fields| {
+        let start = if ended(fields) {
+            String::new()
+        } else {
+            fields
+                .get(START)
+                .map(|s| (*s).to_owned())
+                .unwrap_or_default()
+        };
+        let has_tty = fields.get(4).is_some_and(|tty| *tty != "0");
+        (start, has_tty)
+    })
+    .unwrap_or_default()
+}
+
 pub fn controlling_terminal(pid: u32) -> Option<u64> {
     with_stat(pid, |fields| {
         fields

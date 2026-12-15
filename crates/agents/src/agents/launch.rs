@@ -204,12 +204,71 @@ fn resumed_session_in(
     pid: u32,
     start: &str,
 ) -> Option<String> {
-    read_private_json::<SavedLaunch>(&dir.join(process_launch_name(server, pid, start)))
+    type Stamp = (u64, i64, i64);
+    type Cached = std::collections::HashMap<String, Option<(String, Option<String>)>>;
+    type Cache = Option<(PathBuf, Stamp, Cached)>;
+    vendetta_instance::instance_local! {
+        static RESUMED: std::sync::Mutex<Cache> = std::sync::Mutex::new(None);
+    }
+    let dir_stamp = std::fs::metadata(dir).ok().map(|meta| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            (meta.ino(), meta.mtime(), meta.mtime_nsec())
+        }
+        #[cfg(not(unix))]
+        {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .unwrap_or_default();
+            (0, mtime.as_secs() as i64, mtime.subsec_nanos() as i64)
+        }
+    });
+    let name = process_launch_name(server, pid, start);
+    if let Some(stamp) = dir_stamp {
+        let mut cache = RESUMED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((cached_dir, cached_stamp, map)) = cache.as_mut()
+            && *cached_dir == dir
+            && *cached_stamp == stamp
+        {
+            if let Some(entry) = map.get(&name) {
+                return entry
+                    .as_ref()
+                    .filter(|(p, _)| p == provider)
+                    .and_then(|(_, id)| id.clone());
+            }
+        } else {
+            *cache = Some((dir.to_path_buf(), stamp, std::collections::HashMap::new()));
+        }
+    }
+    let saved = read_private_json::<SavedLaunch>(&dir.join(&name))
         .ok()
         .flatten()
-        .filter(|saved| saved.provider == provider)?
-        .resumed
-        .filter(|id| safe_session_id(id))
+        .map(|saved| {
+            (
+                saved.provider,
+                saved.resumed.filter(|id| safe_session_id(id)),
+            )
+        });
+    if let Some(stamp) = dir_stamp {
+        let mut cache = RESUMED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((cached_dir, cached_stamp, map)) = cache.as_mut()
+            && *cached_dir == dir
+            && *cached_stamp == stamp
+        {
+            if map.len() >= 512 && !map.contains_key(&name) {
+                map.clear();
+            }
+            map.insert(name, saved.clone());
+        }
+    }
+    saved.filter(|(p, _)| p == provider).and_then(|(_, id)| id)
 }
 
 /// What launched a process through Vendetta: another agent's conversation,

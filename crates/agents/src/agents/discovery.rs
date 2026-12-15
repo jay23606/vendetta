@@ -519,7 +519,7 @@ impl Monitor {
                 }
                 continue;
             }
-            let start = process_start(pid);
+            let (start, has_terminal) = vendetta_protocol::process::start_and_terminal(pid);
             if start.is_empty() {
                 continue;
             }
@@ -649,7 +649,7 @@ impl Monitor {
             let cwd = vendetta_protocol::process::cwd(pid)
                 .and_then(|path| path.to_str().map(String::from))
                 .unwrap_or_default();
-            let terminal = vendetta_protocol::process::terminal(pid);
+            let terminal = has_terminal;
             let ancestry = ancestry(pid, &processes);
             let multiplexed = ancestry
                 .iter()
