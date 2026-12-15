@@ -442,7 +442,7 @@ pub(crate) fn run_loop(
                                     if member.addressed && entry.addressed_message_id.is_none() {
                                         entry.addressed_message_id = Some(inbound.message_id);
                                     }
-                                    entry.members.push(member);
+                                    entry.members.push(*member);
                                 }
                             }
                         }

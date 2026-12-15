@@ -105,7 +105,7 @@ pub enum InboundAction {
     Status,
     Help,
     Prompt { text: String, media: InboundMedia },
-    AlbumMember(AlbumMember),
+    AlbumMember(Box<AlbumMember>),
 }
 
 /// Result of decoding one Bot API `Update` object.
@@ -287,7 +287,7 @@ where
     let quoted = extract_quoted_reply(message);
 
     let action = if let Some(group_id) = media_group_id {
-        InboundAction::AlbumMember(AlbumMember {
+        InboundAction::AlbumMember(Box::new(AlbumMember {
             media_group_id: group_id,
             addressed,
             sender,
@@ -298,7 +298,7 @@ where
             reply_photo,
             reply_document: reply_doc.map(|(doc, _)| doc),
             reply_caption,
-        })
+        }))
     } else if msg_photo.is_none()
         && msg_doc.is_none()
         && msg_voice.is_none()
