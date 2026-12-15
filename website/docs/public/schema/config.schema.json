@@ -90,6 +90,12 @@
         "null"
       ]
     },
+    "deploy": {
+      "additionalProperties": true,
+      "default": {},
+      "description": "Deploy round settings: checkout, hosts, roles, probes, TestFlight, and\npeople updates. `scripts/deploy/` reads it, the worker does not.\n\nGuide: [Deploy](deploy.md)",
+      "type": "object"
+    },
     "harnesses": {
       "additionalProperties": {
         "additionalProperties": false,

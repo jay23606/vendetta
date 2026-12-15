@@ -1,7 +1,7 @@
 ---
 title: "Configuration keys"
 description: "Every key each config file takes, with its default."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-15
 lead: false
 ---
 
@@ -27,6 +27,7 @@ Every key the worker's `~/.config/vendetta/config.toml` takes. Shared says wheth
 | `[claude] login` | `"own"`, `"coordinator"`, `"auto"` | `"auto"` | yes | `auto`: the coordinator's while joined to one that runs it, else this worker's own; `own` or `coordinator` always. |
 | `[coordinator]` | table |  |  | The coordinator this worker joined; `vendetta coordinator join` writes it. Without it, the worker works alone. |
 | `[coordinator] url` | string |  |  | The coordinator's address, as `vendetta coordinator join` wrote it. |
+| `[deploy]` | table |  |  | Deploy round settings: checkout, hosts, roles, probes, TestFlight, and people updates. `scripts/deploy/` reads it, the worker does not. |
 | `[harnesses]` | table |  | some | How this host launches each harness (`[harnesses.NAME]`). |
 | `[harnesses] default` | string |  | yes | The harness preselected for new agents; the first that launches without. |
 | `[harnesses] restart_stale_when_idle` | boolean | `false` | yes | Restart an agent idle for 10 minutes on an older build of its harness on the one installed now, resuming its conversation. |

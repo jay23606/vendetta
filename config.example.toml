@@ -908,3 +908,18 @@ previous_file = ["["] # the previous file of a diff
 # beside its own: other hosts' `vendetta release key`.
 # [updates]
 # release_keys = ["BASE64 KEY"]
+
+# Deploy round configuration read by `scripts/deploy/` (docs/deploy.md).
+# The worker does not read this table.
+# [deploy]
+# repo = "~/projects/vendetta"
+# worktree = "~/projects/vendetta-wt/deploy"
+# bin_dir = "~/.local/bin"
+# worker_unit = "vendetta-notify.service"
+# web_url = "http://127.0.0.1:8743/"
+# remote_branch = "refs/heads/main"
+# [deploy.hosts.primary]
+# role = "local"
+# build = true
+# install = true
+# web = true

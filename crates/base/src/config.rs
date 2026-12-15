@@ -42,6 +42,12 @@ pub struct Config {
     /// Guide: [Chooser settings](chooser.md#settings)
     #[schemars(with = "serde_json::Map<String, serde_json::Value>")]
     pub tui: toml::Table,
+    /// Deploy round settings: checkout, hosts, roles, probes, TestFlight, and
+    /// people updates. `scripts/deploy/` reads it, the worker does not.
+    ///
+    /// Guide: [Deploy](deploy.md)
+    #[schemars(with = "serde_json::Map<String, serde_json::Value>")]
+    pub deploy: toml::Table,
     /// What desktop and ntfy alerts show.
     ///
     /// Guide: [Notifications](notifications.md)
@@ -176,6 +182,7 @@ impl Default for Config {
         Self {
             icons: Icons::Auto,
             tui: toml::Table::new(),
+            deploy: toml::Table::new(),
             notifications: crate::settings::notifications::Settings::default(),
             master: vendetta_protocol::Master::default(),
             plugins: std::collections::BTreeMap::new(),

@@ -47,3 +47,9 @@ These rules are the owner's: change them only when asked, and add new ones here.
 ## Validation
 
 Integration tests here run at Deploy, not in the gate; run one by hand when you change it. `world::team_create` holds the team change back with `VENDETTA_TEST_JOIN_HOLD_MS`.
+
+### Managing
+
+- Briefs: scope, worktree, checks; team model/effort defaults. One heavy job at a time; never `commit -a` while members edit.
+- Merge: review risky areas; `merge-tree`, `merge` (abort/rebase on conflict), `run.py --changed HEAD^1 --run`.
+- Cleanup: delete member, then remove worktree/`target/` (never with live cwd). Security findings private.
