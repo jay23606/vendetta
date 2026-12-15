@@ -3,8 +3,8 @@
 # 1. Build unsigned IPA on build_place via ephemeral agent, copy IPA + sha256 to stage_dir.
 # 2. Verify sha256, sign with ios/scripts/sign-ipa.sh and signing_dir (a folder on this host).
 # 3. Upload with ios/scripts/testflight-upload.py and the App Store Connect key, wait for VALID.
-# The key comes from asc_key_json (key_id, issuer_id) and asc_key_file on this host, or else from
-# the asc_*_secret references through `vendetta secret exec`. Keys never leave this host.
+# The key comes from the asc_*_secret references through `vendetta secret exec` when set, or else from
+# asc_key_json (key_id, issuer_id) and asc_key_file on this host. Keys never leave this host.
 # Usage: tf_after.sh REPO COMMIT LAST TAG STATE_DIR TF_JSON start|poll [N] [AGENT_KEY]
 set -euo pipefail
 
@@ -44,7 +44,7 @@ asc_key_secret=$(tf_get asc_key_secret)
 
 # Runs CMD with ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_FILE or ASC_KEY_P8 set.
 with_asc() {
-    if [ -n "$asc_key_file" ]; then
+    if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
         ASC_KEY_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["key_id"])' "$asc_key_json") \
         ASC_ISSUER_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["issuer_id"])' "$asc_key_json") \
         ASC_KEY_FILE="$asc_key_file" "$@"
@@ -91,7 +91,7 @@ if [ "$mode" = "start" ]; then
     exec > "$log_dir/tf-$tag.log" 2>&1
     [ -n "$build_cwd" ] && [ "${build_cwd#/}" != "$build_cwd" ] || { echo "FAIL [testflight]: build_cwd must be an absolute path on $build_place"; echo "tf-done 1"; exit 1; }
     [ -d "$signing_dir" ] || { echo "FAIL [testflight]: signing_dir $signing_dir is not a folder"; echo "tf-done 1"; exit 1; }
-    if [ -n "$asc_key_file" ]; then
+    if [ -z "$asc_key_secret" ] && [ -n "$asc_key_file" ]; then
         [ -f "$asc_key_file" ] && [ -f "$asc_key_json" ] || { echo "FAIL [testflight]: asc_key_file or asc_key_json missing"; echo "tf-done 1"; exit 1; }
     fi
     echo "start $(date +%T) $commit (diff from $last)"

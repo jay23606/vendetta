@@ -62,13 +62,14 @@ enabled = false
 # build_cwd = "/Users/me/src/vendetta"     # absolute repository path on build_place
 # upload_ssh = "me@deploy-host"            # how build_place reaches this host (default user@hostname)
 # app_id = "<app-store-connect-app-id>"
-# signing_dir = "~/.local/share/vendetta-ios/signing/appstore"  # on this host: sign-ipa.sh's SIGNING_DIR
-# asc_key_json = "~/.local/share/vendetta-ios/asc/key.json"     # on this host: key_id, issuer_id
-# asc_key_file = "~/.local/share/vendetta-ios/asc/AuthKey.p8"
-# or, instead of the two files, the key through `vendetta secret exec`:
+# signing_dir = "/path/to/appstore-signing"  # folder on this host, read by ios/scripts/sign-ipa.sh
+# App Store Connect API key: secret references (preferred when set)...
 # asc_key_id_secret = "pass://Deploy/ASC/key_id"
 # asc_issuer_id_secret = "pass://Deploy/ASC/issuer_id"
 # asc_key_secret = "pass://Deploy/ASC/key"
+# ...or two files on this host:
+# asc_key_json = "/path/to/asc-key.json"
+# asc_key_file = "/path/to/AuthKey.p8"
 # ios_after_checks = true
 ```
 
@@ -79,3 +80,7 @@ scripts/deploy/round.sh COMMIT_OR_REF TAG [--config PATH] [--dry-run] [--skip-ti
 ```
 
 Secrets are referenced through `vendetta secret` (`pass://...`) or as paths to files on the deploy host, never paths into the repo. The signing folder and key files stay on the deploy host: the build place only builds the unsigned IPA.
+
+- `signing_dir`: the distribution signing set `ios/scripts/sign-ipa.sh` reads: `adhoc.p12` and `adhoc.password` (certificate and its password), `adhoc.mobileprovision` (the app's App Store profile), optionally `share.mobileprovision` and `widget.mobileprovision` (the share and Live Activities extensions') and `display_name`.
+- `asc_key_*_secret`: the App Store Connect API key's ID, issuer ID and `.p8` text. Used when `asc_key_secret` is set.
+- `asc_key_json` and `asc_key_file`: otherwise, a JSON file `{"key_id": "...", "issuer_id": "..."}` and the key's `.p8` file.
