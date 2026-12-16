@@ -230,7 +230,8 @@ fn a_client_that_stops_reading_loses_its_connection_by_the_reply_deadline() {
     let started = std::time::Instant::now();
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let ready = poll(
-        &mut [PollFd::new(&stream, PollFlags::RDHUP)],
+        // No events asked: a hangup is always reported, and the worker shuts both ways.
+        &mut [PollFd::new(&stream, PollFlags::empty())],
         Some(&Timespec {
             tv_sec: 20,
             tv_nsec: 0,

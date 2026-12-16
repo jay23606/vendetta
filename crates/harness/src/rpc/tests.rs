@@ -650,6 +650,8 @@ fn a_harness_that_stops_reading_is_cut_off_at_the_deadline() {
     assert!(started.elapsed() < Duration::from_millis(4500));
 }
 
+/// Linux alone bounds a connect to a full backlog ([`vendetta_protocol::bounded::connect`]).
+#[cfg(target_os = "linux")]
 #[test]
 fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
     let directory = tempfile::tempdir().unwrap();
