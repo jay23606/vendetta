@@ -121,8 +121,8 @@ final class ChatScroll: NSObject {
     /// Asked to render ahead the messages of entries about to show.
     @ObservationIgnored var prefetch: (([String]) -> Void)?
 
-    init(cache: RowHeightCache = .shared) {
-        self.cache = cache
+    init(cache: RowHeightCache? = nil) {
+        self.cache = cache ?? .shared
         super.init()
     }
 
@@ -149,6 +149,8 @@ final class ChatScroll: NSObject {
     }
     /// What each entry's height in the layout was measured for, here or in `cache`.
     @ObservationIgnored private var measuredKeys: [String: RowHeightCache.Key] = [:]
+    /// What key each live `cells[id]` currently hosts in `host.rootView`.
+    @ObservationIgnored private var cellKeys: [String: RowHeightCache.Key] = [:]
     @ObservationIgnored private var measuring = false
     let cache: RowHeightCache
     /// The list moves its own offset, for rows above what shows settling: not the reader scrolling.
@@ -167,9 +169,11 @@ final class ChatScroll: NSObject {
         #if DEBUG
             drawnHeights[id] = height
         #endif
-        if current(id, key), let old = layout.measuredHeight(of: id), abs(height - old) < 0.5 / scale { return }
+        let sameKey = current(id, key)
+        if sameKey, let old = layout.measuredHeight(of: id), abs(height - old) < 0.5 / scale { return }
         measuredKeys[id] = key
-        cache.set(height, for: key)
+        // Internal @State toggles while place is held must not overwrite the unexpanded cache key.
+        if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
         dirty.remove(id)
         if layout.set(height, for: id, above: aboveTop(id)) {
             heightsChanged = true
@@ -193,7 +197,10 @@ final class ChatScroll: NSObject {
             self.flushing = false
             guard let view = self.view, self.heightsChanged || !self.dirty.isEmpty else { return }
             UIView.performWithoutAnimation {
-                if self.heightsChanged { self.layout.invalidateLayout() }
+                if self.heightsChanged {
+                    self.heightsChanged = false
+                    self.layout.invalidateLayout()
+                }
                 view.setNeedsLayout()
                 view.layoutIfNeeded()
             }
@@ -237,6 +244,7 @@ final class ChatScroll: NSObject {
             } else if layout.measured(id) {
                 layout.unmeasure(id)
                 measuredKeys[id] = nil
+                if cells[id]?.cell?.id == id { dirty.insert(id) }
             }
         }
         premeasurePending = true
@@ -296,11 +304,13 @@ final class ChatScroll: NSObject {
         guard let item = entries[id] else { return }
         let content = render(item)
         let environment = environment
+        let currentKey = key(id)
         cell.id = id
         cells[id] = Weak(cell: cell)
+        if let currentKey { cellKeys[id] = currentKey } else { cellKeys.removeValue(forKey: id) }
         // Measured as it draws now already, as a row scrolled back to or measured ahead: not
         // again. Otherwise measured before it shows, prepared ahead of the scroll or not.
-        if !current(id, key(id)) {
+        if !current(id, currentKey) {
             dirty.insert(id)
             relayout()
         }
@@ -353,7 +363,11 @@ final class ChatScroll: NSObject {
         entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         layout.ids = unique.map(\.id)
         cells = cells.filter { entries[$0.key] != nil && $0.value.cell?.id == $0.key }
+        cellKeys = cellKeys.filter { cells[$0.key] != nil }
         dirty = dirty.filter { entries[$0] != nil }
+        #if DEBUG
+            drawnHeights = drawnHeights.filter { entries[$0.key] != nil }
+        #endif
         // Entries measured before as they draw now take their heights: placed at them from the start.
         seed()
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
@@ -418,7 +432,11 @@ final class ChatScroll: NSObject {
         }
         var targets: [(String, ChatCell?)] = []
         if let ids {
-            targets = ids.map { id in (id, cells[id]?.cell.flatMap { $0.id == id ? $0 : nil }) }
+            targets = ids.map { id in
+                let key = self.key(id)
+                let cell = cells[id]?.cell.flatMap { $0.id == id && (key == nil || cellKeys[id] == key) ? $0 : nil }
+                return (id, cell)
+            }
         } else {
             for case let cell as ChatCell in view.visibleCells {
                 // Only a cell showing its entry where the list has it: one on its way out keeps the ID it had.
@@ -431,7 +449,8 @@ final class ChatScroll: NSObject {
         var changed = false
         for (id, cell) in targets {
             guard let item = entries[id], let key = key(id) else { continue }
-            if !fresh, current(id, key) { continue }
+            let sameKey = current(id, key)
+            if !fresh, sameKey { continue }
             let height: CGFloat
             if let cell {
                 height = cell.fittingHeight(width: view.bounds.width)
@@ -444,7 +463,7 @@ final class ChatScroll: NSObject {
             measuredKeys[id] = key
             // The height it last measured, a card it opened included: one that draws
             // otherwise later says so (`resized`).
-            cache.set(height, for: key)
+            if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
             if layout.set(height, for: id, above: aboveTop(id)) { changed = true }
         }
         if changed && now {
@@ -458,7 +477,9 @@ final class ChatScroll: NSObject {
     private func offscreenHeight(_ item: ChatItem, _ key: RowHeightCache.Key) -> CGFloat {
         if let height = cache.height(key) { return height }
         guard let view else { return layout.height(of: item.id) }
-        measurer.rootView = AnyView(render(item).environment(\.self, environment).id(item.id).ignoresSafeArea())
+        measurer.rootView = AnyView(
+            render(item).environment(\.self, environment).id(item.id).ignoresSafeArea()
+                .fixedSize(horizontal: false, vertical: true))
         let size = measurer.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
         measurer.rootView = AnyView(EmptyView())
         let scale = scale
@@ -481,7 +502,9 @@ final class ChatScroll: NSObject {
     @ObservationIgnored private lazy var measurer: UIHostingController<AnyView> = {
         let measurer = UIHostingController(rootView: AnyView(EmptyView()))
         measurer.sizingOptions = []
-        measurer.safeAreaRegions = []
+        #if !(targetEnvironment(simulator) && arch(x86_64))
+            measurer.safeAreaRegions = []
+        #endif
         return measurer
     }()
     /// The longest a frame's turn at measuring ahead takes past its first entry.
@@ -750,7 +773,9 @@ final class ChatScroll: NSObject {
         // The list moved its offset for rows above that settled, before its content size
         // caught up: where the reader is follows once it lays out.
         guard !adjustingOffset else { return }
-        lastMoved = CACurrentMediaTime()
+        if view.isTracking || view.isDragging || view.isDecelerating {
+            lastMoved = CACurrentMediaTime()
+        }
         let beyond = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom - view.contentSize.height
         // Only the reader's own scrolling changes what they follow.
         if view.isDragging || view.isDecelerating { following = beyond > -Self.pinned }
@@ -830,6 +855,7 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        lastMoved = CACurrentMediaTime()
         animatingToEnd = false
         scrollAnimating = false
         centering = nil
@@ -911,7 +937,9 @@ final class ChatCell: UICollectionViewCell {
         }
         let host = UIHostingController(rootView: content)
         // As tall wherever it is on screen, as measured off screen (`ChatScroll.premeasure`).
-        host.safeAreaRegions = []
+        #if !(targetEnvironment(simulator) && arch(x86_64))
+            host.safeAreaRegions = []
+        #endif
         // Content taller than the cell, for the moment until it is measured, never draws over its neighbors.
         clipsToBounds = true
         contentView.clipsToBounds = true

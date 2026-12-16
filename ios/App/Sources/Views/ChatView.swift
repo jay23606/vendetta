@@ -546,12 +546,37 @@ struct ChatView: View {
         hasher.combine(message.quiet)
         hasher.combine(message.transcript)
         hasher.combine(message.interrupted)
-        hasher.combine(message.progress?.rev)
-        hasher.combine(message.progress?.phases.count)
-        hasher.combine(message.progressUpdate?.plan)
-        hasher.combine(message.progressUpdate?.done)
-        hasher.combine(message.progressUpdate?.total)
-        hasher.combine(message.progressUpdate?.changes.count)
+        if let progress = message.progress {
+            hasher.combine(progress.rev)
+            hasher.combine(progress.summary.done)
+            hasher.combine(progress.summary.total)
+            hasher.combine(progress.summary.blocked)
+            hasher.combine(progress.phases.count)
+            for phase in progress.phases {
+                hasher.combine(phase.name)
+                hasher.combine(phase.items.count)
+                for item in phase.items {
+                    hasher.combine(item.id)
+                    hasher.combine(item.status)
+                    hasher.combine(item.text)
+                }
+            }
+        } else {
+            hasher.combine(0)
+        }
+        if let update = message.progressUpdate {
+            hasher.combine(update.plan)
+            hasher.combine(update.done)
+            hasher.combine(update.total)
+            hasher.combine(update.changes.count)
+            for change in update.changes {
+                hasher.combine(change.kind)
+                hasher.combine(change.item.id)
+                hasher.combine(change.item.text)
+            }
+        } else {
+            hasher.combine(0)
+        }
         hasher.combine(message.progressItem?.text)
         hasher.combine(message.question?.prompt)
         hasher.combine(message.question?.options.count)
@@ -587,6 +612,7 @@ struct ChatView: View {
         hasher.combine(message.alert)
         hasher.combine(message.page)
         hasher.combine(message.timer != nil)
+        hasher.combine(message.origin?.kind)
         hasher.combine(message.origin?.name)
         hasher.combine(message.origin?.topic)
         hasher.combine(message.marks?.count)

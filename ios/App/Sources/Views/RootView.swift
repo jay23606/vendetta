@@ -77,6 +77,8 @@ struct RootView: View {
                 restore()
             }
             .onChange(of: sizeClass) { _, size in model.wide = size == .regular }
+            // Cover the home list the moment a compact push begins, not once its animation ends.
+            .onChange(of: !model.wide && !model.path.isEmpty) { _, covered in model.homeCovered = covered }
             .onChange(of: model.current, initial: true) { _, route in
                 if restored { savedRoute = route?.path ?? "" }
                 // The search lists the last visited first.

@@ -82,30 +82,83 @@ enum MockPerf {
             "id": .string(String(id(chat, n))), "topic": .string(topic(chat)), "from": "agent", "ts": .number(ts(n)),
             "kind": "text", "format": "plain", "text": "",
         ]
-        switch n % 8 {
+        switch n % 12 {
         case 0:
             value["from"] = "owner"
             value["text"] = .string("Pick up issue #\(n) next: see https://github.com/example/vendetta/issues/\(n) and tell @Release lead when it lands.")
-        case 1, 4:
+        case 1, 5:
             value["format"] = "progress"
-            value["responses"] = .array(responses(n, count: n % 8 == 1 ? 3 : 6))
+            value["responses"] = .array(responses(n, count: n % 12 == 1 ? 17 : 6))
             value["thinking"] = [0]
         case 2:
             value["format"] = "markdown"
-            value["text"] = .string(MockSocket.longReply(n))
+            value["text"] = .string(expandableReply(n))
         case 3:
             value["from"] = "owner"
-            value["text"] = .string("Looks good. Run the checks once more before merging.")
-        case 5:
+            value["format"] = "markdown"
+            value["text"] = .string(teamUpdate(n))
+            value["origin"] = ["kind": "agent", "name": "Manage Team Agents and Their Changes", "topic": .string(topic((chat + 1) % max(1, agents)))]
+        case 4:
+            value["format"] = "markdown"
+            value["text"] = .string(tableReply(n))
+        case 6:
+            value["format"] = "progress_card"
+            value["text"] = "Progress 0/5"
+            value["progress"] = MockSocket.leadCreated
+        case 7:
+            value["format"] = "progress_update"
+            value["text"] = "Progress 2/5 · ✓ Tests for expired tokens · ▶ Migrate stored sessions"
+            value["progress_update"] = [
+                "plan": "p-7f3a", "done": 2, "total": 5,
+                "changes": [
+                    ["kind": "done", "item": ["id": "2", "text": "Tests for expired tokens", "status": "done"]],
+                    ["kind": "started", "item": ["id": "6", "text": "Migrate stored sessions", "status": "active"]],
+                ],
+            ]
+        case 8:
+            value["from"] = "owner"
+            if n > 0 { value["reply_to"] = .string(String(id(chat, n - 1))) }
+            value["text"] = .string("Looks good for step \(n). Run the checks once more before merging.")
+        case 9:
             value["format"] = "markdown"
             value["text"] = .string(MockSocket.turnReply(n))
-        case 6:
+        case 10:
             value["format"] = "markdown"
             value["text"] = .string("**Merged** `issue-\(n)` into `main`; [the run](https://ci.example.com/runs/\(n)) is green. Next: `crates/kit/src/rows.rs`.")
         default:
             value["text"] = .string("Checked the logs for run \(n): nothing new since the last report.")
         }
         return .object(value)
+    }
+
+    /// A long Markdown reply that triggers the `"Show more"` / `"Show less"` excerpt toggle.
+    static func expandableReply(_ n: Int) -> String {
+        let base = MockSocket.longReply(n)
+        guard MockSocket.longItems > 0, base.count <= 1_450 else { return base }
+        return base + "\n\n" + String(repeating: "Detailed verification log line for step \(n) covering layout, cache invalidation, and frame timing.\n", count: 8)
+    }
+
+    /// A clamped team-update card (`OriginCard`) with `"Show more"`.
+    static func teamUpdate(_ n: Int) -> String {
+        """
+        Update #\(n) on `ios-chat-perf`: fixed off-screen prepared cells missing measurement passes and aligned row revisions \
+        with `RowHeightCache` so re-opened chats and scrolled-up windows preserve exact row heights without jumping or redrawing \
+        neighbors across layout invalidations or ProMotion scroll momentum.
+        """
+    }
+
+    /// A report with a multi-column Markdown table for table sizing and clip checks.
+    static func tableReply(_ n: Int) -> String {
+        """
+        Summary table #\(n) across chat row checks:
+
+        | Area | Status | Rows | Notes |
+        |---|---|---|---|
+        | Folded in-between group | Checked | 17 | Cached by row revision |
+        | Multi-column markdown table | Checked | 24 | Wrapped to cell width |
+        | Expandable reply card | Checked | 12 | Re-measured on toggle |
+        | Progress card and updates | Checked | 5 | Tracks phase item state |
+        """
     }
 
     static func responses(_ n: Int, count: Int) -> [JSON] {
