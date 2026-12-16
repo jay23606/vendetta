@@ -620,6 +620,7 @@ mod tests {
             assert!(Instant::now() < deadline, "never idled");
             thread::sleep(Duration::from_millis(10));
         }
+        // sleep-ok: a window in which an idle connection must not let go again.
         thread::sleep(Duration::from_millis(300));
         assert_eq!(idled.load(Ordering::Acquire), 1);
         assert_eq!(call(&mut client, "two"), "two");
