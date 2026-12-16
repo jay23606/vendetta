@@ -81,7 +81,6 @@ pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> V
             .shared
             .as_ref()
             .map(|shared| shared.state == vendetta_app_wire::PeerState::Linked),
-        working,
         starting: topic.start.is_some(),
         unreachable: about.unreachable,
         ..chat_menu::Options::default()
