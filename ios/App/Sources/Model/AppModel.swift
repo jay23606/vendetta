@@ -1104,6 +1104,9 @@ final class AppModel {
         persistence.clear()
         blobs.clear()
         replace(ChatState())
+        history = []
+        historyEtag = nil
+        historyError = nil
         tasks = nil
         schedules = nil
         colors = nil
