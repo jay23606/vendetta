@@ -3,8 +3,9 @@
 //! back. Connecting per call cost a connect, a peer check, a `/proc` read and
 //! a thread in the plugin each time.
 
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::unix::net::UnixStream,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -62,14 +63,8 @@ impl Idle {
 
 /// Nothing to read and not closed: a connection between calls.
 fn quiet(stream: &UnixStream) -> bool {
-    let mut fd = libc::pollfd {
-        fd: stream.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: one valid pollfd for an open descriptor, for the call's length.
-    let ready = unsafe { libc::poll(&mut fd, 1, 0) };
-    ready == 0
+    let mut fds = [PollFd::new(stream, PollFlags::IN)];
+    matches!(poll(&mut fds, Some(&Timespec::default())), Ok(0))
 }
 
 #[cfg(test)]
