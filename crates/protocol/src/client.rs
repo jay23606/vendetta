@@ -69,6 +69,12 @@ fn hello_wait() -> Duration {
     crate::deadline("CONTROL_HELLO", Duration::from_secs(60))
 }
 
+/// How long a request may take to reach a core that stopped reading, for
+/// a call with no timeout of its own.
+fn write_wait() -> Duration {
+    crate::deadline("CONTROL_WRITE", Duration::from_secs(60))
+}
+
 impl Client {
     /// Connect to the socket named by `VENDETTA_CONTROL_SOCKET`.
     pub fn from_env(plugin: &str) -> Result<Self> {
@@ -217,7 +223,16 @@ impl Client {
             method: method.into(),
             params,
         };
-        let written = write_frame(&mut *self.shared.writer.lock().unwrap(), &frame);
+        let written = {
+            let stream = self.shared.writer.lock().unwrap();
+            let deadline = Instant::now() + timeout.unwrap_or_else(write_wait);
+            let written = write_frame(&mut crate::bounded::Within::new(&*stream, deadline), &frame);
+            if written.is_err() {
+                // A frame cut short frames nothing after it.
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            written
+        };
         if let Err(error) = written {
             self.forget(id);
             // A partial write may still reach the core as a complete frame.
@@ -457,6 +472,30 @@ mod tests {
             "{took:?}"
         );
         drop(held.join());
+    }
+
+    #[test]
+    fn a_request_to_a_core_that_stops_reading_ends_by_its_deadline() {
+        let instance = vendetta_instance::Instance::new("unread request");
+        instance.set_var("VENDETTA_TEST_CONTROL_WRITE_MS", "300");
+        let _entered = instance.enter();
+        let (_directory, path, server) = serve(|_reader, _writer| {
+            // sleep-ok: holds the connection unread past the client's write deadline.
+            std::thread::sleep(Duration::from_secs(5));
+        });
+        let client = Client::connect(&path, "test").unwrap();
+        let started = Instant::now();
+        let error = client
+            .call("list_agents", json!({"big": "x".repeat(16 * 1024 * 1024)}))
+            .unwrap_err();
+        assert!(uncertain(&error), "{error:#}");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        drop(client);
+        server.join().unwrap();
     }
 
     #[test]

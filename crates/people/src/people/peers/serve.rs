@@ -175,8 +175,6 @@ pub fn connect(path: &std::path::Path) -> Result<UnixStream> {
 fn connect_within(path: &std::path::Path, wait: std::time::Duration) -> Result<UnixStream> {
     // A listener that never accepts, its queue full, would hold a connect forever.
     let stream = vendetta_protocol::bounded::connect(path, std::time::Instant::now() + wait)?;
-    // A peer that stops reading holds no write longer.
-    stream.set_write_timeout(Some(wait))?;
     // Only this account's workers are peers.
     let (_, uid) = vendetta_protocol::process::peer(&stream)?;
     ensure!(
@@ -322,7 +320,25 @@ type Writer = Arc<Mutex<UnixStream>>;
 
 fn respond(writer: &Writer, id: u64, result: Result<Value>) -> Result<()> {
     let frame = Frame::response(id, result, "Response exceeds the frame limit");
-    vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame)
+    write_within(writer, &frame)
+}
+
+/// One frame to the caller, whole within [`IO_TIMEOUT`] however slowly it
+/// reads; past it the connection is shut, as a frame cut short frames
+/// nothing after it.
+fn write_within(writer: &Writer, frame: &Frame) -> Result<()> {
+    let stream = writer.lock().unwrap();
+    let written = vendetta_protocol::write_frame(
+        &mut vendetta_protocol::bounded::Within::new(
+            &*stream,
+            std::time::Instant::now() + IO_TIMEOUT,
+        ),
+        frame,
+    );
+    if written.is_err() {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+    written
 }
 
 /// The person on the other end: whom the socket serves, when the hello
@@ -350,7 +366,6 @@ fn first_frame(
 }
 
 fn connection(peers: &Arc<Peers>, stream: UnixStream, socket: &str) -> Result<()> {
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let writer: Writer = Arc::new(Mutex::new(stream.try_clone()?));
     // Watched while a long call runs: the caller leaving stops it.
     let watched = stream.try_clone()?;
@@ -1186,7 +1201,7 @@ fn write_events(
         }
         seq += 1;
         let frame = Frame::Event { seq, event };
-        if vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame).is_err() {
+        if write_within(writer, &frame).is_err() {
             break;
         }
     }

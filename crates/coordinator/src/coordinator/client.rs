@@ -68,14 +68,13 @@ pub fn dial(url: &str, timeout: Duration) -> Result<Socket> {
         Some(serve::websocket_config()),
         None,
     );
-    let cut = cut.done();
-    let (socket, _) = shaken.map_err(|error| {
-        if cut {
-            anyhow::anyhow!("The coordinator's WebSocket did not open within {timeout:?}")
-        } else {
-            anyhow::anyhow!("The coordinator's WebSocket: {error}")
-        }
-    })?;
+    // Cut off, the socket is shut even if the handshake came back whole.
+    ensure!(
+        !cut.done(),
+        "The coordinator's WebSocket did not open within {timeout:?}"
+    );
+    let (socket, _) =
+        shaken.map_err(|error| anyhow::anyhow!("The coordinator's WebSocket: {error}"))?;
     Ok(socket)
 }
 
@@ -109,9 +108,23 @@ pub fn tick(socket: &Socket, every: Duration) -> Result<()> {
     Ok(())
 }
 
-/// The first line a coordinator answers, within `timeout`.
+/// The first line a coordinator answers, within `timeout`. A read restarts
+/// its socket timeout on every byte and reads on while a frame is partial, so
+/// past `timeout` the socket is shut: a trickled answer ends too.
 pub fn answer(socket: &mut Socket, timeout: Duration) -> Result<Own> {
-    let deadline = Instant::now() + timeout;
+    let shut = tcp(socket)?.try_clone()?;
+    let cut = vendetta_protocol::bounded::CutOff::after(timeout, move || {
+        let _ = shut.shutdown(std::net::Shutdown::Both);
+    })?;
+    let answered = first_answer(socket, Instant::now() + timeout);
+    ensure!(
+        !cut.done(),
+        "The coordinator did not answer within {timeout:?}"
+    );
+    answered
+}
+
+fn first_answer(socket: &mut Socket, deadline: Instant) -> Result<Own> {
     loop {
         if let Some(line) = receive(socket)? {
             return match line {
@@ -291,6 +304,38 @@ mod tests {
             "{error:#}"
         );
         assert!(started.elapsed() < wait + Duration::from_secs(3));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_coordinator_that_trickles_its_answer_is_cut_off_by_the_deadline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            let _ = socket.read();
+            // A text frame's header promising 100 bytes, then a byte each
+            // 50 ms: the frame never completes.
+            let stream = socket.get_mut();
+            let _ = stream.write_all(&[0x81, 100]);
+            // sleep-ok: the stand-in's pace is what is under test.
+            while stream.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let wait = Duration::from_millis(500);
+        let mut socket = dial(&format!("ws://127.0.0.1:{port}"), wait).unwrap();
+        serve::send(&mut socket, &Line::Other(Own::Left)).unwrap();
+        tick(&socket, Duration::from_millis(200)).unwrap();
+        let started = Instant::now();
+        let error = answer(&mut socket, wait).err().unwrap();
+        assert!(
+            format!("{error:#}").contains("did not answer within"),
+            "{error:#}"
+        );
+        assert!(started.elapsed() < wait + Duration::from_secs(3));
+        drop(socket);
         server.join().unwrap();
     }
 }

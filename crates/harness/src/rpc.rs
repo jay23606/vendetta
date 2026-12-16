@@ -439,8 +439,15 @@ impl Remote {
         request.check_counts()?;
         line.push(b'\n');
         let deadline = started + limits.deadline;
-        let stream = vendetta_protocol::bounded::connect(&self.path, deadline)
-            .map_err(|_| self.unavailable("is not running"))?;
+        let stream =
+            vendetta_protocol::bounded::connect(&self.path, deadline).map_err(|error| {
+                // A full backlog: it runs, and took nothing in time.
+                self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
+                    "did not take the call in time"
+                } else {
+                    "is not running"
+                })
+            })?;
         let served = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
             pid == self.pid
                 && uid == vendetta_protocol::process::uid()
