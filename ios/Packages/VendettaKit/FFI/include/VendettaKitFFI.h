@@ -835,6 +835,11 @@ RustBuffer uniffi_vendetta_kit_fn_method_kitupload_resume(void*_Nonnull ptr, Rus
 RustBuffer uniffi_vendetta_kit_fn_method_kitupload_status(void*_Nonnull ptr, RustBuffer frame, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ACCENT_FOREGROUND_RGB
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ACCENT_FOREGROUND_RGB
+uint32_t uniffi_vendetta_kit_fn_func_accent_foreground_rgb(uint32_t rgb, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_AGENT_ACTION_TOAST
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_AGENT_ACTION_TOAST
 RustBuffer uniffi_vendetta_kit_fn_func_agent_action_toast(RustBuffer action, RustBuffer outcome, RustBuffer message, RustBuffer subject, RustCallStatus *_Nonnull out_status
@@ -929,6 +934,11 @@ int8_t uniffi_vendetta_kit_fn_func_command_unmutes(RustBuffer text, RustCallStat
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_WITHOUT_AGENT_LINES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_WITHOUT_AGENT_LINES
 RustBuffer uniffi_vendetta_kit_fn_func_command_without_agent_lines(RustBuffer markdown, RustBuffer spoken, RustBuffer only, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_ACCENT_RGB
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CONTEXT_ACCENT_RGB
+uint32_t uniffi_vendetta_kit_fn_func_context_accent_rgb(uint32_t index, int8_t dark, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_CRON_WORDS
@@ -1188,6 +1198,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_logins_models(RustBuffer options, RustBuf
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_ROW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_LOGINS_ROW
 RustBuffer uniffi_vendetta_kit_fn_func_logins_row(RustBuffer options, RustBuffer place, RustBuffer provider, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MANAGER_COLOR
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MANAGER_COLOR
+uint32_t uniffi_vendetta_kit_fn_func_manager_color(RustBuffer chat, RustBuffer project, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_MARK_DRAFT_LIMITS
@@ -1490,6 +1505,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_placement_verdict(RustBuffer options, Rus
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PROJECT_COLOR_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PROJECT_COLOR_NAME
 RustBuffer uniffi_vendetta_kit_fn_func_project_color_name(uint32_t color, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PROJECT_COLOR_RGB
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PROJECT_COLOR_RGB
+uint32_t uniffi_vendetta_kit_fn_func_project_color_rgb(uint32_t color, int8_t dark, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PUSH_CLEARED
@@ -2210,6 +2230,12 @@ void ffi_vendetta_kit_rust_future_free_void(uint64_t handle
 void ffi_vendetta_kit_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ACCENT_FOREGROUND_RGB
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ACCENT_FOREGROUND_RGB
+uint16_t uniffi_vendetta_kit_checksum_func_accent_foreground_rgb(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_AGENT_ACTION_TOAST
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_AGENT_ACTION_TOAST
 uint16_t uniffi_vendetta_kit_checksum_func_agent_action_toast(void
@@ -2321,6 +2347,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_command_unmutes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_WITHOUT_AGENT_LINES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_WITHOUT_AGENT_LINES
 uint16_t uniffi_vendetta_kit_checksum_func_command_without_agent_lines(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_ACCENT_RGB
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_CONTEXT_ACCENT_RGB
+uint16_t uniffi_vendetta_kit_checksum_func_context_accent_rgb(void
     
 );
 #endif
@@ -2627,6 +2659,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_logins_models(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LOGINS_ROW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_LOGINS_ROW
 uint16_t uniffi_vendetta_kit_checksum_func_logins_row(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MANAGER_COLOR
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_MANAGER_COLOR
+uint16_t uniffi_vendetta_kit_checksum_func_manager_color(void
     
 );
 #endif
@@ -2981,6 +3019,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_placement_verdict(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PROJECT_COLOR_NAME
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PROJECT_COLOR_NAME
 uint16_t uniffi_vendetta_kit_checksum_func_project_color_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PROJECT_COLOR_RGB
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PROJECT_COLOR_RGB
+uint16_t uniffi_vendetta_kit_checksum_func_project_color_rgb(void
     
 );
 #endif

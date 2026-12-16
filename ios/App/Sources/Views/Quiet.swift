@@ -1095,33 +1095,12 @@ extension Quiet {
     }
 }
 
-/// A manager's own colour, the same on every device and on the web: FNV-1a
-/// 32-bit of its chat id's UTF-8 bytes picks one of the board's blue and
-/// violet colours, moved one on where it would match its project's. The
-/// reds, oranges, yellows and greens stay the states' alone.
+/// A manager's own colour, the same on every device and on the web, as the
+/// shared kit picks it (`crates/kit/src/colors.rs`).
 enum ManagerColor {
-    /// The board colours a manager may take: teal to magenta. Amber, lime,
-    /// rose and orange read as a question or an approval, green and emerald
-    /// as running.
-    static let allowed: [UInt32] = [4, 5, 6, 7, 8, 9]
-
-    static func fnv1a(_ key: String) -> UInt32 {
-        var hash: UInt32 = 2_166_136_261
-        for byte in key.utf8 {
-            hash ^= UInt32(byte)
-            hash = hash &* 16_777_619
-        }
-        return hash
-    }
-
-    static func index(hash: UInt32, projectColor: UInt32?) -> UInt32 {
-        let slot = Int(hash % UInt32(allowed.count))
-        let index = allowed[slot]
-        return index == projectColor ? allowed[(slot + 1) % allowed.count] : index
-    }
-
+    /// The board colour a manager's chat id picks, apart from its project's.
     static func index(key: String, projectColor: UInt32?) -> UInt32 {
-        index(hash: fnv1a(key), projectColor: projectColor)
+        VendettaKit.managerColor(chat: key, project: projectColor)
     }
 }
 

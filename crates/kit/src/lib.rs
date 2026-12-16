@@ -70,6 +70,8 @@ uniffi::setup_scaffolding!();
 
 #[cfg(any(feature = "wasm", feature = "ffi"))]
 mod exports;
+#[cfg(any(feature = "wasm", feature = "ffi"))]
+mod exports_lists;
 #[cfg(feature = "ffi")]
 mod ffi;
 #[cfg(any(feature = "ffi", test))]

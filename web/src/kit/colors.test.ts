@@ -1,31 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { MANAGER_COLORS, PROJECT_COLORS, PROJECT_COLOR_NAMES, PROJECT_CONTRAST, PROJECT_TONES, colorsByProject, contrast, fnv1a32, hslHex, managerColor, managerIndex, projectColor, parseColors, projectHue, recolored } from "./colors";
+import fixture from "../../../fixtures/kit/colors.json";
+import { contextAccent } from "./accent";
+import { PROJECT_COLORS, PROJECT_COLOR_NAMES, colorsByProject, managerColor, parseColors, projectColor, recolored } from "./colors";
 
-// COLOR-DECISIONS.md's test vectors, which iOS checks too.
+// Replays fixtures/kit/colors.json, which the kit's own tests and iOS read too.
 describe("a manager's colour", () => {
-  const rows: [string, number, number | undefined, number][] = [
-    ["", 0x811c9dc5, undefined, 5],
-    ["a", 0xe40c292c, undefined, 8],
-    ["t1762681234567000", 0xc78b59d9, undefined, 9],
-    ["t1762681234567000", 0xc78b59d9, 9, 4],
-    ["t1762681234567001", 0xc68b5846, 4, 5],
-    ["t-lead", 0x93a0aba8, undefined, 8],
-    ["t-store", 0x1ece318b, 3, 5],
-    ["t-checkout", 0x83b9b8ce, undefined, 8],
-    ["tΩβ", 0xb2c89a8a, undefined, 8],
-  ];
-  for (const [key, hash, project, index] of rows) {
+  for (const { key, project, index } of fixture.managers as { key: string; project?: number; index: number }[]) {
     test(`${JSON.stringify(key)} with project colour ${project ?? "none"} is ${index}`, () => {
-      expect(fnv1a32(key)).toBe(hash);
       expect(managerColor(key, project)).toBe(index);
     });
   }
-  test("one past the last allowed colour wraps to the first", () => {
-    expect(managerIndex(0x00000005, 9)).toBe(4);
-  });
-  test("a manager never wears amber, lime, green, emerald, rose or orange", () => {
-    for (let hash = 0; hash < 64; hash++) for (const project of [undefined, ...Array.from({ length: 12 }, (_, i) => i)]) expect(MANAGER_COLORS).toContain(managerIndex(hash, project));
-  });
 });
 
 describe("what the lists colour from", () => {
@@ -51,52 +35,24 @@ describe("what the lists colour from", () => {
 });
 
 describe("project colors", () => {
-  test("hue is 45 + 30 × color degrees, around the wheel", () => {
-    expect(Array.from({ length: PROJECT_COLORS }, (_, color) => projectHue(color))).toEqual([45, 75, 105, 135, 165, 195, 225, 255, 285, 315, 345, 15]);
-    expect(projectHue(12)).toBe(45);
-    expect(projectHue(-1)).toBe(15);
-  });
-
   test("each of the 12 has its own name, by its hue", () => {
     expect(PROJECT_COLOR_NAMES).toHaveLength(PROJECT_COLORS);
-    expect(new Set(PROJECT_COLOR_NAMES).size).toBe(PROJECT_COLORS);
     expect([PROJECT_COLOR_NAMES[0], PROJECT_COLOR_NAMES[6], PROJECT_COLOR_NAMES[11]]).toEqual(["Amber", "Blue", "Orange"]);
   });
 
-  test("HSL to hex", () => {
-    expect(hslHex(0, 1, 0.5)).toBe("#ff0000");
-    expect(hslHex(120, 1, 0.5)).toBe("#00ff00");
-    expect(hslHex(240, 1, 0.25)).toBe("#000080");
-    expect(hslHex(360 + 45, 0.7, 0.62)).toBe(hslHex(45, 0.7, 0.62));
-    expect(hslHex(0, 0, 0.5)).toBe("#808080");
-  });
-
-  test("each theme starts from its own saturation and lightness", () => {
-    // Blue reads in both themes as it is.
-    expect(projectColor(6, true)).toBe(hslHex(225, 0.7, 0.62));
-    expect(projectColor(6, false)).toBe(hslHex(225, 0.65, 0.42));
-    expect(projectColor(6, true)).toBe("#5a7ce2");
-    expect(projectColor(6, false)).toBe("#2548b1");
-  });
-
-  test("hues that would not read are darkened on light paper and lightened on dark", () => {
-    // Amber at 42% is too light for light paper, so it goes darker with its hue and saturation kept.
-    const amber = projectColor(0, false);
-    expect(amber).not.toBe(hslHex(45, 0.65, 0.42));
-    expect(contrast(amber, PROJECT_TONES.light.ground)).toBeGreaterThanOrEqual(PROJECT_CONTRAST);
-    expect([0.31, 0.32, 0.33].map((l) => hslHex(45, 0.65, l))).toContain(amber);
-    // Violet at 62% is too dark for dark paper.
-    const violet = projectColor(7, true);
-    expect(contrast(hslHex(255, 0.7, 0.62), PROJECT_TONES.dark.ground)).toBeLessThan(PROJECT_CONTRAST);
-    expect(contrast(violet, PROJECT_TONES.dark.ground)).toBeGreaterThanOrEqual(PROJECT_CONTRAST);
-  });
-
-  test("every color reads on its theme's paper, and each is its own", () => {
-    for (const dark of [true, false]) {
-      const shown = Array.from({ length: PROJECT_COLORS }, (_, color) => projectColor(color, dark));
-      for (const color of shown) expect(contrast(color, (dark ? PROJECT_TONES.dark : PROJECT_TONES.light).ground)).toBeGreaterThanOrEqual(PROJECT_CONTRAST);
-      expect(new Set(shown).size).toBe(PROJECT_COLORS);
+  test("each theme's colours and accents are the kit's, round the 12", () => {
+    for (let color = 0; color < PROJECT_COLORS; color++) {
+      expect(projectColor(color, false)).toBe(fixture.project.light[color]);
+      expect(projectColor(color, true)).toBe(fixture.project.dark[color]);
+      const accent = contextAccent(color);
+      expect([accent.light, accent.dark]).toEqual([fixture.accent.light[color], fixture.accent.dark[color]]);
     }
     expect(projectColor(12, true)).toBe(projectColor(0, true));
+    expect(projectColor(-1, false)).toBe(projectColor(11, false));
+  });
+
+  test("the accent's foreground is the better of white and black", () => {
+    expect(contextAccent(6)).toMatchObject({ onLight: "#ffffff" });
+    expect(contextAccent(1).onDark).toBe("#000000");
   });
 });

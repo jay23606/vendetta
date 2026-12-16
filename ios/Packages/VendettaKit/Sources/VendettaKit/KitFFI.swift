@@ -16649,6 +16649,16 @@ fileprivate struct FfiConverterDictionaryStringOptionString: FfiConverterRustBuf
     }
 }
 /**
+ * White or black, whichever reads better on `rgb` (`0xrrggbb`).
+ */
+public func accentForegroundRgb(rgb: UInt32) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_accent_foreground_rgb(
+        FfiConverterUInt32.lower(rgb),$0
+    )
+})
+}
+/**
  * The toast after an `agents` action; `outcome` is `done`, `failed`,
  * `uncertain`, or `unread`.
  */
@@ -16820,6 +16830,17 @@ public func commandWithoutAgentLines(markdown: String, spoken: String, only: [St
         FfiConverterString.lower(markdown),
         FfiConverterString.lower(spoken),
         FfiConverterOptionSequenceString.lower(only),$0
+    )
+})
+}
+/**
+ * Board colour `index` as the app's accent in the light or dark theme, `0xrrggbb`.
+ */
+public func contextAccentRgb(index: UInt32, dark: Bool) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_context_accent_rgb(
+        FfiConverterUInt32.lower(index),
+        FfiConverterBool.lower(dark),$0
     )
 })
 }
@@ -17317,6 +17338,17 @@ public func loginsRow(options: String, place: String, provider: String) -> [KitL
         FfiConverterString.lower(options),
         FfiConverterString.lower(place),
         FfiConverterString.lower(provider),$0
+    )
+})
+}
+/**
+ * A manager's colour index, from its chat id, apart from its project's colour.
+ */
+public func managerColor(chat: String, project: UInt32?) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_manager_color(
+        FfiConverterString.lower(chat),
+        FfiConverterOptionUInt32.lower(project),$0
     )
 })
 }
@@ -17880,6 +17912,17 @@ public func projectColorName(color: UInt32) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_project_color_name(
         FfiConverterUInt32.lower(color),$0
+    )
+})
+}
+/**
+ * A project colour in the light or dark theme, `0xrrggbb`.
+ */
+public func projectColorRgb(color: UInt32, dark: Bool) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_project_color_rgb(
+        FfiConverterUInt32.lower(color),
+        FfiConverterBool.lower(dark),$0
     )
 })
 }
@@ -18790,6 +18833,9 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_accent_foreground_rgb() != 59457) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_agent_action_toast() != 33727) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -18845,6 +18891,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_command_without_agent_lines() != 47388) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_context_accent_rgb() != 34596) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_cron_words() != 34353) {
@@ -18998,6 +19047,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_logins_row() != 37949) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_manager_color() != 63902) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_mark_draft_limits() != 40632) {
@@ -19175,6 +19227,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_project_color_name() != 33809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_project_color_rgb() != 58856) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_push_cleared() != 33519) {
