@@ -16,7 +16,7 @@ use std::{
         mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The connection ended or timed out after a request was written, so the core
@@ -63,6 +63,12 @@ pub struct Client {
     pub(crate) origin: Option<(PathBuf, String)>,
 }
 
+/// How long a connection waits for the core's welcome: a worker that
+/// stopped accepting would otherwise hold its every client for good.
+fn hello_wait() -> Duration {
+    crate::deadline("CONTROL_HELLO", Duration::from_secs(60))
+}
+
 impl Client {
     /// Connect to the socket named by `VENDETTA_CONTROL_SOCKET`.
     pub fn from_env(plugin: &str) -> Result<Self> {
@@ -73,7 +79,7 @@ impl Client {
     }
 
     pub fn connect(path: &Path, plugin: &str) -> Result<Self> {
-        let stream = UnixStream::connect(path)
+        let stream = crate::bounded::connect(path, Instant::now() + hello_wait())
             .with_context(|| format!("Control socket {} is unavailable", path.display()))?;
         let mut client = Self::over(stream, plugin)?;
         client.origin = Some((path.to_owned(), plugin.to_owned()));
@@ -134,7 +140,7 @@ impl Client {
                 plugin: plugin.into(),
                 protocol: PROTOCOL,
             })?,
-            timeout,
+            Some(timeout.unwrap_or_else(hello_wait)),
         )?;
         client.welcome = serde_json::from_value(welcome).context("Invalid hello reply")?;
         anyhow::ensure!(
