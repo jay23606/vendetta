@@ -78,10 +78,13 @@ final class AlertPlayer: NSObject {
         private var previous: (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)?
         /// Whether narration, voice mode, or a recording holds the session now, asked on the main actor.
         private var sessionBusy: (@MainActor () -> Bool)?
+        /// Counts alerts played: a session is given back only after the last one.
+        private var playToken = 0
 
         func play(_ url: URL, takesSession: Bool, sessionBusy: @escaping @MainActor () -> Bool) {
             queue.async { [self] in
                 self.sessionBusy = sessionBusy
+                playToken += 1
                 guard let next = try? AVAudioPlayer(contentsOf: url) else { return }
                 player?.stop()
                 player = nil
@@ -100,15 +103,17 @@ final class AlertPlayer: NSObject {
         }
 
         /// On `queue`: the session goes back as it was, unless another use took it meanwhile,
-        /// as the main actor knows.
+        /// as the main actor knows, or another alert started while it was asked.
         private func finished() {
             player = nil
-            guard let previous else { return }
-            self.previous = nil
+            guard previous != nil else { return }
             let busy = sessionBusy
+            let token = playToken
             Task { @MainActor [self] in
                 let taken = busy?() ?? false
-                queue.async {
+                queue.async { [self] in
+                    guard player == nil, playToken == token, let previous else { return }
+                    self.previous = nil
                     let audio = AVAudioSession.sharedInstance()
                     // Narration or a recording that started meanwhile keeps the session it set.
                     guard !taken, audio.category == .playback, audio.mode == .default else { return }

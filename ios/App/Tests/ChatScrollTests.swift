@@ -348,24 +348,28 @@ final class ChatScrollTests: XCTestCase {
     func testJumpingToTheEndFromFarUpShowsTheNewestMessage() {
         let chat = Chat(rows: 300)
         chat.drag(up: 20000)
+        let rested = chat.restedAtEnd
         chat.scroll.jumpToEnd()
         chat.settle()
         XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
         XCTAssertTrue(chat.scroll.following)
         XCTAssertTrue(chat.showsNewest)
         XCTAssertTrue(chat.covered)
+        XCTAssertEqual(chat.restedAtEnd, rested + 1, "at the end, the window shrinks back")
     }
 
     /// From near the end, the jump scrolls there and lands at the end.
     func testJumpingToTheEndFromNearItLandsThere() {
         let chat = Chat(rows: 100)
         chat.drag(up: 300)
+        let rested = chat.restedAtEnd
         chat.scroll.jumpToEnd()
         let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline, abs(chat.offset - chat.end) > 0.5 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        while Date() < deadline, chat.restedAtEnd == rested { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         chat.settle()
         XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
         XCTAssertTrue(chat.scroll.following)
+        XCTAssertEqual(chat.restedAtEnd, rested + 1, "landed, the window shrinks back")
     }
 
     /// A search match or a reference scrolls its row to the middle, and stays there as

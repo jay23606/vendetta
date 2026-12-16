@@ -263,9 +263,11 @@ final class ChatScroll: NSObject {
 
     private func set(_ offset: CGFloat, clamped: Bool = true) {
         guard let view else { return }
-        let target = clamped ? min(max(offset, top), end) : offset
-        // UIKit rounds offsets to whole pixels.
-        if abs(view.contentOffset.y - target) >= 0.5 { view.contentOffset.y = target }
+        // On the pixel grid, where UIKit keeps offsets: a move of one pixel (a third of a point
+        // at 3x) lands, and an offset already there is left alone.
+        let scale = max(view.traitCollection.displayScale, 3)
+        let target = ((clamped ? min(max(offset, top), end) : offset) * scale).rounded() / scale
+        if abs(view.contentOffset.y - target) >= 0.5 / scale { view.contentOffset.y = target }
     }
 
     private var top: CGFloat { -(view?.adjustedContentInset.top ?? 0) }
@@ -316,6 +318,7 @@ final class ChatScroll: NSObject {
         guard let view else { return }
         if end - view.contentOffset.y > 2 * view.bounds.height {
             pin()
+            restedAtEnd?()
         } else {
             animatingToEnd = true
             view.animate(to: end)
@@ -450,6 +453,7 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
             animatingToEnd = false
             following = true
             pin()
+            restedAtEnd?()
         }
         measure()
         metrics()
@@ -515,6 +519,7 @@ final class ChatCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         id = nil
+        resized = nil
     }
 
     func show(_ content: AnyView) {
@@ -622,7 +627,9 @@ final class ChatLayout: UICollectionViewLayout {
     /// Takes a measured height; whether it changed.
     @discardableResult func set(_ height: CGFloat, for id: String, above: Bool) -> Bool {
         let old = heights[id]
-        guard old.map({ abs($0 - height) >= 0.5 }) ?? true else { return false }
+        // Half a pixel: on a 3x screen a pixel is a third of a point.
+        let threshold = 0.5 / max(collectionView?.traitCollection.displayScale ?? 3, 3)
+        guard old.map({ abs($0 - height) >= threshold }) ?? true else { return false }
         let was = self.height(of: id)
         measuredTotal += height - (old ?? 0)
         heights[id] = height

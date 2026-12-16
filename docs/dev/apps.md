@@ -28,8 +28,8 @@ The app transport (`plugins/app`), app media, the web client (`web/`), and the i
 ### Clients
 
 - Voice mode (iOS `VoiceMode.swift`, web `web/src/model/speech.ts`) reads the chat after every frame, never relying on frame order.
-- iOS chats are a `UICollectionView` (`Views/ChatList.swift`): `ChatLayout` places each entry at the height the list measured as it drew it, the same on every UIKit (isim's self-sizing is a stub), and an entry is drawn again only when its look (`ChatView.RowLook`) changes. Following, the end stays at the bottom through every change of size; scrolled up, the entry at the top of the screen stays where it is. The list is never built anew. `ChatScrollTests` hold this on a real collection view.
-- While a chat covers the home list (`AppModel.homeCovered`), the list and its rows read what they showed last (`ChatFeed.homeUnread`, `homeMarkable`, the listing's activity order), so other chats' messages never redraw it; home-list views never read `model.state`.
+- iOS chats are a `UICollectionView` (`Views/ChatList.swift`) that measures its own rows and redraws a row only when its `ChatView.RowLook` changes; `ChatScrollTests` hold its scrolling.
+- While a chat covers the home list (`AppModel.homeCovered`) the list holds still; home views never read `model.state`.
 - Harness logos are the SVGs in each provider crate's `logo/`, fetched as blobs; missing or loading shows the generic `cpu` icon. They are their owners' trademarks, shown only to name the harness: never redraw them. Sources: Claude claude.ai/favicon.svg (#D97757); Codex OpenAI's mark (path: Simple Icons, CC0); OMP oh-my-pi `assets/icon.svg` (MIT); OpenCode opencode.ai/favicon-v3.svg without its tile (MIT).
 - Web mock: `web/mock/server.ts`, state in `mock/world.ts`, one file per request area. iOS mock knobs are `MUX_*` environment variables.
 
@@ -38,7 +38,7 @@ The app transport (`plugins/app`), app media, the web client (`web/`), and the i
 Integration tests here run at Deploy, not in the gate; run one by hand when you change it.
 
 - On a Mac, `cargo test` runs all tests in one process: a test's switch (stand-in converter, polled folder) belongs to its thread or fixture, never the process; a test waiting on frames runs under a whole-test limit (`page_state.rs`'s `limited`).
-- Web: `bun run check`, `bun run test`, `bun run e2e` in `web/`. Each builds the kit to WebAssembly first: needs the `wasm32-unknown-unknown` target and `wasm-bindgen` at the version `crates/kit/Cargo.toml` pins. Without `web/node_modules` every script fails at once.
+- Web: `bun run check`, `bun run test`, `bun run e2e` in `web/`. Each builds the kit to WebAssembly first, needing the `wasm32-unknown-unknown` target and `wasm-bindgen` at the version `crates/kit/Cargo.toml` pins. Without `web/node_modules` every script fails at once.
 - What a screen shows and does goes in the DOM tests (`src/**/*.test.tsx`, happy-dom, `openApp` in `src/test/app.tsx`); `e2e/` only for what needs a real browser: layout, scrolling, animation, media, clipboard, touch.
 - e2e specs wait for the link with `online` (`e2e/helpers.ts`), bounded by `VENDETTA_TEST_LINK_MS`. `E2E_THROTTLE=6` slows CPU sixfold to surface timing flakes. A whole run stops after `VENDETTA_TEST_E2E_MS`; failed tests' folders are kept in `web/test-results-failed/TIME/`.
 - iOS: [iOS checks](apps-ios-checks.md).
