@@ -109,6 +109,15 @@ change) or `model.feed(topic)` (one chat's latest message, queue, and progress).
 - A tool start rebuilt the whole listing: `Listing.holds` skips it when only tools changed,
   0.65 → 0.001 ms at 1,168 chats.
 - The web keeps a `ui` list that arrives equal to the one it has, so nothing rerenders.
+- iOS chats were a SwiftUI lazy stack whose every row reported its place (`onGeometryChange`),
+  and the hidden home list redrew for every message elsewhere (rows and menus read `model.state`).
+  Now a chat is a `UICollectionView` that draws a row again only when its look changes, and the
+  covered home list holds still (`AppModel.homeCovered`). Simulator, app alone, 20 agents of
+  2,000 messages (`MockPerf`): following a chat while 20 agents stream at the server's pace,
+  27 → 58 fps, hitches 539 → 37 ms/s, main thread 24.7 → 4.9 ms a frame; opening a chat while
+  5 agents stream, 1.4–3.4 s blank and a rebuilt list → none.
+- An alert's sound set up `AVAudioSession` and `AVAudioPlayer` on the main thread; a simulator
+  without audio held it ~25 s per call (a 30 s freeze in the UI tests). They run on their own queue.
 
 ## Bound every watched loop
 

@@ -4,7 +4,7 @@ import UIKit
 import os
 
 /// A chat. Where one chat can take another's place, it is shown with `.id(topic)`:
-/// its scroll view, tracker, and window are its own, never the last chat's.
+/// its list, scroll, and window are its own, never the last chat's.
 struct ChatView: View {
     @Environment(AppModel.self) private var model
     let topic: String?
@@ -12,57 +12,14 @@ struct ChatView: View {
     /// A Progress item replied to instead of a message: one reference at a time.
     @State private var replyItem: ProgressReply?
     @State private var chatWidth: CGFloat = 0
-    /// How many of the newest rows are laid out, a folded run one of them;
-    /// earlier ones load on request. Until set, the chat's opening (`window`).
+    /// How many of the newest rows the chat holds, a folded run one of them; more
+    /// as the reader reaches the top, a page again once they are back at the end.
+    /// The list lays out only the rows that show, whatever it holds.
     @State private var shown = 0
     static let page = 60
-    /// A chat opens on its newest messages holding about this much text, two
-    /// screens of long replies, and lays out the rest of its first page this
-    /// much at a time once it shows: the stack lays out every row it holds, and
-    /// fifteen long Markdown replies held the chat back from showing.
-    static let openingText = 3000
-    static let growingText = 8000
 
-    /// How many rows are laid out: those set, or the opening's.
-    private var window: Int { shown > 0 ? shown : Self.opening(messages, rows: rowsFrom) }
-
-    /// The rows the chat's messages from the `index`th on draw.
-    private func rowsFrom(_ index: Int) -> Int { model.rowCount(topic, from: index, options(rows: 0)) }
-
-    /// The rows a chat opens on: those its newest messages holding about
-    /// `openingText` draw, as `rows` counts them from a message on. Unfolded,
-    /// a message draws a row for each response, and a window of two rows
-    /// under one of three responses would start past every message.
-    static func opening(_ messages: [Message], rows: (Int) -> Int) -> Int {
-        rows(max(0, messages.count - filling(messages, from: 0, text: openingText)))
-    }
-
-    /// How many messages, back from the `from`th newest, hold about `text` of text; at least two.
-    static func filling(_ messages: [Message], from: Int, text: Int) -> Int {
-        var total = 0
-        var count = 0
-        var index = messages.count - 1 - from
-        while index >= 0 && total < text {
-            total += max(messages[index].text.count, 200)
-            count += 1
-            index -= 1
-        }
-        return max(count, 2)
-    }
-    /// When the oldest row always laid out was sent: the first the chat opened on.
-    /// Rows from it on are laid out eagerly, those above lazily; nil until the
-    /// chat has rows, when the opening's all are.
-    @State private var eagerFrom: Int64?
-    /// Rows always laid out at most, while the reader follows the newest: past it,
-    /// only the newest `eagerKept` are.
-    static let eagerMost = 40
-    static let eagerKept = 20
-    /// A chat of this many rows or fewer has them all laid out lazily: its lazy stack draws
-    /// every row of a chat this short, and one stack of them all costs isim seconds a frame.
-    static let eagerFew = 8
-    /// A new list for the chat, after its lazy stack left the screen blank (`PullTracker.rebuild`).
-    @State private var listGeneration = 0
-
+    /// How many rows the chat holds: those set, or a page.
+    private var window: Int { shown > 0 ? shown : Self.page }
     /// Whether a new newest message takes the chat to its end: while it follows, or one
     /// this device just sent. Owner messages from elsewhere (another device, a relay,
     /// an agent's send to the Master) leave a scrolled-up reader where they are.
@@ -70,20 +27,7 @@ struct ChatView: View {
         following || newest?.id.hasPrefix("local-") == true
     }
 
-    /// Where the rows laid out together start among `rows`: none in a chat of `eagerFew` rows
-    /// or fewer, else from `eagerStart`.
-    static func eagerIndex(_ rows: [ChatRow], from: Int64?) -> Int {
-        rows.count <= eagerFew ? rows.count : eagerStart(rows, from: from)
-    }
 
-    /// Where the rows always laid out start among `rows`: the first sent at or after `from`.
-    static func eagerStart(_ rows: [ChatRow], from: Int64?) -> Int {
-        guard let from else { return 0 }
-        return rows.firstIndex { $0.messages[0].ts >= from } ?? rows.count
-    }
-
-    /// Laying out the rest of the first page; meanwhile the chat stays at its end.
-    @State private var growing = true
     @State private var confirmStop = false
     /// Force stop, asked once its agent ran on after a Stop.
     @State private var confirmForceStop = false
@@ -102,7 +46,7 @@ struct ChatView: View {
     @State private var choosingManagers = false
     /// The menu's Refresh, shown like a pull.
     @State private var refreshes = 0
-    @State private var puller = PullTracker()
+    @State private var puller = ChatScroll()
     @State private var reading: Message?
     @State private var photos = false
     /// Searching inside this chat: the query and which match is shown.
@@ -185,324 +129,130 @@ struct ChatView: View {
         // Where an app interrupted a turn: under the last shown message at or before it.
         let interruptMarks = drawn.interrupted
         let lastMarked = messages.last.map { interruptMarks.contains($0.id) } ?? false
+        let items = chatItems(drawn, away: away, starting: starting, found: found)
         let _ = prerender(rows)
-        ScrollViewReader { proxy in
-            ScrollView {
-                // Lazy: the keyboard, the message box growing, or a bar changing the
-                // chat's height lays out only the rows on screen, not every row loaded.
-                // The tracker keeps the end, or the row the reader reads, in place as
-                // rows above settle from their estimated heights.
-                LazyVStack(spacing: 2) {
-                    // Its history could not be read: said above what it has, never an empty chat.
-                    if let info, let history = info.history, !messages.isEmpty {
-                        ChatHistoryRow(history: history) { model.retryHistory(info.id) }
-                    }
-                    if drawn.earlier {
-                        Button {
-                            shown = window + Self.page
-                        } label: {
-                            Label("Show earlier messages", systemImage: "arrow.up.circle")
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .padding(.vertical, 8)
-                    } else if model.hasOlder(topic) {
-                        // Vendetta holds older ones: they load as the reader reaches the top.
-                        OlderRow(loading: model.loadingOlder(topic))
-                    }
-                    if messages.isEmpty, let info, let history = info.history {
-                        ChatHistoryUnavailable(history: history) { model.retryHistory(info.id) }
-                            .padding(.top, 80)
-                    } else if messages.isEmpty, let topic, model.awaitingHistory.contains(topic) {
-                        ProgressView("Loading history")
-                            .padding(.top, 120)
-                    } else if messages.isEmpty && starting {
-                        // Its start shows above the composer.
-                        Color.clear.frame(height: 120)
-                    } else if messages.isEmpty, let info, model.shownState(info) == .starting {
-                        ProgressView(AgentState.starting.label)
-                            .padding(.top, 120)
-                    } else if messages.isEmpty && !model.isOnline && !model.synced {
-                        // Before the first sync, an empty chat is one not loaded yet.
-                        ProgressView("Loading messages")
-                            .padding(.top, 120)
-                    } else if messages.isEmpty, let away, !model.hasOlder(topic) {
-                        ContentUnavailableView(
-                            "\(away.name) can't be reached", systemImage: "server.rack",
-                            description: model.pairedWorker != nil ? nil
-                                : Text(model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again."))
-                            .padding(.top, 80)
-                    } else if messages.isEmpty {
-                        ContentUnavailableView(
-                            "No messages yet", systemImage: "bubble.left.and.bubble.right",
-                            description: info?.ended == nil ? Text("Send a prompt to start.") : nil)
-                            .padding(.top, 80)
-                    }
-                    let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                    // Approvals in a row share one panel.
-                    let places = Approvals.places(rows.map { row in
-                        if case .message(let message) = row { message.approval != nil } else { false }
-                    })
-                    let context = RowsContext(
-                        rows: rows, messages: messages, byId: byId, found: found, threads: threads, places: places,
-                        working: working, interruptMarks: interruptMarks)
-                    let numbered = Array(rows.enumerated())
-                    let eager = Self.eagerIndex(rows, from: eagerFrom)
-                    ForEach(numbered[..<eager], id: \.element.id) { index, row in
-                        chatRow(index, row, context, proxy: proxy)
-                    }
-                    // The newest rows are always laid out, those the chat opened on and every
-                    // one since: whatever offset SwiftUI's lazy stack goes by at the end, the
-                    // rows there are drawn, and a chat at its end is never blank.
-                    VStack(spacing: 2) {
-                        ForEach(numbered[eager...], id: \.element.id) { index, row in
-                            chatRow(index, row, context, proxy: proxy)
-                        }
-                        // This device ended the turn: said under its last message, until a newer one
-                        // or until the server marks that message itself.
-                        if let topic, let at = model.interrupted[topic], !messages.contains(where: { $0.date > at }),
-                            !lastMarked
-                        {
-                            InterruptedMark()
-                        }
-                        Color.clear.frame(height: 1).id("bottom")
-                    }
-                }
-                // On the stack, which stays laid out wherever the reader scrolls.
-                .background(ScrollViewProbe(found: { puller.attach($0) }, shown: { puller.covered = !$0 }))
-                .scrollTargetLayout()
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .coordinateSpace(name: PullTracker.space)
+        messagesList(items, rows: rows, messages: messages, found: found)
+        // Over the messages, below the bar it opens from, so nothing moves.
+        .overlay(alignment: .top) {
+            if pinsOpen, let topic, let pins = info?.pins, pins.count > 1 {
+                PinnedPagesList(
+                    topic: topic, pins: pins,
+                    open: { pin in
+                        pinsOpen = false
+                        openPage = PageRef(pin)
+                    },
+                    close: { withAnimation(.quietMotion) { pinsOpen = false } }
+                )
+                .transition(.opacity)
             }
-            .chatAnchor(keepingEnd: puller.keepsEnd)
-            .id(listGeneration)
-            #if DEBUG
-                // UI tests read how many frames showed a following chat away from its end;
-                // only theirs (MUX_FRAME_PROBE): isim redraws the whole chat at each of its ticks.
-                .overlay(alignment: .topLeading) {
-                    if VendettaApp.testing && PullTracker.probesFrames {
-                        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                            Text(puller.frames).font(.system(size: 2)).opacity(0.02)
-                                .accessibilityIdentifier("chat-frames")
-                        }
-                        .onAppear { puller.watchFrames() }
-                    }
-                }
-            #endif
-            .background { Quiet.paper.ignoresSafeArea() }
-            .environment(\.chatScroll, puller)
-            .onAppear {
-                puller.reveal = { id in
-                    if let id { proxy.scrollTo(id, anchor: .top) } else { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
-                puller.rebuild = {
-                    listGeneration += 1
-                    puller.follow(settling: 1)
-                }
-                if growing { puller.growingAbove = true }
-                settle(proxy)
-                grow()
-            }
-            .onChange(of: model.referenceTarget?.id, initial: true) { _, _ in reveal(proxy) }
-            .onChange(of: rows.isEmpty, initial: true) { _, empty in
-                puller.holdsRows = !empty
-                if eagerFrom == nil, let first = rows.first { eagerFrom = first.messages[0].ts }
-            }
-            .onChange(of: rows.count) { _, count in
-                // A chat followed for long keeps only its newest rows always laid out.
-                if puller.following, count - Self.eagerStart(rows, from: eagerFrom) > Self.eagerMost {
-                    eagerFrom = rows[count - Self.eagerKept].messages[0].ts
-                }
-            }
-            .onChange(of: puller.nearTop) { _, near in
-                if near { loadOlder() }
-            }
-            .onChange(of: model.loadingOlder(topic)) { was, loading in
-                guard was, !loading else { return }
-                // Laid out above what shows, they leave it in place; a short page
-                // still at the top asks for the next.
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 400_000_000)
-                    if !growing { puller.growingAbove = false }
-                    if puller.nearTop { loadOlder() }
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .modifier(PullUpToRefresh(trigger: refreshes, tracker: puller) { await model.refreshAll() })
-            .onChange(of: found) { _, found in
-                // A new search starts at the newest match.
-                match = max(0, found.count - 1)
-                if let newest = found.last {
-                    puller.release()
-                    withAnimation(.snappy) { proxy.scrollTo(newest, anchor: .center) }
-                }
-            }
-            .onChange(of: messages.last?.id) { previous, _ in
-                // Measured before the new message is laid out.
-                let wasAtBottom = puller.following
-                if previous == nil || messages.last?.isHistory == true {
-                    // History fills in at once, already at the end, rather than scrolling past.
-                    if wasAtBottom { settle(proxy) }
-                } else if Self.follows(messages.last, following: wasAtBottom) {
-                    follow(proxy)
-                }
-                if model.isViewing(topic) { model.markRead(topic) }
-            }
-            .onChange(of: rows.last?.id) { previous, _ in
-                // Scrolled up, the window keeps its top row as rows arrive below:
-                // a new message, or a response of the running turn.
-                guard previous != nil, !puller.following else { return }
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { shown = window + 1 }
-            }
-            .onChange(of: messages.last?.text) { _, _ in
-                // A growing last message (live progress) keeps the bottom in view.
-                if puller.following { follow(proxy, animated: false) }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if !atBottom {
-                    JumpButton(unread: feed.unread) {
-                        if puller.attached {
-                            puller.jumpToEnd()
-                            settleJump()
-                        } else {
-                            withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-                        }
-                    }
-                    .padding(16)
-                    .transition(.scale.combined(with: .opacity))
-                }
-            }
-            // Over the messages, below the bar it opens from, so nothing moves.
-            .overlay(alignment: .top) {
-                if pinsOpen, let topic, let pins = info?.pins, pins.count > 1 {
-                    PinnedPagesList(
-                        topic: topic, pins: pins,
-                        open: { pin in
-                            pinsOpen = false
-                            openPage = PageRef(pin)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                if finding != nil {
+                    FindBar(
+                        query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
+                        count: found.count, index: match,
+                        move: { step in
+                            guard !found.isEmpty else { return }
+                            match = (match + step + found.count) % found.count
+                            puller.scroll(to: rowId(for: found[match]), center: true, animated: true)
                         },
-                        close: { withAnimation(.quietMotion) { pinsOpen = false } }
-                    )
-                    .transition(.opacity)
+                        done: { finding = nil })
                 }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    if finding != nil {
-                        FindBar(
-                            query: Binding(get: { finding ?? "" }, set: { finding = $0 }),
-                            count: found.count, index: match,
-                            move: { step in
-                                guard !found.isEmpty else { return }
-                                match = (match + step + found.count) % found.count
-                                puller.release()
-                                withAnimation(.snappy) { proxy.scrollTo(found[match], anchor: .center) }
-                            },
-                            done: { finding = nil })
-                    }
-                    ConnectionBanner()
-                    if let info, info.state == .approval {
-                        ChatApprovalBanner(
-                            info: info,
-                            answerable: model.unreachableWorker(info) == nil
-                                && messages.contains { $0.approval != nil && $0.approval?.decision == nil && $0.showsButtons(shared: info.shared) })
-                    }
-                    if let topic, let pins = info?.pins, !pins.isEmpty {
-                        PinnedPagesBar(
-                            pins: pins, expanded: pinsOpen && pins.count > 1,
-                            tap: {
-                                if pins.count == 1 {
-                                    openPage = PageRef(pins[0])
-                                } else {
-                                    withAnimation(.quietMotion) { pinsOpen.toggle() }
-                                }
-                            },
-                            unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
-                    }
+                ConnectionBanner()
+                if let info, info.state == .approval {
+                    ChatApprovalBanner(
+                        info: info,
+                        answerable: model.unreachableWorker(info) == nil
+                            && messages.contains { $0.approval != nil && $0.approval?.decision == nil && $0.showsButtons(shared: info.shared) })
                 }
-            }
-            // The chat's width, which the bars below never change: the Progress line fits itself to it.
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    if let voice = model.voiceMode, voice.topic != topic {
-                        VoicePill(voice: voice).padding(.bottom, 8)
-                    }
-                    if let call = model.voiceCall, !model.callTalks(to: topic) {
-                        VoiceCallPill(call: call).padding(.bottom, 8)
-                    }
-                    if let current = model.speaker.current, current.topic == topic, model.voiceMode == nil {
-                        ListenBar(text: current.text)
-                            .transition(.opacity)
-                    }
-                    // While the agent works, the working line counts what is queued.
-                    if let topic, feed.queued, !running {
-                        QueueBar(topic: topic)
-                            .transition(.opacity)
-                    }
-                    if let info, starting {
-                        StartBar(topic: info)
-                            .transition(.opacity)
-                    }
-                    // At its usage limit: when it can work again; messages still send.
-                    if limited {
-                        UsageLimitBar(resetsMs: info?.limitResetsMs)
-                            .transition(.opacity)
-                    }
-                    // Its subagents, whatever its state: background ones outlive a turn.
-                    SubagentsBar(feed: feed)
-                    // Working, and the agent's Progress while it has one, all done included.
-                    if running || resuming || feed.progress != nil {
-                        WorkingBar(
-                            working: running || resuming, progress: feed.progress, width: chatWidth,
-                            queued: feed.queued && (running || resuming) ? topic : nil, turn: { feed.messages },
-                            label: running ? "Working" : AgentState.starting.label,
-                            background: running ? info?.background : nil,
-                            started: running ? info?.turnStartedMs : nil
-                        ) {
-                            if (running || resuming) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
-                                ComposerModes(topic: topic, compact: true)
+                if let topic, let pins = info?.pins, !pins.isEmpty {
+                    PinnedPagesBar(
+                        pins: pins, expanded: pinsOpen && pins.count > 1,
+                        tap: {
+                            if pins.count == 1 {
+                                openPage = PageRef(pins[0])
+                            } else {
+                                withAnimation(.quietMotion) { pinsOpen.toggle() }
                             }
-                        }
-                            .transition(.opacity)
-                    }
-                    if let call = model.voiceCall, model.callTalks(to: topic) {
-                        VoiceCallBar(call: call)
-                            .transition(.opacity)
-                    } else if let voice = model.voiceMode, voice.topic == topic {
-                        VoiceModeBar(voice: voice)
-                            .transition(.opacity)
-                    } else if let ended = info?.ended {
-                        // Its conversation can't continue: said before anything is written.
-                        EndedComposerNote(note: ended) { confirmDelete = true }
-                    } else if let away {
-                        UnreachableComposerNote(note: model.unreachableNote(away.name))
-                    } else if let note = info?.access.composerNote {
-                        // A Viewer, or a sharer who cannot be reached: nothing to send.
-                        SharedComposerNote(note: note)
-                    } else {
-                        Composer(
-                            topic: topic, replyTo: $replyTo, replyItem: $replyItem, running: running,
-                            queues: info?.startView()?.queues == true, showsModes: !running && !starting,
-                            ruled: ruled)
-                    }
-                }
-                .animation(.quietMotion, value: running || resuming)
-                .animation(.quietMotion, value: starting)
-                .animation(.quietMotion, value: limited)
-                .animation(.quietMotion, value: feed.progress == nil)
-                .animation(.quietMotion, value: model.speaker.current?.id)
-                .animation(.quietMotion, value: model.voiceMode?.topic)
-                .animation(.quietMotion, value: model.voiceCall == nil)
-                // The bars and message box growing must not cover the newest message.
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                    if puller.following { follow(proxy, animated: false) }
+                        },
+                        unpin: { pin in Task { await model.unpin(pin, topic: topic) } })
                 }
             }
+        }
+        // The chat's width, which the bars below never change: the Progress line fits itself to it.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chatWidth = $0 }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if let voice = model.voiceMode, voice.topic != topic {
+                    VoicePill(voice: voice).padding(.bottom, 8)
+                }
+                if let call = model.voiceCall, !model.callTalks(to: topic) {
+                    VoiceCallPill(call: call).padding(.bottom, 8)
+                }
+                if let current = model.speaker.current, current.topic == topic, model.voiceMode == nil {
+                    ListenBar(text: current.text)
+                        .transition(.opacity)
+                }
+                // While the agent works, the working line counts what is queued.
+                if let topic, feed.queued, !running {
+                    QueueBar(topic: topic)
+                        .transition(.opacity)
+                }
+                if let info, starting {
+                    StartBar(topic: info)
+                        .transition(.opacity)
+                }
+                // At its usage limit: when it can work again; messages still send.
+                if limited {
+                    UsageLimitBar(resetsMs: info?.limitResetsMs)
+                        .transition(.opacity)
+                }
+                // Its subagents, whatever its state: background ones outlive a turn.
+                SubagentsBar(feed: feed)
+                // Working, and the agent's Progress while it has one, all done included.
+                if running || resuming || feed.progress != nil {
+                    WorkingBar(
+                        working: running || resuming, progress: feed.progress, width: chatWidth,
+                        queued: feed.queued && (running || resuming) ? topic : nil, turn: { feed.messages },
+                        label: running ? "Working" : AgentState.starting.label,
+                        background: running ? info?.background : nil,
+                        started: running ? info?.turnStartedMs : nil
+                    ) {
+                        if (running || resuming) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
+                            ComposerModes(topic: topic, compact: true)
+                        }
+                    }
+                        .transition(.opacity)
+                }
+                if let call = model.voiceCall, model.callTalks(to: topic) {
+                    VoiceCallBar(call: call)
+                        .transition(.opacity)
+                } else if let voice = model.voiceMode, voice.topic == topic {
+                    VoiceModeBar(voice: voice)
+                        .transition(.opacity)
+                } else if let ended = info?.ended {
+                    // Its conversation can't continue: said before anything is written.
+                    EndedComposerNote(note: ended) { confirmDelete = true }
+                } else if let away {
+                    UnreachableComposerNote(note: model.unreachableNote(away.name))
+                } else if let note = info?.access.composerNote {
+                    // A Viewer, or a sharer who cannot be reached: nothing to send.
+                    SharedComposerNote(note: note)
+                } else {
+                    Composer(
+                        topic: topic, replyTo: $replyTo, replyItem: $replyItem, running: running,
+                        queues: info?.startView()?.queues == true, showsModes: !running && !starting,
+                        ruled: ruled)
+                }
+            }
+            .animation(.quietMotion, value: running || resuming)
+            .animation(.quietMotion, value: starting)
+            .animation(.quietMotion, value: limited)
+            .animation(.quietMotion, value: feed.progress == nil)
+            .animation(.quietMotion, value: model.speaker.current?.id)
+            .animation(.quietMotion, value: model.voiceMode?.topic)
+            .animation(.quietMotion, value: model.voiceCall == nil)
         }
         .sheet(item: $reading) { MessageReader(message: $0) }
         .fullScreenCover(item: $openPage) { PageViewer(page: $0, topic: topic).environment(model) }
@@ -595,79 +345,316 @@ struct ChatView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: messages.last?.id)
     }
 
-    /// What a chat's rows share as each is drawn.
-    struct RowsContext {
-        let rows: [ChatRow]
-        let messages: [Message]
-        let byId: [String: Message]
-        let found: [String]
-        let threads: [String: QuestionThread]
-        let places: [GroupPlace]
-        let working: Int?
-        let interruptMarks: Set<String>
+    /// The chat's list and what it does as it changes.
+    @ViewBuilder private func messagesList(_ items: [ChatItem], rows: [ChatRow], messages: [Message], found: [String]) -> some View {
+            GeometryReader { geometry in
+                ChatListView(scroll: puller, items: items, insets: geometry.safeAreaInsets) { item in AnyView(cell(item)) }
+                    .ignoresSafeArea()
+            }
+            #if DEBUG
+                // UI tests read how many frames showed a following chat away from its end;
+                // only theirs (MUX_FRAME_PROBE): isim redraws the whole chat at each of its ticks.
+                .overlay(alignment: .topLeading) {
+                    if VendettaApp.testing && PerfProbe.on {
+                        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                            Text(puller.probe.frames).font(.system(size: 2)).opacity(0.02)
+                                .accessibilityIdentifier("chat-frames")
+                        }
+                    }
+                }
+            #endif
+            .background { Quiet.paper.ignoresSafeArea() }
+            .environment(\.chatScroll, puller)
+            .onAppear {
+                puller.follow()
+                // Back at the end, the chat holds a page again: rows leave above what shows.
+                puller.restedAtEnd = { [model] in
+                    guard shown > Self.page, finding == nil, model.referenceTarget == nil else { return }
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { shown = 0 }
+                }
+                puller.prefetch = { ids in prefetch(ids) }
+            }
+            .onChange(of: model.referenceTarget?.id, initial: true) { _, _ in reveal() }
+            .onChange(of: rows.isEmpty, initial: true) { _, empty in puller.holdsRows = !empty }
+            .onChange(of: puller.nearTop) { _, near in
+                if near { loadOlder() }
+            }
+            .onChange(of: model.loadingOlder(topic)) { was, loading in
+                guard was, !loading else { return }
+                // A short page still at the top asks for the next.
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    if puller.nearTop { loadOlder() }
+                }
+            }
+            .modifier(PullUpToRefresh(trigger: refreshes, tracker: puller) { await model.refreshAll() })
+            .onChange(of: found) { _, found in
+                // A new search starts at the newest match.
+                match = max(0, found.count - 1)
+                if let newest = found.last { puller.scroll(to: rowId(for: newest), center: true, animated: true) }
+            }
+            .onChange(of: messages.last?.id) { previous, _ in
+                // History fills in at the end already; a new newest message is followed while
+                // the reader follows, or when this device sent it.
+                if previous != nil, messages.last?.isHistory != true, Self.follows(messages.last, following: puller.following) {
+                    puller.follow()
+                }
+                if model.isViewing(topic) { model.markRead(topic) }
+            }
+            .onChange(of: rows.last?.id) { previous, _ in
+                // Scrolled up, the window keeps its top row as rows arrive below:
+                // a new message, or a response of the running turn.
+                guard previous != nil, !puller.following else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { shown = window + 1 }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atBottom {
+                    JumpButton(unread: feed.unread) { puller.jumpToEnd() }
+                        .padding(16)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
     }
 
-    /// The `index`th row, with a day header above it where the day changes.
-    @ViewBuilder func chatRow(_ index: Int, _ row: ChatRow, _ c: RowsContext, proxy: ScrollViewProxy) -> some View {
-        let start = row.messages[0]
-        if index == 0 || !Calendar.current.isDate(c.rows[index - 1].messages.last!.date, inSameDayAs: start.date) {
-            DayHeader(date: start.date)
-        }
+    /// What a row of the chat draws from: an entry whose look is unchanged is never drawn again.
+    struct RowLook: Equatable {
+        var row: ChatRow
+        /// The day it starts on, where the row before it ends on another.
+        var day: Date?
+        /// A message row starts or ends a run of one sender's messages.
+        var first = false
+        var last = false
+        /// The chat's newest message, when the row holds it.
+        var latest: String?
+        /// The agent works: its newest message shows so.
+        var running = false
+        /// The messages the row's messages reply to, by replying message.
+        var targets: [String: Message] = [:]
+        var thread: QuestionThread?
+        var place: GroupPlace = .none
+        /// Its messages collapsed.
+        var collapsed: Set<String> = []
+        var shared: WireSharedFrom?
+        var readOnly = false
+        /// The search match shown among its messages.
+        var match: String?
+        /// Its message a reference link opened, lit up for a moment.
+        var highlighted: String?
+        /// A folded run, opened; the turn's run while it works.
+        var open = false
+        var active = false
+        /// Where an app interrupted the turn.
+        var marked = false
+        /// Read aloud now.
+        var speaking: String?
+    }
+
+    /// A row as it draws: without what changes with every edit of its message and shows
+    /// nothing, its revision, content keys, and when it was edited, so a streaming turn's
+    /// earlier responses are not drawn again as each new one arrives.
+    static func steady(_ row: ChatRow) -> ChatRow {
         switch row {
-        case .message(let message):
-            let first = index == 0 || !Self.sameRun(c.rows[index - 1], row)
-            let last = index == c.rows.count - 1 || !Self.sameRun(row, c.rows[index + 1])
-            messageRow(
-                message, first: first, last: last, latest: message.id == c.messages.last?.id,
-                byId: c.byId, found: c.found, proxy: proxy, thread: c.threads[message.id], place: c.places[index])
-        case .responses(let run):
-            let active = index == c.working
-            if unfolded.contains(row.id) {
-                FoldedResponses(run: run, active: active, open: true) {
-                    puller.holdPlace()
-                    withAnimation(.quietMotion) { _ = unfolded.remove(row.id) }
-                }
-                .padding(.top, 8)
-                .chatPlace(row.id, puller)
-                .id(row.id)
-                ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
-                    let last = offset == run.count - 1 || !Self.sameRun(message, run[offset + 1])
-                    messageRow(
-                        message, first: false, last: last, latest: message.id == c.messages.last?.id,
-                        byId: c.byId, found: c.found, proxy: proxy)
-                }
+        case .message(let message): .message(steady(message))
+        case .responses(let run): .responses(run.map(steady))
+        }
+    }
+
+    static func steady(_ message: Message) -> Message {
+        var message = message
+        message.rev = nil
+        message.same = nil
+        if message.edited != nil { message.edited = 0 }
+        return message
+    }
+
+    /// The chat's entries: what shows above its rows, the rows, and what shows below them.
+    func chatItems(_ drawn: ChatRows, away: WireTopicWorker?, starting: Bool, found: [String]) -> [ChatItem] {
+        #if DEBUG
+            PerfProbe.counts.bodies += 1
+        #endif
+        let messages = drawn.shown
+        let rows = drawn.rows
+        var items: [ChatItem] = []
+        items.reserveCapacity(rows.count + 3)
+        // Its history could not be read: said above what it has, never an empty chat.
+        if let history = info?.history, !messages.isEmpty {
+            items.append(ChatItem(id: "~history", look: .line("history \(history)")))
+        }
+        if model.hasOlder(topic) || drawn.earlier {
+            // Earlier ones load as the reader reaches the top.
+            items.append(ChatItem(id: "~older", look: .line("older \(model.loadingOlder(topic) || drawn.earlier)")))
+        }
+        if messages.isEmpty, let empty = emptyKind(away: away, starting: starting) {
+            items.append(ChatItem(id: "~empty", look: .line(empty)))
+        }
+        let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Approvals in a row share one panel.
+        let places = Approvals.places(rows.map { row in
+            if case .message(let message) = row { message.approval != nil } else { false }
+        })
+        let newest = messages.last?.id
+        let running = info?.state == .running
+        let collapsed = Set(model.collapsed)
+        let current = found.indices.contains(match) ? found[match] : nil
+        let speaking = model.speaker.current?.id
+        let readOnly = model.unreachableWorker(info) != nil
+        for (index, row) in rows.enumerated() {
+            let start = row.messages[0]
+            var look = RowLook(row: Self.steady(row))
+            if index == 0 || !Calendar.current.isDate(rows[index - 1].messages.last!.date, inSameDayAs: start.date) {
+                look.day = start.date
+            }
+            let ids = row.messages.map(\.id)
+            if case .message = row {
+                look.first = index == 0 || !Self.sameRun(rows[index - 1], row)
+                look.last = index == rows.count - 1 || !Self.sameRun(row, rows[index + 1])
+                look.thread = drawn.threads[start.id]
+                look.place = places[index]
             } else {
-                FoldedResponses(run: run, active: active, open: false) {
-                    puller.holdPlace()
-                    withAnimation(.quietMotion) { _ = unfolded.insert(row.id) }
-                }
-                .padding(.top, 8)
-                .chatPlace(row.id, puller)
-                .id(row.id)
+                look.open = unfolded.contains(row.id)
+                look.active = index == drawn.working
+            }
+            if let newest, ids.contains(newest) {
+                look.latest = newest
+                look.running = running
+            }
+            for message in row.messages {
+                if let reply = message.replyTo, let target = byId[reply] { look.targets[message.id] = target }
+                if collapsed.contains(message.id) { look.collapsed.insert(message.id) }
+            }
+            if let current, ids.contains(current) { look.match = current }
+            if let highlighted, ids.contains(highlighted) { look.highlighted = highlighted }
+            if let speaking, ids.contains(speaking) { look.speaking = speaking }
+            look.shared = info?.shared
+            look.readOnly = readOnly
+            look.marked = Self.marked(row, drawn.interrupted)
+            items.append(ChatItem(id: row.id, look: .row(look)))
+        }
+        // This device ended the turn: said under its last message, until a newer one
+        // or until the server marks that message itself.
+        let lastMarked = messages.last.map { drawn.interrupted.contains($0.id) } ?? false
+        if let topic, let at = model.interrupted[topic], !messages.contains(where: { $0.date > at }), !lastMarked {
+            items.append(ChatItem(id: "~interrupted", look: .line("interrupted")))
+        }
+        return items
+    }
+
+    /// What an empty chat shows, by name; nil while its rows are on their way.
+    private func emptyKind(away: WireTopicWorker?, starting: Bool) -> String? {
+        if let history = info?.history { return "history \(history)" }
+        if let topic, model.awaitingHistory.contains(topic) { return "loading history" }
+        // Its start shows above the composer.
+        if starting { return "starting" }
+        if let info, model.shownState(info) == .starting { return "starting state" }
+        // Before the first sync, an empty chat is one not loaded yet.
+        if !model.isOnline && !model.synced { return "loading" }
+        if let away, !model.hasOlder(topic) {
+            return "away \(away.name) \(model.pairedWorker != nil) \(model.unreachableDirect)"
+        }
+        return "none \(info?.ended == nil)"
+    }
+
+    /// One entry of the chat's list, as its look says.
+    @ViewBuilder func cell(_ item: ChatItem) -> some View {
+        Group {
+            switch item.look {
+            case .row(let look): rowView(look)
+            case .line(let line): lineView(item.id, line)
             }
         }
-        // Where an app interrupted the turn, kept with the chat for every device.
-        if Self.marked(row, c.interruptMarks) {
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func lineView(_ id: String, _ line: String) -> some View {
+        switch id {
+        case "~history":
+            if let info, let history = info.history {
+                ChatHistoryRow(history: history) { model.retryHistory(info.id) }
+            }
+        case "~older":
+            OlderRow(loading: line.hasSuffix("true"))
+        case "~interrupted":
             InterruptedMark()
+        default:
+            emptyView(line)
         }
     }
 
-    func messageRow(
-        _ message: Message, first: Bool, last: Bool, latest: Bool, byId: [String: Message], found: [String],
-        proxy: ScrollViewProxy, thread: QuestionThread? = nil, place: GroupPlace = .none
-    ) -> some View {
+    @ViewBuilder private func emptyView(_ kind: String) -> some View {
+        if kind.hasPrefix("history"), let info, let history = info.history {
+            ChatHistoryUnavailable(history: history) { model.retryHistory(info.id) }
+                .padding(.top, 80)
+        } else if kind == "loading history" {
+            ProgressView("Loading history")
+                .padding(.top, 120)
+        } else if kind == "starting" {
+            Color.clear.frame(height: 120)
+        } else if kind == "starting state" {
+            ProgressView(AgentState.starting.label)
+                .padding(.top, 120)
+        } else if kind == "loading" {
+            ProgressView("Loading messages")
+                .padding(.top, 120)
+        } else if kind.hasPrefix("away"), let away = model.unreachableWorker(info) {
+            ContentUnavailableView(
+                "\(away.name) can't be reached", systemImage: "server.rack",
+                description: model.pairedWorker != nil ? nil
+                    : Text(model.unreachableDirect ? "Its messages show once the coordinator is back." : "Its messages show once it links again."))
+                .padding(.top, 80)
+        } else {
+            ContentUnavailableView(
+                "No messages yet", systemImage: "bubble.left.and.bubble.right",
+                description: info?.ended == nil ? Text("Send a prompt to start.") : nil)
+                .padding(.top, 80)
+        }
+    }
+
+    /// A row, with a day header above it where the day changes.
+    @ViewBuilder private func rowView(_ look: RowLook) -> some View {
+        VStack(spacing: 2) {
+            if let day = look.day { DayHeader(date: day) }
+            switch look.row {
+            case .message(let message):
+                messageRow(message, look, first: look.first, last: look.last)
+            case .responses(let run):
+                let id = look.row.id
+                FoldedResponses(run: run, active: look.active, open: look.open) {
+                    puller.holdPlace()
+                    withAnimation(.quietMotion) {
+                        if unfolded.contains(id) { unfolded.remove(id) } else { unfolded.insert(id) }
+                    }
+                }
+                .padding(.top, 8)
+                if look.open {
+                    ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
+                        let last = offset == run.count - 1 || !Self.sameRun(message, run[offset + 1])
+                        messageRow(message, look, first: false, last: last)
+                    }
+                }
+            }
+            // Where an app interrupted the turn, kept with the chat for every device.
+            if look.marked { InterruptedMark() }
+        }
+    }
+
+    private func messageRow(_ message: Message, _ look: RowLook, first: Bool, last: Bool) -> some View {
         MessageRow(
-            message: message, target: message.replyTo.flatMap { byId[$0] },
-            latest: latest, running: info?.state == .running,
+            message: message, target: look.targets[message.id],
+            latest: message.id == look.latest, running: message.id == look.latest && look.running,
             lastInRun: last, reply: { replyTo = $0 }, open: { reading = $0 },
-            toggle: { toggleCollapsed(message.id, proxy) }, thread: thread, place: place,
-            collapsed: model.isCollapsed(message.id), shared: info?.shared,
-            readOnly: model.unreachableWorker(info) != nil
+            toggle: { toggleCollapsed(message.id) }, thread: look.thread, place: look.place,
+            collapsed: look.collapsed.contains(message.id), shared: look.shared,
+            readOnly: look.readOnly, speaking: look.speaking == message.id
         )
         .equatable()
         .padding(.top, first ? 8 : 0)
         .overlay {
-            if found.indices.contains(match), found[match] == message.id {
+            if look.match == message.id {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(Color.app, lineWidth: 2)
                     .padding(.top, first ? 8 : 0)
@@ -676,7 +663,7 @@ struct ChatView: View {
         }
         .background {
             // The reply a reference opened, lit up for a moment.
-            if highlighted == message.id {
+            if look.highlighted == message.id {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(Color.app.opacity(0.16))
                     .padding(.top, first ? 8 : 0)
@@ -686,8 +673,13 @@ struct ChatView: View {
                     .accessibilityIdentifier("reference-highlight")
             }
         }
-        .chatPlace(message.id, puller)
         .id(message.id)
+    }
+
+    /// The entry a message shows in: its own row, or its folded run's.
+    func rowId(for message: String) -> String {
+        let rows = feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows
+        return rows.first { row in row.messages.contains { $0.id == message } }?.id ?? message
     }
 }
 
@@ -1098,15 +1090,28 @@ extension AppModel {
 }
 
 extension ChatView {
-    /// Rows render their text one at a time on this thread; whatever they draw
-    /// that is not ready yet renders here first on every core, once per message
-    /// until the chat's messages change. A folded run draws its messages only once opened.
+    /// Rows render their text one at a time on this thread. The newest rows not ready
+    /// yet render here first on every core, once per message until the chat's messages
+    /// change; the rest render in the background, and as the reader scrolls to them
+    /// (`prefetch`). A folded run draws its messages only once opened.
     func prerender(_ rows: [ChatRow]) {
         let pending = rows.flatMap { $0.isFolded && !unfolded.contains($0.id) ? [] : $0.messages }
             .filter { !feed.prerendered.contains($0.id) }
         guard !pending.isEmpty else { return }
-        Prerender.now(pending)
+        Prerender.now(pending.suffix(Self.prerenderedNow))
+        Prerender.soon(Array(pending.dropLast(Self.prerenderedNow)))
         feed.prerendered.formUnion(pending.map(\.id))
+    }
+
+    /// About a screen of rows: what shows first, rendered before it does.
+    static let prerenderedNow = 12
+
+    /// The messages of entries about to show, rendered in the background.
+    func prefetch(_ ids: [String]) {
+        let wanted = Set(ids)
+        let rows = feed.rows(options(rows: window)) { model.rows(topic, $0) }.rows
+        let messages = rows.filter { wanted.contains($0.id) && !($0.isFolded && !unfolded.contains($0.id)) }.flatMap(\.messages)
+        Prerender.soon(messages)
     }
 
     /// Messages matching the in-chat search, oldest first.
@@ -1118,146 +1123,59 @@ extension ChatView {
         .map(\.id)
     }
 
-    /// Shows the reply a reference link opened in this chat: laid out, even if
+    /// Shows the reply a reference link opened in this chat: held, even if
     /// older than the page shown, scrolled to the middle and lit up for a
     /// moment; with no reply to show, the chat's end.
-    func reveal(_ proxy: ScrollViewProxy) {
+    func reveal() {
         guard let target = model.referenceTarget, target.topic == topic else { return }
         model.reachedReference(target.id)
         guard let id = target.message, let index = messages.lastIndex(where: { $0.id == id }) else {
-            follow(proxy)
+            puller.follow()
             return
         }
-        // Rows from it to the end and a few above it for context, at least the
-        // first page, laid out at once: rows laid out above it afterwards, as
-        // a chat just opened grows, would move it.
-        let needed = max(
-            model.rowCount(topic, from: index - 3, options(rows: window)),
-            Self.page)
+        // Rows from it to the end and a few above it for context.
+        let needed = max(model.rowCount(topic, from: index - 3, options(rows: window)), Self.page)
         if needed > window {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { shown = needed }
         }
-        // Away from the end, rows that settle keep their place on screen.
-        puller.growingAbove = false
-        puller.release()
+        // Scrolled to once its row is in the list.
+        puller.scroll(to: rowId(for: id), center: true, animated: false)
         Task { @MainActor in
-            // Once the rows it needs are laid out, and again as the chat
-            // settles: a chat just opened moves itself to its end meanwhile.
-            for delay: UInt64 in [120, 330] {
-                try? await Task.sleep(nanoseconds: delay * 1_000_000)
-                puller.release()
-                withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
-                if highlighted != id { withAnimation(.easeIn(duration: 0.2)) { highlighted = id } }
-            }
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            withAnimation(.easeIn(duration: 0.2)) { highlighted = id }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             withAnimation(.easeOut(duration: 0.6)) { if highlighted == id { highlighted = nil } }
         }
     }
 
     /// Collapsing shrinks the content under the reader; keep the message in view.
-    func toggleCollapsed(_ id: String, _ proxy: ScrollViewProxy) {
+    func toggleCollapsed(_ id: String) {
         let collapsing = !model.isCollapsed(id)
         puller.holdPlace()
         model.toggleCollapsed(id)
         guard collapsing else { return }
         Task { @MainActor in
             await Task.yield()
-            puller.release()
-            withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
+            puller.scroll(to: rowId(for: id), center: true, animated: true)
         }
     }
 
-    /// Asks Vendetta for the chat's messages before the oldest held, once
-    /// every row held shows: the window grows to show them as they arrive
-    /// above, and what shows stays where it is.
+    /// More of the chat as the reader reaches its top: rows it holds past the
+    /// window, else the chat's messages before the oldest held, asked of Vendetta.
+    /// Laid out above what shows, they leave it where it is.
     func loadOlder() {
-        guard model.hasOlder(topic), !model.loadingOlder(topic) else { return }
         let total = model.rowCount(topic, from: 0, options(rows: window))
-        guard total <= window else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
+        if total > window {
+            withTransaction(transaction) { shown = min(total, window + Self.page) }
+            return
+        }
+        guard model.hasOlder(topic), !model.loadingOlder(topic) else { return }
         withTransaction(transaction) { shown = total + Self.page }
-        puller.growingAbove = true
         model.loadOlder(topic)
     }
-
-    /// Lays out the rest of the first page a few messages at a time once the
-    /// chat has opened, so no frame waits on all of them.
-    func grow() {
-        guard growing else { return }
-        Task { @MainActor in
-            // After the chat slides in.
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            // Until the window holds every row, or a page of them: a few
-            // more messages at a time, and the rows they draw.
-            var held = Self.filling(messages, from: 0, text: Self.openingText)
-            while window < Self.page && rowsFrom(0) > window {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                held += Self.filling(messages, from: held, text: Self.growingText)
-                let rows = rowsFrom(max(0, messages.count - held))
-                withTransaction(transaction) { shown = min(Self.page, max(window + 1, rows)) }
-                try? await Task.sleep(nanoseconds: 40_000_000)
-            }
-            shown = max(window, Self.page)
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            growing = false
-            puller.growingAbove = false
-        }
-    }
-
-    /// Opens at the very end, again as rich content and the bars below finish
-    /// laying out, unless the reader has scrolled away meanwhile.
-    func settle(_ proxy: ScrollViewProxy) {
-        puller.follow(settling: 2)
-        toEnd(proxy)
-        Task { @MainActor in
-            for delay: UInt64 in [100, 250, 450, 800] {
-                try? await Task.sleep(nanoseconds: delay * 1_000_000)
-                guard puller.following else { return }
-                toEnd(proxy)
-            }
-        }
-    }
-
-    /// After the jump button, the end again as the rows it reached settle,
-    /// unless the reader scrolled away meanwhile.
-    func settleJump() {
-        Task { @MainActor in
-            for delay: UInt64 in [150, 400, 800] {
-                try? await Task.sleep(nanoseconds: delay * 1_000_000)
-                guard puller.following else { return }
-                puller.keepEnd()
-            }
-        }
-    }
-
-    /// Follows the newest message, there once the new content is laid out.
-    func follow(_ proxy: ScrollViewProxy, animated: Bool = true) {
-        puller.follow()
-        Task { @MainActor in
-            await Task.yield()
-            if puller.attached {
-                puller.keepEnd()
-            } else if animated {
-                withAnimation(.snappy) { proxy.scrollTo("bottom", anchor: .bottom) }
-            } else {
-                proxy.scrollTo("bottom", anchor: .bottom)
-            }
-        }
-    }
-
-    /// The very end, for a chat that follows it.
-    func toEnd(_ proxy: ScrollViewProxy) {
-        if puller.attached {
-            puller.keepEnd()
-        } else {
-            proxy.scrollTo("bottom", anchor: .bottom)
-        }
-    }
-
     /// A folded run stands alone.
     static func sameRun(_ a: ChatRow, _ b: ChatRow) -> Bool {
         guard case .message(let a) = a, case .message(let b) = b else { return false }
@@ -1344,15 +1262,9 @@ struct DayHeader: View {
 struct PullUpToRefresh: ViewModifier {
     /// Changed by the chat's menu: refresh as if pulled.
     var trigger: Int
-    /// The chat's UIKit scroll view, once its content found it.
-    var tracker: PullTracker
+    /// The chat's list, which reports the pull.
+    var tracker: ChatScroll
     var action: () async -> Bool
-    @State private var pull: CGFloat = 0
-    /// How far the content's end sits above the bottom while nothing scrolls,
-    /// as in a chat too short to fill the screen; only a pull past it counts.
-    @State private var resting: CGFloat = 0
-    @State private var interacting = false
-    @State private var scrolling = false
     @State private var phase = Phase.idle
     /// Past the end, so about twice that of finger travel against the bounce.
     static let distance: CGFloat = 100
@@ -1362,7 +1274,14 @@ struct PullUpToRefresh: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        pulling(content.scrollBounceBehavior(.always, axes: .vertical))
+        content
+            .overlay(alignment: .bottom) {
+                if #available(iOS 18, *) {
+                    indicator
+                        .allowsHitTesting(false)
+                        .animation(.snappy, value: phase)
+                }
+            }
             .onChange(of: trigger) { _, _ in
                 if phase == .idle { refresh() }
             }
@@ -1372,38 +1291,6 @@ struct PullUpToRefresh: ViewModifier {
                     if phase == .idle { refresh() }
                 }
             }
-    }
-
-    @ViewBuilder private func pulling(_ content: some View) -> some View {
-        if #available(iOS 18, *) {
-            // Without the UIKit scroll view, as on a simulator, SwiftUI's own
-            // scroll callbacks stand in.
-            content
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    // How far the content's end is above the bottom of what shows.
-                    geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-                        - geometry.contentSize.height
-                } action: { _, beyond in
-                    guard !tracker.attached else { return }
-                    if !scrolling { resting = max(0, beyond) }
-                    let pulled = max(0, beyond - resting)
-                    if interacting, phase == .idle, pull < Self.distance, pulled >= Self.distance {
-                        refresh()
-                    }
-                    pull = pulled
-                }
-                .onScrollPhaseChange { _, new in
-                    interacting = new == .interacting
-                    scrolling = new != .idle
-                }
-                .overlay(alignment: .bottom) {
-                    indicator
-                        .allowsHitTesting(false)
-                        .animation(.snappy, value: phase)
-                }
-        } else {
-            content
-        }
     }
 
     private func refresh() {
@@ -1420,7 +1307,7 @@ struct PullUpToRefresh: ViewModifier {
 
     @available(iOS 18, *)
     @ViewBuilder private var indicator: some View {
-        let pull = tracker.attached ? tracker.pull : pull
+        let pull = tracker.pull
         let progress = min(pull / Self.distance, 1)
         switch phase {
         case .idle where pull > 6:
@@ -1466,673 +1353,6 @@ struct PullUpToRefresh: ViewModifier {
         .background(.regularMaterial, in: Capsule())
         .padding(.bottom, 10)
         .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-}
-
-/// A chat's scroll view as UIKit drives it, watched for a pull past the end
-/// and held at the end while the reader follows the newest message. Its
-/// offsets and dragging state are what the system's own pull to refresh
-/// reads; on a phone SwiftUI's scroll callbacks never reported a pull here,
-/// and its anchors left the view short of the end as rows and bars settled.
-///
-/// It never moves the view while SwiftUI lays the chat out. The lazy stack
-/// lays out the rows around the offset SwiftUI knows of, and an offset set from
-/// inside its layout (the content's size, insets and bounds changing, rows
-/// reporting where they lie) it may never hear of: it then lays out rows where
-/// the chat is not, and the screen stays blank. What the layout reports is
-/// taken in once the layout has ended (`afterLayout`), and any move it calls
-/// for is made then, as the reader's own scrolling is, which SwiftUI always hears of.
-@MainActor @Observable
-final class PullTracker {
-    /// Runs `work` once the layout under way has ended: on the main queue's
-    /// next turn, after the run loop's layout and commit.
-    @ObservationIgnored var afterLayout: (@escaping () -> Void) -> Void = { work in
-        DispatchQueue.main.async(execute: work)
-    }
-    /// How far the content is pulled up past where it rests.
-    private(set) var pull: CGFloat = 0
-    private(set) var attached = false
-    /// Within a short scroll of the newest message.
-    private(set) var nearEnd = true
-    /// Within half a screen of the oldest message shown, as the reader
-    /// scrolled there, or in a chat that fits on the screen.
-    private(set) var nearTop = false
-    /// While a chat lays out earlier messages above what shows, what shows
-    /// stays put: the end, or wherever the reader scrolled to meanwhile.
-    @ObservationIgnored var growingAbove = false
-    /// The reader follows the newest message: from opening the chat until
-    /// they scroll away from it or open a row that grows past it, and again
-    /// once they scroll back or jump to it. Where the view happens to be does
-    /// not decide it; SwiftUI places a chat short of its end as it settles.
-    @ObservationIgnored private(set) var following = true {
-        didSet { setKeepsEnd(following) }
-    }
-    /// SwiftUI keeps the end of a chat that follows in the very layout that changes its
-    /// size, as rows grow in above on open: the tracker's own move comes a frame late,
-    /// showing rows far above for that frame (#244). Not while a row the reader opened grows.
-    private(set) var keepsEnd = true
-    private func setKeepsEnd(_ keeps: Bool) {
-        let keeps = keeps && Date.now >= heldUntil
-        if keepsEnd != keeps { keepsEnd = keeps }
-    }
-    /// A scroll that ends within this of the end follows.
-    static let pinned: CGFloat = 16
-    /// A row the reader opens or closes grows in place, below what shows.
-    @ObservationIgnored private var heldUntil = Date.distantPast
-    /// Until then the chat is still settling, as just opened or just changed
-    /// size, and anything but the reader moving it puts it back at its end.
-    @ObservationIgnored private var settlingUntil = Date.distantPast
-    /// Moving it to the end reports an offset too, which never moves it again.
-    @ObservationIgnored private var placing = false
-    /// An animated scroll to the end under way: the end it goes to, and until
-    /// when it runs. Setting the offset meanwhile leaves it going there.
-    @ObservationIgnored private var animating: (end: CGFloat, until: Date)?
-    /// Called when a drag that began at the end holds a pull past `distance`.
-    @ObservationIgnored var crossed: (() -> Void)?
-    @ObservationIgnored var distance: CGFloat = 100
-    /// A flick runs past the end only for a moment; a pull held there this
-    /// long refreshes.
-    static let hold: UInt64 = 350_000_000
-    @ObservationIgnored private var holding: Task<Void, Never>?
-    /// The current drag began at the end, not scrolling down to it: a swipe
-    /// through the chat that runs on past its end is not a pull.
-    @ObservationIgnored private var fromEnd: Bool?
-    @ObservationIgnored private weak var scrollView: UIScrollView?
-    @ObservationIgnored private var observation: NSKeyValueObservation?
-    @ObservationIgnored private var sizeObservation: NSKeyValueObservation?
-    @ObservationIgnored private var insetObservation: NSKeyValueObservation?
-    @ObservationIgnored private var boundsObservation: NSKeyValueObservation?
-    /// How far the content's end sits above the bottom at rest, as in a chat
-    /// too short to fill the screen; only a pull past it counts.
-    @ObservationIgnored private var resting: CGFloat = 0
-    /// The rows' coordinate space: the chat's content.
-    static let space = "chat-content"
-    /// Where each row lies in the content, as SwiftUI last laid it out.
-    @ObservationIgnored private var rows: [String: CGRect] = [:]
-    /// Scrolled up, the row at the top of what shows and how far below the
-    /// offset it starts: whatever arrives, grows or leaves above, it stays
-    /// there on screen. A phone keeps the offset as content changes, so
-    /// without it rows changing above move what the reader reads.
-    @ObservationIgnored private(set) var anchor: (id: String, offset: CGFloat)?
-    /// Until then the content is laying out: an offset that moves meanwhile,
-    /// not by the reader, goes back to hold the anchor.
-    @ObservationIgnored private var layingOutUntil = Date.distantPast
-    /// Until then the app scrolls somewhere on purpose, as to a search match:
-    /// where it goes is the new place to hold.
-    @ObservationIgnored private var movingUntil = Date.distantPast
-    /// Setting the offset to hold the anchor reports an offset too.
-    @ObservationIgnored private var anchoring = false
-    /// Scrolls through SwiftUI to the end (nil) or to a row, which lays out
-    /// the lazy rows there (ChatView's `ScrollViewProxy`).
-    @ObservationIgnored var reveal: ((String?) -> Void)?
-    /// The chat has rows to show; an empty one shows its placeholder instead.
-    @ObservationIgnored var holdsRows = false
-    /// Something full screen covers the chat, as a photo opened from one of its rows:
-    /// UIKit takes the chat out of its window and SwiftUI says its rows left, which
-    /// they did not. Nothing is checked or moved meanwhile.
-    @ObservationIgnored var covered = false {
-        didSet { if oldValue && !covered { settled() } }
-    }
-    /// Blank checks in a row that moved the chat, which stop after a few
-    /// until it shows rows again, so a chat that stays blank is not moved forever.
-    @ObservationIgnored private var revealing = 0
-    /// When the content, its offset, or a row last changed; a chat at rest
-    /// this long is checked for a blank screen (`verify`).
-    @ObservationIgnored private var changed = Date.distantPast
-    @ObservationIgnored private var verifying: Task<Void, Never>?
-    static let rest: TimeInterval = 0.25
-    /// Builds the chat's list anew, opening at its end (ChatView): a chat still blank
-    /// after a reveal has a lazy stack that lays out rows nowhere near what shows.
-    @ObservationIgnored var rebuild: (() -> Void)?
-    /// Rebuilds since the chat last showed rows, and when the last was.
-    @ObservationIgnored private var rebuilds = 0
-    @ObservationIgnored private var rebuiltAt = Date.distantPast
-    static let rebuildsMost = 3
-    static let rebuildEvery: TimeInterval = 2
-    static let log = Logger(subsystem: "dev.gngeorgiev.vendetta", category: "chat")
-
-    func attach(_ scroll: UIScrollView) {
-        guard scroll !== scrollView else { return }
-        // A rebuilt list: what the last one laid out is gone with it.
-        if scrollView != nil {
-            rows = [:]
-            reportedRows = [:]
-            anchor = nil
-        }
-        scrollView = scroll
-        attached = true
-        observation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] scroll, _ in
-            MainActor.assumeIsolated { self?.update(scroll) }
-        }
-        knownHeight = scroll.contentSize.height
-        sizeObservation = scroll.observe(\.contentSize, options: [.old, .new]) { [weak self] scroll, _ in
-            MainActor.assumeIsolated { self?.sized(scroll) }
-        }
-        // The bars below, the keyboard and the window move the end too.
-        insetObservation = scroll.observe(\.contentInset, options: [.old, .new]) { [weak self] scroll, change in
-            guard change.oldValue?.bottom != change.newValue?.bottom else { return }
-            MainActor.assumeIsolated { self?.laidOut(scroll, added: 0) }
-        }
-        boundsObservation = scroll.observe(\.bounds, options: [.old, .new]) { [weak self] scroll, change in
-            guard change.oldValue?.height != change.newValue?.height else { return }
-            MainActor.assumeIsolated { self?.laidOut(scroll, added: 0) }
-        }
-        // Checked at rest, rows or none.
-        settled()
-    }
-
-    /// What the layout under way reported, taken in together once it ends
-    /// (`takeIn`): where rows were laid out, nil for those no longer laid out;
-    /// how much the content grew; whether the content or the view changed size.
-    @ObservationIgnored private var reportedRows: [String: CGRect?] = [:]
-    @ObservationIgnored private var reportedAdded: CGFloat = 0
-    @ObservationIgnored private var reportedSize = false
-    @ObservationIgnored private var takingIn = false
-
-    /// The content or the view changed size, as SwiftUI lays the chat out.
-    private func laidOut(_ scroll: UIScrollView, added: CGFloat) {
-        reportedAdded += added
-        reportedSize = true
-        reported()
-    }
-
-    private func reported() {
-        guard !takingIn else { return }
-        takingIn = true
-        afterLayout { [weak self] in self?.takeIn() }
-    }
-
-    /// Takes in what the layout reported, once it has ended: a change of size
-    /// first, against the rows where they were, then the rows where they lie
-    /// now, and the row the reader reads kept in place.
-    private func takeIn() {
-        takingIn = false
-        // Covered, rows only seem to leave: those already reported stay where they were.
-        let changes = covered ? reportedRows.filter { $0.value != nil } : reportedRows
-        let added = reportedAdded, resized = reportedSize
-        reportedRows = [:]
-        reportedAdded = 0
-        reportedSize = false
-        guard let scroll = scrollView else {
-            for (id, frame) in changes { rows[id] = frame }
-            return
-        }
-        // The anchor laid out again: where it lies now, after whatever changed above it.
-        var moved = false
-        if let id = anchor?.id, case .some(.some) = changes[id] { moved = true }
-        if resized { keepPlace(scroll, added: added, laidOut: moved) }
-        for (id, frame) in changes { rows[id] = frame }
-        guard !changes.isEmpty else { return }
-        layingOutUntil = .now.addingTimeInterval(0.3)
-        settled()
-        // The anchor no longer laid out: the next top row is, unless older rows
-        // laid out above, at the offset they had, pushed it out of the lazy
-        // stack's reach: it is still what the reader reads.
-        if let id = anchor?.id, case .some(.none) = changes[id], !growingAbove {
-            anchor = nil
-            mark(scroll)
-        }
-        if moved {
-            // Rows above settling from their estimated heights move the anchor while the
-            // reader scrolls too: what they read stays under their finger.
-            hold(scroll, moving: true)
-        } else if anchor == nil {
-            mark(scroll)
-        }
-    }
-
-    /// The content's height as last taken in. A phone's UIKit moved the offset as
-    /// it set a new size, before the size's observer heard of it (CI run 995):
-    /// whichever observer sees a new size first takes it in, once.
-    @ObservationIgnored private var knownHeight: CGFloat?
-
-    private func sized(_ scroll: UIScrollView) {
-        let new = scroll.contentSize.height
-        let added = new - (knownHeight ?? new)
-        knownHeight = new
-        if added != 0 { laidOut(scroll, added: added) }
-    }
-
-    /// The row the reader opens or closes grows or shrinks below what shows;
-    /// they follow the newest message after it only if it still shows.
-    func holdPlace() {
-        heldUntil = .now.addingTimeInterval(1)
-        setKeepsEnd(following)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) { [weak self] in
-            if let self { self.setKeepsEnd(self.following) }
-        }
-    }
-
-    /// Scrolled to something above the end on purpose, as a search match.
-    func release() {
-        following = false
-        anchor = nil
-        movingUntil = .now.addingTimeInterval(0.6)
-    }
-
-    /// A row laid out at `frame` in the content, as SwiftUI lays it out:
-    /// scrolled up, the anchor row moving takes what shows with it.
-    func placed(_ id: String, _ frame: CGRect) {
-        reportedRows[id] = frame
-        reported()
-    }
-
-    /// A row no longer laid out; if it was the anchor, the next top row is.
-    func removed(_ id: String) {
-        guard !covered else { return }
-        reportedRows[id] = .some(nil)
-        reported()
-    }
-
-    /// The row at the top of what shows becomes the anchor, while scrolled up.
-    private func mark(_ scroll: UIScrollView) {
-        guard !following else {
-            anchor = nil
-            return
-        }
-        // Only a row that shows: one laid out below the screen is not what the reader reads.
-        let first = rows.filter { Self.shows($0.value, scroll) }.min { $0.value.minY < $1.value.minY }
-        anchor = first.map { ($0.key, $0.value.minY - scroll.contentOffset.y) }
-    }
-
-    /// Puts the anchor row back where it was on screen, within what the
-    /// content allows; while the reader scrolls only with `moving`, as the
-    /// row itself moved, not the reader.
-    private func hold(_ scroll: UIScrollView, moving: Bool = false) {
-        guard !following, !anchoring, moving || (!scroll.isDragging && !scroll.isDecelerating), let anchor,
-            let frame = rows[anchor.id]
-        else { return }
-        let top = -scroll.adjustedContentInset.top
-        let reading = scroll.isDragging || scroll.isDecelerating
-        // Pulled past the top or the end, the reader's own bounce is left alone.
-        if reading && (scroll.contentOffset.y < top || scroll.contentOffset.y > Self.end(of: scroll)) { return }
-        // Under the reader's finger, a row laid out past the end waits for the content to grow.
-        if reading && frame.minY - anchor.offset > Self.end(of: scroll) { return }
-        let target = min(max(frame.minY - anchor.offset, top), max(Self.end(of: scroll), top))
-        // UIKit rounds offsets to whole pixels: a third of a point on a phone.
-        guard abs(scroll.contentOffset.y - target) >= 0.5 else { return }
-        anchoring = true
-        defer { anchoring = false }
-        scroll.contentOffset.y = target
-    }
-
-    /// The jump button: back to the newest message from wherever the reader is.
-    /// Far up, the rows on the way and at the end lay out at estimated heights,
-    /// and the end moves as they settle: it goes there at once and holds the end
-    /// as they do. From near it, it scrolls there, to the end as it becomes.
-    func jumpToEnd() {
-        anchor = nil
-        guard let scroll = scrollView else {
-            following = true
-            return
-        }
-        let far = Self.end(of: scroll) - scroll.contentOffset.y > 2 * scroll.bounds.height
-        follow(animated: !far, settling: 1)
-    }
-
-    /// Back to the newest message, following it from now on, held there
-    /// while what is laying out settles.
-    func follow(animated: Bool = false, settling: TimeInterval = 0.5) {
-        following = true
-        guard let scroll = scrollView else { return }
-        if animated, !scroll.isDragging, Self.end(of: scroll) > -scroll.adjustedContentInset.top {
-            // Once it lands, the end as rows laid out on the way left it.
-            settlingUntil = max(settlingUntil, .now.addingTimeInterval(0.6 + settling))
-            afterLayout { [weak self, weak scroll] in
-                guard let self, let scroll, self.following, !scroll.isDragging else { return }
-                let end = Self.end(of: scroll)
-                self.animating = (end, .now.addingTimeInterval(0.6))
-                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: true)
-            }
-        } else {
-            settlingUntil = max(settlingUntil, .now.addingTimeInterval(settling))
-            keepEnd()
-        }
-    }
-
-    /// A following chat at its very end, now and again once what is laying
-    /// out with it has settled, whatever else placed it meanwhile.
-    func keepEnd() {
-        guard scrollView != nil else { return }
-        afterLayout { [weak self] in
-            guard let self, let scroll = self.scrollView else { return }
-            self.place(scroll)
-            DispatchQueue.main.async { [weak self, weak scroll] in
-                if let self, let scroll { self.place(scroll) }
-            }
-        }
-    }
-
-    /// Whether a following chat is away from its end, to be moved there.
-    private func awayFromEnd(_ scroll: UIScrollView) -> Bool {
-        let end = Self.end(of: scroll)
-        // A chat shorter than the screen rests where it is.
-        return following && !placing && !scroll.isDragging && !scroll.isDecelerating && Date.now >= heldUntil
-            && end > -scroll.adjustedContentInset.top && !Self.at(end, scroll)
-    }
-
-    /// Whether it moved a following chat to its end.
-    @discardableResult private func place(_ scroll: UIScrollView) -> Bool {
-        let end = Self.end(of: scroll)
-        guard awayFromEnd(scroll) else { return false }
-        placing = true
-        defer { placing = false }
-        if let animating, Date.now < animating.until {
-            // Rows laid out on the way moved the end: the scroll goes to where it is now.
-            guard abs(animating.end - end) >= 0.5 else { return false }
-            self.animating = (end, animating.until)
-            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: true)
-            return true
-        }
-        animating = nil
-        scroll.contentOffset.y = end
-        return true
-    }
-
-    /// Part of the row, laid out, is on screen.
-    private static func shows(_ frame: CGRect?, _ scroll: UIScrollView) -> Bool {
-        guard let frame, frame.height > 0 else { return false }
-        return frame.maxY > scroll.contentOffset.y + scroll.adjustedContentInset.top
-            && frame.minY < scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom
-    }
-
-    /// The anchor row is not laid out, or still where it was on screen: what
-    /// grew above has not moved it yet.
-    private static func unmoved(_ anchor: (id: String, offset: CGFloat), _ frame: CGRect?, _ scroll: UIScrollView) -> Bool {
-        guard let frame else { return true }
-        return abs(frame.minY - scroll.contentOffset.y - anchor.offset) < 0.5
-    }
-
-    private static func end(of scroll: UIScrollView) -> CGFloat {
-        scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
-    }
-
-    /// Within a point of it: UIKit rounds an offset to whole pixels, so one
-    /// set to a fractional end never reads back as exactly that.
-    private static func at(_ offset: CGFloat, _ scroll: UIScrollView) -> Bool {
-        abs(scroll.contentOffset.y - offset) < 1
-    }
-
-    /// As rows, bars and the screen change size a following chat stays at its
-    /// end; content laid out above while `growingAbove` leaves what shows in
-    /// place for a reader who scrolled away.
-    /// `laidOut`: the anchor row was laid out again with the change, where it lies now.
-    private func keepPlace(_ scroll: UIScrollView, added: CGFloat, laidOut: Bool = false) {
-        let end = Self.end(of: scroll)
-        let moving = scroll.isDragging || scroll.isDecelerating
-        layingOutUntil = .now.addingTimeInterval(0.3)
-        if Date.now < heldUntil {
-            // A row the reader opened grows below what shows; one they
-            // closed leaves nothing past the end.
-            if !moving && end > -scroll.adjustedContentInset.top && scroll.contentOffset.y >= end + 1 {
-                scroll.contentOffset.y = end
-            }
-            following = scroll.contentOffset.y >= end - Self.pinned
-        } else if following && !moving {
-            settlingUntil = max(settlingUntil, .now.addingTimeInterval(0.5))
-            keepEnd()
-        } else if growingAbove && added != 0, let anchor {
-            if !laidOut && Self.unmoved(anchor, rows[anchor.id], scroll) {
-                // Rows came above and the anchor is not laid out where they put it
-                // yet: everything below moved down by what they added.
-                for (id, frame) in rows { rows[id] = frame.offsetBy(dx: 0, dy: added) }
-                anchoring = true
-                scroll.contentOffset.y += added
-                anchoring = false
-            } else {
-                hold(scroll, moving: true)
-            }
-        } else if anchor != nil && !moving {
-            hold(scroll)
-        } else if growingAbove && added != 0 {
-            scroll.contentOffset.y += added
-        } else if !moving && end > -scroll.adjustedContentInset.top && scroll.contentOffset.y >= end + 1 {
-            // Nothing rests past the end once content shrinks.
-            scroll.contentOffset.y = end
-        }
-        update(scroll)
-    }
-
-    /// Something moved or laid out: once the chat rests, it is checked for a blank screen.
-    private func settled() {
-        changed = .now
-        guard verifying == nil, scrollView != nil else { return }
-        verifying = Task { @MainActor [weak self] in
-            while let self, !Task.isCancelled {
-                let left = self.changed.addingTimeInterval(Self.rest).timeIntervalSinceNow
-                if left <= 0 { break }
-                try? await Task.sleep(nanoseconds: UInt64(left * 1e9) + 1_000_000)
-            }
-            self?.verifying = nil
-            self?.verify()
-        }
-    }
-
-    /// Whether part of the screen, at rest, shows none of the rows laid out:
-    /// SwiftUI's lazy stack laid them out around an offset it was not told of,
-    /// such as one set while it laid out the content, and leaves the rest blank.
-    func blank() -> Bool {
-        guard let scroll = scrollView, !covered, !scroll.isDragging, !scroll.isDecelerating, holdsRows else { return false }
-        if let animating, Date.now < animating.until { return false }
-        // The stack laid out no row at all, as around an offset past the content
-        // when the chat shrank under it (a new turn folding the last one's responses).
-        if rows.isEmpty { return true }
-        let inset = scroll.adjustedContentInset
-        // The stack's padding and the button and spinner above its oldest row.
-        var y = max(scroll.contentOffset.y + inset.top, 0)
-        let bottom = min(scroll.contentOffset.y + scroll.bounds.height - inset.bottom, scroll.contentSize.height)
-        // Scrolled past the content's end: nothing of it shows.
-        guard bottom > y else { return true }
-        for frame in rows.values.sorted(by: { $0.minY < $1.minY }) where frame.height > 0 && frame.maxY > y && frame.minY < bottom {
-            // Day headers and interrupt marks lie between rows.
-            if frame.minY > y + Self.gap { return true }
-            y = frame.maxY
-        }
-        return y < bottom - Self.gap
-    }
-
-    /// The most that shows between rows, or at an end of the content, with no row: day
-    /// headers, the button and spinner above the oldest row, and the stack's padding.
-    static let gap: CGFloat = 160
-
-    /// A blank chat at rest shows its newest messages again, or the row the
-    /// reader was reading, through SwiftUI, which lays out the rows there.
-    func verify() {
-        guard blank() else {
-            revealing = 0
-            rebuilds = 0
-            return
-        }
-        // Scrolled up, the place is the reader's whatever the check finds: never the end and
-        // never a new list, which would also close a photo opened from one of its rows. Only
-        // the row they read, no longer laid out, is shown again. A chat with no row laid out,
-        // or scrolled past its end, shows its end as before.
-        if !following, let scroll = scrollView, !rows.isEmpty, scroll.contentOffset.y <= Self.end(of: scroll) + 1 {
-            guard revealing < 3, let id = anchor?.id, !Self.shows(rows[id], scroll) else { return }
-            revealing += 1
-            release()
-            reveal?(id)
-            recheck()
-            return
-        }
-        // Checked again until it shows rows, a reveal or rebuild moving it or not.
-        defer { if revealing < 3 || rebuilds < Self.rebuildsMost { recheck() } }
-        // Still blank after a reveal: a new list, which opens at the end.
-        if revealing > 0, rebuilds < Self.rebuildsMost, let rebuild, let scroll = scrollView {
-            guard Date.now.timeIntervalSince(rebuiltAt) >= Self.rebuildEvery else { return }
-            rebuilds += 1
-            rebuiltAt = .now
-            revealing = 0
-            Self.log.error(
-                "blank chat rebuilt (\(self.rebuilds)): offset \(scroll.contentOffset.y) size \(scroll.contentSize.height) height \(scroll.bounds.height) rows \(self.rows.count) following \(self.following)")
-            anchor = nil
-            following = true
-            rebuild()
-            return
-        }
-        guard revealing < 3 else { return }
-        revealing += 1
-        anchor = nil
-        following = true
-        settlingUntil = max(settlingUntil, .now.addingTimeInterval(0.5))
-        // Already at the end as UIKit has it: a move the stack hears of first.
-        if let scroll = scrollView {
-            placing = true
-            scroll.contentOffset.y -= 1
-            placing = false
-        }
-        reveal?(nil)
-        keepEnd()
-    }
-
-    #if DEBUG
-        /// Frames committed, and frames shown at vsync, with a following chat at rest
-        /// more than a point from its end, once it had shown its end; and the most it was away.
-        @ObservationIgnored private var framesAway = (committed: 0, shown: 0)
-        @ObservationIgnored private var mostAway: CGFloat = 0
-        @ObservationIgnored private var showedEnd = false
-        /// Frames shown with rows before the end first showed, and how the
-        /// offset, end and content height moved over the first 3 s of shown frames.
-        @ObservationIgnored private var framesBefore = 0
-        @ObservationIgnored private var trail: [String] = []
-        @ObservationIgnored private var trailFrom: Date?
-        @ObservationIgnored private var trailLast = (offset: CGFloat.nan, height: CGFloat.nan)
-        @ObservationIgnored private var frameObserver: CFRunLoopObserver?
-        @ObservationIgnored private var frameLink: CADisplayLink?
-
-        /// Whether a chat shows its frame probe (`MUX_FRAME_PROBE=1`), for the UI tests that read it.
-        static let probesFrames = ProcessInfo.processInfo.environment["MUX_FRAME_PROBE"] == "1"
-
-        var frames: String {
-            String(format: "away committed %d shown %d most %.1f before %d | ", framesAway.committed, framesAway.shown, mostAway, framesBefore)
-                + trail.joined(separator: " ")
-        }
-
-        /// Checks each frame as Core Animation commits it (after its commit observer,
-        /// order 2000000) and as the display shows it.
-        func watchFrames() {
-            guard frameObserver == nil else { return }
-            let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_100_000) {
-                [weak self] observer, _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return CFRunLoopObserverInvalidate(observer) }
-                    self.checkFrame(shown: false)
-                }
-            }
-            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-            frameObserver = observer
-            let link = CADisplayLink(target: FrameTarget(self), selector: #selector(FrameTarget.tick(_:)))
-            link.add(to: .main, forMode: .common)
-            frameLink = link
-        }
-
-        private final class FrameTarget: NSObject {
-            weak var tracker: PullTracker?
-            init(_ tracker: PullTracker) { self.tracker = tracker }
-            @objc func tick(_ link: CADisplayLink) {
-                MainActor.assumeIsolated {
-                    guard let tracker else { return link.invalidate() }
-                    tracker.checkFrame(shown: true)
-                }
-            }
-        }
-
-        private func checkFrame(shown: Bool) {
-            guard let scroll = scrollView, holdsRows, following, !scroll.isDragging, !scroll.isDecelerating,
-                Date.now >= heldUntil, scroll.window != nil
-            else { return }
-            if let animating, Date.now < animating.until { return }
-            let end = Self.end(of: scroll)
-            guard end > -scroll.adjustedContentInset.top else { return }
-            let away = abs(end - scroll.contentOffset.y)
-            if shown { traceFrame(scroll, end: end) }
-            // A point off is rounding (a committed frame once read 1.0), not a jump: those
-            // showed rows a screen or more away (#244).
-            if shown, !showedEnd, away > 1 { framesBefore += 1 }
-            if away <= 1 {
-                showedEnd = true
-                return
-            }
-            guard showedEnd else { return }
-            if shown { framesAway.shown += 1 } else { framesAway.committed += 1 }
-            mostAway = max(mostAway, away)
-        }
-
-        private func traceFrame(_ scroll: UIScrollView, end: CGFloat) {
-            let now = Date.now
-            let from = trailFrom ?? now
-            trailFrom = from
-            let at = now.timeIntervalSince(from)
-            guard at < 3, trail.count < 60 else { return }
-            let offset = scroll.contentOffset.y, height = scroll.contentSize.height
-            guard offset != trailLast.offset || height != trailLast.height else { return }
-            trailLast = (offset, height)
-            trail.append(String(format: "%.0f:%.1f/%.1f/%.0f", at * 1000, offset, end, height))
-        }
-    #endif
-
-    /// A blank chat checked once more after a while at rest.
-    private func recheck() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.rest) { [weak self] in self?.settled() }
-    }
-
-    private func update(_ scroll: UIScrollView) {
-        if let knownHeight, scroll.contentSize.height != knownHeight { return sized(scroll) }
-        settled()
-        // Moving it there reported its own update. Following, nothing rests past
-        // the end, as a scroll to an end that has since moved up would leave it.
-        let past = scroll.contentOffset.y > Self.end(of: scroll) + 1 && !scroll.isDragging && !scroll.isDecelerating
-        if (Date.now < settlingUntil || past) && awayFromEnd(scroll) {
-            afterLayout { [weak self, weak scroll] in
-                if let self, let scroll { self.place(scroll) }
-            }
-            return
-        }
-        let beyond = scroll.contentOffset.y + scroll.bounds.height - scroll.adjustedContentInset.bottom
-            - scroll.contentSize.height
-        // Only the reader's own scrolling changes what they follow.
-        if scroll.isDragging || scroll.isDecelerating { following = beyond > -Self.pinned }
-        if following {
-            anchor = nil
-        } else if !anchoring {
-            // The reader or the app moved it: hold where it went. Moved as the
-            // content lays out, it goes back.
-            let reader = scroll.isDragging || scroll.isDecelerating || Date.now < movingUntil
-            if !reader && anchor != nil && Date.now < layingOutUntil {
-                afterLayout { [weak self, weak scroll] in
-                    if let self, let scroll { self.hold(scroll) }
-                }
-            } else {
-                mark(scroll)
-            }
-        }
-        if !scroll.isDragging && !scroll.isDecelerating { resting = max(0, beyond) }
-        let pulled = max(0, beyond - resting)
-        if !scroll.isDragging {
-            fromEnd = nil
-        } else if fromEnd == nil {
-            fromEnd = beyond >= resting - 8
-        }
-        if scroll.isDragging, fromEnd == true, pulled >= distance {
-            if holding == nil {
-                holding = Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: Self.hold)
-                    guard let self, !Task.isCancelled, self.scrollView?.isDragging == true, self.pull >= self.distance
-                    else { return }
-                    self.crossed?()
-                }
-            }
-        } else {
-            holding?.cancel()
-            holding = nil
-        }
-        if pulled != pull { pull = pulled }
-        let near = beyond > -48
-        if near != nearEnd { nearEnd = near }
-        let inset = scroll.adjustedContentInset
-        let fits = scroll.contentSize.height <= scroll.bounds.height - inset.top - inset.bottom
-        let top = scroll.contentOffset.y + inset.top < scroll.bounds.height / 2 && (!following || fits)
-        if top != nearTop { nearTop = top }
     }
 }
 
@@ -2209,80 +1429,6 @@ private struct ChatHistoryRow: View {
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 44)
-    }
-}
-
-/// The open chat's scroll view, for rows the reader opens and closes.
-private struct ChatScrollKey: EnvironmentKey {
-    static let defaultValue: PullTracker? = nil
-}
-
-extension EnvironmentValues {
-    var chatScroll: PullTracker? {
-        get { self[ChatScrollKey.self] }
-        set { self[ChatScrollKey.self] = newValue }
-    }
-}
-
-extension View {
-    /// Tells the chat's tracker where this row lies in the content, so a
-    /// reader scrolled up keeps it in place as others change.
-    func chatPlace(_ id: String, _ tracker: PullTracker) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PullTracker.space)) } action: { tracker.placed(id, $0) }
-            .onDisappear { tracker.removed(id) }
-    }
-
-    /// Opens a chat at its newest message and keeps a short one at the bottom, and one
-    /// following its newest message at its end as its size changes, but never moves
-    /// someone reading earlier messages as new ones arrive.
-    @ViewBuilder func chatAnchor(keepingEnd: Bool = false) -> some View {
-        if #available(iOS 18, *) {
-            defaultScrollAnchor(.bottom, for: .initialOffset).defaultScrollAnchor(.bottom, for: .alignment)
-                .defaultScrollAnchor(keepingEnd ? .bottom : nil, for: .sizeChanges)
-        } else {
-            defaultScrollAnchor(.bottom)
-        }
-    }
-}
-
-/// Finds, from inside a ScrollView's content, the UIKit scroll view it draws with.
-struct ScrollViewProbe: UIViewRepresentable {
-    var found: (UIScrollView) -> Void
-    /// Whether it is in a window: a full-screen cover takes it out.
-    var shown: (Bool) -> Void = { _ in }
-
-    func makeUIView(context: Context) -> Probe { Probe(found: found, shown: shown) }
-    func updateUIView(_ view: Probe, context: Context) {
-        view.found = found
-        view.shown = shown
-    }
-
-    final class Probe: UIView {
-        var found: (UIScrollView) -> Void
-        var shown: (Bool) -> Void
-
-        init(found: @escaping (UIScrollView) -> Void, shown: @escaping (Bool) -> Void) {
-            self.found = found
-            self.shown = shown
-            super.init(frame: .zero)
-            isUserInteractionEnabled = false
-        }
-
-        required init?(coder: NSCoder) { nil }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            shown(window != nil)
-            guard window != nil else { return }
-            var view = superview
-            while let current = view {
-                if let scroll = current as? UIScrollView {
-                    found(scroll)
-                    return
-                }
-                view = current.superview
-            }
-        }
     }
 }
 

@@ -142,6 +142,13 @@ final class ChatFeed {
     /// The newest message, as the chat's row previews it.
     private(set) var latest: Message?
     private(set) var unread: Int
+    /// An agent's message is newer than what was read, as Mark as Read offers.
+    private(set) var markable: Bool
+    /// Its unread count and whether it can be marked read, as the home list shows them:
+    /// while a chat covers the list (`AppModel.homeCovered`), as they were when it last
+    /// showed, so the hidden list never redraws for other chats' messages.
+    private(set) var homeUnread: Int
+    private(set) var homeMarkable: Bool
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
@@ -191,7 +198,11 @@ final class ChatFeed {
         let summary = ChatSummary(state, topic: id)
         (topic, tools, subagents) = Self.split(summary.topic)
         latest = summary.latest
+        let marks = state.unreadUpto(id) != nil
         unread = summary.unread
+        markable = marks
+        homeUnread = summary.unread
+        homeMarkable = marks
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
@@ -200,7 +211,7 @@ final class ChatFeed {
     /// Takes this chat's part of `state`, setting only what changed, so views
     /// of other chats, and readers of other fields, stay as they are.
     /// `messages` says the engine changed this chat's messages.
-    func update(_ state: ChatState, messages changed: Bool) {
+    func update(_ state: ChatState, messages changed: Bool, home: Bool = true) {
         // The engine says it changed: no list compare, which costs as much as the chat is long.
         if changed {
             messages = state.messages[ChatState.key(id)] ?? []
@@ -215,10 +226,19 @@ final class ChatFeed {
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }
         if unread != summary.unread { unread = summary.unread }
+        let marks = state.unreadUpto(id) != nil
+        if markable != marks { markable = marks }
+        if home { showHome() }
         if queue != summary.queue { queue = summary.queue }
         if dropped != summary.dropped { dropped = summary.dropped }
         let plan = id.flatMap { state.progress[$0] }
         if progress != plan { progress = plan }
+    }
+
+    /// The home list shows this chat as it now is.
+    func showHome() {
+        if homeUnread != unread { homeUnread = unread }
+        if homeMarkable != markable { homeMarkable = markable }
     }
 }
 
@@ -325,7 +345,49 @@ final class AppModel {
 
     /// What the chat lists show, set only when it changes: not as an agent's
     /// reply streams or its tool calls change.
-    private(set) var listing = Listing()
+    private(set) var listing = Listing() {
+        didSet { lateListing = nil }
+    }
+    /// A listing that differs from the one shown only in when chats were last active,
+    /// as with every new message: shown at most once a second, and not while a chat
+    /// covers the home list (`homeCovered`), which alone orders chats by it.
+    @ObservationIgnored private var lateListing: Listing?
+    @ObservationIgnored private var lateListingTask: Task<Void, Never>?
+    @ObservationIgnored private var listingShown = Date.distantPast
+    static let activityEvery: TimeInterval = 1
+    /// A chat covers the home list, as on a phone: it shows nothing until it shows again.
+    @ObservationIgnored var homeCovered = false {
+        didSet {
+            guard oldValue && !homeCovered else { return }
+            showLateListing()
+            for feed in feeds.values { feed.showHome() }
+        }
+    }
+
+    private func show(_ next: Listing) {
+        if next.differsOnlyInActivity(from: listing) {
+            lateListing = next
+            guard !homeCovered else { return }
+            let wait = listingShown.addingTimeInterval(Self.activityEvery).timeIntervalSinceNow
+            if wait <= 0 { return showLateListing() }
+            guard lateListingTask == nil else { return }
+            lateListingTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+                self?.lateListingTask = nil
+                if self?.homeCovered == false { self?.showLateListing() }
+            }
+            return
+        }
+        if !history.isEmpty && next.historyMoved(since: listing) { historySoon() }
+        listing = next
+        listingShown = .now
+    }
+
+    private func showLateListing() {
+        guard let late = lateListing else { return }
+        listing = late
+        listingShown = .now
+    }
     /// The first full state has arrived from Vendetta, now or on an earlier launch.
     private(set) var synced = false
     /// Each chat's part of the state, by chat key.
@@ -871,15 +933,12 @@ final class AppModel {
         if feeds[ChatState.rootKey] == nil { feeds[ChatState.rootKey] = ChatFeed(topic: nil, state: chat) }
         let every = changes.queues || changes.dropped
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
-            feed.update(chat, messages: changes.chats.contains(key))
+            feed.update(chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id))
         }
         if !changes.topics.isEmpty || changes.groups || changes.list { covers = [:] }
         if changed {
             let next = stays ? listing : Listing(chat, list: heldList)
-            if next != listing {
-                if !history.isEmpty && next.historyMoved(since: listing) { historySoon() }
-                listing = next
-            }
+            if next != listing { show(next) } else if !stays { lateListing = nil }
             let directId = endpoints?.direct()?.id
             if directId == nil { rememberFleetWorkers(chat.topics.values) }
             let resolve = { [fleetWorkers] (topic: Topic) in Self.worker(of: topic, direct: directId, fleet: fleetWorkers) }
@@ -2411,13 +2470,15 @@ final class AppModel {
     /// Whether Mark as Read for these would mark anything.
     func hasUnread(chats: [String] = [], projects: [String] = []) -> Bool {
         // A chat with no team covers itself: no need to ask the kit.
-        if projects.isEmpty && chats.allSatisfy({ state.topics[$0]?.manager != true }) {
-            return chats.contains { state.unreadUpto($0) != nil }
+        // Read from the chats' feeds and the listing, not the state: a row asking this
+        // redraws for its own chat's messages, not for every chat's.
+        if projects.isEmpty && chats.allSatisfy({ listing.topics[$0]?.manager != true }) {
+            return chats.contains { feed($0).homeMarkable }
         }
         let key = chats.joined(separator: "\u{1}") + "\u{2}" + projects.joined(separator: "\u{1}")
-        let covered = covers[key] ?? state.readCovers(chats: chats, projects: projects)
+        let covered = covers[key] ?? chat.readCovers(chats: chats, projects: projects)
         covers[key] = covered
-        return covered.contains { state.unreadUpto($0) != nil }
+        return covered.contains { feed($0).homeMarkable }
     }
 
     /// Mark as Read for chats, managers, projects, or a selection: every chat
@@ -2429,7 +2490,9 @@ final class AppModel {
     }
 
     /// How many chats have anything unread: what Mark all as read would mark.
-    var unreadChats: Int { state.topics.keys.reduce(0) { $0 + (state.unreadUpto($1) == nil ? 0 : 1) } }
+    /// Chats with anything to mark read, as the home list shows them: from the chats'
+    /// feeds, not the state, so the home screen redraws only as one of them changes.
+    var unreadChats: Int { listing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
 
     /// Mark all as read: every chat with anything unread, teams and shared
     /// chats included, as `ChatState.readAll` lists them, in one `read`.

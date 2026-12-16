@@ -38,6 +38,14 @@ public struct Listing: Equatable, Sendable {
             && a.transcription == b.transcription && a.admin == b.admin && a.list == b.list && a.pins == b.pins
     }
 
+    /// Whether this listing differs from `other` only in when chats were last active,
+    /// as with every new message: the lists' order of history moves, nothing else.
+    public func differsOnlyInActivity(from other: Listing) -> Bool {
+        activity != other.activity && topics == other.topics && groups == other.groups
+            && unreadExited == other.unreadExited && personalHub == other.personalHub
+            && transcription == other.transcription && admin == other.admin && list == other.list && pins == other.pins
+    }
+
     public init(_ state: ChatState, list held: KitChatList? = nil) {
         topics = state.topics.mapValues(Self.listed)
         groups = state.groups

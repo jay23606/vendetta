@@ -26,6 +26,9 @@ struct MessageRow: View, Equatable {
     var shared: WireSharedFrom? = nil
     /// Its chat is read-only, its worker out of reach: no answers to questions or approvals.
     var readOnly = false
+    /// Read aloud now, as the chat passes it: read here, every row would redraw as
+    /// the speaker moves on. Nil reads it from the model.
+    var speaking: Bool? = nil
 
     /// Whether its question's or approval's buttons show.
     private var buttons: Bool { !readOnly && message.showsButtons(shared: shared) }
@@ -40,6 +43,7 @@ struct MessageRow: View, Equatable {
             && lhs.running == rhs.running && lhs.lastInRun == rhs.lastInRun
             && (lhs.toggle == nil) == (rhs.toggle == nil) && lhs.thread == rhs.thread && lhs.place == rhs.place
             && lhs.collapsed == rhs.collapsed && lhs.shared == rhs.shared && lhs.readOnly == rhs.readOnly
+            && lhs.speaking == rhs.speaking
     }
 
     /// The card a message from someone else draws as, before any by its kind.
@@ -118,7 +122,7 @@ struct MessageRow: View, Equatable {
             if !owner {
                 // Beside the message being read aloud: a spinner while its
                 // voice is prepared, then a live waveform.
-                if model.speaker.isSpeaking(message.id) {
+                if speaking ?? model.speaker.isSpeaking(message.id) {
                     Group {
                         if model.speaker.loading {
                             ProgressView().controlSize(.small)

@@ -372,7 +372,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(running.latest, summary.latest)
         XCTAssertEqual(running.topic?.id, summary.topic?.id)
         XCTAssertEqual(running.unread, summary.unread)
-        XCTAssertEqual(model.listing, Listing(model.state))
+        // New messages move the list's order within a second (`AppModel.activityEvery`).
+        let listed = await wait { model.listing == Listing(model.state) }
+        XCTAssertTrue(listed)
         final class Changed: @unchecked Sendable { var names: Set<String> = [] }
         let changed = Changed()
         func watch(_ name: String, _ read: @escaping () -> Void) {
@@ -423,6 +425,66 @@ final class AppModelTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// New messages in other chats only move when chats were last active: covered by a
+    /// chat, as on a phone, the home list never redraws for them, and shows them once it
+    /// shows again; showing, it redraws for a burst of them at most once a second.
+    func testNewMessagesElsewhereRedrawTheHomeListOnlyWhenItShows() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        _ = await wait { model.people != nil && model.shares != nil }
+        _ = await model.request("people", "list")
+        func arrive(_ topic: String, _ n: Int) {
+            guard let socket = MockSocket.live else { return XCTFail("no connection") }
+            socket.event([
+                "type": "message",
+                "message": [
+                    "id": .string(socket.next()), "topic": .string(topic), "from": "agent", "ts": socket.now(),
+                    "kind": "text", "format": "plain", "text": .string("Update \(n)"),
+                ],
+            ])
+        }
+        model.homeCovered = true
+        let list = Redraws { _ = model.listing.tree() }
+        // A row and the home screen's Mark All Read, as they read their chats' feeds.
+        let rows = Redraws {
+            _ = model.feed("t-coach").homeUnread
+            _ = model.hasUnread(chats: ["t-audit"])
+            _ = model.unreadChats
+        }
+        let before = model.listing
+        for n in 0..<6 {
+            arrive(n % 2 == 0 ? "t-audit" : "t-coach", n)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        let arrived = await wait { model.state.messages["t-coach"]?.last?.text == "Update 5" }
+        XCTAssertTrue(arrived)
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(list.count, 0, "covered, the list never redraws for new messages")
+        XCTAssertEqual(rows.count, 0, "covered, its rows never redraw for new messages")
+        XCTAssertGreaterThan(model.feed("t-coach").unread, model.feed("t-coach").homeUnread)
+        XCTAssertEqual(model.listing, before)
+        model.homeCovered = false
+        let redrawn = await wait(5) { list.count == 1 }
+        XCTAssertTrue(redrawn)
+        XCTAssertEqual(model.listing, Listing(model.state), "shown again, it holds every new message")
+        XCTAssertEqual(model.feed("t-coach").homeUnread, model.feed("t-coach").unread)
+        XCTAssertTrue(model.hasUnread(chats: ["t-audit"]))
+        XCTAssertGreaterThan(rows.count, 0)
+        // Showing: a burst within a second redraws it at most twice, and it ends current.
+        let shown = list.count
+        for n in 6..<16 {
+            arrive("t-audit", n)
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let burst = await wait { model.state.messages["t-audit"]?.last?.text == "Update 15" }
+        XCTAssertTrue(burst)
+        try? await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertLessThanOrEqual(list.count - shown, 2)
+        XCTAssertGreaterThanOrEqual(list.count - shown, 1)
+        XCTAssertEqual(model.listing, Listing(model.state))
     }
 
     /// A working agent's turn redraws its own chat and row, not the chat
@@ -493,7 +555,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(running.tools, topic?.tools)
         topic?.tools = []
         XCTAssertEqual(running.topic, topic)
-        XCTAssertEqual(model.listing, Listing(model.state))
+        let listed = await wait { model.listing == Listing(model.state) }
+        XCTAssertTrue(listed, "the list's order catches up within a second")
     }
 
     /// Keeping a chat or a history entry goes through the worker; the chat's

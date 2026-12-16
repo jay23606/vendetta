@@ -124,6 +124,9 @@ struct TopicListView: View {
 
     var body: some View {
         framed
+        // Covered by a chat, as on a phone, it waits for when chats were last active.
+        .onAppear { model.homeCovered = false }
+        .onDisappear { model.homeCovered = true }
         .onChange(of: pops, initial: true) { _, popping in
             // Text a filter in place left behind goes as its list does.
             if popping && !query.isEmpty { query = "" }
@@ -490,40 +493,10 @@ struct TopicListView: View {
         .contextMenu { projectMenu(section.title, group: section.id) }
     }
 
-    /// A project's actions, from its label's `···` and its long press.
-    @ViewBuilder
+    /// A project's actions, from its label's `···` and its long press: a view of their
+    /// own, as whether the project has unread chats changes with any new message.
     private func projectMenu(_ project: String, group: String) -> some View {
-        Button { model.show(.project(project)) } label: {
-            Label("Open Project", systemImage: "folder")
-        }
-        if model.hasUnread(projects: [project]) {
-            Button { model.markRead(projects: [project]) } label: {
-                Label("Mark as Read", systemImage: "envelope.open")
-            }
-            .accessibilityIdentifier("project-read")
-        }
-        if !model.simple {
-            Button {
-                Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
-            } label: {
-                model.pins.pinned(project: project)
-                    ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
-            }
-        }
-        if model.startsAgents(in: project) {
-            Button { newAgent = .init(project: project, here: true) } label: {
-                Label("New Agent Here", systemImage: "plus.bubble")
-            }
-        }
-        if model.listing.personalHub && !model.simple {
-            Button { model.show(.projectTasks(project)) } label: {
-                Label("Project Tasks", systemImage: "checklist")
-            }
-        }
-        // A shared project's, named with its sharer's person once the share says who.
-        if let target = model.colorTarget(project, group: group) {
-            ProjectColorMenu(project: target.project, person: target.person)
-        }
+        ProjectMenu(project: project, group: group) { newAgent = .init(project: project, here: true) }
     }
 
     private func chatRow(
@@ -618,6 +591,48 @@ struct TopicListView: View {
 
 /// What tapping a project's header in the list does: it opens the project and shows its rows;
 /// on the project already open (beside the list, in the sidebar), it hides them instead.
+/// A project's actions, from its header's `···` and its long press.
+struct ProjectMenu: View {
+    @Environment(AppModel.self) private var model
+    let project: String
+    let group: String
+    let newAgentHere: () -> Void
+
+    var body: some View {
+        Button { model.show(.project(project)) } label: {
+            Label("Open Project", systemImage: "folder")
+        }
+        if model.hasUnread(projects: [project]) {
+            Button { model.markRead(projects: [project]) } label: {
+                Label("Mark as Read", systemImage: "envelope.open")
+            }
+            .accessibilityIdentifier("project-read")
+        }
+        if !model.simple {
+            Button {
+                Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
+            } label: {
+                model.pins.pinned(project: project)
+                    ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
+            }
+        }
+        if model.startsAgents(in: project) {
+            Button { newAgentHere() } label: {
+                Label("New Agent Here", systemImage: "plus.bubble")
+            }
+        }
+        if model.listing.personalHub && !model.simple {
+            Button { model.show(.projectTasks(project)) } label: {
+                Label("Project Tasks", systemImage: "checklist")
+            }
+        }
+        // A shared project's, named with its sharer's person once the share says who.
+        if let target = model.colorTarget(project, group: group) {
+            ProjectColorMenu(project: target.project, person: target.person)
+        }
+    }
+}
+
 struct ProjectHeaderTap: Equatable {
     /// Whether the tap opens the project.
     var opens: Bool
@@ -1458,7 +1473,7 @@ struct ChatActions: ViewModifier {
     private func row(_ content: Content) -> some View {
         return content
             .swipeActions(edge: .leading) {
-                if model.feed(topic.id).unread > 0 {
+                if model.feed(topic.id).homeUnread > 0 {
                     Button {
                         model.markRead(topic.id)
                     } label: {
@@ -2174,7 +2189,7 @@ struct TopicRow: View {
 
     var body: some View {
         // Its chat's feed: the row redraws when its chat changes, not when any does.
-        let unread = model.feed(topic.id).unread
+        let unread = model.feed(topic.id).homeUnread
         let shrunk = model.rowDrag?.shown == true
         HStack(alignment: .center, spacing: shrunk ? 8 : 12) {
             AgentMark(

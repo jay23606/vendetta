@@ -617,7 +617,7 @@ final class VendettaUITests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5)
     }
 
-    /// The chat's frame probe (`PullTracker.frames`): "away committed N shown M most X".
+    /// The chat's frame probe (`PerfProbe.frames`): "away committed N shown M most X".
     func framesAway(_ app: XCUIApplication) -> (committed: Int, shown: Int, label: String) {
         let probe = app.staticTexts["chat-frames"]
         XCTAssertTrue(probe.waitForExistence(timeout: 5), "the chat's frame probe")
