@@ -383,11 +383,14 @@ mod tests {
     use super::*;
     use serde::Deserialize;
 
+    /// A server and a code.
+    type Found = Option<(String, String)>;
+
     #[derive(Deserialize)]
     struct Fixture {
         servers: Vec<(String, bool, Option<String>)>,
-        links: Vec<(String, Option<(String, String)>)>,
-        entered: Vec<(String, String, Option<String>, Option<(String, String)>)>,
+        links: Vec<(String, Found)>,
+        entered: Vec<(String, String, Option<String>, Found)>,
         refusals: Vec<(String, bool, String)>,
     }
 
@@ -395,7 +398,7 @@ mod tests {
         serde_json::from_str(include_str!("../../../fixtures/kit/link.json")).unwrap()
     }
 
-    fn pair(found: Option<Pairing>) -> Option<(String, String)> {
+    fn pair(found: Option<Pairing>) -> Found {
         found.map(|p| (p.url, p.code))
     }
 
