@@ -1,8 +1,8 @@
 import Foundation
 
 // Plugin UI (docs/dev/plugin-ui.md): the slots' contributions, plugin pages as
-// keyed nodes, their patches and filters (through the kit's `ui` module), and
-// what the renderer needs to know about each kind, route, and icon.
+// keyed nodes, their patches, filters, and layout, and each node read for
+// drawing, all by the kit's `ui` module; the views only draw what it read.
 
 /// What a click does.
 public enum UiOn: Equatable, Hashable, Sendable {
@@ -16,18 +16,6 @@ public enum UiOn: Equatable, Hashable, Sendable {
     /// Text for the device's clipboard, at most `copyMax` bytes.
     case copy(String)
 
-    /// The longest web link an `on` may open.
-    public static let urlMax = 2000
-    /// The most a `copy` puts on the clipboard, in UTF-8 bytes.
-    public static let copyMax = 4096
-
-    /// Whether a page may open this web link: https, at most `urlMax` characters.
-    public static func webURL(_ value: String) -> Bool {
-        guard value.count <= urlMax, let url = URL(string: value), url.scheme?.lowercased() == "https", url.host != nil
-        else { return false }
-        return true
-    }
-
     /// A chat's composer after a `forward`'s draft joined it: the draft
     /// alone in an empty one, else after what was there, a blank line apart.
     public static func forwarded(_ draft: String, after existing: String) -> String {
@@ -36,48 +24,26 @@ public enum UiOn: Equatable, Hashable, Sendable {
         return kept.isEmpty ? draft : kept + "\n\n" + draft
     }
 
-    /// The app pages a `navigate` names.
-    public static let routes: Set<String> = [
-        "chat", "terminal", "new_agent", "forward", "schedules", "schedule", "tasks", "task", "project", "settings", "home",
-        "page_view", "plugin_page",
-    ]
-
-    /// A click this app can follow; nil for an unknown kind or route.
+    /// A click this app can follow, read by the kit; nil for an unknown kind
+    /// or route, or a route missing what it needs.
     public init?(_ json: JSON) {
-        if let page = json["page"].string {
-            self = .page(page)
-        } else if case .object(let fields) = json, let url = fields["url"] {
-            guard let link = url.string, Self.webURL(link) else { return nil }
-            self = .url(link)
-        } else if case .object(let fields) = json, let copy = fields["copy"] {
-            guard let text = copy.string, !text.isEmpty, text.utf8.count <= Self.copyMax else { return nil }
-            self = .copy(text)
-        } else if let action = json["action"].string {
-            self = .action(action)
-        } else if case .object(let facets) = json["filter"] {
-            self = .filter(facets.mapValues { ($0.array ?? []).compactMap(\.string) })
-        } else if case .object(let navigate) = json["navigate"], navigate.count == 1, let (name, args) = navigate.first,
-            Self.routes.contains(name)
-        {
-            var fields: [String: String] = [:]
-            if case .object(let object) = args {
-                for (key, value) in object { if let text = value.string { fields[key] = text } }
-            }
-            // A forward carries the words it puts in the chat the owner picks.
-            if name == "forward", fields["draft"]?.isEmpty ?? true { return nil }
-            // A chat or terminal names its topic: one messaging left unnamed (a
-            // chat not this person's, or not yet known) is no click.
-            if name == "chat" || name == "terminal", fields["topic"]?.isEmpty ?? true { return nil }
-            // Another plugin's page names both.
-            if name == "plugin_page", fields["plugin"]?.isEmpty ?? true || fields["page"]?.isEmpty ?? true { return nil }
-            // A page_view's page is read by the kit; its preview is no text.
-            if name == "page_view" {
-                guard let view = PageView(route: json["navigate"]) else { return nil }
-                fields = view.fields
-            }
-            self = .navigate(name, fields)
-        } else {
-            return nil
+        guard !json.isNull, let read = try? JSON.parse(uiOn(onValue: json.serialized())) else { return nil }
+        self.init(kit: read)
+    }
+
+    /// A click as the kit wrote it.
+    public init?(kit json: JSON) {
+        guard case .object(let fields) = json, let (kind, value) = fields.first else { return nil }
+        switch kind {
+        case "page": guard let page = value.string else { return nil }; self = .page(page)
+        case "action": guard let action = value.string else { return nil }; self = .action(action)
+        case "url": guard let url = value.string else { return nil }; self = .url(url)
+        case "copy": guard let text = value.string else { return nil }; self = .copy(text)
+        case "filter": self = .filter((value.object ?? [:]).mapValues { ($0.array ?? []).compactMap(\.string) })
+        case "navigate":
+            guard let (route, args) = value.object?.first else { return nil }
+            self = .navigate(route, (args.object ?? [:]).compactMapValues(\.string))
+        default: return nil
         }
     }
 }
@@ -119,17 +85,17 @@ public struct UiContribution: Equatable, Hashable, Sendable, Identifiable {
         self.on = on
     }
 
-    /// The contributions of a `ui` frame this app can draw.
+    /// The contributions of a `ui` frame this app can draw, read by the kit.
     public static func parse(_ value: JSON) -> [UiContribution] {
-        (value.array ?? []).compactMap { item in
+        let read = (try? JSON.parse(uiContributions(list: value.serialized()))) ?? .null
+        return (read.array ?? []).compactMap { item in
             guard let plugin = item["plugin"].string, let name = item["id"].string, let slot = item["slot"].string,
-                let label = item["label"].string, let on = UiOn(item["on"])
+                let label = item["label"].string, let on = UiOn(kit: item["on"])
             else { return nil }
             return UiContribution(
                 plugin: plugin, name: name, slot: slot, label: label, symbol: item["icon"]["symbol"].string,
-                image: item["icon"]["image"].string, badge: max(0, item["badge"].int ?? 0), status: UiStatus(item["status"]),
-                home: item["home"].bool ?? false,
-                order: item["order"].number ?? 0, live: item["when"]["live"].bool, on: on)
+                image: item["icon"]["image"].string, badge: item["badge"].int ?? 0, status: UiStatus(kit: item["status"]),
+                home: item["home"] == true, order: item["order"].number ?? 0, live: item["live"].bool, on: on)
         }
     }
 
@@ -207,9 +173,12 @@ public struct UiFilter: Codable, Equatable, Hashable, Sendable {
     public var narrows: Bool { picks || !query.trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
-/// What a filter hides on a page, each counting layout's visible children,
-/// and each `agent` with a `team`'s tree.
-public struct UiVisible: Equatable, Sendable {
+/// A page as it draws through a filter at a width, laid out by the kit once
+/// per page, filter, and width: what the filter hides, each counting layout's
+/// visible children, each `agent` with a `team`'s tree, which nodes do not
+/// show, which shown ones draw nothing, the first header, lanes, and filter
+/// bar, and whether the page needs a newer app.
+public struct UiLayout: Equatable, Sendable {
     /// An agent's team as its disclosure shows it: its members at any depth,
     /// each once, how many of them work, and whether one passes the filter.
     public struct Tree: Equatable, Sendable {
@@ -224,15 +193,47 @@ public struct UiVisible: Equatable, Sendable {
         }
     }
 
-    public var hidden: Set<String>
-    public var counts: [String: Int]
-    public var trees: [String: Tree]
+    public var hidden: Set<String> = []
+    public var counts: [String: Int] = [:]
+    public var trees: [String: Tree] = [:]
+    /// Nodes that do not show here: unknown, out of this width, filtered
+    /// out, or a `back` button (the navigation's own back is that).
+    public var unshown: Set<String> = []
+    /// Shown grids and sections none of whose children draws.
+    public var blank: Set<String> = []
+    public var header: String?
+    public var lanes: String?
+    public var filterBar: String?
+    public var needsUpdate = false
 
-    public init(hidden: Set<String> = [], counts: [String: Int] = [:], trees: [String: Tree] = [:]) {
-        self.hidden = hidden
-        self.counts = counts
-        self.trees = trees
+    public init() {}
+
+    init(kit read: JSON) {
+        hidden = Set((read["hidden"].array ?? []).compactMap(\.string))
+        unshown = Set((read["unshown"].array ?? []).compactMap(\.string))
+        blank = Set((read["blank"].array ?? []).compactMap(\.string))
+        for (key, value) in read["counts"].object ?? [:] { counts[key] = value.int ?? 0 }
+        for (key, tree) in read["trees"].object ?? [:] {
+            trees[key] = Tree(members: tree["members"].int ?? 0, working: tree["working"].int ?? 0, shown: tree["shown"] == true)
+        }
+        header = read["header"].string
+        lanes = read["lanes"].string
+        filterBar = read["filter_bar"].string
+        needsUpdate = read["needs_update"] == true
     }
+}
+
+/// A page's layout at both widths, for one filter.
+public struct UiLayouts: Equatable, Sendable {
+    public var wide: UiLayout
+    public var narrow: UiLayout
+
+    public init(wide: UiLayout = UiLayout(), narrow: UiLayout = UiLayout()) {
+        self.wide = wide
+        self.narrow = narrow
+    }
+
+    public func at(wide: Bool) -> UiLayout { wide ? self.wide : narrow }
 }
 
 /// A plugin page: its title, its root's key, and every node by key.
@@ -243,13 +244,8 @@ public struct UiPage: Equatable, Sendable {
     public var nodes: [String: JSON]
     /// Each `agent` node's agent, read once when it arrives.
     public private(set) var agents: [String: WireOverviewAgent]
-
-    /// Every kind this app draws; any other is skipped with its subtree.
-    public static let kinds: Set<String> = [
-        "stack", "lanes", "lane", "list", "grid", "sections", "section", "tabs", "tab", "header", "text", "badge", "button",
-        "row", "notice", "filter_bar", "empty", "agent", "usage", "toggle_row",
-        "segmented", "picker", "file_tree", "diff_file", "diff_hunk", "thread", "page_preview", "meter", "sparkline", "table",
-    ]
+    /// Each node read by the kit for drawing, once when it arrives.
+    public private(set) var reads: [String: UiRead]
 
     public init(rev: UInt64, title: String, root: String, nodes: [String: JSON]) {
         self.rev = rev
@@ -257,7 +253,9 @@ public struct UiPage: Equatable, Sendable {
         self.root = root
         self.nodes = nodes
         agents = [:]
+        reads = [:]
         for (key, node) in nodes { read(key, node) }
+        reads = UiRead.all(nodes)
     }
 
     private mutating func read(_ key: String, _ node: JSON?) {
@@ -267,6 +265,9 @@ public struct UiPage: Equatable, Sendable {
             agents[key] = nil
         }
     }
+
+    /// A node as the kit read it for drawing; nothing drawn for a key the page lacks.
+    public func read(_ key: String) -> UiRead { reads[key] ?? UiRead() }
 
     /// A page as `ui_page` sends it; nil when it does not read.
     public static func parse(_ frame: JSON) -> UiPage? {
@@ -301,89 +302,50 @@ public struct UiPage: Equatable, Sendable {
             for key in set.keys {
                 next.nodes[key] = touched[key]
                 next.read(key, touched[key])
+                next.reads[key] = nil
             }
+            var changed: [String: JSON] = [:]
+            for key in set.keys { if let node = touched[key] { changed[key] = node } }
+            next.reads.merge(UiRead.all(changed)) { $1 }
         }
         return next
     }
 
-    /// What the kit's filter reads of the page: each node's facets and search
-    /// texts, and the children of those that count them. A hunk's lines and a
-    /// tree's entries stay here, so a big page is not copied through it.
-    var filtered: JSON {
+    /// What the kit's layout reads of the page: what decides whether each node
+    /// draws and passes the filter. A hunk's lines and a tree's entries stay
+    /// here, so a big page is not copied through it.
+    var laidOut: JSON {
         var kept: [String: JSON] = [:]
         for (key, node) in nodes {
-            var fields: [String: JSON] = ["kind": node["kind"]]
-            if !node["facets"].isNull { fields["facets"] = node["facets"] }
-            if !node["only"].isNull { fields["only"] = node["only"] }
-            if !node["search"].isNull { fields["search"] = node["search"] }
+            var fields: [String: JSON] = [:]
+            for field in ["kind", "on", "show", "back", "subtitle", "required", "children", "footer", "trailing", "facets", "only", "search", "count"]
+            where !node[field].isNull {
+                fields[field] = node[field]
+            }
             // A team's tree counts its members' states.
             if node["kind"] == "agent" {
                 if !node["team"].isNull { fields["team"] = node["team"] }
                 fields["agent"] = ["state": node["agent"]["state"]]
-            }
-            if !node["count"].isNull {
-                fields["count"] = node["count"]
-                fields["children"] = node["children"]
             }
             kept[key] = .object(fields)
         }
         return ["rev": .number(Double(rev)), "title": .string(title), "root": .string(root), "nodes": .object(kept)]
     }
 
-    /// What `filter` hides, from the kit.
-    public func visible(_ filter: UiFilter) -> UiVisible {
-        // Nodes shown only for some picks, and teams' trees, need the kit even with nothing picked.
-        guard filter.narrows || nodes.values.contains(where: { $0["count"] == "visible" || !$0["only"].isNull || !$0["team"].isNull })
-        else { return UiVisible() }
+    /// The page laid out by the kit through `filter`, at both widths. Worked
+    /// out when the page or filter changes, never as a view draws.
+    public func layouts(_ filter: UiFilter) -> UiLayouts {
+        let page = laidOut.serialized()
         let filterJSON = (try? JSONEncoder().encode(filter)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        let read = (try? JSON.parse(uiVisible(page: filtered.serialized(), filter: filterJSON))) ?? .null
-        var counts: [String: Int] = [:]
-        if case .object(let object) = read["counts"] {
-            for (key, value) in object { counts[key] = value.int ?? 0 }
+        func at(_ wide: Bool) -> UiLayout {
+            UiLayout(kit: (try? JSON.parse(uiLayout(page: page, filter: filterJSON, wide: wide, ownBack: true))) ?? .null)
         }
-        var trees: [String: UiVisible.Tree] = [:]
-        if case .object(let object) = read["trees"] {
-            for (key, tree) in object {
-                trees[key] = UiVisible.Tree(members: tree["members"].int ?? 0, working: tree["working"].int ?? 0, shown: tree["shown"] == true)
-            }
-        }
-        return UiVisible(hidden: Set((read["hidden"].array ?? []).compactMap(\.string)), counts: counts, trees: trees)
-    }
-
-    /// A node this app draws: its kind known and its click one it can follow.
-    public static func drawable(_ node: JSON) -> Bool {
-        guard let kind = node["kind"].string, kinds.contains(kind) else { return false }
-        return node["on"].isNull || UiOn(node["on"]) != nil
+        return UiLayouts(wide: at(true), narrow: at(false))
     }
 
     /// The keys a layout names in `field` that exist, in order.
     public func keys(_ node: JSON, _ field: String = "children") -> [String] {
         (node[field].array ?? []).compactMap(\.string).filter { nodes[$0] != nil }
-    }
-
-    /// Whether the page needs a newer app: a node reached from the root that
-    /// this app skips and is marked `required`.
-    public var needsUpdate: Bool {
-        var seen: Set<String> = []
-        func walk(_ key: String) -> Bool {
-            guard seen.insert(key).inserted, let node = nodes[key] else { return false }
-            guard Self.drawable(node) else { return node["required"] == true }
-            return (keys(node) + keys(node, "footer") + keys(node, "trailing")).contains(where: walk)
-        }
-        return walk(root)
-    }
-
-    /// The first node of a kind reached from the root.
-    public func first(_ kind: String) -> (key: String, node: JSON)? {
-        var seen: Set<String> = []
-        var queue = [root]
-        while !queue.isEmpty {
-            let key = queue.removeFirst()
-            guard seen.insert(key).inserted, let node = nodes[key] else { continue }
-            if node["kind"].string == kind { return (key, node) }
-            queue += keys(node) + keys(node, "footer") + keys(node, "trailing")
-        }
-        return nil
     }
 }
 
@@ -436,46 +398,39 @@ public struct UiIcon: Equatable, Hashable, Sendable {
 
 // MARK: Asks
 
-/// A dialog asked before a node's or action's `on` runs: its text, a note in
-/// small type, Cancel, and each choice. A choice runs its own `on` (a
-/// `ui_action` with `choice`); one without `on` just closes.
+/// A dialog asked before a node's or action's `on` runs, read by the kit:
+/// its text, a note in small type, Cancel, and each choice. A choice runs
+/// its own `on` (a `ui_action` with `choice`); one without `on` just closes.
 public struct UiAsk: Equatable, Sendable {
     public struct Choice: Equatable, Sendable, Identifiable {
         /// Its place in `choices`, which `ui_action`'s `choice` names.
         public var index: Int
         public var label: String
         public var style: String?
+        public var destructive: Bool
         /// Nil: it closes the dialog.
         public var on: UiOn?
         public var id: Int { index }
-        public var destructive: Bool { style == "destructive" || style == "danger" }
     }
 
-    /// A one-line text field above the choices, (`kind: "multiline"`) text
-    /// with its newlines, or (`kind: "toggle"`) a switch; what was typed, and
-    /// each switch's `"true"` or `"false"`, goes back as `context.fields {id: text}`.
+    /// A one-line text field above the choices, (`multiline`) text with its
+    /// newlines, or (`toggle`) a switch; what was typed, and each switch's
+    /// `"true"` or `"false"`, goes back as `context.fields {id: text}`.
     public struct Field: Equatable, Sendable, Identifiable {
         public var id: String
         public var label: String
         public var placeholder: String?
-        /// A switch rather than a text field.
-        public var toggle: Bool = false
+        public var toggle: Bool
         /// A switch's starting position.
-        public var value: Bool = false
-        /// Text over several lines rather than one.
-        public var multiline: Bool = false
+        public var value: Bool
+        public var multiline: Bool
         /// The text a field starts with.
-        public var text: String = ""
-
-        /// The most this field takes.
-        public var max: Int { multiline ? UiAsk.multilineMax : UiAsk.fieldMax }
+        public var text: String
+        /// The most this field takes, in Unicode scalars.
+        public var max: Int
+        /// The field as the kit wrote it, which `context` hands back.
+        var kit: JSON
     }
-
-    /// The most fields an ask has, and the most a field takes, or a multiline
-    /// one, as messaging bounds them (in Unicode scalars).
-    public static let maxFields = 4
-    public static let fieldMax = 2000
-    public static let multilineMax = 16384
 
     public var title: String
     public var text: String
@@ -485,139 +440,185 @@ public struct UiAsk: Equatable, Sendable {
     public var fields: [Field]
     /// A field of a kind this app does not know: the ask shows its words and
     /// Cancel alone, so no choice sends what it could not show.
-    public var unknown = false
-
+    public var unknown: Bool
     /// What the dialog says beneath its title: the text, then the note.
-    public var message: String {
-        [text, note ?? "", unknown ? "Update the app to answer this." : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    public var message: String
+
+    /// A node's or action's `ask`, read by the kit; nil without one.
+    public init?(_ json: JSON) {
+        guard json.object != nil, let read = try? JSON.parse(uiAsk(askValue: json.serialized())) else { return nil }
+        self.init(kit: read)
     }
 
-    /// A node's or action's `ask`; nil without one. A choice whose `on` this
-    /// app cannot follow is left out.
-    public init?(_ json: JSON) {
+    /// An ask as the kit wrote it.
+    public init?(kit json: JSON) {
         guard json.object != nil else { return nil }
         title = json["title"].string ?? ""
         text = json["text"].string ?? ""
-        note = json["note"].string.flatMap { $0.isEmpty ? nil : $0 }
-        cancel = json["cancel"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Cancel"
-        let given = json["fields"].array ?? []
-        unknown = given.contains { field in
-            guard let kind = field["kind"].string else { return !field["kind"].isNull }
-            return kind != "toggle" && kind != "multiline"
+        note = json["note"].string
+        cancel = json["cancel"].string ?? "Cancel"
+        unknown = json["unknown"] == true
+        message = json["message"].string ?? ""
+        choices = (json["choices"].array ?? []).map { choice in
+            Choice(
+                index: choice["index"].int ?? 0, label: choice["label"].string ?? "", style: choice["style"].string,
+                destructive: choice["destructive"] == true, on: UiOn(kit: choice["on"]))
         }
-        fields = unknown ? [] : given.compactMap { field -> Field? in
-            guard let id = field["id"].string, !id.isEmpty, id.count <= 32,
-                id.allSatisfy({ $0.isASCII && ($0.isLowercase || $0 == "_") }),
-                let label = field["label"].string, !label.isEmpty
-            else { return nil }
-            let multiline = field["kind"] == "multiline"
-            let max = multiline ? Self.multilineMax : Self.fieldMax
-            return Field(
-                id: id, label: label, placeholder: field["placeholder"].string.flatMap { $0.isEmpty ? nil : $0 },
-                toggle: field["kind"] == "toggle", value: field["value"] == true, multiline: multiline,
-                text: Self.cut(field["value"].string ?? "", to: max))
-        }.prefix(Self.maxFields).map { $0 }
-        choices = unknown ? [] : (json["choices"].array ?? []).enumerated().compactMap { index, choice in
-            guard let label = choice["label"].string else { return nil }
-            let on = UiOn(choice["on"])
-            if on == nil, !choice["on"].isNull { return nil }
-            return Choice(index: index, label: label, style: choice["style"].string, on: on)
+        fields = (json["fields"].array ?? []).map { field in
+            Field(
+                id: field["id"].string ?? "", label: field["label"].string ?? "", placeholder: field["placeholder"].string,
+                toggle: field["toggle"] == true, value: field["value"] == true, multiline: field["multiline"] == true,
+                text: field["text"].string ?? "", max: field["max"].int ?? 0, kit: field)
         }
     }
 
-    /// `text` cut to `max` Unicode scalars, as messaging counts.
-    public static func cut(_ text: String, to max: Int) -> String {
-        text.unicodeScalars.count <= max ? text : String(String.UnicodeScalarView(text.unicodeScalars.prefix(max)))
-    }
-}
-
-extension UiAsk {
-    /// What a choice sends of the fields: each one's text (else what it
-    /// started with), trimmed to one line, or a multiline one's as typed with
-    /// its newlines, cut to its bound; nil for an ask without fields.
+    /// What a choice sends of the fields, by the kit: each one's text (else
+    /// what it started with), one line trimmed, or a multiline one's with its
+    /// newlines, cut to its bound; nil for an ask without fields.
     public func context(_ typed: [String: String], switches: [String: Bool] = [:]) -> [String: JSON]? {
         guard !fields.isEmpty else { return nil }
-        var sent: [String: JSON] = [:]
-        for field in fields {
-            if field.toggle {
-                sent[field.id] = .string((switches[field.id] ?? field.value) ? "true" : "false")
-                continue
-            }
-            let given = typed[field.id] ?? field.text
-            let text = field.multiline
-                ? given.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-                : given.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-            sent[field.id] = .string(Self.cut(text, to: field.max))
-        }
-        return ["fields": .object(sent)]
+        let typedJSON = JSON.object(typed.mapValues { .string($0) }).serialized()
+        let switchesJSON = JSON.object(switches.mapValues { .bool($0) }).serialized()
+        let sent = (try? JSON.parse(uiAskContext(fields: JSON.array(fields.map(\.kit)).serialized(), typed: typedJSON, switches: switchesJSON))) ?? .null
+        return sent.object
     }
 }
 
-// MARK: Toggle rows
+// MARK: Actions and toggle rows
 
-/// A `toggle_row`: a row with a switch showing `value`; flipping it runs `on`
-/// (whose arguments the plugin published for the flip), after `ask` when
-/// present, or, flipped off, after `confirm_off`. Without `on` it has no
-/// switch; `locked` shows it disabled, `busy` with a spinner while the
-/// plugin applies it. `actions` are small buttons in the row.
-public struct UiToggleRow: Equatable, Sendable {
-    public struct Action: Equatable, Sendable, Identifiable {
-        /// Its place in `actions`, which `ui_action`'s `item` names.
-        public var item: Int
-        public var label: String
-        public var symbol: String?
-        public var pressed: Bool
-        public var on: UiOn
-        public var ask: UiAsk?
-        /// Its accessible name, when its label alone does not say it.
-        public var aria: String?
-        public var id: Int { item }
+/// One of a node's `actions` this app can follow (a diff element's, a `row`'s,
+/// a card's, a toggle row's), with its index, the `item` a call names.
+public struct UiNodeAction: Equatable, Sendable, Identifiable {
+    public var item: Int
+    public var label: String
+    public var on: UiOn
+    public var icon: UiIcon = UiIcon()
+    public var symbol: String? { icon.symbol }
+    public var pressed = false
+    /// Its accessible name, when its label alone does not say it.
+    public var aria: String? = nil
+    /// A question asked before it acts.
+    public var ask: UiAsk? = nil
+
+    public var id: Int { item }
+
+    /// A node's actions, read by the kit.
+    public static func of(_ node: JSON) -> [UiNodeAction] {
+        ((try? JSON.parse(uiNodeActions(node: node.serialized())))?.array ?? []).compactMap(UiNodeAction.init(kit:))
     }
+}
 
+extension UiNodeAction {
+    init?(kit json: JSON) {
+        guard let label = json["label"].string, let on = UiOn(kit: json["on"]) else { return nil }
+        self.init(
+            item: json["item"].int ?? 0, label: label, on: on, icon: UiIcon(json["icon"]), pressed: json["pressed"] == true,
+            aria: json["aria"].string, ask: UiAsk(kit: json["ask"]))
+    }
+}
+
+/// A `toggle_row`, read by the kit: a row with a switch showing `value`;
+/// flipping it runs `on` (whose arguments the plugin published for the flip),
+/// after `ask` when present, or, flipped off, after `confirm_off`. Without
+/// `on` it has no switch; `locked` shows it disabled, `busy` with a spinner
+/// while the plugin applies it. `actions` are small buttons in the row.
+public struct UiToggleRow: Equatable, Sendable {
     public var title: String
     public var detail: String?
     public var status: String?
     public var tone: String?
     public var value: Bool
-    /// Its switch, when it has one: an `on` this app can follow.
-    public var switchable: Bool
+    /// Its switch's click: none, no switch.
+    public var on: UiOn?
+    public var switchable: Bool { on != nil }
     public var locked: Bool
     /// The plugin is still applying it: a spinner, the switch disabled.
     public var busy: Bool
     public var ask: UiAsk?
     /// The sentence asked before flipping it off: "Turn off TITLE?", Cancel, Turn off.
     public var confirmOff: String?
-    /// Where a setting's value comes from; nil for one this app does not know.
-    public var source: WireSettingSource?
-    public var actions: [Action]
+    /// After its status, where a setting's value comes from: "From coordinator", "Set here"; nothing for the default.
+    public var sourceLabel: String?
+    public var actions: [UiNodeAction]
 
-    /// After its status: "From coordinator", "Set here"; nothing for the default.
-    public var sourceLabel: String? {
-        switch source {
-        case .coordinator: "From coordinator"
-        case .here: "Set here"
-        case .default, nil: nil
-        }
+    /// A node's toggle row, read by the kit.
+    public init(_ node: JSON) {
+        self.init(kit: (try? JSON.parse(uiToggleRow(node: node.serialized()))) ?? .null)
     }
 
-    public init(_ node: JSON) {
-        title = node["title"].string ?? ""
-        detail = node["detail"].string.flatMap { $0.isEmpty ? nil : $0 }
-        status = node["status"].string.flatMap { $0.isEmpty ? nil : $0 }
-        tone = node["tone"].string
-        value = node["value"] == true
-        switchable = UiOn(node["on"]) != nil
-        locked = node["locked"] == true
-        busy = node["busy"] == true
-        ask = UiAsk(node["ask"])
-        confirmOff = node["confirm_off"].string.flatMap { $0.isEmpty ? nil : $0 }
-        source = node["source"].string.flatMap(WireSettingSource.init(rawValue:))
-        actions = (node["actions"].array ?? []).enumerated().compactMap { item, action in
-            guard let label = action["label"].string, let on = UiOn(action["on"]) else { return nil }
-            return Action(
-                item: item, label: label, symbol: action["icon"]["symbol"].string, pressed: action["pressed"] == true, on: on,
-                ask: UiAsk(action["ask"]), aria: action["aria"].string)
-        }
+    init(kit json: JSON) {
+        title = json["title"].string ?? ""
+        detail = json["detail"].string
+        status = json["status"].string
+        tone = json["tone"].string
+        value = json["value"] == true
+        on = UiOn(kit: json["on"])
+        locked = json["locked"] == true
+        busy = json["busy"] == true
+        ask = UiAsk(kit: json["ask"])
+        confirmOff = json["confirm_off"].string
+        sourceLabel = json["source"].string
+        actions = (json["actions"].array ?? []).compactMap(UiNodeAction.init(kit:))
     }
 }
 
+// MARK: Nodes read for drawing
+
+/// A node as the kit read it for drawing, once as it arrives: whether this
+/// app draws it, its click, ask, and actions, and what its kind draws.
+public struct UiRead: Equatable, Sendable {
+    public var drawable = false
+    public var on: UiOn?
+    public var ask: UiAsk?
+    public var actions: [UiNodeAction] = []
+    public var toggleRow: UiToggleRow?
+    public var segments: [UiSegment] = []
+    public var options: [UiPickOption] = []
+    public var meter: UiMeter?
+    public var sparkline: UiSparkline?
+    /// A table as drawn wide, and on a phone.
+    public var table: UiTable?
+    public var narrowTable: UiTable?
+
+    public init() {}
+
+    /// One node, read by the kit (tests, and nodes no page holds).
+    public init(_ node: JSON) {
+        self = Self.all(["node": node])["node"] ?? UiRead()
+    }
+
+    init(kit json: JSON) {
+        drawable = json["drawable"] == true
+        on = UiOn(kit: json["on"])
+        ask = UiAsk(kit: json["ask"])
+        actions = (json["actions"].array ?? []).compactMap(UiNodeAction.init(kit:))
+        if json["toggle_row"].object != nil { toggleRow = UiToggleRow(kit: json["toggle_row"]) }
+        segments = (json["segments"].array ?? []).compactMap(UiSegment.init(kit:))
+        options = (json["options"].array ?? []).compactMap(UiPickOption.init(kit:))
+        if json["meter"].object != nil { meter = UiMeter(kit: json["meter"]) }
+        if json["sparkline"].object != nil { sparkline = UiSparkline(kit: json["sparkline"]) }
+        if json["table"].object != nil { table = UiTable(kit: json["table"]) }
+        if json["narrow_table"].object != nil { narrowTable = UiTable(kit: json["narrow_table"]) }
+    }
+
+    /// The kinds whose read takes more than their click, ask, and actions.
+    static let whole: Set<String> = ["toggle_row", "segmented", "picker", "meter", "sparkline", "table"]
+
+    /// Nodes by key, read by the kit in one call; a hunk's lines and a tree's
+    /// entries are not sent, as only these kinds' reads need their whole node.
+    static func all(_ nodes: [String: JSON]) -> [String: UiRead] {
+        guard !nodes.isEmpty else { return [:] }
+        var sent: [String: JSON] = [:]
+        for (key, node) in nodes {
+            if let kind = node["kind"].string, whole.contains(kind) {
+                sent[key] = node
+            } else {
+                var fields: [String: JSON] = ["kind": node["kind"]]
+                for field in ["on", "ask", "actions"] where !node[field].isNull { fields[field] = node[field] }
+                sent[key] = .object(fields)
+            }
+        }
+        let read = (try? JSON.parse(uiReadNodes(nodes: JSON.object(sent).serialized()))) ?? .null
+        return (read.object ?? [:]).mapValues(UiRead.init(kit:))
+    }
+}

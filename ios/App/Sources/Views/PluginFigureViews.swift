@@ -103,7 +103,9 @@ struct UiGauges: View {
     var body: some View {
         if !keys.isEmpty {
             HStack(spacing: 16) {
-                ForEach(keys, id: \.self) { UiMeterView(meter: UiMeter(scope.node($0))) }
+                ForEach(keys, id: \.self) { key in
+                    if let meter = scope.read(key).meter { UiMeterView(meter: meter) }
+                }
             }
         }
     }
@@ -297,14 +299,17 @@ struct UiSparkBars: View {
 /// takes what is left and cuts its words.
 struct UiTableView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
-    var table: UiTable
+    /// The table as drawn wide, and on a phone, as the kit read it.
+    var wideTable: UiTable
+    var narrowTable: UiTable
+    private var table: UiTable { sizeClass == .compact ? narrowTable : wideTable }
     /// Each column's widest cell so far, by its place.
     @State private var widths: [Int: CGFloat] = [:]
 
     static let spacing: CGFloat = 14
 
     var body: some View {
-        let columns = table.shown(narrow: sizeClass == .compact)
+        let columns = Array(table.columns.indices)
         VStack(alignment: .leading, spacing: 0) {
             if let title = table.title {
                 Text(title).font(Quiet.Fonts.section).foregroundStyle(Quiet.muted)
@@ -331,6 +336,8 @@ struct UiTableView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A phone's table has fewer columns: each place measures anew.
+        .onChange(of: sizeClass) { widths = [:] }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(table.title ?? "")
     }

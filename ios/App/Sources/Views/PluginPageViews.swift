@@ -47,40 +47,30 @@ struct UiScope {
     var plugin: String
     var pageID: String
     var page: UiPage
-    var visible: UiVisible
+    /// The page laid out by the kit through `filter` at this width.
+    var layout: UiLayout
     var filter: UiFilter
     var wide: Bool
     var now: Date
     var setFilter: (UiFilter) -> Void
     var cardActions: CardActions
 
-    /// The keys a layout draws: those that exist, are drawable, show at this
-    /// width, and pass the filter.
+    /// The keys a layout draws, as the kit laid the page out: those that
+    /// exist, are drawable, show at this width, pass the filter, and are no
+    /// `back` button (the navigation's own back is that here).
     func shown(_ node: JSON, _ field: String = "children") -> [String] {
-        page.keys(node, field).filter { key in
-            guard let child = page.nodes[key], UiPage.drawable(child), !visible.hidden.contains(key) else { return false }
-            // A way back to the page this one came from: the navigation's own back is that here.
-            if child["kind"] == "button", child["back"] == true { return false }
-            switch child["show"].string {
-            case "wide": return wide
-            case "narrow": return !wide
-            default: return true
-            }
-        }
+        page.keys(node, field).filter { !layout.unshown.contains($0) }
     }
 
     func node(_ key: String) -> JSON { page.nodes[key] ?? .null }
 
-    /// Whether a shown node draws anything: a grid or section only while one
-    /// of its children does, so a section of grids the filter emptied goes too;
-    /// a section with a subtitle keeps its title line.
-    func draws(_ key: String) -> Bool {
-        let node = node(key)
-        guard node["kind"] == "grid" || node["kind"] == "section" else { return true }
-        if node["kind"] == "section", node["subtitle"].string != nil { return true }
-        let children = page.keys(node)
-        return children.isEmpty || shown(node).contains { draws($0) }
-    }
+    /// A node as the kit read it for drawing.
+    func read(_ key: String) -> UiRead { page.read(key) }
+
+    /// Whether a shown node draws anything, as the kit laid the page out: a
+    /// grid or section only while one of its children does, so a section of
+    /// grids the filter emptied goes too; a section with a subtitle keeps its title line.
+    func draws(_ key: String) -> Bool { !layout.blank.contains(key) }
 }
 
 private struct UiTileKey: EnvironmentKey { static let defaultValue = false }
@@ -125,14 +115,20 @@ struct PluginPageScreen: View {
 
     private var wide: Bool { width >= 900 }
     private var held: UiHeld? { model.uiPages[AppModel.uiKey(plugin, page)] }
+    private var layout: UiLayout { held?.layouts.at(wide: wide) ?? UiLayout() }
+    /// A node of the page laid out, with its key.
+    private func laid(_ key: String?) -> (key: String, node: JSON)? {
+        guard let key, let node = held?.data?.nodes[key] else { return nil }
+        return (key, node)
+    }
     private var filter: Binding<UiFilter> {
         Binding(get: { model.uiFilter(plugin, page) }, set: { model.setUiFilter(plugin, page, $0) })
     }
     // A phone's page without lanes leads with its own title, whole, as a document does: the bar would cut it.
     private var navigationTitleText: String {
         let data = held?.data
-        let header = data?.first("header")
-        if (wide && header != nil) || (!wide && data != nil && data?.first("lanes") == nil) {
+        let header = laid(layout.header)
+        if (wide && header != nil) || (!wide && data != nil && layout.lanes == nil) {
             return ""
         }
         return header?.node["title"].string ?? data?.title ?? ""
@@ -140,8 +136,8 @@ struct PluginPageScreen: View {
 
     var body: some View {
         let data = held?.data
-        let header = data?.first("header")
-        let bar = data?.first("filter_bar")
+        let header = laid(layout.header)
+        let bar = laid(layout.filterBar)
         content(data)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Quiet.paper)
@@ -152,7 +148,7 @@ struct PluginPageScreen: View {
             .modifier(
                 PhoneSearch(
                     // A page without lanes has the field under its own title.
-                    on: !wide && header?.node["search"] == true && data?.first("lanes") != nil,
+                    on: !wide && header?.node["search"] == true && layout.lanes != nil,
                     prompt: header?.node["search_label"].string ?? "Search",
                     query: filter.query)
             )
@@ -203,12 +199,12 @@ struct PluginPageScreen: View {
         }
         // A phone's page of lanes has no header of its own: its buttons meant for a phone
         // (the Overview's Projects) sit in the bar, as icons where they have one.
-        if let data, let header, !wide, data.first("lanes") != nil {
-            let keys = PhoneHeader.buttons(data, header.node)
+        if let data, let header, !wide, layout.lanes != nil {
+            let keys = PhoneHeader.buttons(data, header.node, layout: layout)
             if !keys.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     ForEach(keys, id: \.self) { key in
-                        UiButton(node: data.nodes[key] ?? .null, key: key, plugin: plugin, page: page, bar: true, iconOnly: true) {
+                        UiButton(node: data.nodes[key] ?? .null, read: data.read(key), key: key, plugin: plugin, page: page, bar: true, iconOnly: true) {
                             filter.wrappedValue = filter.wrappedValue.adding($0)
                         }
                     }
@@ -234,17 +230,17 @@ struct PluginPageScreen: View {
 
     @ViewBuilder private func content(_ data: UiPage?) -> some View {
         if let data, held?.status == .open {
-            if data.needsUpdate {
+            if layout.needsUpdate {
                 ContentUnavailableView(
                     "Update the App", systemImage: "arrow.down.app", description: Text("Update the app to see this page."))
             } else {
                 // Times since each card's change, a minute at a time.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let scope = UiScope(
-                        plugin: plugin, pageID: page, page: data, visible: data.visible(filter.wrappedValue), filter: filter.wrappedValue,
+                        plugin: plugin, pageID: page, page: data, layout: layout, filter: filter.wrappedValue,
                         wide: wide, now: context.date, setFilter: { next in withAnimation(.dashboardMove) { filter.wrappedValue = next } },
                         cardActions: CardActions(stop: { stopping = $0 }, resume: { resuming = $0 }))
-                    if data.first("lanes") != nil {
+                    if layout.lanes != nil {
                         // Lanes fill the screen and scroll on their own.
                         UiNodeView(key: data.root, scope: scope)
                     } else {
@@ -269,10 +265,10 @@ struct PluginPageScreen: View {
             if header["search"] == true {
                 SearchField(prompt: header["search_label"].string ?? "Search", query: filter.query)
             }
-            ForEach(data.keys(header, "trailing"), id: \.self) { key in
+            ForEach(data.keys(header, "trailing").filter { !layout.unshown.contains($0) }, id: \.self) { key in
                 let node = data.nodes[key] ?? .null
-                if node["kind"] == "button", UiPage.drawable(node), node["show"] != "narrow" {
-                    UiButton(node: node, key: key, plugin: plugin, page: page, bar: true) {
+                if node["kind"] == "button" {
+                    UiButton(node: node, read: data.read(key), key: key, plugin: plugin, page: page, bar: true) {
                         filter.wrappedValue = filter.wrappedValue.adding($0)
                     }
                 }
@@ -287,23 +283,24 @@ struct PluginPageScreen: View {
 struct PhoneHeader: View {
     var data: UiPage
     var header: JSON
+    /// The page laid out at a phone's width.
+    var layout: UiLayout
     var plugin: String
     var page: String
     /// The page's query, where the header has a search field and the bar has none.
     var query: Binding<String>? = nil
 
     /// The header's trailing buttons meant for a phone: not the wide layout's alone, nor a way back.
-    static func buttons(_ data: UiPage, _ header: JSON) -> [String] {
+    static func buttons(_ data: UiPage, _ header: JSON, layout: UiLayout) -> [String] {
         data.keys(header, "trailing").filter { key in
-            let node = data.nodes[key] ?? .null
-            return node["kind"] == "button" && UiPage.drawable(node) && node["show"] != "wide" && node["back"] != true
+            data.nodes[key]?["kind"] == "button" && !layout.unshown.contains(key)
         }
     }
 
     var body: some View {
         let title = query == nil ? "" : (header["title"].string ?? data.title)
         let subtitle = header["subtitle"].string ?? ""
-        let buttons = Self.buttons(data, header)
+        let buttons = Self.buttons(data, header, layout: layout)
         let search = header["search"] == true ? query : nil
         if !title.isEmpty || !subtitle.isEmpty || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
@@ -329,7 +326,7 @@ struct PhoneHeader: View {
                 if !buttons.isEmpty {
                     HStack(spacing: 10) {
                         ForEach(buttons, id: \.self) { key in
-                            UiButton(node: data.nodes[key] ?? .null, key: key, plugin: plugin, page: page)
+                            UiButton(node: data.nodes[key] ?? .null, read: data.read(key), key: key, plugin: plugin, page: page)
                         }
                     }
                 }
@@ -426,22 +423,23 @@ struct UiNodeView: View {
         case "text": UiText(node: node)
         case "badge": UiBadge(node: node)
         case "button":
-            UiButton(node: node, key: key, plugin: scope.plugin, page: scope.pageID) { scope.setFilter(scope.filter.adding($0)) }
+            UiButton(node: node, read: scope.read(key), key: key, plugin: scope.plugin, page: scope.pageID) { scope.setFilter(scope.filter.adding($0)) }
         // A kicker without a title is a strip's part; with one, it heads the row, as an item's repository and number.
         case "page_preview":
             if let preview = UiPagePreview(node) { UiShot(preview: preview) }
         case "row": UiRow(key: key, node: node, scope: scope, inline: node["kicker"].string != nil && node["title"].string == nil)
-        case "notice": UiNotice(node: node, scope: scope)
+        case "notice": UiNotice(key: key, node: node, scope: scope)
         case "filter_bar": UiFilterBar(node: node, scope: scope)
         case "empty": UiEmpty(node: node)
         case "agent": UiAgent(key: key, node: node, scope: scope)
         case "toggle_row": UiToggleRowView(key: key, node: node, scope: scope)
-        case "segmented": UiSegmented(node: node, scope: scope)
-        case "picker": UiPicker(node: node, scope: scope)
+        case "segmented": UiSegmented(key: key, node: node, scope: scope)
+        case "picker": UiPicker(key: key, node: node, scope: scope)
         case "thread": UiThread(key: key, node: node)
-        case "meter": UiMeterView(meter: UiMeter(node))
-        case "sparkline": UiSparklineView(line: UiSparkline(node))
-        case "table": UiTableView(table: UiTable(node))
+        case "meter": if let meter = scope.read(key).meter { UiMeterView(meter: meter) }
+        case "sparkline": if let line = scope.read(key).sparkline { UiSparklineView(line: line) }
+        case "table":
+            if let table = scope.read(key).table { UiTableView(wideTable: table, narrowTable: scope.read(key).narrowTable ?? table) }
         // The header sits in the navigation bar; this app has no usage summary to draw yet.
         default: EmptyView()
         }
@@ -1111,6 +1109,8 @@ struct UiEmpty: View {
 struct UiButton: View {
     @Environment(AppModel.self) private var model
     var node: JSON
+    /// The node as the kit read it.
+    var read: UiRead
     var key: String
     var plugin: String
     var page: String
@@ -1161,7 +1161,7 @@ struct UiButton: View {
     }
 
     private func press() {
-        if let ask = UiAsk(node["ask"]) {
+        if let ask = read.ask {
             asking = UiAsking(ask: ask)
         } else if node["confirm"].string != nil {
             confirming = true
@@ -1172,7 +1172,7 @@ struct UiButton: View {
 
     private func run() {
         Haptics.select()
-        guard let on = UiOn(node["on"]) else { return }
+        guard let on = read.on else { return }
         switch on {
         case .action: Task { await model.uiAction(plugin, node: key, page: page) }
         case .filter(let picks): filter(picks)
@@ -1288,7 +1288,7 @@ struct UiRow: View {
     /// A gallery's card: the app as it looks, its words beneath in one column, the menu and
     /// chevron in its corner. Flat, so a gallery's many cards lay out at once.
     private func cardBody(_ media: UiPagePreview) -> some View {
-        let actions = UiNodeAction.of(node)
+        let actions = scope.read(key).actions
         let tone = UiTone.color(node["tone"].string)
         let spans = node["spans"].array ?? []
         let project = node["project"]["name"].string
@@ -1329,7 +1329,7 @@ struct UiRow: View {
             .accessibilityIdentifier("ui-row-open-\(key)")
         }
         .buttonStyle(.plain)
-        .disabled(UiOn(node["on"]) == nil)
+        .disabled(scope.read(key).on == nil)
         .accessibilityLabel(node["label"].string ?? node["title"].string ?? "")
         .accessibilityIdentifier("ui-row-\(key)")
         .overlay(alignment: .topTrailing) {
@@ -1360,11 +1360,11 @@ struct UiRow: View {
     }
 
     private var rowBody: some View {
-        let actions = UiNodeAction.of(node)
+        let actions = scope.read(key).actions
         return HStack(alignment: tile ? .top : .center, spacing: 0) {
             Button(action: open) { content }
                 .buttonStyle(.plain)
-                .disabled(UiOn(node["on"]) == nil)
+                .disabled(scope.read(key).on == nil)
                 .accessibilityLabel(node["label"].string ?? node["title"].string ?? node["kicker"].string ?? "")
                 .accessibilityIdentifier(
                     key == "strip:next" ? "strip-schedules" : key == "strip:today" ? "strip-tasks" : "ui-row-\(key)")
@@ -1382,7 +1382,7 @@ struct UiRow: View {
                 .accessibilityLabel("Actions")
                 .accessibilityIdentifier("ui-row-actions-\(key)")
             }
-            if !inline, case .page = UiOn(node["on"]) {
+            if !inline, case .page = scope.read(key).on {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.faint)
                     .padding(.leading, actions.isEmpty ? 0 : 4)
                     .contentShape(Rectangle())
@@ -1486,7 +1486,7 @@ struct UiRow: View {
     }
 
     private func open() {
-        guard let on = UiOn(node["on"]) else { return }
+        guard let on = scope.read(key).on else { return }
         Haptics.select()
         switch on {
         case .action: Task { await model.uiAction(scope.plugin, node: key, page: scope.pageID) }
@@ -1529,6 +1529,7 @@ struct ProjectMark: View {
 /// One small item: what is wrong in its tone, then what it is about.
 struct UiNotice: View {
     @Environment(AppModel.self) private var model
+    var key: String
     var node: JSON
     var scope: UiScope
 
@@ -1536,7 +1537,7 @@ struct UiNotice: View {
         let shape = RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous)
         Button {
             Haptics.select()
-            if let on = UiOn(node["on"]) { model.follow(on, plugin: scope.plugin) }
+            if let on = scope.read(key).on { model.follow(on, plugin: scope.plugin) }
         } label: {
             HStack(spacing: 5) {
                 Text(node["kicker"].string ?? "").font(Quiet.Fonts.meta.weight(.semibold))
@@ -1567,15 +1568,14 @@ struct UiAgent: View {
 
     var body: some View {
         if let agent = scope.page.agents[key] {
-            let actions = (node["actions"].array ?? []).enumerated().compactMap { item, action -> CardAction? in
-                guard let label = action["label"].string, let on = UiOn(action["on"]) else { return nil }
-                return CardAction(item: item, label: label, symbol: action["icon"]["symbol"].string, on: on, ask: UiAsk(action["ask"]), aria: action["aria"].string)
+            let actions = scope.read(key).actions.map {
+                CardAction(item: $0.item, label: $0.label, symbol: $0.symbol, on: $0.on, ask: $0.ask, aria: $0.aria)
             }
             VStack(alignment: .leading, spacing: 6) {
                 DashboardCardView(
                     agent: agent, answers: node["answers"] == true, pluginActions: actions, now: scope.now, actions: scope.cardActions,
                     perform: perform)
-                if let tree = scope.visible.trees[key], tree.shown {
+                if let tree = scope.layout.trees[key], tree.shown {
                     UiTeamTree(key: key, node: node, tree: tree, title: agent.title, scope: scope)
                 }
             }
@@ -1606,7 +1606,7 @@ struct UiTeamTree: View {
     @Environment(AppModel.self) private var model
     var key: String
     var node: JSON
-    var tree: UiVisible.Tree
+    var tree: UiLayout.Tree
     var title: String
     var scope: UiScope
 
@@ -2111,7 +2111,7 @@ struct UiAskSheet: View {
                             // Text over lines: Return adds one; it scrolls within its box, so the choices stay below.
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(field.label).font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
-                                TextEditor(text: Binding(get: { typed[field.id] ?? field.text }, set: { typed[field.id] = UiAsk.cut($0, to: field.max) }))
+                                TextEditor(text: Binding(get: { typed[field.id] ?? field.text }, set: { typed[field.id] = String(String.UnicodeScalarView($0.unicodeScalars.prefix(field.max))) }))
                                     .font(Quiet.Fonts.rowSecondary)
                                     .foregroundStyle(Quiet.ink)
                                     .textInputAutocapitalization(.never)
@@ -2222,7 +2222,7 @@ struct UiToggleRowView: View {
     private var id: String { "toggle-\(scope.pageID)-\(key)" }
 
     var body: some View {
-        let row = UiToggleRow(node)
+        let row = scope.read(key).toggleRow ?? UiToggleRow(.null)
         let busy = flipped != nil || acting != nil || row.busy
         // A row with no value and no switch is a plain line (a settings page's
         // provider, grant, or entry), read as written; one with a value it
@@ -2334,7 +2334,7 @@ struct UiToggleRowView: View {
         }
     }
 
-    private func run(_ action: UiToggleRow.Action) {
+    private func run(_ action: UiNodeAction) {
         Haptics.select()
         switch action.on {
         case .action: Task { await call(item: action.item, choice: nil, value: nil) }

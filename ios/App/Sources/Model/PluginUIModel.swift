@@ -13,6 +13,9 @@ struct UiHeld: Equatable {
     var page: String
     var status: Status
     var data: UiPage?
+    /// The page laid out by the kit through this device's filter, at both
+    /// widths: worked out when the page or filter changes, never as it draws.
+    var layouts = UiLayouts()
 }
 
 /// A new agent asked for from a page or a plugin's reply, with its project
@@ -69,7 +72,9 @@ extension AppModel {
             if let request = frame["request"].string, uiAsked[key] != request { return true }
             guard uiOpen[key] != nil else { return true }
             let data = frame["gone"] == true ? nil : UiPage.parse(frame)
-            let held = UiHeld(plugin: plugin, page: page, status: data == nil ? .gone : .open, data: data)
+            let held = UiHeld(
+                plugin: plugin, page: page, status: data == nil ? .gone : .open, data: data,
+                layouts: data?.layouts(uiFilter(plugin, page)) ?? UiLayouts())
             if uiPages[key]?.data == nil {
                 uiPages[key] = held
             } else {
@@ -87,7 +92,9 @@ extension AppModel {
                 askUiPage(held.plugin, held.page)
                 return true
             }
-            held.data = data.applying(frame)
+            let next = data.applying(frame)
+            held.data = next
+            held.layouts = next.layouts(uiFilter(held.plugin, held.page))
             withAnimation(.dashboardMove) { uiPages[key] = held }
             settleAnswers()
             return true
@@ -157,6 +164,7 @@ extension AppModel {
         let old = uiFilter(plugin, page)
         guard filter != old else { return }
         uiFilters[key] = filter
+        if let data = uiPages[key]?.data { uiPages[key]?.layouts = data.layouts(filter) }
         if filter.kept != old.kept {
             UserDefaults.standard.set(try? JSONEncoder().encode(filter.kept), forKey: "ui:\(key)")
         }

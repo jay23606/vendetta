@@ -37,8 +37,8 @@ final class PluginFiguresTests: XCTestCase {
     func testTheResourcesPageDrawsWhole() throws {
         for name in ["resources-page.json", "resources-page-measuring.json"] {
             let page = try XCTUnwrap(UiPage.parse(fixture(name)))
-            XCTAssertFalse(page.needsUpdate, "\(name): every node is one this app draws")
-            for (key, node) in page.nodes { XCTAssertTrue(UiPage.drawable(node), "\(name): \(key)") }
+            XCTAssertFalse(page.layouts(UiFilter()).wide.needsUpdate, "\(name): every node is one this app draws")
+            for (key, node) in page.nodes { XCTAssertTrue(UiRead(node).drawable, "\(name): \(key)") }
         }
     }
 
@@ -68,7 +68,6 @@ final class PluginFiguresTests: XCTestCase {
         XCTAssertEqual(cpu.runs[1].first?.index, 12)
         XCTAssertEqual(cpu.caption, "15 min")
         let rx = UiSparkline(page.nodes["s:arch:rx"] ?? .null)
-        XCTAssertNil(rx.max)
         XCTAssertEqual(rx.heights.compactMap { $0 }.max(), 1, "no max: the largest point is the top")
         let cores = UiSparkline(page.nodes["cores:arch"] ?? .null)
         XCTAssertTrue(cores.bars)
@@ -88,8 +87,9 @@ final class PluginFiguresTests: XCTestCase {
         let agents = UiTable(page.nodes["agents:arch"] ?? .null)
         XCTAssertEqual(agents.columns.map(\.label), ["Agent", "Project", "CPU", "Memory"])
         XCTAssertEqual(agents.columns.map(\.end), [false, false, true, true])
-        XCTAssertEqual(agents.shown(narrow: true), [0, 2, 3], "Project hides on a phone")
-        XCTAssertEqual(agents.shown(narrow: false), [0, 1, 2, 3])
+        XCTAssertEqual(
+            UiTable(page.nodes["agents:arch"] ?? .null, narrow: true).columns.map(\.label), ["Agent", "CPU", "Memory"],
+            "Project hides on a phone")
         XCTAssertEqual(agents.rows[0].cells[1].text, "vendetta")
         XCTAssertTrue(agents.rows[0].cells[1].faint)
         XCTAssertEqual(agents.rows[0].cells[2].text, "13%")

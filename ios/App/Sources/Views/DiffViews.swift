@@ -11,21 +11,6 @@ import UIKit
 // there. Nodes with `mark` take the owner's marks: drafts stay on this device
 // per page until sent to the page's chat as `page_marks`.
 
-/// A place being marked: a node, and a line or range of its lines; `id` is the draft's when one is edited.
-struct MarkPlace: Equatable {
-    var node: String
-    var line: Int?
-    var endLine: Int?
-    var id: String?
-
-    func covers(_ index: Int) -> Bool {
-        guard let line else { return false }
-        return index >= line && index <= (endLine ?? line)
-    }
-
-    var lastLine: Int? { line.map { endLine ?? $0 } }
-}
-
 /// What the document keeps while it shows: files opened or closed here, the
 /// place being marked and its note, lazy files' loads, and each hunk's lines
 /// read once per revision of the page.
@@ -43,7 +28,8 @@ final class DiffDocument {
     var loads: [String: Load] = [:]
 
     @ObservationIgnored private var cacheRev: UInt64?
-    @ObservationIgnored private var lineCache: [String: [HunkLine]] = [:]
+    @ObservationIgnored private var readCache: [String: HunkRead] = [:]
+    @ObservationIgnored private var treeCache: [String: [FileTreeRow]] = [:]
     @ObservationIgnored private var threadCache: [String: [Int: [String]]] = [:]
 
     init(plugin: String, pageID: String, page: UiPage) {
@@ -57,7 +43,8 @@ final class DiffDocument {
     private func fresh() {
         guard cacheRev != page.rev else { return }
         cacheRev = page.rev
-        lineCache = [:]
+        readCache = [:]
+        treeCache = [:]
         threadCache = [:]
     }
 
@@ -76,20 +63,27 @@ final class DiffDocument {
         page.keys(node(file)).filter { node($0)["kind"] == "diff_hunk" }
     }
 
-    func lines(_ hunk: String) -> [HunkLine] {
+    /// A hunk's lines and its rows side by side, read by the kit once per
+    /// revision with the file's other hunks, so a part that continues a hunk
+    /// goes on from it.
+    func read(_ hunk: String) -> HunkRead {
         fresh()
-        if let held = lineCache[hunk] { return held }
-        // Numbered in the file's order, so a part that continues a hunk goes on from it.
-        if let file = page.file(of: hunk) {
-            var from: HunkStart?
-            for key in hunks(of: file) {
-                let read = DiffHunk.lines(node(key), from: from)
-                lineCache[key] = read.lines
-                from = read.next
-            }
-        }
-        if lineCache[hunk] == nil { lineCache[hunk] = DiffHunk.lines(node(hunk)).lines }
-        return lineCache[hunk] ?? []
+        if let held = readCache[hunk] { return held }
+        let keys = page.file(of: hunk).map { hunks(of: $0) } ?? [hunk]
+        for (key, read) in zip(keys, DiffHunk.read(keys.map(node))) { readCache[key] = read }
+        if readCache[hunk] == nil { readCache[hunk] = DiffHunk.read([node(hunk)]).first }
+        return readCache[hunk] ?? HunkRead(lines: [], split: [])
+    }
+
+    func lines(_ hunk: String) -> [HunkLine] { read(hunk).lines }
+
+    /// A file tree's rows, its parts' after its own, read once per revision.
+    func treeRows(_ key: String) -> [FileTreeRow] {
+        fresh()
+        if let held = treeCache[key] { return held }
+        let rows = FileTree.rows(FileTree.entries(page, node(key)))
+        treeCache[key] = rows
+        return rows
     }
 
     /// A hunk's threads by the line they sit under.
@@ -124,7 +118,7 @@ final class DiffDocument {
 
     /// Asks the plugin for a lazy file's hunks, through its first action; they come by patch.
     func load(_ file: String, model: AppModel) {
-        guard waiting(file), loads[file] == nil, UiNodeAction.of(node(file)).contains(where: { $0.item == 0 }) else { return }
+        guard waiting(file), loads[file] == nil, page.read(file).actions.contains(where: { $0.item == 0 }) else { return }
         loads[file] = .loading
         Task {
             let ok = await model.uiAction(plugin, node: file, page: pageID, item: 0)
@@ -146,22 +140,14 @@ final class DiffDocument {
     /// before in the same node, or the draft that starts there.
     func pick(_ hunk: String, _ line: Int, model: AppModel) {
         Haptics.select()
-        if let editing, editing.id == nil, editing.node == hunk, let first = editing.line {
-            if editing.lastLine == line && editing.endLine == nil {
-                // The same line again: back to nothing picked.
-                self.editing = nil
-                return
-            }
-            let range = PageMarks.range(from: first, to: line)
-            self.editing = MarkPlace(node: hunk, line: range.line, endLine: range.endLine)
-            return
+        let starting = editing?.id != nil || editing?.node != hunk || editing?.line == nil
+        switch PageMarks.pick(editing, drafts(model), node: hunk, line: line, gesture: .tap) {
+        case .clear: editing = nil
+        case .edit(let id): edit(id, model: model)
+        case .place(let place):
+            if starting { note = "" }
+            editing = place
         }
-        if let draft = drafts(model).first(where: { $0.node == hunk && $0.line == line }) {
-            edit(draft.id, model: model)
-            return
-        }
-        note = ""
-        editing = MarkPlace(node: hunk, line: line)
     }
 
     func markNode(_ key: String) {
@@ -178,8 +164,7 @@ final class DiffDocument {
 
     func save(model: AppModel) {
         guard let editing else { return }
-        let text = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(PageMarks.noteMost))
-        guard !text.isEmpty else { return }
+        guard let text = PageMarks.note(note) else { return }
         var marks = drafts(model)
         if let id = editing.id, let at = marks.firstIndex(where: { $0.id == id }) {
             marks[at].note = text
@@ -213,10 +198,9 @@ final class DiffDocument {
 
     /// A draft's place in words: its file and lines.
     func place(_ draft: PageMarkDraft) -> String {
-        let mark = UiMark(page.nodes[draft.node])
         let path = page.file(of: draft.node).flatMap { node($0)["path"].string }
-        return [path ?? mark?.item ?? draft.node, mark?.place(line: draft.line, endLine: draft.endLine) ?? "Whole file"]
-            .joined(separator: " · ")
+        guard let mark = UiMark(page.nodes[draft.node]) else { return "\(path ?? draft.node) · Whole file" }
+        return mark.words(key: draft.node, path: path, line: draft.line, endLine: draft.endLine)
     }
 }
 
@@ -311,7 +295,7 @@ struct UiDocumentView: View {
                             .padding(.horizontal, gutter).padding(.top, 8).padding(.bottom, 4)
                         case .lead(let key):
                             PhoneHeader(
-                                data: scope.page, header: scope.node(key), plugin: scope.plugin, page: scope.pageID,
+                                data: scope.page, header: scope.node(key), layout: scope.layout, plugin: scope.plugin, page: scope.pageID,
                                 query: Binding(
                                     get: { scope.filter.query },
                                     set: { query in
@@ -408,10 +392,10 @@ private struct DocNode: View {
         let node = scope.node(key)
         Group {
             switch node["kind"].string {
-            case "segmented": UiSegmented(node: node, scope: scope).padding(.top, 12)
-            case "picker": UiPicker(node: node, scope: scope).padding(.horizontal, gutter).padding(.top, 12)
-            case "file_tree": UiFileTree(node: node, scope: scope, go: go).padding(.top, 12)
-            case "notice": DocNotice(node: node, scope: scope, gutter: gutter).padding(.top, 12)
+            case "segmented": UiSegmented(key: key, node: node, scope: scope).padding(.top, 12)
+            case "picker": UiPicker(key: key, node: node, scope: scope).padding(.horizontal, gutter).padding(.top, 12)
+            case "file_tree": UiFileTree(key: key, node: node, doc: doc, go: go).padding(.top, 12)
+            case "notice": DocNotice(key: key, node: node, scope: scope, gutter: gutter).padding(.top, 12)
             case "thread": UiThread(key: key, node: node).padding(.top, 8)
             case "list" where node["style"] == "notices": DocNotices(node: node, scope: scope, gutter: gutter)
             // Lists, sections, and grids keep the page's margin.
@@ -449,7 +433,7 @@ private struct DocNotices: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    if let on = UiOn(notice["on"]) {
+                    if let on = scope.read(key).on {
                         Button {
                             Haptics.select()
                             model.follow(on, plugin: scope.plugin)
@@ -478,6 +462,7 @@ private struct DocNotices: View {
 /// A notice as a document draws it: its kicker in its tone, its words wrapped under it.
 private struct DocNotice: View {
     @Environment(AppModel.self) private var model
+    var key: String
     var node: JSON
     var scope: UiScope
     var gutter: CGFloat = 16
@@ -493,7 +478,7 @@ private struct DocNotice: View {
         .padding(.leading, 10)
         .overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 2) }
         .padding(.horizontal, gutter)
-        if let on = UiOn(node["on"]) {
+        if let on = scope.read(key).on {
             Button {
                 Haptics.select()
                 model.follow(on, plugin: scope.plugin)
@@ -514,12 +499,13 @@ private struct DocNotice: View {
 /// opens its page in this one's place, as the views' control does.
 struct UiPicker: View {
     @Environment(AppModel.self) private var model
+    var key: String
     var node: JSON
     var scope: UiScope
     @State private var open = false
 
     var body: some View {
-        let options = UiPickOption.options(node)
+        let options = scope.read(key).options
         let label = node["label"].string ?? "Choose"
         if let selected = options.first(where: \.selected) ?? options.first {
             Button {
@@ -606,11 +592,12 @@ private struct PickerSheet: View {
 /// A `segmented` node: the system's segmented control; picking another view opens its page in this one's place.
 struct UiSegmented: View {
     @Environment(AppModel.self) private var model
+    var key: String
     var node: JSON
     var scope: UiScope
 
     var body: some View {
-        let options = UiSegment.options(node)
+        let options = scope.read(key).segments
         let selected = options.first(where: \.selected)?.item ?? -1
         Picker(
             node["label"].string ?? "Views",
@@ -679,8 +666,9 @@ private struct Stats: View {
 
 /// A `file_tree`: folders folded to their common path, then their files; a tap scrolls to a file.
 struct UiFileTree: View {
+    var key: String
     var node: JSON
-    var scope: UiScope
+    var doc: DiffDocument
     var go: (String) -> Void
     @State private var folded: Set<String> = []
 
@@ -688,7 +676,7 @@ struct UiFileTree: View {
     static let long = 40
 
     var body: some View {
-        let rows = FileTree.rows(FileTree.files(scope.page, node))
+        let rows = doc.treeRows(key)
         let shown = rows.filter { row in !folded.contains { row.key != $0 && row.key.hasPrefix($0) } }
         let list = LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(shown) { row in treeRow(row) }
@@ -784,24 +772,24 @@ private struct DiffFileSection: View {
         for hunk in hunks {
             if doc.node(hunk)["header"].string.map({ !$0.isEmpty }) == true { rows.append(.hunkHead(hunk)) }
             if split {
-                let count = DiffHunk.split(doc.lines(hunk)).count
+                let count = doc.read(hunk).split.count
                 rows += (0..<count).map { FileRow.pair(hunk, $0) }
             } else {
                 rows += doc.lines(hunk).indices.map { FileRow.line(hunk, $0) }
             }
         }
         if hunks.isEmpty {
-            if doc.waiting(key), UiNodeAction.of(node).contains(where: { $0.item == 0 }) {
+            if doc.waiting(key), doc.page.read(key).actions.contains(where: { $0.item == 0 }) {
                 rows.append(doc.loads[key] == .failed ? .failed : .loading)
             } else {
                 rows.append(.empty)
             }
         }
         for child in doc.page.keys(node) where !["diff_hunk", "thread"].contains(doc.node(child)["kind"].string ?? "") {
-            if UiPage.drawable(doc.node(child)) { rows.append(.node(child)) }
+            if doc.page.read(child).drawable { rows.append(.node(child)) }
         }
-        let extra = UiNodeAction.of(node).filter { !(node["lazy"] == true && $0.item == 0) }
-        if UiOn(node["on"]) != nil || !extra.isEmpty { rows.append(.actions) }
+        let extra = doc.page.read(key).actions.filter { !(node["lazy"] == true && $0.item == 0) }
+        if doc.page.read(key).on != nil || !extra.isEmpty { rows.append(.actions) }
         return rows
     }
 
@@ -835,7 +823,7 @@ private struct DiffFileSection: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("diff-loading-\(key)")
         case .failed:
-            Button(UiNodeAction.of(doc.node(key)).first?.label ?? "Load diff") {
+            Button(doc.page.read(key).actions.first?.label ?? "Load diff") {
                 doc.loads[key] = nil
                 doc.load(key, model: model)
             }
@@ -861,11 +849,11 @@ private struct FileActions: View {
     var body: some View {
         let node = doc.node(key)
         HStack(spacing: 8) {
-            if let on = UiOn(node["on"]) {
+            if let on = doc.page.read(key).on {
                 Button("Open the whole file") { model.follow(on, plugin: doc.plugin) }
                     .buttonStyle(.bordered)
             }
-            ForEach(UiNodeAction.of(node).filter { !(node["lazy"] == true && $0.item == 0) }) { action in
+            ForEach(doc.page.read(key).actions.filter { !(node["lazy"] == true && $0.item == 0) }) { action in
                 Button(action.label) { Task { await model.uiAction(doc.plugin, node: key, page: doc.pageID, item: action.item) } }
                     .buttonStyle(.bordered)
             }
@@ -1118,7 +1106,7 @@ private struct SplitLine: View {
     var marks: Bool
 
     var body: some View {
-        let rows = DiffHunk.split(doc.lines(hunk))
+        let rows = doc.read(hunk).split
         if rows.indices.contains(index) {
             let row = rows[index]
             let shown = Array(Set([row.left?.index, row.right?.index].compactMap { $0 })).sorted()

@@ -197,31 +197,15 @@ public struct Schedule: Equatable, Sendable, Identifiable {
 
     public var once: Date? { at.flatMap(HubTime.parse) }
 
+    /// The arguments for `create` and `update`, which replace every field, by the kit.
     public var config: JSON {
-        var value: [String: JSON] = [
+        let text = { (v: String?) in v.map(JSON.string) ?? .null }
+        let draft: JSON = [
             "id": .string(id), "cwd": .string(cwd), "tmux_session": .string(tmuxSession), "prompt": .string(prompt),
+            "cron": text(cron), "timezone": text(timezone), "at": text(at), "target": .string(target.rawValue),
+            "provider": text(provider), "session_id": text(sessionId), "session_file": text(sessionFile),
         ]
-        if let cron {
-            value["cron"] = .string(cron)
-            if let timezone, !timezone.isEmpty { value["timezone"] = .string(timezone) }
-        } else if let at {
-            value["at"] = .string(at)
-        } else {
-            value["on_demand"] = true
-        }
-        switch target {
-        case .new:
-            value["new"] = true
-            if let provider, !provider.isEmpty { value["provider"] = .string(provider) }
-        case .reuse:
-            value["reuse"] = true
-            value["provider"] = provider.map(JSON.string) ?? .null
-        case .session:
-            value["provider"] = provider.map(JSON.string) ?? .null
-            value["session_id"] = sessionId.map(JSON.string) ?? .null
-            if let sessionFile, !sessionFile.isEmpty { value["session_file"] = .string(sessionFile) }
-        }
-        return .object(value)
+        return (try? JSON.parse(scheduleConfig(draft: draft.serialized()))) ?? .null
     }
 }
 

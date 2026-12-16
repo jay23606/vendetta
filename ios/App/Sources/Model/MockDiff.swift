@@ -292,6 +292,16 @@ extension MockSocket {
         """)
 
     /// A mark's labels: `new N`, or `old N` for a removed line.
+    /// Where the part after a hunk starts numbering.
+    private static func after(_ hunk: JSON, from: (old: Int, new: Int)) -> (old: Int, new: Int) {
+        var at = (old: hunk["old_start"].int ?? from.old, new: hunk["new_start"].int ?? from.new)
+        for line in hunk["lines"].array ?? [] {
+            if line[0] != "+" { at.old += 1 }
+            if line[0] != "-" { at.new += 1 }
+        }
+        return at
+    }
+
     private static func labels(_ hunk: JSON, from: (old: Int, new: Int)) -> [JSON] {
         var old = hunk["old_start"].int ?? from.old
         var new = hunk["new_start"].int ?? from.new
@@ -378,8 +388,7 @@ extension MockSocket {
                     let key = "h:\(i):\(k)"
                     guard case .object(var node) = hunk else { continue }
                     node["mark"] = ["item": .string(item(file.path)), "labels": .array(labels(hunk, from: next))]
-                    let read = DiffHunk.lines(hunk, from: HunkStart(old: next.old, new: next.new)).next
-                    next = (read.old, read.new)
+                    next = after(hunk, from: next)
                     nodes[key] = .object(node)
                     children.append(.string(key))
                 }
