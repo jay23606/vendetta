@@ -203,6 +203,41 @@ vendetta_instance::instance_local! {
     static STATE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 }
 
+/// How long a connection's whole history answer is sent again unchanged,
+/// as the shared listing's own cache keeps it.
+const HISTORY_REPLY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// What a whole history answer was read from, besides its scan.
+struct HistoryInputs {
+    arguments: String,
+    listing: u64,
+    state: u64,
+    teams: Arc<vendetta_agents::agents::teams::Teams>,
+    mutes: Arc<vendetta_agents::agents::mutes::Mutes>,
+    kept: Arc<vendetta_agents::agents::kept::Kept>,
+    resumed: usize,
+}
+
+impl PartialEq for HistoryInputs {
+    /// Teams, mutes and kept conversations are each replaced whole on a change.
+    fn eq(&self, other: &Self) -> bool {
+        self.arguments == other.arguments
+            && self.listing == other.listing
+            && self.state == other.state
+            && Arc::ptr_eq(&self.teams, &other.teams)
+            && Arc::ptr_eq(&self.mutes, &other.mutes)
+            && Arc::ptr_eq(&self.kept, &other.kept)
+            && self.resumed == other.resumed
+    }
+}
+
+struct HistoryReply {
+    inputs: HistoryInputs,
+    scan: u64,
+    at: std::time::Instant,
+    raw: Arc<str>,
+}
+
 pub(super) fn state_generation() -> u64 {
     STATE_GENERATION.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -447,6 +482,9 @@ pub(crate) struct Control {
     /// when one was last not found.
     peeks: HashMap<String, Result<transcripts::Peek, std::time::Instant>>,
     raw_reply: Option<Arc<str>>,
+    /// This connection's last whole history, as sent: asked again while
+    /// nothing it was read from changed, it is sent again as it was.
+    history_reply: Option<HistoryReply>,
     /// Newest seen final reply timestamp per agent (`lane_key`), kept so
     /// subsequent prompts/tool steps don't lose the reply sort position.
     last_replies: HashMap<String, i64>,
@@ -782,6 +820,7 @@ impl Control {
             transcript_paths: HashMap::new(),
             peeks: HashMap::new(),
             raw_reply: None,
+            history_reply: None,
             last_replies: HashMap::new(),
             resumed: std::collections::HashSet::new(),
             next: 0,
@@ -5057,6 +5096,54 @@ impl Control {
 
     pub(crate) fn take_raw_reply(&mut self) -> Option<Arc<str>> {
         self.raw_reply.take()
+    }
+
+    /// A read of the recent scan ([`Self::read`]) whose answer goes out as
+    /// it is. A whole `list_history` asked again while its scan, the events
+    /// that change listings, this connection's resumes and the worker's
+    /// state are as they were, within [`HISTORY_REPLY`], is the text sent
+    /// last: no listing built, copied, merged or serialized again.
+    pub(crate) fn read_wire(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        if name != "list_history"
+            || arguments.get("conversation_key").is_some()
+            || arguments.get("conversation_keys").is_some()
+        {
+            return self.read(|control| control.call_wire(name, arguments));
+        }
+        let inputs = HistoryInputs {
+            arguments: arguments.to_string(),
+            listing: crate::control::server::listing_published(),
+            state: state_generation(),
+            teams: vendetta_agents::agents::teams::current(),
+            mutes: vendetta_agents::agents::mutes::current(),
+            kept: vendetta_agents::agents::kept::current(),
+            resumed: self.resumed.len(),
+        };
+        let scan = self.recent_scan(recent_read()).map(|scan| scan.id);
+        if let Some(kept) = &self.history_reply
+            && scan == Some(kept.scan)
+            && kept.at.elapsed() < HISTORY_REPLY
+            && kept.inputs == inputs
+        {
+            self.raw_reply = Some(kept.raw.clone());
+            return Ok(Value::Null);
+        }
+        self.history_reply = None;
+        let listing = self.read(|control| control.call_wire(name, arguments))?;
+        let raw: Arc<str> = match self.raw_reply.take() {
+            Some(raw) => raw,
+            None => serde_json::to_string(&listing)?.into(),
+        };
+        if self.recent.is_some() {
+            self.history_reply = Some(HistoryReply {
+                inputs,
+                scan: self.recent_scan_id(),
+                at: std::time::Instant::now(),
+                raw: raw.clone(),
+            });
+        }
+        self.raw_reply = Some(raw);
+        Ok(Value::Null)
     }
 
     pub(crate) fn call_wire(&mut self, name: &str, arguments: Value) -> Result<Value> {

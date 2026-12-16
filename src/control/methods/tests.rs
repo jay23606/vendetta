@@ -1609,3 +1609,31 @@ fn deletions_list_never_answers_unchanged_after_worker_restart() {
         assert!(restarted.get("unchanged").is_none());
     });
 }
+
+/// A whole history asked again while nothing it was read from changed is the
+/// text sent last; a change anywhere the worker reports builds it again.
+#[test]
+fn a_whole_history_asked_again_unchanged_is_sent_as_it_was() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(false);
+    let mut asked = |control: &mut Control, arguments: Value| {
+        control.read_wire("list_history", arguments).unwrap();
+        control
+            .take_raw_reply()
+            .expect("a history goes out as text")
+    };
+    let first = asked(&mut control, json!({"limit": 2000}));
+    let again = asked(&mut control, json!({"limit": 2000}));
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "the same answer, not built again"
+    );
+    assert!(!Arc::ptr_eq(
+        &first,
+        &asked(&mut control, json!({"limit": 5}))
+    ));
+    bump_state_generation();
+    let changed = asked(&mut control, json!({"limit": 5}));
+    assert!(!Arc::ptr_eq(&again, &changed));
+    assert_eq!(*first, *again);
+}

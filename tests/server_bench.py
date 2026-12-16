@@ -44,6 +44,7 @@ desktop's. --lifecycle N keeps N deletion requests. --peer-polls HZ (with --peer
 person's side open a link connection and list agents HZ times a second, as a person's
 worker resolving a stale handle does. --listers HZ has one process subscribe on a
 connection and list agents and history on another HZ times a second, as the app does.
+--history-readers HZ has one subscribed connection read the whole history HZ times a second.
 --readers HZ has one subscribed connection read one agent's messages, progress, idle status
 and info in turn, HZ reads a second, as the owner's busiest connections do.
 --runtimes N starts N idle Python processes, which discovery checks as it would an agent's runtime.
@@ -691,6 +692,8 @@ def main():
                         help='with --peer: link connections listing agents, HZ a second')
     parser.add_argument('--listers', type=float, default=0, metavar='HZ',
                         help='listings on an unsubscribed connection of a subscribed process, HZ a second')
+    parser.add_argument('--history-readers', type=float, default=0, metavar='HZ',
+                        help='whole histories read on a subscribed connection, HZ a second, as the app does')
     parser.add_argument('--readers', type=float, default=0, metavar='HZ',
                         help="one agent's reads on a subscribed connection, HZ a second, as a busy client's")
     parser.add_argument('--live-mix', action='store_true',
@@ -1083,6 +1086,15 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             lister.call(method)
             calls[method] += 1
         threading.Thread(target=every, args=(args.listers, lists), daemon=True).start()
+    if args.history_readers:
+        historian = owned_worker.Control(env, 'bench-historian')
+        historian.call('subscribe', {'topics': ['agents', 'history']})
+        print('subscribed ' + timed(historian, 'list_history', {'limit': 2000}))
+
+        def histories():
+            historian.call('list_history', {'limit': 2000})
+            calls['list_history (subscribed)'] += 1
+        threading.Thread(target=every, args=(args.history_readers, histories), daemon=True).start()
     if args.readers:
         reader = owned_worker.Control(env, 'bench-reader')
         reader.call('subscribe', {'topics': ['agents']})

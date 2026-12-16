@@ -1433,7 +1433,7 @@ fn serve_connection(
                             || peer.plugin().is_some()
                             || hub.lock().unwrap().subscribed_agents(peer.pid)) =>
                 {
-                    control.read(|control| control.call_wire(method, params))
+                    control.read_wire(method, params)
                 }
                 "send_image" => send_image(&mut control, params),
                 "report_health" => report_health(peer.plugin(), supervision, params),
