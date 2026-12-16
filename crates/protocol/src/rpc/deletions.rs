@@ -10,7 +10,12 @@ use serde_json::Value;
 /// The core's journal of confirmed deletions. Supervised plugins only.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct DeletionsList {}
+pub struct DeletionsList {
+    /// Generation from an earlier `deletions_list` reply: when nothing
+    /// changed since, the reply returns `unchanged: true` without `requests`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+}
 
 request!(DeletionsList = "deletions_list" => Deletions);
 
@@ -18,6 +23,14 @@ request!(DeletionsList = "deletions_list" => Deletions);
 pub struct Deletions {
     #[serde(default)]
     pub requests: Vec<crate::Deletion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unchanged: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Finishes a journalled deletion left `prepared`, looked up by its id.

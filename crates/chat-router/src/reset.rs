@@ -250,8 +250,32 @@ impl Router {
 
     /// The core's own deletion journal, never a caller-chosen directory.
     pub(super) fn deletions(&self) -> Result<Vec<Deletion>> {
-        let reply = self.control.call("deletions_list", json!({}))?;
-        Ok(serde_json::from_value(reply["requests"].clone())?)
+        let since = self
+            .deletions_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(|(generation, _)| *generation);
+        let args = since.map_or_else(|| json!({}), |since| json!({"since": since}));
+        let reply = self.control.call("deletions_list", args)?;
+        if reply.get("unchanged").and_then(Value::as_bool) == Some(true)
+            && let Some((_, cached)) = self
+                .deletions_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+        {
+            return Ok(cached.clone());
+        }
+        let requests: Vec<Deletion> = serde_json::from_value(reply["requests"].clone())?;
+        if let Some(generation) = reply.get("generation").and_then(Value::as_u64) {
+            *self
+                .deletions_cache
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                Some((generation, requests.clone()));
+        }
+        Ok(requests)
     }
 
     pub(super) fn transition_deletion(

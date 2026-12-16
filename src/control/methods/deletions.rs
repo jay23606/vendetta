@@ -52,13 +52,43 @@ fn each_deleted(keys: &[String], mut delete: impl FnMut(&str) -> Result<Option<u
 
 fn deletions_list(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
     control.require_supervised(name)?;
-    let _: DeletionsList = serde_json::from_value(arguments)?;
-    let listed =
-        vendetta_agents::agents::lifecycle::list(&vendetta_agents::agents::lifecycle::directory())?;
+    let args: DeletionsList = serde_json::from_value(arguments)?;
+    let directory = vendetta_agents::agents::lifecycle::directory();
+    let (stamp, listed) = vendetta_agents::agents::lifecycle::list_stamped(&directory)?;
     let exited = vendetta_agents::agents::lifecycle::processes_exited(&listed);
+    type CachedDeletions = (
+        PathBuf,
+        Option<vendetta_agents::agents::lifecycle::FolderStamp>,
+        Vec<bool>,
+        u64,
+        Arc<str>,
+    );
+    vendetta_instance::instance_local! {
+        static LAST: std::sync::Mutex<Option<CachedDeletions>> = std::sync::Mutex::new(None);
+    }
+    vendetta_instance::instance_local! {
+        static GEN: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(initial_generation());
+    }
+    let cacheable = stamp.is_some() || !directory.join("lifecycle").exists();
+    if cacheable
+        && let Some((cached_dir, cached_stamp, cached_exited, generation, raw)) = LAST
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+        && *cached_dir == directory
+        && *cached_stamp == stamp
+        && *cached_exited == exited
+    {
+        if args.since == Some(*generation) {
+            return Ok(json!({"generation": generation, "unchanged": true}));
+        }
+        return Ok(control.set_raw_reply(Arc::clone(raw)));
+    }
+    let generation = GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     let requests = listed
         .into_iter()
-        .zip(exited)
+        .zip(exited.iter().copied())
         .map(|(request, process_exited)| vendetta_protocol::Deletion {
             process_exited,
             provider: request.entry.provider,
@@ -69,7 +99,28 @@ fn deletions_list(control: &mut Control, name: &str, arguments: Value) -> Result
             state: request.state,
         })
         .collect();
-    Ok(serde_json::to_value(Deletions { requests })?)
+    let raw: Arc<str> = serde_json::to_string(&Deletions {
+        requests,
+        generation: Some(generation),
+        unchanged: false,
+    })?
+    .into();
+    if cacheable {
+        *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Some((directory, stamp, exited, generation, Arc::clone(&raw)));
+    }
+    Ok(control.set_raw_reply(raw))
+}
+
+/// Seeds `GEN` uniquely per worker instance so a plugin that stayed running
+/// across a worker restart never collides with the new worker's first generation.
+fn initial_generation() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    let pid = std::process::id() as u64;
+    (((nanos ^ pid.rotate_left(17)) & 0xFFFF_FFFF) << 20).max(1 << 20) | 1
 }
 
 fn deletions_transition(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {

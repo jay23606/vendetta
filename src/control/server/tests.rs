@@ -1010,8 +1010,9 @@ fn an_oversized_reply_becomes_an_error_instead_of_closing_the_connection() {
     let (left, right) = UnixStream::pair().unwrap();
     let writer: Writer = Arc::new(Mutex::new(left));
     let huge = json!({"data": "a".repeat(vendetta_protocol::MAX_FRAME)});
-    respond(&writer, 7, Ok(huge)).unwrap();
-    respond(&writer, 8, Ok(json!({"small": true}))).unwrap();
+    let mut buf = Vec::new();
+    respond(&writer, &mut buf, 7, Ok(huge)).unwrap();
+    respond(&writer, &mut buf, 8, Ok(json!({"small": true}))).unwrap();
     drop(writer);
     let mut reader = BufReader::new(right);
     assert_eq!(

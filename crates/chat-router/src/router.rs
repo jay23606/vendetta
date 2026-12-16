@@ -1611,6 +1611,7 @@ pub struct Router {
     /// Retry buttons on voice failures, in memory only, newest last.
     voice_retries: Vec<VoiceRetry>,
     local_deletions: HashSet<String>,
+    deletions_cache: std::sync::Mutex<Option<(u64, Vec<vendetta_protocol::Deletion>)>>,
     /// The service its plugin declares `bound_topics` under
     /// (`service::name`): only deletions of chats that service named are its.
     service: String,
@@ -1794,6 +1795,7 @@ impl Router {
             delete_confirmations: HashMap::new(),
             voice_retries: Vec::new(),
             local_deletions: HashSet::new(),
+            deletions_cache: std::sync::Mutex::new(None),
             service,
             sessions: vendetta_protocol::SessionSettings::default(),
             default_provider: None,

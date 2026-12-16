@@ -282,7 +282,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
             std::sync::Mutex::new(None);
     }
     let scan_id = control.recent_scan_id();
-    let pub_gen = crate::control::server::published();
+    let pub_gen = crate::control::server::listing_published();
     let state_gen = state_generation();
     let teams_now = vendetta_agents::agents::teams::current();
     let mutes_now = vendetta_agents::agents::mutes::current();
@@ -1065,7 +1065,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
                 std::sync::Mutex::new(None);
         }
         let scan_id = control.recent_scan_id();
-        let pub_gen = crate::control::server::published();
+        let pub_gen = crate::control::server::listing_published();
         let state_gen = state_generation();
         let teams_now = vendetta_agents::agents::teams::current();
         let mutes_now = vendetta_agents::agents::mutes::current();

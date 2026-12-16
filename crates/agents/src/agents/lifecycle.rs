@@ -90,7 +90,7 @@ fn save(path: &Path, request: &Request) -> Result<()> {
 /// What the lifecycle folder was when last listed: its inode, change and
 /// modification times. A request is saved by renaming a file into it and
 /// removed by unlinking one, so any change to its requests changes this.
-type FolderStamp = (u64, i64, i64, i64, i64);
+pub type FolderStamp = (u64, i64, i64, i64, i64);
 
 fn folder_stamp(path: &Path) -> Option<FolderStamp> {
     let meta = fs::symlink_metadata(path).ok()?;
@@ -132,6 +132,12 @@ pub fn processes_exited(requests: &[Request]) -> Vec<bool> {
 /// overview, and auto-delete ask several times a second, and a worker can
 /// hold a thousand requests.
 pub fn list(directory: &Path) -> Result<Vec<Request>> {
+    Ok(list_stamped(directory)?.1)
+}
+
+/// Like [`list`], also returning the settled folder stamp when the folder
+/// exists and has settled past [`SETTLED`].
+pub fn list_stamped(directory: &Path) -> Result<(Option<FolderStamp>, Vec<Request>)> {
     type Listed = Option<(PathBuf, FolderStamp, Vec<Request>)>;
     vendetta_instance::instance_local! {
         static LISTED: std::sync::Mutex<Listed> = std::sync::Mutex::new(None);
@@ -146,7 +152,7 @@ pub fn list(directory: &Path) -> Result<Vec<Request>> {
         && *listed_path == path
         && *listed == stamp
     {
-        return Ok(requests.clone());
+        return Ok((Some(stamp), requests.clone()));
     }
     let requests = list_afresh(&path)?;
     let settled = stamp.is_some_and(|(_, seconds, nanos, _, _)| {
@@ -155,13 +161,14 @@ pub fn list(directory: &Path) -> Result<Vec<Request>> {
         changed.elapsed().is_ok_and(|age| age >= SETTLED)
     });
     // Stamped before the read: a change during it is a newer stamp.
-    if let Some(stamp) = stamp.filter(|_| settled) {
+    let settled_stamp = stamp.filter(|_| settled);
+    if let Some(stamp) = settled_stamp {
         *LISTED
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
             Some((path, stamp, requests.clone()));
     }
-    Ok(requests)
+    Ok((settled_stamp, requests))
 }
 
 fn list_afresh(path: &Path) -> Result<Vec<Request>> {
