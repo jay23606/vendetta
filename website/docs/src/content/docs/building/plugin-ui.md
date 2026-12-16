@@ -51,9 +51,7 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 | `status` | `nav` only. `{text, tone?}`, at most 12 characters, drawn where the count goes; `ask` or `alarm` adds a dot. Drawn instead of `badge`. |
 | `key` | `nav` only. The letter the page's keyboard shortcut asks for; the worker gives another of the label's when that one is taken. |
 | `home` | `nav` only. The desktop's main area shows this page when no chat is open. The first such contribution wins. |
-| `modes` | `simple`, `advanced`; both when absent. |
 | `order` | Sorts within a slot, then by id. |
-| `inline` | `people` only: `true` draws its page on the People screen itself. |
 | `when` | `chat_menu` only: `{live: bool}` narrows which chats show it. |
 | `on` | What a click does. |
 
@@ -190,7 +188,6 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 | `picker` | A button that opens a list of rows | The platform's menu or sheet | A line that <kbd>Enter</kbd> opens into rows |
 | `back` buttons | Drawn | Left out by an app with a back button of its own | Left out: <kbd>Esc</kbd> goes back |
 | `usage` | Drawn | Not drawn yet | Skipped |
-| `connections`, `new_project`, `people` | Drawn | Drawn | Skipped |
 | `settings` and `url` routes | Opened | Opened | The chooser says where to go |
 
 An app skips a node of a kind or route it doesn't know, with its subtree. New kinds and fields are additions within version 1 of the layer.

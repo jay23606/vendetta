@@ -80,13 +80,6 @@ A phone that isn't an iPhone uses the web client in its browser, paired as above
 Push notifications on the iPhone take more setup: see
 [The iPhone app](/running/iphone-app/#push-notifications).
 
-### Turn on Advanced
-
-Every device starts in Simple: your chats by project and what you need to talk to
-them. For the overview, history, schedules, tasks, models, and managers, open
-**Settings** and turn on **Advanced**. The setting belongs to that device. See
-[Simple and Advanced](/using/simple-advanced/).
-
 ### Answer from the device
 
 When an agent asks a question, its chat shows a card with the options; tap one. When
