@@ -129,6 +129,7 @@ type ArchiveKey = ((String, String, u32, String), String);
 
 /// A snapshot as it was taken.
 struct Scan {
+    id: u64,
     at: std::time::Instant,
     server: String,
     panes: Vec<Pane>,
@@ -136,10 +137,40 @@ struct Scan {
     unplaced: Vec<Discovered>,
     /// The process table it read.
     processes: std::sync::Arc<HashMap<u32, (u32, String)>>,
+    /// `(process_start, executable)` for each pane and agent PID in this scan,
+    /// read once when the scan is built.
+    pid_info: std::sync::Arc<HashMap<u32, (String, PathBuf)>>,
     /// The [`SCANS`] generation it was taken in.
     generation: u64,
     /// The [`LAUNCHES`] generation it was taken in.
     launches: u64,
+}
+
+fn collect_pid_info(panes: &[Pane], unplaced: &[Discovered]) -> HashMap<u32, (String, PathBuf)> {
+    let mut pids = HashMap::new();
+    let mut record = |pid: u32| {
+        if pid != 0 {
+            pids.entry(pid).or_insert_with(|| {
+                (
+                    discovery::process_start(pid),
+                    vendetta_protocol::process::executable(pid).unwrap_or_default(),
+                )
+            });
+        }
+    };
+    for pane in panes {
+        if pane.dead || pane.agents.is_empty() {
+            continue;
+        }
+        record(pane.pid);
+        for agent in &pane.agents {
+            record(agent.pid);
+        }
+    }
+    for found in unplaced {
+        record(found.agent.pid);
+    }
+    pids
 }
 
 /// How old a scan a read reuses may be: the worker's watcher scans each
@@ -164,6 +195,54 @@ vendetta_instance::instance_local! {
     /// generation: a relayed read ([`RELAYED_READ`]) never reuses a scan from
     /// before one, so an agent the worker just started is listed.
     static LAUNCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+}
+
+vendetta_instance::instance_local! {
+    /// Each write method bumps this so shared read caches rebuild after any write.
+    static STATE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+}
+
+pub(super) fn state_generation() -> u64 {
+    STATE_GENERATION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn bump_state_generation() {
+    STATE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
+fn is_read_method(name: &str) -> bool {
+    reads_recent_scan(name)
+        || matches!(
+            name,
+            "agent_commands"
+                | "agent_in_window"
+                | "caller_identity"
+                | "check_project_file"
+                | "coordinator_status"
+                | "deletions_list"
+                | "expose_targets"
+                | "fleet_resources"
+                | "harness_logo"
+                | "harnesses"
+                | "launch_options"
+                | "list_tmux_sessions"
+                | "list_workers"
+                | "picture_targets"
+                | "pins"
+                | "process_gone"
+                | "process_replaced"
+                | "project_files"
+                | "read_agent"
+                | "screen"
+                | "service_call"
+                | "admin_service_call"
+                | "proxy_call"
+                | "service_reply"
+                | "service_take"
+                | "shares_with_me"
+                | "ui_set_page"
+                | "worker_status"
+        )
 }
 
 fn scan_generation() -> u64 {
@@ -1273,12 +1352,16 @@ impl Control {
                 }
             }
         }
+        static SCAN_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let pid_info = collect_pid_info(&panes, &self.unplaced);
         let scan = Arc::new(Scan {
+            id: SCAN_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             at: std::time::Instant::now(),
             server: server.clone(),
             panes: panes.clone(),
             unplaced: self.unplaced.clone(),
             processes: self.monitor.processes(),
+            pid_info: Arc::new(pid_info),
             generation,
             launches,
         });
@@ -3222,20 +3305,44 @@ impl Control {
     }
 
     fn identity(pane: Option<&Pane>, agent: &Agent) -> Identity {
+        Self::identity_with(pane, agent, None)
+    }
+
+    fn identity_with(
+        pane: Option<&Pane>,
+        agent: &Agent,
+        pid_info: Option<&HashMap<u32, (String, PathBuf)>>,
+    ) -> Identity {
+        let start_of = |pid: u32| {
+            pid_info
+                .and_then(|map| map.get(&pid).map(|(start, _)| start.clone()))
+                .unwrap_or_else(|| discovery::process_start(pid))
+        };
+        let exe_of = |pid: u32| {
+            pid_info
+                .and_then(|map| map.get(&pid).map(|(_, exe)| exe.clone()))
+                .unwrap_or_else(|| vendetta_protocol::process::executable(pid).unwrap_or_default())
+        };
         Identity {
             boot: vendetta_ui_common::process::boot_id().to_owned(),
             server: pane.map(|pane| pane.server.clone()).unwrap_or_default(),
             pane: pane.map(|pane| pane.id.clone()).unwrap_or_default(),
             pane_pid: pane.map_or(0, |pane| pane.pid),
-            pane_start: pane
-                .map(|pane| discovery::process_start(pane.pid))
-                .unwrap_or_default(),
+            pane_start: pane.map(|pane| start_of(pane.pid)).unwrap_or_default(),
             pid: agent.pid,
-            start: discovery::process_start(agent.pid),
+            start: start_of(agent.pid),
             provider: agent.provider.clone(),
             session_id: agent.session_id.clone(),
-            executable: vendetta_protocol::process::executable(agent.pid).unwrap_or_default(),
+            executable: exe_of(agent.pid),
         }
+    }
+
+    fn recent_pid_info(&self) -> Option<Arc<HashMap<u32, (String, PathBuf)>>> {
+        self.recent.as_ref().map(|scan| Arc::clone(&scan.pid_info))
+    }
+
+    fn recent_scan_id(&self) -> u64 {
+        self.recent.as_ref().map_or(0, |scan| scan.id)
     }
 
     fn handle(&mut self, identity: Identity) -> String {
@@ -4948,6 +5055,9 @@ impl Control {
         self.depth -= 1;
         if CHANGES_AGENTS.contains(&name) {
             agents_launched();
+        }
+        if !is_read_method(name) {
+            bump_state_generation();
         }
         // Drawn pictures, on this worker's and its sandboxes' and people's entries alike.
         let mut result = result;

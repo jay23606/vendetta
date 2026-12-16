@@ -130,6 +130,7 @@ struct Inventory {
     /// Each terminal's last panes, so a terminal restarting reads as unavailable,
     /// not as its agents having moved or ended.
     panes: HashMap<String, (Instant, Vec<crate::Pane>)>,
+    server_key: Option<(Instant, String)>,
 }
 
 /// How often the terminal sockets are rechecked.
@@ -183,6 +184,7 @@ impl Terminals {
                 .map(|remote| Arc::new(remote) as Arc<dyn Backend>)
                 .collect();
             inventory.checked = Some(Instant::now());
+            inventory.server_key = None;
         }
         let mut backends: Vec<Arc<dyn Backend>> = self.settings.local.clone();
         backends.extend(inventory.remotes.iter().cloned());
@@ -214,10 +216,12 @@ impl Terminals {
             let found = self.default_terminal();
             if found.is_err() {
                 // Look for its socket again on the next try.
-                self.inventory
+                let mut inventory = self
+                    .inventory
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .checked = None;
+                    .unwrap_or_else(PoisonError::into_inner);
+                inventory.checked = None;
+                inventory.server_key = None;
             }
             found
         })
@@ -583,11 +587,23 @@ impl Terminals {
     /// The current terminal lifetime of the default terminal; placed agents carry
     /// it as their server.
     pub fn server_key(&self) -> Result<String> {
-        match self.default_terminal() {
-            Ok(terminal) => terminal.server_key(),
-            // No terminal to launch into is no reason to stop listing agents.
-            Err(_) => Ok(self.socket.to_string_lossy().into_owned()),
+        {
+            let inventory = self.inventory.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, key)) = &inventory.server_key
+                && at.elapsed() < DISCOVERY
+            {
+                return Ok(key.clone());
+            }
         }
+        let Ok(terminal) = self.default_terminal() else {
+            // No terminal to launch into is no reason to stop listing agents,
+            // and the fallback is never cached so a newly started server shows at once.
+            return Ok(self.socket.to_string_lossy().into_owned());
+        };
+        let key = terminal.server_key()?;
+        let mut inventory = self.inventory.lock().unwrap_or_else(|e| e.into_inner());
+        inventory.server_key = Some((Instant::now(), key.clone()));
+        Ok(key)
     }
     /// Every pane of every terminal, without agents placed in them.
     pub fn panes<A>(&self) -> Result<Vec<Pane<A>>> {
@@ -788,5 +804,48 @@ mod tests {
         assert!(!vendetta_protocol::process::descendant(me, child.id()));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn server_key_fallback_is_not_cached_and_clears_on_rediscovery() {
+        let socket = PathBuf::from("/tmp/no-such-tmux.sock");
+        let terminals = Terminals::new(
+            socket.clone(),
+            Settings {
+                default_kind: Box::new(|| crate::TMUX.to_owned()),
+                raise: Box::new(|_| {}),
+                discover: false,
+                expected: Box::new(|_| false),
+                local: Vec::new(),
+            },
+        );
+        // Fallback when no terminal runs is never cached.
+        assert_eq!(terminals.server_key().unwrap(), socket.to_string_lossy());
+        assert!(
+            terminals
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .server_key
+                .is_none()
+        );
+        // A cached key clears when terminal discovery runs again (e.g. reconnect).
+        {
+            let mut inventory = terminals
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            inventory.server_key = Some((Instant::now(), "stale,1".to_owned()));
+            inventory.checked = None;
+        }
+        let _ = terminals.backends();
+        assert!(
+            terminals
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .server_key
+                .is_none()
+        );
     }
 }

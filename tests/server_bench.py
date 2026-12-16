@@ -664,6 +664,8 @@ def main():
                         help='with --peer: link connections listing agents, HZ a second')
     parser.add_argument('--listers', type=float, default=0, metavar='HZ',
                         help='listings on an unsubscribed connection of a subscribed process, HZ a second')
+    parser.add_argument('--live-mix', action='store_true',
+                        help='reproduce the live worker concurrent plugin/coordinator read mix')
     parser.add_argument('--connections', type=int, default=0, metavar='N',
                         help="what N more subscribed control connections cost the worker, idle")
     parser.add_argument('--dir', type=Path, metavar='PATH',
@@ -1035,6 +1037,43 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             lister.call(method)
             calls[method] += 1
         threading.Thread(target=every, args=(args.listers, lists), daemon=True).start()
+    if args.live_mix:
+        def spawn_mixer(name, hz, fn):
+            c = owned_worker.Control(env, name)
+            c.call('subscribe', {'topics': ['agents', 'history', 'projects']})
+            def work():
+                fn(c)
+            threading.Thread(target=every, args=(hz, work), daemon=True).start()
+
+        # 5 concurrent clients polling list_agents + list_history (~2.75/s list_history, ~4.5/s list_agents)
+        for idx in range(5):
+            def make_hist(i):
+                def work(c):
+                    c.call('list_agents')
+                    calls['list_agents'] += 1
+                    if i < 4:
+                        c.call('list_history')
+                        calls['list_history'] += 1
+                return work
+            spawn_mixer(f'mix-hist-{idx}', 0.7, make_hist(idx))
+
+        # 2 concurrent clients polling overview + list_projects + teams (~1.6/s each)
+        for idx in range(2):
+            def make_dash():
+                def work(c):
+                    if not args.no_extra:
+                        c.call('overview')
+                        calls['overview'] += 1
+                    c.call('list_projects')
+                    calls['list_projects'] += 1
+                    c.call('teams')
+                    calls['teams'] += 1
+                return work
+            spawn_mixer(f'mix-dash-{idx}', 0.8, make_dash())
+
+        # agent_info (~1/s)
+        conv_key = listed[0]['conversation_key']
+        spawn_mixer('mix-usage', 1.0, lambda c: (c.call('agent_info', {'conversation_key': conv_key}), calls.__setitem__('agent_info', calls['agent_info'] + 1)))
     records_dir = owned_worker.native_records(env)
     records_dir.mkdir(parents=True, exist_ok=True)
     churn = threading.Thread(target=churn_claude_records, args=(records_dir, args.claude_records, args.claude_beat, stop), daemon=True)

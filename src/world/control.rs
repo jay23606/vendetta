@@ -232,3 +232,68 @@ fn an_agent_that_ignores_stop_reads_stopping_until_force_stop_ends_it_once() {
     );
     assert!(peer.alive_as_started());
 }
+
+#[test]
+fn shared_listing_caches_reflect_writes_immediately() {
+    let world = World::new();
+    let project = world.project("alpha");
+    let agent = world.spawn(&project, "cached");
+    let listed = world.listed(&agent).unwrap();
+    let conversation_key = listed["conversation_key"].as_str().unwrap().to_owned();
+
+    // Warm the shared caches.
+    assert!(world.history().contains_key(&conversation_key));
+    let projects = world.call("list_projects", json!({})).unwrap();
+    let alpha = projects["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "alpha")
+        .unwrap()
+        .clone();
+    let alpha_id = alpha["id"].as_str().unwrap().to_owned();
+
+    // rename_agent is reflected immediately in list_agents and list_history.
+    world
+        .call(
+            "rename_agent",
+            json!({"conversation_key": conversation_key, "name": "Renamed"}),
+        )
+        .unwrap();
+    assert_eq!(world.listed(&agent).unwrap()["title"], "Renamed");
+    assert_eq!(world.history()[&conversation_key]["title"], "Renamed");
+
+    // set_pin is reflected immediately in pins.
+    world
+        .call(
+            "set_pin",
+            json!({"agent": conversation_key, "pinned": true}),
+        )
+        .unwrap();
+    let pins = world.call("pins", json!({})).unwrap();
+    assert!(
+        pins["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p.as_str() == Some(conversation_key.as_str())),
+        "{pins}"
+    );
+
+    // project_set is reflected immediately in list_projects.
+    world
+        .call(
+            "project_set",
+            json!({"id": alpha_id, "name": "alpha-renamed"}),
+        )
+        .unwrap();
+    let projects_after = world.call("list_projects", json!({})).unwrap();
+    assert!(
+        projects_after["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == alpha_id && p["name"] == "alpha-renamed"),
+        "{projects_after}"
+    );
+}

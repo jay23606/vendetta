@@ -260,7 +260,68 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     }
     empty(&arguments)?;
     let (_, panes) = control.snapshot()?;
+    let master = control.master_project();
+    let moved = vendetta_agents::agents::master_start::moved(control.terminals.socket())
+        .ok()
+        .flatten();
+    type CachedAgents = (
+        u64,
+        u64,
+        u64,
+        Option<String>,
+        Option<&'static str>,
+        std::sync::Arc<vendetta_agents::agents::teams::Teams>,
+        std::sync::Arc<vendetta_agents::agents::mutes::Mutes>,
+        std::sync::Arc<vendetta_agents::agents::kept::Kept>,
+        std::time::Instant,
+        Vec<Identity>,
+        Vec<Value>,
+    );
+    vendetta_instance::instance_local! {
+        static LAST_AGENTS: std::sync::Mutex<Option<CachedAgents>> =
+            std::sync::Mutex::new(None);
+    }
+    let scan_id = control.recent_scan_id();
+    let pub_gen = crate::control::server::published();
+    let state_gen = state_generation();
+    let teams_now = vendetta_agents::agents::teams::current();
+    let mutes_now = vendetta_agents::agents::mutes::current();
+    let kept_now = vendetta_agents::agents::kept::current();
+    let cached = (scan_id != 0)
+        .then(|| {
+            LAST_AGENTS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_ref()
+                .filter(|(id, p, sg, m, mv, t, mu, k, at, _, _)| {
+                    *id == scan_id
+                        && *p == pub_gen
+                        && *sg == state_gen
+                        && m.as_deref() == master
+                        && *mv == moved
+                        && std::sync::Arc::ptr_eq(t, &teams_now)
+                        && std::sync::Arc::ptr_eq(mu, &mutes_now)
+                        && std::sync::Arc::ptr_eq(k, &kept_now)
+                        && at.elapsed() < recent_read()
+                })
+                .map(|(_, _, _, _, _, _, _, _, _, identities, values)| {
+                    (identities.clone(), values.clone())
+                })
+        })
+        .flatten();
+    if let Some((identities, mut values)) = cached {
+        control.unplaced.clear();
+        for (identity, value) in identities.into_iter().zip(&mut values) {
+            let id = control.handle(identity);
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("id".into(), Value::String(id));
+            }
+        }
+        return Ok(json!({"agents": values}));
+    }
+    let pid_info = control.recent_pid_info();
     let mut agents = Vec::new();
+    let mut identities = Vec::new();
     let mut seen = std::collections::HashSet::new();
     // A linked window shows one pane in several sessions.
     let mut placements = std::collections::HashMap::<_, Vec<Value>>::new();
@@ -282,7 +343,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
             if !seen.insert((pane.server.clone(), pane.id.clone(), agent.pid)) {
                 continue;
             }
-            let identity = Control::identity(Some(pane), agent);
+            let identity = Control::identity_with(Some(pane), agent, pid_info.as_deref());
             if identity.start.is_empty() || identity.pane_start.is_empty() {
                 continue;
             }
@@ -299,11 +360,12 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
                     .to_owned()
             });
             described["sessions"] = Value::Array(sessions);
+            identities.push(identity);
             agents.push(described);
         }
     }
     for found in std::mem::take(&mut control.unplaced) {
-        let identity = Control::identity(None, &found.agent);
+        let identity = Control::identity_with(None, &found.agent, pid_info.as_deref());
         if identity.start.is_empty() {
             continue;
         }
@@ -311,12 +373,10 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         let mut described =
             serde_json::to_value(Control::describe(&id, None, &found.agent, &identity))?;
         described["sessions"] = json!([]);
+        identities.push(identity);
         agents.push(described);
     }
-    let moved = vendetta_agents::agents::master_start::moved(control.terminals.socket())
-        .ok()
-        .flatten();
-    mark_master(&mut agents, control.master_project(), moved);
+    mark_master(&mut agents, master, moved);
     place_in_teams(&mut agents);
     mark_created(&mut agents, live_created);
     let working: std::collections::HashSet<String> = agents
@@ -335,6 +395,26 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     vendetta_agents::agents::relay::observe_quiet(&mut agents, now_ms);
     vendetta_agents::agents::idle_members::observe(&mut agents, now_ms);
     vendetta_agents::agents::annotations::mark(&mut agents);
+    if scan_id != 0
+        && pub_gen == crate::control::server::published()
+        && state_gen == state_generation()
+    {
+        *LAST_AGENTS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
+            scan_id,
+            pub_gen,
+            state_gen,
+            master.map(str::to_owned),
+            moved,
+            teams_now,
+            mutes_now,
+            kept_now,
+            std::time::Instant::now(),
+            identities,
+            agents.clone(),
+        ));
+    }
     Ok(json!({"agents":agents}))
 }
 
@@ -901,7 +981,11 @@ pub(super) fn mark_created(rows: &mut [Value], first: impl Fn(&Value) -> Option<
 
 /// The conversations of live agents that work for their managers'
 /// `team_working`, as `list_agents` would mark them.
-fn live_working(panes: &[Pane], unplaced: &[Discovered]) -> std::collections::HashSet<String> {
+fn live_working(
+    panes: &[Pane],
+    unplaced: &[Discovered],
+    pid_info: Option<&HashMap<u32, (String, PathBuf)>>,
+) -> std::collections::HashSet<String> {
     let boot = vendetta_ui_common::process::boot_id();
     panes
         .iter()
@@ -916,7 +1000,9 @@ fn live_working(panes: &[Pane], unplaced: &[Discovered]) -> std::collections::Ha
             if !active && agent.updated_ms != 0 {
                 return None;
             }
-            let start = discovery::process_start(agent.pid);
+            let start = pid_info
+                .and_then(|map| map.get(&agent.pid).map(|(start, _)| start.clone()))
+                .unwrap_or_else(|| discovery::process_start(agent.pid));
             if start.is_empty() {
                 return None;
             }
@@ -960,9 +1046,211 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
         keys.iter().all(|key| !key.is_empty() && key.len() <= 8192),
         "conversation_key must be 1 to 8192 bytes"
     );
-    let listed = if keys.is_empty() {
-        history::refresh(&panes, &control.unplaced, limit)
-    } else {
+    if keys.is_empty() {
+        type CachedHistory = (
+            u64,
+            u64,
+            u64,
+            usize,
+            Option<String>,
+            std::sync::Arc<vendetta_agents::agents::teams::Teams>,
+            std::sync::Arc<vendetta_agents::agents::mutes::Mutes>,
+            std::sync::Arc<vendetta_agents::agents::kept::Kept>,
+            std::time::Instant,
+            std::sync::Arc<HashMap<String, history::Entry>>,
+            Vec<Value>,
+        );
+        vendetta_instance::instance_local! {
+            static LAST_HISTORY: std::sync::Mutex<Option<CachedHistory>> =
+                std::sync::Mutex::new(None);
+        }
+        let scan_id = control.recent_scan_id();
+        let pub_gen = crate::control::server::published();
+        let state_gen = state_generation();
+        let teams_now = vendetta_agents::agents::teams::current();
+        let mutes_now = vendetta_agents::agents::mutes::current();
+        let kept_now = vendetta_agents::agents::kept::current();
+        let cached = (scan_id != 0)
+            .then(|| {
+                LAST_HISTORY
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .as_ref()
+                    .filter(|(id, p, sg, l, m, t, mu, k, at, _, _)| {
+                        *id == scan_id
+                            && *p == pub_gen
+                            && *sg == state_gen
+                            && *l == limit
+                            && m.as_deref() == master
+                            && std::sync::Arc::ptr_eq(t, &teams_now)
+                            && std::sync::Arc::ptr_eq(mu, &mutes_now)
+                            && std::sync::Arc::ptr_eq(k, &kept_now)
+                            && at.elapsed() < std::time::Duration::from_secs(2)
+                    })
+                    .map(|(_, _, _, _, _, _, _, _, _, raw_entries, values)| {
+                        (raw_entries.clone(), values.clone())
+                    })
+            })
+            .flatten();
+        if let Some((raw_entries, mut values)) = cached {
+            for value in &mut values {
+                let Some(old_id) = value["id"].as_str().map(str::to_owned) else {
+                    continue;
+                };
+                let Some(entry) = raw_entries.get(&old_id) else {
+                    continue;
+                };
+                let key = (entry.agent_key(), entry.session_id.clone());
+                let id = if let Some(id) = control.archive_ids.get(&key) {
+                    id.clone()
+                } else {
+                    control.next += 1;
+                    let id = format!("history-{}-{}", control.namespace, control.next);
+                    control.archive_ids.insert(key, id.clone());
+                    id
+                };
+                let resumed = control.resumed.contains(&id);
+                if let Some(obj) = value.as_object_mut() {
+                    obj.insert("id".into(), Value::String(id.clone()));
+                    obj.insert("resumed".into(), Value::Bool(resumed));
+                }
+                control.archives.insert(id, entry.clone());
+            }
+            return Ok(json!({ "entries": values }));
+        }
+        let listed = history::refresh(&panes, &control.unplaced, limit);
+        let mut raw_entries = HashMap::with_capacity(listed.len());
+        for mut entry in listed {
+            let is_master = vendetta_agents::agents::master_start::is_master(
+                master,
+                &entry.project,
+                &entry.cwd,
+            );
+            if is_master {
+                entry.title = MASTER.into();
+            }
+            let key = (entry.agent_key(), entry.session_id.clone());
+            let id = if let Some(id) = control.archive_ids.get(&key) {
+                id.clone()
+            } else {
+                control.next += 1;
+                let id = format!("history-{}-{}", control.namespace, control.next);
+                control.archive_ids.insert(key, id.clone());
+                id
+            };
+            let located = vendetta_projects::projects::registry::locate(&entry.cwd);
+            let project_name = vendetta_projects::projects::registry::name_of(&located.id);
+            let mut shown = entry.clone();
+            if let Some(name) = &project_name
+                && entry.server.is_empty()
+                && located.id != vendetta_protocol::rpc::projects::CHATS_ID
+                && vendetta_projects::projects::registry::gone(&entry.cwd)
+            {
+                shown.project = name.clone();
+            }
+            let conversation = conversation_key(
+                &entry.boot,
+                &entry.provider,
+                entry.pid,
+                &entry.process_start,
+                &entry.session_id,
+            );
+            let listing = HistoryListing {
+                entry: shown,
+                id: id.clone(),
+                project_id: located.id,
+                project_name,
+                checkout: located.checkout,
+                branch: located.branch,
+                exited: entry.exited,
+                starting: !entry.exited
+                    && discovery::starting(entry.updated_ms, &entry.process_start),
+                resumed: control.resumed.contains(&id),
+                named: names.contains_key(&conversation),
+                conversation_key: conversation,
+                process_key: process_key(
+                    &entry.boot,
+                    &entry.provider,
+                    entry.pid,
+                    &entry.process_start,
+                ),
+                master: is_master,
+                manager: false,
+                managers: Vec::new(),
+                muted: false,
+                kept: false,
+                team_working: false,
+                ephemeral: false,
+                deletes_ms: None,
+                created_ms: None,
+                declared: None,
+                annotations: Default::default(),
+                picture: None,
+                sandbox: None,
+                worker: None,
+                shared: None,
+            };
+            let value = serde_json::to_value(listing)?;
+            control.archives.insert(id.clone(), entry.clone());
+            raw_entries.insert(id, entry);
+            entries.push(value);
+        }
+        mark_created(&mut entries, |entry| {
+            vendetta_agents::agents::created::transcript_created(
+                entry["session_file"].as_str().unwrap_or_default(),
+            )
+            .or_else(|| {
+                (entry["boot"] == vendetta_ui_common::process::boot_id())
+                    .then(|| {
+                        vendetta_protocol::process::started_ms(
+                            entry["process_start"].as_str().unwrap_or_default(),
+                        )
+                    })
+                    .flatten()
+            })
+        });
+        let teams = vendetta_agents::agents::teams::current();
+        let mutes = vendetta_agents::agents::mutes::current();
+        let kept = vendetta_agents::agents::kept::current();
+        for value in &mut entries {
+            place(&teams, &mutes, &kept, value);
+        }
+        let pid_info = control.recent_pid_info();
+        vendetta_agents::agents::teams::mark_team_working(
+            &teams,
+            &mut entries,
+            &live_working(&panes, &control.unplaced, pid_info.as_deref()),
+        );
+        vendetta_agents::agents::auto_delete::mark(&mut entries, master);
+        vendetta_agents::agents::bindings::mark(&mut entries);
+        vendetta_agents::agents::annotations::mark(&mut entries);
+        let mut listing = json!({ "entries": entries });
+        vendetta_people::people::remote::sort_history(&mut listing);
+        if let Some(sorted) = listing["entries"].as_array()
+            && sorted.len() == raw_entries.len()
+            && scan_id != 0
+            && pub_gen == crate::control::server::published()
+            && state_gen == state_generation()
+        {
+            *LAST_HISTORY
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
+                scan_id,
+                pub_gen,
+                state_gen,
+                limit,
+                master.map(str::to_owned),
+                teams_now,
+                mutes_now,
+                kept_now,
+                std::time::Instant::now(),
+                std::sync::Arc::new(raw_entries),
+                sorted.clone(),
+            ));
+        }
+        return Ok(listing);
+    }
+    let listed = {
         let mut listed = history::refresh_conversations(&panes, &control.unplaced, &keys);
         listed.truncate(limit);
         listed
@@ -1059,10 +1347,11 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
     for value in &mut entries {
         place(&teams, &mutes, &kept, value);
     }
+    let pid_info = control.recent_pid_info();
     vendetta_agents::agents::teams::mark_team_working(
         &teams,
         &mut entries,
-        &live_working(&panes, &control.unplaced),
+        &live_working(&panes, &control.unplaced, pid_info.as_deref()),
     );
     vendetta_agents::agents::auto_delete::mark(&mut entries, master);
     vendetta_agents::agents::bindings::mark(&mut entries);
