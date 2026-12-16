@@ -4440,16 +4440,16 @@ impl Control {
     }
 
     fn idle_activity_key(&self, identity: &Identity, pane: &Pane, path: &Path) -> Result<String> {
-        let revision = self
+        // Typing, and who shows the pane: visibility is window/pane-local, so
+        // an attached project shell must not hold its hidden background
+        // agents, and a forgotten terminal showing an agent must not hold it
+        // forever.
+        let input = self
             .terminals
-            .input_revision(&identity.server, &identity.pane)?;
-        // Visibility is window/pane-local: an attached project shell must not
-        // hold its hidden background agents, and a forgotten terminal showing
-        // an agent must not hold it forever.
-        let viewers = self.terminals.pane_viewers(pane)?;
+            .input_activity(&identity.server, &identity.pane, pane)?;
         Ok(serialized_key(
             "idle-input",
-            &[&idle_activity_key(identity, path)?, &revision, &viewers],
+            &[&idle_activity_key(identity, path)?, &input],
         ))
     }
 

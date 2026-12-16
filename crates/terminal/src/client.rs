@@ -714,13 +714,11 @@ impl Terminals {
         self.screen_at(&pane.location())
     }
 
-    pub fn pane_viewers<A>(&self, pane: &Pane<A>) -> Result<String> {
-        self.terminal_of(&pane.server)?
-            .pane_viewers(&pane.location())
-    }
-
-    pub fn input_revision(&self, server: &str, pane: &str) -> Result<String> {
-        self.terminal_of(server)?.input_revision(server, pane)
+    /// What changes when someone types into pane `id` of `server` or who
+    /// shows `pane` changes: one ask of its terminal.
+    pub fn input_activity<A>(&self, server: &str, id: &str, pane: &Pane<A>) -> Result<String> {
+        self.terminal_of(server)?
+            .input_activity(server, id, &pane.location())
     }
 
     pub fn input_revisions(&self) -> String {

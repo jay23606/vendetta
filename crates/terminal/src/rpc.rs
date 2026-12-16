@@ -45,12 +45,10 @@ pub enum Request {
         pane: TerminalRef,
         viewer_tty: Option<String>,
     },
-    PaneViewers {
-        pane: TerminalRef,
-    },
-    InputRevision {
+    InputActivity {
         server: String,
         pane: String,
+        shown: TerminalRef,
     },
     InputRevisions,
     Input {
@@ -268,8 +266,11 @@ pub fn answer(backend: &dyn Backend, request: Request) -> Result<Value> {
         Request::Sessions => json(backend.sessions()?),
         Request::Capture { pane, lines } => json(backend.capture(&pane, lines)?),
         Request::Screen { pane, viewer_tty } => json(backend.screen(&pane, viewer_tty.as_deref())?),
-        Request::PaneViewers { pane } => json(backend.pane_viewers(&pane)?),
-        Request::InputRevision { server, pane } => json(backend.input_revision(&server, &pane)?),
+        Request::InputActivity {
+            server,
+            pane,
+            shown,
+        } => json(backend.input_activity(&server, &pane, &shown)?),
         Request::InputRevisions => json(backend.input_revisions()),
         Request::Input { pin, input } => json(backend.input(&pin, &input)?),
         Request::LaunchProject { destination } => {
@@ -500,14 +501,11 @@ impl Backend for Remote {
         })
     }
 
-    fn pane_viewers(&self, pane: &TerminalRef) -> Result<String> {
-        self.call(&Request::PaneViewers { pane: pane.clone() })
-    }
-
-    fn input_revision(&self, server: &str, pane: &str) -> Result<String> {
-        self.call(&Request::InputRevision {
+    fn input_activity(&self, server: &str, pane: &str, shown: &TerminalRef) -> Result<String> {
+        self.call(&Request::InputActivity {
             server: server.to_owned(),
             pane: pane.to_owned(),
+            shown: shown.clone(),
         })
     }
 

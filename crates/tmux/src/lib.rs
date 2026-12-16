@@ -264,20 +264,43 @@ impl Tmux {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
-    /// A client sees all panes of an unzoomed window, or only its zoomed pane.
-    /// Window IDs also cover a window linked into a different project session.
-    pub fn pane_viewers(&self, location: &TerminalRef) -> Result<String> {
-        let (_, window, pane) = vendetta_terminal::split_target(&location.target)?;
-        let (window, pane) = window.zip(pane).context("Invalid pane target")?;
-        let clients = self.on_server(
-            &location.server,
+    /// Pane `pane`'s input revision, which changes whenever someone types
+    /// into it, and the clients showing `shown` with their last input, from
+    /// one tmux process. A client sees all panes of an unzoomed window, or only
+    /// its zoomed pane; window IDs also cover a window linked into a different
+    /// project session.
+    pub fn input_activity(&self, server: &str, pane: &str, shown: &TerminalRef) -> Result<String> {
+        let (socket, _, start, boot) =
+            server_parts(server).context("Missing exact physical server identity")?;
+        ensure!(
+            !start.is_empty() && boot.is_some(),
+            "Incomplete physical server lifetime"
+        );
+        ensure!(shown.server == server, "Terminal server changed");
+        let (_, window, shown_pane) = vendetta_terminal::split_target(&shown.target)?;
+        let (window, shown_pane) = window.zip(shown_pane).context("Invalid pane target")?;
+        let tmux = Tmux {
+            socket: PathBuf::from(socket),
+        };
+        let answer = tmux.on_server(
+            server,
             &[
+                "display-message",
+                "-p",
+                "-t",
+                pane,
+                "#{@vendetta_input_revision}",
+                ";",
                 "list-clients",
                 "-F",
                 "#{client_name}\t#{client_activity}\t#{window_id}\t#{window_zoomed_flag}\t#{pane_id}",
             ],
         )?;
-        viewers_in_clients(&clients, window, pane)
+        let (revision, clients) = answer
+            .split_once('\n')
+            .context("Missing tmux input revision")?;
+        let viewers = viewers_in_clients(clients, window, shown_pane)?;
+        Ok(format!("{}\n{viewers}", revision.trim()))
     }
 
     /// `args` run on exactly the server `server` names. One command queue
@@ -901,30 +924,6 @@ impl Tmux {
         ])
     }
 
-    /// An opaque revision that changes whenever someone types into the pane.
-    pub fn input_revision(&self, server: &str, pane: &str) -> Result<String> {
-        let (socket, _, start, boot) =
-            server_parts(server).context("Missing exact physical server identity")?;
-        ensure!(
-            !start.is_empty() && boot.is_some(),
-            "Incomplete physical server lifetime"
-        );
-        let tmux = Tmux {
-            socket: PathBuf::from(socket),
-        };
-        let revision = tmux.on_server(
-            server,
-            &[
-                "display-message",
-                "-p",
-                "-t",
-                pane,
-                "#{@vendetta_input_revision}",
-            ],
-        )?;
-        Ok(revision.trim().to_owned())
-    }
-
     /// Every pane's input revision.
     pub fn input_revisions(&self) -> String {
         self.call(&[
@@ -1317,6 +1316,57 @@ mod tests {
         let _ = tmux.command().arg("kill-server").status();
         assert_ne!(second, first);
         assert!(pid(&second) > 0);
+    }
+
+    /// The idle check's input activity is one tmux process; it changes when
+    /// the pane's input revision does.
+    #[test]
+    fn input_activity_reads_revision_and_viewers_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmux = Tmux {
+            socket: dir.path().join("owned.sock"),
+        };
+        let started = tmux
+            .command()
+            .args([
+                "-f",
+                "/dev/null",
+                "new-session",
+                "-d",
+                "-s",
+                "work",
+                "sleep 30",
+            ])
+            .status()
+            .unwrap();
+        assert!(started.success());
+        let key = tmux.server_key().unwrap();
+        let ids = tmux
+            .call(&["display-message", "-p", "#{pane_id} #{window_id}"])
+            .unwrap();
+        let (pane, window) = ids.trim().split_once(' ').unwrap();
+        let shown = TerminalRef::new(key.clone(), format!("work:{window}.{pane}"));
+        let read = || tmux.input_activity(&key, pane, &shown);
+        let before = read();
+        let revised = tmux
+            .call(&[
+                "set-option",
+                "-p",
+                "-t",
+                pane,
+                "@vendetta_input_revision",
+                "7",
+            ])
+            .map(|_| read());
+        let elsewhere = tmux.input_activity(
+            &key,
+            pane,
+            &TerminalRef::new("other".into(), shown.target.clone()),
+        );
+        let _ = tmux.command().arg("kill-server").status();
+        assert_eq!(before.unwrap(), "\n");
+        assert_eq!(revised.unwrap().unwrap(), "7\n");
+        assert!(elsewhere.is_err());
     }
 
     #[test]
