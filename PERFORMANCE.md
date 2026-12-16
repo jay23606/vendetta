@@ -191,6 +191,11 @@ kept two parsed copies per open page; now it keeps text and a hash per node: RSS
 CPU 2.67 → 1.11% (`tests/app_pages_bench.py`). Parse what you read, keep what you pass along as
 text.
 
+- A whole `list_history` (~245 KB after fleet and people merges) was rebuilt as values and
+  serialized on every call. A connection keeps the text it sent for 2 s while no listing event,
+  state change, or scan says otherwise (`Control::read_wire`): subscribed, 4 reads/s, 6.2–8.6 →
+  0.8–1.1 ms a call, worker 4.8–5.5 → 2.7–3.2% of a core idle (`server_bench --history-readers 4`).
+
 ## Spawn and connect less
 
 - Each machine's link ran `docker exec` (~38 MB RSS a process); it now talks to the engine's
