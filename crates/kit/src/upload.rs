@@ -106,6 +106,8 @@ pub struct Upload {
     chunked: bool,
     /// When Vendetta last held more than before (ms, the app's clock).
     progress_ms: i64,
+    /// A resume came since then: the next silence past `RECONNECT_MS` fails it.
+    resumed: bool,
 }
 
 impl Upload {
@@ -134,6 +136,7 @@ impl Upload {
             held: -1,
             chunked: false,
             progress_ms: now_ms,
+            resumed: false,
         };
         let step = upload.ask();
         (upload, step)
@@ -153,12 +156,12 @@ impl Upload {
 
     /// Vendetta's answer to what was sent, as the `upload_status` frame's
     /// JSON; none when none came: offline, dropped, or too slow. `now_ms` is
-    /// the app's clock: `RECONNECT_MS` without Vendetta holding more fails it
-    /// with `DROPPED`, to send again.
+    /// the app's clock: silence after a resume, `RECONNECT_MS` since Vendetta
+    /// last held more, fails it with `DROPPED`, to send again.
     pub fn status(&mut self, frame: Option<&str>, now_ms: i64) -> UploadStep {
         let chunked = std::mem::take(&mut self.chunked);
         let Some(status) = frame.and_then(|f| serde_json::from_str::<Status>(f).ok()) else {
-            if now_ms - self.progress_ms >= i64::from(RECONNECT_MS) {
+            if self.resumed && now_ms - self.progress_ms >= i64::from(RECONNECT_MS) {
                 return Self::fail(DROPPED);
             }
             return UploadStep::Reconnect;
@@ -175,6 +178,7 @@ impl Upload {
         }
         if status.received > self.held.max(self.received) {
             self.progress_ms = now_ms;
+            self.resumed = false;
         }
         self.received = status.received.min(self.size);
         if status.complete {
@@ -221,6 +225,7 @@ impl Upload {
         self.chunked = false;
         self.stalled = 0;
         self.held = -1;
+        self.resumed = true;
         self.ask()
     }
 }

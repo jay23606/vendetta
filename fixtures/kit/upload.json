@@ -58,7 +58,16 @@
       [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 7000],
       [{"received": 8, "size": 10, "chunk": 4}, {"kind": "read", "offset": 8, "length": 2}, 8000]
     ]},
-    {"name": "online but silent: no more held for RECONNECT_MS fails it to send again", "size": 10, "turns": [
+    {"name": "a piece's answer times out RECONNECT_MS after progress: it reconnects and resumes first", "size": 10, "turns": [
+      [{"received": 0, "size": 10, "chunk": 4}, {"kind": "read", "offset": 0, "length": 4}, 0],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 1000],
+      [null, {"kind": "reconnect"}, 121000],
+      ["resume", {"kind": "send", "type": "upload_start"}],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 122000],
+      [{"received": 8, "size": 10, "chunk": 4}, {"kind": "read", "offset": 8, "length": 2}, 200000],
+      [null, {"kind": "reconnect"}, 400000]
+    ]},
+    {"name": "online but silent after a resume: no more held for RECONNECT_MS fails it to send again", "size": 10, "turns": [
       [{"received": 0, "size": 10, "chunk": 4}, {"kind": "read", "offset": 0, "length": 4}, 0],
       [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 1000],
       [null, {"kind": "reconnect"}, 60000],
