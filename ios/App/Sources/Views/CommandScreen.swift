@@ -323,7 +323,7 @@ struct CommandCardView: View {
 /// An answer by voice on its way: what goes, the time left to cancel, and Cancel.
 struct CommandPendingView: View {
     let command: CommandMode
-    let pending: CommandMode.PendingAnswer
+    let pending: PendingAnswer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -331,13 +331,13 @@ struct CommandPendingView: View {
                 Text("\(pending.allow ? "Allowing" : "Denying") for \(pending.card.title)")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(pending.reading ? "Reading back" : String(format: "%.0f s", pending.left.rounded(.up)))
+                Text(pending.reading ? "Reading back" : String(format: "%.0f s", (pending.leftMs / 1000).rounded(.up)))
                     .font(Quiet.Fonts.time)
                     .foregroundStyle(Quiet.muted)
                     .monospacedDigit()
                 CommandLink(title: "Cancel", id: "command-cancel", weight: .semibold) { command.cancel() }
             }
-            ProgressView(value: pending.total > 0 ? pending.left / pending.total : 0)
+            ProgressView(value: pending.totalMs > 0 ? pending.leftMs / pending.totalMs : 0)
                 .tint(pending.allow ? Quiet.live : Quiet.alarm)
         }
         .padding(12)

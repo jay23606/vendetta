@@ -103,7 +103,7 @@ impl WebChatEngine {
 }
 
 /// One command-mode line's state. Calls that act answer with what the app
-/// does, as JSON `[{kind, …}]` (`crates/kit/src/command_line.rs`'s `Action`).
+/// does, as JSON `[{kind, …}]` (`crates/kit/src/command_line.rs`'s `CommandAction`).
 #[wasm_bindgen(js_name = CommandLine)]
 pub struct WebCommandLine {
     line: Line,

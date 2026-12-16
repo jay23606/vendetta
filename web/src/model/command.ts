@@ -1,60 +1,27 @@
-// Command mode: an open line to the Master. What its replies' agent lines are,
-// what of a reply is read aloud, and the device's `command` state.
+// Command mode: an open line to the Master. What its replies' agent lines are
+// and what of a reply is read aloud (both the kit's, crates/kit/src/command.rs),
+// and the device's `command` state.
 import type { Message } from "../kit/models";
-
-const BARE = /^vendetta:\/\/conversation\/([0-9a-f]{32})$/i;
-const LABELLED = /^\[([^\]\n]+)\]\(vendetta:\/\/conversation\/([0-9a-f]{32})\)$/i;
-const ITEM = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/;
+import * as kit from "../kit/rust";
 
 /** The conversation a paragraph or list item names when its whole content is one link to it, with no reply anchor. */
 export function agentLine(text: string): string | undefined {
-  const line = text.trim();
-  const bare = BARE.exec(line);
-  if (bare) return bare[1].toLowerCase();
-  const labelled = LABELLED.exec(line);
-  return labelled ? labelled[2].toLowerCase() : undefined;
+  return kit.commandAgentLine(text);
 }
 
 /** An agent line's own link text, when it is `[text](vendetta://conversation/…)`. */
 export function agentLineLabel(text: string): string | undefined {
-  return LABELLED.exec(text.trim())?.[1].trim() || undefined;
-}
-
-/** How speech may read an agent line, as a sentence: a link as its text; a bare address as itself or as "link". */
-function spokenLine(line: string): string[] {
-  const labelled = LABELLED.exec(line);
-  const texts = labelled ? [labelled[1].replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim()] : [line, "link"];
-  return texts.map((text) => (/[.!?:;…]$/.test(text) ? text : `${text}.`));
+  return kit.commandAgentLineLabel(text);
 }
 
 /** The agent lines of a reply's Markdown, as written: each paragraph or list item that is one. */
 export function agentLines(markdown: string): string[] {
-  const lines: string[] = [];
-  const paragraphs = markdown.replace(/\u2029/g, "\n\n").split(/\n\s*\n/);
-  for (const paragraph of paragraphs) {
-    const rows = paragraph.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (rows.length === 1 && agentLine(rows[0])) lines.push(rows[0]);
-    else for (const row of rows) {
-      const item = ITEM.exec(row);
-      if (item && agentLine(row.slice(item[0].length))) lines.push(row.slice(item[0].length).trim());
-    }
-  }
-  return lines;
+  return (JSON.parse(kit.commandAgentLines(markdown)) as { text: string }[]).map((line) => line.text);
 }
 
 /** What of a reply is read aloud: its speakable text without its agent lines, which show as rows. */
 export function withoutAgentLines(markdown: string, spoken: string): string {
-  let out = ` ${spoken} `;
-  for (const line of agentLines(markdown)) {
-    for (const form of spokenLine(line)) {
-      const sentence = ` ${form} `;
-      const at = out.indexOf(sentence);
-      if (at < 0) continue;
-      out = out.slice(0, at) + " " + out.slice(at + sentence.length);
-      break;
-    }
-  }
-  return out.replace(/\s+/g, " ").trim();
+  return kit.commandWithoutAgentLines(markdown, spoken);
 }
 
 /** A message's Markdown: its text, or a running turn's responses. */

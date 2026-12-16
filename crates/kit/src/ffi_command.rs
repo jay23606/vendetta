@@ -1,13 +1,13 @@
 //! Command mode for the iOS kit, through UniFFI: the words that always work,
 //! a reply's agent lines, the engine's priority cards, and the line's state
 //! (`CommandLine`), whose calls say what the app does.
-use crate::command::{self, AgentLine, CardButton, Heard, PriorityCard};
-use crate::command_line::{Action, Line, Pending, VoicePhase};
+use crate::command::{self, AgentLine, CardButton, HeardWord, PriorityCard};
+use crate::command_line::{CommandAction, Line, PendingAnswer, VoicePhase};
 use crate::ffi_chat::ChatEngine;
 use std::sync::{Arc, Mutex};
 
 #[uniffi::export]
-pub fn command_heard(text: String) -> Option<Heard> {
+pub fn command_heard(text: String) -> Option<HeardWord> {
     command::heard(&text)
 }
 
@@ -53,20 +53,33 @@ impl ChatEngine {
         self.with(|chat| command::priority_cards(&chat.state.topics, &chat.state.messages))
     }
 
-    /// A message's Markdown without the agent lines its chat shows as rows
-    /// (those `only` names, else all), as it is read aloud.
+    /// A message's agent lines, as its Markdown writes them.
+    pub fn command_agent_lines(&self, topic: Option<String>, id: String) -> Vec<AgentLine> {
+        self.with(|chat| {
+            chat.find(topic.as_deref(), &id)
+                .map(|message| command::agent_lines(&command::markdown_of(message)))
+                .unwrap_or_default()
+        })
+    }
+
+    /// What of a message is read aloud, or shown large: `spoken` (else its
+    /// speakable text) without the agent lines its Markdown shows as rows,
+    /// those `only` names or all.
     pub fn command_spoken(
         &self,
         topic: Option<String>,
         id: String,
+        spoken: Option<String>,
         only: Option<Vec<String>>,
     ) -> String {
         self.with(|chat| {
-            let Some(message) = chat.find(topic.as_deref(), &id) else {
-                return String::new();
+            // A running turn's response is `id~index`: its turn's Markdown.
+            let own = id.split('~').next().unwrap_or(&id);
+            let Some(message) = chat.find(topic.as_deref(), own) else {
+                return spoken.unwrap_or_default();
             };
             let markdown = command::markdown_of(message);
-            let spoken = chat.spoken_text(topic.as_deref(), &id, true);
+            let spoken = spoken.unwrap_or_else(|| chat.spoken_text(topic.as_deref(), &id, true));
             command::without_agent_lines(&markdown, &spoken, only.as_deref())
         })
     }
@@ -74,21 +87,21 @@ impl ChatEngine {
 
 /// One command-mode line's state.
 #[derive(uniffi::Object)]
-pub struct CommandLine {
+pub struct KitCommandLine {
     line: Mutex<Line>,
 }
 
-impl CommandLine {
+impl KitCommandLine {
     fn with<T>(&self, f: impl FnOnce(&mut Line) -> T) -> T {
         f(&mut self.line.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 
 #[uniffi::export]
-impl CommandLine {
+impl KitCommandLine {
     #[uniffi::constructor]
-    pub fn new(cancel_ms: f64) -> Arc<CommandLine> {
-        Arc::new(CommandLine {
+    pub fn new(cancel_ms: f64) -> Arc<KitCommandLine> {
+        Arc::new(KitCommandLine {
             line: Mutex::new(Line::new(cancel_ms)),
         })
     }
@@ -105,7 +118,7 @@ impl CommandLine {
         self.with(|line| line.cards().to_vec())
     }
 
-    pub fn pending(&self) -> Option<Pending> {
+    pub fn pending(&self) -> Option<PendingAnswer> {
         self.with(|line| line.pending().cloned())
     }
 
@@ -117,15 +130,15 @@ impl CommandLine {
         self.with(Line::set_aside);
     }
 
-    pub fn update(&self, cards: Vec<PriorityCard>) -> Vec<Action> {
+    pub fn update(&self, cards: Vec<PriorityCard>) -> Vec<CommandAction> {
         self.with(|line| line.update(cards))
     }
 
-    pub fn phase(&self, phase: VoicePhase) -> Vec<Action> {
+    pub fn phase(&self, phase: VoicePhase) -> Vec<CommandAction> {
         self.with(|line| line.phase(phase))
     }
 
-    pub fn hush(&self) -> Vec<Action> {
+    pub fn hush(&self) -> Vec<CommandAction> {
         self.with(Line::hush)
     }
 
@@ -138,23 +151,23 @@ impl CommandLine {
         text: String,
         looking_at: Option<String>,
         master_busy: bool,
-    ) -> Option<Vec<Action>> {
+    ) -> Option<Vec<CommandAction>> {
         self.with(|line| line.heard(&text, looking_at.as_deref(), master_busy))
     }
 
-    pub fn step(&self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<Action> {
+    pub fn step(&self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<CommandAction> {
         self.with(|line| line.step(ms, phase, heard))
     }
 
-    pub fn answer(&self, card: PriorityCard, allow: bool) -> Option<Action> {
+    pub fn answer(&self, card: PriorityCard, allow: bool) -> Option<CommandAction> {
         self.with(|line| line.answer(&card, allow))
     }
 
-    pub fn press(&self, card: PriorityCard, button: CardButton) -> Action {
+    pub fn press(&self, card: PriorityCard, button: CardButton) -> CommandAction {
         self.with(|line| line.press(&card, button))
     }
 
-    pub fn cancel(&self, spoken: bool) -> Vec<Action> {
+    pub fn cancel(&self, spoken: bool) -> Vec<CommandAction> {
         self.with(|line| line.cancel(spoken))
     }
 }

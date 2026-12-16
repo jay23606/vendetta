@@ -3,8 +3,8 @@
 //! word that always works does, an approval answered by voice read back and
 //! sent once its cancel window passes, and when the tick plays while the
 //! Master thinks. The app owns the timers, the voice and the buttons: each
-//! call returns what it should do (`Action`).
-use crate::command::{self, CardKind, PriorityCard, Subject, Word};
+//! call returns what it should do (`CommandAction`).
+use crate::command::{self, CardKind, CommandWord, PriorityCard, Subject};
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -43,7 +43,7 @@ impl VoicePhase {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum Action {
+pub enum CommandAction {
     /// Something arrived the owner did not ask for: said after an earcon.
     Announce {
         id: String,
@@ -79,7 +79,7 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct Pending {
+pub struct PendingAnswer {
     pub card: PriorityCard,
     pub allow: bool,
     pub left_ms: f64,
@@ -103,7 +103,7 @@ pub struct Line {
     since: i64,
     /// Cards the owner set aside ("Back to call") until another arrives.
     set_aside: HashSet<String>,
-    pending: Option<Pending>,
+    pending: Option<PendingAnswer>,
     /// Stop silenced the tick until the Master's next turn.
     hushed: bool,
     ticking: bool,
@@ -139,7 +139,7 @@ impl Line {
         &self.cards
     }
 
-    pub fn pending(&self) -> Option<&Pending> {
+    pub fn pending(&self) -> Option<&PendingAnswer> {
         self.pending.as_ref()
     }
 
@@ -159,7 +159,7 @@ impl Line {
     /// After every frame, with the cards now: new ones are announced (and
     /// bring back those set aside); an answer whose card went, answered
     /// elsewhere, is dropped.
-    pub fn update(&mut self, cards: Vec<PriorityCard>) -> Vec<Action> {
+    pub fn update(&mut self, cards: Vec<PriorityCard>) -> Vec<CommandAction> {
         let mut out = Vec::new();
         if self.closed {
             return out;
@@ -170,7 +170,7 @@ impl Line {
             }
             self.set_aside.clear();
             if card.ts > self.since {
-                out.push(Action::Announce {
+                out.push(CommandAction::Announce {
                     id: format!("priority-{}", card.message),
                     text: card.announcement.clone(),
                 });
@@ -189,27 +189,27 @@ impl Line {
 
     /// The voice loop's phase: the tick plays while the Master thinks, until
     /// the first word is read or Stop.
-    pub fn phase(&mut self, phase: VoicePhase) -> Vec<Action> {
+    pub fn phase(&mut self, phase: VoicePhase) -> Vec<CommandAction> {
         if phase.thinking() {
             if self.hushed || self.ticking || self.closed {
                 return vec![];
             }
             self.ticking = true;
-            return vec![Action::Tick { on: true }];
+            return vec![CommandAction::Tick { on: true }];
         }
         self.hushed = false;
         self.untick()
     }
 
-    fn untick(&mut self) -> Vec<Action> {
+    fn untick(&mut self) -> Vec<CommandAction> {
         if !std::mem::take(&mut self.ticking) {
             return vec![];
         }
-        vec![Action::Tick { on: false }]
+        vec![CommandAction::Tick { on: false }]
     }
 
     /// Stop ended the Master's turn: the tick stops until its next one.
-    pub fn hush(&mut self) -> Vec<Action> {
+    pub fn hush(&mut self) -> Vec<CommandAction> {
         self.hushed = true;
         self.untick()
     }
@@ -231,35 +231,35 @@ impl Line {
         text: &str,
         looking_at: Option<&str>,
         master_busy: bool,
-    ) -> Option<Vec<Action>> {
+    ) -> Option<Vec<CommandAction>> {
         let heard = command::heard(text)?;
         Some(match heard.word {
-            Word::Mute => vec![Action::Mute { on: true }],
-            Word::Unmute => vec![Action::Mute { on: false }],
-            Word::Repeat => vec![Action::Repeat],
-            Word::Stop => {
-                let mut out = vec![Action::StopReading];
+            CommandWord::Mute => vec![CommandAction::Mute { on: true }],
+            CommandWord::Unmute => vec![CommandAction::Mute { on: false }],
+            CommandWord::Repeat => vec![CommandAction::Repeat],
+            CommandWord::Stop => {
+                let mut out = vec![CommandAction::StopReading];
                 if master_busy {
                     out.extend(self.hush());
-                    out.push(Action::StopMaster);
+                    out.push(CommandAction::StopMaster);
                 }
                 out
             }
-            Word::End => vec![Action::Leave],
-            Word::Cancel if self.pending.is_some() => self.cancel(true),
-            Word::Cancel => vec![Action::Say {
+            CommandWord::End => vec![CommandAction::Leave],
+            CommandWord::Cancel if self.pending.is_some() => self.cancel(true),
+            CommandWord::Cancel => vec![CommandAction::Say {
                 id: "nothing-to-cancel".to_owned(),
                 text: "Nothing to cancel.".to_owned(),
             }],
-            Word::Allow | Word::Deny => {
-                self.by_voice(heard.word == Word::Allow, &heard.rest, looking_at)
+            CommandWord::Allow | CommandWord::Deny => {
+                self.by_voice(heard.word == CommandWord::Allow, &heard.rest, looking_at)
             }
         })
     }
 
     /// While muted nothing is sent, but "unmute" said on its own still lifts it.
     pub fn heard_while_muted(text: &str) -> bool {
-        command::heard(text).is_some_and(|heard| heard.word == Word::Unmute)
+        command::heard(text).is_some_and(|heard| heard.word == CommandWord::Unmute)
     }
 
     /// Approval cards, newest first.
@@ -278,7 +278,12 @@ impl Line {
 
     /// "allow" or "deny": the subject's answer is read back and goes after
     /// the cancel window; never an ambiguous one.
-    fn by_voice(&mut self, allow: bool, named: &str, looking_at: Option<&str>) -> Vec<Action> {
+    fn by_voice(
+        &mut self,
+        allow: bool,
+        named: &str,
+        looking_at: Option<&str>,
+    ) -> Vec<CommandAction> {
         let approvals = self.approvals();
         let pairs: Vec<(&str, &str)> = approvals
             .iter()
@@ -291,18 +296,18 @@ impl Line {
                 _ => format!("ambiguous-{}", self.next()),
             };
             let text = command::unanswered_text(&approvals, &subject).unwrap_or_default();
-            return vec![Action::Say { id, text }];
+            return vec![CommandAction::Say { id, text }];
         };
         let card = approvals[at].clone();
         if if allow { &card.allow } else { &card.deny }.is_none() {
-            return vec![Action::Say {
+            return vec![CommandAction::Say {
                 id: "no-answer".to_owned(),
                 text: no_button(&card, allow),
             }];
         }
         let read_id = format!("readback-{}-{}", card.message, self.next());
         let text = command::read_back(&card, allow);
-        self.pending = Some(Pending {
+        self.pending = Some(PendingAnswer {
             card,
             allow,
             left_ms: self.cancel_ms,
@@ -310,7 +315,7 @@ impl Line {
             reading: true,
             read_id: read_id.clone(),
         });
-        vec![Action::Say { id: read_id, text }]
+        vec![CommandAction::Say { id: read_id, text }]
     }
 
     /// The approval "allow" or "deny" would answer, pressed at once as its
@@ -319,7 +324,7 @@ impl Line {
         &mut self,
         allow: bool,
         looking_at: Option<&str>,
-    ) -> Result<Action, String> {
+    ) -> Result<CommandAction, String> {
         let approvals = self.approvals();
         let pairs: Vec<(&str, &str)> = approvals
             .iter()
@@ -338,7 +343,7 @@ impl Line {
     /// The countdown's step of `ms`: it waits while the read-back is read,
     /// and while the owner speaks (`heard`) or what they said is being
     /// matched. Once it runs out, the answer goes.
-    pub fn step(&mut self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<Action> {
+    pub fn step(&mut self, ms: f64, phase: VoicePhase, heard: bool) -> Vec<CommandAction> {
         let Some(pending) = &mut self.pending else {
             return vec![];
         };
@@ -361,14 +366,14 @@ impl Line {
     }
 
     /// The card's own Allow or Deny, pressed from this device.
-    pub fn answer(&mut self, card: &PriorityCard, allow: bool) -> Option<Action> {
+    pub fn answer(&mut self, card: &PriorityCard, allow: bool) -> Option<CommandAction> {
         let button = if allow { &card.allow } else { &card.deny }.clone()?;
         Some(self.press(card, button))
     }
 
     /// One of a question's one-press answers, or an approval's button: an
     /// answer on its way for the card goes with it.
-    pub fn press(&mut self, card: &PriorityCard, button: command::CardButton) -> Action {
+    pub fn press(&mut self, card: &PriorityCard, button: command::CardButton) -> CommandAction {
         if self
             .pending
             .as_ref()
@@ -376,7 +381,7 @@ impl Line {
         {
             self.pending = None;
         }
-        Action::Press {
+        CommandAction::Press {
             topic: card.topic.clone(),
             message: card.message.clone(),
             button,
@@ -384,16 +389,16 @@ impl Line {
     }
 
     /// Stops the answer on its way; by voice, it says so.
-    pub fn cancel(&mut self, spoken: bool) -> Vec<Action> {
+    pub fn cancel(&mut self, spoken: bool) -> Vec<CommandAction> {
         let Some(pending) = self.pending.take() else {
             return vec![];
         };
         let mut out = Vec::new();
         if pending.reading {
-            out.push(Action::StopReading);
+            out.push(CommandAction::StopReading);
         }
         if spoken {
-            out.push(Action::Say {
+            out.push(CommandAction::Say {
                 id: "cancelled".to_owned(),
                 text: format!("Cancelled. {} still waits.", pending.card.title),
             });

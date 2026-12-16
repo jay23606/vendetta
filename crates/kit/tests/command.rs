@@ -5,7 +5,7 @@ mod common;
 use serde_json::Value;
 use vendetta_kit::chat::Chat;
 use vendetta_kit::command::{self, CardKind, PriorityCard, Subject};
-use vendetta_kit::command_line::{Action, Line, VoicePhase};
+use vendetta_kit::command_line::{CommandAction, Line, VoicePhase};
 
 fn s(value: &Value) -> &str {
     value.as_str().unwrap()
@@ -198,11 +198,13 @@ fn the_feed_covers_top_level_questions_and_every_approval() {
     }
 }
 
-fn said(actions: &[Action]) -> Vec<String> {
+fn said(actions: &[CommandAction]) -> Vec<String> {
     actions
         .iter()
         .filter_map(|a| match a {
-            Action::Say { text, .. } | Action::Announce { text, .. } => Some(text.clone()),
+            CommandAction::Say { text, .. } | CommandAction::Announce { text, .. } => {
+                Some(text.clone())
+            }
             _ => None,
         })
         .collect()
@@ -267,7 +269,7 @@ fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
     line.read(&id);
     let press = line.step(400.0, VoicePhase::Listening, false);
     assert!(
-        matches!(&press[..], [Action::Press { message, button, .. }] if message == "m-t3" && button.data == "t3:allow")
+        matches!(&press[..], [CommandAction::Press { message, button, .. }] if message == "m-t3" && button.data == "t3:allow")
     );
     // Deny has no button.
     assert_eq!(
@@ -312,37 +314,37 @@ fn words_and_the_tick() {
     let mut line = Line::new(3000.0);
     assert_eq!(
         line.heard("mute", None, false),
-        Some(vec![Action::Mute { on: true }])
+        Some(vec![CommandAction::Mute { on: true }])
     );
     assert_eq!(line.heard("what's new", None, false), None);
     assert_eq!(
         line.heard("hang up", None, false),
-        Some(vec![Action::Leave])
+        Some(vec![CommandAction::Leave])
     );
     assert!(Line::heard_while_muted("unmute please"));
     assert!(!Line::heard_while_muted("stop"));
     assert_eq!(
         line.phase(VoicePhase::Sending),
-        vec![Action::Tick { on: true }]
+        vec![CommandAction::Tick { on: true }]
     );
     assert!(line.phase(VoicePhase::Waiting).is_empty());
     // Stop while the Master thinks ends its turn and the tick until the next.
     assert_eq!(
         line.heard("stop", None, true),
         Some(vec![
-            Action::StopReading,
-            Action::Tick { on: false },
-            Action::StopMaster
+            CommandAction::StopReading,
+            CommandAction::Tick { on: false },
+            CommandAction::StopMaster
         ])
     );
     assert!(line.phase(VoicePhase::Waiting).is_empty());
     assert!(line.phase(VoicePhase::Speaking).is_empty());
     assert_eq!(
         line.phase(VoicePhase::Sending),
-        vec![Action::Tick { on: true }]
+        vec![CommandAction::Tick { on: true }]
     );
     assert_eq!(
         line.heard("stop", None, false),
-        Some(vec![Action::StopReading])
+        Some(vec![CommandAction::StopReading])
     );
 }

@@ -1,12 +1,15 @@
 // Command mode on this device, beside the voice loop: what needs the owner
 // (priority cards) is announced as it arrives, words that always work are
 // handled here, an approval answered by voice is read back with time to
-// cancel, and a soft tick plays while the Master thinks.
+// cancel, and a soft tick plays while the Master thinks. What the line does
+// is the kit's (crates/kit/src/command_line.rs); this runs its timers and
+// does what it says.
 import * as chat from "../kit/chatState";
 import type { Choice, Message } from "../kit/models";
-import { type PriorityCard, announcement, priorityCards, readBack } from "./priority";
+import * as kit from "../kit/rust";
+import { type PriorityCard, priorityCards, priorityCardsJson } from "./priority";
 import type { VoiceMode, VoicePhase } from "./speech";
-import { type Heard, Transcriber, ambiguousText, approvalSubject, matchWord, testMs } from "./words";
+import { Transcriber, testMs } from "./words";
 
 export interface CommandHost {
   state(): chat.ChatState;
@@ -32,6 +35,14 @@ export interface PendingAnswer {
   reading: boolean;
   readId: string;
 }
+
+/** What the kit's line says to do. */
+type Action =
+  | { kind: "announce" | "say"; id: string; text: string }
+  | { kind: "mute"; on: boolean }
+  | { kind: "repeat" | "stopReading" | "stopMaster" | "leave" }
+  | { kind: "press"; topic: string; message: string; button: Choice }
+  | { kind: "tick"; on: boolean };
 
 /** A quiet tick every few seconds while the Master thinks, from WebAudio. */
 export class Ticker {
@@ -86,10 +97,7 @@ export class CommandLine {
   readonly words = new Transcriber();
   readonly ticker = new Ticker();
   pending?: PendingAnswer;
-  /** Cards already shown when they were first seen: spoken only when new. */
-  private announced = new Set<string>();
-  /** Stop silenced the tick until the Master's next turn. */
-  private hushed = false;
+  private readonly line = new kit.CommandLine(testMs("APPROVAL_CANCEL", CommandLine.cancelMs));
   private countdown?: ReturnType<typeof setInterval>;
   private closed = false;
 
@@ -103,171 +111,149 @@ export class CommandLine {
     return priorityCards(this.host.state());
   }
 
-  /** Approval cards, newest first. */
-  approvals(): PriorityCard[] {
-    return this.cards().filter((c) => c.kind === "approval");
-  }
-
-  /** Cards older than the newest message there was when the line opened, as history brings them, are shown, never announced. */
-  private since = 0;
-
   /** What waits when the line opens is shown, never announced. */
   start() {
-    for (const list of Object.values(this.host.state().messages)) for (const m of list) if (m.ts > this.since) this.since = m.ts;
-    for (const card of this.cards()) this.announced.add(card.message);
+    let since = 0;
+    for (const list of Object.values(this.host.state().messages)) for (const m of list) if (m.ts > since) since = m.ts;
+    this.line.start(since, priorityCardsJson(this.host.state()));
   }
 
   /** After every frame: new cards are announced; an answer whose card went (answered elsewhere) is dropped. */
   update() {
     if (this.closed) return;
-    const cards = this.cards();
-    const voice = this.host.voice();
-    for (const card of [...cards].reverse()) {
-      if (this.announced.has(card.message)) continue;
-      this.announced.add(card.message);
-      if (card.ts <= this.since) continue;
-      voice?.announce(`priority-${card.message}`, announcement(card));
-    }
-    if (this.pending && !cards.some((c) => c.message === this.pending!.card.message)) this.clearPending();
+    this.run(this.line.update(priorityCardsJson(this.host.state())));
   }
 
   /** The voice loop's phase: the tick plays while the Master thinks, until the first word is read or Stop. */
   onPhase(phase: VoicePhase) {
-    if (phase === "sending" || phase === "waiting") {
-      if (!this.hushed) this.ticker.start();
-    } else {
-      this.hushed = false;
-      this.ticker.stop();
-    }
+    this.run(this.line.phase(phase));
   }
 
   /** Stop ended the Master's turn: the tick stops with it. */
   hush() {
-    this.hushed = true;
-    this.ticker.stop();
+    this.run(this.line.hush());
   }
 
   /** A reading ended: a read-back's countdown starts. */
   onRead(id: string) {
-    if (this.pending?.readId === id && this.pending.reading) {
-      this.pending = { ...this.pending, reading: false };
-      this.host.changed();
-    }
+    this.line.read(id);
+    this.refresh();
   }
 
   /** A short utterance: true when it was a word that always works, handled here. */
   intercept(text: string): boolean {
-    const heard = matchWord(text);
-    if (!heard) return false;
-    this.handle(heard);
+    const voice = this.host.voice();
+    const busy = this.host.masterRunning() || voice?.phase === "sending" || voice?.phase === "waiting";
+    const actions = this.line.heard(text, this.host.lookingAt(), busy);
+    if (actions === undefined) return false;
+    this.run(actions);
     return true;
   }
 
-  private handle({ word, rest }: Heard) {
-    const voice = this.host.voice();
-    switch (word) {
-      case "mute":
-        return voice?.setMuted(true);
-      case "unmute":
-        return voice?.setMuted(false);
-      case "repeat":
-        return voice?.repeat();
-      case "stop":
-        voice?.stopReading();
-        if (this.host.masterRunning()) {
-          this.hush();
-          this.host.stopMaster();
-        }
-        return;
-      case "end":
-        return this.host.leave();
-      case "cancel":
-        if (this.pending) return this.cancel(true);
-        return voice?.say("nothing-to-cancel", "Nothing to cancel.");
-      case "allow":
-      case "deny":
-        return this.byVoice(word === "allow", rest);
-    }
+  /** The card's own button, pressed from this device. */
+  answer(card: PriorityCard, allow: boolean): boolean {
+    const actions = JSON.parse(this.line.answer(JSON.stringify(card), allow)) as Action[];
+    if (!actions.length) return false;
+    this.do(actions);
+    return true;
   }
 
-  /** "allow" or "deny": the subject's answer is read back and goes after the cancel window; never an ambiguous one. */
-  private byVoice(allow: boolean, named: string) {
+  /** The approval "allow" or "deny" would answer, pressed at once; else what to tell the owner. */
+  answerLookedAt(allow: boolean): string | undefined {
+    const out = JSON.parse(this.line.answerSubject(allow, this.host.lookingAt())) as { action?: Action; text?: string };
+    if (out.action) this.do([out.action]);
+    return out.text;
+  }
+
+  /** Stops the answer on its way; by voice, it says so. */
+  cancel(spoken = false) {
+    this.run(this.line.cancel(spoken));
+  }
+
+  /** Does what the kit's line says, then shows its state. */
+  private run(json: string) {
+    this.do(JSON.parse(json) as Action[]);
+  }
+
+  private do(actions: Action[]) {
     const voice = this.host.voice();
-    const subject = approvalSubject(this.approvals(), this.host.lookingAt(), named);
-    if (subject.kind === "none") return voice?.say("no-approval", "No approval waits.");
-    if (subject.kind === "ambiguous") return voice?.say(`ambiguous-${Date.now()}`, ambiguousText(subject.cards));
-    const card = subject.card;
-    if (!(allow ? card.allow : card.deny)) return voice?.say("no-answer", `${card.title}'s dialog has no ${allow ? "allow" : "deny"} button.`);
-    const readId = `readback-${card.message}-${Date.now()}`;
-    this.clearPending();
-    const total = testMs("APPROVAL_CANCEL", CommandLine.cancelMs);
-    this.pending = { card, allow, left: total, total, reading: !!voice, readId };
-    voice?.say(readId, readBack(card, allow));
-    this.runCountdown();
-    this.host.changed();
+    for (const action of actions) {
+      switch (action.kind) {
+        case "announce":
+          voice?.announce(action.id, action.text);
+          break;
+        case "say":
+          voice?.say(action.id, action.text);
+          break;
+        case "mute":
+          voice?.setMuted(action.on);
+          break;
+        case "repeat":
+          voice?.repeat();
+          break;
+        case "stopReading":
+          voice?.stopReading();
+          break;
+        case "stopMaster":
+          this.host.stopMaster();
+          break;
+        case "leave":
+          this.host.leave();
+          break;
+        case "press": {
+          const message = chat.find(this.host.state(), action.topic, action.message);
+          if (message) this.host.press(action.button, message);
+          break;
+        }
+        case "tick":
+          if (action.on) this.ticker.start();
+          else this.ticker.stop();
+          break;
+      }
+    }
+    this.refresh();
+  }
+
+  /** The kit's answer on its way, where views read it; its countdown runs while there is one. */
+  private refresh() {
+    if (this.closed) return;
+    const json = this.line.pending();
+    const was = this.pending;
+    if (json === undefined) {
+      this.pending = undefined;
+      clearInterval(this.countdown);
+      this.countdown = undefined;
+    } else {
+      const p = JSON.parse(json) as { card: PriorityCard; allow: boolean; leftMs: number; totalMs: number; reading: boolean; readId: string };
+      this.pending = { card: p.card, allow: p.allow, left: p.leftMs, total: p.totalMs, reading: p.reading, readId: p.readId };
+      if (this.countdown === undefined) this.runCountdown();
+    }
+    if (was !== this.pending) this.host.changed();
   }
 
   private runCountdown() {
-    clearInterval(this.countdown);
     let last = performance.now();
     this.countdown = setInterval(() => {
       const now = performance.now();
       const step = now - last;
       last = now;
-      const pending = this.pending;
-      if (!pending) return clearInterval(this.countdown);
       const voice = this.host.voice();
-      // The owner is speaking, or what they said is being matched: the answer waits for it.
-      const held = pending.reading || (voice && (voice.phase === "sending" || (voice.heard && (voice.phase === "listening" || voice.phase === "waiting"))));
-      if (held) return;
-      const left = Math.max(0, pending.left - step);
-      if (left <= 0) return this.send(pending);
-      this.pending = { ...pending, left };
-      this.host.changed();
+      this.run(this.line.step(step, voice?.phase ?? "listening", !!voice?.heard));
     }, 100);
-  }
-
-  /** The card's own button, pressed from this device. */
-  answer(card: PriorityCard, allow: boolean): boolean {
-    const button = allow ? card.allow : card.deny;
-    const message = chat.find(this.host.state(), card.topic, card.message);
-    if (!button || !message) return false;
-    return this.host.press(button, message);
-  }
-
-  private send(pending: PendingAnswer) {
-    this.clearPending();
-    this.answer(pending.card, pending.allow);
-  }
-
-  /** Stops the answer on its way; by voice, it says so. */
-  cancel(spoken = false) {
-    const pending = this.pending;
-    if (!pending) return;
-    this.clearPending();
-    const voice = this.host.voice();
-    if (pending.reading) voice?.stopReading();
-    if (spoken) voice?.say("cancelled", `Cancelled. ${pending.card.title} still waits.`);
-  }
-
-  private clearPending() {
-    clearInterval(this.countdown);
-    this.countdown = undefined;
-    if (!this.pending) return;
-    this.pending = undefined;
-    this.host.changed();
   }
 
   /** Muted, nothing is sent, but "unmute" said on its own still lifts it. */
   private heardWhileMuted(text: string) {
     const voice = this.host.voice();
-    if (voice?.phase === "muted" && matchWord(text)?.word === "unmute") voice.setMuted(false);
+    if (voice?.phase === "muted" && kit.commandUnmutes(text)) voice.setMuted(false);
   }
 
   close() {
     this.closed = true;
     clearInterval(this.countdown);
     this.pending = undefined;
+    this.line.close();
+    this.line.free();
     this.ticker.close();
     this.words.close();
   }

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum Word {
+pub enum CommandWord {
     Mute,
     Unmute,
     Repeat,
@@ -28,23 +28,23 @@ pub enum Word {
 /// A word, and for allow and deny the rest of what was said: the agent it names, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct Heard {
-    pub word: Word,
+pub struct HeardWord {
+    pub word: CommandWord,
     pub rest: String,
 }
 
 /// Each word and what else may be said for it.
-const FORMS: [(Word, &[&str]); 8] = [
+const FORMS: [(CommandWord, &[&str]); 8] = [
     (
-        Word::Unmute,
+        CommandWord::Unmute,
         &["unmute", "un mute", "unmute yourself", "unmute please"],
     ),
     (
-        Word::Mute,
+        CommandWord::Mute,
         &["mute", "mute it", "mute please", "be quiet", "quiet"],
     ),
     (
-        Word::Repeat,
+        CommandWord::Repeat,
         &[
             "repeat",
             "repeat that",
@@ -55,7 +55,7 @@ const FORMS: [(Word, &[&str]); 8] = [
         ],
     ),
     (
-        Word::Stop,
+        CommandWord::Stop,
         &[
             "stop",
             "stop it",
@@ -66,7 +66,7 @@ const FORMS: [(Word, &[&str]); 8] = [
         ],
     ),
     (
-        Word::End,
+        CommandWord::End,
         &[
             "end",
             "end it",
@@ -77,7 +77,7 @@ const FORMS: [(Word, &[&str]); 8] = [
         ],
     ),
     (
-        Word::Cancel,
+        CommandWord::Cancel,
         &[
             "cancel",
             "cancel that",
@@ -91,7 +91,7 @@ const FORMS: [(Word, &[&str]); 8] = [
         ],
     ),
     (
-        Word::Allow,
+        CommandWord::Allow,
         &[
             "allow",
             "allow it",
@@ -103,7 +103,7 @@ const FORMS: [(Word, &[&str]); 8] = [
         ],
     ),
     (
-        Word::Deny,
+        CommandWord::Deny,
         &["deny", "deny it", "refuse", "reject", "denied"],
     ),
 ];
@@ -144,7 +144,7 @@ pub fn normalize(text: &str) -> String {
 /// A word that always works, when the whole utterance is one: "mute",
 /// "stop please", "allow release notes". Anything else, "what's new"
 /// included, is for the Master.
-pub fn heard(text: &str) -> Option<Heard> {
+pub fn heard(text: &str) -> Option<HeardWord> {
     let said = normalize(text);
     let words: Vec<&str> = said.split(' ').collect();
     if said.is_empty() || words.len() > WORD_LIMIT {
@@ -154,7 +154,7 @@ pub fn heard(text: &str) -> Option<Heard> {
         .iter()
         .find(|(_, forms)| forms.contains(&said.as_str()))
     {
-        return Some(Heard {
+        return Some(HeardWord {
             word: *word,
             rest: String::new(),
         });
@@ -171,11 +171,11 @@ pub fn heard(text: &str) -> Option<Heard> {
     if (rest[0] == "for" || rest[0] == "to") && rest.len() > 1 {
         rest = &rest[1..];
     }
-    Some(Heard {
+    Some(HeardWord {
         word: if verb == "allow" || verb == "approve" {
-            Word::Allow
+            CommandWord::Allow
         } else {
-            Word::Deny
+            CommandWord::Deny
         },
         rest: rest.join(" "),
     })

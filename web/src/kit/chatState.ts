@@ -645,6 +645,11 @@ export function spokenText(state: ChatState, message: Message, toolCalls = true)
   return engines.get(state)?.spokenText(message.topic, message.id, toolCalls) ?? "";
 }
 
+/** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
+export function priorityCardsJson(state: ChatState): string {
+  return engines.get(state)?.priorityCards() ?? "[]";
+}
+
 // MARK: What a chat draws
 
 /** How a chat shows its messages. */

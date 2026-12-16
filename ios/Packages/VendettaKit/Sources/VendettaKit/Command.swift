@@ -1,0 +1,28 @@
+import Foundation
+
+/// Command mode's view of the chat state, from the kit (`crates/kit/src/command.rs`).
+extension ChatState {
+    /// Every open question and approval the command feed covers, newest first.
+    public var priorityCards: [PriorityCard] { engine.engine.priorityCards() }
+
+    /// A message's agent lines, as its Markdown writes them: shown as rows in command mode.
+    public func agentLines(_ message: Message) -> [AgentLine] {
+        engine.engine.commandAgentLines(topic: message.topic, id: message.id)
+    }
+
+    /// What of a message is read aloud, or shown large: `spoken` (else its
+    /// speakable text) without the agent lines its Markdown shows as rows,
+    /// those `only` names or all.
+    public func commandSpoken(_ message: Message, spoken: String? = nil, only: [String]? = nil) -> String {
+        engine.engine.commandSpoken(topic: message.topic, id: message.id, spoken: spoken, only: only)
+    }
+}
+
+extension PriorityCard: Identifiable {
+    public var id: String { message }
+}
+
+extension CardButton {
+    /// As the message holds it, to press.
+    public var choice: Choice { Choice(text: text, data: data, role: role.flatMap(WireButtonRole.init(rawValue:))) }
+}

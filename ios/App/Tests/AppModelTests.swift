@@ -1520,8 +1520,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(card.options.map(\.label), ["How does this work?", "Turn them on", "Not now"])
         XCTAssertEqual(QuestionThread.title(try XCTUnwrap(menu.question)), "Mods")
         // Command mode offers its options, as for any question picked at once.
-        let topic = try XCTUnwrap(model.state.topics["t-dialog"])
-        XCTAssertEqual(PriorityCard.question(topic, menu)?.options.map(\.text), ["How does this work?", "Turn them on", "Not now"])
+        XCTAssertEqual(
+            model.state.priorityCards.first { $0.message == menu.id }?.options.map(\.text),
+            ["How does this work?", "Turn them on", "Not now"])
         model.press(card.options[2].button, on: menu)
         let answered = await wait { model.state.messages["t-dialog"]?.last?.answered != nil }
         XCTAssertTrue(answered)
