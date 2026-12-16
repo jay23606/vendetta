@@ -301,29 +301,32 @@ fn protocol_mismatch_and_missing_hello_are_rejected() {
 #[test]
 fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
     let mut hub = Hub::default();
-    let (queue, events) = mpsc::sync_channel(2);
-    let overflowed = Arc::new(AtomicBool::new(false));
+    // The events writer starts once the queue overflowed.
+    let outgoing = Arc::new(Outgoing::default());
+    let (left, right) = UnixStream::pair().unwrap();
+    let conduit = Conduit::new(&left, &outgoing).unwrap();
     hub.subscribers.insert(
         1,
         Subscriber {
             pid: None,
             topics: [Topic::History, Topic::Resync].into(),
-            queue,
-            overflowed: overflowed.clone(),
-            written: None,
+            sink: Sink::Conduit(conduit.clone()),
         },
     );
     hub.publish(&Event::Agents);
+    for _ in 0..QUEUE {
+        hub.publish(&Event::History);
+    }
+    assert_eq!(conduit.written.queued.load(Ordering::Acquire), QUEUE as u64);
     hub.publish(&Event::History);
-    hub.publish(&Event::History);
-    assert!(!overflowed.load(Ordering::Acquire));
-    hub.publish(&Event::History);
-    assert!(overflowed.load(Ordering::Acquire));
-    let (left, right) = UnixStream::pair().unwrap();
-    let writer = Arc::new(Mutex::new(left));
+    let writer = outgoing.start().unwrap();
+    conduit.written.wait(Duration::from_secs(5));
+    assert_eq!(*conduit.written.done.lock().unwrap(), QUEUE as u64);
     drop(hub);
-    write_events(&events, &writer, &overflowed, &Written::default());
-    drop(writer);
+    conduit.close();
+    outgoing.stop();
+    writer.join().unwrap();
+    drop((conduit, left));
     let mut reader = BufReader::new(right);
     let mut frames = Vec::new();
     while let Some(frame) = vendetta_protocol::read_frame(&mut reader).unwrap() {
@@ -339,6 +342,66 @@ fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
 }
 
 #[test]
+fn a_stuck_subscriber_holds_up_no_other_and_its_answers_still_go() {
+    let mut hub = Hub::default();
+    let outgoing = Arc::new(Outgoing::default());
+    let writer = outgoing.start().unwrap();
+    let (stuck_near, stuck_far) = UnixStream::pair().unwrap();
+    let (quick_near, quick_far) = UnixStream::pair().unwrap();
+    let stuck = Conduit::new(&stuck_near, &outgoing).unwrap();
+    let quick = Conduit::new(&quick_near, &outgoing).unwrap();
+    for (key, conduit) in [(1, &stuck), (2, &quick)] {
+        hub.subscribers.insert(
+            key,
+            Subscriber {
+                pid: None,
+                topics: [Topic::Ui, Topic::Resync].into(),
+                sink: Sink::Conduit(conduit.clone()),
+            },
+        );
+    }
+    // Events far past what the stuck reader's socket holds, which it never reads.
+    let plugin = "p".repeat(4096);
+    let mut quick_reader = BufReader::new(quick_far);
+    for round in 0..400 {
+        hub.publish(&Event::Ui {
+            plugin: plugin.clone(),
+        });
+        let Some(Frame::Event { seq, .. }) =
+            vendetta_protocol::read_frame(&mut quick_reader).unwrap()
+        else {
+            panic!("expected an event");
+        };
+        assert_eq!(seq, round + 1);
+    }
+    assert!(stuck.written.queued.load(Ordering::Acquire) > 0);
+    // An answer on the stuck connection still goes once its reader reads,
+    // after the event it began, whole.
+    let answering = {
+        let stuck = stuck.clone();
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            conduit::respond(&stuck, &mut buf, 7, Ok(json!({"ok": true}))).unwrap();
+        })
+    };
+    let mut stuck_reader = BufReader::new(stuck_far);
+    let mut answered = false;
+    while !answered {
+        match vendetta_protocol::read_frame(&mut stuck_reader).unwrap() {
+            Some(Frame::Response { id: 7, .. }) => answered = true,
+            Some(Frame::Event { .. }) => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    answering.join().unwrap();
+    drop(hub);
+    stuck.close();
+    quick.close();
+    outgoing.stop();
+    writer.join().unwrap();
+}
+
+#[test]
 fn lifecycle_events_tell_of_this_sandboxes_agents_starting_and_exiting() {
     let mut hub = Hub::default();
     let (queue, events) = mpsc::sync_channel(16);
@@ -347,9 +410,10 @@ fn lifecycle_events_tell_of_this_sandboxes_agents_starting_and_exiting() {
         Subscriber {
             pid: None,
             topics: [Topic::AgentLifecycle].into(),
-            queue,
-            overflowed: Arc::new(AtomicBool::new(false)),
-            written: None,
+            sink: Sink::Channel {
+                queue,
+                overflowed: Arc::new(AtomicBool::new(false)),
+            },
         },
     );
     let boot = vendetta_protocol::process::boot_id();
@@ -1048,7 +1112,7 @@ fn notifications_reach_the_hud_newest_first_and_bounded() {
 #[test]
 fn an_oversized_reply_becomes_an_error_instead_of_closing_the_connection() {
     let (left, right) = UnixStream::pair().unwrap();
-    let writer: Writer = Arc::new(Mutex::new(left));
+    let writer: Writer = Conduit::new(&left, &Arc::new(Outgoing::default())).unwrap();
     let huge = json!({"data": "a".repeat(vendetta_protocol::MAX_FRAME)});
     let mut buf = Vec::new();
     respond(&writer, &mut buf, 7, Ok(huge)).unwrap();
@@ -1378,25 +1442,19 @@ fn a_missing_transcript_is_looked_up_again_when_its_turn_starts() {
 #[test]
 fn the_list_order_event_is_written_before_the_answer_waits_and_only_on_change() {
     let mut hub = Hub::default();
-    let (queue, events) = mpsc::sync_channel(16);
-    let overflowed = Arc::new(AtomicBool::new(false));
-    let written = Arc::new(Written::default());
+    let outgoing = Arc::new(Outgoing::default());
+    let thread = outgoing.start().unwrap();
+    let (left, right) = UnixStream::pair().unwrap();
+    let conduit = Conduit::new(&left, &outgoing).unwrap();
+    let written = &conduit.written;
     hub.subscribers.insert(
         1,
         Subscriber {
             pid: None,
             topics: [Topic::ListOrder].into(),
-            queue,
-            overflowed: overflowed.clone(),
-            written: Some(written.clone()),
+            sink: Sink::Conduit(conduit.clone()),
         },
     );
-    let (left, right) = UnixStream::pair().unwrap();
-    let writer = Arc::new(Mutex::new(left));
-    let thread = {
-        let (writer, written) = (writer.clone(), written.clone());
-        thread::spawn(move || write_events(&events, &writer, &overflowed, &written))
-    };
     let list = |key: &str| vendetta_protocol::rpc::teams::ListOrder {
         master: Some(key.to_owned()),
         sections: Vec::new(),
@@ -1408,8 +1466,10 @@ fn the_list_order_event_is_written_before_the_answer_waits_and_only_on_change() 
     written.wait(Duration::from_secs(5));
     assert_eq!(*written.done.lock().unwrap(), 2);
     drop(hub);
+    conduit.close();
+    outgoing.stop();
     thread.join().unwrap();
-    drop(writer);
+    drop((conduit, left));
     let mut reader = BufReader::new(right);
     let mut frames = Vec::new();
     while let Some(frame) = vendetta_protocol::read_frame(&mut reader).unwrap() {
@@ -1481,12 +1541,15 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
     let pid = std::process::id();
     let (release, released) = std::sync::mpsc::channel::<()>();
     let released = Arc::new(Mutex::new(released));
+    // Each call on a connection thread of its own pool, as a stop ends one.
     let call = |connection: u64, method: &'static str| {
         let released = released.clone();
-        thread::spawn(move || {
+        let pool = park::Pool::new("test-connection", Duration::from_secs(10), 0);
+        pool.run(Box::new(move || {
             let _call = UnderWay::begin(connection, method, pid);
             let _ = released.lock().unwrap().recv();
-        })
+        }));
+        pool
     };
     let wait_until = |named: &str| {
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
@@ -1498,7 +1561,7 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
     let read = call(u64::MAX - 1, "people_overview");
     wait_until("people_overview");
     // A read alone: the stop does not wait for it.
-    end_connections(vec![read]);
+    end_connections(&read);
     assert!(
         under_way()
             .iter()
@@ -1511,7 +1574,7 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
     let stopper = {
         let ended = ended.clone();
         thread::spawn(move || {
-            end_connections(vec![change]);
+            end_connections(&change);
             ended.store(true, Ordering::Release);
         })
     };
