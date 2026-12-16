@@ -74,25 +74,29 @@ fn hung(watches: &[Arc<Watch>], now: u64) -> Option<(&str, Duration)> {
 /// How often freed heap memory goes back to the system.
 const TRIM: Duration = Duration::from_secs(60);
 
-/// Keeps glibc's allocator to four arenas. By default each thread that
-/// allocates gets its own, up to eight per core, and each keeps the freed
-/// memory of its busiest moment: a process with dozens of threads, as the
-/// worker and its plugins are, holds several times what it uses. One arena
-/// kept the heap smallest, but live threads scanning `/proc` or serving
-/// control calls contended on its single lock (#349); two arenas cut that
-/// contention, and four arenas eliminate most of the remaining arena lock
-/// waits under concurrent control-connect traffic for ~1–2 MB of heap. Large
-/// buffers, such as a recording's frame, always get their own mapping, given
-/// back when freed: glibc otherwise raises that bound after the first one is
-/// freed and serves the next from the heap, which keeps them. Call first in
-/// `main`; a process with a [`Heartbeat`] calls it when its first one starts.
+/// Keeps glibc's allocator to [`ARENAS`] arenas. By default each thread
+/// that allocates gets its own, up to eight per core, and each keeps the
+/// freed memory of its busiest moment: a process with dozens of threads, as
+/// the worker and its plugins are, holds several times what it uses. Too few
+/// arenas and threads serving control calls at once wait on each other's
+/// malloc lock (#349): under concurrent control calls four arenas meant
+/// ~220,000 lock waits a second, eight ~12,000, for ~4 MB of heap (numbers in
+/// PERFORMANCE.md). Large buffers, such as a recording's frame, always get
+/// their own mapping, given back when freed: glibc otherwise raises that
+/// bound after the first one is freed and serves the next from the heap,
+/// which keeps them. Call first in `main`; a process with a [`Heartbeat`]
+/// calls it when its first one starts.
 pub fn few_arenas() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
-        libc::mallopt(libc::M_ARENA_MAX, 4);
+        libc::mallopt(libc::M_ARENA_MAX, ARENAS);
         libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
     }
 }
+
+/// The most glibc arenas a process uses.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const ARENAS: libc::c_int = 8;
 
 /// The size from which an allocation gets its own mapping.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -190,6 +194,61 @@ mod tests {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("hung made no progress"), "{stderr}");
         assert!(!stderr.contains("beating made"), "{stderr}");
+    }
+
+    /// Run in a child by `threads_spread_over_eight_arenas`: a fresh process,
+    /// whose arenas no other test made.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    #[ignore]
+    fn arenas_child() {
+        if vendetta_instance::var_os("VENDETTA_ARENAS_CHILD").is_none() {
+            return;
+        }
+        few_arenas();
+        let ready = std::sync::Barrier::new(17);
+        thread::scope(|scope| {
+            for _ in 0..16 {
+                scope.spawn(|| {
+                    let held = vec![0u8; 1024];
+                    ready.wait();
+                    ready.wait();
+                    drop(held);
+                });
+            }
+            ready.wait();
+            let mut text: *mut libc::c_char = std::ptr::null_mut();
+            let mut size = 0;
+            // SAFETY: the stream writes into a buffer glibc allocates, freed below.
+            unsafe {
+                let stream = libc::open_memstream(&mut text, &mut size);
+                libc::malloc_info(0, stream);
+                libc::fclose(stream);
+                let info = std::ffi::CStr::from_ptr(text)
+                    .to_string_lossy()
+                    .into_owned();
+                libc::free(text.cast());
+                println!("arenas {}", info.matches("<heap nr=").count());
+            }
+            ready.wait();
+        });
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn threads_spread_over_eight_arenas() {
+        let output = vendetta_instance::command(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "watchdog::tests::arenas_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("VENDETTA_ARENAS_CHILD", "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("arenas 8\n"), "{stdout}");
     }
 
     #[test]
