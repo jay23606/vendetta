@@ -1154,6 +1154,22 @@ impl Connection {
     }
 }
 
+/// How long a connection's thread waits for the next request before it
+/// parks the connection.
+const LINGER: Duration = Duration::from_millis(2);
+
+/// Whether `fd` has something to read, or has closed, within `wait`.
+fn readable_within(fd: std::os::fd::RawFd, wait: Duration) -> bool {
+    let mut poll = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let milliseconds = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
+    // SAFETY: one valid pollfd for an open descriptor, for the call's length.
+    unsafe { libc::poll(&mut poll, 1, milliseconds) > 0 }
+}
+
 impl park::Connection for Connection {
     fn fd(&self) -> std::os::fd::RawFd {
         use std::os::fd::AsRawFd;
@@ -1163,7 +1179,13 @@ impl park::Connection for Connection {
     fn serve(&mut self) -> bool {
         loop {
             match self.step() {
-                Ok(true) if self.reader.buffer().is_empty() => return true,
+                // A client asking again at once is answered on this thread,
+                // never parked between: back to back calls pay no hand-off.
+                Ok(true)
+                    if self.reader.buffer().is_empty() && !readable_within(self.fd(), LINGER) =>
+                {
+                    return true;
+                }
                 Ok(true) => {}
                 Ok(false) => return false,
                 Err(error) => {
