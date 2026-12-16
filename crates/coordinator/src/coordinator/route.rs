@@ -407,7 +407,8 @@ fn call_policy(method: &str) -> CallerPolicy {
         | "answer_agent_approval"
         | "answer_agent_dialog"
         | "screen"
-        | "resume_agent" => CallerPolicy::OwnerWorkerOnly,
+        | "resume_agent"
+        | "service_call" => CallerPolicy::OwnerWorkerOnly,
         _ => CallerPolicy::AnyWorker,
     }
 }
@@ -496,6 +497,18 @@ mod tests {
             )
             .unwrap_err();
         assert!(format!("{error:#}").starts_with("owner_only:"), "{error:#}");
+        let service_error = router
+            .handle(
+                "provisioned-vm",
+                false,
+                "fleet_call",
+                json!({"key": key, "method": "service_call", "params": {"service": "telegram-group", "method": "post", "args": {}}}),
+            )
+            .unwrap_err();
+        assert!(
+            format!("{service_error:#}").starts_with("owner_only:"),
+            "{service_error:#}"
+        );
         // Non-owner worker still fails at lookup rather than policy for AnyWorker methods.
         let unlinked = router
             .handle(

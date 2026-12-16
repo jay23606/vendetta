@@ -362,3 +362,12 @@ title = "^backend-.*"                # regex matched against the agent's title
 - **Sandboxing.** Because whitelisted group members can prompt the bound agent, run
   shared agents inside a [sandbox](sandboxes.md) project whenever other people are
   listed in `allowed_user_ids`.
+- **Posting from agents (`telegram-group` service).** Only replies to turns started
+  from the group are posted automatically. Any of the owner's agents (never group
+  members) can post text (rendered as Markdown like replies) and local files to a bound
+  group—optionally into a forum `topic`—via the worker's `telegram-group` service:
+
+  ```sh
+  vendetta service call telegram-group post '{"chat": -1001234567890, "text": "**Deploy done**", "files": ["/tmp/report.pdf"]}'
+  vendetta service call telegram-group post '{"chat": -1001234567890, "topic": 42, "text": "Topic update"}'
+  ```

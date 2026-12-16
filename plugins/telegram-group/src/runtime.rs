@@ -34,7 +34,8 @@ use vendetta_chat_router::{
 };
 use vendetta_media::{Image, MAX_IMAGE_BYTES};
 use vendetta_protocol::{
-    AgentInfo, Client, Event, Heartbeat, State, Topic,
+    AgentInfo, CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall,
+    ServiceDeclaration, State, Topic,
     rpc::{
         agents::{HistoryListing, ListAgents, ListHistory},
         conversation::{ReadAgentMessages, ReadFinal},
@@ -55,6 +56,7 @@ const POLL_ERROR_BACKOFF: Duration = Duration::from_secs(2);
 const EVENT_WAIT: Duration = Duration::from_millis(150);
 const TYPING_INTERVAL: Duration = Duration::from_secs(4);
 const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
+const FINISHING_TURN_GRACE: Duration = Duration::from_secs(8);
 const RESUME_WAIT: Duration = Duration::from_secs(30);
 const RESUME_POLL: Duration = Duration::from_millis(150);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
@@ -72,6 +74,7 @@ pub(crate) struct PollConfig {
     pub poll_timeout_secs: u64,
     pub event_wait: Duration,
     pub typing_interval: Duration,
+    pub finishing_turn_grace: Duration,
 }
 
 impl Default for PollConfig {
@@ -80,6 +83,7 @@ impl Default for PollConfig {
             poll_timeout_secs: POLL_TIMEOUT_SECS,
             event_wait: EVENT_WAIT,
             typing_interval: TYPING_INTERVAL,
+            finishing_turn_grace: FINISHING_TURN_GRACE,
         }
     }
 }
@@ -255,8 +259,10 @@ pub(crate) fn run_loop(
         Topic::Transcripts,
         Topic::History,
         Topic::UiCalls,
+        Topic::ServiceCalls,
         Topic::Resync,
     ])?;
+    feed.call("set_services", json!({ "services": service_declaration() }))?;
     feed.call("report_health", json!({"state": "running"}))?;
 
     let heartbeat = Heartbeat::new("telegram-group", HEARTBEAT_LIMIT);
@@ -621,6 +627,7 @@ pub(crate) fn run_loop(
             let mut transcript_processes: HashSet<String> = HashSet::new();
             let mut ui_calls: Vec<u64> = Vec::new();
             let mut ui_wanted: Vec<String> = Vec::new();
+            let mut service_calls: Vec<u64> = Vec::new();
 
             for event in events {
                 match event {
@@ -635,6 +642,10 @@ pub(crate) fn run_loop(
                     Event::UiWanted { plugin, page } if plugin == PLUGIN => {
                         ui_wanted.push(page);
                     }
+                    Event::ServiceCall { call, service } if service == PLUGIN => {
+                        service_calls.push(call);
+                    }
+                    Event::ServiceCancelled { .. } => {}
                     Event::Resync => {
                         resync = true;
                         refresh_agents = true;
@@ -676,6 +687,20 @@ pub(crate) fn run_loop(
 
             if refresh_agents || refresh_history || bindings_changed {
                 resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
+            }
+
+            for call in service_calls {
+                heartbeat.beat();
+                handle_service_call(
+                    &feed,
+                    &bot,
+                    &mut tracker,
+                    &settings,
+                    &state.data.ui_bindings,
+                    &resolved,
+                    call,
+                    &heartbeat,
+                );
             }
 
             // Baseline any newly bound or newly started live conversations (excluding in-flight resumes).
@@ -728,8 +753,14 @@ pub(crate) fn run_loop(
             );
 
             // Keep typing indicator alive while a group-triggered turn is running,
-            // and retire completed turns (`replied` or `seen_busy -> idle`, else TTL if never started).
-            refresh_typing(&bot, &resolved, &mut active_turns, config.typing_interval);
+            // and retire completed turns (`replied`, `seen_busy -> idle` after grace, else TTL).
+            refresh_typing(
+                &bot,
+                &resolved,
+                &mut active_turns,
+                config.typing_interval,
+                config.finishing_turn_grace,
+            );
 
             // Drain outbound queue each loop tick (handling 429 retry_after backoff).
             drain_outbound_queue(&bot, &mut tracker, &mut outbound_queue, &heartbeat);
@@ -1233,7 +1264,10 @@ fn submit_group_prompt(
                 TargetAgent::Live(agent) => agent_is_busy_or_waiting(agent),
                 TargetAgent::History(_) => false,
             };
-            if active_turns.contains_key(&target_key) || live_busy {
+            let active_blocking = active_turns
+                .get(&target_key)
+                .is_some_and(|t| !(t.submitted && t.seen_busy && !live_busy));
+            if active_blocking || live_busy {
                 let _ = bot.set_message_reaction(chat_id, message_id, "👎", false);
                 enqueue_plain(
                     outbound_queue,
@@ -1659,7 +1693,14 @@ fn deliver_new_replies(
             continue;
         }
         let key = &agent.conversation_key;
-        if key.is_empty() || !processed_keys.insert(key.clone()) {
+        if key.is_empty() {
+            eprintln!(
+                "vendetta-telegram-group: skipping transcript event for agent {} (process {}): empty conversation_key",
+                agent.id, agent.process_key
+            );
+            continue;
+        }
+        if !processed_keys.insert(key.clone()) {
             continue;
         }
         deliver_for_conversation(
@@ -1720,6 +1761,7 @@ fn deliver_for_conversation(
     heartbeat: &Heartbeat,
 ) {
     let Some(mut cursor) = cursors.get(key).cloned() else {
+        eprintln!("vendetta-telegram-group: skipping reply delivery for {key}: no baseline cursor");
         return;
     };
     let mut collected = Vec::new();
@@ -1746,6 +1788,9 @@ fn deliver_for_conversation(
         cursor = resp.cursor;
         if resp.reset {
             // Cursor reset to transcript end; do not replay old entries.
+            eprintln!(
+                "vendetta-telegram-group: transcript cursor reset for {key}; skipping replay of older messages"
+            );
             break;
         }
         collected.extend(resp.messages);
@@ -1758,6 +1803,12 @@ fn deliver_for_conversation(
     cursors.insert(key.to_owned(), cursor);
 
     if is_conflicted {
+        if !collected.is_empty() || active_turns.contains_key(key) {
+            eprintln!(
+                "vendetta-telegram-group: dropping {} reply message(s) for {key}: group binding is conflicted",
+                collected.len()
+            );
+        }
         active_turns.remove(key);
         return;
     }
@@ -1768,11 +1819,16 @@ fn deliver_for_conversation(
 
     // Only enqueue/send replies when the turn was started from a Telegram group.
     let Some(turn) = active_turns.get_mut(key) else {
+        eprintln!(
+            "vendetta-telegram-group: skipping {} reply message(s) for {key}: no active group turn",
+            collected.len()
+        );
         return;
     };
 
     for msg in collected {
         heartbeat.beat();
+        let msg_id = msg.id;
         let mut body = msg.text;
         if body.trim().is_empty()
             && let Some(reference) = msg.final_reference
@@ -1781,10 +1837,12 @@ fn deliver_for_conversation(
             body = full.text;
         }
         if body.trim().is_empty() {
+            eprintln!("vendetta-telegram-group: skipping empty reply message {msg_id} for {key}");
             continue;
         }
         let reply_anchor = turn.reply_to_message_id;
         let chunks = render_markdown_default(&body);
+        let mut sent_any = false;
         if chunks.iter().any(|c| !c.text.trim().is_empty()) {
             enqueue_chunks(
                 outbound_queue,
@@ -1795,6 +1853,7 @@ fn deliver_for_conversation(
             );
             turn.reply_to_message_id = None;
             turn.replied = true;
+            sent_any = true;
         }
         if enqueue_reply_media(
             outbound_queue,
@@ -1807,6 +1866,12 @@ fn deliver_for_conversation(
         ) {
             turn.reply_to_message_id = None;
             turn.replied = true;
+            sent_any = true;
+        }
+        if !sent_any {
+            eprintln!(
+                "vendetta-telegram-group: skipping reply message {msg_id} for {key}: rendered to empty text and no media"
+            );
         }
     }
 
@@ -2165,6 +2230,86 @@ fn drain_outbound_queue(
     drain_outbound_queue_at(bot, tracker, queue, heartbeat, Instant::now());
 }
 
+fn send_outbound_payload(
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    reply_to_message_id: Option<i64>,
+    payload: &OutboundPayload,
+) -> Result<()> {
+    match payload {
+        OutboundPayload::Chunk(chunk) => {
+            send_chunk(bot, tracker, chat_id, thread_id, reply_to_message_id, chunk).map(|_| ())
+        }
+        OutboundPayload::Photo(image) => {
+            send_photo(bot, tracker, chat_id, thread_id, reply_to_message_id, image).map(|_| ())
+        }
+        OutboundPayload::MediaGroup(images) => send_media_group(
+            bot,
+            tracker,
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            images,
+        )
+        .map(|_| ()),
+        OutboundPayload::Video {
+            bytes,
+            name,
+            mime,
+            caption,
+        } => send_video(
+            bot,
+            tracker,
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            caption.as_deref(),
+            name,
+            mime,
+            bytes,
+        )
+        .map(|_| ()),
+        OutboundPayload::Audio {
+            bytes,
+            name,
+            mime,
+            caption,
+        } => send_audio(
+            bot,
+            tracker,
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            caption.as_deref(),
+            name,
+            mime,
+            bytes,
+        )
+        .map(|_| ()),
+        OutboundPayload::Document {
+            bytes,
+            name,
+            mime,
+            caption,
+            disable_content_type_detection,
+        } => send_document(
+            bot,
+            tracker,
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            *disable_content_type_detection,
+            caption.as_deref(),
+            name,
+            mime,
+            bytes,
+        )
+        .map(|_| ()),
+    }
+}
+
 fn drain_outbound_queue_at(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
@@ -2177,88 +2322,14 @@ fn drain_outbound_queue_at(
         if front.next_attempt_at > now {
             break;
         }
-        let send_result = match &front.payload {
-            OutboundPayload::Chunk(chunk) => send_chunk(
-                bot,
-                tracker,
-                front.chat_id,
-                front.thread_id,
-                front.reply_to_message_id,
-                chunk,
-            )
-            .map(|_| ()),
-            OutboundPayload::Photo(image) => send_photo(
-                bot,
-                tracker,
-                front.chat_id,
-                front.thread_id,
-                front.reply_to_message_id,
-                image,
-            )
-            .map(|_| ()),
-            OutboundPayload::MediaGroup(images) => send_media_group(
-                bot,
-                tracker,
-                front.chat_id,
-                front.thread_id,
-                front.reply_to_message_id,
-                images,
-            )
-            .map(|_| ()),
-            OutboundPayload::Video {
-                bytes,
-                name,
-                mime,
-                caption,
-            } => send_video(
-                bot,
-                tracker,
-                front.chat_id,
-                front.thread_id,
-                front.reply_to_message_id,
-                caption.as_deref(),
-                name,
-                mime,
-                bytes,
-            )
-            .map(|_| ()),
-            OutboundPayload::Audio {
-                bytes,
-                name,
-                mime,
-                caption,
-            } => send_audio(
-                bot,
-                tracker,
-                front.chat_id,
-                front.thread_id,
-                front.reply_to_message_id,
-                caption.as_deref(),
-                name,
-                mime,
-                bytes,
-            )
-            .map(|_| ()),
-            OutboundPayload::Document {
-                bytes,
-                name,
-                mime,
-                caption,
-                disable_content_type_detection,
-            } => send_document(
-                bot,
-                tracker,
-                front.chat_id,
-                front.thread_id,
-                front.reply_to_message_id,
-                *disable_content_type_detection,
-                caption.as_deref(),
-                name,
-                mime,
-                bytes,
-            )
-            .map(|_| ()),
-        };
+        let send_result = send_outbound_payload(
+            bot,
+            tracker,
+            front.chat_id,
+            front.thread_id,
+            front.reply_to_message_id,
+            &front.payload,
+        );
         match send_result {
             Ok(()) => {
                 queue.pop_front();
@@ -2346,8 +2417,16 @@ fn refresh_typing(
     resolved: &ResolvedBindings,
     active_turns: &mut HashMap<String, GroupTurn>,
     typing_interval: Duration,
+    finishing_turn_grace: Duration,
 ) {
-    refresh_typing_at(bot, resolved, active_turns, typing_interval, Instant::now());
+    refresh_typing_at(
+        bot,
+        resolved,
+        active_turns,
+        typing_interval,
+        finishing_turn_grace,
+        Instant::now(),
+    );
 }
 
 fn refresh_typing_at(
@@ -2355,6 +2434,7 @@ fn refresh_typing_at(
     resolved: &ResolvedBindings,
     active_turns: &mut HashMap<String, GroupTurn>,
     typing_interval: Duration,
+    finishing_turn_grace: Duration,
     now: Instant,
 ) {
     let mut live_running: HashSet<String> = HashSet::new();
@@ -2372,17 +2452,42 @@ fn refresh_typing_at(
 
     active_turns.retain(|key, turn| {
         if live_busy_or_waiting.contains(key) {
+            if turn.submitted && turn.seen_busy && turn.idle_since.is_some() {
+                eprintln!(
+                    "vendetta-telegram-group: retiring active group turn for {key} (chat {}): agent started a new busy turn during idle grace",
+                    turn.chat_id
+                );
+                return false;
+            }
             if turn.submitted {
                 turn.seen_busy = true;
             }
             turn.idle_since = None;
             return true;
         }
-        if turn.replied || (turn.submitted && turn.seen_busy) {
+        if turn.replied {
             return false;
         }
+        if turn.submitted && turn.seen_busy {
+            let since = *turn.idle_since.get_or_insert(now);
+            let keep = now.saturating_duration_since(since) < finishing_turn_grace;
+            if !keep {
+                eprintln!(
+                    "vendetta-telegram-group: retiring active group turn for {key} (chat {}): idle grace expired without a reply",
+                    turn.chat_id
+                );
+            }
+            return keep;
+        }
         let since = *turn.idle_since.get_or_insert(now);
-        now.saturating_duration_since(since) < TURN_REPLY_TTL
+        let keep = now.saturating_duration_since(since) < TURN_REPLY_TTL;
+        if !keep {
+            eprintln!(
+                "vendetta-telegram-group: retiring active group turn for {key} (chat {}): reply TTL expired without a reply",
+                turn.chat_id
+            );
+        }
+        keep
     });
 
     for (key, turn) in active_turns.iter_mut() {
@@ -2396,6 +2501,296 @@ fn refresh_typing_at(
             let _ = bot.send_chat_action(turn.chat_id, turn.thread_id, "typing");
             turn.last_typing_at = Some(now);
         }
+    }
+}
+
+fn service_declaration() -> Vec<ServiceDeclaration> {
+    vec![ServiceDeclaration {
+        name: PLUGIN.to_owned(),
+        methods: vec![MethodDeclaration {
+            name: "post".to_owned(),
+            callers: vec![CallerKind::Any],
+            deadline_ms: Some(30_000),
+            max_args: None,
+            max_result: None,
+            max_calls: None,
+            people: None,
+            limits: Default::default(),
+            remote: Vec::new(),
+        }],
+        events: Vec::new(),
+    }]
+}
+
+fn deserialize_chat_id<'de, D>(deserializer: D) -> std::result::Result<i64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = <Value as serde::Deserialize>::deserialize(deserializer)?;
+    match val {
+        Value::Number(n) => n
+            .as_i64()
+            .ok_or_else(|| serde::de::Error::custom("chat must be an integer chat_id")),
+        Value::String(s) => s
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| serde::de::Error::custom("chat must be an integer chat_id")),
+        _ => Err(serde::de::Error::custom("chat must be an integer chat_id")),
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PostArgs {
+    #[serde(deserialize_with = "deserialize_chat_id")]
+    chat: i64,
+    #[serde(default, alias = "thread_id")]
+    topic: Option<i64>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    files: Vec<String>,
+}
+
+fn build_file_payloads(files: &[String]) -> Result<Vec<OutboundPayload>> {
+    use vendetta_media::video::{Linked, MAX_AUDIO, MAX_VIDEOS};
+
+    let mut payloads = Vec::new();
+    let mut photo_images = Vec::new();
+    let mut doc_images = Vec::new();
+    let mut video_count = 0usize;
+    let mut audio_count = 0usize;
+    let mut file_count = 0usize;
+    let mut media_payloads = Vec::new();
+
+    for raw in files {
+        let path = Path::new(raw);
+        ensure!(
+            path.is_absolute(),
+            "attached file path must be absolute: {raw}"
+        );
+        let normalized = vendetta_media::video::normalize_path(path);
+        let ext = normalized
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase());
+
+        if matches!(
+            ext.as_deref(),
+            Some("png" | "jpg" | "jpeg" | "webp" | "gif")
+        ) {
+            ensure!(
+                photo_images.len() + doc_images.len() < 10,
+                "at most 10 images per post"
+            );
+            let image = Image::read(&normalized)
+                .with_context(|| format!("read image {}", normalized.display()))?;
+            let converted = image
+                .webp_photo()
+                .with_context(|| format!("convert image {}", normalized.display()))?;
+            let final_img = converted.unwrap_or(image);
+            if final_img.photo_compatible() {
+                photo_images.push(final_img);
+            } else {
+                doc_images.push(final_img);
+            }
+            continue;
+        }
+
+        let kind = match ext.as_deref() {
+            Some("mp4" | "mov" | "webm" | "mkv" | "avi") => {
+                video_count += 1;
+                ensure!(
+                    video_count <= MAX_VIDEOS,
+                    "at most {MAX_VIDEOS} videos per post"
+                );
+                Linked::Video
+            }
+            Some("mp3" | "wav" | "ogg" | "opus" | "m4a" | "flac" | "aac") => {
+                audio_count += 1;
+                ensure!(
+                    audio_count <= MAX_AUDIO,
+                    "at most {MAX_AUDIO} audio files per post"
+                );
+                Linked::Audio
+            }
+            _ => {
+                file_count += 1;
+                ensure!(
+                    file_count <= vendetta_media::file::MAX_FILES,
+                    "at most {} files per post",
+                    vendetta_media::file::MAX_FILES
+                );
+                Linked::File
+            }
+        };
+
+        let (bytes, mime) = read_reply_media_file(kind, &normalized)
+            .map_err(|err| anyhow::anyhow!("read file {}: {err}", normalized.display()))?;
+        let name = normalized
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty() && n.len() <= 255 && !n.chars().any(char::is_control))
+            .unwrap_or("attachment")
+            .to_owned();
+        let payload = match kind {
+            Linked::Video => OutboundPayload::Video {
+                bytes,
+                name,
+                mime: mime.to_owned(),
+                caption: None,
+            },
+            Linked::Audio => OutboundPayload::Audio {
+                bytes,
+                name,
+                mime: mime.to_owned(),
+                caption: None,
+            },
+            Linked::File | Linked::Subtitles => OutboundPayload::Document {
+                bytes,
+                name,
+                mime: mime.to_owned(),
+                caption: None,
+                disable_content_type_detection: false,
+            },
+        };
+        media_payloads.push(payload);
+    }
+
+    if photo_images.len() == 1 {
+        payloads.push(OutboundPayload::Photo(photo_images.pop().unwrap()));
+    } else if photo_images.len() >= 2 {
+        payloads.push(OutboundPayload::MediaGroup(photo_images));
+    }
+    for img in doc_images {
+        payloads.push(OutboundPayload::Document {
+            name: format!("image.{}", img.extension()),
+            mime: img.mime().to_owned(),
+            bytes: img.bytes().to_vec(),
+            caption: None,
+            disable_content_type_detection: true,
+        });
+    }
+    payloads.extend(media_payloads);
+    Ok(payloads)
+}
+
+fn build_post_payloads(args: &PostArgs) -> Result<Vec<OutboundPayload>> {
+    if let Some(topic) = args.topic {
+        ensure!(topic > 0, "topic must be a positive integer");
+    }
+    let text = args.text.as_deref().unwrap_or("");
+    let has_text = !text.trim().is_empty();
+    ensure!(
+        has_text || !args.files.is_empty(),
+        "post requires non-empty text or at least one file"
+    );
+
+    let mut payloads = Vec::new();
+    if has_text {
+        let chunks = render_markdown_default(text);
+        for chunk in chunks {
+            if !chunk.text.trim().is_empty() {
+                payloads.push(OutboundPayload::Chunk(chunk));
+            }
+        }
+    }
+    if !args.files.is_empty() {
+        payloads.extend(build_file_payloads(&args.files)?);
+    }
+    ensure!(
+        !payloads.is_empty(),
+        "post produced no sendable text or files"
+    );
+    Ok(payloads)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_post_service(
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    settings: &Settings,
+    ui_bindings: &[GroupBinding],
+    resolved: &ResolvedBindings,
+    taken: &ServiceCall,
+    heartbeat: &Heartbeat,
+) -> Result<Value> {
+    ensure!(
+        taken.method == "post",
+        "unknown service method {:?}",
+        taken.method
+    );
+    let args: PostArgs =
+        serde_json::from_value(taken.args.clone()).context("invalid arguments for post")?;
+    let Some((_, status)) = find_binding_with_status(settings, ui_bindings, resolved, args.chat)
+    else {
+        anyhow::bail!("chat {} is not a bound Telegram group", args.chat);
+    };
+    match status {
+        BindingStatus::Conflicted(_) => {
+            anyhow::bail!("group binding for chat {} is conflicted", args.chat);
+        }
+        BindingStatus::Invalid(err) => {
+            anyhow::bail!("group binding for chat {} is invalid: {err}", args.chat);
+        }
+        _ => {}
+    }
+
+    let payloads = build_post_payloads(&args)?;
+    let total = payloads.len();
+    for payload in &payloads {
+        heartbeat.beat();
+        send_outbound_payload(bot, tracker, args.chat, args.topic, None, payload)
+            .with_context(|| format!("send post to chat {}", args.chat))?;
+    }
+    Ok(json!({
+        "ok": true,
+        "chat": args.chat,
+        "topic": args.topic,
+        "sent": total,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_service_call(
+    feed: &Client,
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    settings: &Settings,
+    ui_bindings: &[GroupBinding],
+    resolved: &ResolvedBindings,
+    call: u64,
+    heartbeat: &Heartbeat,
+) {
+    let Ok(taken) = feed
+        .call_timeout("service_take", json!({ "call": call }), RPC_TIMEOUT)
+        .and_then(|taken| Ok(serde_json::from_value::<ServiceCall>(taken)?))
+    else {
+        return;
+    };
+    let reply = match execute_post_service(
+        bot,
+        tracker,
+        settings,
+        ui_bindings,
+        resolved,
+        &taken,
+        heartbeat,
+    ) {
+        Ok(result) => json!({ "call": call, "result": result }),
+        Err(err) => {
+            eprintln!(
+                "vendetta-telegram-group: service {} failed: {err:#}",
+                taken.method
+            );
+            json!({ "call": call, "error": format!("{err:#}") })
+        }
+    };
+    if let Err(err) = feed.call_timeout("service_reply", reply, RPC_TIMEOUT) {
+        eprintln!(
+            "vendetta-telegram-group: service_reply for {} failed: {err:#}",
+            taken.method
+        );
     }
 }
 
@@ -2444,6 +2839,8 @@ mod tests {
     struct MockBotState {
         updates: Vec<Value>,
         sent_messages: Vec<Value>,
+        sent_photos: Vec<String>,
+        sent_documents: Vec<String>,
         reactions: Vec<Value>,
         chat_actions: Vec<Value>,
         send_scripted_errors: VecDeque<(u16, Value)>,
@@ -2487,10 +2884,9 @@ mod tests {
                                     .unwrap_or("")
                                     .to_owned();
                                 let method = path.rsplit('/').next().unwrap_or("");
-                                let payload: Value = serde_json::from_slice(
-                                    &buf[hdr_end + 4..hdr_end + 4 + content_len],
-                                )
-                                .unwrap_or(Value::Null);
+                                let raw_body = &buf[hdr_end + 4..hdr_end + 4 + content_len];
+                                let payload: Value =
+                                    serde_json::from_slice(raw_body).unwrap_or(Value::Null);
                                 let (status, body_val) = {
                                     let mut guard = state.lock();
                                     match method {
@@ -2548,6 +2944,26 @@ mod tests {
                                                 )
                                             }
                                         }
+                                        "sendPhoto" => {
+                                            let id = 900 + guard.sent_photos.len() as i64;
+                                            guard.sent_photos.push(
+                                                String::from_utf8_lossy(raw_body).into_owned(),
+                                            );
+                                            (
+                                                200u16,
+                                                json!({"ok": true, "result": {"message_id": id, "chat": {"id": 0}}}),
+                                            )
+                                        }
+                                        "sendDocument" => {
+                                            let id = 950 + guard.sent_documents.len() as i64;
+                                            guard.sent_documents.push(
+                                                String::from_utf8_lossy(raw_body).into_owned(),
+                                            );
+                                            (
+                                                200u16,
+                                                json!({"ok": true, "result": {"message_id": id, "chat": {"id": 0}}}),
+                                            )
+                                        }
                                         "setMessageReaction" => {
                                             guard.reactions.push(payload);
                                             (200u16, json!({"ok": true, "result": true}))
@@ -2591,6 +3007,9 @@ mod tests {
         contributions_published: bool,
         settings_pages: Vec<Value>,
         feed_writer: Option<Arc<Mutex<std::os::unix::net::UnixStream>>>,
+        registered_services: Option<Value>,
+        pending_service_calls: HashMap<u64, Value>,
+        service_replies: Vec<Value>,
     }
 
     fn start_mock_control(sock_path: &std::path::Path, state: Arc<Mutex<MockControlState>>) {
@@ -2618,6 +3037,22 @@ mod tests {
                                 Ok(json!({}))
                             }
                             "report_health" => Ok(json!({})),
+                            "set_services" => {
+                                state.lock().registered_services = Some(params);
+                                Ok(json!({}))
+                            }
+                            "service_take" => {
+                                let call_id = params["call"].as_u64().unwrap_or_default();
+                                let found = state.lock().pending_service_calls.remove(&call_id);
+                                match found {
+                                    Some(call) => Ok(call),
+                                    None => Err(anyhow::anyhow!("unknown service call {call_id}")),
+                                }
+                            }
+                            "service_reply" => {
+                                state.lock().service_replies.push(params);
+                                Ok(json!({}))
+                            }
                             "ui_set_page" => {
                                 if params["page"] == "settings" {
                                     state.lock().settings_pages.push(params);
@@ -2814,6 +3249,7 @@ mod tests {
                     poll_timeout_secs: 0,
                     event_wait: Duration::from_millis(20),
                     typing_interval: Duration::from_secs(60),
+                    ..Default::default()
                 },
             )
         });
@@ -2989,6 +3425,7 @@ mod tests {
                     poll_timeout_secs: 0,
                     event_wait: Duration::from_millis(20),
                     typing_interval: Duration::from_secs(60),
+                    ..Default::default()
                 },
             )
         });
@@ -3020,6 +3457,25 @@ mod tests {
 
     impl TestHarness {
         fn start(ctrl_init: MockControlState, bot_init: MockBotState, settings_val: Value) -> Self {
+            Self::start_with_config(
+                ctrl_init,
+                bot_init,
+                settings_val,
+                PollConfig {
+                    poll_timeout_secs: 0,
+                    event_wait: Duration::from_millis(20),
+                    typing_interval: Duration::from_secs(60),
+                    finishing_turn_grace: FINISHING_TURN_GRACE,
+                },
+            )
+        }
+
+        fn start_with_config(
+            ctrl_init: MockControlState,
+            bot_init: MockBotState,
+            settings_val: Value,
+            config: PollConfig,
+        ) -> Self {
             let tmp = tempfile::tempdir().unwrap();
             let sock = tmp.path().join("ctrl.sock");
             let ctrl_state = Arc::new(Mutex::new(ctrl_init));
@@ -3040,18 +3496,7 @@ mod tests {
             let stop_loop = stop.clone();
             let handle = thread::spawn(move || {
                 run_loop(
-                    settings,
-                    store,
-                    bot,
-                    identity,
-                    feed,
-                    actions,
-                    stop_loop,
-                    PollConfig {
-                        poll_timeout_secs: 0,
-                        event_wait: Duration::from_millis(20),
-                        typing_interval: Duration::from_secs(60),
-                    },
+                    settings, store, bot, identity, feed, actions, stop_loop, config,
                 )
             });
 
@@ -3687,6 +4132,7 @@ mod tests {
             &resolved_running,
             &mut active_turns,
             TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
             t1,
         );
         assert!(active_turns.contains_key("conv-1"));
@@ -3699,6 +4145,7 @@ mod tests {
             &resolved_approval,
             &mut active_turns,
             TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
             t2,
         );
         assert!(active_turns.contains_key("conv-1"));
@@ -3710,6 +4157,7 @@ mod tests {
             &resolved_question,
             &mut active_turns,
             TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
             t3,
         );
         assert!(active_turns.contains_key("conv-1"));
@@ -3754,11 +4202,25 @@ mod tests {
                 replied: false,
             },
         );
-        refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t3);
+        refresh_typing_at(
+            &bot,
+            &resolved_idle,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
+            t3,
+        );
         assert_eq!(active_turns["conv-1"].idle_since, Some(t3));
 
         let t4 = t3 + TURN_REPLY_TTL - Duration::from_secs(5);
-        refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t4);
+        refresh_typing_at(
+            &bot,
+            &resolved_idle,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
+            t4,
+        );
         assert!(active_turns.contains_key("conv-1"));
 
         refresh_typing_at(
@@ -3766,11 +4228,13 @@ mod tests {
             &resolved_idle,
             &mut active_turns,
             TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
             t3 + TURN_REPLY_TTL,
         );
         assert!(!active_turns.contains_key("conv-1"));
 
-        // Once seen busy after Submitted, returning to idle retires the turn immediately even without a reply.
+        // Once seen busy after Submitted, returning to idle keeps the turn for FINISHING_TURN_GRACE
+        // so late transcripts arriving after State::Input are still delivered, then retires it.
         active_turns.insert(
             "conv-1".to_owned(),
             GroupTurn {
@@ -3789,19 +4253,38 @@ mod tests {
             &resolved_running,
             &mut active_turns,
             TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
             t4,
         );
         assert!(active_turns["conv-1"].seen_busy);
         assert_eq!(active_turns["conv-1"].idle_since, None);
 
         let t5 = t4 + Duration::from_secs(1);
-        refresh_typing_at(&bot, &resolved_idle, &mut active_turns, TYPING_INTERVAL, t5);
+        refresh_typing_at(
+            &bot,
+            &resolved_idle,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
+            t5,
+        );
+        assert!(active_turns.contains_key("conv-1"));
+        assert_eq!(active_turns["conv-1"].idle_since, Some(t5));
+
+        refresh_typing_at(
+            &bot,
+            &resolved_idle,
+            &mut active_turns,
+            TYPING_INTERVAL,
+            FINISHING_TURN_GRACE,
+            t5 + FINISHING_TURN_GRACE,
+        );
         assert!(!active_turns.contains_key("conv-1"));
     }
 
     #[test]
-    fn empty_group_turn_retires_immediately_and_does_not_leak_subsequent_owner_reply() {
-        let harness = TestHarness::start(
+    fn empty_group_turn_retires_after_grace_and_does_not_leak_subsequent_owner_reply() {
+        let harness = TestHarness::start_with_config(
             MockControlState {
                 agents: vec![sample_agent("input", false)],
                 messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
@@ -3826,6 +4309,12 @@ mod tests {
                 "allowed_user_ids": [42],
                 "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
             }),
+            PollConfig {
+                poll_timeout_secs: 0,
+                event_wait: Duration::from_millis(20),
+                typing_interval: Duration::from_secs(60),
+                finishing_turn_grace: Duration::from_millis(80),
+            },
         );
 
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -3860,6 +4349,8 @@ mod tests {
         {
             thread::sleep(Duration::from_millis(15));
         }
+        // sleep-ok: wait past finishing_turn_grace (80ms) so the empty turn retires before the owner reply.
+        thread::sleep(Duration::from_millis(120));
 
         // Next, owner sends a private prompt and agent replies; it must NOT leak to the group,
         // and a follow-up group prompt must NOT be blocked as busy.
@@ -4623,5 +5114,408 @@ mod tests {
             }
             _ => panic!("expected Chunk note for missing reply attachments"),
         }
+    }
+
+    #[test]
+    fn non_group_turn_then_group_turn_with_late_transcript_after_idle_delivers_reply() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState::default(),
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        // 1. Another agent prompts the bound agent directly and the agent replies.
+        let pages_before_direct = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(1, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_direct
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("input", false)];
+            c.messages.push(json!({
+                "id": "m-direct",
+                "text": "non-group direct reply",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(2, Event::Agents);
+        harness.emit_event(
+            3,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(harness.bot_state.lock().sent_messages.is_empty());
+
+        // 2. Group member prompts the bound agent; agent accepts and starts running.
+        harness.bot_state.lock().updates.push(json!({
+            "update_id": 1,
+            "message": {
+                "message_id": 80,
+                "from": {"id": 42, "is_bot": false, "username": "alice"},
+                "chat": {"id": -1001, "type": "supergroup"},
+                "date": 1700000002,
+                "text": "@grp_bot добави го към запитванията",
+                "entities": [{"type": "mention", "offset": 0, "length": 8}]
+            }
+        }));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 80 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Agent runs, then transitions to `input` BEFORE its transcript flushes the reply.
+        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(4, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(5, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // 3. Late Event::Transcript arrives with the group reply after State::Input was already seen.
+        harness.ctrl_state.lock().messages.push(json!({
+            "id": "m-group",
+            "text": "Добавено е към запитванията.",
+            "schedule_run": null
+        }));
+        harness.emit_event(
+            6,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["text"], "Добавено е към запитванията.");
+        assert_eq!(sent[0]["reply_to_message_id"], 80);
+    }
+
+    #[test]
+    fn service_post_sends_markdown_and_local_files_to_bound_group_and_topic() {
+        let tmp_files = tempfile::tempdir().unwrap();
+        let img_path = tmp_files.path().join("chart.png");
+        let doc_path = tmp_files.path().join("summary.pdf");
+        const TEST_PNG: &[u8] = &[
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00,
+            0x00, 0xb5, 0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0xda, 0x63, 0xfc, 0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99,
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        std::fs::write(&img_path, TEST_PNG).unwrap();
+        std::fs::write(&doc_path, b"%PDF-1.4 test\n").unwrap();
+
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                ..Default::default()
+            },
+            MockBotState::default(),
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let registered = harness.ctrl_state.lock().registered_services.clone();
+        assert!(
+            registered.is_some(),
+            "plugin must register telegram-group service"
+        );
+        let services = &registered.unwrap()["services"];
+        assert_eq!(services[0]["name"], "telegram-group");
+        assert_eq!(services[0]["methods"][0]["name"], "post");
+        assert_eq!(services[0]["methods"][0]["callers"], json!(["any"]));
+
+        harness.ctrl_state.lock().pending_service_calls.insert(
+            77,
+            json!({
+                "call": 77,
+                "service": "telegram-group",
+                "method": "post",
+                "args": {
+                    "chat": -1001,
+                    "topic": 555,
+                    "text": "**Update:** deployed",
+                    "files": [img_path, doc_path]
+                },
+                "caller": {"kind": "any"},
+                "deadline_ms": 9999999999999u64
+            }),
+        );
+        harness.emit_event(
+            1,
+            Event::ServiceCall {
+                call: 77,
+                service: PLUGIN.into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().service_replies.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let replies = harness.ctrl_state.lock().service_replies.clone();
+        let sent_msgs = harness.bot_state.lock().sent_messages.clone();
+        let sent_photos = harness.bot_state.lock().sent_photos.clone();
+        let sent_docs = harness.bot_state.lock().sent_documents.clone();
+        harness.finish();
+
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0]["call"], 77);
+        assert_eq!(replies[0]["result"]["ok"], true);
+        assert_eq!(replies[0]["result"]["chat"], -1001);
+        assert_eq!(replies[0]["result"]["topic"], 555);
+        assert_eq!(replies[0]["result"]["sent"], 3);
+
+        assert_eq!(sent_msgs.len(), 1);
+        assert_eq!(sent_msgs[0]["chat_id"], -1001);
+        assert_eq!(sent_msgs[0]["message_thread_id"], 555);
+        assert_eq!(sent_msgs[0]["text"], "Update: deployed");
+
+        assert_eq!(sent_photos.len(), 1);
+        assert!(sent_photos[0].contains("-1001"));
+        assert!(sent_photos[0].contains("555"));
+
+        assert_eq!(sent_docs.len(), 1);
+        assert!(sent_docs[0].contains("-1001"));
+        assert!(sent_docs[0].contains("555"));
+        assert!(sent_docs[0].contains("summary.pdf"));
+    }
+
+    #[test]
+    fn service_post_rejects_unbound_chat_and_missing_files() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                ..Default::default()
+            },
+            MockBotState::default(),
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        harness.ctrl_state.lock().pending_service_calls.insert(
+            81,
+            json!({
+                "call": 81,
+                "service": "telegram-group",
+                "method": "post",
+                "args": {"chat": -9999, "text": "hello"},
+                "caller": {"kind": "any"},
+                "deadline_ms": 9999999999999u64
+            }),
+        );
+        harness.ctrl_state.lock().pending_service_calls.insert(
+            82,
+            json!({
+                "call": 82,
+                "service": "telegram-group",
+                "method": "post",
+                "args": {"chat": -1001, "files": ["/tmp/definitely-missing-vendetta-file.txt"]},
+                "caller": {"kind": "any"},
+                "deadline_ms": 9999999999999u64
+            }),
+        );
+        harness.emit_event(
+            1,
+            Event::ServiceCall {
+                call: 81,
+                service: PLUGIN.into(),
+            },
+        );
+        harness.emit_event(
+            2,
+            Event::ServiceCall {
+                call: 82,
+                service: PLUGIN.into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().service_replies.len() < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let replies = harness.ctrl_state.lock().service_replies.clone();
+        let sent_msgs = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert_eq!(replies.len(), 2);
+        assert!(
+            replies[0]["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("not a bound Telegram group")),
+            "expected unbound chat error: {:?}",
+            replies[0]
+        );
+        assert!(
+            replies[1]["error"]
+                .as_str()
+                .is_some_and(|e| e.contains("read file")),
+            "expected missing file error: {:?}",
+            replies[1]
+        );
+        assert!(sent_msgs.is_empty());
+    }
+
+    #[test]
+    fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 90,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot run silent task",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 90 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Group turn runs (`Running`), then finishes (`Input`) with no reply yet (enters FINISHING_TURN_GRACE).
+        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(1, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(2, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Within FINISHING_TURN_GRACE, a new busy turn (owner's private prompt) starts.
+        // The group turn must retire at once rather than staying alive for the new turn's reply.
+        let pages_before_owner_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(3, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_owner_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("input", false)];
+            c.messages.push(json!({
+                "id": "m-owner-private",
+                "text": "owner private reply",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(4, Event::Agents);
+        harness.emit_event(
+            5,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert!(
+            !sent.iter().any(|m| {
+                m["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("owner private reply"))
+            }),
+            "new busy turn during FINISHING_TURN_GRACE must not leak to group: {sent:?}"
+        );
     }
 }
