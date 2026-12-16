@@ -17,13 +17,12 @@ import {
   filtered,
   follows,
   homeOf,
-  hunkLines,
   isLazy,
   keptPageMarks,
   keptUiFilter,
   knownOn,
   markOf,
-  markRange,
+  markPlace,
   markWhere,
   narrows,
   needsUpdate,
@@ -36,9 +35,10 @@ import {
   segmentOptions,
   showsFor,
   slotted,
-  splitRows,
+  pickMark,
+  readHunks,
+  markNote,
   treeEntries,
-  treeFiles,
   treeRows,
   visible,
 } from "./ui";
@@ -143,7 +143,10 @@ describe("plugin UI", () => {
   });
 
   it("numbers a hunk's lines from its starts, and a headerless part on from the one before", () => {
-    const first = hunkLines({ kind: "diff_hunk", header: "@@", old_start: 10, new_start: 20, lines: [[" ", "a"], ["-", "b"], ["+", "c"], ["+", "d"], ["?", "bad"], [" ", "e"]] });
+    const [first, part] = readHunks([
+      { kind: "diff_hunk", header: "@@", old_start: 10, new_start: 20, lines: [[" ", "a"], ["-", "b"], ["+", "c"], ["+", "d"], ["?", "bad"], [" ", "e"]] },
+      { kind: "diff_hunk", lines: [["+", "f"]] },
+    ]);
     expect(first.lines.map((l) => [l.index, l.op, l.old, l.new])).toEqual([
       [0, " ", 10, 20],
       [1, "-", 11, undefined],
@@ -151,21 +154,29 @@ describe("plugin UI", () => {
       [3, "+", undefined, 22],
       [5, " ", 12, 23],
     ]);
-    expect(first.next).toEqual({ old: 13, new: 24 });
-    const part = hunkLines({ kind: "diff_hunk", lines: [["+", "f"]] }, first.next);
     expect(part.lines[0].new).toBe(24);
     expect(part.lines[0].old).toBeUndefined();
   });
 
   it("pairs removals with the additions after them side by side", () => {
-    const { lines } = hunkLines({ kind: "diff_hunk", old_start: 1, new_start: 1, lines: [[" ", "a"], ["-", "b"], ["-", "c"], ["+", "B"], [" ", "d"], ["+", "e"]] });
-    expect(splitRows(lines).map((r) => [r.left?.text, r.right?.text])).toEqual([
+    const [{ split }] = readHunks([{ kind: "diff_hunk", old_start: 1, new_start: 1, lines: [[" ", "a"], ["-", "b"], ["-", "c"], ["+", "B"], [" ", "d"], ["+", "e"]] }]);
+    expect(split.map((r) => [r.left?.text, r.right?.text])).toEqual([
       ["a", "a"],
       ["b", "B"],
       ["c", undefined],
       ["d", "d"],
       [undefined, "e"],
     ]);
+  });
+
+  it("keeps a hunk's read while it and those before it stay", () => {
+    const a = { kind: "diff_hunk", old_start: 1, new_start: 1, lines: [[" ", "a"]] };
+    const b = { kind: "diff_hunk", lines: [["+", "b"]] };
+    const held = { nodes: [a, b], reads: readHunks([a, b]) };
+    const c = { kind: "diff_hunk", lines: [["+", "c"]] };
+    const next = readHunks([a, c], held);
+    expect(next[0]).toBe(held.reads[0]);
+    expect(next[1].lines[0]).toMatchObject({ text: "c", new: 2 });
   });
 
   it("folds folders to their common path", () => {
@@ -179,15 +190,21 @@ describe("plugin UI", () => {
   });
 
   it("words where a mark is, and keeps a range within 50 lines", () => {
-    const mark = markOf({ kind: "diff_hunk", mark: { item: "change c1 r2 · src/a.rs", labels: ["old 3", "new 4", "new 5"] } })!;
-    expect(mark.item).toBe("change c1 r2 · src/a.rs");
-    expect(markWhere(mark)).toBeUndefined();
-    expect(markWhere(mark, 1)).toBe("new 4");
-    expect(markWhere(mark, 0, 2)).toBe("old 3 to new 5");
+    const node = { kind: "diff_hunk", mark: { item: "change c1 r2 · src/a.rs", labels: ["old 3", "new 4", "new 5", ""] } };
+    expect(markOf(node)!.item).toBe("change c1 r2 · src/a.rs");
+    expect(markWhere(node)).toBeUndefined();
+    expect(markWhere(node, 1)).toBe("new 4");
+    expect(markWhere(node, 0, 2)).toBe("old 3 to new 5");
+    expect(markWhere(node, 3)).toBe("line 4");
     expect(markOf({ kind: "diff_hunk" })).toBeUndefined();
-    expect(markRange(6, 2)).toEqual({ line: 2, endLine: 6 });
-    expect(markRange(4, 4)).toEqual({ line: 4 });
-    expect(markRange(0, 90)).toEqual({ line: 0, endLine: 50 });
+    expect(markPlace(node, "h", { kind: "diff_file", path: "src/a.rs" }, 1)).toBe("src/a.rs · new 4");
+    expect(markPlace(node, "h", undefined)).toBe("change c1 r2 · src/a.rs · Whole file");
+    expect(pickMark({ node: "h", line: 6 }, [], "h", 2, "extend")).toEqual({ place: { node: "h", line: 2, endLine: 6 } });
+    expect(pickMark(undefined, [], "h", 4, "press")).toEqual({ place: { node: "h", line: 4 } });
+    expect(pickMark({ node: "h", line: 0 }, [], "h", 90, "drag", 0)).toEqual({ place: { node: "h", line: 0, endLine: 50 } });
+    expect(pickMark(undefined, [{ id: "d", node: "h", line: 4, note: "x" }], "h", 4, "press")).toEqual({ edit: "d" });
+    expect(markNote("  fix it ")).toBe("fix it");
+    expect(markNote(" ")).toBeUndefined();
   });
 
   it("sends page marks numbered in order, each with a note", () => {
@@ -265,13 +282,13 @@ describe("plugin UI", () => {
       "tree:2": { kind: "file_tree", entries: [{ path: "b/three.ts", status: "untracked", add: 3, del: 0, node: "f:2" }] },
       other: { kind: "text", entries: [{ path: "no.ts" }] },
     });
-    const files = treeFiles(treeEntries(held, held.nodes.tree));
-    expect(files.map((f) => [f.path, f.status])).toEqual([
+    const rows = treeRows(treeEntries(held, held.nodes.tree));
+    expect(rows.flatMap((r) => (r.kind === "file" ? [[r.file.path, r.file.status]] : []))).toEqual([
       ["a/one.ts", "modified"],
       ["a/two.ts", "staged"],
       ["b/three.ts", "untracked"],
     ]);
-    expect(treeRows(files).map((r) => r.name)).toEqual(["a", "one.ts", "two.ts", "b", "three.ts"]);
+    expect(rows.map((r) => r.name)).toEqual(["a", "one.ts", "two.ts", "b", "three.ts"]);
     expect(treeEntries(held, { kind: "file_tree" })).toEqual([]);
   });
 

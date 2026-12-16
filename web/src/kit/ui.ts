@@ -533,30 +533,7 @@ export interface DiffLine {
   new?: number;
 }
 
-const OPS: ReadonlySet<string> = new Set([" ", "+", "-"]);
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
-
-/** Where a hunk's numbers start: its own, else on from where the one before it ended. */
-export interface HunkStart {
-  old: number;
-  new: number;
-}
-
-/** A hunk's lines, numbered from its starts (or `from`, for a part that continues one), and where the next part would start. */
-export function hunkLines(node: UiNode, from?: HunkStart): { lines: DiffLine[]; next: HunkStart } {
-  let old = typeof node.old_start === "number" ? count(node.old_start) : (from?.old ?? 1);
-  let now = typeof node.new_start === "number" ? count(node.new_start) : (from?.new ?? 1);
-  const lines: DiffLine[] = [];
-  (Array.isArray(node.lines) ? node.lines : []).forEach((entry, index) => {
-    if (!Array.isArray(entry) || !OPS.has(entry[0]) || typeof entry[1] !== "string") return;
-    const op = entry[0] as DiffOp;
-    const line: DiffLine = { index, op, text: entry[1] };
-    if (op !== "+") line.old = old++;
-    if (op !== "-") line.new = now++;
-    lines.push(line);
-  });
-  return { lines, next: { old, new: now } };
-}
 
 /** One row of a side-by-side hunk: the old line on the left, the new on the right. */
 export interface SplitRow {
@@ -564,22 +541,26 @@ export interface SplitRow {
   right?: DiffLine;
 }
 
-/** A hunk side by side: context on both sides, each run of removals paired with the additions after it. */
-export function splitRows(lines: readonly DiffLine[]): SplitRow[] {
-  const rows: SplitRow[] = [];
-  for (let i = 0; i < lines.length; ) {
-    if (lines[i].op === " ") {
-      rows.push({ left: lines[i], right: lines[i] });
-      i++;
-      continue;
-    }
-    const removed: DiffLine[] = [];
-    const added: DiffLine[] = [];
-    while (i < lines.length && lines[i].op === "-") removed.push(lines[i++]);
-    while (i < lines.length && lines[i].op === "+") added.push(lines[i++]);
-    for (let k = 0; k < Math.max(removed.length, added.length); k++) rows.push({ ...(removed[k] ? { left: removed[k] } : {}), ...(added[k] ? { right: added[k] } : {}) });
-  }
-  return rows;
+/** A hunk as it draws: its lines numbered, and side by side. */
+export interface HunkRead {
+  lines: DiffLine[];
+  split: SplitRow[];
+}
+
+/**
+ * A file's `diff_hunk` nodes read by the kit in one call, each numbered on from
+ * the one before. `held` is the last read: a hunk whose node and those before it
+ * are the same keeps its read, so it does not draw again.
+ */
+export function readHunks(nodes: readonly UiNode[], held?: { nodes: readonly UiNode[]; reads: HunkRead[] }): HunkRead[] {
+  if (held && held.nodes.length === nodes.length && held.nodes.every((n, i) => n === nodes[i])) return held.reads;
+  const read = JSON.parse(kit.uiHunks(JSON.stringify(nodes.map((n) => ({ old_start: n.old_start, new_start: n.new_start, lines: n.lines }))))) as { lines: DiffLine[]; split: [number | null, number | null][] }[];
+  let same = !!held;
+  return read.map((hunk, i) => {
+    same = same && held!.nodes[i] === nodes[i];
+    if (same) return held!.reads[i];
+    return { lines: hunk.lines, split: hunk.split.map(([l, r]) => ({ ...(l !== null ? { left: hunk.lines[l] } : {}), ...(r !== null ? { right: hunk.lines[r] } : {}) })) };
+  });
 }
 
 /** A file a `file_tree` lists. */
@@ -616,50 +597,10 @@ export function treeEntries(page: UiPage, node: UiNode): unknown[] {
 /** A `diff_file` whose hunks are not on the page yet: they come when its first action is called. */
 export const isLazy = (node: UiNode) => node.lazy === true;
 
-export function treeFiles(value: unknown): TreeFile[] {
-  return (Array.isArray(value) ? value : []).flatMap((e): TreeFile[] => {
-    const f = obj(e);
-    if (typeof f.path !== "string" || !f.path) return [];
-    return [{ path: f.path, status: typeof f.status === "string" ? f.status : "modified", add: count(f.add), del: count(f.del), ...(typeof f.node === "string" ? { node: f.node } : {}) }];
-  });
-}
-
-interface Folder {
-  folders: Map<string, Folder>;
-  files: { name: string; file: TreeFile }[];
-}
-
-export function treeRows(files: readonly TreeFile[]): TreeRow[] {
-  const root: Folder = { folders: new Map(), files: [] };
-  for (const file of files) {
-    const parts = file.path.split("/").filter(Boolean);
-    let at = root;
-    for (const part of parts.slice(0, -1)) {
-      let next = at.folders.get(part);
-      if (!next) at.folders.set(part, (next = { folders: new Map(), files: [] }));
-      at = next;
-    }
-    at.files.push({ name: parts.at(-1) ?? file.path, file });
-  }
-  const rows: TreeRow[] = [];
-  const walk = (folder: Folder, depth: number, prefix: string) => {
-    for (const [name, child] of [...folder.folders].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      // A folder holding only one folder folds into it: `src/kit` rather than `src`, then `kit`.
-      let label = name;
-      let inner = child;
-      while (!inner.files.length && inner.folders.size === 1) {
-        const [[more, next]] = [...inner.folders];
-        label += `/${more}`;
-        inner = next;
-      }
-      const key = `${prefix}${label}/`;
-      rows.push({ kind: "folder", key, name: label, depth });
-      walk(inner, depth + 1, key);
-    }
-    for (const { name, file } of folder.files) rows.push({ kind: "file", key: file.path, name, depth, file });
-  };
-  walk(root, 0, "");
-  return rows;
+/** A `file_tree`'s entries as rows, read by the kit: folders folded to their common path and sorted, then their files in order. */
+export function treeRows(entries: unknown[]): TreeRow[] {
+  const read = JSON.parse(kit.uiFileTree(JSON.stringify(entries))) as { files: TreeFile[]; rows: { key: string; name: string; depth: number; file?: number }[] };
+  return read.rows.map((row) => (row.file === undefined ? { kind: "folder", key: row.key, name: row.name, depth: row.depth } : { kind: "file", key: row.key, name: row.name, depth: row.depth, file: read.files[row.file] }));
 }
 
 // MARK: Marks on page nodes
@@ -675,18 +616,14 @@ export function markOf(node: UiNode | undefined): UiMark | undefined {
   return typeof mark.item === "string" ? { item: mark.item, labels: strings(mark.labels) } : undefined;
 }
 
-/** A range's lines past its first, at most. */
-export const MARK_SPAN = 50;
-export const PAGE_MARKS_MAX = 20;
 export const PAGE_NOTE_MAX = 1000;
 
-/** Where a mark is, in its node's labels: `new 42`, `new 42 to new 44`; nothing for the node itself. */
-export function markWhere(mark: UiMark, line?: number, endLine?: number): string | undefined {
-  if (line === undefined) return undefined;
-  const first = mark.labels[line] ?? `line ${line + 1}`;
-  if (endLine === undefined || endLine === line) return first;
-  return `${first} to ${mark.labels[endLine] ?? `line ${endLine + 1}`}`;
-}
+/** Where a mark is in its node's labels: `new 42`, `new 42 to new 44` (an empty label is `line N`); nothing for the node itself. */
+export const markWhere = (node: UiNode, line?: number, endLine?: number): string | undefined => kit.uiMarkWhere(JSON.stringify(node.mark === undefined ? {} : { mark: node.mark }), line, endLine);
+
+/** A draft's place in words: its file's path (else its node's item), then its lines, else "Whole file". */
+export const markPlace = (node: UiNode | undefined, key: string, file: UiNode | undefined, line?: number, endLine?: number): string =>
+  kit.uiMarkPlace(JSON.stringify(node?.mark === undefined ? {} : { mark: node.mark }), key, JSON.stringify(file ? { path: file.path } : null), line, endLine);
 
 /** A page mark as the owner drafts it on this device. */
 export interface PageMarkDraft {
@@ -697,22 +634,33 @@ export interface PageMarkDraft {
   note: string;
 }
 
-/** A range the owner picked, first line first, within MARK_SPAN of where it began. */
-export function markRange(from: number, to: number): { line: number; endLine?: number } {
-  const end = to > from ? Math.min(to, from + MARK_SPAN) : Math.max(to, from - MARK_SPAN);
-  const [line, last] = from <= end ? [from, end] : [end, from];
-  return last === line ? { line } : { line, endLine: last };
+/** The place being marked: a node, a line or range of it, and the draft it is. */
+export interface MarkPlace {
+  node: string;
+  line?: number;
+  endLine?: number;
+  id?: string;
 }
 
-/** Why these drafts can't go yet, else nothing: the server's limits. */
-export function pageMarksProblem(drafts: readonly PageMarkDraft[]): string | undefined {
-  if (!drafts.length) return "Mark a line first";
-  if (drafts.length > PAGE_MARKS_MAX) return `At most ${PAGE_MARKS_MAX} marks in one send`;
-  const empty = drafts.findIndex((d) => !d.note.trim());
-  if (empty >= 0) return `Write a note for mark ${empty + 1}`;
-  if (drafts.some((d) => [...d.note.trim()].length > PAGE_NOTE_MAX)) return `A note is at most ${PAGE_NOTE_MAX} characters`;
-  return undefined;
+/**
+ * What a gesture on a line does, shared with iOS: `tap` (a second tap in the node
+ * makes a range, the same line again picks nothing), `press` (the line alone, or
+ * the draft starting there), `extend` (shift: the range from the line picked), or
+ * `drag` from `from`, at most 50 lines.
+ */
+export function pickMark(editing: MarkPlace | undefined, drafts: readonly PageMarkDraft[], node: string, line: number, gesture: "tap" | "press" | "extend" | "drag", from?: number): { place: MarkPlace } | { edit: string } | "clear" {
+  const place = editing && { node: editing.node, line: editing.line, end_line: editing.endLine, id: editing.id };
+  const held = drafts.map((d) => ({ id: d.id, node: d.node, line: d.line }));
+  const got = JSON.parse(kit.uiMarkPick(JSON.stringify(place ?? null), JSON.stringify(held), node, line, gesture, from)) as { place: { node: string; line?: number; end_line?: number } } | { edit: string } | "clear";
+  if (got === "clear" || "edit" in got) return got;
+  return { place: { node: got.place.node, line: got.place.line, ...(got.place.end_line !== undefined ? { endLine: got.place.end_line } : {}) } };
 }
+
+/** A note as a mark keeps it: trimmed, at most 1,000 characters; nothing when blank. */
+export const markNote = (text: string): string | undefined => kit.uiMarkNote(text);
+
+/** Why these drafts can't go yet, else nothing: the server's limits. */
+export const pageMarksProblem = (drafts: readonly PageMarkDraft[]): string | undefined => kit.uiMarksProblem(JSON.stringify(drafts.map((d) => ({ node: d.node, note: d.note }))));
 
 /** The `page_marks` of a send, numbered 1 to N in the order drafted. */
 export function pageMarksOf(plugin: string, page: string, drafts: readonly PageMarkDraft[]): Wire.PageMark[] {
@@ -748,12 +696,4 @@ export function chatOf(page: UiPage): string | undefined {
 }
 
 /** The plugin page a `vendetta://page/PLUGIN/PAGE` link names. */
-export function pageLink(href: string): { plugin: string; page: string } | undefined {
-  const match = /^vendetta:\/\/page\/([^/?#\s]+)\/([^/?#\s]+)$/i.exec(href.trim());
-  if (!match) return undefined;
-  try {
-    return { plugin: decodeURIComponent(match[1]), page: decodeURIComponent(match[2]) };
-  } catch {
-    return undefined;
-  }
-}
+export const pageLink = (href: string): { plugin: string; page: string } | undefined => (JSON.parse(kit.uiPageLink(href)) as { plugin: string; page: string } | null) ?? undefined;
