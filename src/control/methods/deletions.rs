@@ -96,7 +96,7 @@ fn deletions_list(control: &mut Control, name: &str, arguments: Value) -> Result
             conversation_key: request.conversation_key.clone(),
             process_key: request.process_key.clone(),
             topics: request.topics.clone(),
-            state: request.state.clone(),
+            state: request.state,
         })
         .collect();
     let raw: Arc<str> = serde_json::to_string(&Deletions {
