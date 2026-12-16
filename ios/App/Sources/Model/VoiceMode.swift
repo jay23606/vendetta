@@ -256,8 +256,10 @@ final class VoiceMode {
         case .finishMic:
             let said = input.words
             let recognized = input.recognizes
-            note = input.finish()
-            reading { $0.finished(chat: $1, note: note != nil, words: recognized ? said : nil) }
+            let finished = input.finish()
+            // Muted, what the device heard is only for "unmute": the recording is dropped.
+            note = phase == .muted ? nil : finished
+            reading { $0.finished(chat: $1, note: finished != nil, words: recognized ? said : nil) }
         case .monitor(let on):
             input.monitor(on)
         case .wordsBegin, .wordsOpen, .wordsClose:
@@ -286,11 +288,17 @@ final class VoiceMode {
             guard let model else { return }
             Haptics.send()
             VoiceCue.turnTaken()
-            let clientId = UUID().uuidString
+            let id = UUID().uuidString
+            // None when nothing went: the kit listens on.
+            let clientId: String?
             if case .sendText(let text) = action {
-                model.send(text: text, topic: topic, clientId: clientId)
+                model.send(text: text, topic: topic, clientId: id)
+                clientId = id
             } else if let note {
-                model.send(text: "", topic: topic, attachments: [note], clientId: clientId)
+                model.send(text: "", topic: topic, attachments: [note], clientId: id)
+                clientId = id
+            } else {
+                clientId = nil
             }
             note = nil
             reading { $0.posted(chat: $1, clientId: clientId, nowMs: Date().timeIntervalSince1970 * 1000) }
