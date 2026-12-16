@@ -12,7 +12,6 @@ pub(crate) mod auto;
 pub(crate) mod cli;
 pub(crate) mod first_party;
 pub(crate) mod manifest;
-pub(crate) mod page;
 use vendetta_base::install::{FETCH_TIME, STAGING, config, fetch, index, root, run, tempfile_in};
 use vendetta_base::source;
 

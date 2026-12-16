@@ -1510,14 +1510,6 @@ fn serve_connection(
                             });
                         }
                     }
-                    // Plugins: the owner's, its index read again once old.
-                    if plugin == vendetta_plugins::ui::WORKER
-                        && page == crate::plugins::install::page::PAGE
-                    {
-                        vendetta_people::people::admin::require_admin("ui_page")?;
-                        control.require_owner("ui_page")?;
-                        crate::plugins::install::page::opened();
-                    }
                     // A page built again on each whole read: ask, and wait for
                     // the plugin to set it once more.
                     if args.since.is_none()
@@ -1608,13 +1600,6 @@ fn serve_connection(
                                 .cloned()
                                 .unwrap_or_default();
                             crate::tools::page::act(&mut control, &action, &args, &fields)?
-                        } else if page == crate::plugins::install::page::PAGE {
-                            // What runs as the owner: their terminal, or a plugin
-                            // relaying their decisions (the apps, Telegram, Discord).
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner_decision("ui_call")?;
-                            let fields = &params["context"]["fields"];
-                            crate::plugins::install::page::act(&action, &args, fields)?
                         } else {
                             anyhow::bail!("ui_unknown: no page {page}");
                         };
