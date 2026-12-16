@@ -1,5 +1,4 @@
 import VendettaKit
-import HomePins
 import ShareQueue
 import SwiftUI
 
@@ -36,7 +35,6 @@ struct RootView: View {
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
             .fullScreenCover(item: pageViewAsk) { view in AppPageScreen(view: view).environment(model) }
-            .fullScreenCover(item: homePinOpen) { ask in HomePinScreen(page: ask.page).environment(model) }
             .fullScreenCover(isPresented: $previewGallery) { PreviewGallery().environment(model) }
             .fullScreenCover(isPresented: commandOn) {
                 if let command = model.command { CommandScreen(command: command).environment(model) }
@@ -107,9 +105,6 @@ struct RootView: View {
                     } else {
                         model.startVoiceMode(topic: model.listing.tree().master?.id)
                     }
-                } else if let page = HomePinLink.page(url) {
-                    // vendetta://pin/PAGE, as the Home Screen widget opens it: the page alone.
-                    model.openHomePin(page)
                 } else if url.scheme == "vendetta", ["view", "preview"].contains(url.host() ?? ""),
                           let page = url.pathComponents.dropFirst().first {
                     // vendetta://view/PAGE[/TOPIC] opens a pages-folder page with its chat, as a
@@ -254,7 +249,6 @@ struct RouteDestination: View {
         case .hosts: HostsView()
         case .workers: WorkersView()
         case .madeHost(let at, let name): MadeHostView(at: at, name: name)
-        case .homePins: HomePinsView()
         case .providerItems(let plugin, let page, let node): ProviderItemsScreen(plugin: plugin, page: page, node: node)
         case .plugin(let plugin, let page): PluginPageScreen(plugin: plugin, page: page)
         }
@@ -314,10 +308,6 @@ extension RootView {
 
     var forwardAsk: Binding<ForwardAsk?> {
         Binding(get: { model.forwardAsk }, set: { model.forwardAsk = $0 })
-    }
-
-    var homePinOpen: Binding<HomePinAsk?> {
-        Binding(get: { model.homePinOpen }, set: { model.homePinOpen = $0 })
     }
 
     var pageViewAsk: Binding<PageView?> {

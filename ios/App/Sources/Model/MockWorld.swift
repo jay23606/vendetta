@@ -596,10 +596,6 @@ extension MockSocket {
         snapshot["root_read"] = "0"
         snapshot["pinned"] = Self.pinnedValue
         snapshot["list"] = listValue(.object(snapshot))
-        if !MockApps.home.isEmpty {
-            MockApps.seed()
-            snapshot["home"] = MockApps.homeList
-        }
         return .object(snapshot)
     }
 
