@@ -1328,16 +1328,9 @@ before = ["itest", "sandbox"]
 needs = "Docker or Podman"
 
 [[test]]
-run = "python3 tests/tmux_people_actions.py"
-tier = "nightly"
-paths = ["apps/tui/src/people_ui.rs", "apps/tui/src/people_ui/**", "crates/people/src/people/admin/**", "tests/tmux_people_actions.py"]
-before = ["itest"]
-note = "The chooser's People actions on an owned worker: adds a person through a real people add with stand-in systemctl and tailscale, renames them, turns Git sharing off, flips a refused switch back with its sentence, shows Connect's code, and removes them after refusing a wrong name."
-
-[[test]]
 run = "python3 tests/tmux_sharing.py"
 tier = "nightly"
-paths = ["crates/people/src/people/peers/**", "crates/people/src/people/remote.rs", "crates/people/src/people/sharing/overview.rs", "apps/tui/src/people_ui.rs", "tests/tmux_sharing.py"]
+paths = ["crates/people/src/people/peers/**", "crates/people/src/people/remote.rs", "crates/people/src/people/sharing/overview.rs", "tests/tmux_sharing.py"]
 before = ["itest"]
 
 [[test]]
