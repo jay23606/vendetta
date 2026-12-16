@@ -84,10 +84,10 @@ final class ChatScrollTests: XCTestCase {
             update(settling: settling)
         }
 
-        func resize(_ id: String, to height: CGFloat) {
+        func resize(_ id: String, to height: CGFloat, settling: Bool = true) {
             guard let index = heights.firstIndex(where: { $0.id == id }) else { return XCTFail("no \(id)") }
             heights[index].height = height
-            update()
+            update(settling: settling)
         }
 
         func remove(_ ids: Set<String>) {
@@ -413,6 +413,12 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(chat.scroll.staleShown, 1, "shown at a height never measured")
         chat.scroll.measure(["m38"])
         XCTAssertEqual(chat.scroll.staleShown, 0)
+        // Drawn again taller, it shows at its new height from the pass that takes it,
+        // and its old height is never read as the new one's.
+        chat.resize("m38", to: 420, settling: false)
+        XCTAssertEqual(chat.scroll.layout.frame(of: "m38")?.height ?? 0, 420, accuracy: 0.5)
+        XCTAssertEqual(chat.scroll.staleShown, 0, "as it is drawn again")
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
     }
 
     /// A row placed at a wrong height the cache held shows at its content's height from the

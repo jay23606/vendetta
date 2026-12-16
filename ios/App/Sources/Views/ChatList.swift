@@ -316,6 +316,10 @@ final class ChatScroll: NSObject {
         // again. Otherwise measured before it shows, prepared ahead of the scroll or not.
         if !current(id, currentKey) {
             dirty.insert(id)
+            #if DEBUG
+                // The height it drew before is another revision's: never read as this one's.
+                drawnHeights.removeValue(forKey: id)
+            #endif
             relayout()
         }
         cell.resized = { [weak self] size in self?.resized(id, to: size) }
@@ -387,6 +391,8 @@ final class ChatScroll: NSObject {
         #if DEBUG
             PerfProbe.counts.applies += 1
             PerfProbe.counts.reconfigured += kept.count
+            // Drawn again: what they drew before says nothing of how tall they draw now.
+            for id in kept { drawnHeights.removeValue(forKey: id) }
         #endif
         if !kept.isEmpty { snapshot.reconfigureItems(kept) }
         UIView.performWithoutAnimation {
