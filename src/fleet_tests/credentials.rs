@@ -122,31 +122,15 @@ fn a_synced_credential_reaches_each_worker_sealed_and_the_coordinator_never_read
     assert_eq!(holds(&value), Vec::<PathBuf>::new());
     assert!(stored_path.exists());
 
-    // A worker joined later waits for the owner, who gives it from a holder's Secrets page.
+    // A worker joined later waits for the owner, who gives it from a holder.
     let (c, c_id) = start("c");
     let pending = a.owner("credential_list", json!({}))["credentials"][0].clone();
     assert_eq!(pending["pending"], json!([c_id]), "{pending}");
     assert!(kept(&c).is_none());
-    let row = wait(
-        || "A's Secrets page does not offer C the credential".into(),
-        || {
-            let page = a
-                .try_owner("ui_page", json!({"plugin": "vendetta", "page": "secrets"}))
-                .ok()?;
-            let row = page["nodes"]["synced:fixture"].clone();
-            row["actions"]
-                .as_array()?
-                .iter()
-                .any(|action| action["label"] == "Give to c")
-                .then_some(row)
-        },
+    a.owner(
+        "credential_approve",
+        json!({"name": "fixture", "worker": "c"}),
     );
-    assert_eq!(row["detail"], "Version 1 · on 2 workers", "{row}");
-    let given = a.owner(
-        "ui_call",
-        json!({"plugin": "vendetta", "page": "secrets", "node": "synced:fixture", "item": 0, "choice": 0}),
-    );
-    assert!(given.to_string().contains("Gave"), "{given}");
     let record = wait(
         || "C did not get the credential once given".into(),
         || kept(&c),

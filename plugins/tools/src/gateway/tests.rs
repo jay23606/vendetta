@@ -92,7 +92,7 @@ fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
     );
     let wanted: BTreeSet<String> = ["one".to_owned(), "two".to_owned()].into();
     wait("both servers were listed", || {
-        gateway.upkeep(&wanted, &BTreeSet::new(), None);
+        gateway.upkeep(&wanted, &BTreeSet::new());
         gateway
             .listed()
             .values()
@@ -151,7 +151,7 @@ fn a_target_lists_its_picks_calls_them_and_hears_of_changes() {
     // The server says its tools changed: listed again, and the session told.
     std::fs::write(&one_tools, r#"["search", "get", "new"]"#).unwrap();
     wait("the change was listed", || {
-        gateway.upkeep(&wanted, &BTreeSet::new(), None);
+        gateway.upkeep(&wanted, &BTreeSet::new());
         gateway.listed()["one"].len() == 3
     });
     gate.set_view(gateway.view("sandbox:m", &picks.0, &picks.1));
@@ -235,7 +235,7 @@ fn a_first_listing_waits_for_an_upstream_not_listed_yet() {
         let (gateway, gate, looping) = (gateway.clone(), gate.clone(), looping.clone());
         thread::spawn(move || {
             while looping.load(Ordering::Acquire) {
-                gateway.upkeep(&["one".to_owned()].into(), &BTreeSet::new(), None);
+                gateway.upkeep(&["one".to_owned()].into(), &BTreeSet::new());
                 gate.set_view(gateway.view("host", &["one".to_owned()], &[]));
                 thread::sleep(Duration::from_millis(50));
             }

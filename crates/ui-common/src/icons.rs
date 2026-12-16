@@ -338,8 +338,8 @@ mod tests {
     #[test]
     fn every_built_in_worker_icon_has_a_glyph() {
         let nerd = IconSet::resolve(Icons::Nerd, Coverage::default());
-        for icon in vendetta_kit::names::worker_icons() {
-            let glyph = nerd.worker(&icon);
+        for (icon, _) in WORKER_GLYPHS {
+            let glyph = nerd.worker(icon);
             assert!(
                 glyph.is_some_and(|glyph| glyph != icon),
                 "{icon} has no glyph"

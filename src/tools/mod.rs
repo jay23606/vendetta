@@ -4,8 +4,6 @@
 //! proxy serves the login to), and its report: each target's state and the
 //! sessions using each server, counts only.
 pub(crate) mod fleet;
-pub(crate) mod page;
-use vendetta_people::people::sharing::reported as shared;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -17,26 +15,14 @@ vendetta_instance::instance_local! {
     static REPORT: vendetta_people::proxies::Report = vendetta_people::proxies::Report::new();
 }
 
-/// The tools plugin's targets: every one that takes tools; and while a
-/// picker is open in the apps, the other gateways it shows, everything
-/// listed (`browse`).
+/// The tools plugin's targets: every one that takes tools.
 pub fn targets_value() -> Result<ToolsTargetList> {
     let targets = vendetta_people::claude_proxy::current_targets()?
         .iter()
         .filter(|target| target.bridge.is_some())
         .map(vendetta_people::claude_proxy::Target::wire)
         .collect();
-    let browse = page::browsing();
-    let providers = if browse {
-        fleet::providers()
-    } else {
-        Vec::new()
-    };
-    Ok(ToolsTargetList {
-        targets,
-        browse,
-        providers,
-    })
+    Ok(ToolsTargetList { targets })
 }
 
 /// A report's shape: targets with their states and counts, nothing more.
@@ -95,14 +81,6 @@ pub fn report(report: &ToolsReport) -> Result<bool> {
 /// The plugin ended: its report goes with it.
 pub fn forget() {
     REPORT.forget();
-}
-
-/// Whether this worker's gateway is offered to the fleet now: its plugin
-/// runs and its config does not keep it.
-pub fn offered() -> bool {
-    REPORT
-        .get()
-        .is_some_and(|report| report["offered"] != false)
 }
 
 /// `tools_status`: the latest report, or that the plugin is not running.

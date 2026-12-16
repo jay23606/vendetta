@@ -10,6 +10,7 @@ use vendetta_protocol::secrets::{
     AskTarget, ConfigChange, ConfirmSubject, ConfirmTarget, MAX_LABEL, MAX_VALUE,
     SecretRequestAnswer,
 };
+use vendetta_protocol::secrets::{PendingConfig, VaultSelector};
 
 /// What an ask asks: `secret_ask`, or `secret_fill` with a label.
 #[derive(Clone, Debug, Default)]
@@ -194,7 +195,7 @@ impl Secrets {
             ConfirmSubject::Secrets => {
                 let view = self.policy_view()?;
                 view.config_pending.map(|pending| {
-                    let changes = lines(page::confirm_changes(&view.config, &pending));
+                    let changes = lines(confirm_changes(&view.config, &pending));
                     (pending.hash, changes)
                 })
             }
@@ -450,4 +451,156 @@ impl Secrets {
             self.end_stale_confirmations(ConfirmSubject::OwnerAgents, hash.as_deref());
         }
     }
+}
+
+/// Untrusted or provider text at most, in characters.
+const LINE: usize = 200;
+
+/// Each change config's confirmation applies, as a title and a detail: a
+/// confirmation card's lines.
+pub(crate) fn confirm_changes(
+    confirmed: &Policy,
+    pending: &PendingConfig,
+) -> Vec<(String, String)> {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    if pending.policy.yolo && !confirmed.yolo {
+        rows.push((
+            "YOLO on".into(),
+            "Agents get every secret they ask for in the vaults they see".into(),
+        ));
+    }
+    let added = |pending: &[VaultSelector], confirmed: &[VaultSelector]| {
+        pending
+            .iter()
+            .filter(|vault| !confirmed.contains(vault))
+            .map(|vault| (vault.to_string(), vault.vault.is_none()))
+            .collect::<Vec<_>>()
+    };
+    for (vault, every) in added(&pending.policy.agent_vaults, &confirmed.agent_vaults) {
+        let detail = if every {
+            "Agents see every vault"
+        } else {
+            "Agents see this vault"
+        };
+        rows.push((vault, detail.into()));
+    }
+    for (vault, every) in added(&pending.policy.save_vaults, &confirmed.save_vaults) {
+        let detail = if every {
+            "Agents save in every vault without asking"
+        } else {
+            "Agents save here without asking"
+        };
+        rows.push((vault, detail.into()));
+    }
+    for entry in pending
+        .policy
+        .allow
+        .iter()
+        .filter(|entry| !confirmed.allow.contains(entry))
+    {
+        rows.push((
+            line(entry.item.item()),
+            format!("{} · read without asking", allow_detail(entry)),
+        ));
+    }
+    for unit in pending
+        .policy
+        .fillers
+        .iter()
+        .filter(|unit| !confirmed.fillers.contains(unit))
+    {
+        rows.push((
+            line(unit),
+            "Types secrets agents may read into web pages".into(),
+        ));
+    }
+    for reference in pending.references.iter().filter(|reference| reference.new) {
+        let mut detail = format!("Reads {}", reference.reference);
+        if !reference.command.is_empty() {
+            detail.push_str(&format!(" · runs {}", command(&reference.command)));
+        }
+        rows.push((
+            format!(
+                "{} · {}",
+                line(&reference.plugin),
+                line(&reference.path.join("."))
+            ),
+            detail,
+        ));
+    }
+    for provider in &pending.providers {
+        let detail = if provider.command.is_empty() {
+            "Vendetta's own plugin".to_owned()
+        } else {
+            format!("Runs {}", command(&provider.command))
+        };
+        rows.push((
+            format!(
+                "{} serves {}://",
+                line(&provider.plugin),
+                line(&provider.scheme)
+            ),
+            detail,
+        ));
+    }
+    rows
+}
+
+/// A config table's command, as one line.
+fn command(argv: &[String]) -> String {
+    line(&argv.join(" "))
+}
+
+fn projects(projects: &[String]) -> String {
+    if projects.is_empty() {
+        "every project".into()
+    } else {
+        projects
+            .iter()
+            .map(|project| line(project))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// An allow entry's reference, field, and projects: what it lets agents read.
+fn allow_detail(entry: &AllowEntry) -> String {
+    format!(
+        "{} · {} · {}",
+        entry.item,
+        entry
+            .item
+            .field()
+            .map_or_else(|| "every field".to_owned(), line),
+        projects(&entry.projects)
+    )
+}
+
+/// Characters that reorder or hide text: bidirectional controls and
+/// zero-width ones, so an agent's words can't pose as the page's.
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// Untrusted or provider text as one line: control characters as spaces,
+/// invisible ones gone, at most [`LINE`] characters.
+fn line(text: &str) -> String {
+    let clean: String = text
+        .chars()
+        .filter(|c| !invisible(*c))
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    cut(clean.trim(), LINE)
+}
+
+/// At most `max` characters, the last an ellipsis when cut.
+fn cut(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(max - 1).collect();
+    cut.push('…');
+    cut
 }

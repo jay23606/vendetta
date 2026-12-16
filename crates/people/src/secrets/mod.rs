@@ -36,7 +36,6 @@ pub fn worker() -> &'static Secrets {
             vendetta_protocol::state_directory().join("secrets"),
             Box::new(Served),
             Box::new(|| policy::read_config(&config_path())),
-            Box::new(config_path),
         )
     })
 }
@@ -76,21 +75,6 @@ pub fn start(alert: vendetta_secrets::Alert, tmux_socket: PathBuf) -> Result<()>
             let _ = notices.try_send((key.to_owned(), text.to_owned()));
         }),
     )
-}
-
-/// Keeps the Secrets settings page current: `changed` publishes the
-/// worker's own UI again.
-pub fn start_page(
-    chats: impl Fn() -> Vec<String> + Send + 'static,
-    changed: impl Fn() + Send + 'static,
-) {
-    // A chat's approvals row says where its `secret_approvals` comes from.
-    vendetta_secrets::page::mark_with(|row, key| {
-        if let Ok(layers) = vendetta_base::settings::shared::Layers::read(&config_path()) {
-            vendetta_base::settings::edit::mark(row, &layers, key);
-        }
-    });
-    vendetta_secrets::page::start(worker(), chats, changed);
 }
 
 fn from_admin<R: serde::de::DeserializeOwned>(
@@ -237,30 +221,5 @@ impl Providers for Served {
     }
     fn admin_serves(&self, scheme: &str, project: Option<&str>) -> bool {
         crate::people::secrets::person::admin_serves(scheme, project)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    #[test]
-    fn the_secrets_pages_pass_the_workers_checks() {
-        for (connection, (contribution, mut page)) in
-            (7_401..).zip(vendetta_secrets::page::samples::pages())
-        {
-            page["page"] = json!(vendetta_secrets::page::PAGE);
-            let plugin = format!("secrets-page-test-{connection}");
-            vendetta_plugins::ui::set_page(connection, &plugin, &page).expect("the page passes");
-            vendetta_plugins::ui::set_contributions(
-                connection,
-                &plugin,
-                &json!([contribution]),
-                &Value::Null,
-                &Value::Null,
-            )
-            .expect("the contribution passes");
-            vendetta_plugins::ui::forget(connection);
-        }
     }
 }

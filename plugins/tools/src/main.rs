@@ -194,8 +194,6 @@ fn run() -> Result<()> {
     client.call("report_health", json!({"state": "running"}))?;
     let reloads = share::reload::Reloads::start(client.clone())?;
     let mut targets: BTreeMap<String, Live> = BTreeMap::new();
-    // While a picker is open: the other gateways to show, everything listed.
-    let mut browse: Option<Vec<String>> = None;
     let offered = settings.offer != Some(false);
     let mut synced = Instant::now() - RESYNC;
     let mut reported = String::new();
@@ -209,15 +207,6 @@ fn run() -> Result<()> {
         if event.is_some() || synced.elapsed() >= RESYNC {
             synced = Instant::now();
             let answer = client.call("tools_targets", json!({}))?;
-            browse = (answer["browse"] == true).then(|| {
-                answer["providers"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|provider| provider.as_str().map(str::to_owned))
-                    .filter(|provider| vendetta_tools::gateway::fleet::valid_provider(provider))
-                    .collect()
-            });
             let wanted: Vec<Target> = serde_json::from_value(answer["targets"].clone())
                 .context("The worker's targets")?;
             let wanted: BTreeMap<String, Target> = wanted
@@ -262,7 +251,7 @@ fn run() -> Result<()> {
             client.call("share_items_report", items)?;
         }
         let picks: Vec<&Picked> = targets.values().map(|live| &live.target.shared).collect();
-        sharing.upkeep(&picks, browse.as_deref());
+        sharing.upkeep(&picks);
         let mut reload = BTreeSet::new();
         for live in targets.values_mut() {
             let before = live.share.error.clone();

@@ -31,7 +31,6 @@ pub(crate) const LISTINGS: &[&str] = &[
     "alerts",
     "live",
     "notifications",
-    "tools_offered",
 ];
 
 /// What another worker asks of the Master's: starting it, and the command

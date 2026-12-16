@@ -11,7 +11,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{sync::Mutex, time::Duration};
-use vendetta_people::credentials::{held, me, mine, records, value};
+use vendetta_people::credentials::{me, mine, records, value};
 use vendetta_protocol::Event;
 use vendetta_protocol::rpc::people as wire;
 use vendetta_protocol::rpc::ui;
@@ -35,54 +35,10 @@ pub fn install(publish: Publish) {
 }
 
 fn changed() {
-    vendetta_secrets::page::synced_changed();
     if let Some(publish) = PUBLISH.lock().unwrap().as_ref() {
         publish(&Event::Secrets {
             changed: Vec::new(),
         });
-    }
-}
-
-/// What the Secrets page shows of them: the coordinator's list, or while it
-/// is unreachable the copies kept here.
-pub struct Page;
-
-impl vendetta_secrets::Synced for Page {
-    fn list(&self) -> Option<Vec<vendetta_secrets::SyncedRow>> {
-        me().ok()?;
-        let rows = match list() {
-            Ok(answer) => answer
-                .credentials
-                .into_iter()
-                .map(|entry| vendetta_secrets::SyncedRow {
-                    name: entry.name,
-                    version: entry.version,
-                    holders: entry.holders.len(),
-                    here: entry.here,
-                    pending: entry
-                        .pending_workers
-                        .into_iter()
-                        .map(|worker| (worker.id, worker.name))
-                        .collect(),
-                })
-                .collect(),
-            Err(_) => held()
-                .into_iter()
-                .filter_map(|name| mine(&name))
-                .map(|sealed| vendetta_secrets::SyncedRow {
-                    here: true,
-                    holders: sealed.keys.len(),
-                    version: sealed.version,
-                    name: sealed.name,
-                    pending: Vec::new(),
-                })
-                .collect(),
-        };
-        Some(rows)
-    }
-
-    fn approve(&self, name: &str, worker: &str) -> Result<()> {
-        approve(name, worker).map(drop)
     }
 }
 
@@ -97,8 +53,6 @@ fn ask(method: &str, params: Value) -> Result<Value> {
 /// The coordinator said each credential's version: fetch those newer than
 /// the copy kept here sealed to this worker's id, or with none.
 pub fn told(versions: Vec<(String, u64)>) {
-    // Who holds each, and who waits, may have changed with them.
-    vendetta_secrets::page::synced_changed();
     let stale: Vec<String> = versions
         .into_iter()
         .filter(|(name, version)| {

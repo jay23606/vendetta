@@ -72,11 +72,8 @@ struct Catalog {
     busy: bool,
     /// It said its tools changed.
     dirty: Arc<AtomicBool>,
-    /// Another gateway's: the servers and skills last asked of it, and
-    /// whether a picker asked to see everything it offers.
-    asked: (BTreeSet<String>, BTreeSet<String>, bool),
-    /// Another gateway's skills, as it offers them: `{name, description}`.
-    skills: Vec<Value>,
+    /// Another gateway's: the servers and skills last asked of it.
+    asked: (BTreeSet<String>, BTreeSet<String>),
 }
 
 /// What a target's sessions list: each tool as the target names it.
@@ -203,9 +200,8 @@ pub struct Gateway {
     pub admin: RwLock<String>,
     /// This plugin's state folder: the fleet socket beside it, its skills' copies.
     state: PathBuf,
-    /// The servers each fleet connection wants kept listed, and whether it
-    /// browses (a picker there shows everything this gateway offers).
-    peer_wanted: Mutex<BTreeMap<u64, (BTreeSet<String>, bool)>>,
+    /// The servers each fleet connection wants kept listed.
+    peer_wanted: Mutex<BTreeMap<u64, BTreeSet<String>>>,
     next_peer: AtomicU64,
     /// Skills from other gateways, by `NAME@PROVIDER`: the last copy kept.
     remote_skills: Mutex<BTreeMap<String, Skill>>,
@@ -320,36 +316,16 @@ impl Gateway {
     /// `SERVER@PROVIDER` of another's), with the skills of others in
     /// `skills` (`NAME@PROVIDER`), and lets the rest go. What the fleet's
     /// connections want of this gateway's servers is kept listed too.
-    ///
-    /// `browse`, while a picker is open here: every server of this gateway
-    /// listed once, and each of these other gateways asked for all it offers.
-    pub fn upkeep(
-        self: &Arc<Self>,
-        wanted: &BTreeSet<String>,
-        skills: &BTreeSet<String>,
-        browse: Option<&[String]>,
-    ) {
+    pub fn upkeep(self: &Arc<Self>, wanted: &BTreeSet<String>, skills: &BTreeSet<String>) {
         let mut local: BTreeSet<String> = wanted
             .iter()
             .filter(|key| fleet::remote(key).is_none())
             .cloned()
             .collect();
-        let mut browsing = browse.is_some();
-        for (servers, browses) in self.peer_wanted.lock().unwrap().values() {
+        for servers in self.peer_wanted.lock().unwrap().values() {
             local.extend(servers.iter().cloned());
-            browsing |= *browses;
         }
-        let mut remote: BTreeMap<String, (BTreeSet<String>, BTreeSet<String>, bool)> =
-            fleet::by_provider(wanted, skills)
-                .into_iter()
-                .map(|(provider, (servers, skills))| (provider, (servers, skills, false)))
-                .collect();
-        for provider in browse.unwrap_or_default() {
-            remote.entry(provider.clone()).or_default().2 = true;
-        }
-        if browsing {
-            self.list_all_once(&local);
-        }
+        let remote = fleet::by_provider(wanted, skills);
         let mut catalogs = self.catalogs.lock().unwrap();
         for (name, catalog) in catalogs.iter_mut() {
             let kept = match name.strip_prefix('@') {
@@ -424,12 +400,12 @@ impl Gateway {
     fn list_remote(
         &self,
         provider: &str,
-        asked: (BTreeSet<String>, BTreeSet<String>, bool),
+        asked: (BTreeSet<String>, BTreeSet<String>),
         live: Option<Arc<Upstream>>,
         dirty: Arc<AtomicBool>,
     ) {
         let key = format!("@{provider}");
-        let listed = (|| -> anyhow::Result<(Arc<Upstream>, Vec<Value>, Vec<Value>)> {
+        let listed = (|| -> anyhow::Result<(Arc<Upstream>, Vec<Value>)> {
             let live = match live {
                 Some(live) => live,
                 None => {
@@ -442,34 +418,20 @@ impl Gateway {
                     fleet::connect(&self.state, provider, notify)?
                 }
             };
-            live.notification(
-                "notifications/vendetta/wanted",
-                json!({"servers": asked.0, "browse": asked.2}),
-            )?;
+            live.notification("notifications/vendetta/wanted", json!({"servers": asked.0}))?;
             let tools = live.tools()?;
             if !asked.1.is_empty() {
                 self.copy_skills(provider, &live, &asked.1)?;
             }
-            let skills = if asked.2 {
-                live.request("vendetta/skills", json!({}), fleet::CONNECT)?["skills"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            Ok((live, tools, skills))
+            Ok((live, tools))
         })();
         let mut catalogs = self.catalogs.lock().unwrap();
         let catalog = catalogs.entry(key.clone()).or_default();
         catalog.busy = false;
         match listed {
-            Ok((live, tools, skills)) => {
+            Ok((live, tools)) => {
                 let changed = catalog.tools != tools;
                 catalog.tools = tools;
-                if asked.2 {
-                    catalog.skills = skills;
-                }
                 catalog.listed_at = Some(Instant::now());
                 catalog.retry_at = None;
                 catalog.error = None;
@@ -569,45 +531,8 @@ impl Gateway {
             .cloned()
     }
 
-    /// Each other gateway this one reached: whether it answers, its
-    /// servers' tools, and the skills it offers, for the pickers.
-    pub fn fleet_report(&self) -> Value {
-        let catalogs = self.catalogs.lock().unwrap();
-        let mut report = Vec::new();
-        for (key, catalog) in catalogs.iter() {
-            let Some(provider) = key.strip_prefix('@') else {
-                continue;
-            };
-            let mut servers: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-            for tool in &catalog.tools {
-                if let Some((server, name)) = tool["name"].as_str().and_then(|n| n.split_once('/'))
-                {
-                    servers.entry(server).or_default().push(name);
-                }
-            }
-            let skills: Vec<Value> = catalog
-                .skills
-                .iter()
-                .filter_map(|skill| {
-                    Some(json!({"name": skill["name"].as_str()?,
-                        "description": skill["description"].as_str().unwrap_or_default()}))
-                })
-                .collect();
-            report.push(json!({
-                "provider": provider,
-                "online": catalog.error.is_none() && catalog.listed_at.is_some(),
-                "servers": servers.into_iter()
-                    .map(|(name, tools)| json!({"name": name, "tools": tools}))
-                    .collect::<Vec<_>>(),
-                "skills": skills,
-            }));
-        }
-        json!(report)
-    }
-
-    /// A fleet connection's servers to keep listed, and whether it browses;
-    /// `None` when it ends.
-    pub fn peer_wants(&self, peer: u64, servers: Option<(BTreeSet<String>, bool)>) {
+    /// A fleet connection's servers to keep listed; `None` when it ends.
+    pub fn peer_wants(&self, peer: u64, servers: Option<BTreeSet<String>>) {
         let mut wanted = self.peer_wanted.lock().unwrap();
         match servers {
             Some(servers) => {
@@ -661,7 +586,7 @@ impl Gateway {
             .lock()
             .unwrap()
             .get(&peer)
-            .map(|(servers, _)| servers.clone())
+            .cloned()
             .unwrap_or_default();
         let catalogs = self.catalogs.lock().unwrap();
         wanted
@@ -702,42 +627,6 @@ impl Gateway {
 
     pub fn state(&self) -> &Path {
         &self.state
-    }
-
-    /// Every server of this gateway's not listed at its definition yet,
-    /// listed once for a picker, its session closed after: those `kept`
-    /// are listed by `upkeep` already.
-    fn list_all_once(self: &Arc<Self>, kept: &BTreeSet<String>) {
-        let servers: Vec<Server> = self
-            .inventory
-            .read()
-            .unwrap()
-            .servers
-            .values()
-            .filter(|server| server.state == State::Ok && !kept.contains(&server.name))
-            .cloned()
-            .collect();
-        let now = Instant::now();
-        let mut catalogs = self.catalogs.lock().unwrap();
-        for server in servers {
-            let catalog = catalogs.entry(server.name.clone()).or_default();
-            let waiting = catalog
-                .retry_at
-                .as_ref()
-                .is_some_and(|(at, hash)| *at > now && *hash == server.hash);
-            let listed = catalog.hash == server.hash && !catalog.tools.is_empty();
-            if catalog.busy || waiting || listed {
-                continue;
-            }
-            catalog.busy = true;
-            let (gateway, dirty) = (self.clone(), catalog.dirty.clone());
-            let spawned = thread::Builder::new()
-                .name("gateway browse".into())
-                .spawn(move || gateway.list(server, None, dirty, false));
-            if spawned.is_err() {
-                catalog.busy = false;
-            }
-        }
     }
 
     /// Lists `server`'s tools; `keep` holds the session open for its

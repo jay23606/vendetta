@@ -30,7 +30,6 @@ vendetta-credentials = { path = "../../crates/credentials" }
 vendetta-git-proxy = { path = "../../crates/git-proxy" }
 vendetta-http = { path = "../../crates/http" }
 vendetta-protocol = { path = "../../crates/protocol" }
-vendetta-ui-common = { path = "../../crates/ui-common" }
 
 [dev-dependencies]
 tempfile.workspace = true

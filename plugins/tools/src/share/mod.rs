@@ -213,8 +213,6 @@ impl Sharing {
             }
         }
         drop(inventory);
-        // Other gateways' tools and skills, for the pickers.
-        report["fleet"] = self.gateway.fleet_report();
         let text = report.to_string();
         (text != self.reported).then(|| {
             self.reported = text;
@@ -224,7 +222,7 @@ impl Sharing {
 
     /// Keeps every server any target's picks need listed, and the skills
     /// they take from other gateways copied.
-    pub fn upkeep(&self, picks: &[&Picked], browse: Option<&[String]>) {
+    pub fn upkeep(&self, picks: &[&Picked]) {
         let wanted: BTreeSet<String> = picks.iter().flat_map(|picked| picked.servers()).collect();
         let skills: BTreeSet<String> = picks
             .iter()
@@ -232,7 +230,7 @@ impl Sharing {
             .filter(|key| crate::gateway::fleet::remote(key).is_some())
             .cloned()
             .collect();
-        self.gateway.upkeep(&wanted, &skills, browse);
+        self.gateway.upkeep(&wanted, &skills);
         if self.provide.is_some() {
             self.peers.set_view(self.gateway.peer_view());
         }

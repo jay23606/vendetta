@@ -379,45 +379,12 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
     channel.set_read_timeout(None)?;
     // The plugin's own hello: the worker answers it.
     vendetta_protocol::write_frame(&mut to_worker, &Frame::Request { id, method, params })?;
-    // The app's own `ui_call`s that flip a setting, with the key (and value,
-    // when the call says it) read from the call here: the worker's
-    // `shared_set` answer only approves them (`settings::edit::apply_flip`).
-    // Likewise its Install on a fleet install: the entry is the one the
-    // call's row names, and the worker's `install_confirm` only approves it.
-    enum Expected {
-        Flip((String, Option<bool>)),
-        Install(u64),
-    }
-    let settings_calls: Arc<Mutex<HashMap<u64, Expected>>> = Arc::default();
     let back = {
         let writer = writer.clone();
-        let settings_calls = settings_calls.clone();
-        let installs = coordinator.installs.clone();
         vendetta_instance::Builder::new()
             .name("coordinator relay back".into())
             .spawn(move || {
-                while let Ok(Some(mut line)) = vendetta_link::read_line(&mut from_worker) {
-                    if let Ok(Frame::Response {
-                        id,
-                        result: Some(result),
-                        ..
-                    }) = serde_json::from_slice::<Frame>(&line)
-                        && let Some(expected) = settings_calls.lock().unwrap().remove(&id)
-                        && let Some(applied) = match &expected {
-                            Expected::Flip(flip) => vendetta_base::settings::edit::apply_flip(
-                                &super::config_path(),
-                                flip,
-                                &result,
-                            ),
-                            Expected::Install(entry) => confirm_install(&installs, *entry, &result),
-                        }
-                    {
-                        if let Err(error) = &applied {
-                            eprintln!("Coordinator: a shared setting from its app: {error:#}");
-                        }
-                        let frame = Frame::response(id, applied, "The answer is too large");
-                        line = serde_json::to_vec(&frame).unwrap_or_default();
-                    }
+                while let Ok(Some(line)) = vendetta_link::read_line(&mut from_worker) {
                     let mut writer = writer.lock().unwrap();
                     if writer
                         .write_all(&line)
@@ -439,31 +406,6 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
             let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
             continue;
         }
-        if plugin == "app"
-            && let Ok(Frame::Request { id, method, params }) =
-                serde_json::from_slice::<Frame>(&line)
-        {
-            let mut calls = settings_calls.lock().unwrap();
-            // An id used again is the new call's alone.
-            calls.remove(&id);
-            let expected = (method == "ui_call")
-                .then(|| {
-                    vendetta_base::settings::edit::expected_flip(&params)
-                        .map(Expected::Flip)
-                        .or_else(|| {
-                            vendetta_base::settings::edit::expected_install(&params)
-                                .map(Expected::Install)
-                        })
-                })
-                .flatten();
-            if let Some(expected) = expected {
-                // A call the worker never answers is forgotten once many follow it.
-                if calls.len() >= 256 {
-                    calls.clear();
-                }
-                calls.insert(id, expected);
-            }
-        }
         if to_worker
             .write_all(&line)
             .and_then(|()| to_worker.write_all(b"\n"))
@@ -475,21 +417,6 @@ pub fn relay(stream: UnixStream, plugin: &str, coordinator: &Coordinator) -> Res
     let _ = channel.shutdown(std::net::Shutdown::Both);
     let _ = back.join();
     Ok(())
-}
-
-/// Records the owner's confirmation of fleet install `entry` once the relay
-/// worker's `answer` approves it (`{install_confirm: ...}`), and pins its
-/// source and commit in the shared layer; `None` when `answer` is none.
-fn confirm_install(
-    installs: &super::installs::Installs,
-    entry: u64,
-    answer: &Value,
-) -> Option<Result<Value>> {
-    answer.get(vendetta_base::settings::edit::INSTALL_CONFIRM)?;
-    Some((|| {
-        let (plugin, source, commit) = installs.confirm(entry, answer)?;
-        super::installs::pin(&super::config_path(), &plugin, &source, &commit)
-    })())
 }
 
 /// Where the coordinator's app keeps its paired devices and web push key.
