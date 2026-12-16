@@ -207,7 +207,6 @@ fn socket_is_private_singleton_and_removed_on_drop() {
 #[test]
 fn a_client_that_stops_reading_loses_its_connection_by_the_reply_deadline() {
     use std::io::Write;
-    use std::os::fd::AsRawFd;
     vendetta_layers_testing::serve();
     let instance = vendetta_instance::Instance::new("unread replies");
     instance.set_var("VENDETTA_TEST_CONTROL_REPLY_MS", "300");
@@ -229,13 +228,15 @@ fn a_client_that_stops_reading_loses_its_connection_by_the_reply_deadline() {
     });
     // The worker shuts its end once a reply waited past the deadline.
     let started = std::time::Instant::now();
-    let mut fd = libc::pollfd {
-        fd: stream.as_raw_fd(),
-        events: libc::POLLRDHUP,
-        revents: 0,
-    };
-    // SAFETY: one valid pollfd for an open descriptor.
-    let ready = unsafe { libc::poll(&mut fd, 1, 20_000) };
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let ready = poll(
+        &mut [PollFd::new(&stream, PollFlags::RDHUP)],
+        Some(&Timespec {
+            tv_sec: 20,
+            tv_nsec: 0,
+        }),
+    )
+    .unwrap();
     assert_eq!(ready, 1, "the connection outlived its reply deadline");
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
     drop(stream);

@@ -4178,6 +4178,7 @@ dependencies = [
  "libc",
  "png",
  "ring",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",
@@ -4620,6 +4621,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "libc",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -4968,6 +4970,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "libc",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

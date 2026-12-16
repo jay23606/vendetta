@@ -652,13 +652,11 @@ fn a_harness_that_stops_reading_is_cut_off_at_the_deadline() {
 
 #[test]
 fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
-    use std::os::fd::AsRawFd;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("echo.sock");
     let listener = UnixListener::bind(&path).unwrap();
     // The smallest backlog, never accepted from, filled.
-    // SAFETY: a listening socket this test owns.
-    assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+    rustix::net::listen(&listener, 0).unwrap();
     let mut queued = Vec::new();
     while let Ok(stream) =
         vendetta_protocol::bounded::connect(&path, Instant::now() + Duration::from_millis(100))

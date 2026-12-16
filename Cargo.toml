@@ -28,6 +28,7 @@ psl = "2"
 curve25519-dalek = "4.1"
 regex = "1"
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
+rustix = { version = "1.1", features = ["event", "net"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_ignored = "0.1"
@@ -95,6 +96,7 @@ toml.workspace = true
 
 [dev-dependencies]
 vendetta-layers-testing = { path = "crates/layers-testing" }
+rustix.workspace = true
 # World's in-process sandboxes and coordinator (`docs/dev/instances.md`).
 vendetta-provision = { path = "crates/provision", features = ["test-hooks"] }
 vendetta-people = { path = "crates/people", features = ["test-hooks"] }

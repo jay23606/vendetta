@@ -1,9 +1,14 @@
 //! Socket I/O that ends by one deadline, however slowly the peer answers,
 //! trickles, or reads: a socket timeout restarts on every byte that moves.
 
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::Errno,
+    net::{RecvFlags, SendFlags, recv, send},
+};
 use std::{
     io::{self, Read, Write},
-    os::fd::{AsFd, AsRawFd, BorrowedFd},
+    os::fd::{AsFd, BorrowedFd},
     os::unix::net::UnixStream,
     path::Path,
     time::{Duration, Instant},
@@ -34,26 +39,18 @@ impl<'a> Within<'a> {
     }
 
     /// Waits until the socket is ready for `events`, or has ended.
-    fn wait(&self, events: libc::c_short) -> io::Result<()> {
+    fn wait(&self, events: PollFlags) -> io::Result<()> {
         loop {
-            let left = remaining(self.deadline)?;
-            let milliseconds = i32::try_from(left.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
-            let mut fd = libc::pollfd {
-                fd: self.fd.as_raw_fd(),
-                events,
-                revents: 0,
-            };
-            // SAFETY: one valid pollfd for a descriptor borrowed for this call.
-            match unsafe { libc::poll(&mut fd, 1, milliseconds) } {
+            let left = Timespec::try_from(remaining(self.deadline)?)
+                .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+            match poll(
+                &mut [PollFd::from_borrowed_fd(self.fd, events)],
+                Some(&left),
+            ) {
                 // Timed out: the next pass sees the deadline gone.
-                0 => continue,
-                ready if ready > 0 => return Ok(()),
-                _ => {
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
+                Ok(0) | Err(Errno::INTR) => continue,
+                Ok(_) => return Ok(()),
+                Err(error) => return Err(error.into()),
             }
         }
     }
@@ -61,17 +58,9 @@ impl<'a> Within<'a> {
 
 /// Not blocking, and no `SIGPIPE` where the platform can say so per call.
 #[cfg(target_os = "linux")]
-const SEND: libc::c_int = libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL;
+const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
 #[cfg(not(target_os = "linux"))]
-const SEND: libc::c_int = libc::MSG_DONTWAIT;
-
-/// Whether a call that moved nothing should wait and try again.
-fn again(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-    )
-}
+const SEND: SendFlags = SendFlags::DONTWAIT;
 
 impl Read for Within<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -79,22 +68,11 @@ impl Read for Within<'_> {
             return Ok(0);
         }
         loop {
-            self.wait(libc::POLLIN)?;
-            // SAFETY: writes at most `buf.len()` bytes into `buf`.
-            let read = unsafe {
-                libc::recv(
-                    self.fd.as_raw_fd(),
-                    buf.as_mut_ptr().cast(),
-                    buf.len(),
-                    libc::MSG_DONTWAIT,
-                )
-            };
-            if read >= 0 {
-                return Ok(read as usize);
-            }
-            let error = io::Error::last_os_error();
-            if !again(&error) {
-                return Err(error);
+            self.wait(PollFlags::IN)?;
+            match recv(self.fd, &mut *buf, RecvFlags::DONTWAIT) {
+                Ok((read, _)) => return Ok(read),
+                Err(Errno::AGAIN | Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
             }
         }
     }
@@ -106,16 +84,11 @@ impl Write for Within<'_> {
             return Ok(0);
         }
         loop {
-            self.wait(libc::POLLOUT)?;
-            // SAFETY: reads at most `buf.len()` bytes from `buf`.
-            let written =
-                unsafe { libc::send(self.fd.as_raw_fd(), buf.as_ptr().cast(), buf.len(), SEND) };
-            if written >= 0 {
-                return Ok(written as usize);
-            }
-            let error = io::Error::last_os_error();
-            if !again(&error) {
-                return Err(error);
+            self.wait(PollFlags::OUT)?;
+            match send(self.fd, buf, SEND) {
+                Ok(written) => return Ok(written),
+                Err(Errno::AGAIN | Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
             }
         }
     }
@@ -130,51 +103,25 @@ impl Write for Within<'_> {
 /// connect for as long as it stays so. The stream returned blocks.
 #[cfg(target_os = "linux")]
 pub fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
-    use std::os::{
-        fd::{FromRawFd, OwnedFd},
-        unix::ffi::OsStrExt,
-    };
-    let bytes = path.as_os_str().as_bytes();
-    // SAFETY: an all-zero sockaddr_un is valid.
-    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    if bytes.contains(&0) || bytes.len() >= address.sun_path.len() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Invalid socket path",
-        ));
-    }
-    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
-        *slot = *byte as libc::c_char;
-    }
-    let length = (std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1) as libc::socklen_t;
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, socket_with};
+    let address = SocketAddrUnix::new(path)?;
     loop {
         remaining(deadline)?;
-        // SAFETY: creates a descriptor this function owns at once.
-        let fd = unsafe {
-            libc::socket(
-                libc::AF_UNIX,
-                libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                0,
-            )
-        };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `fd` is a new descriptor with no other owner.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        // SAFETY: `address` is a valid sockaddr_un of `length` bytes.
-        let connected =
-            unsafe { libc::connect(fd.as_raw_fd(), (&raw const address).cast(), length) };
-        if connected == 0 {
-            let stream = UnixStream::from(fd);
-            stream.set_nonblocking(false)?;
-            return Ok(stream);
-        }
-        let error = io::Error::last_os_error();
-        // A full backlog refuses a nonblocking connect at once: ask again.
-        if !again(&error) {
-            return Err(error);
+        let fd = socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+            None,
+        )?;
+        match rustix::net::connect(&fd, &address) {
+            Ok(()) => {
+                let stream = UnixStream::from(fd);
+                stream.set_nonblocking(false)?;
+                return Ok(stream);
+            }
+            // A full backlog refuses a nonblocking connect at once: ask again.
+            Err(Errno::AGAIN | Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
         }
         drop(fd);
         std::thread::sleep(remaining(deadline)?.min(Duration::from_millis(10)));
@@ -315,8 +262,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         // The smallest backlog, never accepted from.
-        // SAFETY: a listening socket this test owns.
-        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+        rustix::net::listen(&listener, 0).unwrap();
         let mut queued = Vec::new();
         let started = loop {
             let started = Instant::now();
