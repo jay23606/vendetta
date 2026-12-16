@@ -482,12 +482,21 @@ impl VoiceMode {
         ok: bool,
         recognizes: bool,
     ) -> Vec<VoiceModeAction> {
-        let Some((started, why)) = self.mic.filter(|(a, _)| *a == attempt) else {
+        // A newer start is pending: it settles the microphone.
+        let Some((_, why)) = self.mic.filter(|(a, _)| *a == attempt) else {
             return self.done();
         };
-        let _ = started;
         self.mic = None;
         let current = attempt == self.listening;
+        if ok && self.ended {
+            // Voice mode ended while the microphone started: the close went before it was open.
+            self.out.push(VoiceModeAction::CloseMic);
+            return self.done();
+        }
+        if ok && !current {
+            // Cancelled while it started: the cancel found nothing open.
+            self.out.push(VoiceModeAction::CancelMic);
+        }
         match why {
             Mic::Listen => {
                 if ok && !self.words_opened {
@@ -654,7 +663,10 @@ impl VoiceMode {
         };
         self.turn.sent(&client_id, self.options.continuous);
         self.sent_at = Some(now_ms);
-        self.wait();
+        // Muted as it went: the line stays muted, and the reply waits for unmute.
+        if !self.muted() {
+            self.wait();
+        }
         self.update_in(chat);
         self.done()
     }
@@ -893,6 +905,10 @@ impl VoiceMode {
         }
     }
 
+    fn muted(&self) -> bool {
+        self.phase == VoiceModePhase::Muted
+    }
+
     fn start_mic(&mut self, why: Mic) {
         self.mic = Some((self.listening, why));
         self.out.push(VoiceModeAction::StartMic {
@@ -941,7 +957,11 @@ impl VoiceMode {
 
     /// After what was said: overheard, the agent goes on working; else the
     /// line listens (`reading`: or waits on a working agent).
+    /// Muted meanwhile, the line stays muted.
     fn resume_after(&mut self, chat: &dyn VoiceChat, overheard: bool, reading: bool) {
+        if self.muted() {
+            return;
+        }
         if overheard {
             self.wait();
         } else if reading {
@@ -973,7 +993,10 @@ impl VoiceMode {
     }
 
     fn post(&mut self, said: Post, overheard: bool) {
-        self.set(VoiceModePhase::Sending);
+        // Muted while what was said was on its way: it goes, and the line stays muted.
+        if !self.muted() {
+            self.set(VoiceModePhase::Sending);
+        }
         if !self.options.continuous {
             self.queue.clear();
         }

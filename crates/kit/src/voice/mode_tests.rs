@@ -381,3 +381,122 @@ fn a_microphone_that_will_not_start_pauses_and_says_so() {
     assert!(actions.contains(&VoiceModeAction::MicFailed));
     assert_eq!(voice.phase(), VoiceModePhase::Paused);
 }
+
+/// Muted while what was said is on its way: it still goes, and the line stays muted
+/// until unmute, the reply waiting.
+fn muted_while_on_its_way(line: &mut Line, result: impl FnOnce(&mut Line) -> Vec<VoiceModeAction>) {
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    let actions = result(line);
+    line.run(actions);
+    assert_eq!(line.sent.len(), 1, "what was said goes");
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    assert!(!line.listening, "nothing listens while muted");
+    line.echo();
+    line.agent("running");
+    let id = line.reply("Done.");
+    assert_eq!(line.phase(), VoiceModePhase::Muted);
+    assert!(line.read().is_empty());
+    let actions = line.voice.set_muted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.read(), vec![id]);
+}
+
+#[test]
+fn muted_while_the_microphone_finishes_what_was_said_goes_and_the_line_stays_muted() {
+    let mut line = Line::new(VoiceModeOptions::default());
+    let actions = line.voice.heard();
+    line.run(actions);
+    // The finish is the app's, still running.
+    let actions = line.voice.input_ended(8.0);
+    assert!(
+        actions
+            .iter()
+            .any(|a| matches!(a, VoiceModeAction::FinishMic { .. }))
+    );
+    muted_while_on_its_way(&mut line, |line| {
+        line.voice.finished(&line.chat, true, None)
+    });
+}
+
+#[test]
+fn muted_while_vendetta_transcribes_what_was_said_goes_and_the_line_stays_muted() {
+    let mut line = Line::new(VoiceModeOptions {
+        intercept: true,
+        transcribe: true,
+        ..Default::default()
+    });
+    let actions = line.voice.heard();
+    line.run(actions);
+    line.voice.input_ended(1.0);
+    let actions = line.voice.finished(&line.chat, true, None);
+    assert_eq!(actions, vec![VoiceModeAction::Transcribe]);
+    muted_while_on_its_way(&mut line, |line| {
+        line.voice.transcribed(Some("check the build".into()))
+    });
+}
+
+#[test]
+fn muted_while_a_word_is_intercepted_what_was_said_goes_and_the_line_stays_muted() {
+    let mut line = Line::new(VoiceModeOptions {
+        intercept: true,
+        ..Default::default()
+    });
+    line.words = Some("hello".into());
+    let actions = line.voice.heard();
+    line.run(actions);
+    line.voice.input_ended(1.0);
+    let actions = line.voice.finished(&line.chat, true, Some("hello".into()));
+    assert!(matches!(
+        actions.as_slice(),
+        [VoiceModeAction::Intercept { .. }]
+    ));
+    muted_while_on_its_way(&mut line, |line| line.voice.intercepted(&line.chat, false));
+}
+
+fn mic_attempt(actions: &[VoiceModeAction]) -> u32 {
+    actions
+        .iter()
+        .find_map(|a| match a {
+            VoiceModeAction::StartMic { attempt } => Some(*attempt),
+            _ => None,
+        })
+        .expect("a start")
+}
+
+#[test]
+fn a_microphone_that_starts_after_voice_mode_ended_is_closed() {
+    let line = Line::new(VoiceModeOptions::default());
+    let mut voice = VoiceMode::new(Some(TOPIC.into()), VoiceModeOptions::default());
+    let attempt = mic_attempt(&voice.start(&line.chat, 0.0));
+    voice.end();
+    let actions = voice.mic_started(attempt, true, true);
+    assert_eq!(actions, vec![VoiceModeAction::CloseMic]);
+}
+
+#[test]
+fn a_microphone_start_cancelled_while_it_started_is_cancelled_again() {
+    let line = Line::new(VoiceModeOptions::default());
+    let mut voice = VoiceMode::new(Some(TOPIC.into()), VoiceModeOptions::default());
+    let attempt = mic_attempt(&voice.start(&line.chat, 0.0));
+    voice.set_muted(&line.chat, true);
+    let actions = voice.mic_started(attempt, true, true);
+    assert!(actions.contains(&VoiceModeAction::CancelMic));
+    assert_eq!(voice.phase(), VoiceModePhase::Muted);
+}
+
+#[test]
+fn a_stale_start_leaves_a_newer_pending_one_to_settle_the_microphone() {
+    let options = VoiceModeOptions {
+        listen_muted: true,
+        ..Default::default()
+    };
+    let line = Line::new(options.clone());
+    let mut voice = VoiceMode::new(Some(TOPIC.into()), options);
+    let first = mic_attempt(&voice.start(&line.chat, 0.0));
+    let second = mic_attempt(&voice.set_muted(&line.chat, true));
+    assert_ne!(first, second);
+    assert!(voice.mic_started(first, true, true).is_empty());
+    assert!(voice.mic_started(second, true, true).is_empty());
+}
