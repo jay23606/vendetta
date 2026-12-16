@@ -518,11 +518,8 @@ struct OriginCard: View {
     private var text: some View {
         MessageContent(message: message, active: false)
             .fixedSize(horizontal: false, vertical: true)
-            .background {
-                GeometryReader { proxy in Color.clear.preference(key: OriginHeight.self, value: proxy.size.height) }
-            }
             // The tallest seen for this text: a clipped layout may report the clip.
-            .onPreferenceChange(OriginHeight.self) { full = max(full, $0) }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = max(full, $0) }
             .onChange(of: message.text) { full = 0 }
     }
 
@@ -597,12 +594,6 @@ struct NoteCard: View {
         .accessibilityLabel("\(note.heading): \(message.text)")
         .accessibilityIdentifier("note-\(message.id)")
     }
-}
-
-/// An origin card's text laid out whole.
-private struct OriginHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// Above an owner's message sent from an agent's page: which page.
