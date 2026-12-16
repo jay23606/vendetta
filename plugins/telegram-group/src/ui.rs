@@ -7,12 +7,13 @@
 use crate::{
     config::{GroupBinding, Settings, effective_whitelist, validate_binding, validate_label},
     resolve::{BindingStatus, Resolution, resolve_all_bindings, resolve_binding},
+    runtime::WorkerClient,
     state::{StateStore, UiBinding},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use vendetta_protocol::{AgentInfo, Client, rpc::agents::HistoryListing};
+use vendetta_protocol::{AgentInfo, rpc::agents::HistoryListing};
 use vendetta_telegram_bot::api::BotIdentity;
 
 const SETTINGS_PAGE: &str = "settings";
@@ -60,7 +61,7 @@ impl UiManager {
 
     /// Publishes contributions once and refreshes `settings` and any open
     /// on-demand `chat-*` pages whenever their serialized JSON changes.
-    pub fn sync_pages(&mut self, client: &Client, ctx: &UiContext<'_>) -> Result<()> {
+    pub fn sync_pages(&mut self, client: &dyn WorkerClient, ctx: &UiContext<'_>) -> Result<()> {
         let settings_page = build_settings_page(
             ctx.bot,
             ctx.bot_error,
@@ -102,7 +103,7 @@ impl UiManager {
     /// Handles `Event::UiWanted { page }` for an on-demand `chat-<slug>` page.
     pub fn handle_wanted(
         &mut self,
-        client: &Client,
+        client: &dyn WorkerClient,
         page_id: &str,
         settings: &Settings,
         ui_bindings: &[UiBinding],
@@ -136,7 +137,7 @@ impl UiManager {
     /// Returns `true` when `state.ui_bindings` changed.
     pub fn handle_call(
         &mut self,
-        client: &Client,
+        client: &dyn WorkerClient,
         call: u64,
         settings: &Settings,
         state: &mut StateStore,
@@ -159,7 +160,7 @@ impl UiManager {
     #[allow(clippy::too_many_arguments)]
     fn dispatch_action(
         &mut self,
-        client: &Client,
+        client: &dyn WorkerClient,
         action: &str,
         taken: &Value,
         settings: &Settings,
@@ -203,7 +204,12 @@ impl UiManager {
         Ok((result, true))
     }
 
-    fn remember_chat_page(&mut self, client: &Client, page_id: &str, key: &str) -> Result<()> {
+    fn remember_chat_page(
+        &mut self,
+        client: &dyn WorkerClient,
+        page_id: &str,
+        key: &str,
+    ) -> Result<()> {
         if !self.chat_pages.contains_key(page_id) {
             if self.chat_page_order.len() >= MAX_ON_DEMAND_PAGES
                 && let Some(evicted) = self.chat_page_order.pop_front()
@@ -221,7 +227,7 @@ impl UiManager {
 
     fn publish_page_if_changed(
         &mut self,
-        client: &Client,
+        client: &dyn WorkerClient,
         page_id: &str,
         page: &Value,
     ) -> Result<()> {
@@ -237,7 +243,7 @@ impl UiManager {
 
     fn publish_chat_page_if_changed(
         &mut self,
-        client: &Client,
+        client: &dyn WorkerClient,
         page_id: &str,
         page: &Value,
     ) -> Result<()> {
@@ -1409,7 +1415,7 @@ mod tests {
             }
         });
 
-        let client = Client::connect(&sock, crate::PLUGIN).unwrap();
+        let client = vendetta_protocol::Client::connect(&sock, crate::PLUGIN).unwrap();
         let mut store = StateStore::open_in(tmp.path().join("state")).unwrap();
         let s = settings();
         let mut manager = UiManager::new();
