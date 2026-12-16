@@ -2,7 +2,7 @@ import XCTest
 
 /// Chats under load, for measuring with Instruments: twenty agents, each chat 2,000
 /// messages long (`MockPerf`). Each test drives one flow and prints the chat's frame
-/// probe (`PullTracker.frames`): frames away from the end, blank frames, and the chat's
+/// probe (`PerfProbe.frames`): frames away from the end, blank frames, and the chat's
 /// own repairs. They run only with `VENDETTA_PERF=1` in the runner's environment:
 /// they take minutes and judge nothing but what they print.
 final class ChatPerfUITests: XCTestCase {

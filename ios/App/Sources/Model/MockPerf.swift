@@ -182,6 +182,13 @@ enum MockPerf {
                 running[chat] = made
                 if case .object(var running) = made {
                     running["tools"] = [["name": "Bash", "detail": .string("cargo test step \(tick)")]]
+                    // As the server: the chat as read so far, not as the world began.
+                    let id = topic(chat)
+                    let upto = MockSocket.reads.reversed().lazy.compactMap { frame -> JSON? in
+                        if frame["topic"].string == id { return frame["upto"] }
+                        return frame["reads"].array?.last { $0["topic"].string == id }?["upto"]
+                    }.first
+                    if let upto { running["read"] = upto }
                     send(socket, ["type": "topic", "topic": .object(running)])
                 }
                 if current.responses.count >= turn {

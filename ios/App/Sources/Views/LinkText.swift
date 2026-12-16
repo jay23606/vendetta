@@ -253,7 +253,26 @@ private enum Measure {
         return container
     }()
 
+    /// Sizes already worked out, by text and width: a chat's rows are measured again
+    /// whenever the list lays them out, and laying the text out is most of the cost.
+    private struct Key: Hashable {
+        let text: NSAttributedString
+        let width: CGFloat
+    }
+    private static var sizes: [Key: CGSize] = [:]
+    private static let kept = 3000
+
     static func size(_ text: NSAttributedString, width: CGFloat) -> CGSize {
+        let key = Key(text: text, width: width)
+        if let size = sizes[key] { return size }
+        let size = measure(text, width: width)
+        if sizes.count >= kept { sizes.removeAll(keepingCapacity: true) }
+        // Kept as it is now, whatever later becomes of a mutable one.
+        sizes[Key(text: text.copy() as! NSAttributedString, width: width)] = size
+        return size
+    }
+
+    private static func measure(_ text: NSAttributedString, width: CGFloat) -> CGSize {
         let container = container
         container.size = CGSize(width: width, height: .greatestFiniteMagnitude)
         storage.setAttributedString(text)
