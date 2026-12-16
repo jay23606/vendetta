@@ -11,7 +11,9 @@ struct ChatView: View {
     @State private var replyTo: Message?
     /// A Progress item replied to instead of a message: one reference at a time.
     @State private var replyItem: ProgressReply?
-    @State private var chatWidth: CGFloat = 0
+    /// The chat's width, at first the window's: the title, built for its width, is
+    /// built once as the chat opens, not again once the chat is first laid out.
+    @State private var chatWidth: CGFloat = ChatView.windowWidth
     /// How many of the newest rows the chat holds, a folded run one of them; more
     /// as the reader reaches the top, a page again once they are back at the end.
     /// The list lays out only the rows that show, whatever it holds.
@@ -92,6 +94,11 @@ struct ChatView: View {
 
     private static func marked(_ row: ChatRow, _ marks: Set<String>) -> Bool {
         row.messages.contains { marks.contains($0.id) }
+    }
+
+    /// The key window's width, where a chat opening takes all of it.
+    static var windowWidth: CGFloat {
+        UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.width ?? 0
     }
 
     var body: some View {
