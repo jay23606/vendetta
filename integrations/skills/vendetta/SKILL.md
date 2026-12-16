@@ -326,6 +326,10 @@ vendetta agent answer KEY QUESTION_ID '[{"id": "0", "selected_options": ["Yes"]}
   before trying again.
 - Answer an agent's question only within the task you gave it or what the owner asked.
   Permission and approval prompts are the owner's; report them.
+- To post a message or local files directly to a bound Telegram group (since replies to
+  non-group turns are not posted there), call the `telegram-group` service:
+  `vendetta service call telegram-group post '{"chat": CHAT_ID, "text": "…", "files": ["/abs/path"], "topic": TOPIC_ID}'`
+  (`text` is rendered as Markdown; `files` and `topic` are optional).
 
 ### Reading what it prints
 
