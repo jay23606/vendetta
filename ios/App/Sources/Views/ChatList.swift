@@ -534,12 +534,23 @@ final class ChatScroll: NSObject {
     }()
     /// The longest a frame's turn at measuring ahead takes past its first entry.
     static let premeasureBudget: CFTimeInterval = 0.002
-    /// How far above and below what shows entries are measured ahead, in screens.
+    /// How far above and below what shows entries are measured ahead, in screens; above,
+    /// at least a page of rows (`ChatView.page`), as a chat opens or loads them, however
+    /// short they are.
     static let premeasureAbove: CGFloat = 3
     static let premeasureBelow: CGFloat = 1
+    static let premeasureRows = 60
     /// When the list last moved; it measures ahead only once it has rested this long.
     @ObservationIgnored private var lastMoved: CFTimeInterval = 0
     static let premeasureRest: CFTimeInterval = 0.25
+    /// A list coming on screen counts as moving this much longer: the screen's own
+    /// transition (a chat pushed, a sheet closing) plays without rows drawn off screen.
+    static let appearRest: CFTimeInterval = 0.5
+
+    /// The list came on screen.
+    func appeared() {
+        lastMoved = CACurrentMediaTime() + Self.appearRest
+    }
 
     /// Measures entries not measured yet in turns, a turn a frame, from the next frame on,
     /// while the list rests: never while it opens or applies a change, nor as it scrolls,
@@ -582,7 +593,7 @@ final class ChatScroll: NSObject {
         let screen = max(bottom - top, 1)
         let first = layout.first(below: top) ?? ids.count
         let last = layout.first(below: bottom) ?? ids.count
-        let lowest = layout.first(below: top - Self.premeasureAbove * screen) ?? 0
+        let lowest = min(layout.first(below: top - Self.premeasureAbove * screen) ?? 0, max(first - Self.premeasureRows, 0))
         let highest = min(layout.first(below: bottom + Self.premeasureBelow * screen) ?? ids.count, ids.count - 1)
         if first > lowest {
             for i in stride(from: min(first, ids.count) - 1, through: lowest, by: -1) where !layout.measured(ids[i]) { return ids[i] }
@@ -591,13 +602,6 @@ final class ChatScroll: NSObject {
             for i in (last + 1)...highest where !layout.measured(ids[i]) { return ids[i] }
         }
         for i in min(first, ids.count)..<min(last + 1, ids.count) where !layout.measured(ids[i]) { return ids[i] }
-        // Then the rest the chat holds, nearest first: scrolled anywhere in it, rows show at their heights.
-        if lowest > 0 {
-            for i in stride(from: lowest - 1, through: 0, by: -1) where !layout.measured(ids[i]) { return ids[i] }
-        }
-        if highest + 1 < ids.count {
-            for i in (highest + 1)..<ids.count where !layout.measured(ids[i]) { return ids[i] }
-        }
         return nil
     }
 
@@ -692,7 +696,7 @@ final class ChatScroll: NSObject {
 
     /// Whether a change of size keeps the end at the bottom now.
     var pinsEnd: Bool {
-        guard following, let view else { return false }
+        guard following, !held, let view else { return false }
         return Date.now >= heldUntil && !view.isDragging && !view.isDecelerating && !animatingToEnd
     }
 
@@ -791,17 +795,26 @@ final class ChatScroll: NSObject {
     /// they follow the newest message after it only if it still shows.
     func holdPlace() {
         heldUntil = .now.addingTimeInterval(1)
-        // Measured again as the row redraws, and once its animation ends.
+        holds += 1
+        let hold = holds
+        // Measured again as the row redraws, and once its animation ends: then whether it
+        // still follows is decided, before any pass can take it to an end it left.
         for delay in [0.05, 0.4, 1.05] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
                 self.measure(fresh: true)
-                if Date.now >= self.heldUntil, let view = self.view, !view.isDragging, !view.isDecelerating {
-                    self.following = view.contentOffset.y >= self.end - Self.pinned
-                }
+                let last = delay == 1.05 && hold == self.holds
+                guard last || Date.now >= self.heldUntil, let view = self.view else { return }
+                if !view.isDragging, !view.isDecelerating { self.following = view.contentOffset.y >= self.end - Self.pinned }
+                if last { self.held = false }
             }
         }
+        held = true
     }
+
+    /// Holds placed by the reader opening rows, and whether the last has yet to decide if the chat follows.
+    @ObservationIgnored private var holds = 0
+    @ObservationIgnored private var held = false
 
     // MARK: What the chat reads
 
@@ -980,6 +993,11 @@ final class ChatCollectionView: UICollectionView {
                 }
             }
         }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { MainActor.assumeIsolated { scroll?.appeared() } }
     }
 
     /// Whether the chat itself scrolls animated now (`animate(to:)`).

@@ -58,7 +58,7 @@ final class ChatScrollTests: XCTestCase {
         /// Measures the entries queued ahead within the look-ahead window, turn by turn.
         func measureAhead() {
             // Wait past the scroll rest delay so off-screen pre-measuring is active.
-            RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+            RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
             var turns = 0
             while scroll.premeasure() { turns += 1 }
             XCTAssertLessThan(turns, 10_000)
@@ -873,7 +873,7 @@ final class ChatScrollTests: XCTestCase {
         let placeBeforeOff = scroll.layout.frame(of: "m31")!.minY - view.contentOffset.y
         arrivedOff = 260
         scroll.update(items: makeItems(offRev: 1), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         XCTAssertEqual(scroll.layout.frame(of: "off")?.height ?? 0, 260, accuracy: 0.5)
@@ -1004,7 +1004,7 @@ final class ChatScrollTests: XCTestCase {
         }
 
         scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
 
@@ -1033,7 +1033,7 @@ final class ChatScrollTests: XCTestCase {
         for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         unfolded = false
         scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertEqual(scroll.layout.frame(of: "responses-r-step-0")?.height ?? 0, collapsedFoldedHeight, accuracy: 0.5)
