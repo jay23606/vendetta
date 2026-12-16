@@ -167,13 +167,22 @@ describe("checks mirror Vendetta's", () => {
     expect(noteLength(fitted(long))).toBe(1000);
   });
 
-  it("asks the cue checks about cue marks", () => {
+  it("check cue marks against the loaded cues", () => {
+    const captioned: Blob = { ...video, subtitles: [{ id: "m-t", file_name: "en.vtt", role: "subtitles", label: "English", cues: 1 }] };
+    const cue = { number: 1, startMs: 0, endMs: 900, text: "Hi" };
     let d = add(draft(), { blob: video.id, note: "", time: { start: 0, end: 900 }, cue: { track: "m-t", cue: 1 } });
-    const checks = { mark: () => "Cue 1 is gone.", all: () => undefined };
-    expect(draftProblem(d, [video, photo], checks)).toBe("Cue 1 is gone.");
-    d = add(d, { blob: video.id, time: { at: 1 } });
-    expect(draftProblem(d, [video, photo], { mark: () => undefined, all: () => "Too long." })).toBe("Too long.");
+    expect(draftProblem(d, [video, photo])).toBe("Mark 1 is on subtitles that are gone.");
+    expect(draftProblem(d, [captioned, photo])).toBe("Mark 1's subtitles haven't loaded yet.");
+    expect(draftProblem(d, [captioned, photo], { "m-t": [cue] })).toBe("Mark 1 needs a note.");
+    d = updateMark(d, { ...d.marks[0], note: "louder" });
+    expect(draftProblem(d, [captioned, photo], { "m-t": [cue] })).toBeUndefined();
   });
+
+  it("take any time on a video Vendetta gave no length", () => {
+    const unmeasured: Blob = { ...video, durationMs: undefined };
+    expect(draftProblem(add(draft(), { blob: video.id, time: { at: 99_000 } }), [unmeasured, photo])).toBeUndefined();
+  });
+
 });
 
 describe("strokes", () => {

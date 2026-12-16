@@ -4,6 +4,7 @@
 import type { Blob, Message } from "./models";
 import { isGone } from "./media";
 import * as kit from "./rust";
+import type { Cue } from "./vtt";
 import type * as Wire from "./wire";
 
 // MARK: Places and times
@@ -62,9 +63,10 @@ export interface DraftMark {
   cue?: CueMark;
 }
 
-export const MAX_MARKS = 20;
+const [maxMarks, maxPictures] = kit.markDraftLimits();
+export const MAX_MARKS = maxMarks;
 export const MAX_NOTE = 1000;
-export const MAX_PICTURES = 10;
+export const MAX_PICTURES = maxPictures;
 /** The marked pictures' long side. */
 export const PICTURE_PIXELS = 2048;
 /** A drawn highlight's width. */
@@ -202,6 +204,14 @@ export function fromWireMark(wire: Wire.Mark): DraftMark {
   };
 }
 
+/** A blob as the wire has it, for the kit's checks. */
+export function wireBlob(blob: Blob): Wire.BlobRef {
+  return { id: blob.id, mime: blob.mime, size: blob.size, width: blob.width, height: blob.height, file_name: blob.fileName, duration_ms: blob.durationMs, subtitles: blob.subtitles };
+}
+
+/** Marks as the kit's draft takes them: the wire's fields, the handle, when made, and whether spoken. */
+const kitMarks = (marks: DraftMark[]) => JSON.stringify(marks.map((m) => ({ ...wireMark(m), id: m.id, seq: m.seq, spoken: !!m.voice })));
+
 // MARK: Drafts
 
 /** The owner's unsent marks on one reply's media, kept when the editor closes. */
@@ -239,18 +249,10 @@ export function isEmptyDraft(draft: MarkDraft): boolean {
  * creation; a video's cue marks after its other marks, as made.
  */
 export function renumber(draft: MarkDraft): MarkDraft {
-  const order = new Map<string, number>();
-  draft.blobs.forEach((id, index) => order.has(id) || order.set(id, index));
-  const marks = draft.marks.slice().sort((a, b) => {
-    const [ia, ib] = [order.get(a.blob) ?? Infinity, order.get(b.blob) ?? Infinity];
-    if (ia !== ib) return ia < ib ? -1 : 1;
-    if (!a.cue !== !b.cue) return a.cue ? 1 : -1;
-    if (a.cue) return a.seq - b.seq;
-    const [ta, tb] = [a.time ? frameMs(a.time) : 0, b.time ? frameMs(b.time) : 0];
-    if (ta !== tb) return ta - tb;
-    return a.seq - b.seq;
-  });
-  return { ...draft, marks: marks.map((m, index) => (m.number === index + 1 ? m : { ...m, number: index + 1 })) };
+  const byId = new Map(draft.marks.map((m) => [m.id, m]));
+  const order = JSON.parse(kit.markDraftOrder(JSON.stringify(draft.blobs), kitMarks(draft.marks))) as string[];
+  const sorted = order.length === draft.marks.length ? order.map((id) => byId.get(id)!) : draft.marks;
+  return { ...draft, marks: sorted.map((m, index) => (m.number === index + 1 ? m : { ...m, number: index + 1 })) };
 }
 
 let handles = 0;
@@ -340,88 +342,16 @@ export interface MarkPicture {
  * frame's picture when there is one. Cue and audio marks have none.
  */
 export function markPictures(draft: Pick<MarkDraft, "marks" | "audio">): MarkPicture[] {
-  const audio = new Set(draft.audio);
-  const marks = draft.marks.filter((m) => !m.cue && !audio.has(m.blob));
-  const key = (mark: DraftMark) => (mark.time ? frameMs(mark.time) : undefined);
-  const pictures: MarkPicture[] = [];
-  for (const mark of marks) {
-    const wantsOwn = !!mark.region || (!!mark.time && "at" in mark.time);
-    const found = pictures.find((p) => p.blob === mark.blob && p.timeMs === key(mark));
-    if (found) found.numbers.push(mark.number);
-    else if (wantsOwn) pictures.push({ blob: mark.blob, ...(key(mark) !== undefined ? { timeMs: key(mark) } : {}), numbers: [mark.number] });
-  }
-  // A segment counted before its frame's picture appeared.
-  for (const mark of marks) {
-    if (mark.region || !mark.time || "at" in mark.time) continue;
-    const found = pictures.find((p) => p.blob === mark.blob && p.timeMs === key(mark));
-    if (found && !found.numbers.includes(mark.number)) {
-      found.numbers.push(mark.number);
-      found.numbers.sort((a, b) => a - b);
-    }
-  }
-  // Over the bound, frame marks without a region go without a picture first.
-  while (pictures.length > MAX_PICTURES) {
-    let index = -1;
-    for (let i = pictures.length - 1; i >= 0; i--) {
-      if (marks.filter((m) => pictures[i].numbers.includes(m.number)).every((m) => !m.region)) {
-        index = i;
-        break;
-      }
-    }
-    if (index < 0) break;
-    pictures.splice(index, 1);
-  }
-  return pictures;
+  return JSON.parse(kit.markDraftPictures(JSON.stringify(draft.marks.map(wireMark)), JSON.stringify(draft.audio))) as MarkPicture[];
 }
 
 /**
- * The subtitle checks, which the cue editor provides: one cue mark against
- * its track, and all of a send's cue marks together (one per cue, the typed
- * block's 48 KiB). Without them a cue mark is taken as it is.
+ * Why the marks can't be sent as they are, else undefined. `media` are the
+ * reply's blobs, `cues` the loaded cues of their tracks (`cueTable`). A video
+ * or sound Vendetta gave no length takes any time.
  */
-export interface CueChecks {
-  mark(mark: DraftMark, cue: CueMark, blob: Blob): string | undefined;
-  all(marks: DraftMark[], media: Blob[]): string | undefined;
-}
-
-let registeredCueChecks: CueChecks | undefined;
-export function setCueChecks(checks: CueChecks | undefined) {
-  registeredCueChecks = checks;
-}
-
-/** Why the marks can't be sent as they are, else undefined. `media` are the reply's blobs. */
-export function draftProblem(draft: MarkDraft, media: Blob[], cues: CueChecks | undefined = registeredCueChecks): string | undefined {
-  if (!draft.marks.length) return "Add a mark first.";
-  if (draft.marks.length > MAX_MARKS) return `At most ${MAX_MARKS} marks.`;
-  for (const mark of draft.marks) {
-    const blob = media.find((b) => b.id === mark.blob);
-    const n = mark.number;
-    if (!blob) return `Mark ${n} is on media that is gone.`;
-    if (noteLength(mark.note) > MAX_NOTE) return `Mark ${n}'s note is longer than ${MAX_NOTE} characters.`;
-    if (hasControl(mark.note)) return `Mark ${n}'s note has a control character.`;
-    if (mark.region && !regionValid(mark.region)) return `Mark ${n} is outside the picture.`;
-    if (mark.cue) {
-      const problem = cues?.mark(mark, mark.cue, blob);
-      if (problem) return problem;
-      continue;
-    }
-    if (isVideo(blob) || isAudioFile(blob)) {
-      if (isAudioFile(blob) && mark.region) return `Mark ${n}: an audio mark is a time or a segment.`;
-      if (!mark.time) return `Mark ${n} needs a time.`;
-      // Vendetta measures each video and sound; one it gave no length takes no time.
-      const duration = blob.durationMs ?? 0;
-      if ("at" in mark.time) {
-        if (mark.time.at < 0 || mark.time.at > duration) return `Mark ${n} is past the video's end.`;
-      } else if (mark.time.start < 0 || mark.time.end > duration || mark.time.start >= mark.time.end) {
-        return `Mark ${n}'s segment must end after it starts.`;
-      }
-    } else {
-      if (mark.time) return `Mark ${n} can't have a time on a photo.`;
-      if (!mark.region) return `Mark ${n} needs a place on the photo.`;
-    }
-  }
-  if (markPictures(draft).length > MAX_PICTURES) return `At most ${MAX_PICTURES} marked pictures: mark fewer frames.`;
-  return cues?.all(draft.marks, media);
+export function draftProblem(draft: MarkDraft, media: Blob[], cues: Record<string, Cue[]> = {}): string | undefined {
+  return kit.markDraftProblem(kitMarks(draft.marks), JSON.stringify(media.map(wireBlob)), JSON.stringify(cues));
 }
 
 // MARK: Sends kept until accepted
@@ -470,32 +400,13 @@ export const VideoFrames = {
 // MARK: One reply's media
 
 /**
- * Each message's group, by message ID. A live reply comes as its text
- * message, then its photos, videos, and audio files as messages of their
- * own: those, media alone from the same sender right after it, join it (an
- * audio message's text is its link's label). Anything else starts the next
- * group: a message with text (progress, another reply), another sender, or a
- * history copy, which holds its own media.
+ * Each message's group, by message ID: the first message of its reply, which
+ * the photos, videos, and audio files after it join.
  */
 export function markGroups(messages: readonly Message[]): Map<string, string> {
-  const groups = new Map<string, string>();
-  let group: string | undefined;
-  let sender: Message["from"] | undefined;
-  let open = false;
-  for (const message of messages) {
-    const mediaAlone =
-      !message.history &&
-      message.blobs.some(isMarkable) &&
-      (message.kind === "audio" || ((message.kind === "image" || message.kind === "video" || message.kind === "album") && !message.text.trim()));
-    if (group === undefined || !open || !mediaAlone || message.from !== sender) {
-      group = message.id;
-      sender = message.from;
-    }
-    groups.set(message.id, group);
-    // A history copy holds its reply whole: nothing after joins it.
-    open = !message.history;
-  }
-  return groups;
+  const input = messages.map((m) => ({ id: m.id, from: m.from, history: !!m.history, kind: m.kind, text: m.text, markable: m.blobs.some(isMarkable) }));
+  const groups = JSON.parse(kit.markGroups(JSON.stringify(input))) as string[];
+  return new Map(messages.map((m, index) => [m.id, groups[index] ?? m.id]));
 }
 
 /** A photo, video, or audio file in a chat, with the message it came in and its reply's group. */

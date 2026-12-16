@@ -23,16 +23,11 @@ public struct PushTarget: Equatable, Sendable {
         case wait
     }
 
-    /// Where the push leads among the chats listed here.
-    public func resolve<S: Sequence>(_ topics: S) -> Resolution where S.Element == Topic {
-        guard topic != nil || fleetKey != nil else { return .open(nil) }
-        var byId: Topic?
-        for candidate in topics {
-            if let fleetKey, candidate.fleetKey == fleetKey { return .open(candidate.id) }
-            if candidate.id == topic { byId = candidate }
+    /// Where the push leads among the chats listed here (`crates/kit/src/push.rs`).
+    public func resolve(in state: ChatState) -> Resolution {
+        switch state.engine.engine.pushOpen(topic: topic, fleetKey: fleetKey) {
+        case .open(let topic): .open(topic)
+        case .wait: .wait
         }
-        // The same id names another conversation when its key differs.
-        guard let byId, fleetKey == nil || byId.fleetKey == nil else { return .wait }
-        return .open(byId.id)
     }
 }

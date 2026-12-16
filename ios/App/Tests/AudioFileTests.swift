@@ -63,7 +63,7 @@ final class AudioFileTests: XCTestCase {
         let kept = await model.videoCache.downloading(blob.id)?.value
         XCTAssertEqual(kept?.pathExtension, "mp3", "named so it decodes")
         first.stop()
-        model.mediaGrants = [:]
+        model.mediaGrants.clear()
         let second = VideoPlayback(blob: blob)
         await second.start(model: model, play: true)
         XCTAssertEqual(server.asked(blob.id), 1, "the second play asks for nothing")

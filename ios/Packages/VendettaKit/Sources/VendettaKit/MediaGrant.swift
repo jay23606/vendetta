@@ -12,34 +12,40 @@ public enum MediaGrant: Equatable, Sendable {
         return nil
     }
 
+    /// As the kit's `media.rs` holds it.
+    public init(_ grant: StreamGrant) {
+        switch grant {
+        case .url(let url, let expires):
+            if let url = URL(string: url) {
+                self = .url(url, expires: Date(timeIntervalSince1970: Double(expires) / 1000))
+            } else {
+                self = .refused("This video can't be played.")
+            }
+        case .gone(let message): self = .gone(message)
+        case .refused(let message): self = .refused(message)
+        }
+    }
+
+    public var kit: StreamGrant {
+        switch self {
+        case .url(let url, let expires): .url(url: url.absoluteString, expires: Int64((expires.timeIntervalSince1970 * 1000).rounded()))
+        case .gone(let message): .gone(message: message)
+        case .refused(let message): .refused(message: message)
+        }
+    }
+
     /// A `media_result` frame: its request and grant, with `url` resolved
     /// against the endpoint the app is paired with.
     public static func parse(_ frame: JSON, endpoint: URL?) -> (request: String, grant: MediaGrant)? {
-        guard frame["type"] == "media_result", let request = frame["request"].string else { return nil }
-        if frame["ok"].bool == true, let path = frame["url"].string, let url = resolve(path, endpoint: endpoint) {
-            let expires = frame["expires_ms"].number.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(3600)
-            return (request, .url(url, expires: expires))
-        }
-        let message = frame["message"].string ?? "This video can't be played."
-        return (request, frame["gone"].bool == true ? .gone(message) : .refused(message))
+        guard frame["type"] == "media_result" else { return nil }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard let result = mediaParseResult(frame: frame.serialized(), endpoint: endpoint?.absoluteString, nowMs: now) else { return nil }
+        return (result.request, MediaGrant(result.grant))
     }
 
     /// A path on the endpoint's origin: `wss://` as `https://`, `ws://` as `http://`.
     public static func resolve(_ path: String, endpoint: URL?) -> URL? {
-        if let absolute = URL(string: path), let scheme = absolute.scheme, ["http", "https", "file"].contains(scheme) {
-            return absolute
-        }
-        guard let endpoint, var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false) else { return nil }
-        switch components.scheme {
-        case "wss", "https": components.scheme = "https"
-        case "ws", "http": components.scheme = "http"
-        default: return nil
-        }
-        components.percentEncodedQuery = nil
-        components.fragment = nil
-        components.percentEncodedPath = ""
-        guard let origin = components.url else { return nil }
-        return URL(string: path, relativeTo: origin)?.absoluteURL
+        mediaResolve(path: path, endpoint: endpoint?.absoluteString).flatMap(URL.init(string:))
     }
 }
 
@@ -59,51 +65,32 @@ public enum VideoKeeping {
     }
 
     /// At most this much is kept.
-    public static let cap: Int64 = 1 << 30
+    public static let cap: Int64 = mediaKeptCap()
 
     /// The copies to drop so the rest fit under `cap`: the least recently
     /// used first, never one in `keep` (just kept, or being played).
     public static func evictions(_ copies: [Copy], cap: Int64 = cap, keep: Set<String> = []) -> [String] {
-        var total = copies.reduce(0) { $0 + $1.bytes }
-        var dropped: [String] = []
-        for copy in copies.sorted(by: { ($0.used, $0.id) < ($1.used, $1.id) }) where total > cap && !keep.contains(copy.id) {
-            dropped.append(copy.id)
-            total -= copy.bytes
-        }
-        return dropped
+        mediaEvictions(
+            copies: copies.map { KitKeptCopy(id: $0.id, bytes: $0.bytes, usedMs: Int64($0.used.timeIntervalSince1970 * 1000)) },
+            cap: cap, keep: Array(keep))
     }
 
     /// A download is kept only when it is as long as the blob says.
-    public static func whole(bytes: Int64, size: Int) -> Bool { size > 0 && bytes == Int64(size) }
+    public static func whole(bytes: Int64, size: Int) -> Bool { mediaWhole(bytes: bytes, size: Int64(size)) }
 
-    /// What to do with an answer to a request for the bytes from `offset` on.
-    public enum Answer: Equatable, Sendable {
-        /// The bytes asked for: add them to what is there.
-        case append
-        /// The whole file from its start: what is there goes.
-        case restart
-        case refused
-    }
+    /// What to do with an answer to a request for the bytes from `offset` on:
+    /// `206` from exactly `offset` appends, `200` with the whole file restarts,
+    /// anything else is refused.
+    public typealias Answer = RangeAnswer
 
-    /// Reads a download's answer: `206` from exactly `offset`, or `200` with
-    /// the whole file. Anything else, a range starting elsewhere included, is refused.
     public static func answer(status: Int, contentRange: String?, offset: Int64) -> Answer {
-        switch status {
-        case 200: return .restart
-        case 206:
-            guard let range = contentRange?.trimmingCharacters(in: .whitespaces),
-                range.lowercased().hasPrefix("bytes "),
-                let start = Int64(range.dropFirst(6).prefix { $0.isNumber })
-            else { return .refused }
-            return start == offset ? .append : .refused
-        default: return .refused
-        }
+        mediaRangeAnswer(status: UInt16(clamping: status), contentRange: contentRange, offset: offset)
     }
 
     /// Failed tries in a row, none of them adding a byte, after which a
     /// download stops; what it has stays for the next play to go on from.
-    public static let tries = 4
+    public static let tries = Int(mediaDownloadTries())
 
     /// How long to wait before the next try after `failures` in a row.
-    public static func backoff(_ failures: Int) -> Double { min(8, Double(1 << max(0, failures - 1))) }
+    public static func backoff(_ failures: Int) -> Double { mediaBackoff(failures: UInt32(clamping: failures)) }
 }

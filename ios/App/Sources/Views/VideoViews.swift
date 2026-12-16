@@ -373,7 +373,7 @@ struct VideoTile: View {
             .task(id: "\(blob.id) \(model.isOnline)") {
                 guard !staticMessages, poster == nil, !blob.isGone, model.canRead(blob) else { return }
                 poster = await Posters.poster(blob, model: model)
-                if case .gone? = model.mediaGrants[blob.id] { gone = true }
+                if model.mediaGone(blob.id) { gone = true }
             }
             .onAppear { handedOff = false }
             .onDisappear {
@@ -801,9 +801,8 @@ struct CaptionOverlay: View {
 extension CaptionOverlay {
     /// What shows at `time`: the chosen track's cues there, or nothing while off.
     static func text(_ store: SubtitleStore, video: Blob, time: Double) -> String? {
-        guard let track = store.chosen(video), let cues = store.cues[track.id] else { return nil }
-        let showing = WebVTT.showing(cues, at: Int((time * 1000).rounded()))
-        return showing.isEmpty ? nil : showing.map(\.text).joined(separator: "\n")
+        guard let track = store.chosen(video), let captions = store.captions[track.id] else { return nil }
+        return captions.at(Int((time * 1000).rounded()))?.text
     }
 }
 

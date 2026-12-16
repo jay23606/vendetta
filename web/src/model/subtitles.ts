@@ -4,7 +4,7 @@
 // their captions in.
 import { useSyncExternalStore } from "react";
 import { clear, createStore, get, set } from "idb-keyval";
-import { type Cue, parseVtt, tracks } from "../kit/vtt";
+import { type CaptionSpan, type Cue, captionSpans, parseVtt, tracks } from "../kit/vtt";
 import type * as Wire from "../kit/wire";
 import { readLocal, writeLocal } from "./storage";
 
@@ -16,6 +16,8 @@ const CHOICES = "captionChoices";
 export class Subtitles {
   /** Loaded tracks' cues, by track. */
   cues: Record<string, Cue[]> = {};
+  /** What each loaded track shows over its video, by track. */
+  captions: Record<string, CaptionSpan[]> = {};
   /** The track turned on over each video, by video. */
   choices: Record<string, string> = readLocal<Record<string, string>>(CHOICES, {});
   version = 0;
@@ -85,6 +87,7 @@ export class Subtitles {
       this.loading.delete(track.id);
       if (result) {
         this.cues = { ...this.cues, [track.id]: result };
+        this.captions = { ...this.captions, [track.id]: captionSpans(result) };
         this.changed();
       }
     });
@@ -94,6 +97,7 @@ export class Subtitles {
   /** Forgets every track and choice, as unpairing does. */
   async clear() {
     this.cues = {};
+    this.captions = {};
     this.choices = {};
     this.loading.clear();
     writeLocal(CHOICES, null);

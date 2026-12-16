@@ -842,7 +842,7 @@ extension AppModel {
         Task { @MainActor in
             switch await request("agents", "commands", ["topic": .string(topic)]) {
             case .done(let value):
-                commandLists[topic] = (try? value.decode(SlashCommandList.self))
+                commandLists[topic] = SlashCommandList(json: value)
                     .map { .loaded($0.commands, at: Date()) } ?? .failed(at: Date())
             case .failed, .uncertain:
                 commandLists[topic] = .failed(at: Date())

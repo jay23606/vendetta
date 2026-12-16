@@ -72,11 +72,20 @@ public enum WebVTT {
         subtitleParse(text: text)?.map { Cue(number: Int($0.number), startMs: Int($0.startMs), endMs: Int($0.endMs), text: $0.text) }
     }
 
-    /// The cues showing at `ms`, in order.
-    public static func showing(_ cues: [Cue], at ms: Int) -> [Cue] { cues.filter { $0.startMs <= ms && ms < $0.endMs } }
+    /// What a track shows over the whole video, worked out once when it
+    /// loads: a player looks up the stretch at its time (`Captions.at`).
+    public static func captions(_ cues: [Cue]) -> [CaptionSpan] { subtitleCaptionSpans(cues: cues.map(\.kit)) }
 
     /// The last cue starting at or before `ms`: what an added cue at the play head follows (0 for none).
-    public static func before(_ cues: [Cue], at ms: Int) -> Int { cues.last { $0.startMs <= ms }?.number ?? 0 }
+    public static func before(_ cues: [Cue], at ms: Int) -> Int { Int(subtitleBefore(cues: cues.map(\.kit), ms: Int64(ms))) }
+}
+
+extension [CaptionSpan] {
+    /// The stretch showing at `ms`, if any: a lookup, cheap per frame.
+    public func at(_ ms: Int) -> CaptionSpan? {
+        let ms = Int64(ms)
+        return first { $0.startMs <= ms && ms < $0.endMs }
+    }
 }
 
 /// A rough length for new wording, from how fast the cue was read. Client

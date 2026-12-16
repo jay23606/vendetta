@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { before, captionText, parseVtt, showing, trackTitle, tracks } from "./vtt";
+import { before, captionSpans, captionText, parseVtt, trackTitle, tracks } from "./vtt";
 
 /** What Vendetta keeps for fixtures/media/tiny.narration.srt. */
 const narration = `WEBVTT
@@ -28,7 +28,7 @@ describe("WebVTT", () => {
       { number: 2, startMs: 300, endMs: 650, text: "Scroll the comments\non any post." },
       { number: 3, startMs: 650, endMs: 1000, text: "Tom & Jerry <3" },
     ]);
-    expect(showing(cues, 300).map((c) => c.number)).toEqual([2]);
+    expect(captionText(captionSpans(cues), 300)).toBe("Scroll the comments\non any post.");
     expect(before(cues, 700)).toBe(3);
     expect(before(cues, 0)).toBe(1);
     expect(before([], 0)).toBe(0);
@@ -41,9 +41,8 @@ describe("WebVTT", () => {
     expect(cues.map((c) => c.number)).toEqual([1, 2, 3]);
     expect([cues[0].startMs, cues[0].endMs, cues[2].startMs]).toEqual([0, 400, 700]);
     // Overlapping cues both show, a line each.
-    expect(showing(cues, 300).map((c) => c.number)).toEqual([1, 2]);
-    expect(captionText(cues, 300)).toBe("50% OFF\nOnly today");
-    expect(captionText(cues, 1000)).toBeUndefined();
+    expect(captionText(captionSpans(cues), 300)).toBe("50% OFF\nOnly today");
+    expect(captionText(captionSpans(cues), 1000)).toBeUndefined();
   });
 
   it("takes a BOM and CRLF, and refuses what is not WebVTT", () => {

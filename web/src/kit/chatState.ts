@@ -645,6 +645,13 @@ export function spokenText(state: ChatState, message: Message, toolCalls = true)
   return engines.get(state)?.spokenText(message.topic, message.id, toolCalls) ?? "";
 }
 
+/** Where a push for `topic` and `fleetKey` leads among the chats listed (`crates/kit/src/push.rs`): `{topic}` to open (undefined, the root chat), or "wait". */
+export function pushOpen(state: ChatState, topic: string | undefined, fleetKey: string | undefined): { topic?: string } | "wait" {
+  const json = engines.get(state)?.pushOpen(topic, fleetKey);
+  const open = json ? (JSON.parse(json) as { kind: "open" | "wait"; topic?: string | null }) : { kind: "wait" as const };
+  return open.kind === "wait" ? "wait" : open.topic ? { topic: open.topic } : {};
+}
+
 /** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
 export function priorityCardsJson(state: ChatState): string {
   return engines.get(state)?.priorityCards() ?? "[]";

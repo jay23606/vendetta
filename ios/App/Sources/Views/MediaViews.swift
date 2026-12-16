@@ -370,8 +370,7 @@ struct VideoGridCell: View {
 
     private var gone: Bool {
         if blob.isGone { return true }
-        if case .gone? = model.mediaGrants[blob.id] { return true }
-        return false
+        return model.mediaGone(blob.id)
     }
 
     var body: some View {

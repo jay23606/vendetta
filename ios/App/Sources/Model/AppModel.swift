@@ -213,7 +213,7 @@ struct OutgoingAttachment: Equatable {
     var uploads: Bool { file != nil }
 
     /// The most bytes a send's uploads carry together.
-    static let maxUploadBytes = 1024 * 1024 * 1024
+    static let maxUploadBytes = Int(uploadLimits().maxMessageUploads)
 
     /// The bytes these attachments upload together.
     static func uploadBytes(_ attachments: [OutgoingAttachment]) -> Int {
@@ -636,7 +636,11 @@ final class AppModel {
     @ObservationIgnored private var localUploads: [String: [OutgoingAttachment]] = [:]
     /// Pending `media` requests by blob, and the grants this device holds.
     @ObservationIgnored var mediaWaiters: [String: [CheckedContinuation<MediaGrant, Never>]] = [:]
-    @ObservationIgnored var mediaGrants: [String: MediaGrant] = [:]
+    @ObservationIgnored var mediaGrants = KitMediaGrants()
+    /// Blobs whose copy Vendetta said was removed.
+    @ObservationIgnored var goneMedia: Set<String> = []
+    /// The scope each media request in flight was asked in.
+    @ObservationIgnored var mediaScopes: [String: String] = [:]
     /// Whole copies of the videos played on this device.
     @ObservationIgnored var videoCache = VideoCache()
     /// Videos' subtitle tracks, and which one shows over each.
@@ -652,7 +656,7 @@ final class AppModel {
     /// Files being prepared to attach: a video converting, a file copying.
     var preparing = 0
     @ObservationIgnored var uploadTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var uploadWaiters: [String: (ask: Int, continuation: CheckedContinuation<WireUploadStatus?, Never>)] = [:]
+    @ObservationIgnored var uploadWaiters: [String: (ask: Int, continuation: CheckedContinuation<String?, Never>)] = [:]
     @ObservationIgnored var uploadAsks = 0
     /// Sends out, by client ID, each keeping the app running in the background
     /// until Vendetta answers it, so leaving the app right after sending a
@@ -1025,7 +1029,8 @@ final class AppModel {
         markDrafts = [:]
         markSends = [:]
         UserDefaults.standard.removeObject(forKey: Self.markSendsKey)
-        mediaGrants = [:]
+        mediaGrants.clear()
+        goneMedia = []
         takeWorkers(.null)
         knownWorkerNames = [:]
         workerLinks = [:]
@@ -1340,8 +1345,6 @@ final class AppModel {
             effects = applied.effects
             return applied.changes
         }
-        // A restarted Vendetta forgot every media URL it granted.
-        if !epoch.isEmpty, chat.epoch != epoch { mediaGrants = [:] }
         applySuppression(events)
         if events.contains(where: { $0["type"] == "snapshot" }) {
             carryOver()
@@ -1359,7 +1362,7 @@ final class AppModel {
         // Read here or anywhere, or answered: those notifications are done.
         let clears = events.compactMap { event -> DeliveredNotices.Clear? in
             switch event["type"].string {
-            case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string.flatMap(UInt64.init))
+            case "read": DeliveredNotices.Clear(topic: event["topic"].string, upto: event["upto"].string)
             case "buttons_cleared": DeliveredNotices.Clear(topic: event["topic"].string, message: event["id"].string)
             default: nil
             }
@@ -2553,7 +2556,7 @@ final class AppModel {
     ) -> UNNotificationPresentationOptions {
         let target = PushTarget(topic: topic, fleetKey: fleetKey)
         // Its chat as listed here, when it is.
-        let topic: String? = if case .open(let id) = target.resolve(state.topics.values) { id } else { topic }
+        let topic: String? = if case .open(let id) = target.resolve(in: state) { id } else { topic }
         if isViewing(topic) { return [] }
         if alert && isOnline { return [] }
         if !alert, let topic, state.topics[topic]?.muted == true { return [] }
@@ -2826,7 +2829,7 @@ final class AppModel {
     func openPush(_ target: PushTarget) {
         pendingPush?.expiry.cancel()
         pendingPush = nil
-        if case .open(let topic) = target.resolve(state.topics.values) {
+        if case .open(let topic) = target.resolve(in: state) {
             show(.topic(topic))
             return
         }
@@ -2850,7 +2853,7 @@ final class AppModel {
 
     /// A waiting push's chat is listed now.
     private func openPendingPush() {
-        guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(state.topics.values) else { return }
+        guard let pending = pendingPush, case .open(let topic) = pending.target.resolve(in: state) else { return }
         pending.expiry.cancel()
         pendingPush = nil
         if current == pending.from { show(.topic(topic)) }

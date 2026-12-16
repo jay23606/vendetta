@@ -6,18 +6,13 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { type CueEditKind, type CueEditing, type DraftMark as CueDraftMark, editHint, editText, editTitle, editedMark, hintText, markTime } from "../kit/cues";
 import { type DraftMark, cueMark, fromWireMark, setCue, wireMark } from "../kit/marks";
 import type { Blob } from "../kit/models";
-import { type Cue, showing, trackTitle, tracks } from "../kit/vtt";
+import { type Cue, captionAt, trackTitle, tracks } from "../kit/vtt";
 import type * as Wire from "../kit/wire";
 import { store } from "../model/store";
 import { useSubtitles } from "../model/subtitles";
 import { Button, Dialog, Menu, Segmented, Spinner, cx, useMenu } from "./common";
 import { useMarkEditor } from "./MarkEditor";
 import { grabFrames, videoSource } from "./markFrames";
-
-/** A message's video as the wire names it. */
-export function wireVideo(blob: Blob): Wire.BlobRef {
-  return { id: blob.id, mime: blob.mime, size: blob.size, width: blob.width, height: blob.height, file_name: blob.fileName, duration_ms: blob.durationMs, subtitles: blob.subtitles };
-}
 
 /** The editor's mark as the cue kit takes it. */
 function asCueDraft(mark: DraftMark): CueDraftMark {
@@ -117,7 +112,8 @@ export function CuePanel() {
   const frames = useCueFrames(video, track?.id, cues);
   const playing = !!editor?.playing;
   const ms = editor?.timeMs ?? 0;
-  const now = useMemo(() => (playing && cues ? showing(cues, ms).map((cue) => cue.number) : []), [playing, cues, ms]);
+  const spans = track ? subtitles.captions[track.id] : undefined;
+  const now = useMemo(() => (playing ? (captionAt(spans, ms)?.numbers ?? []) : []), [playing, spans, ms]);
   const first = now[0];
   useEffect(() => {
     if (first === undefined) return;

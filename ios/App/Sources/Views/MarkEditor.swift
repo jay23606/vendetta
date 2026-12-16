@@ -316,7 +316,8 @@ struct MarkEditor: View {
     }
 
     private func cueList(_ video: Blob, track: Subtitle, cues: [Cue]) -> some View {
-        let showing = player.playing ? Set(WebVTT.showing(cues, at: timeMs).map(\.number)) : []
+        let spans = model.subtitles.captions[track.id] ?? []
+        let showing = player.playing ? Set((spans.at(timeMs)?.numbers ?? []).map(Int.init)) : []
         let adds = draft.marks.filter { $0.blob == video.id && $0.cue?.track == track.id && $0.cue?.edit == .add }
         return ScrollViewReader { proxy in
             ScrollView {

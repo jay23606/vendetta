@@ -50,7 +50,7 @@ export function Captions({ video, ms, compact, lift, flow }: { video: Video; ms:
   useEffect(() => {
     if (track) void subtitles.load(track);
   }, [subtitles, track]);
-  const text = track ? captionText(subtitles.cues[track.id], ms) : undefined;
+  const text = track ? captionText(subtitles.captions[track.id], ms) : undefined;
   if (!text) return null;
   return (
     <div className={cx("captions", compact && "captions--compact", flow && "captions--flow")} style={lift ? { bottom: lift } : undefined} aria-live="off">

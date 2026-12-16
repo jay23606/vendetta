@@ -41,12 +41,12 @@ test("an upload whose connection drops resumes from what Vendetta holds", async 
   await waitFor(() => expect(within(mine()).getByLabelText("Delivered")).toBeInTheDocument());
 }, 30_000);
 
-test("an upload Vendetta refuses tries once more from the start, then fails with why and goes with Send again", async () => {
+test("an upload Vendetta refuses once whole fails with why at once and goes with Send again", async () => {
   const { user } = await openApp("#/topic/t5", { before: () => uploads("refuse=This video is not H.264") });
   await attachClip(user);
   const failed = () => mine().querySelector<HTMLElement>(".failed-mark");
   await waitFor(() => expect(failed()).toHaveTextContent("This video is not H.264"));
-  expect((await uploads()).starts).toHaveLength(2);
+  expect((await uploads()).starts).toHaveLength(1);
   await uploads("clear");
   await user.click(failed()!);
   await waitFor(() => expect(kept()).toHaveLength(1), { timeout: 15_000 });

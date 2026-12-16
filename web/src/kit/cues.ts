@@ -3,6 +3,7 @@
 import * as kit from "./rust";
 import { type Cue, before, trackTitle } from "./vtt";
 import type * as Wire from "./wire";
+import { markTime } from "./marks";
 
 export type CueEdit = Wire.CueEdit;
 
@@ -121,14 +122,7 @@ export function hintText(hint: LengthHint): string {
 
 // MARK: How a sent cue mark reads
 
-/** `0:03.2`, `1:02:03.5`: tenths are enough to read. */
-export function markTime(ms: number): string {
-  const tenths = Math.floor(Math.max(0, ms) / 100);
-  const seconds = Math.floor(tenths / 10);
-  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`}.${tenths % 10}`;
-}
+export { markTime };
 
 /** "Change narration cue 3", "New narration cue after 3, at 0:11.5", "Note on narration cue 2", then " · Narration". */
 export function cueHeading(mark: Wire.Mark, track: Wire.Subtitle | undefined): string {

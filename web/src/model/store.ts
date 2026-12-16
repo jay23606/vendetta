@@ -694,7 +694,7 @@ export class AppStore {
    */
   openPush(target: webPush.PushTarget) {
     this.pendingPush = undefined;
-    const resolved = webPush.resolvePush(target, this.state.topics);
+    const resolved = chat.pushOpen(this.state, target.topic, target.fleetKey);
     if (resolved !== "wait") return this.show({ kind: "topic", topic: resolved.topic });
     const pending = { target, from: location.hash };
     this.pendingPush = pending;
@@ -710,7 +710,7 @@ export class AppStore {
   private openPendingPush() {
     const pending = this.pendingPush;
     if (!pending) return;
-    const resolved = webPush.resolvePush(pending.target, this.state.topics);
+    const resolved = chat.pushOpen(this.state, pending.target.topic, pending.target.fleetKey);
     if (resolved === "wait") return;
     this.pendingPush = undefined;
     if (location.hash === pending.from) this.show({ kind: "topic", topic: resolved.topic });

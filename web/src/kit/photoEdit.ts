@@ -30,9 +30,7 @@ export const PHOTO_WIDTHS: readonly number[] = [...kit.photoEditWidths()];
 /** Text is this many times the line width, as iOS sizes it. */
 export const TEXT_SCALE = 4;
 
-const COLOR_NAMES: Record<string, string> = { "#FF3B30": "Red", "#FFCC00": "Yellow", "#34C759": "Green", "#0A84FF": "Blue", "#FFFFFF": "White", "#000000": "Black" };
-
-export const colorName = (hex: string) => COLOR_NAMES[hex] ?? hex;
+export const colorName = (hex: string) => kit.photoEditColorName(hex);
 export const widthName = (width: number) => (width === PHOTO_WIDTHS[0] ? "Thin" : width === PHOTO_WIDTHS[PHOTO_WIDTHS.length - 1] ? "Thick" : "Medium");
 
 /** The shapes after the picture turns a quarter clockwise. */
@@ -113,7 +111,7 @@ export interface History<T> {
 }
 
 /** How many edits Undo goes back through. */
-export const UNDO_LIMIT = 30;
+export const UNDO_LIMIT = kit.photoEditUndoLimit();
 
 export const history = <T>(now: T): History<T> => ({ now, past: [], future: [] });
 

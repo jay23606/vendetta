@@ -265,8 +265,7 @@ enum MarkedFrames {
 
     @MainActor
     private static func gone(_ blob: Blob, _ model: AppModel) -> Bool {
-        if case .gone? = model.mediaGrants[blob.id] { return true }
-        return false
+        model.mediaGone(blob.id)
     }
 
     private static func usable(_ image: UIImage) -> Bool { image.size.width >= 1 && image.size.height >= 1 }

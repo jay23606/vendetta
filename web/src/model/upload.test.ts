@@ -23,12 +23,14 @@ describe("uploads", () => {
 });
 
 /** A server holding uploads as the plugin does, answering on a link the test can drop. */
-function harness(options: { chunk?: number; refuse?: string[] } = {}) {
+function harness(options: { chunk?: number; refuse?: string[]; forget?: number } = {}) {
   const chunk = options.chunk ?? 4;
   const held = new Map<string, Uint8Array[]>();
   const sizes = new Map<string, number>();
   const sent: Record<string, any>[] = [];
   const refusals = [...(options.refuse ?? [])];
+  /** Pieces after which the server forgets the upload, once. */
+  let forget = options.forget;
   let online = true;
   /** Frames that reach the server answer after this many frames are written; while set, the link swallows them. */
   let deaf = false;
@@ -57,6 +59,11 @@ function harness(options: { chunk?: number; refuse?: string[] } = {}) {
     if (frame.type === "upload_chunk") {
       if (!held.has(id)) return uploads.status({ upload: id, received: 0, size: 0, chunk, message: "unknown" });
       if (frame.offset === received(id)) held.get(id)!.push(Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0)));
+      if (forget !== undefined && held.get(id)!.length === forget) {
+        forget = undefined;
+        held.delete(id);
+        return uploads.status({ upload: id, received: 0, size: 0, chunk, message: "unknown" });
+      }
       if (received(id) === sizes.get(id)) {
         const refusal = refusals.shift();
         if (refusal) {
@@ -122,18 +129,20 @@ describe("VideoUploads", () => {
     expect(h.bytes("u3")).toBe("abcdef");
   });
 
-  it("starts again from 0 once when the server dropped it, then fails with why", async () => {
-    const once = harness({ chunk: 8, refuse: ["evicted"] });
-    await once.uploads.upload("u4", "video", file("abc"), "video/mp4", undefined, () => {});
-    expect(once.bytes("u4")).toBe("abc");
-    const twice = harness({ chunk: 8, refuse: ["Not H.264", "Not H.264"] });
-    await expect(twice.uploads.upload("u5", "video", file("abc"), "video/mp4", undefined, () => {})).rejects.toThrow(new UploadFailed("Not H.264"));
+  it("starts again from 0 once when the server dropped it mid-way, and fails with why when it refuses the whole", async () => {
+    const once = harness({ chunk: 2, forget: 1 });
+    await once.uploads.upload("u4", "video", file("abcd"), "video/mp4", undefined, () => {});
+    expect(once.bytes("u4")).toBe("abcd");
+    expect(once.sent.filter((f) => f.type === "upload_start")).toHaveLength(2);
+    // The answer to the last piece is Vendetta's check: it fails at once.
+    const refused = harness({ chunk: 8, refuse: ["Not H.264"] });
+    await expect(refused.uploads.upload("u5", "video", file("abc"), "video/mp4", undefined, () => {})).rejects.toThrow(new UploadFailed("Not H.264"));
   });
 
   it("fails as offline when no connection comes back", async () => {
     const h = harness();
     h.setOnline(false);
-    await expect(h.uploads.upload("u6", "video", file("abc"), "video/mp4", undefined, () => {})).rejects.toThrow("Offline. Not sent.");
+    await expect(h.uploads.upload("u6", "video", file("abc"), "video/mp4", undefined, () => {})).rejects.toThrow("The connection dropped while it uploaded. Send it again to go on from there.");
   });
 
   it("stops when the owner stops it, and cancel removes it from the server", async () => {
