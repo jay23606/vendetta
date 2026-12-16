@@ -1,4 +1,4 @@
-# Chooser: the preview's chat, Chats' menus, profiles, People
+# Chooser: the preview's chat, Chats' menus, profiles
 
 The rest of the chooser: [chooser.md](chooser.md); Chats: [chooser-chats.md](chooser-chats.md).
 
@@ -9,6 +9,7 @@ The rest of the chooser: [chooser.md](chooser.md); Chats: [chooser-chats.md](cho
 - Once Chats has its link, agent rows and history entries show their chat's unread replies. A chooser with `exit_on_jump = false` or chats in its preview links at start; others when Chats or the preview's chat first shows.
 - The switcher's footer names Ctrl+g and Alt+v; while the preview's box has the keys, it lists the box's keys.
 - `[tui.profiles.NAME]` merges over `[tui]` table by table; every profile is checked whichever is chosen, an unknown one is an error. `vendetta config check` runs `vendetta-tui check` for `[tui]`. `exit_on_jump = false` shows the jump's target and keeps the chooser open; only Abort (Ctrl+C) closes it (`leave!` in `event_loop.rs`).
+- The chooser manages no people, sharing, or sandboxes: those are the CLI's (`vendetta people`, `share`, `sandbox`). It lists their agents and opens them.
 
 ## Chats' chat menu and page letters
 
@@ -16,11 +17,6 @@ The rest of the chooser: [chooser.md](chooser.md); Chats: [chooser-chats.md](cho
 - `fixtures/kit/chat_menu.json` is generated from web's `chatMenu` by `web/scripts/chat-menu-fixture.ts`; both the kit's and web's tests check it. Regenerate after changing web's.
 - A plugin page's letter is the `letter` the worker gives its contribution ([plugin-ui.md](plugin-ui.md)), the same on every client; `g` then the letter opens it in Chats, the preview's chat, and the Overview.
 - The list holds its order for `HOLD` after a key, so a digit opens the chat it showed; added or removed chats list at once. Ctrl+c in a box with text clears it (Ctrl+z undoes) before quitting.
-
-## People's actions
-
-- `people_ui/actions.rs` calls the worker's `people_*`, `share`, `unshare`, `leave_share`, `sandbox_project_create`, and `sharing_*` off the UI thread. Menu letters never take `h j k l q`.
-- Add follows its job in the overview's `jobs`, then calls `people_connect`. Copies use OSC 52 (`clipboard.rs`), so they work over SSH. The QR code paints light modules white on black so it scans on any theme.
 
 ## Validation
 

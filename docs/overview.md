@@ -27,8 +27,8 @@ shows on its card with the item, the agent's reason and command, and its answers
 
 Press **w** in the chooser, or **Alt+w** in tmux for a popup. Below 100 columns, one lane
 shows at a time under tabs with their counts. Other plugins' pages sit beside it as tabs,
-then Settings: a row per page of settings a plugin offers, such as Secrets, its count what
-waits for you there. A page without lanes, such as [Changes](changes.md), scrolls as one
+then, while agents ask for secrets, **N secret requests**: every open request, its agent
+shown on the overview or not. A page without lanes, such as [Changes](changes.md), scrolls as one
 column.
 
 | Key | Action |
