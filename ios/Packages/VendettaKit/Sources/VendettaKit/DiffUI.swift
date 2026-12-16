@@ -24,11 +24,6 @@ public struct UiSegment: Equatable, Sendable, Identifiable {
     /// What it reads as: the short label when narrow, and its count.
     public func title(narrow: Bool) -> String { narrow ? narrowTitle : wideTitle }
 
-    /// A node's options this app can draw, read by the kit.
-    public static func options(_ node: JSON) -> [UiSegment] {
-        ((try? JSON.parse(uiSegments(node: node.serialized())))?.array ?? []).compactMap(UiSegment.init(kit:))
-    }
-
     init?(kit json: JSON) {
         guard let label = json["label"].string else { return nil }
         item = json["item"].int ?? 0
@@ -52,11 +47,6 @@ public struct UiPickOption: Equatable, Sendable, Identifiable {
     public var on: UiOn?
 
     public var id: Int { item }
-
-    /// A node's options this app can draw, read by the kit.
-    public static func options(_ node: JSON) -> [UiPickOption] {
-        ((try? JSON.parse(uiPickOptions(node: node.serialized())))?.array ?? []).compactMap(UiPickOption.init(kit:))
-    }
 
     init?(kit json: JSON) {
         guard let label = json["label"].string else { return nil }
@@ -83,13 +73,16 @@ public struct HunkLine: Equatable, Hashable, Sendable {
     public var text: String
     public var old: Int?
     public var new: Int?
+    /// Its label in its node's `mark` (`line N` when the plugin gives none); nil when the node takes no marks.
+    public var label: String?
 
-    public init(index: Int, op: Op, text: String, old: Int? = nil, new: Int? = nil) {
+    public init(index: Int, op: Op, text: String, old: Int? = nil, new: Int? = nil, label: String? = nil) {
         self.index = index
         self.op = op
         self.text = text
         self.old = old
         self.new = new
+        self.label = label
     }
 }
 
@@ -119,11 +112,12 @@ public enum DiffHunk {
     /// A file's `diff_hunk` nodes in order, in one call: each numbered from its
     /// own starts, or on from the one before (a part that continues it).
     public static func read(_ nodes: [JSON]) -> [HunkRead] {
-        let sent = JSON.array(nodes.map { ["old_start": $0["old_start"], "new_start": $0["new_start"], "lines": $0["lines"]] })
+        let sent = JSON.array(nodes.map { ["old_start": $0["old_start"], "new_start": $0["new_start"], "lines": $0["lines"], "mark": $0["mark"]] })
         return ((try? JSON.parse(uiHunks(nodes: sent.serialized())))?.array ?? []).map { hunk in
             let lines = (hunk["lines"].array ?? []).compactMap { line -> HunkLine? in
                 guard let op = line["op"].string.flatMap(HunkLine.Op.init(rawValue:)) else { return nil }
-                return HunkLine(index: line["index"].int ?? 0, op: op, text: line["text"].string ?? "", old: line["old"].int, new: line["new"].int)
+                return HunkLine(index: line["index"].int ?? 0, op: op, text: line["text"].string ?? "", old: line["old"].int, new: line["new"].int,
+                    label: line["label"].string)
             }
             let at = { (i: JSON) in i.int.flatMap { $0 < lines.count ? lines[$0] : nil } }
             return HunkRead(lines: lines, split: (hunk["split"].array ?? []).map { SplitRow(left: at($0[0]), right: at($0[1])) })
@@ -208,9 +202,6 @@ public struct UiMark: Equatable, Sendable {
     }
 
     var json: JSON { ["mark": ["item": .string(item), "labels": .array(labels.map(JSON.string))]] }
-
-    /// A line's label: its own, else its place (`line N`).
-    public func label(_ line: Int) -> String { place(line: line, endLine: nil) ?? "line \(line + 1)" }
 
     /// Where a mark is, in its node's labels: `new 42`, `new 42 to new 44`; nil for the node itself.
     public func place(line: Int?, endLine: Int?) -> String? {

@@ -23,7 +23,15 @@ final class DiffDocument {
     let pageID: String
     var page: UiPage
     var toggled: [String: Bool] = [:]
-    var editing: MarkPlace?
+    var editing: MarkPlace? {
+        // Its lines in words, read by the kit when the place changes, never while drawing.
+        didSet {
+            guard editing != oldValue else { return }
+            editingWhere = editing.flatMap { place in UiMark(page.nodes[place.node])?.place(line: place.line, endLine: place.endLine) }
+        }
+    }
+    /// Where the place being marked is: `new 42 to new 44`; nil for a whole node.
+    private(set) var editingWhere: String?
     var note = ""
     var loads: [String: Load] = [:]
 
@@ -31,6 +39,8 @@ final class DiffDocument {
     @ObservationIgnored private var readCache: [String: HunkRead] = [:]
     @ObservationIgnored private var treeCache: [String: [FileTreeRow]] = [:]
     @ObservationIgnored private var threadCache: [String: [Int: [String]]] = [:]
+    @ObservationIgnored private var problemCache: (drafts: [PageMarkDraft], problem: String?)?
+    @ObservationIgnored private var placeCache: [PageMarkDraft: String] = [:]
 
     init(plugin: String, pageID: String, page: UiPage) {
         self.plugin = plugin
@@ -45,6 +55,7 @@ final class DiffDocument {
         cacheRev = page.rev
         readCache = [:]
         treeCache = [:]
+        placeCache = [:]
         threadCache = [:]
     }
 
@@ -196,8 +207,24 @@ final class DiffDocument {
         model.toast = AppModel.Toast(text: marks.count - kept.count == 1 ? "A mark's place left the page." : "Some marks' places left the page.")
     }
 
-    /// A draft's place in words: its file and lines.
+    /// Why the drafts can't go yet, else nil: read by the kit when they change.
+    func problem(_ drafts: [PageMarkDraft]) -> String? {
+        if let held = problemCache, held.drafts == drafts { return held.problem }
+        let problem = PageMarks.problem(drafts)
+        problemCache = (drafts, problem)
+        return problem
+    }
+
+    /// A draft's place in words, its file and lines: read by the kit once a draft and revision.
     func place(_ draft: PageMarkDraft) -> String {
+        fresh()
+        if let held = placeCache[draft] { return held }
+        let words = readPlace(draft)
+        placeCache[draft] = words
+        return words
+    }
+
+    private func readPlace(_ draft: PageMarkDraft) -> String {
         let path = page.file(of: draft.node).flatMap { node($0)["path"].string }
         guard let mark = UiMark(page.nodes[draft.node]) else { return "\(path ?? draft.node) · Whole file" }
         return mark.words(key: draft.node, path: path, line: draft.line, endLine: draft.endLine)
@@ -295,7 +322,7 @@ struct UiDocumentView: View {
                             .padding(.horizontal, gutter).padding(.top, 8).padding(.bottom, 4)
                         case .lead(let key):
                             PhoneHeader(
-                                data: scope.page, header: scope.node(key), layout: scope.layout, plugin: scope.plugin, page: scope.pageID,
+                                data: scope.page, header: scope.node(key), plugin: scope.plugin, page: scope.pageID,
                                 query: Binding(
                                     get: { scope.filter.query },
                                     set: { query in
@@ -1040,7 +1067,7 @@ private struct Gutter: View {
                 digits.frame(maxHeight: .infinity, alignment: .top).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Mark \(mark.label(line.index))\(state.pin.map { ", mark \($0)" } ?? "")")
+            .accessibilityLabel("Mark \(line.label ?? "line \(line.index + 1)")\(state.pin.map { ", mark \($0)" } ?? "")")
             .accessibilityAddTraits(state.selected ? .isSelected : [])
             .accessibilityIdentifier("diff-line-\(hunk)-\(line.index)")
         } else {
@@ -1206,7 +1233,7 @@ private struct NoteComposer: View {
             HStack(alignment: .top, spacing: 10) {
                 NumberBadge(number: number)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(mark.place(line: place.line, endLine: place.endLine) ?? "The whole file")
+                    Text(doc.editingWhere ?? "The whole file")
                         .font(Quiet.Fonts.meta).foregroundStyle(Quiet.muted)
                     TextField("Note for the agent", text: $doc.note, axis: .vertical)
                         .lineLimit(1...6)
@@ -1259,7 +1286,7 @@ private struct MarksTray: View {
 
     var body: some View {
         let drafts = model.pageMarks(scope.plugin, scope.pageID)
-        let problem = PageMarks.problem(drafts.marks)
+        let problem = doc.problem(drafts.marks)
         let count = drafts.marks.count
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {

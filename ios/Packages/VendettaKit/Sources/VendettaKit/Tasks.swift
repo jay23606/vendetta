@@ -229,6 +229,12 @@ public struct TaskList: Equatable, Sendable {
         }
     }
 
+    /// The next moment the sections change on their own: the first deadline
+    /// to pass or snooze to end after `now`.
+    public func nextBoundary(after now: Date) -> Date? {
+        tasks.flatMap { [$0.deadline?.end, $0.snoozedUntil].compactMap { $0 } }.filter { $0 > now }.min()
+    }
+
     /// Open tasks filed under a project.
     public func count(in project: String) -> Int {
         tasks.filter { $0.projectIds.contains(project) && $0.status != .done && $0.status != .canceled }.count

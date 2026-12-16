@@ -291,7 +291,6 @@ extension MockSocket {
            }
         """)
 
-    /// A mark's labels: `new N`, or `old N` for a removed line.
     /// Where the part after a hunk starts numbering.
     private static func after(_ hunk: JSON, from: (old: Int, new: Int)) -> (old: Int, new: Int) {
         var at = (old: hunk["old_start"].int ?? from.old, new: hunk["new_start"].int ?? from.new)
@@ -302,6 +301,7 @@ extension MockSocket {
         return at
     }
 
+    /// A mark's labels: `new N`, or `old N` for a removed line.
     private static func labels(_ hunk: JSON, from: (old: Int, new: Int)) -> [JSON] {
         var old = hunk["old_start"].int ?? from.old
         var new = hunk["new_start"].int ?? from.new

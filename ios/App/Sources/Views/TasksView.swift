@@ -17,6 +17,8 @@ struct TasksView: View {
     /// Completed here this session, kept visible so they can be reopened.
     @State private var finished: [PersonalTask] = []
     @State private var sections: [TaskSection] = []
+    /// When a deadline passes or a snooze ends next, to read the sections again then.
+    @State private var boundary: Date?
 
     /// List or calendar, remembered.
     @AppStorage("tasksCalendar") private var calendar = false
@@ -60,7 +62,11 @@ struct TasksView: View {
         .onChange(of: model.tasks?.tasks.map(\.id), initial: true) { openNamedTask() }
         .onChange(of: model.tasks, initial: true) { readSections() }
         .onChange(of: finished) { readSections() }
-        .onAppear { readSections() }
+        .task(id: boundary) {
+            guard let boundary else { return }
+            try? await Task.sleep(for: .seconds(max(0, boundary.timeIntervalSinceNow) + 0.5))
+            if !Task.isCancelled { readSections() }
+        }
     }
 
     private func openNamedTask() {
@@ -117,10 +123,13 @@ struct TasksView: View {
     private func readSections() {
         guard var tasks = shown, tasks.available else {
             sections = []
+            boundary = nil
             return
         }
         tasks.tasks.removeAll { task in finished.contains { $0.id == task.id } }
-        sections = tasks.sections(byProject: project == nil, at: Date())
+        let now = Date()
+        sections = tasks.sections(byProject: project == nil, at: now)
+        boundary = tasks.nextBoundary(after: now)
     }
 
     @ViewBuilder

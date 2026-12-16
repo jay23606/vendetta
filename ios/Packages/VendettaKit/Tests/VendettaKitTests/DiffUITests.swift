@@ -29,7 +29,7 @@ final class DiffUITests: XCTestCase {
                 ["label": "Uncommitted", "count": 2, "on": ["page": "work-c1"]],
             ],
         ]
-        let options = UiSegment.options(node)
+        let options = UiRead(node).segments
         XCTAssertEqual(options.map(\.label), ["Branch vs main", "Commits", "Uncommitted"])
         XCTAssertEqual(options.map(\.item), [0, 1, 3], "each keeps its index")
         XCTAssertTrue(options[0].selected)
@@ -53,7 +53,7 @@ final class DiffUITests: XCTestCase {
                 ["label": "Revision 1", "on": ["page": "change-c1-r1"]],
             ],
         ]
-        let options = UiPickOption.options(node)
+        let options = UiRead(node).options
         XCTAssertEqual(options.map(\.label), ["Revision 3 · latest", "Revision 2", "Revision 1"])
         XCTAssertEqual(options.map(\.item), [0, 1, 4])
         XCTAssertTrue(options[0].selected)

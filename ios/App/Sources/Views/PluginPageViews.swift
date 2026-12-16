@@ -200,7 +200,7 @@ struct PluginPageScreen: View {
         // A phone's page of lanes has no header of its own: its buttons meant for a phone
         // (the Overview's Projects) sit in the bar, as icons where they have one.
         if let data, let header, !wide, layout.lanes != nil {
-            let keys = PhoneHeader.buttons(data, header.node, layout: layout)
+            let keys = PhoneHeader.buttons(data, header.node)
             if !keys.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     ForEach(keys, id: \.self) { key in
@@ -265,9 +265,10 @@ struct PluginPageScreen: View {
             if header["search"] == true {
                 SearchField(prompt: header["search_label"].string ?? "Search", query: filter.query)
             }
-            ForEach(data.keys(header, "trailing").filter { !layout.unshown.contains($0) }, id: \.self) { key in
+            // Every drawable button but a phone's alone, `back` included: the bar's way back.
+            ForEach(data.keys(header, "trailing"), id: \.self) { key in
                 let node = data.nodes[key] ?? .null
-                if node["kind"] == "button" {
+                if node["kind"] == "button", data.read(key).drawable, node["show"] != "narrow" {
                     UiButton(node: node, read: data.read(key), key: key, plugin: plugin, page: page, bar: true) {
                         filter.wrappedValue = filter.wrappedValue.adding($0)
                     }
@@ -283,24 +284,23 @@ struct PluginPageScreen: View {
 struct PhoneHeader: View {
     var data: UiPage
     var header: JSON
-    /// The page laid out at a phone's width.
-    var layout: UiLayout
     var plugin: String
     var page: String
     /// The page's query, where the header has a search field and the bar has none.
     var query: Binding<String>? = nil
 
     /// The header's trailing buttons meant for a phone: not the wide layout's alone, nor a way back.
-    static func buttons(_ data: UiPage, _ header: JSON, layout: UiLayout) -> [String] {
+    static func buttons(_ data: UiPage, _ header: JSON) -> [String] {
         data.keys(header, "trailing").filter { key in
-            data.nodes[key]?["kind"] == "button" && !layout.unshown.contains(key)
+            let node = data.nodes[key] ?? .null
+            return node["kind"] == "button" && data.read(key).drawable && node["show"] != "wide" && node["back"] != true
         }
     }
 
     var body: some View {
         let title = query == nil ? "" : (header["title"].string ?? data.title)
         let subtitle = header["subtitle"].string ?? ""
-        let buttons = Self.buttons(data, header, layout: layout)
+        let buttons = Self.buttons(data, header)
         let search = header["search"] == true ? query : nil
         if !title.isEmpty || !subtitle.isEmpty || !buttons.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
