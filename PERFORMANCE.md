@@ -126,6 +126,12 @@ The worker, scheduler, and plugins exit when a loop's `Heartbeat` stays quiet pa
 such a loop has a timeout below that limit, and a pass does a bounded amount of work: page large
 reads, cap batch sizes, and move slow calls to their own connection or thread.
 
+A socket timeout restarts on every byte, so a peer trickling one a second holds a call for good:
+a socket exchange ends by one deadline (`vendetta_protocol::bounded::Within`, which waits in
+`poll` and moves bytes without blocking). It costs one `poll` per read or write; on the bench
+(`--history 1100 --processes 1500 --claude-records 12 --counts`) per-call counts stayed equal
+and the worker 2.20 → 2.10% of a core idle, 7.55 → 6.80% with 5 running, within noise.
+
 A stop waits for the changes under way, never for a read (`reads_recent_scan`): the stop ends the
 read's connection, so its answer has no one to reach. A read the stop itself set off, such as the
 app's `people_overview` as its links dropped, held every worker restart about 10 s; a held stop
