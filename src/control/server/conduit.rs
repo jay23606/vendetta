@@ -4,7 +4,6 @@
 
 use anyhow::Result;
 use rustix::net::{SendFlags, send};
-use vendetta_base::poller::{EventFlags, Poller, WAKE};
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
@@ -20,6 +19,7 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
+use vendetta_base::poller::{EventFlags, Poller, WAKE};
 use vendetta_protocol::{Event, Frame};
 
 /// Events queued for one connection at most; past it, its reader gets one
@@ -189,7 +189,11 @@ impl Conduit {
         let out = &mut *out;
         loop {
             while out.sent < out.pending.len() {
-                match send(&out.stream, &out.pending[out.sent..], SendFlags::DONTWAIT | SendFlags::NOSIGNAL) {
+                match send(
+                    &out.stream,
+                    &out.pending[out.sent..],
+                    SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
+                ) {
                     Ok(sent) => out.sent += sent,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         return Flushed::Blocked;

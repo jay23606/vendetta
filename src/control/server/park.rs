@@ -3,7 +3,6 @@
 //! it is answered, one at a time, in order. The pool grows while every
 //! thread is busy, so a long call never holds up another connection.
 
-use vendetta_base::poller::{EventFlags, Poller, WAKE};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     os::fd::BorrowedFd,
@@ -11,6 +10,7 @@ use std::{
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
+use vendetta_base::poller::{EventFlags, Poller, WAKE};
 
 /// A parked connection's side of the bargain.
 pub(super) trait Connection: Send + 'static {
@@ -356,7 +356,11 @@ impl<C: Connection> Park<C> {
             return;
         }
         // Armed again, it reports a request already waiting.
-        if self.poller.modify(slot.connection.fd(), key, watched()).is_err() {
+        if self
+            .poller
+            .modify(slot.connection.fd(), key, watched())
+            .is_err()
+        {
             drop(parked);
             slot.connection.end();
             return;

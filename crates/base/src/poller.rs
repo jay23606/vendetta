@@ -23,13 +23,28 @@ impl Poller {
         Ok(Self { set, wake })
     }
 
-    pub fn add(&self, fd: impl std::os::fd::AsFd, key: u64, flags: EventFlags) -> std::io::Result<()> {
+    pub fn add(
+        &self,
+        fd: impl std::os::fd::AsFd,
+        key: u64,
+        flags: EventFlags,
+    ) -> std::io::Result<()> {
         Ok(epoll::add(&self.set, fd, EventData::new_u64(key), flags)?)
     }
 
     /// Arms `fd` again (after [`EventFlags::ONESHOT`]): it reports what is already ready.
-    pub fn modify(&self, fd: impl std::os::fd::AsFd, key: u64, flags: EventFlags) -> std::io::Result<()> {
-        Ok(epoll::modify(&self.set, fd, EventData::new_u64(key), flags)?)
+    pub fn modify(
+        &self,
+        fd: impl std::os::fd::AsFd,
+        key: u64,
+        flags: EventFlags,
+    ) -> std::io::Result<()> {
+        Ok(epoll::modify(
+            &self.set,
+            fd,
+            EventData::new_u64(key),
+            flags,
+        )?)
     }
 
     pub fn delete(&self, fd: impl std::os::fd::AsFd) {
@@ -47,7 +62,11 @@ impl Poller {
                 tv_nsec: 0,
             })
         });
-        let _ = epoll::wait(&self.set, rustix::buffer::spare_capacity(events), timeout.as_ref());
+        let _ = epoll::wait(
+            &self.set,
+            rustix::buffer::spare_capacity(events),
+            timeout.as_ref(),
+        );
         if events.iter().any(|event| event.data.u64() == WAKE) {
             let _ = rustix::io::read(&self.wake, &mut [0u8; 8]);
         }
