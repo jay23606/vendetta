@@ -368,6 +368,7 @@ final class AppModel {
             guard oldValue && !homeCovered else { return }
             showLateListing()
             if homeListing != listing { homeListing = listing }
+            if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
         }
     }
@@ -754,7 +755,12 @@ final class AppModel {
     /// The Overview's Needs you and Working counts, from the server's `lanes`
     /// frame: the home screen's bar shows these, as the Overview and the
     /// status Live Activity count them. Nil until a server sends them.
-    private(set) var lanes: HomeStatus.Lanes?
+    private(set) var lanes: HomeStatus.Lanes? {
+        didSet {
+            if !homeCovered && homeLanes != lanes { homeLanes = lanes }
+        }
+    }
+    private(set) var homeLanes: HomeStatus.Lanes?
     /// Settings' switch for the status activity, mirrored to the server.
     private(set) var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored private(set) var foreground = true
@@ -2515,6 +2521,7 @@ final class AppModel {
     /// feeds, not the state, so the home screen redraws only as one of them changes.
     var unreadChats: Int { listing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
     var homeUnreadChats: Int { homeListing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
+    var hasHomeUnreadChats: Bool { homeListing.topics.keys.contains { feed($0).homeMarkable } }
 
     /// Mark all as read: every chat with anything unread, teams and shared
     /// chats included, as `ChatState.readAll` lists them, in one `read`.

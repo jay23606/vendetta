@@ -12,9 +12,9 @@ struct TopicListView: View {
     /// The messages the search found, once typing paused.
     @State private var found = MessageResults()
     @AppStorage("homeTab") private var tab = HomeTab.chats
+    @State private var chatsScroll = ListScrollBox()
+    @State private var historyLoaded = false
     @State private var newAgent: NewAgentTarget?
-    /// Simple mode: projects showing all their chats, not only the newest.
-    @State private var expandedChats: Set<String> = []
     /// Making a sandbox project: an empty repository or a clone.
     @State private var newSandboxProject = false
     @State private var editingPins = false
@@ -28,16 +28,6 @@ struct TopicListView: View {
     @State private var choosingManager = false
     /// Chats to take out of their teams, waiting for the owner to confirm ending a team.
     @State private var releasing: [String]?
-    /// Collapsed project names, one per line, remembered across launches.
-    @AppStorage("collapsedProjects") private var collapsedRaw = ""
-    /// Managers whose teams are folded, one per line, remembered across launches.
-    @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
-    /// Chats a project shows here before "See all"; 0 shows them all.
-    @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
-    /// The width a project's label has, the same for every project, measured.
-    @State private var labelRoom: CGFloat = 0
-    /// Label widths are measured at the default text size and scaled.
-    @ScaledMetric(relativeTo: .subheadline) private var labelScale: CGFloat = 1
     static let projectLimitKey = "projectLimit"
     static let projectLimits = [1, 2, 3, 5, 8, 10, 15, 20, 0]
 
@@ -62,48 +52,37 @@ struct TopicListView: View {
     }
 
     /// Chats or History, as the home screen shows them.
+    /// Chats and History kept alive once visited so switching tabs never tears down or
+    /// rebuilds either list.
     @ViewBuilder private var lists: some View {
-        Group {
-            // Simple has one home: chats by project, no History.
-            switch model.simple ? .chats : tab {
-            case .chats:
-                List {
-                    Group {
-                        if model.simple {
-                            simpleRows
-                        } else {
-                            HomeTabs(tab: $tab, command: model.listing.transcription ? { model.enterCommand() } : nil)
-                            rows
-                        }
-                    }
-                    .quietListRows()
-                }
-                .listStyle(.plain)
-                .quietListSurface()
-                // The board gives each project its colour; read it when one shown has none.
-                .task(id: "\(model.link == .online)|\(colorProjects)") { await model.readColors(for: colorProjects) }
-                // Project headers sit right on their chats, with no gap between projects.
-                .listSectionSpacing(0)
-                .environment(\.defaultMinListHeaderHeight, 0)
-                .environment(\.defaultMinListRowHeight, 0)  // The tabs row is as tall as its switch.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if selecting {
-                        SelectionBar(
-                            selected: chosen,
-                            newManager: {
-                                let members = chosen.map(\.id)
-                                newAgent = .init(project: chosen.first.map(model.listing.projectName), manager: true, members: members)
-                            },
-                            addToManager: { choosingManager = true },
-                            remove: { release(chosen.filter { $0.manager || !$0.managers.isEmpty }) },
-                            delete: { deletingChosen = chosen.map { .chat($0.id, title: $0.title) } },
-                            read: model.hasUnread(chats: chosen.map(\.id))
-                                ? { if model.markRead(chats: chosen.map(\.id)) > 0 { withAnimation(.quietMotion) { selecting = false } } } : nil)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-            case .history: HistoryList(query: query, tab: $tab)
+        let active: HomeTab = model.simple ? .chats : tab
+        ChatsTabView(
+            query: query,
+            scope: scope,
+            found: found,
+            selecting: selecting,
+            selected: selected,
+            simple: model.simple,
+            tab: $tab,
+            selectedBinding: $selected,
+            newAgent: $newAgent,
+            stopping: $stopping,
+            resuming: $resuming,
+            newSandboxProject: $newSandboxProject,
+            scrollBox: chatsScroll,
+            release: release,
+            deleteChosen: { deletingChosen = $0 },
+            addToManager: { choosingManager = true },
+            cancelSelecting: { withAnimation(.quietMotion) { selecting = false } }
+        )
+        .equatable()
+        .overlay {
+            if !model.simple && active == .history {
+                HistoryList(query: query, tab: $tab, loaded: $historyLoaded)
             }
+        }
+        .onChange(of: active, initial: true) { _, chosen in
+            chatsScroll.hidden = chosen != .chats
         }
     }
 
@@ -214,9 +193,132 @@ struct TopicListView: View {
         }
     }
 
-    /// The projects the list shows, which want their colours.
+    /// The chosen chats still listed, in the order chosen.
+    private var chosen: [Topic] {
+        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
+    }
+
+    /// The managers releasing dismisses: those in no team. One in a team
+    /// leaves it instead, keeping its own.
+    private func dismissing(_ topics: [Topic]) -> [Topic] {
+        topics.filter { $0.manager && $0.managers.isEmpty }
+    }
+
+    private var releaseTitle: String {
+        let names = dismissing((releasing ?? []).compactMap { model.listing.topics[$0] }).map(\.title)
+        return names.count == 1 ? "Stop managing \(names[0])'s team?" : "Stop managing \(names.count) teams?"
+    }
+
+    private var releaseMessage: String {
+        let topics = (releasing ?? []).compactMap { model.listing.topics[$0] }
+        let managers = dismissing(topics)
+        let members = topics.count - managers.count
+        var text = managers.count == 1
+            ? "Its members keep running, each on its own. Vendetta tells \(managers[0].title)."
+            : "Their members keep running, each on its own. Vendetta tells the managers."
+        if members > 0 {
+            text += members == 1
+                ? " The chosen member leaves every team it is in, keeping any of its own."
+                : " The chosen members leave every team they are in, keeping any of their own."
+        }
+        return text
+    }
+
+    /// Takes the chosen members out of their teams; ending a manager's team asks first.
+    private func release(_ topics: [Topic]) {
+        guard !topics.isEmpty else { return }
+        if !dismissing(topics).isEmpty {
+            releasing = topics.map(\.id)
+        } else {
+            Task {
+                if await model.release(topics.map(\.id)) { withAnimation(.quietMotion) { selecting = false } }
+            }
+        }
+    }
+
+    /// Messages are searched on the chat list only.
+    private var messageSearch: MessageSearch {
+        MessageSearch(query: query, scope: tab == .chats ? scope : .titles)
+    }
+}
+
+/// The `Chats` list extracted into its own `Equatable` view so switching tabs
+/// in `TopicListView` never re-evaluates `rows` or rebuilds chat rows.
+private struct ChatsTabView: View, Equatable {
+    @Environment(AppModel.self) private var model
+    var query: String
+    var scope: SearchScope
+    var found: MessageResults
+    var selecting: Bool
+    var selected: [String]
+    var simple: Bool
+    @Binding var tab: HomeTab
+    @Binding var selectedBinding: [String]
+    @Binding var newAgent: TopicListView.NewAgentTarget?
+    @Binding var stopping: Topic?
+    @Binding var resuming: HistoryEntry?
+    @Binding var newSandboxProject: Bool
+    var scrollBox: ListScrollBox
+    var release: ([Topic]) -> Void
+    var deleteChosen: ([AgentDeletion]) -> Void
+    var addToManager: () -> Void
+    var cancelSelecting: () -> Void
+
+    @State private var expandedChats: Set<String> = []
+    @AppStorage("collapsedProjects") private var collapsedRaw = ""
+    @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
+    @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
+    @State private var labelRoom: CGFloat = 0
+    @ScaledMetric(relativeTo: .subheadline) private var labelScale: CGFloat = 1
+
+    static func == (lhs: ChatsTabView, rhs: ChatsTabView) -> Bool {
+        lhs.query == rhs.query && lhs.scope == rhs.scope && lhs.found == rhs.found
+            && lhs.selecting == rhs.selecting && lhs.selected == rhs.selected && lhs.simple == rhs.simple
+    }
+
+    var body: some View {
+        List {
+            Group {
+                if simple {
+                    simpleRows
+                } else {
+                    HomeTabs(tab: $tab, command: model.homeListing.transcription ? { model.enterCommand() } : nil)
+                        .background { ListScrollAttach(box: scrollBox) }
+                    rows
+                }
+            }
+            .quietListRows()
+        }
+        .listStyle(.plain)
+        .quietListSurface()
+        .task(id: "\(model.link == .online)|\(colorProjects)") { await model.readColors(for: colorProjects) }
+        .listSectionSpacing(0)
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .environment(\.defaultMinListRowHeight, 0)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if selecting {
+                SelectionBar(
+                    selected: chosen,
+                    newManager: {
+                        let members = chosen.map(\.id)
+                        newAgent = .init(project: chosen.first.map(model.listing.projectName), manager: true, members: members)
+                    },
+                    addToManager: addToManager,
+                    remove: { release(chosen.filter { $0.manager || !$0.managers.isEmpty }) },
+                    delete: { deleteChosen(chosen.map { .chat($0.id, title: $0.title) }) },
+                    read: model.hasUnread(chats: chosen.map(\.id))
+                        ? { if model.markRead(chats: chosen.map(\.id)) > 0 { cancelSelecting() } } : nil)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    private var chosen: [Topic] {
+        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
+    }
+
     private var colorProjects: [String] {
-        Array(Set(model.listing.topics.values.filter { !$0.master }.map(model.listing.projectName))).sorted()
+        Array(Set(model.homeListing.topics.values.filter { !$0.master }.map(model.homeListing.projectName))).sorted()
     }
 
     @ViewBuilder
@@ -236,7 +338,7 @@ struct TopicListView: View {
         if searching && scope.findsMessages && !found.hits.isEmpty {
             Section("Messages") {
                 ForEach(found.hits) { hit in
-                    RouteLink(route: .topic(hit.topic)) {
+                    RouteLink(route: .topic(hit.topic), button: true) {
                         SearchHitRow(hit: hit, query: found.query)
                     }
                 }
@@ -245,7 +347,7 @@ struct TopicListView: View {
         if titles {
             if let master = tree.master {
                 RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                    TopicRow(topic: master, title: "Master", icon: "crown.fill")
+                    TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
                 }
                 // Never in a team: while choosing agents it is only shown.
                 .disabled(selecting)
@@ -420,7 +522,7 @@ struct TopicListView: View {
         let sections = SimpleHome.sections(tree, activity: listing.lastActive)
         if let master = tree.master {
             RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                TopicRow(topic: master, title: "Master", icon: "crown.fill")
+                TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
             }
             .listRowInsets(TopicRow.insets)
             .accessibilityIdentifier("topic-master")
@@ -509,61 +611,17 @@ struct TopicListView: View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
                 Haptics.select()
-                if let index = selected.firstIndex(of: topic.id) { selected.remove(at: index) } else { selected.append(topic.id) }
+                if let index = selectedBinding.firstIndex(of: topic.id) {
+                    selectedBinding.remove(at: index)
+                } else {
+                    selectedBinding.append(topic.id)
+                }
             }
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
             pinned: row?.pinned == true, siblings: siblings
         ) { stopping = $0 }
-    }
-
-    /// The chosen chats still listed, in the order chosen.
-    private var chosen: [Topic] {
-        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
-    }
-
-    /// The managers releasing dismisses: those in no team. One in a team
-    /// leaves it instead, keeping its own.
-    private func dismissing(_ topics: [Topic]) -> [Topic] {
-        topics.filter { $0.manager && $0.managers.isEmpty }
-    }
-
-    private var releaseTitle: String {
-        let names = dismissing((releasing ?? []).compactMap { model.listing.topics[$0] }).map(\.title)
-        return names.count == 1 ? "Stop managing \(names[0])'s team?" : "Stop managing \(names.count) teams?"
-    }
-
-    private var releaseMessage: String {
-        let topics = (releasing ?? []).compactMap { model.listing.topics[$0] }
-        let managers = dismissing(topics)
-        let members = topics.count - managers.count
-        var text = managers.count == 1
-            ? "Its members keep running, each on its own. Vendetta tells \(managers[0].title)."
-            : "Their members keep running, each on its own. Vendetta tells the managers."
-        if members > 0 {
-            text += members == 1
-                ? " The chosen member leaves every team it is in, keeping any of its own."
-                : " The chosen members leave every team they are in, keeping any of their own."
-        }
-        return text
-    }
-
-    /// Takes the chosen members out of their teams; ending a manager's team asks first.
-    private func release(_ topics: [Topic]) {
-        guard !topics.isEmpty else { return }
-        if !dismissing(topics).isEmpty {
-            releasing = topics.map(\.id)
-        } else {
-            Task {
-                if await model.release(topics.map(\.id)) { withAnimation(.quietMotion) { selecting = false } }
-            }
-        }
-    }
-
-    /// Messages are searched on the chat list only.
-    private var messageSearch: MessageSearch {
-        MessageSearch(query: query, scope: tab == .chats ? scope : .titles)
     }
 
     private var collapsed: Set<String> {
@@ -706,7 +764,7 @@ struct TopicListChrome: ViewModifier {
     /// right, and the padding of the glass behind each side on iOS 26.
     private var titleRoom: CGFloat {
         var buttons: CGFloat = selecting ? button * 1.8 : model.simple ? button : model.homeListing.transcription ? button * 2 : button
-        if !selecting && model.homeUnreadChats > 0 { buttons += button }
+        if !selecting && model.hasHomeUnreadChats { buttons += button }
         return width - 32 - buttons - 56
     }
 
@@ -751,8 +809,8 @@ struct TopicListChrome: ViewModifier {
             // as read asks there, where there is room for its question.
             if markAllConfirming && !selecting {
                 leading { MarkAllReadConfirm(confirming: $markAllConfirming) }
-            } else if HomeStatus.shows(model) {
-                leading { HomeStatus(room: titleRoom) }
+            } else {
+                leading { HomeLeadingStatus(room: titleRoom) }
             }
             if selecting {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -764,7 +822,7 @@ struct TopicListChrome: ViewModifier {
                     .accessibilityIdentifier("select-done")
                 }
             } else {
-                if model.homeUnreadChats > 0 {
+                if model.hasHomeUnreadChats {
                     ToolbarItem(placement: .topBarTrailing) { MarkAllReadButton(confirming: $markAllConfirming) }
                 }
                 items(listing)
@@ -779,7 +837,7 @@ struct TopicListChrome: ViewModifier {
             guard !Task.isCancelled else { return }
             withAnimation(.quietMotion) { markAllConfirming = false }
         }
-        .onChange(of: model.homeUnreadChats == 0 || selecting) { _, gone in
+        .onChange(of: !model.hasHomeUnreadChats || selecting) { _, gone in
             if gone { markAllConfirming = false }
         }
         // Agents moving animate; typing filters at once.
@@ -794,6 +852,17 @@ struct TopicListChrome: ViewModifier {
             ToolbarItem(placement: .topBarLeading, content: content).sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .topBarLeading, content: content)
+        }
+    }
+
+    private struct HomeLeadingStatus: View {
+        @Environment(AppModel.self) private var model
+        var room: CGFloat
+
+        var body: some View {
+            if HomeStatus.shows(model) {
+                HomeStatus(room: room)
+            }
         }
     }
 
@@ -984,7 +1053,7 @@ struct ChatListRow: View {
     var stop: (Topic) -> Void
 
     var body: some View {
-        let row = TopicRow(topic: topic, title: title, depth: depth)
+        let row = TopicRow(topic: topic, title: title, depth: depth).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
@@ -2329,7 +2398,10 @@ struct HeaderCount: View {
 /// cut with "…"; and at the end its unread count, a bell when muted, and its harness and host
 /// as icons. Its menu and its chat hold the rest. While a row is dragged, every row is its
 /// avatar and title alone, smaller, so more of the list fits.
-struct TopicRow: View {
+struct TopicRow: View, Equatable {
+    static func == (lhs: TopicRow, rhs: TopicRow) -> Bool {
+        lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.icon == rhs.icon && lhs.depth == rhs.depth
+    }
     @Environment(AppModel.self) private var model
     var topic: Topic
     var title: String
@@ -2612,7 +2684,7 @@ struct OpensManagers: ViewModifier {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(managers.count == 1 ? "Opens its manager's chat" : "Opens one of its managers' chats")
                 .accessibilityIdentifier("team-tag-managers")
-                .modifier(ManagerChoice(managers: managers, choosing: $choosing))
+                .modifier(OptionalManagerChoice(hasHost: modals != nil, managers: managers, choosing: $choosing))
         }
     }
 
@@ -2620,10 +2692,24 @@ struct OpensManagers: ViewModifier {
         Haptics.select()
         if managers.count == 1 {
             model.push(.topic(managers[0].id))
-        } else if targets != nil, let modals {
+        } else if let modals {
             modals.dialog = .openManagers(managers)
         } else {
             choosing = true
+        }
+    }
+}
+
+private struct OptionalManagerChoice: ViewModifier {
+    var hasHost: Bool
+    var managers: [Topic]
+    @Binding var choosing: Bool
+
+    func body(content: Content) -> some View {
+        if hasHost {
+            content
+        } else {
+            content.modifier(ManagerChoice(managers: managers, choosing: $choosing))
         }
     }
 }
