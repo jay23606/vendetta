@@ -7,6 +7,7 @@ import os
 /// its list, scroll, and window are its own, never the last chat's.
 struct ChatView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     let topic: String?
     @State private var replyTo: Message?
     /// A Progress item replied to instead of a message: one reference at a time.
@@ -806,7 +807,7 @@ struct ChatView: View {
         return ChatBubble.Row(
             message: message, quote: look.targets[message.id], day: look.day, first: look.first, last: look.last,
             collapsed: look.collapsed.contains(message.id), active: message.id == look.latest && look.running,
-            hidesToolCalls: !showToolCalls, sender: sender, replies: look.replies, names: names(message))
+            hidesToolCalls: !showToolCalls, dark: colorScheme == .dark, sender: sender, replies: look.replies, names: names(message))
     }
 
     /// What the rows UIKit draws do, as `MessageRow` does.

@@ -53,7 +53,8 @@ enum Quiet {
     static let limit = dynamic(0xb4531b, 0xf59a62)
 
     /// Thinking's purple: the board's violet (colour 8), as thinking was purple before the quiet look.
-    static let thinking = project(8)
+    static let thinkingUI = projectUI(8)
+    static let thinking = Color(uiColor: thinkingUI)
 
     static func tone(_ state: AgentState) -> Color {
         switch state {
@@ -1069,11 +1070,15 @@ struct QuietDockIcon: View {
 
 extension Quiet {
     /// A board colour index (0 to 11) as the board draws it, in either mode.
-    static func project(_ index: UInt32) -> Color {
-        Color(UIColor { trait in
+    static func projectUI(_ index: UInt32) -> UIColor {
+        UIColor { trait in
             let rgb = ProjectColor.rgb(index, dark: trait.userInterfaceStyle == .dark)
             return UIColor(rgb: UInt32(rgb.r) << 16 | UInt32(rgb.g) << 8 | UInt32(rgb.b))
-        })
+        }
+    }
+
+    static func project(_ index: UInt32) -> Color {
+        Color(uiColor: projectUI(index))
     }
 
     /// The ground of a project's or manager's tile: its colour at 8% over the

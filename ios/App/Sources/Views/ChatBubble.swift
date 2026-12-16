@@ -23,6 +23,8 @@ enum ChatBubble {
         /// Its text collapsed, a card sent in the owner's place opened, or its thinking opened.
         let collapsed: Bool
         let hidesToolCalls: Bool
+        /// Drawn in dark mode (`Color.app`, tinted symbol images, highlighted code).
+        let dark: Bool
         /// The chat that sent a card in the owner's place, when it is listed: its name opens it.
         let sender: String?
         /// A plan's items still in the chat's current plan: they take a reply.
@@ -34,7 +36,7 @@ enum ChatBubble {
         /// approvals, Progress cards, thinking, the working turn, and the like.
         init?(
             message: Message, quote: Message?, day: Date?, first: Bool, last: Bool, collapsed: Bool, active: Bool,
-            hidesToolCalls: Bool, sender: String?, replies: Set<String> = [], names: [String: String] = [:]
+            hidesToolCalls: Bool, dark: Bool = false, sender: String?, replies: Set<String> = [], names: [String: String] = [:]
         ) {
             guard message.kind == .text, message.blobs.isEmpty, message.marks?.isEmpty ?? true,
                 message.pageMarks?.isEmpty ?? true, message.note == nil,
@@ -70,6 +72,7 @@ enum ChatBubble {
             self.last = last
             self.collapsed = collapsed
             self.hidesToolCalls = hidesToolCalls
+            self.dark = dark
             self.sender = message.origin != nil ? sender : nil
             self.replies = message.format == .progressCard ? replies : []
             self.names = message.format == .progressCard ? names : [:]
@@ -200,14 +203,14 @@ enum ChatBubble {
         return cache
     }()
 
-    /// A row's content as it draws now, in this text size and accent.
+    /// A row's content as it draws now, in this text size, scheme, and accent.
     @MainActor static func content(_ row: Row) -> Content {
         let size = UIApplication.shared.preferredContentSizeCategory.rawValue
         let message = row.message
         let key = """
             \(message.id)|\(message.revision)|\(message.text.hashValue)|\(row.collapsed)|\(row.hidesToolCalls)|\(row.last)|\
-            \(message.delivery?.rawValue ?? "")|\(message.edited ?? 0)|\(row.quote ?? "")|\(row.sender ?? "")|\(row.replies.sorted())|\(row.names.sorted { $0.key < $1.key }.map(\.value))|\(size)|\
-            \(UIColor(Color.app).hexKey)
+            \(message.delivery?.rawValue ?? "")|\(message.edited ?? 0)|\(row.quote ?? "")|\(row.sender ?? "")|\(row.replies.sorted())|\(row.names.sorted { $0.key < $1.key }.map(\.value))|\(size)|\(row.dark)|\
+            \(uiColor(Color.app, dark: row.dark).hexKey)
             """ as NSString
         if let hit = contents.object(forKey: key) { return hit }
         let content = make(row)
@@ -215,23 +218,44 @@ enum ChatBubble {
         return content
     }
 
+    /// UIKit's `NSKernAttributeName` for Apple and `isim`.
+    private static let kern: NSAttributedString.Key = {
+        #if !(targetEnvironment(simulator) && arch(x86_64))
+            .kern
+        #else
+            NSAttributedString.Key("NSKern")
+        #endif
+    }()
+
+    @MainActor private static func uiColor(_ color: Color, dark: Bool) -> UIColor {
+        var env = EnvironmentValues()
+        env.colorScheme = dark ? .dark : .light
+        let resolved = color.resolve(in: env)
+        return UIColor(red: CGFloat(resolved.red), green: CGFloat(resolved.green), blue: CGFloat(resolved.blue), alpha: CGFloat(resolved.opacity))
+    }
+
+    @MainActor private static func traits(dark: Bool) -> UITraitCollection {
+        UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+    }
+
     @MainActor private static func make(_ row: Row) -> Content {
         let message = row.message
+        let dark = row.dark
         let quote = row.quote.map {
             NSAttributedString(string: $0, attributes: [
                 .font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: Quiet.mutedUI,
             ])
         }
-        let footer = row.last ? footer(message) : nil
+        let footer = row.last ? footer(message, dark: dark) : nil
         if let origin = row.origin {
-            let parts = message.format == .markdown ? markdown(row, limit: nil) : [.text(rich(linked(message.text, message), ink: row.ink), top: 0)]
-            return Content(quote: quote, label: label(origin, sender: row.sender), parts: parts, more: nil, footer: footer)
+            let parts = message.format == .markdown ? markdown(row, limit: nil) : [.text(rich(linked(message.text, message), ink: row.ink, dark: dark), top: 0)]
+            return Content(quote: quote, label: label(origin, sender: row.sender, dark: dark), parts: parts, more: nil, footer: footer)
         }
         if row.thinking {
-            let kicker = NSMutableAttributedString(attributedString: symbol("brain", kickerFont, thinkingUI))
+            let kicker = NSMutableAttributedString(attributedString: symbol("brain", kickerFont, thinkingUI, dark: dark))
             kicker.append(NSAttributedString(string: " Thinking", attributes: [.font: kickerFont, .foregroundColor: thinkingUI]))
             let text = RichText.uiKit(
-                RenderedMarkdown.inline(message.text), font: TextFont(style: .callout), color: Quiet.mutedUI, link: UIColor(Color.app),
+                RenderedMarkdown.inline(message.text), font: TextFont(style: .callout), color: Quiet.mutedUI, link: uiColor(Color.app, dark: dark),
                 underline: false)
             return Content(quote: quote, label: nil, parts: [.kicker(kicker), .lines(text, row.collapsed ? 0 : 3)], more: nil, footer: footer)
         }
@@ -242,7 +266,7 @@ enum ChatBubble {
                 quote: quote, label: nil, parts: [heading(progress.summary.done, progress.summary.total), .plan(plan(progress, row))],
                 more: nil, footer: footer)
         case .progressUpdate:
-            return Content(quote: quote, label: nil, parts: changes(message.progressUpdate!), more: nil, footer: footer)
+            return Content(quote: quote, label: nil, parts: changes(message.progressUpdate!, dark: dark), more: nil, footer: footer)
         case .markdown:
             return Content(quote: quote, label: nil, parts: markdown(row, limit: MessageContent.excerpt), more: nil, footer: footer)
         case .progress:
@@ -250,17 +274,17 @@ enum ChatBubble {
             if !message.text.isEmpty { parts += markdown(row, limit: MessageContent.progressExcerpt, tail: true, dim: true) }
             return Content(quote: quote, label: nil, parts: parts, more: nil, footer: footer)
         case .styled:
-            return Content(quote: quote, label: nil, parts: long(message.text, row) { rich(styled($0, bold: message.bold), ink: row.ink) }, more: nil, footer: footer)
+            return Content(quote: quote, label: nil, parts: long(message.text, row) { rich(styled($0, bold: message.bold), ink: row.ink, dark: dark) }, more: nil, footer: footer)
         default:
-            return Content(quote: quote, label: nil, parts: long(message.text, row) { rich(linked($0, message), ink: row.ink) }, more: nil, footer: footer)
+            return Content(quote: quote, label: nil, parts: long(message.text, row) { rich(linked($0, message), ink: row.ink, dark: dark) }, more: nil, footer: footer)
         }
     }
 
     /// As `RichText` draws it, in a row's ink; a secondary text at 60%.
-    @MainActor private static func rich(_ value: AttributedString, _ font: TextFont = .body, secondary: Bool = false, ink: UIColor)
+    @MainActor private static func rich(_ value: AttributedString, _ font: TextFont = .body, secondary: Bool = false, ink: UIColor, dark: Bool)
         -> NSAttributedString
     {
-        RichText.uiKit(value, font: font, color: secondary ? ink.withAlphaComponent(0.6) : ink, link: UIColor(Color.app), underline: false)
+        RichText.uiKit(value, font: font, color: secondary ? ink.withAlphaComponent(0.6) : ink, link: uiColor(Color.app, dark: dark), underline: false)
     }
 
     private static func linked(_ text: String, _ message: Message) -> AttributedString {
@@ -279,7 +303,7 @@ enum ChatBubble {
             if run.count > 1 || run[0].isTool {
                 parts.append(.tools(run.compactMap { block in
                     guard case .tool(let name, let detail) = block.kind else { return nil }
-                    return toolLine(name, detail)
+                    return toolLine(name, detail, dark: row.dark)
                 }))
                 continue
             }
@@ -287,24 +311,24 @@ enum ChatBubble {
             case .heading(let level, let text):
                 let font = level == 1 ? TextFont(style: .title3, bold: true)
                     : level == 2 ? TextFont(style: .headline) : TextFont(style: .subheadline, bold: true)
-                parts.append(.text(rich(text, font, ink: row.ink), top: 2))
+                parts.append(.text(rich(text, font, ink: row.ink, dark: row.dark), top: 2))
             case .paragraph(let text):
-                parts.append(.text(rich(text, ink: row.ink), top: 0))
+                parts.append(.text(rich(text, ink: row.ink, dark: row.dark), top: 0))
             case .quote(let text):
-                parts.append(.quote(rich(text, dim ? TextFont(style: .callout, italic: true) : .body, secondary: true, ink: row.ink)))
+                parts.append(.quote(rich(text, dim ? TextFont(style: .callout, italic: true) : .body, secondary: true, ink: row.ink, dark: row.dark)))
             case .list(let items):
-                parts.append(.list(items.map { item in (marker(item), CGFloat(item.depth) * 16, rich(item.text, ink: row.ink)) }))
+                parts.append(.list(items.map { item in (marker(item, dark: row.dark), CGFloat(item.depth) * 16, rich(item.text, ink: row.ink, dark: row.dark)) }))
             case .code(let language, let code, let highlighted):
                 let caption = UIFont.preferredFont(forTextStyle: .caption1)
                 parts.append(.code(
                     language: NSAttributedString(string: language ?? "code", attributes: [
                         .font: UIFont.monospacedSystemFont(ofSize: caption.pointSize, weight: .regular), .foregroundColor: UIColor.secondaryLabel,
                     ]),
-                    code: monospaced(highlighted), raw: code))
+                    code: monospaced(highlighted, dark: row.dark), raw: code))
             case .table(let header, let rows):
                 let footnote = UIFont.preferredFont(forTextStyle: .footnote)
                 func cells(_ cells: [AttributedString], bold: Bool) -> [NSAttributedString] {
-                    cells.map { rich($0, TextFont(style: .footnote, bold: bold), ink: row.ink) }
+                    cells.map { rich($0, TextFont(style: .footnote, bold: bold), ink: row.ink, dark: row.dark) }
                 }
                 _ = footnote
                 parts.append(.table([cells(header, bold: true)] + rows.map { cells($0, bold: false) }))
@@ -328,22 +352,24 @@ enum ChatBubble {
     }
 
     /// Highlighted code in the footnote's monospaced face, its colors as UIKit's.
-    @MainActor private static func monospaced(_ value: AttributedString) -> NSAttributedString {
+    @MainActor private static func monospaced(_ value: AttributedString, dark: Bool) -> NSAttributedString {
         let footnote = UIFont.preferredFont(forTextStyle: .footnote)
         let font = UIFont.monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular)
         let result = NSMutableAttributedString()
         for run in value.runs {
-            let color = run.foregroundColor.map { UIColor($0) } ?? Quiet.inkUI
+            let color = run.foregroundColor.map { uiColor($0, dark: dark) } ?? Quiet.inkUI
             result.append(NSAttributedString(string: String(value[run.range].characters), attributes: [.font: font, .foregroundColor: color]))
         }
         return result
     }
 
-    @MainActor private static func marker(_ item: RenderedMarkdown.Item) -> NSAttributedString {
+    @MainActor private static func marker(_ item: RenderedMarkdown.Item, dark: Bool) -> NSAttributedString {
         let body = TextFont.body.uiKit
         if let checked = item.checked {
+            let tint = UIColor.systemGreen.resolvedColor(with: traits(dark: dark))
+            let secondary = UIColor.secondaryLabel.resolvedColor(with: traits(dark: dark))
             let image = UIImage(systemName: checked ? "checkmark.square.fill" : "square", withConfiguration: UIImage.SymbolConfiguration(font: body))?
-                .withTintColor(checked ? .systemGreen : .secondaryLabel, renderingMode: .alwaysOriginal)
+                .withTintColor(checked ? tint : secondary, renderingMode: .alwaysOriginal)
             return NSAttributedString(attachment: NSTextAttachment(image: image ?? UIImage()))
         }
         let mono = UIFont.monospacedDigitSystemFont(ofSize: body.pointSize, weight: .regular)
@@ -351,9 +377,10 @@ enum ChatBubble {
     }
 
     /// An SF Symbol in a line of text, centered on its capitals.
-    @MainActor private static func symbol(_ name: String, _ font: UIFont, _ color: UIColor, width: CGFloat? = nil) -> NSAttributedString {
+    @MainActor private static func symbol(_ name: String, _ font: UIFont, _ color: UIColor, width: CGFloat? = nil, dark: Bool = false) -> NSAttributedString {
+        let resolved = color.resolvedColor(with: traits(dark: dark))
         guard let image = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(font: font))?
-            .withTintColor(color, renderingMode: .alwaysOriginal)
+            .withTintColor(resolved, renderingMode: .alwaysOriginal)
         else { return NSAttributedString() }
         let attachment = NSTextAttachment(image: image)
         let side = width ?? image.size.width
@@ -361,11 +388,11 @@ enum ChatBubble {
         return NSAttributedString(attachment: attachment)
     }
 
-    @MainActor private static func toolLine(_ name: String, _ detail: String?) -> NSAttributedString {
+    @MainActor private static func toolLine(_ name: String, _ detail: String?, dark: Bool) -> NSAttributedString {
         let callout = UIFont.preferredFont(forTextStyle: .callout)
         let line = NSMutableAttributedString(attributedString: symbol(
-            ToolIcon.symbol(ToolCalls.kind(name)), .systemFont(ofSize: 11, weight: .medium), Quiet.mutedUI, width: ToolIcon.side))
-        line.append(NSAttributedString(string: " ", attributes: [.font: callout, .kern: 2]))
+            ToolIcon.symbol(ToolCalls.kind(name)), .systemFont(ofSize: 11, weight: .medium), Quiet.mutedUI, width: ToolIcon.side, dark: dark))
+        line.append(NSAttributedString(string: " ", attributes: [.font: callout, kern: 2]))
         line.append(NSAttributedString(string: name, attributes: [
             .font: UIFont.systemFont(ofSize: callout.pointSize, weight: .medium), .foregroundColor: Quiet.inkUI,
         ]))
@@ -381,7 +408,7 @@ enum ChatBubble {
     /// `ProgressHeading`: the word, 6 points, then the figures.
     @MainActor private static func heading(_ done: UInt32, _ total: UInt32) -> Part {
         let heading = NSMutableAttributedString(string: "Progress", attributes: [.font: kickerFont, .foregroundColor: Quiet.mutedUI])
-        heading.addAttribute(.kern, value: 6, range: NSRange(location: heading.length - 1, length: 1))
+        heading.addAttribute(kern, value: 6, range: NSRange(location: heading.length - 1, length: 1))
         heading.append(NSAttributedString(string: "\(done)/\(total)", attributes: [.font: timeFont, .foregroundColor: Quiet.mutedUI]))
         return .kicker(heading)
     }
@@ -418,8 +445,8 @@ enum ChatBubble {
     @MainActor private static func links(_ item: WireProgressItem, _ row: Row) -> [StepLink] {
         func title(_ icon: String, _ words: String) -> NSAttributedString {
             let footnote = UIFont.preferredFont(forTextStyle: .footnote)
-            let line = NSMutableAttributedString(attributedString: symbol(icon, .preferredFont(forTextStyle: .caption2), Quiet.mutedUI))
-            line.append(NSAttributedString(string: " ", attributes: [.font: footnote, .kern: 4 - (" " as NSString).size(withAttributes: [.font: footnote]).width]))
+            let line = NSMutableAttributedString(attributedString: symbol(icon, .preferredFont(forTextStyle: .caption2), Quiet.mutedUI, dark: row.dark))
+            line.append(NSAttributedString(string: " ", attributes: [.font: footnote, kern: 4 - (" " as NSString).size(withAttributes: [.font: footnote]).width]))
             line.append(NSAttributedString(string: words, attributes: [.font: footnote, .foregroundColor: Quiet.mutedUI]))
             return line
         }
@@ -437,7 +464,7 @@ enum ChatBubble {
     }
 
     /// A Progress update as `ProgressUpdateLine` draws it: its count, then each change.
-    @MainActor private static func changes(_ update: WireProgressUpdate) -> [Part] {
+    @MainActor private static func changes(_ update: WireProgressUpdate, dark: Bool) -> [Part] {
         let caption = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
         let subheadline = UIFont.preferredFont(forTextStyle: .subheadline)
         let lines = update.changes.map { change -> (mark: NSAttributedString, text: NSAttributedString) in
@@ -453,20 +480,20 @@ enum ChatBubble {
             let gone = change.kind == .removed || change.kind == .abandoned
             var attributes: [NSAttributedString.Key: Any] = [.font: subheadline, .foregroundColor: gone ? Quiet.mutedUI : Quiet.ink2UI]
             if gone { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            return (symbol(name, caption, color, width: 14), NSAttributedString(string: change.item.text, attributes: attributes))
+            return (symbol(name, caption, color, width: 14, dark: dark), NSAttributedString(string: change.item.text, attributes: attributes))
         }
         return [heading(update.done, update.total), .changes(lines)]
     }
 
     /// A card's label as `OriginCard` draws it.
-    @MainActor private static func label(_ origin: WireOrigin, sender: String?) -> NSAttributedString {
+    @MainActor private static func label(_ origin: WireOrigin, sender: String?, dark: Bool) -> NSAttributedString {
         let (lead, name) = origin.label
         let font = kickerFont
-        let line = NSMutableAttributedString(attributedString: symbol(OriginCard.symbol(origin.kind), font, Quiet.mutedUI))
+        let line = NSMutableAttributedString(attributedString: symbol(OriginCard.symbol(origin.kind), font, Quiet.mutedUI, dark: dark))
         line.append(NSAttributedString(string: " " + lead, attributes: [.font: font, .foregroundColor: Quiet.mutedUI]))
         if let name {
             let bold = UIFont.systemFont(ofSize: font.pointSize, weight: .semibold)
-            var attributes: [NSAttributedString.Key: Any] = [.font: bold, .foregroundColor: sender != nil ? UIColor(Color.app) : Quiet.mutedUI]
+            var attributes: [NSAttributedString.Key: Any] = [.font: bold, .foregroundColor: sender != nil ? uiColor(Color.app, dark: dark) : Quiet.mutedUI]
             if let sender { attributes[.link] = URL(string: "vendetta-chat:\(sender)") }
             line.append(NSAttributedString(string: " " + name, attributes: attributes))
         }
@@ -485,7 +512,7 @@ enum ChatBubble {
         return formatter
     }()
 
-    static let thinkingUI = UIColor(Quiet.thinking)
+    static let thinkingUI = Quiet.thinkingUI
 
     private static var timeFont: UIFont {
         UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
@@ -496,24 +523,24 @@ enum ChatBubble {
     }
 
     /// Under the last of a run: from the transcript, edited, its time, and the owner's delivery.
-    @MainActor private static func footer(_ message: Message) -> NSAttributedString {
+    @MainActor private static func footer(_ message: Message, dark: Bool) -> NSAttributedString {
         let attributes: [NSAttributedString.Key: Any] = [.font: timeFont, .foregroundColor: Quiet.faintUI]
         let line = NSMutableAttributedString()
         func add(_ part: NSAttributedString) {
             if line.length > 0 { line.append(NSAttributedString(string: " ", attributes: attributes)) }
             line.append(part)
         }
-        if message.isHistory { add(symbol("clock.arrow.circlepath", timeFont, Quiet.faintUI)) }
+        if message.isHistory { add(symbol("clock.arrow.circlepath", timeFont, Quiet.faintUI, dark: dark)) }
         if message.edited != nil && message.format != .progress && message.format != .progressUpdate {
             add(NSAttributedString(string: "edited", attributes: attributes))
         }
         add(NSAttributedString(string: times.string(from: message.date), attributes: attributes))
         if message.isOwn {
             switch message.delivery {
-            case .sending: add(symbol("clock", timeFont, Quiet.faintUI))
-            case .queued: add(symbol("checkmark", timeFont, Quiet.faintUI))
-            case .delivered: add(symbol("checkmark.circle", timeFont, Quiet.faintUI))
-            case .accepted: add(symbol("checkmark.circle.fill", timeFont, Quiet.liveUI))
+            case .sending: add(symbol("clock", timeFont, Quiet.faintUI, dark: dark))
+            case .queued: add(symbol("checkmark", timeFont, Quiet.faintUI, dark: dark))
+            case .delivered: add(symbol("checkmark.circle", timeFont, Quiet.faintUI, dark: dark))
+            case .accepted: add(symbol("checkmark.circle.fill", timeFont, Quiet.liveUI, dark: dark))
             default: break
             }
         }
@@ -528,14 +555,14 @@ enum ChatBubble {
     }
 
     /// `MoreButton`'s title and chevron, 4 apart, in the ink around it.
-    @MainActor static func moreTitle(_ title: String, expand: Bool, color: UIColor? = nil) -> NSAttributedString {
-        let color = color ?? UIColor(Color.app)
+    @MainActor static func moreTitle(_ title: String, expand: Bool, color: UIColor? = nil, dark: Bool = false) -> NSAttributedString {
+        let color = color ?? uiColor(Color.app, dark: dark)
         let subheadline = UIFont.preferredFont(forTextStyle: .subheadline)
         let font = UIFont.systemFont(ofSize: subheadline.pointSize, weight: .semibold)
         let line = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: color])
-        line.addAttribute(.kern, value: 4, range: NSRange(location: line.length - 1, length: 1))
+        line.addAttribute(kern, value: 4, range: NSRange(location: line.length - 1, length: 1))
         let caption = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
-        line.append(symbol(expand ? "chevron.down" : "chevron.up", caption, color))
+        line.append(symbol(expand ? "chevron.down" : "chevron.up", caption, color, dark: dark))
         return line
     }
 
@@ -730,7 +757,7 @@ enum ChatBubble {
                     var entry = Placed(frame: .zero)
                     let start = top
                     top += 3
-                    for (n, line) in lines.enumerated() {
+                    for n in lines.indices {
                         if n > 0 { top += 2 }
                         // `ToolCallRun`'s line: as tall as its name's callout line, whatever its icon and detail.
                         let h = px(UIFont.preferredFont(forTextStyle: .callout).lineHeight)
@@ -790,7 +817,7 @@ enum ChatBubble {
                     placed.append(Placed(frame: CGRect(x: 0, y: top, width: textWidth, height: 1 / scale)))
                     top += 1 / scale
                 case .more(let title, let expand):
-                    let size = TextMeasure.size(moreTitle(title, expand: expand), width: textWidth)
+                    let size = TextMeasure.size(moreTitle(title, expand: expand, dark: row.dark), width: textWidth)
                     placed.append(Placed(frame: CGRect(x: 0, y: top, width: size.width, height: px(size.height))))
                     top += px(size.height)
                     used = max(used, size.width)
@@ -819,7 +846,7 @@ enum ChatBubble {
                 body = CGRect(x: 12 + 13, y: cy, width: textWidth, height: contentHeight)
                 cy += contentHeight
                 if long {
-                    let title = moreTitle(row.collapsed ? "Show less" : "Show more", expand: !row.collapsed)
+                    let title = moreTitle(row.collapsed ? "Show less" : "Show more", expand: !row.collapsed, dark: row.dark)
                     let size = TextMeasure.size(title, width: textWidth)
                     cy += 6
                     more = CGRect(x: 12 + 13, y: cy, width: size.width, height: px(size.height))
@@ -867,7 +894,7 @@ enum ChatBubble {
 @MainActor
 enum TextMeasure {
     /// Text laid out at a width.
-    final class Laid {
+    @MainActor final class Laid {
         private let storage: NSTextStorage
         private let layout = NSLayoutManager()
         private let container: NSTextContainer
@@ -1099,6 +1126,10 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
     private var linkButtons: [UIButton] = []
     /// What each link button opens, by its tag.
     private var linked: [ChatBubble.StepLink] = []
+    #if targetEnvironment(simulator) && arch(x86_64)
+        /// Hidden labels exposing drawn `TextTiles` strings to `isim`'s view-tree `dump views`.
+        private var isimLabels: [UILabel] = []
+    #endif
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1119,6 +1150,10 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
         holder.addInteraction(UIContextMenuInteraction(delegate: self))
         holder.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
         holder.isAccessibilityElement = false
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (cell: ChatBubbleCell, _) in
+            cell.placed = nil
+            cell.setNeedsLayout()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -1132,6 +1167,9 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
     override func prepareForReuse() {
         super.prepareForReuse()
         id = nil
+        #if targetEnvironment(simulator) && arch(x86_64)
+            for label in isimLabels { label.text = nil }
+        #endif
     }
 
     func show(_ row: ChatBubble.Row, actions: ChatBubble.Actions?) {
@@ -1197,7 +1235,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
         more.isHidden = layout.more == nil
         if let frame = layout.more {
             UIView.performWithoutAnimation {
-                more.setAttributedTitle(ChatBubble.moreTitle(row.collapsed ? "Show less" : "Show more", expand: !row.collapsed), for: .normal)
+                more.setAttributedTitle(ChatBubble.moreTitle(row.collapsed ? "Show less" : "Show more", expand: !row.collapsed, dark: row.dark), for: .normal)
                 more.layoutIfNeeded()
             }
             more.frame = frame
@@ -1212,7 +1250,8 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
         }
         placeParts(content, layout)
         if let list = superview as? UIScrollView { reveal(in: list) }
-        var elements: [Any] = [day, quote, label].filter { !$0.isHidden }.flatMap { $0.elements(in: holder) }
+        var elements: [Any] = []
+        for view in [day, quote, label] where !view.isHidden { elements += view.elements(in: holder) as [Any] }
         elements += text.elements(in: holder) as [Any]
         for scroll in scrolls where !scroll.view.isHidden { elements += scroll.text.elements(in: holder) as [Any] }
         elements += buttons.filter { !$0.isHidden } as [Any]
@@ -1236,6 +1275,27 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
             holder.accessibilityCustomActions = nil
             holder.accessibilityElements = elements
         }
+        #if targetEnvironment(simulator) && arch(x86_64)
+            var drawn: [String] = []
+            for view in [day, quote, label] where !view.isHidden {
+                drawn += view.texts.map { $0.text.string.replacingOccurrences(of: "\n", with: " ") }
+            }
+            drawn += text.texts.map { $0.text.string.replacingOccurrences(of: "\n", with: " ") }
+            for scroll in scrolls where !scroll.view.isHidden {
+                drawn += scroll.text.texts.map { $0.text.string.replacingOccurrences(of: "\n", with: " ") }
+            }
+            if !footer.isHidden {
+                drawn += footer.texts.map { $0.text.string.replacingOccurrences(of: "\n", with: " ") }
+            }
+            while isimLabels.count < drawn.count {
+                let l = UILabel()
+                l.isHidden = true
+                l.isUserInteractionEnabled = false
+                contentView.addSubview(l)
+                isimLabels.append(l)
+            }
+            for (index, l) in isimLabels.enumerated() { l.text = index < drawn.count ? drawn[index] : nil }
+        #endif
     }
 
     private func placeParts(_ content: ChatBubble.Content, _ layout: ChatBubble.Layout) {
@@ -1410,7 +1470,7 @@ final class ChatBubbleCell: UICollectionViewCell, UIContextMenuInteractionDelega
                 let button = buttons[buttonCount]
                 button.isHidden = false
                 UIView.performWithoutAnimation {
-                    button.setAttributedTitle(ChatBubble.moreTitle(title, expand: expand, color: row?.ink ?? Quiet.inkUI), for: .normal)
+                    button.setAttributedTitle(ChatBubble.moreTitle(title, expand: expand, color: row?.ink ?? Quiet.inkUI, dark: row?.dark ?? false), for: .normal)
                     button.layoutIfNeeded()
                 }
                 button.frame = placed.frame
@@ -1599,7 +1659,7 @@ final class StepMark: UIView {
             glyph.isHidden = false
             glyph.image = UIImage(
                 systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.5, weight: .bold))?
-                .withTintColor(Quiet.paperUI, renderingMode: .alwaysOriginal)
+                .withTintColor(Quiet.paperUI.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
             glyph.frame = bounds
         case .current:
             // `Spinner`: an arc in the live color, turning.

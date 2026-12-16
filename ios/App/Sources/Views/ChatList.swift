@@ -140,10 +140,14 @@ final class ChatScroll: NSObject {
     @ObservationIgnored private var bubbles = Set<String>()
     @ObservationIgnored private var environment = EnvironmentValues()
     /// What the environment last drew with that cells take from it.
-    @ObservationIgnored private var drawnWith: (ColorScheme, DynamicTypeSize)?
+    @ObservationIgnored private var drawnWith: (ColorScheme, DynamicTypeSize, Bool)?
 
     /// Entries drawn since they were last measured: each stays until it is measured.
     @ObservationIgnored private var dirty = Set<String>()
+    #if targetEnvironment(simulator) && arch(x86_64)
+        /// SwiftUI cells configured from cached heights whose unconstrained height hasn't been checked yet on isim.
+        @ObservationIgnored private var unverified = Set<String>()
+    #endif
     /// The cell each entry was last drawn in, on screen or prepared ahead of it.
     @ObservationIgnored private var cells: [String: Weak] = [:]
     /// A pass to measure what `dirty` holds is due on the main queue.
@@ -175,10 +179,19 @@ final class ChatScroll: NSObject {
         // A cell not placed yet lays out at another width: measured as the list lays out.
         guard abs(size.width - view.bounds.width) < 0.5 / scale else { return }
         let height = (size.height * scale).rounded() / scale
+        let sameKey = current(id, key)
+        #if DEBUG && targetEnvironment(simulator) && arch(x86_64)
+            // Ignore container-only resizes emitted on isim when layout shrinks cell frame below drawn content.
+            if sameKey, let cell = cells[id]?.cell, abs(height - cell.bounds.height) < 0.5 / scale,
+                let old = layout.measuredHeight(of: id), let drawn = drawnHeights[id],
+                abs(old - height) < 0.5 / scale, abs(drawn - height) > 1
+            {
+                return
+            }
+        #endif
         #if DEBUG
             drawnHeights[id] = height
         #endif
-        let sameKey = current(id, key)
         if sameKey, let old = layout.measuredHeight(of: id), abs(height - old) < 0.5 / scale { return }
         measuredKeys[id] = key
         // Internal @State toggles while place is held must not overwrite the unexpanded cache key.
@@ -250,7 +263,7 @@ final class ChatScroll: NSObject {
                 #if DEBUG
                     PerfProbe.counts.hits += 1
                 #endif
-            } else if layout.measured(id) {
+            } else if layout.measured(id) || measuredKeys[id] != nil {
                 layout.unmeasure(id)
                 measuredKeys[id] = nil
                 // A row whose cell showed it is measured again: SwiftUI's in its cell, UIKit's by its layout.
@@ -334,8 +347,14 @@ final class ChatScroll: NSObject {
         }
         cell.resized = { [weak self] size in self?.resized(id, to: size) }
         if let row = takeBuilt(id, currentKey) {
+            #if targetEnvironment(simulator) && arch(x86_64)
+                unverified.remove(id)
+            #endif
             cell.show(built: row)
         } else {
+            #if targetEnvironment(simulator) && arch(x86_64)
+                if current(id, currentKey) { unverified.insert(id) } else { unverified.remove(id) }
+            #endif
             cell.show(content(item))
         }
     }
@@ -370,7 +389,7 @@ final class ChatScroll: NSObject {
         self.native = native
         self.actions = actions
         self.environment = environment
-        let traits = (environment.colorScheme, environment.dynamicTypeSize)
+        let traits = (environment.colorScheme, environment.dynamicTypeSize, environment.hidesToolCalls)
         let redraw = drawnWith.map { $0 != traits } ?? false
         drawnWith = traits
         if let view {
@@ -420,6 +439,9 @@ final class ChatScroll: NSObject {
         cells = cells.filter { entries[$0.key] != nil && $0.value.cell?.id == $0.key }
         cellKeys = cellKeys.filter { cells[$0.key] != nil }
         dirty = dirty.filter { entries[$0] != nil }
+        #if targetEnvironment(simulator) && arch(x86_64)
+            unverified = unverified.filter { entries[$0] != nil }
+        #endif
         built = built.filter { entries[$0.key] != nil }
         #if DEBUG
             drawnHeights = drawnHeights.filter { entries[$0.key] != nil }
@@ -447,6 +469,7 @@ final class ChatScroll: NSObject {
                 // its cells there, never making (and measuring) cells for rows that arrived above
                 // at the offset the reader left.
                 layout.prepare()
+                if view.contentSize != layout.collectionViewContentSize { view.contentSize = layout.collectionViewContentSize }
                 restore(anchor)
             }
             source.apply(snapshot, animatingDifferences: false)
@@ -455,6 +478,7 @@ final class ChatScroll: NSObject {
             // arrived above at the old offset), and no frame shows the offset without them.
             layout.invalidateLayout()
             layout.prepare()
+            if view.contentSize != layout.collectionViewContentSize { view.contentSize = layout.collectionViewContentSize }
             if let anchor { restore(anchor) } else if pinsEnd { pin() }
             view.layoutIfNeeded()
         }
@@ -475,6 +499,30 @@ final class ChatScroll: NSObject {
         guard let view else { return false }
         var changed = heightsChanged
         heightsChanged = false
+        #if targetEnvironment(simulator) && arch(x86_64)
+            if !unverified.isEmpty, view.bounds.width > 0 {
+                let ids = unverified
+                unverified.removeAll()
+                var shift: CGFloat = 0
+                for id in ids {
+                    guard !dirty.contains(id), let cell = cells[id]?.cell, cell.id == id, let key = key(id),
+                        layout.index[id] != nil
+                    else { continue }
+                    let fit = cell.fittingHeight(width: view.bounds.width)
+                    #if DEBUG
+                        drawnHeights[id] = fit
+                    #endif
+                    let above = aboveTop(id)
+                    let was = layout.height(of: id)
+                    if layout.set(fit, for: id, above: false) {
+                        cache.set(fit, for: key)
+                        changed = true
+                        if above { shift += fit - was }
+                    }
+                }
+                layout.shift(by: shift)
+            }
+        #endif
         if !dirty.isEmpty, !measuring, view.bounds.width > 0 {
             measuring = true
             defer { measuring = false }
@@ -535,6 +583,7 @@ final class ChatScroll: NSObject {
             } else if let cell {
                 height = cell.fittingHeight(width: view.bounds.width)
                 #if DEBUG
+                    drawnHeights[id] = height
                     PerfProbe.counts.measured += 1
                 #endif
             } else {
