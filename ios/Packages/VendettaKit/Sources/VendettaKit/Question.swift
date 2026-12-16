@@ -113,40 +113,32 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     /// The answer's receipt right after the menus, shown in their place.
     public var receipt: Message?
 
-    public init(menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil) {
+    /// Each question as last shown, in order, and what each asked as one
+    /// line, as the kit chose them (`crates/kit/src/asked.rs`); a lone menu's
+    /// own card without them.
+    public let questions: [WireQuestion]
+    public let titles: [String]
+
+    public init(
+        menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil, asked: [Int]? = nil,
+        titles: [String]? = nil
+    ) {
         self.menus = menus
         self.replies = replies
         self.ending = ending
         self.receipt = receipt
+        questions = asked.map { $0.compactMap { menus[$0].question } } ?? Array(menus.compactMap(\.question).suffix(1))
+        self.titles = titles ?? questions.map(Self.title).filter { !$0.isEmpty }
     }
 
     /// The message the chat shows it as: its receipt, or else its first menu.
     public var id: String { receipt?.id ?? menus[0].id }
 
-    /// Each question as last shown, in order: the newest page of each step.
-    /// A thread of review pages alone shows them.
-    public var questions: [WireQuestion] {
-        let cards = menus.compactMap(\.question)
-        var newest: [UInt32: WireQuestion] = [:]
-        for card in cards where !card.review {
-            if let step = card.step { newest[step] = card }
-        }
-        let pages = newest.keys.sorted().compactMap { newest[$0] }
-        if !pages.isEmpty { return pages }
-        let unnumbered = cards.filter { !$0.review }
-        return unnumbered.isEmpty ? Array(cards.suffix(1)) : unnumbered
-    }
-
-    /// What each question asked, as one line: its header, or else its first line.
-    public var titles: [String] {
-        questions.map { Self.title($0) }.filter { !$0.isEmpty }
-    }
-
     /// A question's header, or else its first line. A card's prompt is its
     /// header and question, one line apart.
     public static func title(_ card: WireQuestion) -> String {
-        let line = card.prompt.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        return line.trimmingCharacters(in: .whitespaces)
+        card.prompt.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
     }
 }
 

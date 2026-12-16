@@ -349,6 +349,9 @@ export interface Message {
   questionRun?: Message[];
   /** How the question of a resolved menu ended, as the messages after it tell. */
   resolution?: Resolution;
+  /** Each question of `questionRun` as last shown, with the owner's replies to it, and what each asked as one line, as the kit chose them. */
+  questionAsked?: { page: Wire.Question; replies: Message[] }[];
+  questionTitles?: string[];
   buttons: Choice[][];
   replyPrompt: boolean;
   replyTo?: string;

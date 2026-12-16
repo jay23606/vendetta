@@ -18,4 +18,14 @@ final class ChatMenuTests: XCTestCase {
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true), [[.read, .mute]])
     }
+
+    func testTheKitsSwipesAndBarMenuRead() {
+        let idle = Topic(id: "t", title: "Fix", state: .idle)
+        let sides = ChatAction.items(.swipes, for: idle, unread: true, pinned: true)
+        XCTAssertEqual(sides.map { $0.map(\.action) }, [[.read], [.delete, .stop, .unpin, .voiceNote]])
+        XCTAssertEqual(sides[1].map(\.title), ["Delete", "Stop", "Unpin", "Voice Note"])
+        let bar = ChatAction.items(.bar, for: nil, folds: true)
+        XCTAssertEqual(bar.map { $0.map(\.action) }, [[.quickActions, .photos, .refresh, .search, .inBetween, .agents]])
+        XCTAssertEqual(bar[0].first { $0.action == .inBetween }?.checked, false)
+    }
 }

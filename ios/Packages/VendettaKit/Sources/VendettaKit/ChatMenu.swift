@@ -1,7 +1,7 @@
 import Foundation
 
 /// What can be done to a chat wherever it is listed or shown, as the kit's
-/// chat menu names it (`crates/kit/src/chat_menu.rs`): a toggle names what it does now.
+/// chat menus name it (`crates/kit/src/chat_menu.rs`): a toggle names what it does now.
 public enum ChatAction: String, CaseIterable, Sendable {
     case open, interrupt, voiceNote
     /// Marks the chat read, and a manager's team at any depth with it.
@@ -38,6 +38,17 @@ public enum ChatAction: String, CaseIterable, Sendable {
     /// A declared agent's stop: it pauses, not restarted until started.
     case pause
     case stop, delete
+    // The open chat's bar.
+    case photos, refresh, search
+    /// Shows or folds in-between responses.
+    case inBetween
+    /// Asks the root chat for its agents.
+    case agents
+    case newInTeam
+    /// Where the app's quick actions go.
+    case quickActions
+    /// Where the plugins' items go.
+    case plugins
 }
 
 /// One item of a chat's menu, as the kit words it.
@@ -49,6 +60,26 @@ public struct ChatMenuItem: Hashable, Sendable {
     public let enabled: Bool
     /// Counted on the menu's button: a waiting update for Restart.
     public let badge: String?
+    /// A toggle's state: Show In-Between Responses.
+    public let checked: Bool?
+}
+
+/// Which of a chat's menus the kit lists.
+public enum ChatMenuKind: Sendable {
+    /// A row's, the overview's, or a board window's.
+    case row
+    /// The open chat's bar.
+    case bar
+    /// A row's swipe actions: leading, then trailing.
+    case swipes
+
+    var kit: KitMenuKind {
+        switch self {
+        case .row: .row
+        case .bar: .bar
+        case .swipes: .swipes
+        }
+    }
 }
 
 extension ChatAction {
@@ -57,12 +88,14 @@ extension ChatAction {
     /// lists Interrupt where the agent's terminal shows; `under` is the manager
     /// its row is drawn beneath, `names` its managers' titles; `pending` the
     /// actions on their way to the server.
+    /// `kind` picks the bar's menu (`topic` nil for the root chat, `folds`
+    /// whether in-between responses fold) or the swipe actions.
     public static func items(
-        for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true, voiceMode: Bool = false,
-        unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
-        names: [String: String] = [:], pending: [ChatAction] = []
+        _ kind: ChatMenuKind = .row, for topic: Topic?, interrupt: Bool = false, open: Bool = false, voice: Bool = true,
+        voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
+        names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
     ) -> [[ChatMenuItem]] {
-        let chat = KitMenuChat(
+        let chat = topic.map { topic in KitMenuChat(
             master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
             kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,
             startable: topic.declared?.startable == true, starting: topic.starting,
@@ -70,13 +103,20 @@ extension ChatAction {
             running: topic.state == .running, exited: topic.state == .exited,
             shared: topic.shared.map { $0.state == .linked }, stopping: topic.stoppingMs != nil,
             update: topic.staleBuild != nil)
+        } ?? KitMenuChat(
+            master: false, manager: false, managers: [], muted: false, kept: false, ephemeral: false, declared: false,
+            startable: false, starting: false, retry: false, running: false, exited: false, shared: nil, stopping: false,
+            update: false)
         let context = KitMenuContext(
             window: open, interrupt: interrupt, voice: voice, voiceMode: voiceMode, unread: unread,
-            unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue))
-        return chatMenu(chat: chat, context: context, names: names).map { section in
+            unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue), root: topic == nil,
+            folds: folds)
+        return chatMenu(kind: kind.kit, chat: chat, context: context, names: names).map { section in
             section.compactMap { item in
                 ChatAction(rawValue: item.action).map {
-                    ChatMenuItem(action: $0, title: item.title, destructive: item.destructive, enabled: item.enabled, badge: item.badge)
+                    ChatMenuItem(
+                        action: $0, title: item.title, destructive: item.destructive, enabled: item.enabled, badge: item.badge,
+                        checked: item.checked)
                 }
             }
         }

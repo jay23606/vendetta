@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import { type Message, fromWire } from "./models";
-import { askedPages, isResolvedMenu, questionCard, questionCount, questionTitle, showsButtons } from "./question";
+import { isResolvedMenu, questionCard, showsButtons } from "./question";
 import type * as Wire from "./wire";
 import { engineState } from "../test/messages";
 
@@ -26,7 +26,6 @@ function pageWire(id: string, card: Partial<Wire.Question>, resolved = true): Wi
     ...(resolved ? {} : { buttons: [...options.map((o) => [{ text: String(o.number), data: o.data }]), actions] }),
   });
 }
-const page = (id: string, card: Partial<Wire.Question>, resolved = true): Message => fromWire(pageWire(id, card, resolved));
 
 const option = (number: number, label: string) => ({ number, label, recommended: false, selected: false, data: `q:p:${number}` });
 const targetWire = (resolved = true) => pageWire("10", { step: 1, steps: 2, prompt: "Target\nWhere should the release go first?", options: [option(1, "Staging"), option(2, "Production")] }, resolved);
@@ -37,10 +36,6 @@ const replyWire = (id: string, to: string, text: string) => wire({ id, topic: "t
 const receiptWire = (id: string, answered: Wire.Answered) => wire({ id, topic: "t1", from: "agent", ts: Number(id), text: answered.cancelled ? "Question cancelled." : "Question answered.\n…", answered });
 const finalWire = (id: string) => wire({ id, topic: "t1", from: "agent", ts: Number(id), text: "Done.", format: "markdown" });
 const target = (resolved = true) => fromWire(targetWire(resolved));
-const regression = (id = "11") => fromWire(regressionWire(id));
-const review = (id = "14") => fromWire(reviewWire(id));
-const prompt = (id: string) => fromWire(promptWire(id));
-const reply = (id: string, to: string, text: string) => fromWire(replyWire(id, to, text));
 const receipt = (id: string, answered: Wire.Answered) => fromWire(receiptWire(id, answered));
 const final = (id: string) => fromWire(finalWire(id));
 /** The chat of these messages as the kit folds its questions. */
@@ -110,8 +105,8 @@ describe("resolved question menus", () => {
     expect(line.buttons).toEqual([]);
     expect(line.text).toContain("Where should the release go first?");
     expect(line.questionRun?.map((m) => m.text).join("\n")).toContain("When did it start?");
-    expect(questionTitle(unit.questionRun!)).toBe("Target");
-    expect(questionCount(unit.questionRun!)).toBe(2);
+    expect(unit.questionTitles).toEqual(["Target", "Regression"]);
+    expect(unit.questionAsked?.length).toBe(2);
     // Nothing to group leaves the list as it was.
     expect(grouped([finalWire("1"), targetWire(false)]).map((m) => [m.id, m.questionRun])).toEqual([["1", undefined], ["10", undefined]]);
   });
@@ -155,15 +150,15 @@ describe("resolved question menus", () => {
   });
 
   it("open to each question as last asked, with what the owner typed there", () => {
-    const again = page("18", { step: 1, steps: 2, prompt: "Target\nWhere should the release go first?", options: [option(1, "Staging")], extras: ["Note: soak it"] });
-    const run = [target(), regression(), prompt("12"), reply("13", "12", "Yesterday"), again, review()];
-    const pages = askedPages(run);
+    const again = pageWire("18", { step: 1, steps: 2, prompt: "Target\nWhere should the release go first?", options: [option(1, "Staging")], extras: ["Note: soak it"] });
+    const [unit] = grouped([targetWire(), regressionWire(), promptWire("12"), replyWire("13", "12", "Yesterday"), again, reviewWire()]);
+    const pages = unit.questionAsked!;
     expect(pages.map((p) => p.page.step)).toEqual([1, 2]);
     expect(pages[0].page.extras).toEqual(["Note: soak it"]);
     expect(pages[1].replies.map((r) => r.text)).toEqual(["Yesterday"]);
     // The review page only when it is all there is.
-    expect(askedPages([review()]).map((p) => p.page.review)).toEqual([true]);
-    expect(questionTitle([review()])).toBe("Review answers");
-    expect(questionCount([review()])).toBe(1);
+    const [alone] = grouped([reviewWire()]);
+    expect(alone.questionAsked?.map((p) => p.page.review)).toEqual([true]);
+    expect(alone.questionTitles).toEqual(["Question 1"]);
   });
 });

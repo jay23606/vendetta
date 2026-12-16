@@ -455,6 +455,15 @@ struct WebThread<'a> {
     id: &'a str,
     run: Vec<WebMessage<'a>>,
     ending: rows::Ending,
+    /// Each question as last shown, with the ids of the owner's replies to it (`asked`).
+    asked: Vec<WebAsked<'a>>,
+    titles: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct WebAsked<'a> {
+    question: &'a wire::Question,
+    replies: Vec<&'a str>,
 }
 
 fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
@@ -463,6 +472,15 @@ fn threads(list: &[rows::QuestionThread]) -> Vec<WebThread<'_>> {
             id: &t.id,
             run: t.run.iter().map(message).collect(),
             ending: t.ending,
+            asked: t
+                .asked()
+                .into_iter()
+                .map(|a| WebAsked {
+                    question: a.question,
+                    replies: a.replies.iter().map(|r| r.id.as_str()).collect(),
+                })
+                .collect(),
+            titles: t.titles(),
         })
         .collect()
 }

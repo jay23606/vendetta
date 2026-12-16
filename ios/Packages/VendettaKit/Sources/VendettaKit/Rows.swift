@@ -63,7 +63,8 @@ public struct ChatRows: Equatable, Sendable {
                 }
             threads[thread.id] = QuestionThread(
                 menus: Pack.messages(thread.menus), replies: Pack.messages(thread.replies), ending: ending,
-                receipt: thread.receipt.flatMap { Pack.messages($0).first })
+                receipt: thread.receipt.flatMap { Pack.messages($0).first }, asked: thread.asked.map(Int.init),
+                titles: thread.titles)
         }
         self.threads = threads
         interrupted = Set(kit.interrupted)

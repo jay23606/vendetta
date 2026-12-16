@@ -1297,6 +1297,13 @@ extension ChatAction {
         case .pause: "Pause Agent"
         case .stop: "Stop Agent"
         case .delete: "Delete Agent…"
+        case .photos: "Photos and Videos"
+        case .refresh: "Refresh"
+        case .search: "Search in Chat"
+        case .inBetween: "Show In-Between Responses"
+        case .agents: "Agents"
+        case .newInTeam: "New Agent in Team…"
+        case .quickActions, .plugins: ""
         }
     }
 
@@ -1329,6 +1336,13 @@ extension ChatAction {
         case .pause: "pause.circle"
         case .stop: "stop.circle"
         case .delete: "trash"
+        case .photos: "photo.on.rectangle"
+        case .refresh: "arrow.clockwise"
+        case .search: "magnifyingglass"
+        case .inBetween: "rectangle.expand.vertical"
+        case .agents: "person.3"
+        case .newInTeam: "person.badge.plus"
+        case .quickActions, .plugins: ""
         }
     }
 }
@@ -1559,52 +1573,9 @@ struct ChatActions: ViewModifier {
 
     private func row(_ content: Content) -> some View {
         return content
-            .swipeActions(edge: .leading) {
-                if model.feed(topic.id).homeUnread > 0 {
-                    Button {
-                        model.markRead(topic.id)
-                    } label: {
-                        Label("Read", systemImage: "envelope.open")
-                    }
-                    .tint(.blue)
-                }
-            }
-            .swipeActions(edge: .trailing) {
-                // A read-only chat, its worker out of reach, keeps none of these.
-                let away = model.unreachableWorker(topic) != nil
-                if !topic.master && topic.access.manages && !away {
-                    Button { modals?.dialog = .delete(topic: topic.id, title: title) } label: { Label("Delete", systemImage: "trash") }
-                        .tint(.red)
-                }
-                // A new agent's start is never stopped.
-                if topic.state != .exited
-                    && topic.access.manages && !topic.starting && model.unreachableWorker(topic) == nil
-                {
-                    let control = stopControl(topic, now: now)
-                    Button { stop(topic) } label: {
-                        control.phase != "stop" ? Label(control.label, systemImage: StopControlSymbol.of(control))
-                            : topic.declared != nil ? Label("Pause", systemImage: "pause.circle") : Label("Stop", systemImage: "stop.circle")
-                    }
-                    .tint(control.destructive ? .red : .gray)
-                    .disabled(control.action == nil)
-                }
-                if !topic.master && topic.access.manages && !away {
-                    Button { perform(pinned ? .unpin : .pin) } label: {
-                        pinned ? Label(ChatAction.unpin.title, systemImage: ChatAction.unpin.symbol)
-                            : Label(ChatAction.pin.title, systemImage: ChatAction.pin.symbol)
-                    }
-                    .tint(.orange)
-                }
-                if topic.access.drives && !topic.starting && !away {
-                    Button {
-                        Haptics.select()
-                        modals?.sheet = .record(topic: topic.id, title: title)
-                    } label: {
-                        Label("Voice Note", systemImage: "mic.fill")
-                    }
-                    .tint(.app)
-                }
-            }
+            // The kit's swipe actions, worked out only as the row is swiped.
+            .swipeActions(edge: .leading) { ChatSwipes(leading: true, topic: topic, pinned: pinned, now: now, perform: perform, stop: stop) }
+            .swipeActions(edge: .trailing) { ChatSwipes(leading: false, topic: topic, pinned: pinned, now: now, perform: perform, stop: stop) }
             .contextMenu {
                 items
             } preview: {
@@ -1653,6 +1624,54 @@ struct ChatActions: ViewModifier {
             }
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
+        // Only in the open chat's bar.
+        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .quickActions, .plugins: break
+        }
+    }
+}
+
+/// A row's swipe actions on one edge, as the kit lists them; worked out only
+/// as the row is swiped, never as it draws.
+private struct ChatSwipes: View {
+    @Environment(AppModel.self) private var model
+    var leading: Bool
+    var topic: Topic
+    var pinned: Bool
+    var now: Date
+    var perform: (ChatAction) -> Void
+    var stop: (Topic) -> Void
+
+    var body: some View {
+        let sides = ChatAction.items(
+            .swipes, for: topic, unread: model.feed(topic.id).homeUnread > 0,
+            unreachable: model.unreachableWorker(topic) != nil, pinned: pinned)
+        ForEach(sides[leading ? 0 : 1], id: \.action) { item in
+            switch item.action {
+            case .read:
+                Button { perform(.read) } label: { Label(item.title, systemImage: "envelope.open") }.tint(.blue)
+            case .delete:
+                Button { perform(.delete) } label: { Label(item.title, systemImage: "trash") }.tint(.red)
+            case .stop, .pause:
+                let control = stopControl(topic, now: now)
+                Button { stop(topic) } label: {
+                    control.phase != "stop" ? Label(control.label, systemImage: StopControlSymbol.of(control))
+                        : Label(item.title, systemImage: item.action == .pause ? "pause.circle" : "stop.circle")
+                }
+                .tint(control.destructive ? .red : .gray)
+                .disabled(control.action == nil)
+            case .pin, .unpin:
+                Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.orange)
+            case .voiceNote:
+                Button {
+                    Haptics.select()
+                    perform(.voiceNote)
+                } label: {
+                    Label(item.title, systemImage: "mic.fill")
+                }
+                .tint(.app)
+            default:
+                EmptyView()
+            }
         }
     }
 }

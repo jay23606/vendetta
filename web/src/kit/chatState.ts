@@ -690,7 +690,7 @@ export interface ChatRows {
   quotable: Message[];
 }
 
-type KitThread = { id: string; run: Message[]; ending: Resolution };
+type KitThread = { id: string; run: Message[]; ending: Resolution; asked: { question: Wire.Question; replies: string[] }[]; titles: string[] };
 
 /** The shown messages with each question thread's run and ending on the message it stands in for. */
 function threaded(shown: Message[], threads: KitThread[]): Message[] {
@@ -698,7 +698,10 @@ function threaded(shown: Message[], threads: KitThread[]): Message[] {
   const byId = new Map(threads.map((t) => [t.id, t]));
   return shown.map((m) => {
     const thread = byId.get(m.id);
-    return thread ? { ...m, questionRun: thread.run, resolution: thread.ending } : m;
+    if (!thread) return m;
+    const byRun = new Map(thread.run.map((r) => [r.id, r]));
+    const questionAsked = thread.asked.map((a) => ({ page: a.question, replies: a.replies.flatMap((id) => byRun.get(id) ?? []) }));
+    return { ...m, questionRun: thread.run, resolution: thread.ending, questionAsked, questionTitles: thread.titles };
   });
 }
 
@@ -1010,4 +1013,14 @@ export function search(state: ChatState, query: string, options: { topic?: strin
 
 export function displayName(state: ChatState, topic?: string): string {
   return (topic && state.topics[topic]?.title) || "Vendetta";
+}
+
+/** The chat held here a conversation hash names: the one `refs` (the tapped message's) give, else that conversation's, else one another message's refs give (crates/kit/src/references.rs). */
+export function referenceTopic(state: ChatState, hash: string, refs?: Wire.Ref[]): string | undefined {
+  return engineOf(state).referenceTopic(hash, refs ? JSON.stringify(refs) : undefined) ?? undefined;
+}
+
+/** The message a reply's anchor names in a chat: the newest carrying it, else a final reply from before anchors whose text gives it. */
+export function referenceReply(state: ChatState, topic: string, anchor: string): string | undefined {
+  return engineOf(state).referenceReply(topic, anchor) ?? undefined;
 }

@@ -35,7 +35,7 @@ for (const size of [
     await openRow(user, "Product photos");
     const chat = await screen.findByRole("main", { name: "Product photos" });
     await user.click(within(chat).getByRole("button", { name: "More" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Delete agent and chat" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete agent and chat…" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Product photos?" });
     expect(dialog).toHaveTextContent(MESSAGE);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));

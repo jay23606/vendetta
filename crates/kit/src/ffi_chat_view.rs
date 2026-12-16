@@ -1,6 +1,7 @@
 //! What the open chat and its menus show, for the iOS kit through UniFFI:
 //! the chat menu ([`crate::chat_menu`]), a message read from its wire JSON,
 //! and agent states' labels.
+use crate::ffi_chat::ChatEngine;
 use crate::{chat_menu, rich_text};
 use std::collections::HashMap;
 
@@ -36,6 +37,19 @@ pub struct KitMenuContext {
     pub pinned: bool,
     pub under: Option<String>,
     pub pending: Vec<String>,
+    pub root: bool,
+    pub folds: bool,
+}
+
+/// Which of a chat's menus.
+#[derive(uniffi::Enum)]
+pub enum KitMenuKind {
+    /// A row's, the overview's, or a board window's ([`chat_menu::menu`]).
+    Row,
+    /// The open chat's bar ([`chat_menu::bar`]).
+    Bar,
+    /// A row's swipe actions, leading then trailing ([`chat_menu::swipes`]).
+    Swipes,
 }
 
 /// [`chat_menu::Item`].
@@ -46,11 +60,13 @@ pub struct KitMenuItem {
     pub destructive: bool,
     pub enabled: bool,
     pub badge: Option<String>,
+    pub checked: Option<bool>,
 }
 
 /// A chat's menu in sections; `names` holds its managers' titles by chat.
 #[uniffi::export]
 pub fn chat_menu(
+    kind: KitMenuKind,
     chat: KitMenuChat,
     context: KitMenuContext,
     names: HashMap<String, String>,
@@ -82,8 +98,15 @@ pub fn chat_menu(
         pinned: context.pinned,
         under: context.under,
         pending: context.pending,
+        root: context.root,
+        folds: context.folds,
     };
-    chat_menu::menu(&chat, &context, &|id| names.get(id).cloned())
+    let sections = match kind {
+        KitMenuKind::Row => chat_menu::menu(&chat, &context, &|id| names.get(id).cloned()),
+        KitMenuKind::Bar => chat_menu::bar(&chat, &context),
+        KitMenuKind::Swipes => chat_menu::swipes(&chat, &context).into(),
+    };
+    sections
         .into_iter()
         .map(|section| {
             section
@@ -94,6 +117,7 @@ pub fn chat_menu(
                     destructive: item.destructive,
                     enabled: item.enabled,
                     badge: item.badge,
+                    checked: item.checked,
                 })
                 .collect()
         })
@@ -104,7 +128,9 @@ pub fn chat_menu(
 /// reports pack messages; none when it is not one.
 #[uniffi::export]
 pub fn message_from_json(json: String) -> Option<Vec<u8>> {
-    let value = serde_json::from_str(&json).ok()?;
+    // A null field is read as an absent one, as the engine reads frames.
+    let mut value = serde_json::from_str(&json).ok()?;
+    crate::chat::strip_nulls(&mut value);
     crate::models::Message::from_json(value).map(|m| crate::ffi_chat::pack([&m]))
 }
 
@@ -210,4 +236,54 @@ pub fn rich_merge(runs: Vec<KitRichRun>) -> Vec<KitRichRun> {
         .into_iter()
         .map(run_out)
         .collect()
+}
+
+/// A code block's colored runs (`crate::highlight`).
+#[uniffi::export]
+pub fn code_tokens(code: String, language: Option<String>) -> Vec<crate::highlight::CodeToken> {
+    crate::highlight::highlight(&code, language.as_deref())
+}
+
+/// The reference a `vendetta://conversation/…` link names (`crate::references`).
+#[uniffi::export]
+pub fn reference_parse(link: String) -> Option<crate::references::Reference> {
+    crate::references::parse(&link)
+}
+
+/// A reference from a hash and maybe an anchor; none without a valid hash.
+#[uniffi::export]
+pub fn reference_of_parts(
+    hash: String,
+    anchor: Option<String>,
+) -> Option<crate::references::Reference> {
+    crate::references::of_parts(&hash, anchor.as_deref())
+}
+
+/// The link naming a reference.
+#[uniffi::export]
+pub fn reference_link(reference: crate::references::Reference) -> String {
+    crate::references::link(&reference)
+}
+
+/// The hash naming a conversation by its key.
+#[uniffi::export]
+pub fn conversation_hash(key: String) -> String {
+    crate::references::conversation_hash(&key)
+}
+
+#[uniffi::export]
+impl ChatEngine {
+    /// The chat held here a conversation hash names, `linked` the tapped
+    /// message's refs as JSON (`references::topic_of`).
+    pub fn reference_topic(&self, hash: String, linked: Option<String>) -> Option<String> {
+        let linked: Vec<vendetta_app_wire::Ref> = linked
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        self.with(|chat| crate::references::topic_of(&chat.state, &hash, &linked))
+    }
+
+    /// The message a reply's anchor names in a chat (`references::reply`).
+    pub fn reference_reply(&self, topic: Option<String>, anchor: String) -> Option<String> {
+        self.with(|chat| crate::references::reply(&chat.state, topic.as_deref(), &anchor))
+    }
 }

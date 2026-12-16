@@ -1,0 +1,143 @@
+//! How much of a long message's Markdown shows while it is collapsed: whole
+//! blocks from the start, or for live progress the end, totalling about the
+//! limit in characters.
+use crate::markdown::Block;
+use serde::Serialize;
+
+/// What a block counts toward the limit, in characters.
+pub fn length(block: &Block) -> usize {
+    let count = |text: &str| text.chars().count();
+    match block {
+        Block::Heading { text, .. }
+        | Block::Paragraph { text }
+        | Block::Code { text, .. }
+        | Block::Quote { text } => count(text),
+        Block::List { items } => items.iter().map(|i| count(&i.text)).sum(),
+        Block::Table { header, rows } => header
+            .iter()
+            .chain(rows.iter().flatten())
+            .map(|c| count(c))
+            .sum(),
+        Block::Rule => 1,
+        Block::Tool { name, detail } => count(name) + detail.as_deref().map_or(0, count),
+    }
+}
+
+/// Text this much longer than the limit collapses.
+pub const SLACK: usize = 200;
+
+/// The blocks shown, `start..end`, and whether the message collapses at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Shown {
+    pub start: usize,
+    pub end: usize,
+    pub collapsible: bool,
+}
+
+/// What shows of blocks this long: everything unless the message has a
+/// toggle, runs past `limit` by more than [`SLACK`], and is `collapsed`; then
+/// whole blocks from the start (from the end for `tail`) until the next would
+/// pass `limit`, at least one.
+pub fn shown(
+    lengths: &[usize],
+    limit: Option<usize>,
+    tail: bool,
+    collapsed: bool,
+    toggle: bool,
+) -> Shown {
+    let all = Shown {
+        start: 0,
+        end: lengths.len(),
+        collapsible: false,
+    };
+    let total: usize = lengths.iter().sum();
+    let Some(limit) = limit.filter(|&l| toggle && total > l + SLACK) else {
+        return all;
+    };
+    if !collapsed {
+        return Shown {
+            collapsible: true,
+            ..all
+        };
+    }
+    let mut sum = 0;
+    let mut count = 0;
+    let order: Box<dyn Iterator<Item = &usize>> = if tail {
+        Box::new(lengths.iter().rev())
+    } else {
+        Box::new(lengths.iter())
+    };
+    for &length in order {
+        if count > 0 && sum + length > limit {
+            break;
+        }
+        sum += length;
+        count += 1;
+    }
+    let (start, end) = if tail {
+        (lengths.len() - count, lengths.len())
+    } else {
+        (0, count)
+    };
+    Shown {
+        start,
+        end,
+        collapsible: true,
+    }
+}
+
+/// [`shown`] for a message's Markdown.
+pub fn of_markdown(
+    text: &str,
+    limit: Option<usize>,
+    tail: bool,
+    collapsed: bool,
+    toggle: bool,
+) -> Shown {
+    let lengths: Vec<usize> = crate::markdown::blocks(text).iter().map(length).collect();
+    shown(&lengths, limit, tail, collapsed, toggle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    /// Every case in `fixtures/kit/excerpt.json`: block lengths, the view's
+    /// settings, and the blocks shown.
+    #[test]
+    fn every_case_shows_as_listed() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/kit/excerpt.json"
+        );
+        let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let lengths: Vec<usize> = serde_json::from_value(case["lengths"].clone()).unwrap();
+            let got = shown(
+                &lengths,
+                case["limit"].as_u64().map(|l| l as usize),
+                case["tail"].as_bool().unwrap_or(false),
+                case["collapsed"].as_bool().unwrap_or(true),
+                case["toggle"].as_bool().unwrap_or(true),
+            );
+            assert_eq!(
+                serde_json::to_value(got).unwrap(),
+                case["shown"],
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn blocks_count_their_text_in_characters() {
+        let blocks = crate::markdown::blocks(
+            "# Héllo\n\n- a\n- bc\n\n---\n\n| x | y |\n|---|---|\n| 1 | 22 |",
+        );
+        assert_eq!(
+            blocks.iter().map(length).collect::<Vec<_>>(),
+            vec![5, 3, 1, 5]
+        );
+    }
+}

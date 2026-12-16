@@ -174,7 +174,7 @@ test("keeps and stops keeping a chat from its row and its chat, and /keep does t
   await openRow(user, "Training coach");
   await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
   await user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
-  await pick(user, "Don’t keep");
+  await pick(user, "Don’t Keep");
   await toasted("No longer keeping Training coach");
   await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(false));
   expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
@@ -254,7 +254,7 @@ test("a stopped conversation says when auto-delete removes it, a kept one never 
   await screen.findByRole("main", { name: "Health check" });
   expect(chatHead("Health check").querySelector(".deletes-in")).toBeNull();
   await user.click(within(screen.getByRole("main", { name: "Health check" })).getByRole("button", { name: "More" }));
-  await pick(user, "Don’t keep");
+  await pick(user, "Don’t Keep");
   await waitFor(() => expect(chatHead("Health check")).toHaveTextContent("Exited"));
   await waitFor(() => expect(chatHead("Health check").querySelector(".deletes-in")).toHaveTextContent(/^Deletes in 2d$/));
   // An agent stopped now goes once the whole wait has passed, from the moment it stopped.

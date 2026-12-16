@@ -59,7 +59,7 @@ final class ReferenceTests: XCTestCase {
     let otherConversation = "fedcba9876543210fedcba9876543210"
 
     func testLinksNameAChatOrOneReply() {
-        XCTAssertEqual(Reference(link: "vendetta://conversation/\(conversation)"), Reference(hash: conversation))
+        XCTAssertEqual(Reference(link: "vendetta://conversation/\(conversation)"), Reference.named(hash: conversation))
         let reply = Reference(link: "vendetta://conversation/\(conversation.uppercased())/reply/00FF00FF00FF00FF")
         XCTAssertEqual(reply?.hash, conversation)
         XCTAssertEqual(reply?.anchor, "00ff00ff00ff00ff")
@@ -94,29 +94,29 @@ final class ReferenceTests: XCTestCase {
                 "type": "snapshot", "epoch": "e1", "seq": 5, "device": "d1", "groups": [],
                 "topics": [topic("a", "a", "idle"), topic("b", "b", "idle"), topic("lead", "lead", "idle")],
                 "messages": [
-                    wire(["id": "1", "topic": "a", "from": "agent", "ts": 1, "format": "markdown", "text": "old", "anchor": "aa"]),
-                    wire(["id": "2", "topic": "a", "from": "agent", "ts": 2, "format": "markdown", "text": "new", "anchor": "aa"]),
-                    wire(["id": "3", "topic": "a", "from": "agent", "ts": 3, "format": "markdown", "text": "other", "anchor": "bb"]),
+                    wire(["id": "1", "topic": "a", "from": "agent", "ts": 1, "format": "markdown", "text": "old", "anchor": "00000000000000aa"]),
+                    wire(["id": "2", "topic": "a", "from": "agent", "ts": 2, "format": "markdown", "text": "new", "anchor": "00000000000000aa"]),
+                    wire(["id": "3", "topic": "a", "from": "agent", "ts": 3, "format": "markdown", "text": "other", "anchor": "00000000000000bb"]),
                     wire([
                         "id": "4", "topic": "lead", "from": "agent", "ts": 4, "text": "see",
-                        "refs": [["link": .string("vendetta://conversation/\(conversation)/reply/aa"), "topic": "a", "anchor": "aa"]],
+                        "refs": [["link": .string("vendetta://conversation/\(conversation)/reply/00000000000000aa"), "topic": "a", "anchor": "00000000000000aa"]],
                     ]),
                 ],
                 "root_read": "0", "queues": [],
             ])
-        let reference = Reference(link: "vendetta://conversation/\(conversation)/reply/AA")!
+        let reference = Reference(link: "vendetta://conversation/\(conversation)/reply/00000000000000AA")!
         // The tapped message's own refs first, then any other message's.
         XCTAssertEqual(state.topic(for: reference), "a")
         XCTAssertEqual(
             state.topic(for: reference, linkedFrom: [WireRef(link: "vendetta://conversation/\(conversation)", topic: "b", anchor: nil)]),
             "b")
         // A ref naming a chat the app lacks, or another conversation, names none.
-        XCTAssertNil(state.topic(for: Reference(hash: otherConversation)!))
+        XCTAssertNil(state.topic(for: Reference.named(hash: otherConversation)!))
         XCTAssertEqual(
             state.topic(for: reference, linkedFrom: [WireRef(link: "vendetta://conversation/\(conversation)", topic: "gone", anchor: nil)]),
             "a")
-        XCTAssertEqual(state.reply(anchored: "AA", in: "a")?.id, "2", "the newest of several")
-        XCTAssertEqual(state.reply(anchored: "bb", in: "a")?.id, "3")
+        XCTAssertEqual(state.reply(anchored: "00000000000000AA", in: "a")?.id, "2", "the newest of several")
+        XCTAssertEqual(state.reply(anchored: "00000000000000bb", in: "a")?.id, "3")
         XCTAssertNil(state.reply(anchored: "cc", in: "a"))
         XCTAssertNil(state.reply(anchored: "aa", in: "b"))
     }

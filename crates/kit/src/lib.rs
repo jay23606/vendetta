@@ -27,7 +27,10 @@ pub mod files;
 pub mod fold;
 #[rustfmt::skip]
 mod fold_tables;
+pub mod asked;
+pub mod excerpt;
 pub mod harnesses;
+pub mod highlight;
 pub mod keymap;
 pub mod launch;
 pub mod link;
@@ -51,6 +54,7 @@ pub mod place;
 pub mod placement;
 pub mod push;
 pub mod question;
+pub mod references;
 pub mod requests;
 pub mod restart;
 pub mod rich_text;

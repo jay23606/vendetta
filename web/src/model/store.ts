@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import * as chat from "../kit/chatState";
 import { displayName } from "../kit/chatState";
 import type * as Wire from "../kit/wire";
-import { type Blob as WireBlob, type Choice, type Message, type MessageKind, fromWire, isBlank, isFinal, notifies, sourceLabel } from "../kit/models";
+import { type Blob as WireBlob, type Choice, type Message, type MessageKind, fromWire, isBlank, notifies, sourceLabel } from "../kit/models";
 import { type SchedulerStatus } from "../kit/schedules";
 import {
   type HistoryEntry,
@@ -27,7 +27,7 @@ import { type CommandList } from "../kit/commands";
 import { type AlertSound, soundFor } from "../kit/alerts";
 import * as webPush from "./push";
 import { type OpenedPage, linkedPageName } from "../kit/pages";
-import { type Ref, type Reference, anchored, linkedReference, parseReference, refTopic, replyAnchor, withoutReferenceLink } from "../kit/references";
+import { type Ref, type Reference, linkedReference, parseReference, withoutReferenceLink } from "../kit/references";
 import { AlertPlayer } from "./alerts";
 import { closeMedia } from "./viewer";
 import { keptMedia } from "./kept";
@@ -730,25 +730,14 @@ export class AppStore {
   /** A `vendetta://conversation/…` link a message holds: the chat its `refs` give, else the one history names. */
   openReference(link: string, refs?: Ref[]) {
     const reference = parseReference(link);
-    if (reference) void this.openReferenced(reference, refTopic(refs, link));
+    if (reference) void this.openReferenced(reference, chat.referenceTopic(this.state, reference.hash, refs));
   }
 
-  /** Opens the chat a reference names, at its reply when it names one: `topic` when the server gave it, else one another reference gave, else the one history names. */
+  /** Opens the chat a reference names, at its reply when it names one: `topic` when the tapped message named it, else one held here, else the one history names. */
   async openReferenced(reference: Reference, topic?: string) {
-    const known = topic && this.state.topics[topic] ? topic : this.referencedTopic(reference.hash);
+    const known = topic ?? chat.referenceTopic(this.state, reference.hash);
     if (known) return this.focusChat(known, reference.anchor);
     await this.openConversation(reference.hash, reference.anchor);
-  }
-
-  /** The chat another message's reference already named for this conversation. */
-  private referencedTopic(hash: string): string | undefined {
-    for (const topic of Object.values(this.state.topics)) if (topic.conversation === hash) return topic.id;
-    for (const list of Object.values(this.state.messages)) {
-      for (const message of list) {
-        for (const ref of message.refs ?? []) if (ref.topic && this.state.topics[ref.topic] && parseReference(ref.link)?.hash === hash) return ref.topic;
-      }
-    }
-    return undefined;
   }
 
   /** Opens a chat at one of its replies, or at its end. */
@@ -764,17 +753,9 @@ export class AppStore {
     this.focus = undefined;
   }
 
-  /** The newest message of a chat a reply's anchor names; replies kept from before anchors came are found by their text. */
-  async findReply(topic: string, anchor: string): Promise<string | undefined> {
-    const list = this.state.messages[chat.key(topic)] ?? [];
-    const found = anchored(list, anchor);
-    if (found) return found.id;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const message = list[i];
-      if (message.anchor || !isFinal(message) || !message.text.trim()) continue;
-      if ((await replyAnchor(message.text)) === anchor) return message.id;
-    }
-    return undefined;
+  /** The message of a chat a reply's anchor names. */
+  findReply(topic: string, anchor: string): string | undefined {
+    return chat.referenceReply(this.state, topic, anchor);
   }
 
   async openConversation(hash: string, anchor?: string) {
@@ -2844,10 +2825,7 @@ export class AppStore {
 
   /** The chat a conversation hash names: the one a message's `refs` give, else one another reference gave. */
   topicOfHash(hash: string, refs?: Ref[]): string | undefined {
-    const link = `vendetta://conversation/${hash}`;
-    const given = refTopic(refs, link);
-    if (given && this.state.topics[given]) return given;
-    return this.referencedTopic(hash);
+    return chat.referenceTopic(this.state, hash, refs);
   }
 
   /** Master's chat: the newest live Master topic. */

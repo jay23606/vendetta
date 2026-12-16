@@ -673,7 +673,7 @@ export const MessageRow = memo(function MessageRow({
   else if (message.alert && !owner) bubble = <AlertBubble message={message} sound={message.alert} onLink={onLink} highlighted={highlighted} />;
   // A question that takes no more answers is a quiet line, never its text; the answer the agent took, a card.
   else if (!owner && isResolvedMenu(message)) bubble = <ResolvedQuestion message={message} highlighted={highlighted} />;
-  else if (!owner && message.answered) bubble = <AnsweredCard answered={message.answered} run={preview ? undefined : message.questionRun} highlighted={highlighted} />;
+  else if (!owner && message.answered) bubble = <AnsweredCard answered={message.answered} pages={preview ? undefined : message.questionAsked} highlighted={highlighted} />;
   else if (approval) bubble = <ApprovalCard card={approval} message={message} place={place} buttons={buttons} />;
   else if (!owner && message.secret) bubble = <SecretCard card={message.secret} message={message} />;
   else if (!owner && message.format === "progress_card" && message.progress && message.topic) bubble = <ProgressCard progress={message.progress} topic={message.topic} highlighted={highlighted} />;

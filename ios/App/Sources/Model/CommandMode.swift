@@ -134,7 +134,7 @@ final class CommandMode {
             }
             var rows: [Row] = []
             for line in state.agentLines(message) where !rows.contains(where: { $0.hash == line.hash }) {
-                guard let reference = Reference(hash: line.hash),
+                guard let reference = Reference.named(hash: line.hash),
                     let topic = state.topic(for: reference, linkedFrom: message.refs)
                         ?? state.topics.values.first(where: { $0.conversation == line.hash })?.id
                 else { continue }
@@ -154,7 +154,7 @@ final class CommandMode {
     /// The `command` frame for now: on, and the agent open in the sheet.
     var frame: JSON {
         var frame: [String: JSON] = ["type": "command", "on": true]
-        if let lookingAt, Reference(hash: lookingAt.hash) != nil { frame["looking_at"] = .string(lookingAt.hash) }
+        if let lookingAt, Reference.named(hash: lookingAt.hash) != nil { frame["looking_at"] = .string(lookingAt.hash) }
         return .object(frame)
     }
 

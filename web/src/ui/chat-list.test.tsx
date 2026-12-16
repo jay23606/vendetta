@@ -285,7 +285,7 @@ test("renames an agent from its menus, and an empty name restores its title", as
   await waitFor(() => row("Shop checkout"));
   await openRow(user, "Shop checkout");
   await user.click(within(await screen.findByRole("main", { name: "Shop checkout" })).getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
   await waitFor(() => expect(field()).toHaveValue("Shop checkout"));
   await user.clear(field());
   await user.type(field(), "{Enter}");

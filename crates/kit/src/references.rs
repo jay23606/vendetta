@@ -1,0 +1,286 @@
+//! Reference links, `vendetta://conversation/HASH` for an agent's chat and
+//! `…/reply/ANCHOR` for one final reply in it (`docs/protocol.md`), and the
+//! chat and message one names among those the apps hold.
+use crate::chat::{State, key};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use vendetta_app_wire as wire;
+
+const PREFIX: &str = "vendetta://conversation/";
+/// Hex digits in a conversation hash.
+pub const HASH_LEN: usize = 32;
+/// Hex digits in a reply anchor.
+pub const ANCHOR_LEN: usize = 16;
+
+/// A chat, by its conversation's hash, and one reply in it by its anchor; lowercase.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct Reference {
+    pub hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
+}
+
+fn hex_of(text: &str, len: usize) -> Option<String> {
+    (text.len() == len && text.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| text.to_ascii_lowercase())
+}
+
+/// The reference a link names when it is exactly one of the two forms, in
+/// either case and with spaces around it.
+pub fn parse(link: &str) -> Option<Reference> {
+    let link = link.trim();
+    let rest = link
+        .get(..PREFIX.len())
+        .filter(|p| p.eq_ignore_ascii_case(PREFIX))
+        .map(|_| &link[PREFIX.len()..])?;
+    let (hash, anchor) = match rest.split_once('/') {
+        None => (rest, None),
+        Some((hash, tail)) => {
+            let anchor = tail
+                .get(..6)
+                .filter(|r| r.eq_ignore_ascii_case("reply/"))
+                .map(|_| &tail[6..])?;
+            (hash, Some(anchor))
+        }
+    };
+    Some(Reference {
+        hash: hex_of(hash, HASH_LEN)?,
+        anchor: match anchor {
+            Some(anchor) => Some(hex_of(anchor, ANCHOR_LEN)?),
+            None => None,
+        },
+    })
+}
+
+/// A reference from its parts, as a web address's `?conversation=&reply=`
+/// gives them: none without a valid hash, and no anchor for an invalid one.
+pub fn of_parts(hash: &str, anchor: Option<&str>) -> Option<Reference> {
+    Some(Reference {
+        hash: hex_of(hash.trim(), HASH_LEN)?,
+        anchor: anchor.and_then(|a| hex_of(a.trim(), ANCHOR_LEN)),
+    })
+}
+
+/// The link naming a reference.
+pub fn link(reference: &Reference) -> String {
+    match &reference.anchor {
+        Some(anchor) => format!("{PREFIX}{}/reply/{anchor}", reference.hash),
+        None => format!("{PREFIX}{}", reference.hash),
+    }
+}
+
+fn hex(bytes: &[u8], len: usize) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()[..len].to_owned()
+}
+
+/// The hash naming a conversation by its key.
+pub fn conversation_hash(key: &str) -> String {
+    hex(&Sha256::digest(key.as_bytes()), HASH_LEN)
+}
+
+/// A final reply's anchor, from its text: for replies kept from before
+/// messages carried theirs.
+pub fn reply_anchor(text: &str) -> String {
+    hex(
+        &Sha256::digest(format!("agent\n{}", text.trim())),
+        ANCHOR_LEN,
+    )
+}
+
+/// A message's `refs` without entries that are not reference links, anchors
+/// lowercase and invalid ones dropped; none when nothing is left.
+pub fn clean(refs: Vec<wire::Ref>) -> Option<Vec<wire::Ref>> {
+    let refs: Vec<wire::Ref> = refs
+        .into_iter()
+        .filter(|r| parse(&r.link).is_some())
+        .map(|r| wire::Ref {
+            topic: r.topic.filter(|t| !t.is_empty()),
+            anchor: r.anchor.and_then(|a| hex_of(&a, ANCHOR_LEN)),
+            ..r
+        })
+        .collect();
+    (!refs.is_empty()).then_some(refs)
+}
+
+/// The chat held here that a conversation hash names: the one the tapped
+/// message's `linked` refs give, else the chat of that conversation, else one
+/// any other message's refs give, newest first.
+pub fn topic_of(state: &State, hash: &str, linked: &[wire::Ref]) -> Option<String> {
+    let hash = hash.to_ascii_lowercase();
+    let named = |refs: &[wire::Ref]| {
+        refs.iter()
+            .find(|r| {
+                r.topic
+                    .as_ref()
+                    .is_some_and(|t| state.topics.contains_key(t))
+                    && parse(&r.link).is_some_and(|n| n.hash == hash)
+            })
+            .and_then(|r| r.topic.clone())
+    };
+    if let Some(topic) = named(linked) {
+        return Some(topic);
+    }
+    if let Some(topic) = state
+        .topics
+        .values()
+        .find(|t| t.conversation.as_deref() == Some(hash.as_str()))
+    {
+        return Some(topic.id.clone());
+    }
+    let mut linking: Vec<_> = state
+        .messages
+        .values()
+        .flatten()
+        .filter(|m| m.refs.is_some())
+        .collect();
+    linking.sort_by_key(|m| std::cmp::Reverse(m.ts));
+    linking
+        .into_iter()
+        .find_map(|m| named(m.refs.as_deref().unwrap_or_default()))
+}
+
+/// The message a reply's anchor names in a chat: the newest carrying it, else
+/// the newest final reply without one whose text gives it.
+pub fn reply(state: &State, topic: Option<&str>, anchor: &str) -> Option<String> {
+    let anchor = anchor.to_ascii_lowercase();
+    let messages = state.messages.get(&key(topic))?;
+    messages
+        .iter()
+        .rev()
+        .find(|m| {
+            m.anchor
+                .as_ref()
+                .is_some_and(|a| a.eq_ignore_ascii_case(&anchor))
+        })
+        .or_else(|| {
+            messages.iter().rev().find(|m| {
+                m.anchor.is_none()
+                    && m.is_final()
+                    && !m.text.trim().is_empty()
+                    && reply_anchor(&m.text) == anchor
+            })
+        })
+        .map(|m| m.id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const HASH: &str = "0123456789abcdef0123456789abcdef";
+    const ANCHOR: &str = "89abcdef01234567";
+
+    #[test]
+    fn links_name_a_chat_or_one_reply_in_it() {
+        let reply = Some(Reference {
+            hash: HASH.into(),
+            anchor: Some(ANCHOR.into()),
+        });
+        assert_eq!(
+            parse(&format!("vendetta://conversation/{HASH}/reply/{ANCHOR}")),
+            reply
+        );
+        assert_eq!(
+            parse(&format!(
+                " VENDETTA://Conversation/{}/Reply/{ANCHOR} ",
+                HASH.to_uppercase()
+            )),
+            reply
+        );
+        assert_eq!(
+            link(reply.as_ref().unwrap()),
+            format!("vendetta://conversation/{HASH}/reply/{ANCHOR}")
+        );
+        for bad in [
+            format!("vendetta://conversation/{}", &HASH[1..]),
+            format!("vendetta://conversation/{HASH}/reply/abc"),
+            format!("vendetta://conversation/{HASH}/reply/{ANCHOR}0"),
+            format!("vendetta://conversation/{HASH}/other/{ANCHOR}"),
+            format!("vendetta://conversation/{HASH}/"),
+            "https://example.com".into(),
+        ] {
+            assert_eq!(parse(&bad), None, "{bad}");
+        }
+        assert_eq!(
+            of_parts(HASH, Some("nope")),
+            Some(Reference {
+                hash: HASH.into(),
+                anchor: None
+            })
+        );
+        assert_eq!(of_parts("abc", None), None);
+    }
+
+    #[test]
+    fn hashes_match_the_server() {
+        assert_eq!(conversation_hash("k").len(), HASH_LEN);
+        // As crates/protocol/src/reference.rs writes it.
+        assert_eq!(reply_anchor(" Done \n"), reply_anchor("Done"));
+        assert_eq!(
+            reply_anchor("Done"),
+            hex(&Sha256::digest(b"agent\nDone"), 16)
+        );
+    }
+
+    fn state(frames: &[Value]) -> State {
+        let mut chat = crate::chat::Chat::new();
+        for frame in frames {
+            chat.apply(frame);
+        }
+        chat.state
+    }
+
+    fn message(id: &str, topic: &str, ts: u64, extra: Value) -> Value {
+        let mut m = json!({"id": id, "topic": topic, "from": "agent", "ts": ts, "kind": "text", "text": "Done", "format": "markdown"});
+        m.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        m
+    }
+
+    #[test]
+    fn a_reference_finds_its_chat_and_reply_among_those_held() {
+        let other = "fedcba9876543210fedcba9876543210";
+        let link = format!("vendetta://conversation/{HASH}");
+        let topic = |id: &str, conversation: Option<&str>| {
+            json!({"id": id, "title": id, "state": "idle", "group": "g", "master": false, "manager": false,
+                   "read": "0", "created_ms": 1, "muted": false, "kept": false, "ephemeral": false,
+                   "reload_pending": false, "conversation": conversation})
+        };
+        let topics = json!([topic("t1", None), topic("t2", Some(other))]);
+        let state = state(&[
+            json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d1", "features": {}, "groups": [],
+                   "root_read": "0", "queues": [], "older": [], "topics": topics, "messages": [
+                message("1", "t2", 1, json!({"refs": [{"link": link, "topic": "gone"}]})),
+                message("2", "t2", 2, json!({"refs": [{"link": link, "topic": "t1"}]})),
+                message("3", "t1", 3, json!({"anchor": ANCHOR})),
+                message("4", "t1", 4, json!({"text": "Later"})),
+                message("5", "t1", 5, json!({})),
+            ]}),
+        ]);
+        let refs = |topic: &str| {
+            vec![wire::Ref {
+                link: link.clone(),
+                topic: Some(topic.into()),
+                anchor: None,
+            }]
+        };
+        assert_eq!(topic_of(&state, HASH, &refs("t2")).as_deref(), Some("t2"));
+        // A chat not held here is passed over for one another message names.
+        assert_eq!(topic_of(&state, HASH, &refs("gone")).as_deref(), Some("t1"));
+        assert_eq!(topic_of(&state, other, &[]).as_deref(), Some("t2"));
+        assert_eq!(topic_of(&state, &"1".repeat(32), &[]), None);
+        assert_eq!(
+            reply(&state, Some("t1"), &ANCHOR.to_uppercase()).as_deref(),
+            Some("3")
+        );
+        // One kept from before anchors, by its text.
+        assert_eq!(
+            reply(&state, Some("t1"), &reply_anchor("Later")).as_deref(),
+            Some("4")
+        );
+        assert_eq!(reply(&state, Some("t1"), &"0".repeat(16)), None);
+    }
+}

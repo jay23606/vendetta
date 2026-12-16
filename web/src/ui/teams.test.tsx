@@ -92,7 +92,7 @@ test("New agent in team starts one in the manager's project and team, beneath it
   const { user } = await openApp();
   await openTitled(user, "Fix the HUD resize");
   await user.click(await waitFor(() => main("Fix the HUD resize").getByRole("button", { name: "More" })));
-  await user.click(await screen.findByRole("menuitem", { name: "New agent in team…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "New Agent in Team…" }));
   const chat = within(await screen.findByRole("dialog", { name: "New chat" }));
   expect(chat.getByTestId("new-chat-in-team")).toHaveTextContent(/^Joins Fix the HUD resize’s team$/);
   // Sent to its manager's team, never to the Master.
@@ -612,7 +612,7 @@ test("starts a manager on a model and effort, and its team's, sending only the t
   // Its chat shows what its team runs on.
   await openTitled(user, "New claude manager");
   await user.click(await waitFor(() => main("New claude manager").getByRole("button", { name: "More" })));
-  await user.click(await screen.findByRole("menuitem", { name: "Team model & effort…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Team Model & Effort…" }));
   await screen.findByRole("dialog", { name: "Team model & effort" });
   const teamDialog = () => screen.getByRole("dialog", { name: "Team model & effort" });
   await waitFor(() => expect(within(teamDialog()).getByLabelText("Claude model name")).toHaveValue("claude-opus-4-1"));
@@ -736,7 +736,7 @@ test("Team model & effort says so when Vendetta lists no providers, and Try agai
   await mock("/fail?request=agents.options&message=Busy");
   await openTitled(user, "Fix the HUD resize");
   await user.click(await waitFor(() => main("Fix the HUD resize").getByRole("button", { name: "More" })));
-  await user.click(await screen.findByRole("menuitem", { name: "Team model & effort…" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Team Model & Effort…" }));
   const dialog = () => within(screen.getByRole("dialog", { name: "Team model & effort" }));
   await waitFor(() => expect(dialog().getByText("Vendetta did not list the providers.")).toBeInTheDocument());
   expect(dialog().queryByText("Loading team settings")).toBeNull();

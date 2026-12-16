@@ -54,7 +54,7 @@ private func decoded<T: Decodable>(_ text: String?, as type: T.Type = T.self) ->
     text.flatMap { try? decoder.decode(T.self, from: Data($0.utf8)) }
 }
 
-private func encoded(_ value: some Encodable) -> String? {
+func encoded(_ value: some Encodable) -> String? {
     (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) }
 }
 

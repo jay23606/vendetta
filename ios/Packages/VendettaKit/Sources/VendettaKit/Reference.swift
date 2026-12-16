@@ -1,70 +1,35 @@
 import Foundation
 
 /// A reference link to an agent's chat, `vendetta://conversation/HASH`, or to
-/// one final reply in it, `vendetta://conversation/HASH/reply/ANCHOR`.
-public struct Reference: Equatable, Hashable, Sendable {
-    /// The first 32 lowercase hex digits of SHA-256 over the conversation key.
-    public var hash: String
-    /// The reply's anchor, for a link to one reply.
-    public var anchor: String?
-
-    public init?(hash: String, anchor: String? = nil) {
-        let hash = hash.lowercased()
-        let anchor = anchor?.lowercased()
-        guard hash.count == 32, Self.isHex(hash) else { return nil }
-        if let anchor, anchor.isEmpty || anchor.count > 64 || !Self.isHex(anchor) { return nil }
-        self.hash = hash
-        self.anchor = anchor
-    }
-
-    public init?(_ url: URL) {
-        guard url.scheme?.lowercased() == "vendetta", url.host()?.lowercased() == "conversation" else { return nil }
-        let parts = url.pathComponents.filter { $0 != "/" }
-        switch parts.count {
-        case 1: self.init(hash: parts[0])
-        case 3 where parts[1] == "reply": self.init(hash: parts[0], anchor: parts[2])
-        default: return nil
-        }
-    }
+/// one final reply in it, `…/reply/ANCHOR`: the kit's `Reference`
+/// (`crates/kit/src/references.rs`), hash and anchor lowercase.
+extension Reference {
+    /// A reference by its hash alone; nil unless it is one.
+    public static func named(hash: String) -> Reference? { referenceOfParts(hash: hash, anchor: nil) }
 
     public init?(link: String) {
-        guard let url = URL(string: link.trimmingCharacters(in: .whitespaces)) else { return nil }
-        self.init(url)
+        guard let reference = referenceParse(link: link) else { return nil }
+        self = reference
     }
 
-    public var link: String {
-        "vendetta://conversation/\(hash)" + (anchor.map { "/reply/\($0)" } ?? "")
-    }
+    public init?(_ url: URL) { self.init(link: url.absoluteString) }
 
-    private static func isHex(_ text: String) -> Bool {
-        text.unicodeScalars.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
-    }
+    public var link: String { referenceLink(reference: self) }
 }
 
 extension ChatState {
-    /// The chat a reference names, as the messages that link to it say: the
-    /// one tapped first, then any other the app holds, newest first. Nil when
-    /// none names a chat the app has; history may still know it by its hash.
+    /// The chat a reference names, as the kit finds it among those held: the
+    /// tapped message's `refs` first, then the chat of that conversation, then
+    /// any other message's, newest first. Nil when none does; history may
+    /// still know it by its hash.
     public func topic(for reference: Reference, linkedFrom refs: [WireRef]? = nil) -> String? {
-        func named(_ refs: [WireRef]) -> String? {
-            refs.lazy.compactMap { ref -> String? in
-                guard let topic = ref.topic, self.topics[topic] != nil,
-                    Reference(link: ref.link)?.hash == reference.hash
-                else { return nil }
-                return topic
-            }.first
-        }
-        if let topic = named(refs ?? []) { return topic }
-        for message in messages.values.joined().filter({ $0.refs != nil }).sorted(by: { $0.ts > $1.ts }) {
-            if let topic = named(message.refs ?? []) { return topic }
-        }
-        return nil
+        engine.engine.referenceTopic(hash: reference.hash, linked: refs.flatMap(encoded))
     }
 
-    /// The final reply a reference's anchor names in a chat: the newest of
-    /// the messages that carry it.
+    /// The message a reference's anchor names in a chat: the newest carrying
+    /// it, else a final reply from before anchors whose text gives it.
     public func reply(anchored anchor: String, in topic: String?) -> Message? {
-        let anchor = anchor.lowercased()
-        return messages[Self.key(topic)]?.last { $0.anchor?.lowercased() == anchor }
+        guard let id = engine.engine.referenceReply(topic: topic, anchor: anchor) else { return nil }
+        return messages[Self.key(topic)]?.last { $0.id == id }
     }
 }

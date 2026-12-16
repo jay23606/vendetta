@@ -1,8 +1,10 @@
-//! What a chat's actions menu lists, in sections, each item with its title
+//! What a chat's actions menus list, in sections, each item with its title
 //! and whether it is destructive or can be chosen now: on a chat row, in the
 //! overview, on the board (its window's menu puts the chat and a voice note
-//! first), and in the chooser's Alt+. menu. The apps map each action to their
-//! glyph and handler, and draw a rule between sections.
+//! first), and in the chooser's Alt+. menu ([`menu`]); in the open chat's bar
+//! ([`bar`]); and as a row's swipe actions ([`swipes`]). The apps map each
+//! action to their glyph and handler, draw a rule between sections, and leave
+//! out what they cannot do.
 use crate::models::{AgentState, Topic};
 use crate::team;
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,10 @@ pub struct Context {
     pub under: Option<String>,
     /// Actions on their way to the server, chosen again only once answered.
     pub pending: Vec<String>,
+    /// The bar's chat is the root chat, with no agent of its own.
+    pub root: bool,
+    /// The chat folds in-between responses away.
+    pub folds: bool,
 }
 
 /// What the menu reads of the chat itself.
@@ -107,6 +113,9 @@ pub struct Item {
     pub enabled: bool,
     /// Counted on the menu's button: a waiting update for Restart.
     pub badge: Option<String>,
+    /// A toggle's state: Show In-Between Responses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
 }
 
 /// What a chat offers none of while its agent starts.
@@ -163,6 +172,12 @@ fn title(action: &str) -> &'static str {
         "pause" => "Pause Agent",
         "stop" => "Stop Agent",
         "delete" => "Delete Agent…",
+        "photos" => "Photos and Videos",
+        "refresh" => "Refresh",
+        "search" => "Search in Chat",
+        "inBetween" => "Show In-Between Responses",
+        "agents" => "Agents",
+        "newInTeam" => "New Agent in Team…",
         _ => "",
     }
 }
@@ -333,7 +348,165 @@ fn item(
         destructive: matches!(action, "stop" | "pause" | "delete"),
         enabled,
         badge: update.then(|| "1".to_owned()),
+        checked: (action == "inBetween").then_some(!c.folds),
     }
+}
+
+/// The open chat's bar menu: a waiting update's Restart first; then what
+/// reads and drives it (`quickActions` is the app's own quick actions,
+/// drawn where an app has them); then its pin, mute, and the plugins' items
+/// (`plugins`); then, for the owner's own chat in reach, what changes or
+/// ends it.
+pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
+    let drives = topic.shared.unwrap_or(true);
+    let manages = topic.shared.is_none();
+    let away = c.unreachable;
+    let agent = !c.root;
+    let restartable = agent && !topic.exited && !topic.starting && manages && !away;
+    let mut update = vec![];
+    if restartable && topic.update {
+        update.push("restart");
+    }
+    let mut reads = vec![];
+    if agent && drives && !away && !topic.starting {
+        reads.push("interrupt");
+    }
+    if c.voice_mode && drives && !away {
+        reads.push("voiceMode");
+    }
+    if !away {
+        reads.push("quickActions");
+    }
+    reads.extend(["photos", "refresh", "search"]);
+    if agent {
+        reads.push("usage");
+        if !away {
+            reads.push("terminal");
+        }
+    }
+    reads.push("inBetween");
+    if c.root {
+        reads.push("agents");
+    }
+    let mut own = vec![];
+    let mut changes = vec![];
+    if agent {
+        if !topic.master && manages && !away {
+            own.push(if c.pinned { "unpin" } else { "pin" });
+        }
+        own.push(if topic.muted { "unmute" } else { "mute" });
+        if away {
+            if c.unread {
+                own.push("read");
+            }
+        } else {
+            own.push("plugins");
+        }
+        if manages && !away {
+            let declared = topic.declared;
+            if !topic.master {
+                changes.push(if topic.kept { "unkeep" } else { "keep" });
+                if !declared {
+                    changes.push(if topic.ephemeral {
+                        "notEphemeral"
+                    } else {
+                        "ephemeral"
+                    });
+                    changes.extend(["rename", "managers"]);
+                }
+            }
+            if c.unread {
+                changes.push("read");
+            }
+            if topic.manager && !topic.master {
+                changes.extend(["teamChoices", "newInTeam"]);
+            }
+            changes.push("picture");
+            if declared && topic.startable {
+                changes.push("start");
+            }
+            if restartable && !topic.update {
+                changes.push("restart");
+            }
+            if !topic.starting && !(topic.exited && declared) {
+                changes.push(if declared { "pause" } else { "stop" });
+            }
+            changes.push("delete");
+        }
+    }
+    let mut sections = vec![update, reads, own, changes];
+    sections.retain(|s| !s.is_empty());
+    sections
+}
+
+/// [`bar_actions`] as it shows now.
+pub fn bar(topic: &Chat, c: &Context) -> Vec<Vec<Item>> {
+    bar_actions(topic, c)
+        .into_iter()
+        .map(|section| {
+            section
+                .into_iter()
+                .map(|action| {
+                    let mut item = item(topic, c, &|_| None, action);
+                    item.title = match action {
+                        "pause" => "Pause agent".to_owned(),
+                        "stop" => "Stop agent".to_owned(),
+                        "delete" => "Delete agent and chat…".to_owned(),
+                        _ => item.title,
+                    };
+                    // Keeping and making ephemeral clear each other: one at a time.
+                    if action == "ephemeral" || action == "notEphemeral" {
+                        item.enabled &= !c.pending.iter().any(|p| p == "keep");
+                    }
+                    item
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// A row's swipe actions: Read toward the leading edge while it has
+/// something unread; Delete, Stop or Pause, Pin or Unpin, and a voice note
+/// toward the trailing one. A shared chat keeps only its voice note while the
+/// sharer answers; a read-only one, only Read. The apps word Stop by its
+/// stop control while a stop is on its way.
+pub fn swipes(topic: &Chat, c: &Context) -> [Vec<Item>; 2] {
+    let drives = topic.shared.unwrap_or(true);
+    let manages = topic.shared.is_none();
+    let away = c.unreachable;
+    let leading = if c.unread { vec!["read"] } else { vec![] };
+    let mut trailing = vec![];
+    if !away {
+        if manages && !topic.master {
+            trailing.push("delete");
+        }
+        if manages && !topic.exited && !topic.starting {
+            trailing.push(if topic.declared { "pause" } else { "stop" });
+        }
+        if manages && !topic.master {
+            trailing.push(if c.pinned { "unpin" } else { "pin" });
+        }
+        if drives && c.voice && !topic.starting {
+            trailing.push("voiceNote");
+        }
+    }
+    [leading, trailing].map(|side| {
+        side.into_iter()
+            .map(|action| {
+                let mut item = item(topic, c, &|_| None, action);
+                item.title = match action {
+                    "read" => "Read",
+                    "delete" => "Delete",
+                    "stop" => "Stop",
+                    "pause" => "Pause",
+                    "voiceNote" => "Voice Note",
+                    other => title(other),
+                }
+                .to_owned();
+                item
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]
@@ -355,7 +528,11 @@ mod tests {
             let t: Chat = serde_json::from_value(case["chat"].clone()).unwrap();
             let c: Context = serde_json::from_value(case["context"].clone()).unwrap();
             let titles = |id: &str| case["titles"][id].as_str().map(str::to_owned);
-            let shown = menu(&t, &c, &titles);
+            let shown = match case["menu"].as_str() {
+                Some("bar") => bar(&t, &c),
+                Some("swipes") => swipes(&t, &c).into(),
+                _ => menu(&t, &c, &titles),
+            };
             let got: Vec<Vec<String>> = shown
                 .iter()
                 .map(|s| s.iter().map(|i| i.action.to_owned()).collect())

@@ -1160,7 +1160,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.referenceTarget?.message, findings.id)
         // A conversation no one knows opens nothing.
         model.toast = nil
-        await model.openReference(try XCTUnwrap(Reference(hash: String(repeating: "ab", count: 16))))
+        await model.openReference(try XCTUnwrap(Reference.named(hash: String(repeating: "ab", count: 16))))
         XCTAssertEqual(model.path, [.topic("t-running")])
         XCTAssertEqual(model.toast?.text, "That conversation is no longer in Vendetta's history")
     }

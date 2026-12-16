@@ -1,5 +1,5 @@
 {
-  "note": "A chat's menu: `chat` what it reads of the chat, `context` what the app knows beyond it, `sections` the actions it lists, `items` some items' fields. crates/kit/src/chat_menu.rs reads it.",
+  "note": "A chat's menus: `menu` which (`row`, the default; `bar`, the open chat's; `swipes`, leading then trailing), `chat` what it reads of the chat, `context` what the app knows beyond it, `sections` the actions it lists, `items` some items' fields. crates/kit/src/chat_menu.rs reads it.",
   "cases": [
     {
       "name": "an own agent's chat",
@@ -660,6 +660,346 @@
           "badge": null
         }
       }
+    },
+    {
+      "name": "bar: an own agent's chat",
+      "menu": "bar",
+      "chat": {
+        "running": true
+      },
+      "context": {
+        "voiceMode": true,
+        "folds": true
+      },
+      "sections": [
+        [
+          "interrupt",
+          "voiceMode",
+          "quickActions",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "terminal",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "stop": {
+          "title": "Stop agent",
+          "destructive": true
+        },
+        "delete": {
+          "title": "Delete agent and chat…"
+        },
+        "inBetween": {
+          "checked": false
+        },
+        "interrupt": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "name": "bar: an update leads, interrupt waits for a turn",
+      "menu": "bar",
+      "chat": {
+        "update": true
+      },
+      "context": {
+        "unread": true,
+        "pending": [
+          "keep"
+        ]
+      },
+      "sections": [
+        [
+          "restart"
+        ],
+        [
+          "interrupt",
+          "quickActions",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "terminal",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "read",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "restart": {
+          "title": "Restart · Update Available",
+          "badge": "1"
+        },
+        "interrupt": {
+          "enabled": false
+        },
+        "ephemeral": {
+          "enabled": false
+        },
+        "keep": {
+          "enabled": false
+        },
+        "inBetween": {
+          "checked": true
+        }
+      }
+    },
+    {
+      "name": "bar: the root chat",
+      "menu": "bar",
+      "chat": {
+        "master": true
+      },
+      "context": {
+        "root": true
+      },
+      "sections": [
+        [
+          "quickActions",
+          "photos",
+          "refresh",
+          "search",
+          "inBetween",
+          "agents"
+        ]
+      ]
+    },
+    {
+      "name": "bar: a declared manager, paused",
+      "menu": "bar",
+      "chat": {
+        "declared": true,
+        "startable": true,
+        "manager": true,
+        "exited": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "quickActions",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "terminal",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "teamChoices",
+          "newInTeam",
+          "picture",
+          "start",
+          "delete"
+        ]
+      ]
+    },
+    {
+      "name": "bar: a shared chat",
+      "menu": "bar",
+      "chat": {
+        "shared": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "quickActions",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "terminal",
+          "inBetween"
+        ],
+        [
+          "mute",
+          "plugins"
+        ]
+      ]
+    },
+    {
+      "name": "bar: out of reach",
+      "menu": "bar",
+      "chat": {},
+      "context": {
+        "unreachable": true,
+        "unread": true
+      },
+      "sections": [
+        [
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "mute",
+          "read"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: an own agent's row",
+      "menu": "swipes",
+      "chat": {},
+      "context": {
+        "unread": true,
+        "voice": true,
+        "pinned": true
+      },
+      "sections": [
+        [
+          "read"
+        ],
+        [
+          "delete",
+          "stop",
+          "unpin",
+          "voiceNote"
+        ]
+      ],
+      "items": {
+        "read": {
+          "title": "Read"
+        },
+        "delete": {
+          "title": "Delete",
+          "destructive": true
+        },
+        "stop": {
+          "title": "Stop"
+        },
+        "unpin": {
+          "title": "Unpin"
+        },
+        "voiceNote": {
+          "title": "Voice Note"
+        }
+      }
+    },
+    {
+      "name": "swipes: a declared agent pauses",
+      "menu": "swipes",
+      "chat": {
+        "declared": true
+      },
+      "context": {},
+      "sections": [
+        [],
+        [
+          "delete",
+          "pause",
+          "pin"
+        ]
+      ],
+      "items": {
+        "pause": {
+          "title": "Pause"
+        }
+      }
+    },
+    {
+      "name": "swipes: starting",
+      "menu": "swipes",
+      "chat": {
+        "starting": true
+      },
+      "context": {
+        "voice": true
+      },
+      "sections": [
+        [],
+        [
+          "delete",
+          "pin"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: a shared chat keeps its voice note; the Master is never deleted or pinned",
+      "menu": "swipes",
+      "chat": {
+        "shared": true
+      },
+      "context": {
+        "voice": true
+      },
+      "sections": [
+        [],
+        [
+          "voiceNote"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: the Master",
+      "menu": "swipes",
+      "chat": {
+        "master": true
+      },
+      "context": {},
+      "sections": [
+        [],
+        [
+          "stop"
+        ]
+      ]
+    },
+    {
+      "name": "swipes: out of reach keeps Read",
+      "menu": "swipes",
+      "chat": {},
+      "context": {
+        "unreachable": true,
+        "unread": true,
+        "voice": true
+      },
+      "sections": [
+        [
+          "read"
+        ],
+        []
+      ]
     }
   ]
 }

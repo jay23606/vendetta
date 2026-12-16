@@ -168,7 +168,7 @@ test("Delete removes a starting chat at once, and its first message never goes",
   const topic = location.hash.split("/").pop()!;
   // No Stop or Interrupt while it starts; Delete ends it.
   await user.click(within(chatEl().querySelector<HTMLElement>(".chat__head")!).getByRole("button", { name: "More" }));
-  const remove = await screen.findByRole("menuitem", { name: "Delete agent and chat" });
+  const remove = await screen.findByRole("menuitem", { name: "Delete agent and chat…" });
   expect(screen.queryByRole("menuitem", { name: /^(Stop agent|Interrupt)$/ })).toBeNull();
   await user.click(remove);
   await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Delete/ }));

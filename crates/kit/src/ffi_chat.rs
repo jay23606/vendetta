@@ -1180,6 +1180,9 @@ pub struct KitQuestionThread {
     /// `answered`, `cancelled`, or `resolved`.
     pub ending: String,
     pub receipt: Option<Vec<u8>>,
+    /// Each question as last shown, by its menu's place in `menus` (`asked`).
+    pub asked: Vec<u32>,
+    pub titles: Vec<String>,
 }
 
 /// What a chat draws (`rows::ChatRows`); messages packed.
@@ -1219,6 +1222,21 @@ fn kit_rows(drawn: rows::ChatRows) -> KitChatRows {
                 replies: pack(t.replies()),
                 ending: name(&t.ending),
                 receipt: t.receipt.as_ref().map(|m| pack([m])),
+                asked: {
+                    let menus: Vec<_> = t.menus().collect();
+                    t.asked()
+                        .iter()
+                        .filter_map(|a| {
+                            menus.iter().position(|m| {
+                                m.question
+                                    .as_ref()
+                                    .is_some_and(|q| std::ptr::eq(q, a.question))
+                            })
+                        })
+                        .map(|i| i as u32)
+                        .collect()
+                },
+                titles: t.titles(),
             })
             .collect(),
         interrupted: drawn.interrupted,

@@ -141,7 +141,6 @@ final class MarkTests: XCTestCase {
         let grouped = drawn([a, b]).shown
         XCTAssertEqual(grouped.count, 1)
         XCTAssertEqual(grouped[0].media.map(\.id), [photo.id, video.id])
-        XCTAssertEqual(b.preview, "Video")
     }
 }
 

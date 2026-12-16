@@ -1,5 +1,6 @@
-// What a chat's actions menu lists, in sections, as the kit decides it (crates/kit/src/chat_menu.rs):
-// on a chat row, in the overview, and on the board, where its window's menu puts the chat and a voice note first.
+// What a chat's actions menus list, in sections, as the kit decides them (crates/kit/src/chat_menu.rs):
+// on a chat row, in the overview, and on the board, where its window's menu puts the chat and a voice note first;
+// in the open chat's bar; and as a row's swipe actions.
 import * as kit from "./rust";
 import { type Topic, startable } from "./models";
 
@@ -31,7 +32,17 @@ export type ChatAction =
   | "restart"
   | "pause"
   | "stop"
-  | "delete";
+  | "delete"
+  | "photos"
+  | "refresh"
+  | "search"
+  | "inBetween"
+  | "agents"
+  | "newInTeam"
+  /** Where an app draws its own quick actions; web has none. */
+  | "quickActions"
+  /** Where the plugins' items go. */
+  | "plugins";
 
 export interface ChatMenuItem {
   action: ChatAction;
@@ -41,6 +52,8 @@ export interface ChatMenuItem {
   enabled: boolean;
   /** Counted on the menu's button: a waiting update for Restart. */
   badge?: string | null;
+  /** A toggle's state: Show In-Between Responses. */
+  checked?: boolean;
 }
 
 /** Where the menu shows and what the app knows beyond the chat. */
@@ -63,13 +76,26 @@ export interface ChatMenuContext {
   under?: string;
   /** Actions on their way to the server. */
   pending?: ChatAction[];
+  /** The bar's chat is the root chat, with no agent. */
+  root?: boolean;
+  /** The chat folds in-between responses away. */
+  folds?: boolean;
 }
+
+/** Which menu: a row's (the default), the open chat's bar, or a row's swipes (leading, then trailing). */
+export type ChatMenuKind = "row" | "bar" | "swipes";
 
 /**
  * The chat's menu in sections, a rule between each; `managers` are its managers' chats, `names` their titles.
  */
-export function chatMenu(topic: Topic, context: ChatMenuContext, managers: string[] = topic.managers ?? [], names: Record<string, string> = {}): ChatMenuItem[][] {
-  const chat = {
+export function chatMenu(
+  topic: Topic | undefined,
+  context: ChatMenuContext,
+  managers: string[] = topic?.managers ?? [],
+  names: Record<string, string> = {},
+  kind: ChatMenuKind = "row",
+): ChatMenuItem[][] {
+  const chat = !topic ? {} : {
     master: topic.master,
     manager: topic.manager,
     managers,
@@ -86,5 +112,5 @@ export function chatMenu(topic: Topic, context: ChatMenuContext, managers: strin
     stopping: topic.stoppingMs !== undefined,
     update: !!topic.staleBuild,
   };
-  return JSON.parse(kit.chatMenu(JSON.stringify(chat), JSON.stringify(context), JSON.stringify(names))) as ChatMenuItem[][];
+  return JSON.parse(kit.chatMenu(kind, JSON.stringify(chat), JSON.stringify(context), JSON.stringify(names))) as ChatMenuItem[][];
 }

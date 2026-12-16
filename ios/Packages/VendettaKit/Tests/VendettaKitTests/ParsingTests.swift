@@ -78,7 +78,6 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(turn.shown.map(\.text), ["First look", "Then a fix\n\nwith detail"])
         XCTAssertEqual(turn.shown[0].format, .markdown)
         XCTAssertEqual(turn.status?.id, "9")
-        XCTAssertEqual(progress.preview, "Then a fix")
         var plain = progress
         plain.responses = nil
         plain.text = "No responses"

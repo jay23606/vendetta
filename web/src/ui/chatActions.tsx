@@ -253,7 +253,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   // Beneath one of its managers, a row leaves that one; with one manager, that one; elsewhere, every team.
   const leaving = under && managerList.includes(under) ? under : managerList.length === 1 ? managerList[0] : undefined;
   const leavingName = useApp((s) => (leaving ? s.state.topics[leaving]?.title ?? "" : ""));
-  const icons: Record<ChatAction, ReactNode> = {
+  const icons: Partial<Record<ChatAction, ReactNode>> = {
     open: <MessageSquareText size={15} />,
     voiceNote: <Mic size={15} />,
     interrupt: <Hand size={15} />,
@@ -281,6 +281,15 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     pause: <StopCircle size={15} />,
     stop: <StopCircle size={15} />,
     delete: <Trash2 size={15} />,
+  };
+  const swipeIcons: Partial<Record<ChatAction, ReactNode>> = {
+    read: <MailOpen size={18} />,
+    delete: <Trash2 size={18} />,
+    stop: <StopCircle size={18} />,
+    pause: <StopCircle size={18} />,
+    pin: <Pin size={18} />,
+    unpin: <PinOff size={18} />,
+    voiceNote: <Mic size={18} />,
   };
   const run = (action: ChatAction) => {
     switch (action) {
@@ -344,21 +353,6 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     return shown;
   };
   const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
-  // A finger's swipe on its row, as the iOS chat list: Read to the right; Delete, Stop, and Voice Note to the left.
-  const swipes: { leading: SwipeAction[]; trailing: SwipeAction[] } = {
-    leading: unreadCount > 0 ? [{ label: "Read", icon: <MailOpen size={18} />, onSelect: () => store.markRead(topic.id) }] : [],
-    trailing: [
-      ...(!topic.master && !topic.shared && !away ? [{ label: "Delete", icon: <Trash2 size={18} />, tone: "danger" as const, onSelect: () => !deleting && onConfirm(deleteConfirmation([chatTarget(topic.id)])) }] : []),
-      ...(topic.state !== "exited" && !topic.shared && !topic.start && !away ? [
-            control.phase === "stop"
-              ? { label: topic.declared ? "Pause" : "Stop", icon: <StopCircle size={18} />, onSelect: () => !stopping && onConfirm(stopConfirmation(topic)) }
-              : control.phase === "stopping"
-                ? { label: control.label, icon: <StopCircle size={18} />, onSelect: () => {} }
-                : { label: control.label, icon: <OctagonX size={18} />, tone: "danger" as const, onSelect: () => !forcing && onConfirm(forceStopConfirmation(topic.id)) },
-          ] : []),
-      ...(voiceOn && allows(topic.shared, "send") && !topic.start && !away ? [{ label: "Voice Note", icon: <Mic size={18} />, onSelect: () => setRecording(true) }] : []),
-    ],
-  };
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
   const leads = useApp((s) => memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
   const pending: ChatAction[] = [
@@ -371,12 +365,27 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ...(stopping ? (["stop"] as const) : []),
     ...(deleting ? (["delete"] as const) : []),
   ];
-  const sections = chatMenu(
-    topic,
-    { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), unreachable: away, pinned, under, pending },
-    managerList,
-    leaving && leavingName ? { [leaving]: leavingName } : {},
-  );
+  const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), unreachable: away, pinned, under, pending };
+  const sections = chatMenu(topic, context, managerList, leaving && leavingName ? { [leaving]: leavingName } : {});
+  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
+  const swipe = ({ action, title: label, destructive }: ChatMenuItem): SwipeAction => {
+    const icon = swipeIcons[action];
+    switch (action) {
+      case "read":
+        return { label, icon, onSelect: () => store.markRead(topic.id) };
+      case "stop":
+      case "pause":
+        if (control.phase === "stopping") return { label: control.label, icon, onSelect: () => {} };
+        if (control.phase !== "stop") return { label: control.label, icon: <OctagonX size={18} />, tone: "danger", onSelect: () => !forcing && onConfirm(forceStopConfirmation(topic.id)) };
+        return { label, icon, onSelect: () => !stopping && onConfirm(stopConfirmation(topic)) };
+      case "delete":
+        return { label, icon, tone: destructive ? "danger" : undefined, onSelect: () => !deleting && onConfirm(deleteConfirmation([chatTarget(topic.id)])) };
+      default:
+        return { label, icon, onSelect: () => run(action) };
+    }
+  };
+  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, voice: voiceOn && !!allows(topic.shared, "send") }, managerList, {}, "swipes");
+  const swipes = { leading: leadingSwipes.map(swipe), trailing: trailingSwipes.map(swipe) };
   const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
   // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
   const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);

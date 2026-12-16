@@ -354,79 +354,21 @@ struct CodeBlock: View {
     }
 }
 
-/// Light keyword, string, number, and comment coloring.
+/// Light keyword, string, number, and comment coloring, as the kit runs it
+/// (`crates/kit/src/highlight.rs`); rendered once per text, off the scroll.
 enum Highlighter {
-    static let keywords: Set<String> = [
-        "fn", "let", "mut", "pub", "impl", "struct", "enum", "match", "if", "else", "for", "while", "loop",
-        "return", "use", "mod", "trait", "const", "static", "async", "await", "func", "var", "class", "import",
-        "def", "self", "Self", "true", "false", "nil", "None", "Some", "Ok", "Err", "in", "where", "type",
-        "function", "export", "interface", "extends", "new", "try", "catch", "throw", "guard", "case", "switch",
-        "break", "continue", "package", "from", "as", "do", "then", "fi", "echo",
-    ]
-
     static func highlight(_ code: String, language: String?) -> AttributedString {
-        guard code.count < 20_000 else { return AttributedString(code) }
         var result = AttributedString()
-        let comment = language.map { ["python", "py", "sh", "bash", "fish", "toml", "yaml", "ruby"].contains($0) } == true ? "#" : "//"
-        for (index, line) in code.components(separatedBy: "\n").enumerated() {
-            if index > 0 { result.append(AttributedString("\n")) }
-            var rest = Substring(line)
-            if let range = line.range(of: comment), !line[..<range.lowerBound].contains("\"") {
-                rest = line[..<range.lowerBound]
-                result.append(tokens(rest))
-                var value = AttributedString(String(line[range.lowerBound...]))
-                value.foregroundColor = .gray
-                result.append(value)
-                continue
+        for token in codeTokens(code: code, language: language) {
+            var value = AttributedString(token.text)
+            switch token.kind {
+            case .plain: break
+            case .keyword: value.foregroundColor = .pink
+            case .string: value.foregroundColor = .green
+            case .number: value.foregroundColor = .orange
+            case .type: value.foregroundColor = .teal
+            case .comment: value.foregroundColor = .gray
             }
-            result.append(tokens(rest))
-        }
-        return result
-    }
-
-    static func tokens(_ line: Substring) -> AttributedString {
-        var result = AttributedString()
-        var word = ""
-        var inString: Character?
-        func flush() {
-            guard !word.isEmpty else { return }
-            var value = AttributedString(word)
-            if keywords.contains(word) {
-                value.foregroundColor = .pink
-            } else if word.first?.isNumber == true {
-                value.foregroundColor = .orange
-            } else if word.first?.isUppercase == true {
-                value.foregroundColor = .teal
-            }
-            result.append(value)
-            word = ""
-        }
-        var string = ""
-        for character in line {
-            if let quote = inString {
-                string.append(character)
-                if character == quote {
-                    var value = AttributedString(string)
-                    value.foregroundColor = .green
-                    result.append(value)
-                    string = ""
-                    inString = nil
-                }
-            } else if character == "\"" || character == "'" && word.isEmpty {
-                flush()
-                inString = character
-                string = String(character)
-            } else if character.isLetter || character.isNumber || character == "_" {
-                word.append(character)
-            } else {
-                flush()
-                result.append(AttributedString(String(character)))
-            }
-        }
-        flush()
-        if !string.isEmpty {
-            var value = AttributedString(string)
-            value.foregroundColor = .green
             result.append(value)
         }
         return result
