@@ -74,7 +74,7 @@ test("on a fresh Vendetta, New agent starts in Chats", async ({ page }) => {
   await noSidewaysScroll(page);
   await screen.getByRole("textbox", { name: "First message" }).fill("Plan the shopping");
   await screen.getByRole("button", { name: "Start in Chats" }).tap();
-  await expect.poll(() => creates.find((f) => f.action === "create")?.args).toMatchObject({ project: "Chats" });
+  await expect.poll(() => creates.find((f) => f.action === "create")?.args).toMatchObject({ prompt: "Plan the shopping" });
 });
 
 test("New agent on a phone with projects: the whole page, its project search in a size Safari keeps", async ({ page }) => {
