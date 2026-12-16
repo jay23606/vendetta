@@ -243,7 +243,7 @@ test.describe("secret request cards", () => {
     await live(page).getByRole("button", { name: "Always" }).click();
     const ask = page.locator(".dialog--confirm");
     await expect(ask).toContainText("Always allow GitHub PAT?");
-    await expect(ask).toContainText("Every agent of vendetta reads it without asking until you remove it on the Secrets page.");
+    await expect(ask).toContainText("Every agent of vendetta reads it without asking until you revoke it with vendetta secret.");
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/card-always-asks.png` });
     await ask.getByRole("button", { name: "Cancel" }).click();
     expect(sent).toEqual([]);
