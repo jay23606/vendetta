@@ -134,14 +134,17 @@ unlinked people's endpoints all at once within 300 ms, and none once the worker 
 
 ## Allocate less on hot paths
 
-Every process with a heartbeat uses eight glibc arenas (`few_arenas`, `ARENAS`): enough that
-threads serving control calls at once rarely share a malloc lock, few enough that per-thread
-arenas don't bloat RSS. Four arenas, under `server_bench.py --history 1100 --processes 1500
---claude-records 12 --live-mix --listers 10 --probe 6`: ~220,000 futex waits a second on the
-arena locks (`__lll_lock_wait_private` under malloc and free); eight: ~12,000. Two interleaved
-pairs, 120 s windows, 5 running: worker CPU 52.5/60.3 → 42.5/42.0% of a core, `list_history` p99
-34.6/40.6 → 20.4/17.9 ms, `list_agents` p99 4.7/5.9 → 3.9/3.2 ms, PSS 96.4/101.5 → 100.4/99.9 MB.
-Lighter (`--probe 1`): CPU 31.6 → 27.4%, `list_history` p99 33.6 → 14.8 ms, PSS 82.9 → 89.0 MB.
+The worker uses eight glibc arenas, every other process four (`few_arenas`, `WORKER_ARENAS`,
+`ARENAS`): enough that threads serving control calls at once rarely share a malloc lock, few
+enough that per-thread arenas don't bloat RSS. Four arenas, under `server_bench.py --history 1100
+--processes 1500 --claude-records 12 --live-mix --listers 10 --probe 6`: ~220,000 futex waits a
+second on the worker's arena locks (`__lll_lock_wait_private` under malloc and free); eight:
+~12,000–20,000. Two interleaved pairs, 120 s windows, 5 running: worker CPU 52.5/60.3 → 42.5/42.0%
+of a core, `list_history` p99 34.6/40.6 → 20.4/17.9 ms, `list_agents` p99 4.7/5.9 → 3.9/3.2 ms,
+worker PSS 96.4/101.5 → 100.4/99.9 MB, the whole tree's (worker and plugins) 146.2/151.2 →
+150.9/149.9 MB. The plugins at eight: PSS 49.8/49.7 → 50.5/50.0 MB, CPU unchanged (the app plugin
+1.1%), so they keep four.
+Lighter (`--probe 1`): CPU 31.6 → 27.4%, `list_history` p99 33.6 → 14.8 ms, worker PSS 82.9 → 89.0 MB.
 Sixteen arenas saved ~1.5 points more for +18 MB; glibc's default (8 per core) +12 MB. jemalloc,
 preloaded, cut CPU to ~41% but cost +40 MB tuned (+350 MB untuned), and tcmalloc +28 MB for less:
 no allocator swap. Still, a thread that allocates in a tight loop makes others sharing its arena
