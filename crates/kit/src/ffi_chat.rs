@@ -962,7 +962,7 @@ pub struct ChatEngine {
 }
 
 impl ChatEngine {
-    fn with<T>(&self, f: impl FnOnce(&mut Chat) -> T) -> T {
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Chat) -> T) -> T {
         f(&mut self.chat.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }

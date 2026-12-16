@@ -519,7 +519,7 @@ fn rows_json(drawn: &rows::ChatRows) -> String {
 /// chats: [{key, gone?, order?, changed, updated?, appended?}]}`.
 #[wasm_bindgen(js_name = ChatEngine)]
 pub struct WebChatEngine {
-    chat: Chat,
+    pub(crate) chat: Chat,
 }
 
 impl Default for WebChatEngine {

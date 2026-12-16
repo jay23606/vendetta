@@ -12,6 +12,8 @@ pub mod chat_list;
 pub mod chat_menu;
 pub mod clock;
 pub mod colors;
+pub mod command;
+pub mod command_line;
 pub mod commands;
 pub mod connect;
 pub mod constants;
@@ -64,10 +66,14 @@ mod ffi;
 mod ffi_c;
 #[cfg(feature = "ffi")]
 mod ffi_chat;
+#[cfg(feature = "ffi")]
+mod ffi_command;
 #[cfg(feature = "wasm")]
 mod wasm;
 #[cfg(feature = "wasm")]
 mod wasm_chat;
+#[cfg(feature = "wasm")]
+mod wasm_command;
 
 /// The kit's version, which both apps can show beside their own.
 pub fn version() -> &'static str {

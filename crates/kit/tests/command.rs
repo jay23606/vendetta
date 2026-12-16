@@ -1,0 +1,348 @@
+//! Replays `fixtures/kit/command.json`: command mode's words, a reply's
+//! agent lines, the priority cards a chat state gives, and the line's state.
+mod common;
+
+use serde_json::Value;
+use vendetta_kit::chat::Chat;
+use vendetta_kit::command::{self, CardKind, PriorityCard, Subject};
+use vendetta_kit::command_line::{Action, Line, VoicePhase};
+
+fn s(value: &Value) -> &str {
+    value.as_str().unwrap()
+}
+
+#[test]
+fn words_that_always_work() {
+    let cases = common::kit("command");
+    for case in cases["words"].as_array().unwrap() {
+        let heard = command::heard(s(&case["said"]));
+        let word = heard
+            .as_ref()
+            .map(|h| serde_json::to_value(h.word).unwrap());
+        assert_eq!(word.as_ref(), case.get("word"), "{case}");
+        if let Some(heard) = heard {
+            assert_eq!(heard.rest, s(&case["rest"]), "{case}");
+        }
+    }
+    for case in cases["normalize"].as_array().unwrap() {
+        assert_eq!(
+            command::normalize(s(&case["said"])),
+            s(&case["normal"]),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn agent_lines_and_what_is_read_aloud() {
+    let cases = &common::kit("command")["agent_lines"];
+    for case in cases["lines"].as_array().unwrap() {
+        let text = s(&case["text"]);
+        assert_eq!(
+            command::agent_line(text).as_deref(),
+            case["hash"].as_str(),
+            "{text}"
+        );
+        assert_eq!(
+            command::agent_line_label(text).as_deref(),
+            case["label"].as_str(),
+            "{text}"
+        );
+    }
+    for case in cases["replies"].as_array().unwrap() {
+        let lines: Vec<String> = command::agent_lines(s(&case["markdown"]))
+            .into_iter()
+            .map(|l| l.text)
+            .collect();
+        let want: Vec<&str> = case["lines"].as_array().unwrap().iter().map(s).collect();
+        assert_eq!(lines, want);
+    }
+    for case in cases["spoken"].as_array().unwrap() {
+        let only: Option<Vec<String>> = case
+            .get("only")
+            .map(|v| serde_json::from_value(v.clone()).unwrap());
+        assert_eq!(
+            command::without_agent_lines(s(&case["markdown"]), s(&case["spoken"]), only.as_deref()),
+            s(&case["without"]),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn clip_and_subject() {
+    let cases = common::kit("command");
+    for case in cases["clip"].as_array().unwrap() {
+        let limit = case["limit"].as_u64().unwrap() as usize;
+        assert_eq!(command::clip(s(&case["text"]), limit), s(&case["clipped"]));
+    }
+    let subject = &cases["subject"];
+    for case in subject["cases"].as_array().unwrap() {
+        let names: Vec<&str> = case["cards"].as_array().unwrap().iter().map(s).collect();
+        let cards: Vec<(&str, &str)> = names
+            .iter()
+            .map(|name| (s(&subject["cards"][name][0]), s(&subject["cards"][name][1])))
+            .collect();
+        let found = command::subject(
+            &cards,
+            case["looking"].as_str(),
+            case["named"].as_str().unwrap_or(""),
+        );
+        match &found {
+            Subject::One(at) => assert_eq!(names[*at], s(&case["one"]), "{case}"),
+            Subject::Ambiguous(at) => {
+                let want: Vec<&str> = case["ambiguous"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(s)
+                    .collect();
+                assert_eq!(
+                    at.iter().map(|at| names[*at]).collect::<Vec<_>>(),
+                    want,
+                    "{case}"
+                );
+            }
+            Subject::None => assert!(names.is_empty()),
+        }
+        if let Some(text) = case["text"].as_str() {
+            let titles: Vec<PriorityCard> = cards
+                .iter()
+                .map(|(topic, title)| card(topic, title))
+                .collect();
+            assert_eq!(
+                command::unanswered_text(&titles, &found).as_deref(),
+                Some(text)
+            );
+        }
+    }
+    assert_eq!(
+        command::ambiguous_text(&["A", "B", "C"]),
+        s(&subject["three"])
+    );
+}
+
+fn card(topic: &str, title: &str) -> PriorityCard {
+    PriorityCard {
+        kind: CardKind::Approval,
+        topic: topic.into(),
+        message: format!("m-{topic}"),
+        ts: 1,
+        title: title.into(),
+        text: "Bash".into(),
+        tool: Some("Bash".into()),
+        code: Some("git push".into()),
+        allow: Some(command::CardButton {
+            text: "Allow once".into(),
+            data: format!("{topic}:allow"),
+            role: None,
+        }),
+        deny: None,
+        options: vec![],
+        announcement: format!("{title} wants to run Bash: git push. Say allow or deny."),
+    }
+}
+
+fn feed() -> Vec<PriorityCard> {
+    let cases = common::kit("command");
+    let mut chat = Chat::new();
+    chat.apply(&cases["feed"]["snapshot"]);
+    command::priority_cards(&chat.state.topics, &chat.state.messages)
+}
+
+#[test]
+fn the_feed_covers_top_level_questions_and_every_approval() {
+    let cases = common::kit("command");
+    let cards = feed();
+    let want = cases["feed"]["cards"].as_array().unwrap();
+    assert_eq!(
+        cards.iter().map(|c| c.message.as_str()).collect::<Vec<_>>(),
+        want.iter().map(|w| s(&w["message"])).collect::<Vec<_>>()
+    );
+    for (card, want) in cards.iter().zip(want) {
+        assert_eq!(
+            serde_json::to_value(card.kind).unwrap(),
+            want["kind"],
+            "{want}"
+        );
+        assert_eq!(card.title, s(&want["title"]));
+        assert_eq!(card.text, s(&want["text"]), "{want}");
+        assert_eq!(card.tool.as_deref(), want["tool"].as_str(), "{want}");
+        assert_eq!(card.code.as_deref(), want["code"].as_str(), "{want}");
+        assert_eq!(
+            card.allow.as_ref().map(|b| b.data.as_str()),
+            want["allow"].as_str(),
+            "{want}"
+        );
+        assert_eq!(
+            card.deny.as_ref().map(|b| b.data.as_str()),
+            want["deny"].as_str(),
+            "{want}"
+        );
+        if let Some(options) = want["options"].as_array() {
+            assert_eq!(
+                card.options
+                    .iter()
+                    .map(|o| o.data.as_str())
+                    .collect::<Vec<_>>(),
+                options.iter().map(s).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(card.announcement, s(&want["announcement"]));
+        if let Some(text) = want["allowing"].as_str() {
+            assert_eq!(command::read_back(card, true), text);
+        }
+        if let Some(text) = want["denying"].as_str() {
+            assert_eq!(command::read_back(card, false), text);
+        }
+    }
+}
+
+fn said(actions: &[Action]) -> Vec<String> {
+    actions
+        .iter()
+        .filter_map(|a| match a {
+            Action::Say { text, .. } | Action::Announce { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_line_announces_new_cards_and_sets_aside_until_the_next() {
+    let cards = feed();
+    let mut line = Line::new(3000.0);
+    line.start(40, cards[1..].to_vec());
+    // Waiting when the line opened: shown, never announced.
+    assert!(line.update(cards[1..].to_vec()).is_empty());
+    line.set_aside();
+    assert!(line.shown_card().is_none());
+    let mut late = card("t-9", "Late");
+    late.ts = 99;
+    let mut now = vec![late.clone()];
+    now.extend(cards[1..].iter().cloned());
+    assert_eq!(
+        said(&line.update(now.clone())),
+        vec![late.announcement.clone()]
+    );
+    assert_eq!(line.shown_card().map(|c| c.message.as_str()), Some("m-t-9"));
+    // Seen before the line opened, but newer to it: shown, never announced.
+    let mut old = card("t-8", "Old");
+    old.ts = 5;
+    now.insert(0, old);
+    assert!(said(&line.update(now)).is_empty());
+}
+
+#[test]
+fn allow_by_voice_is_read_back_waits_and_can_be_cancelled() {
+    let release = card("t3", "Release notes");
+    let mut line = Line::new(300.0);
+    line.start(0, vec![release.clone()]);
+    let actions = line.heard("allow", None, false).unwrap();
+    assert_eq!(
+        said(&actions),
+        vec!["Allowing Bash: git push for Release notes. Say cancel to stop.".to_owned()]
+    );
+    let read_id = line.pending().unwrap().read_id.clone();
+    // Reading, then the owner speaking: the countdown waits.
+    assert!(line.step(1000.0, VoicePhase::Speaking, false).is_empty());
+    line.read(&read_id);
+    assert!(line.step(1000.0, VoicePhase::Listening, true).is_empty());
+    assert!(line.step(1000.0, VoicePhase::Sending, false).is_empty());
+    assert!(line.step(100.0, VoicePhase::Listening, false).is_empty());
+    assert_eq!(line.pending().unwrap().left_ms, 200.0);
+    let cancel = line.heard("cancel that", None, false).unwrap();
+    assert_eq!(
+        said(&cancel),
+        vec!["Cancelled. Release notes still waits.".to_owned()]
+    );
+    assert!(line.pending().is_none());
+    assert_eq!(
+        said(&line.heard("cancel", None, false).unwrap()),
+        vec!["Nothing to cancel.".to_owned()]
+    );
+    // Again, through to the press.
+    line.heard("approve", None, false).unwrap();
+    let id = line.pending().unwrap().read_id.clone();
+    line.read(&id);
+    let press = line.step(400.0, VoicePhase::Listening, false);
+    assert!(
+        matches!(&press[..], [Action::Press { message, button, .. }] if message == "m-t3" && button.data == "t3:allow")
+    );
+    // Deny has no button.
+    assert_eq!(
+        said(&line.heard("deny", None, false).unwrap()),
+        vec!["Release notes's dialog has no deny button.".to_owned()]
+    );
+    // Answered elsewhere: the answer on its way goes.
+    line.heard("allow", None, false).unwrap();
+    line.update(vec![]);
+    assert!(line.pending().is_none());
+    assert_eq!(
+        said(&line.heard("allow", None, false).unwrap()),
+        vec!["No approval waits.".to_owned()]
+    );
+}
+
+#[test]
+fn several_approvals_say_which_and_answer_none() {
+    let mut line = Line::new(3000.0);
+    line.start(
+        0,
+        vec![card("t4", "Deploy staging"), card("t3", "Release notes")],
+    );
+    let actions = line.heard("allow", Some("t9"), false).unwrap();
+    assert!(said(&actions)[0].starts_with("2 approvals wait"));
+    assert!(line.pending().is_none());
+    assert!(
+        line.heard("allow release notes", Some("t9"), false)
+            .is_some()
+    );
+    assert_eq!(line.pending().unwrap().card.topic, "t3");
+    assert_eq!(line.answer_subject(true, Some("t4")).map(|_| ()), Ok(()));
+    assert!(
+        line.answer_subject(true, None)
+            .unwrap_err()
+            .starts_with("2 approvals wait")
+    );
+}
+
+#[test]
+fn words_and_the_tick() {
+    let mut line = Line::new(3000.0);
+    assert_eq!(
+        line.heard("mute", None, false),
+        Some(vec![Action::Mute { on: true }])
+    );
+    assert_eq!(line.heard("what's new", None, false), None);
+    assert_eq!(
+        line.heard("hang up", None, false),
+        Some(vec![Action::Leave])
+    );
+    assert!(Line::heard_while_muted("unmute please"));
+    assert!(!Line::heard_while_muted("stop"));
+    assert_eq!(
+        line.phase(VoicePhase::Sending),
+        vec![Action::Tick { on: true }]
+    );
+    assert!(line.phase(VoicePhase::Waiting).is_empty());
+    // Stop while the Master thinks ends its turn and the tick until the next.
+    assert_eq!(
+        line.heard("stop", None, true),
+        Some(vec![
+            Action::StopReading,
+            Action::Tick { on: false },
+            Action::StopMaster
+        ])
+    );
+    assert!(line.phase(VoicePhase::Waiting).is_empty());
+    assert!(line.phase(VoicePhase::Speaking).is_empty());
+    assert_eq!(
+        line.phase(VoicePhase::Sending),
+        vec![Action::Tick { on: true }]
+    );
+    assert_eq!(
+        line.heard("stop", None, false),
+        Some(vec![Action::StopReading])
+    );
+}

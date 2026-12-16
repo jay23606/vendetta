@@ -1,0 +1,855 @@
+{
+ "words": [
+  {
+   "said": "Mute.",
+   "word": "mute",
+   "rest": ""
+  },
+  {
+   "said": "okay, unmute",
+   "word": "unmute",
+   "rest": ""
+  },
+  {
+   "said": "Repeat that, please",
+   "word": "repeat",
+   "rest": ""
+  },
+  {
+   "said": "Stop!",
+   "word": "stop",
+   "rest": ""
+  },
+  {
+   "said": "end command mode",
+   "word": "end",
+   "rest": ""
+  },
+  {
+   "said": "Cancel",
+   "word": "cancel",
+   "rest": ""
+  },
+  {
+   "said": "Allow.",
+   "word": "allow",
+   "rest": ""
+  },
+  {
+   "said": "approve it",
+   "word": "allow",
+   "rest": ""
+  },
+  {
+   "said": "Deny",
+   "word": "deny",
+   "rest": ""
+  },
+  {
+   "said": "stop thank you",
+   "word": "stop",
+   "rest": ""
+  },
+  {
+   "said": "Don’t",
+   "word": "cancel",
+   "rest": ""
+  },
+  {
+   "said": "Allow release notes",
+   "word": "allow",
+   "rest": "release notes"
+  },
+  {
+   "said": "deny for deploy staging",
+   "word": "deny",
+   "rest": "deploy staging"
+  },
+  {
+   "said": "allow it for docs",
+   "word": "allow",
+   "rest": "docs"
+  },
+  {
+   "said": "allow for",
+   "word": "allow",
+   "rest": "for"
+  },
+  {
+   "said": "What's new?"
+  },
+  {
+   "said": "stop the deploy agent and tell it to wait for me"
+  },
+  {
+   "said": "allow me to explain what I want from the release notes agent today"
+  },
+  {
+   "said": "tell it to stop"
+  },
+  {
+   "said": ""
+  },
+  {
+   "said": "muted"
+  },
+  {
+   "said": "please"
+  }
+ ],
+ "normalize": [
+  {
+   "said": "please",
+   "normal": "please"
+  },
+  {
+   "said": "Ok, so, STOP now please",
+   "normal": "stop"
+  },
+  {
+   "said": "thank you",
+   "normal": "thank you"
+  },
+  {
+   "said": "  hey   there!  ",
+   "normal": "there"
+  }
+ ],
+ "agent_lines": {
+  "lines": [
+   {
+    "text": "vendetta://conversation/0123456789abcdef0123456789abcdef",
+    "hash": "0123456789abcdef0123456789abcdef"
+   },
+   {
+    "text": " [Login refactor](vendetta://conversation/0123456789ABCDEF0123456789ABCDEF) ",
+    "hash": "0123456789abcdef0123456789abcdef",
+    "label": "Login refactor"
+   },
+   {
+    "text": "[reply](vendetta://conversation/0123456789abcdef0123456789abcdef/reply/0123456789abcdef)"
+   },
+   {
+    "text": "See [Login](vendetta://conversation/0123456789abcdef0123456789abcdef)"
+   },
+   {
+    "text": "[Login](vendetta://conversation/0123456789abcdef0123456789abcdef) and [Docs](vendetta://conversation/fedcba9876543210fedcba9876543210)"
+   },
+   {
+    "text": "https://example.com"
+   },
+   {
+    "text": "[Old deploy](vendetta://conversation/11111111111111111111111111111111)",
+    "hash": "11111111111111111111111111111111",
+    "label": "Old deploy"
+   }
+  ],
+  "replies": [
+   {
+    "markdown": "Two agents work.\n\n[Login refactor](vendetta://conversation/0123456789abcdef0123456789abcdef)\n\n- vendetta://conversation/fedcba9876543210fedcba9876543210\n- Docs is [here](vendetta://conversation/fedcba9876543210fedcba9876543210)\n\n1. [ ] [Tests](vendetta://conversation/0123456789abcdef0123456789abcdef)",
+    "lines": [
+     "[Login refactor](vendetta://conversation/0123456789abcdef0123456789abcdef)",
+     "vendetta://conversation/fedcba9876543210fedcba9876543210",
+     "[Tests](vendetta://conversation/0123456789abcdef0123456789abcdef)"
+    ]
+   }
+  ],
+  "spoken": [
+   {
+    "markdown": "Login refactor has a question; **Forgejo** runs.\n\n[Login refactor](vendetta://conversation/0123456789abcdef0123456789abcdef)\n\nvendetta://conversation/fedcba9876543210fedcba9876543210\n\nNothing else waits.",
+    "spoken": "Login refactor has a question; Forgejo runs. Login refactor. link. Nothing else waits.",
+    "without": "Login refactor has a question; Forgejo runs. Nothing else waits."
+   },
+   {
+    "markdown": "Ask [Login refactor](vendetta://conversation/0123456789abcdef0123456789abcdef) about it.",
+    "spoken": "Ask Login refactor about it.",
+    "without": "Ask Login refactor about it."
+   },
+   {
+    "markdown": "Done.\n\n[Login](vendetta://conversation/0123456789abcdef0123456789abcdef)\n\n[Docs](vendetta://conversation/fedcba9876543210fedcba9876543210)",
+    "spoken": "Done. Login. Docs.",
+    "only": [
+     "fedcba9876543210fedcba9876543210"
+    ],
+    "without": "Done. Login."
+   }
+  ]
+ },
+ "clip": [
+  {
+   "text": "Run the whole release pipeline now",
+   "limit": 20,
+   "clipped": "Run the whole…"
+  },
+  {
+   "text": "short  text",
+   "limit": 20,
+   "clipped": "short text"
+  },
+  {
+   "text": "abcdefghijklmnopqrstuvwxyz",
+   "limit": 10,
+   "clipped": "abcdefghij…"
+  }
+ ],
+ "subject": {
+  "cards": {
+   "release": [
+    "t3",
+    "Release notes"
+   ],
+   "deploy": [
+    "t4",
+    "Deploy staging"
+   ],
+   "second": [
+    "t3",
+    "Release notes"
+   ]
+  },
+  "cases": [
+   {
+    "cards": [
+     "release"
+    ],
+    "one": "release"
+   },
+   {
+    "cards": [
+     "deploy",
+     "release"
+    ],
+    "looking": "t3",
+    "one": "release"
+   },
+   {
+    "cards": [
+     "deploy",
+     "release"
+    ],
+    "named": "release notes",
+    "one": "release"
+   },
+   {
+    "cards": [
+     "deploy",
+     "release"
+    ],
+    "looking": "t3",
+    "named": "deploy",
+    "one": "deploy"
+   },
+   {
+    "cards": [
+     "deploy",
+     "release"
+    ],
+    "looking": "t9",
+    "ambiguous": [
+     "deploy",
+     "release"
+    ],
+    "text": "2 approvals wait: Deploy staging and Release notes. Say allow or deny with the agent's name, or open its chat."
+   },
+   {
+    "cards": [
+     "deploy",
+     "release"
+    ],
+    "named": "photos",
+    "ambiguous": [
+     "deploy",
+     "release"
+    ]
+   },
+   {
+    "cards": [
+     "second",
+     "release",
+     "deploy"
+    ],
+    "looking": "t3",
+    "ambiguous": [
+     "second",
+     "release"
+    ],
+    "text": "2 approvals wait: Release notes and Release notes. Say allow or deny with the agent's name, or open its chat."
+   },
+   {
+    "cards": [],
+    "looking": "t3",
+    "text": "No approval waits."
+   }
+  ],
+  "three": "3 approvals wait: A, B, and C. Say allow or deny with the agent's name, or open its chat."
+ },
+ "feed": {
+  "snapshot": {
+   "type": "snapshot",
+   "epoch": "e",
+   "seq": 1,
+   "device": "d1",
+   "features": {},
+   "groups": [],
+   "root_read": "0",
+   "queues": [],
+   "older": [],
+   "topics": [
+    {
+     "id": "t-1",
+     "title": "Lone",
+     "state": "question",
+     "master": false,
+     "manager": false,
+     "read": "0",
+     "created_ms": 1,
+     "muted": false,
+     "kept": false,
+     "ephemeral": false,
+     "reload_pending": false
+    },
+    {
+     "id": "t-2",
+     "title": "Member",
+     "state": "approval",
+     "master": false,
+     "manager": false,
+     "read": "0",
+     "created_ms": 1,
+     "muted": false,
+     "kept": false,
+     "ephemeral": false,
+     "reload_pending": false,
+     "managers": [
+      "t-3"
+     ]
+    },
+    {
+     "id": "t-3",
+     "title": "Lead",
+     "state": "question",
+     "master": false,
+     "manager": true,
+     "read": "0",
+     "created_ms": 1,
+     "muted": false,
+     "kept": false,
+     "ephemeral": false,
+     "reload_pending": false,
+     "managers": [
+      "t-4"
+     ]
+    },
+    {
+     "id": "t-m",
+     "title": "Master",
+     "state": "approval",
+     "master": true,
+     "manager": false,
+     "read": "0",
+     "created_ms": 1,
+     "muted": false,
+     "kept": false,
+     "ephemeral": false,
+     "reload_pending": false
+    },
+    {
+     "id": "t-x",
+     "title": "Gone",
+     "state": "exited",
+     "master": false,
+     "manager": false,
+     "read": "0",
+     "created_ms": 1,
+     "muted": false,
+     "kept": false,
+     "ephemeral": false,
+     "reload_pending": false
+    },
+    {
+     "id": "t-5",
+     "title": "Docs",
+     "state": "question",
+     "master": false,
+     "manager": false,
+     "read": "0",
+     "created_ms": 1,
+     "muted": false,
+     "kept": false,
+     "ephemeral": false,
+     "reload_pending": false
+    }
+   ],
+   "messages": [
+    {
+     "id": "q-old",
+     "topic": "t-1",
+     "from": "agent",
+     "ts": 10,
+     "kind": "text",
+     "format": "question",
+     "text": "Old question?",
+     "question": {
+      "prompt": "Old question?",
+      "review": false,
+      "multi": false,
+      "freeform": false,
+      "submits_on_pick": true,
+      "resolved": false,
+      "actions": [],
+      "extras": [],
+      "options": [
+       {
+        "number": 1,
+        "label": "Yes",
+        "recommended": true,
+        "selected": false,
+        "data": "q-old:1"
+       },
+       {
+        "number": 2,
+        "label": "No",
+        "recommended": false,
+        "selected": false,
+        "data": "q-old:2"
+       }
+      ]
+     },
+     "buttons": [
+      [
+       {
+        "text": "1",
+        "data": "q-old:1"
+       },
+       {
+        "text": "2",
+        "data": "q-old:2"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "q-1",
+     "topic": "t-1",
+     "from": "agent",
+     "ts": 20,
+     "kind": "text",
+     "format": "question",
+     "text": "Ship   the\nrelease?",
+     "question": {
+      "prompt": "Ship   the\nrelease?",
+      "review": false,
+      "multi": false,
+      "freeform": false,
+      "submits_on_pick": true,
+      "resolved": false,
+      "actions": [],
+      "extras": [],
+      "options": [
+       {
+        "number": 1,
+        "label": "Yes",
+        "recommended": true,
+        "selected": false,
+        "data": "q-1:1"
+       },
+       {
+        "number": 2,
+        "label": "No",
+        "recommended": false,
+        "selected": false,
+        "data": "q-1:2"
+       }
+      ]
+     },
+     "buttons": [
+      [
+       {
+        "text": "1",
+        "data": "q-1:1"
+       },
+       {
+        "text": "2",
+        "data": "q-1:2"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "q-2",
+     "topic": "t-2",
+     "from": "agent",
+     "ts": 21,
+     "kind": "text",
+     "format": "question",
+     "text": "Member question?",
+     "question": {
+      "prompt": "Member question?",
+      "review": false,
+      "multi": false,
+      "freeform": false,
+      "submits_on_pick": true,
+      "resolved": false,
+      "actions": [],
+      "extras": [],
+      "options": [
+       {
+        "number": 1,
+        "label": "Yes",
+        "recommended": true,
+        "selected": false,
+        "data": "q-2:1"
+       },
+       {
+        "number": 2,
+        "label": "No",
+        "recommended": false,
+        "selected": false,
+        "data": "q-2:2"
+       }
+      ]
+     },
+     "buttons": [
+      [
+       {
+        "text": "1",
+        "data": "q-2:1"
+       },
+       {
+        "text": "2",
+        "data": "q-2:2"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "q-3",
+     "topic": "t-3",
+     "from": "agent",
+     "ts": 22,
+     "kind": "text",
+     "format": "question",
+     "text": "Lead question?",
+     "question": {
+      "prompt": "Lead question?",
+      "review": false,
+      "multi": false,
+      "freeform": false,
+      "submits_on_pick": false,
+      "resolved": false,
+      "actions": [],
+      "extras": [],
+      "options": [
+       {
+        "number": 1,
+        "label": "Yes",
+        "recommended": true,
+        "selected": false,
+        "data": "q-3:1"
+       },
+       {
+        "number": 2,
+        "label": "No",
+        "recommended": false,
+        "selected": false,
+        "data": "q-3:2"
+       }
+      ]
+     },
+     "buttons": [
+      [
+       {
+        "text": "1",
+        "data": "q-3:1"
+       },
+       {
+        "text": "2",
+        "data": "q-3:2"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "a-2",
+     "topic": "t-2",
+     "from": "agent",
+     "ts": 30,
+     "kind": "text",
+     "format": "plain",
+     "text": "Approve?",
+     "approval": {
+      "tool": "Bash",
+      "code": "git push\n  origin main"
+     },
+     "buttons": [
+      [
+       {
+        "text": "Allow once",
+        "data": "a-2:allow"
+       },
+       {
+        "text": "Allow always",
+        "data": "a-2:always"
+       },
+       {
+        "text": "Deny",
+        "data": "a-2:deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "a-same",
+     "topic": "t-2",
+     "from": "agent",
+     "ts": 30,
+     "kind": "text",
+     "format": "plain",
+     "text": "Approve?",
+     "approval": {
+      "tool": "",
+      "path": "/src/lib.rs"
+     },
+     "buttons": [
+      [
+       {
+        "text": "Allow once",
+        "data": "a-same:allow"
+       },
+       {
+        "text": "Allow always",
+        "data": "a-same:always"
+       },
+       {
+        "text": "Deny",
+        "data": "a-same:deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "a-done",
+     "topic": "t-2",
+     "from": "agent",
+     "ts": 31,
+     "kind": "text",
+     "format": "plain",
+     "text": "Approve?",
+     "approval": {
+      "tool": "Bash",
+      "decision": "allowed"
+     },
+     "buttons": [
+      [
+       {
+        "text": "Allow once",
+        "data": "a-done:allow"
+       },
+       {
+        "text": "Allow always",
+        "data": "a-done:always"
+       },
+       {
+        "text": "Deny",
+        "data": "a-done:deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "a-m",
+     "topic": "t-m",
+     "from": "agent",
+     "ts": 40,
+     "kind": "text",
+     "format": "plain",
+     "text": "Approve?",
+     "approval": {
+      "tool": "Bash"
+     },
+     "buttons": [
+      [
+       {
+        "text": "Allow once",
+        "data": "a-m:allow"
+       },
+       {
+        "text": "Allow always",
+        "data": "a-m:always"
+       },
+       {
+        "text": "Deny",
+        "data": "a-m:deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "a-x",
+     "topic": "t-x",
+     "from": "agent",
+     "ts": 41,
+     "kind": "text",
+     "format": "plain",
+     "text": "Approve?",
+     "approval": {
+      "tool": "Bash"
+     },
+     "buttons": [
+      [
+       {
+        "text": "Allow once",
+        "data": "a-x:allow"
+       },
+       {
+        "text": "Allow always",
+        "data": "a-x:always"
+       },
+       {
+        "text": "Deny",
+        "data": "a-x:deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "q-5",
+     "topic": "t-5",
+     "from": "agent",
+     "ts": 50,
+     "kind": "text",
+     "format": "question",
+     "text": "Resolved?",
+     "question": {
+      "prompt": "Resolved?",
+      "review": false,
+      "multi": false,
+      "freeform": false,
+      "submits_on_pick": true,
+      "resolved": true,
+      "actions": [],
+      "extras": [],
+      "options": [
+       {
+        "number": 1,
+        "label": "Yes",
+        "recommended": true,
+        "selected": false,
+        "data": "q-5:1"
+       },
+       {
+        "number": 2,
+        "label": "No",
+        "recommended": false,
+        "selected": false,
+        "data": "q-5:2"
+       }
+      ]
+     },
+     "buttons": [
+      [
+       {
+        "text": "1",
+        "data": "q-5:1"
+       },
+       {
+        "text": "2",
+        "data": "q-5:2"
+       }
+      ]
+     ]
+    },
+    {
+     "id": "a-1",
+     "topic": "t-1",
+     "from": "agent",
+     "ts": 15,
+     "kind": "text",
+     "format": "plain",
+     "text": "Approve?",
+     "approval": {
+      "tool": "Bash",
+      "title": "Edit the file"
+     },
+     "buttons": [
+      [
+       {
+        "text": "Allow once",
+        "data": "a-1:allow"
+       },
+       {
+        "text": "Allow always",
+        "data": "a-1:always"
+       },
+       {
+        "text": "Deny",
+        "data": "a-1:deny",
+        "role": "destructive"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "cards": [
+   {
+    "message": "a-same",
+    "kind": "approval",
+    "title": "Member",
+    "text": "lib.rs",
+    "code": "/src/lib.rs",
+    "allow": "a-same:allow",
+    "deny": "a-same:deny",
+    "announcement": "Member wants to run it: /src/lib.rs. Say allow or deny.",
+    "allowing": "Allowing it: /src/lib.rs for Member. Say cancel to stop."
+   },
+   {
+    "message": "a-2",
+    "kind": "approval",
+    "title": "Member",
+    "text": "Bash",
+    "tool": "Bash",
+    "code": "git push origin main",
+    "allow": "a-2:allow",
+    "deny": "a-2:deny",
+    "announcement": "Member wants to run Bash: git push origin main. Say allow or deny.",
+    "denying": "Denying Bash: git push origin main for Member. Say cancel to stop."
+   },
+   {
+    "message": "q-3",
+    "kind": "question",
+    "title": "Lead",
+    "text": "Lead question?",
+    "options": [],
+    "announcement": "Lead asks: Lead question?"
+   },
+   {
+    "message": "q-1",
+    "kind": "question",
+    "title": "Lone",
+    "text": "Ship the release?",
+    "options": [
+     "q-1:1",
+     "q-1:2"
+    ],
+    "announcement": "Lone asks: Ship the release?"
+   },
+   {
+    "message": "a-1",
+    "kind": "approval",
+    "title": "Lone",
+    "text": "Edit the file",
+    "tool": "Bash",
+    "allow": "a-1:allow",
+    "deny": "a-1:deny",
+    "announcement": "Lone wants to run Bash, Edit the file. Say allow or deny.",
+    "allowing": "Allowing Bash for Lone. Say cancel to stop."
+   }
+  ]
+ }
+}
