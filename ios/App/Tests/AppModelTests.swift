@@ -3561,11 +3561,13 @@ extension AppModelTests {
         _ = await wait { model.isOnline && model.synced }
         let refreshed = await model.refreshHistory()
         XCTAssertTrue(refreshed)
+        XCTAssertTrue(model.historyLoaded)
         let sample = try XCTUnwrap(model.history.first { $0.topic != nil && !$0.provider.isEmpty })
         let topic = try XCTUnwrap(sample.topic)
         XCTAssertEqual(model.historyProvider(for: topic), sample.provider)
 
         model.unpair()
+        XCTAssertFalse(model.historyLoaded)
         XCTAssertNil(model.historyProvider(for: topic))
     }
 }

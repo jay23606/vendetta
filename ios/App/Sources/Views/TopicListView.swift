@@ -13,7 +13,6 @@ struct TopicListView: View {
     @State private var found = MessageResults()
     @AppStorage("homeTab") private var tab = HomeTab.chats
     @State private var chatsScroll = ListScrollBox()
-    @State private var historyLoaded = false
     @State private var newAgent: NewAgentTarget?
     /// Making a sandbox project: an empty repository or a clone.
     @State private var newSandboxProject = false
@@ -52,8 +51,8 @@ struct TopicListView: View {
     }
 
     /// Chats or History, as the home screen shows them.
-    /// Chats and History kept alive once visited so switching tabs never tears down or
-    /// rebuilds either list.
+    /// `Chats` stays mounted behind `History` once opened so returning never rebuilds
+    /// its rows; `History` mounts only while active so it never slows `Chats` scrolling.
     @ViewBuilder private var lists: some View {
         let active: HomeTab = model.simple ? .chats : tab
         ChatsTabView(
@@ -78,7 +77,7 @@ struct TopicListView: View {
         .equatable()
         .overlay {
             if !model.simple && active == .history {
-                HistoryList(query: query, tab: $tab, loaded: $historyLoaded)
+                HistoryList(query: query, tab: $tab)
             }
         }
         .onChange(of: active, initial: true) { _, chosen in

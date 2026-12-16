@@ -545,6 +545,7 @@ final class AppModel {
     /// The etag of the `history` read held, which the next read names.
     @ObservationIgnored var historyEtag: String?
     var historyError: String?
+    var historyLoaded = false
     /// Every project colour the server keeps, as `project_colors` last said.
     var colors: WireProjectColors?
     /// Needs-you cards answered in place, by card key, until the page moves
@@ -1107,6 +1108,7 @@ final class AppModel {
         history = []
         historyEtag = nil
         historyError = nil
+        historyLoaded = false
         tasks = nil
         schedules = nil
         colors = nil

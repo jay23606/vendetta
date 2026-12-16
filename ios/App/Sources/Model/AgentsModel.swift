@@ -34,9 +34,11 @@ extension AppModel {
             if value["unchanged"].bool != true || historyEtag == nil { history = HistoryEntry.list(value["value"]) }
             historyEtag = value["etag"].string
             historyError = nil
+            historyLoaded = true
             return true
         case .failed(let message), .uncertain(let message):
             historyError = message
+            historyLoaded = true
             return false
         }
     }
