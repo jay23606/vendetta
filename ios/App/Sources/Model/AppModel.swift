@@ -624,9 +624,9 @@ final class AppModel {
     /// Each pending fetch's try, so a reply lost to a reconnect fails it, never a later fetch of the same attachment.
     @ObservationIgnored private var fetchTries: [String: Int] = [:]
     /// Attachments a view gave up fetching: offered again after a pause, then on reconnect (or a new blob ID).
-    @ObservationIgnored private var unfetched: Set<String> = []
-    /// Each given-up attachment's pending offer after a pause, and how many it had since the last reconnect.
-    @ObservationIgnored private var fetchLater: [String: (timer: Task<Void, Never>?, offers: Int)] = [:]
+    @ObservationIgnored private let unfetched = KitFetches(firstMs: Int64(AppModel.fetchAgainPause * 1000))
+    /// Each given-up attachment's pause before it is offered again.
+    @ObservationIgnored private var fetchLater: [String: Task<Void, Never>] = [:]
     /// The first pause before a given-up attachment is offered again; the second is four times it.
     static var fetchAgainPause: Double = 30
     /// How often each given-up attachment was offered again: a view showing it fetches once more when this grows.
@@ -1212,19 +1212,19 @@ final class AppModel {
     }
 
     /// An endpoint switch waiting for the new endpoint's snapshot.
-    @ObservationIgnored private var carry = EndpointCarry()
+    @ObservationIgnored private let carry = EndpointCarry()
 
     /// Once the new endpoint's snapshot is in: each open chat shows its counterpart
     /// there, or the list when it has none, and each draft waits in its counterpart. A chat
     /// the new endpoint names by no `fleet_key` yet, as a coordinator just back does until its
     /// worker lists the chat again, stays open with its draft until it does (`carryNamed`).
     private func carryOver() {
-        guard let moves = carry.landed(on: EndpointCarry.topics(state.topics.values)) else { return }
+        guard let moves = carry.landed(on: EndpointCarry.topics(state.topics.values), drafts: drafts) else { return }
         apply(moves)
         guard carry.isWaiting else { return }
         carryWait?.cancel()
         carryWait = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.carryWaitLimit)
+            try? await Task.sleep(nanoseconds: UInt64(EndpointCarry.waitLimit * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             // Still named by none: gone from this endpoint, so the list shows instead.
             let gone = carry.giveUp().filter { self.state.topics[$0] == nil }
@@ -1233,20 +1233,17 @@ final class AppModel {
         }
     }
 
-    /// How long a chat waits for the new endpoint to name it after a switch.
-    static let carryWaitLimit: UInt64 = 60_000_000_000
-
     @ObservationIgnored private var carryWait: Task<Void, Never>?
 
     /// The new endpoint named chats that waited since its snapshot: they move to their counterparts.
     private func carryNamed() {
-        guard carry.isWaiting, let moves = carry.named(on: EndpointCarry.topics(state.topics.values)) else { return }
+        guard carry.isWaiting, let moves = carry.named(on: EndpointCarry.topics(state.topics.values), drafts: drafts) else { return }
         apply(moves)
         if !carry.isWaiting { carryWait?.cancel() }
     }
 
     private func apply(_ moves: EndpointCarry.Moves) {
-        let carried = moves.drafts(drafts)
+        let carried = moves.drafts
         if carried != drafts {
             drafts = carried
             UserDefaults.standard.set(drafts, forKey: Self.draftsKey)
@@ -1311,11 +1308,13 @@ final class AppModel {
             if let pushToken { send(["type": "push_token", "token": .string(pushToken.token), "sandbox": .bool(pushToken.sandbox), "bundle": .string(Bundle.main.bundleIdentifier ?? "")]) }
             sendLiveActivities()
         case .refused(let code, let message):
-            if code == "pairing", hasCredentials, let saved = keychain.load() {
+            let saved = hasCredentials ? keychain.load() : nil
+            let refusal = linkRefusal(code: code, paired: saved != nil)
+            if refusal == .savedToken, let saved {
                 // A refused code leaves this device's pairing as it was.
                 toast = Toast(text: message, isError: true)
                 connect(url: saved.server, credentials: .token(saved.token))
-            } else if code == "pairing" || !hasCredentials {
+            } else if refusal != .say {
                 pairingError = message
                 session = nil
             } else if toast?.isError != true {
@@ -1413,7 +1412,7 @@ final class AppModel {
         }
         if opening != nil && !changes.topics.isEmpty { openCreated() }
         // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
-        if !unfetched.isEmpty, events.contains(where: { $0["type"] == "welcome" }) {
+        if events.contains(where: { $0["type"] == "welcome" }) {
             offerFetchesAgain()
         }
         if !markSends.isEmpty, !changes.isEmpty { settleAcceptedMarks() }
@@ -1489,8 +1488,8 @@ final class AppModel {
                 }
             case .blob(let id, let mime, let data, _):
                 let url = blobs.store(id: id, data: data, mime: mime)
-                unfetched.remove(id)
-                forgetFetchLater(id)
+                unfetched.fetched(id: id)
+                fetchLater.removeValue(forKey: id)?.cancel()
                 blobWaiters.removeValue(forKey: id)?.forEach { $0.resume(returning: url) }
             case .tasks(let list):
                 tasks = list
@@ -1670,13 +1669,7 @@ final class AppModel {
         }
     }
 
-    static let droppedReply = "The connection dropped before Vendetta replied."
-
-    /// Requests sent once more after a dropped link, under the same ID:
-    /// Vendetta runs each at most once.
-    static func resentOnReconnect(_ frame: [String: JSON]) -> Bool {
-        frame["type"] == "agents" && ["stop", "interrupt"].contains(frame["action"]?.string ?? "")
-    }
+    static let droppedReply = words.dropped
 
     // MARK: Sending
 
@@ -2491,7 +2484,8 @@ final class AppModel {
         }
     }
 
-    static let fetchTimeout: UInt64 = 20_000_000_000
+    static let words = requestWords()
+    static let fetchTimeout = UInt64(words.fetchTimeoutMs) * 1_000_000
     static let fetchPrefix = "fetch:"
 
     private func failFetch(_ id: String) {
@@ -2502,33 +2496,22 @@ final class AppModel {
     /// failure on a connection that stays up passes; past those, it stays failed until a reconnect
     /// (or a new blob ID).
     func gaveUpFetch(_ id: String) {
-        unfetched.insert(id)
-        var later = fetchLater[id] ?? (timer: nil, offers: 0)
-        let pauses = [Self.fetchAgainPause, Self.fetchAgainPause * 4]
-        guard later.timer == nil, later.offers < pauses.count else { return }
-        let pause = pauses[later.offers]
-        later.offers += 1
-        later.timer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
+        guard let pause = unfetched.gaveUp(id: id) else { return }
+        fetchLater[id] = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000)
             guard !Task.isCancelled, let self else { return }
-            self.fetchLater[id]?.timer = nil
-            guard self.unfetched.remove(id) != nil else { return }
+            self.fetchLater[id] = nil
+            guard self.unfetched.pauseEnded(id: id) else { return }
             self.fetchRounds[id, default: 0] += 1
         }
-        fetchLater[id] = later
-    }
-
-    private func forgetFetchLater(_ id: String) {
-        fetchLater.removeValue(forKey: id)?.timer?.cancel()
     }
 
     /// Offers again each attachment given up on before a reconnect, whose pauses start over.
     private func offerFetchesAgain() {
-        for id in unfetched {
-            forgetFetchLater(id)
+        for id in unfetched.welcome() {
+            fetchLater.removeValue(forKey: id)?.cancel()
             fetchRounds[id, default: 0] += 1
         }
-        unfetched.removeAll()
     }
 
     // MARK: Alerts
@@ -2699,35 +2682,37 @@ final class AppModel {
     /// read the server refused as busy, having run nothing, is asked again
     /// under the same ID after a pause; nothing else is ever resent.
     func request(_ fields: [String: JSON], id: String = UUID().uuidString, timeout: Double = AppModel.requestTimeout) async -> RequestOutcome {
-        var outcome = await requestOnce(fields, id: id, timeout: timeout)
-        guard RequestRetry.isRead(fields) else {
+        let kind = requestKind(kind: fields["type"]?.string ?? "", action: fields["action"]?.string ?? "")
+        var outcome = await requestOnce(fields, id: id, timeout: timeout, resent: kind.resent)
+        guard kind.read else {
             busyRefused.remove(id)
             return outcome
         }
-        for pause in RequestRetry.busyPauses {
-            guard case .failed = outcome, busyRefused.remove(id) != nil else { break }
+        var tries: UInt32 = 0
+        while case .failed = outcome, let pause = requestBusyPause(tries: tries), busyRefused.remove(id) != nil {
+            tries += 1
             refusals.removeValue(forKey: id)
-            try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
-            outcome = await requestOnce(fields, id: id, timeout: timeout)
+            try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000)
+            outcome = await requestOnce(fields, id: id, timeout: timeout, resent: kind.resent)
         }
         busyRefused.remove(id)
         return outcome
     }
 
-    private func requestOnce(_ fields: [String: JSON], id: String, timeout: Double) async -> RequestOutcome {
+    private func requestOnce(_ fields: [String: JSON], id: String, timeout: Double, resent: Bool) async -> RequestOutcome {
         var frame = fields
         frame["request"] = .string(id)
         return await withCheckedContinuation { continuation in
             requests[id] = continuation
-            if Self.resentOnReconnect(frame) { unansweredRequests[id] = Unanswered(frame: .object(frame), order: 0) }
+            if resent { unansweredRequests[id] = Unanswered(frame: .object(frame), order: 0) }
             let sent = send(.object(frame))
             Task { [weak self] in
                 guard await sent.value else {
-                    self?.settle(id, .failed("Offline. Nothing was sent."))
+                    self?.settle(id, .failed(Self.words.offline))
                     return
                 }
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                self?.settle(id, .uncertain("Vendetta did not reply in time."))
+                self?.settle(id, .uncertain(Self.words.timedOut))
             }
         }
     }

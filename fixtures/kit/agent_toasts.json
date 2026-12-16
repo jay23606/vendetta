@@ -1,0 +1,512 @@
+{
+ "toasts": [
+  {
+   "action": "create",
+   "outcome": "failed",
+   "message": "harness_denied: Codex is not allowed on vm",
+   "subject": {},
+   "toast": [
+    "Codex is not allowed on vm",
+    "error"
+   ]
+  },
+  {
+   "action": "create",
+   "outcome": "uncertain",
+   "message": "Vendetta did not reply in time.",
+   "subject": {},
+   "toast": [
+    "Vendetta did not reply in time. It may have started; check the project before trying again.",
+    "error"
+   ]
+  },
+  {
+   "action": "create",
+   "outcome": "done",
+   "message": "",
+   "subject": {},
+   "toast": null
+  },
+  {
+   "action": "create",
+   "outcome": "unread",
+   "message": "",
+   "subject": {},
+   "toast": [
+    "Vendetta's answer could not be read.",
+    "error"
+   ]
+  },
+  {
+   "action": "restart",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release"
+   },
+   "toast": [
+    "Restarted Release",
+    "done"
+   ]
+  },
+  {
+   "action": "restart",
+   "outcome": "failed",
+   "message": "busy: It is in a turn",
+   "subject": {},
+   "toast": [
+    "It is in a turn",
+    "error"
+   ]
+  },
+  {
+   "action": "restart",
+   "outcome": "uncertain",
+   "message": "Vendetta did not reply in time.",
+   "subject": {},
+   "toast": [
+    "Vendetta did not reply in time.",
+    "error"
+   ]
+  },
+  {
+   "action": "stop",
+   "outcome": "failed",
+   "message": "Not running",
+   "subject": {},
+   "toast": [
+    "Not running",
+    "error"
+   ]
+  },
+  {
+   "action": "stop",
+   "outcome": "uncertain",
+   "message": "The connection dropped before Vendetta replied.",
+   "subject": {},
+   "toast": [
+    "The connection dropped before Vendetta replied.",
+    "error"
+   ]
+  },
+  {
+   "action": "stop",
+   "outcome": "done",
+   "message": "",
+   "subject": {},
+   "toast": null
+  },
+  {
+   "action": "mute",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release",
+    "on": true
+   },
+   "toast": [
+    "Muted Release",
+    "done"
+   ]
+  },
+  {
+   "action": "mute",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release"
+   },
+   "toast": [
+    "Unmuted Release",
+    "done"
+   ]
+  },
+  {
+   "action": "mute",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late. It may have changed; the chat shows which.",
+    "error"
+   ]
+  },
+  {
+   "action": "keep",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release",
+    "on": true
+   },
+   "toast": [
+    "Keeping Release",
+    "done"
+   ]
+  },
+  {
+   "action": "keep",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release"
+   },
+   "toast": [
+    "No longer keeping Release",
+    "done"
+   ]
+  },
+  {
+   "action": "keep",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {
+    "detail": "History"
+   },
+   "toast": [
+    "Late. It may have changed; History shows which.",
+    "error"
+   ]
+  },
+  {
+   "action": "ephemeral",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release",
+    "on": true,
+    "detail": "30 min"
+   },
+   "toast": [
+    "Release deletes after 30 min idle",
+    "done"
+   ]
+  },
+  {
+   "action": "ephemeral",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Release"
+   },
+   "toast": [
+    "Release is no longer ephemeral",
+    "done"
+   ]
+  },
+  {
+   "action": "resume",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Fix bug"
+   },
+   "toast": [
+    "Resuming Fix bug",
+    "done"
+   ]
+  },
+  {
+   "action": "resume",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late. It may have resumed; check before trying again.",
+    "error"
+   ]
+  },
+  {
+   "action": "set_choice",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "detail": "Now on Opus"
+   },
+   "toast": [
+    "Now on Opus",
+    "done"
+   ]
+  },
+  {
+   "action": "set_choice",
+   "outcome": "unread",
+   "message": "",
+   "subject": {},
+   "toast": [
+    "Vendetta's answer could not be read; the model may have changed.",
+    "error"
+   ]
+  },
+  {
+   "action": "set_choice",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late. It may have changed.",
+    "error"
+   ]
+  },
+  {
+   "action": "set_team_choice",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Lead's Claude",
+    "detail": "opus, high effort"
+   },
+   "toast": [
+    "Lead's Claude agents run on opus, high effort",
+    "done"
+   ]
+  },
+  {
+   "action": "set_team_choice",
+   "outcome": "unread",
+   "message": "",
+   "subject": {},
+   "toast": [
+    "Vendetta's answer could not be read; the choices may have changed.",
+    "error"
+   ]
+  },
+  {
+   "action": "assign",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Lead",
+    "count": 1
+   },
+   "toast": [
+    "Added to Lead's team",
+    "done"
+   ]
+  },
+  {
+   "action": "assign",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Lead",
+    "count": 3
+   },
+   "toast": [
+    "Added 3 agents to Lead's team",
+    "done"
+   ]
+  },
+  {
+   "action": "assign",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Lead",
+    "count": 1,
+    "unnotified": "it is busy"
+   },
+   "toast": [
+    "Added to Lead's team, but Lead was not told: it is busy",
+    "warning"
+   ]
+  },
+  {
+   "action": "assign",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late.",
+    "error"
+   ]
+  },
+  {
+   "action": "release",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "name": "Lead",
+    "on": true
+   },
+   "toast": [
+    "Removed from Lead's team",
+    "done"
+   ]
+  },
+  {
+   "action": "release",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "detail": "dismissed"
+   },
+   "toast": [
+    "Stopped managing",
+    "done"
+   ]
+  },
+  {
+   "action": "release",
+   "outcome": "done",
+   "message": "",
+   "subject": {},
+   "toast": [
+    "Removed from every team",
+    "done"
+   ]
+  },
+  {
+   "action": "release",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "unnotified": "gone"
+   },
+   "toast": [
+    "Done, but a manager was not told: gone",
+    "warning"
+   ]
+  },
+  {
+   "action": "managers",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "count": 0
+   },
+   "toast": [
+    "No managers",
+    "done"
+   ]
+  },
+  {
+   "action": "managers",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "count": 1,
+    "name": "Lead"
+   },
+   "toast": [
+    "Managed by Lead",
+    "done"
+   ]
+  },
+  {
+   "action": "managers",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "count": 2
+   },
+   "toast": [
+    "2 managers",
+    "done"
+   ]
+  },
+  {
+   "action": "managers",
+   "outcome": "done",
+   "message": "",
+   "subject": {
+    "count": 2,
+    "unnotified": "x"
+   },
+   "toast": [
+    "Managers changed, but a manager was not told: x",
+    "warning"
+   ]
+  },
+  {
+   "action": "project_set",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late. It may have changed.",
+    "error"
+   ]
+  },
+  {
+   "action": "delete",
+   "outcome": "uncertain",
+   "message": "Late.",
+   "subject": {},
+   "toast": [
+    "Late. It may have been deleted; check before trying again.",
+    "error"
+   ]
+  },
+  {
+   "action": "rename",
+   "outcome": "failed",
+   "message": "Too long",
+   "subject": {},
+   "toast": [
+    "Too long",
+    "error"
+   ]
+  }
+ ],
+ "refusals": [
+  [
+   "busy: It is in a turn",
+   "It is in a turn"
+  ],
+  [
+   "harness_denied: no",
+   "no"
+  ],
+  [
+   "login_sandbox: a sandbox's agents take the logins its Sharing grants",
+   "a sandbox's agents take the logins its Sharing grants"
+  ],
+  [
+   "codex: no such model",
+   "codex: no such model"
+  ],
+  [
+   "Busy: x",
+   "Busy: x"
+  ],
+  [
+   "no colon",
+   "no colon"
+  ],
+  [
+   "busy: ",
+   "busy: "
+  ],
+  [
+   "a:b",
+   "a:b"
+  ]
+ ],
+ "idle": [
+  [
+   1800000,
+   "30 min"
+  ],
+  [
+   5400000,
+   "90 min"
+  ],
+  [
+   7200000,
+   "2 h"
+  ],
+  [
+   86400000,
+   "1 d"
+  ],
+  [
+   0,
+   "1 min"
+  ],
+  [
+   129600000,
+   "36 h"
+  ]
+ ]
+}

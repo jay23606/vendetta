@@ -108,7 +108,7 @@ mod web {
 
 /// For the iOS kit, through UniFFI.
 #[cfg(feature = "ffi")]
-mod ffi {
+pub(crate) mod ffi {
     use std::collections::{BTreeMap, HashMap};
 
     #[derive(uniffi::Record)]

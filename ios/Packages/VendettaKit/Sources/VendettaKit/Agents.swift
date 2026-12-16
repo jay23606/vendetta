@@ -119,23 +119,18 @@ public struct AgentDeletion: Equatable, Sendable, Identifiable {
 
     /// What goes, and what stays, under the confirmation's question.
     public static func message(_ deletions: [AgentDeletion]) -> String {
-        deletions.count > 1
-            ? "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay."
-            : "This deletes the chat and its history in Vendetta, with its Telegram topics and Discord channels. Files on disk stay."
+        launchDeletionWords(titles: deletions.map(\.title)).message
     }
 
     /// The confirmation's question: one by its title, several by count.
     public static func question(_ deletions: [AgentDeletion]) -> String {
-        deletions.count == 1 ? "Delete \(deletions[0].title)?" : "Delete \(deletions.count) Chats?"
+        launchDeletionWords(titles: deletions.map(\.title)).question
     }
 
     /// What the toast says once done: those `deleted` of `total`, and the
     /// first refusal when any was refused.
     public static func outcome(deleted: [AgentDeletion], of total: Int, error: String?) -> String {
-        guard let error else {
-            return deleted.count == 1 ? "Deleted \(deleted[0].title)" : "Deleted \(deleted.count) chats"
-        }
-        return total == 1 || deleted.isEmpty ? error : "Deleted \(deleted.count) of \(total); \(error)"
+        launchDeletionOutcome(deleted: deleted.map(\.title), total: UInt32(total), error: error)
     }
 }
 
@@ -147,7 +142,9 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     public var name: String
     /// Its checkout on its default place, as lists and search show it; a
     /// sandbox project the records do not list yet starts in it.
-    public var cwd: String
+    public var cwd: String { didSet { shortPath = launchShortPath(path: cwd) } }
+    /// Its folder as people read it, with the home folder as ~.
+    public private(set) var shortPath: String
     /// A project another person shares: its group here, which starts an
     /// agent at their Vendetta, and who shares it.
     public var group: String?
@@ -181,6 +178,7 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     ) {
         self.name = name
         self.cwd = cwd
+        shortPath = launchShortPath(path: cwd)
         self.group = group
         self.sharedBy = sharedBy
         self.record = record
@@ -233,18 +231,19 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     /// the default, the place; Chats names nothing but another worker's place,
     /// and a project with no record its folder.
     public func createArgs(place chosen: String?) -> [String: JSON] {
-        if isChats {
-            guard let chosen, chosen != ProjectPlace.host, places.contains(where: { $0.place == chosen }) else { return [:] }
-            return ["project_id": .string(record ?? "chats"), "place": .string(chosen)]
+        struct Project: Encodable {
+            var name, cwd: String
+            var record, group: String?
+            var default_place: String
+            var places: [WireProjectPlace]
+            var chats: Bool
         }
-        guard let record else { return ["project": .string(name), "cwd": .string(cwd)] }
-        var args: [String: JSON] = ["project_id": .string(record)]
-        // The place shown, named unless it is the default: a default the
-        // places do not list never runs.
-        if let shown = place(chosen)?.place, shown != defaultPlace {
-            args["place"] = .string(shown)
-        }
-        return args
+        let project = Project(
+            name: name, cwd: cwd, record: record, group: group, default_place: defaultPlace, places: places, chats: isChats)
+        let json = (try? JSONEncoder().encode(project)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let args = launchCreateArgs(project: json, chosen: chosen)
+        if case .object(let fields) = try? JSON.parse(args) { return fields }
+        return [:]
     }
 
     /// The projects a new agent can start in: Chats first, then the server's,
@@ -253,30 +252,24 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         [projects.first(where: \.isChats) ?? chats] + projects.filter { !$0.isChats }
     }
 
-    /// Its folder as people read it, with the home folder as ~.
-    public var shortPath: String {
-        cwd.replacingOccurrences(of: "^/(home|Users)/[^/]+", with: "~", options: .regularExpression)
-    }
-
     /// The projects matching `query` in their name or folder, ignoring case
     /// and accents: names that start with it, then names that contain it,
     /// then folders that do, each in the server's order. Without a query,
     /// all of them in that order: most recently used first.
     public static func search(_ projects: [ProjectSession], _ query: String) -> [ProjectSession] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return projects }
-        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        func rank(_ project: ProjectSession) -> Int? {
-            if let range = project.name.range(of: needle, options: options) {
-                return range.lowerBound == project.name.startIndex ? 0 : 1
-            }
-            return project.shortPath.range(of: needle, options: options) == nil ? nil : 2
+        let names = projects.map(\.name)
+        let cwds = projects.map(\.cwd)
+        if let last = searchLock.withLock({ lastSearch }), last.query == query, last.names == names, last.cwds == cwds {
+            return last.found.map { projects[Int($0)] }
         }
-        return projects.enumerated()
-            .compactMap { index, project in rank(project).map { (rank: $0, index: index, project: project) } }
-            .sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }
-            .map(\.project)
+        let found = launchSearch(names: names, cwds: cwds, query: query)
+        searchLock.withLock { lastSearch = (query, names, cwds, found) }
+        return found.map { projects[Int($0)] }
     }
+
+    /// The last search, as views ask it again on each redraw.
+    private static let searchLock = NSLock()
+    nonisolated(unsafe) private static var lastSearch: (query: String, names: [String], cwds: [String], found: [UInt32])?
 }
 
 /// One launchable provider's choices: its suggested models and what agents a
@@ -454,21 +447,26 @@ public struct LaunchPick: Equatable, Sendable {
     /// everything for the same provider, else a model the new one suggests
     /// and an effort it takes.
     public func kept(from old: LaunchChoices?, to new: LaunchChoices?) -> LaunchPick {
-        if let old, let new, old.provider == new.provider { return self }
-        return LaunchPick(
-            model: model.flatMap { new?.suggests($0) == true ? $0 : nil },
-            effort: effort.flatMap { new?.efforts.contains($0) == true ? $0 : nil })
+        let same = old != nil && new != nil && old?.provider == new?.provider
+        let kept = launchKeptPick(
+            pick: KitLaunchPick(model: model, effort: effort), same: same, models: new?.models.map(\.id) ?? [],
+            efforts: new?.efforts ?? [])
+        return LaunchPick(model: kept.model, effort: kept.effort)
     }
 
-    /// A typed model as the worker takes it: one word, not starting with -,
-    /// at most 256 bytes; nil if it is not one.
+    /// A typed model as the worker takes it; nil if it is not one.
     public static func model(_ typed: String) -> String? {
-        let model = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !model.isEmpty, model.utf8.count <= 256, !model.hasPrefix("-"),
-            !model.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) })
-        else { return nil }
+        if let last = typedLock.withLock({ lastTyped }), last.typed == typed { return last.model }
+        let model = launchTypedModel(typed: typed)
+        typedLock.withLock { lastTyped = (typed, model) }
         return model
     }
+
+    /// Why the worker would refuse `typed`; nil when it takes it.
+    public static func problem(_ typed: String) -> String? { launchModelProblem(typed: typed) }
+
+    private static let typedLock = NSLock()
+    nonisolated(unsafe) private static var lastTyped: (typed: String, model: String?)?
 
     public init(_ wire: WireLaunchChoice?) {
         self.init(model: wire?.model, effort: wire?.effort)
@@ -487,7 +485,7 @@ public struct LaunchPick: Equatable, Sendable {
 
     /// What an unset choice shows: "Default", with the config's fallback when there is one.
     public static func defaultLabel(_ fallback: String?) -> String {
-        fallback.map { "Default (\($0))" } ?? "Default"
+        fallback == nil ? "Default" : launchDefaultLabel(fallback: fallback)
     }
 }
 
@@ -510,9 +508,7 @@ public enum AgentChoice {
 
     /// What the owner is told once the agent took it, or will once its turn ends.
     public static func summary(_ change: WireAgentChoiceChange, choices: LaunchChoices? = nil) -> String {
-        let parts = [change.model.map { choices?.name($0) ?? $0 }, change.effort.map { "\($0) effort" }].compactMap { $0 }
-        let pair = parts.joined(separator: ", ")
-        return change.queued ? "Switches to \(pair) when this turn ends" : "Now on \(pair)"
+        launchChoiceSummary(model: change.model.map { choices?.name($0) ?? $0 }, effort: change.effort, queued: change.queued)
     }
 }
 
@@ -555,9 +551,9 @@ public struct TeamChoices: Equatable, Sendable {
     /// fallback's marked as the default, else the provider's own.
     public func summary(_ provider: String, fallback: WireLaunchChoice?) -> String {
         let pick = self[provider]
-        let model = pick.model ?? fallback?.model.map { "\($0) (default)" } ?? "its default model"
-        let effort = pick.effort.map { "\($0) effort" } ?? fallback?.effort.map { "\($0) effort (default)" } ?? "its default effort"
-        return "\(model), \(effort)"
+        return launchTeamSummary(
+            pick: KitLaunchPick(model: pick.model, effort: pick.effort),
+            fallback: KitLaunchPick(model: fallback?.model, effort: fallback?.effort))
     }
 }
 

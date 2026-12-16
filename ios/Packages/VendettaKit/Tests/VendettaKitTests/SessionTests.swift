@@ -337,10 +337,10 @@ final class LinkHealthTests: XCTestCase {
 
     /// A reset backoff starts again from its shortest wait.
     func testAResetBackoffStartsFromTheShortestWait() {
-        var backoff = Backoff()
-        for _ in 0..<6 { _ = backoff.next(jitter: 1) }
-        XCTAssertEqual(backoff.next(jitter: 1), 30)
-        backoff.reset()
-        XCTAssertEqual(backoff.next(jitter: 1), 0.5)
+        let link = KitLink.withToken(token: "t")
+        for _ in 0..<6 { _ = link.retryDelay(jitter: 1, hasWorkers: false) }
+        XCTAssertEqual(link.retryDelay(jitter: 1, hasWorkers: false), 30)
+        link.nudged()
+        XCTAssertEqual(link.retryDelay(jitter: 1, hasWorkers: false), 0.5)
     }
 }

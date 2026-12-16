@@ -9,42 +9,33 @@ import { type HistoryEntry, type ProjectSession, RESUME_WAIT, parseHistory, pars
 import { type PictureChoice, avatarArgs } from "../../kit/avatar";
 import { type Mention, agentMention, taskMention } from "../../kit/mentions";
 import { type Choice as LaunchPick, type LaunchProvider, type Login, choiceArgs, choiceSummary, parseChoiceChange, parseLaunchOptions, parseTeamChoices, teamChoiceArgs } from "../../kit/launch";
-import { count, selectable } from "../../kit/teams";
+import { selectable } from "../../kit/teams";
 import { parseColors, recolored } from "../../kit/colors";
 import { type ProjectFile, changedRefusal, parseProjectFiles } from "../../kit/projectFiles";
 import { type AgentInfo, parseAgentInfo } from "../../kit/usage";
 import { COMMANDS_TTL, parseCommands } from "../../kit/commands";
 import { restartOffersForce } from "../../kit/restart";
+import { type ToastSubject, agentToast, idleWords } from "../../kit/agentToasts";
+import * as kit from "../../kit/rust";
 import { type AppStore, type Outgoing, type RequestOutcome, type ChatCommands, uploads } from "../store";
 import type { VoiceNote } from "../recorder";
 import { uploads as uploaded } from "../upload";
 
-/** The codes a start's refusal begins with: placement's and the place's, given before anything starts. */
-const REFUSAL_CODES = [
-  "harness_denied",
-  "login_denied",
-  "login_unavailable",
-  "login_sandbox",
-  "project_unknown",
-  "project_no_checkout",
-  "project_unreachable",
-  "place_unknown",
-  "worker_unreachable",
-];
-
-/** A refused start's message without its code; any other error as it came. */
-export function withoutRefusalCode(message: string): string {
-  for (const code of REFUSAL_CODES) {
-    const said = message.startsWith(`${code}: `) ? message.slice(code.length + 2).trim() : "";
-    if (said) return said;
-  }
-  return message;
-}
-
 /** Seconds a manager's start may take: Vendetta answers once the manager has taken its brief. */
 export const MANAGER_TIMEOUT = 210;
 
+/** A team change's answer when a manager was not told: why. */
+const unnotified = (value: Record<string, unknown>): string | undefined => (value.notified === false ? (str(value.notice_error) ?? "it did not take the message") : undefined);
+
 export class AgentsSlice {
+  /** The toast after an `agents` action, in the kit's words (`agent_toasts`). */
+  sayAgent(this: AppStore, action: string, outcome: RequestOutcome | "unread", subject: ToastSubject = {}) {
+    const said = outcome === "unread" ? agentToast(action, "unread") : agentToast(action, outcome.kind, outcome.kind === "done" ? "" : outcome.message, subject);
+    if (!said) return;
+    if (said.tone === "warning") this.showWarning(said.text);
+    else this.showToast(said.text, said.tone === "error");
+  }
+
   // MARK: Project files
 
   async refreshProjectFiles(this: AppStore): Promise<void> {
@@ -288,11 +279,11 @@ export class AgentsSlice {
       }
     } else if (outcome.kind === "failed") {
       // A refused start says why, without the server's code ("harness_denied: …").
-      const message = withoutRefusalCode(outcome.message);
+      const message = agentToast("create", "failed", outcome.message)?.text ?? outcome.message;
       this.showToast(message, true);
       this.changed();
       return { ...outcome, message };
-    } else this.showToast(`${outcome.message} The agent may have started; check the list before trying again.`, true);
+    } else this.sayAgent("create", outcome);
     this.changed();
     return outcome;
   }
@@ -306,8 +297,7 @@ export class AgentsSlice {
     const left = new Set(this.startRetries);
     left.delete(topic);
     this.startRetries = left;
-    if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else if (outcome.kind === "uncertain") this.showToast(`${outcome.message} It may be starting again; the chat shows it.`, true);
+    this.sayAgent("retry", outcome);
     this.changed();
     return outcome;
   }
@@ -315,15 +305,8 @@ export class AgentsSlice {
   /** Adds the agent behind `manager` to the chats' managers, which Vendetta tells; they keep the others. Never retried. */
   async assignAgents(this: AppStore, manager: string, members: string[]): Promise<RequestOutcome> {
     const outcome = await this.call("agents", "assign", { manager, members }, 60);
-    const name = displayName(this.state, manager);
-    if (outcome.kind === "done") {
-      const value = obj(outcome.value);
-      const joined = Array.isArray(value.members) ? value.members.length : members.length;
-      const done = `Added ${count(joined, "agent")} to ${name}`;
-      if (value.notified === false) this.showWarning(`${done}, but ${name} was not told: ${str(value.notice_error) ?? "the notice was refused"}.`);
-      else this.showToast(done);
-    } else if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else this.showToast(`${outcome.message} The team may have changed; check the list before trying again.`, true);
+    const value = outcome.kind === "done" ? obj(outcome.value) : {};
+    this.sayAgent("assign", outcome, { name: displayName(this.state, manager), count: members.length, unnotified: unnotified(value) });
     return outcome;
   }
 
@@ -356,9 +339,8 @@ export class AgentsSlice {
   async setAgentChoice(this: AppStore, topic: string, choice: LaunchPick, provider?: LaunchProvider): Promise<boolean> {
     const outcome = await this.call("agents", "set_choice", { topic, ...choiceArgs(choice) }, 30);
     const change = outcome.kind === "done" ? parseChoiceChange(outcome.value) : undefined;
-    if (change) this.showToast(choiceSummary(change, provider));
-    else if (outcome.kind === "done") this.showToast("The server's answer could not be read; the model may have changed.", true);
-    else this.showToast(outcome.kind === "uncertain" ? `${outcome.message} It may have changed.` : outcome.message, true);
+    if (change) this.sayAgent("set_choice", outcome, { detail: choiceSummary(change, provider) });
+    else this.sayAgent("set_choice", outcome.kind === "done" ? "unread" : outcome);
     return !!change;
   }
 
@@ -369,13 +351,9 @@ export class AgentsSlice {
    */
   async releaseAgents(this: AppStore, topics: string[], manager?: string): Promise<RequestOutcome> {
     const outcome = await this.call("agents", "release", { topics, ...(manager ? { manager } : {}) }, 60);
-    if (outcome.kind === "done") {
-      const value = obj(outcome.value);
-      const dismissed = Array.isArray(value.dismissed) ? value.dismissed.length : 0;
-      if (value.notified === false) this.showWarning(`Done, but a manager was not told: ${str(value.notice_error) ?? "it did not take the message"}`);
-      else this.showToast(manager ? `Removed from ${displayName(this.state, manager)}'s team` : dismissed ? "Stopped managing" : "Removed from every team");
-    } else if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else this.showToast(`${outcome.message} The team may have changed; check the list before trying again.`, true);
+    const value = outcome.kind === "done" ? obj(outcome.value) : {};
+    const dismissed = Array.isArray(value.dismissed) && value.dismissed.length > 0;
+    this.sayAgent("release", outcome, { name: manager ? displayName(this.state, manager) : "", on: !!manager, detail: dismissed ? "dismissed" : "", unnotified: unnotified(value) });
     return outcome;
   }
 
@@ -386,11 +364,9 @@ export class AgentsSlice {
    */
   async setManagers(this: AppStore, topic: string, managers: string[]): Promise<RequestOutcome> {
     const outcome = await this.call("agents", "managers", { topic, managers }, 60);
-    if (outcome.kind === "done") {
-      const value = obj(outcome.value);
-      if (value.notified === false) this.showWarning(`Managers changed, but a manager was not told: ${str(value.notice_error) ?? "it did not take the message"}`);
-      else this.showToast(managers.length === 0 ? "No managers" : managers.length === 1 ? `Managed by ${displayName(this.state, managers[0])}` : `${managers.length} managers`);
-    } else if (outcome.kind === "uncertain") this.showToast(`${outcome.message} Its managers may have changed; check before trying again.`, true);
+    const value = outcome.kind === "done" ? obj(outcome.value) : {};
+    // A refusal is the dialog's to say.
+    if (outcome.kind !== "failed") this.sayAgent("managers", outcome, { name: managers[0] ? displayName(this.state, managers[0]) : "", count: managers.length, unnotified: unnotified(value) });
     return outcome;
   }
 
@@ -477,10 +453,7 @@ export class AgentsSlice {
     const muting = new Set(this.muting);
     muting.delete(topic);
     this.muting = muting;
-    const name = this.state.topics[topic]?.master ? "Master" : displayName(this.state, topic);
-    if (outcome.kind === "done") this.showToast(`${muted ? "Muted" : "Unmuted"} ${name}`);
-    else if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else this.showToast(`${outcome.message} It may have changed; the chat shows which.`, true);
+    this.sayAgent("mute", outcome, { name: displayName(this.state, topic), on: muted });
     this.changed();
     return outcome;
   }
@@ -499,10 +472,8 @@ export class AgentsSlice {
     const keeping = new Set(this.keeping);
     keeping.delete(key);
     this.keeping = keeping;
-    const name = "topic" in target ? (this.state.topics[target.topic]?.master ? "Master" : displayName(this.state, target.topic)) : target.title;
-    if (outcome.kind === "done") this.showToast(kept ? `Keeping ${name}` : `No longer keeping ${name}`);
-    else if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else this.showToast(`${outcome.message} It may have changed; ${"topic" in target ? "the chat" : "History"} shows which.`, true);
+    const name = "topic" in target ? displayName(this.state, target.topic) : target.title;
+    this.sayAgent("keep", outcome, { name, on: kept, detail: "topic" in target ? "the chat" : "History" });
     this.changed();
     if (this.history && outcome.kind !== "failed") void this.refreshHistory();
     return outcome;
@@ -523,10 +494,7 @@ export class AgentsSlice {
     busy.delete(key);
     this.ephemeraling = busy;
     const name = "topic" in target ? displayName(this.state, target.topic) : target.title;
-    const after = Math.round((this.launchOptions?.ephemeral_after_ms ?? 30 * 60_000) / 60_000);
-    if (outcome.kind === "done") this.showToast(ephemeral ? `${name} deletes after ${after} min idle` : `${name} is no longer ephemeral`);
-    else if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else this.showToast(`${outcome.message} It may have changed; ${"topic" in target ? "the chat" : "History"} shows which.`, true);
+    this.sayAgent("ephemeral", outcome, { name, on: ephemeral, detail: idleWords(this.launchOptions?.ephemeral_after_ms ?? 30 * 60_000) });
     this.changed();
     if (this.history && outcome.kind !== "failed") void this.refreshHistory();
     return outcome;
@@ -540,12 +508,11 @@ export class AgentsSlice {
     this.changed();
     // Vendetta answers once the agent has exited, or `{stopping: true}` when it runs on: its
     // topic's `stoppingMs` then shows it stopping, and Force stop after a while.
-    const outcome = await this.call("agents", "stop", { topic }, 60, true);
+    const outcome = await this.call("agents", "stop", { topic }, 60);
     const stopping = new Set(this.stopping);
     stopping.delete(topic);
     this.stopping = stopping;
-    if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else if (outcome.kind === "uncertain") this.showToast(`${outcome.message} The agent may have stopped; check its chat before trying again.`, true);
+    this.sayAgent("stop", outcome);
     this.changed();
     return outcome;
   }
@@ -559,8 +526,7 @@ export class AgentsSlice {
     const busy = new Set(this.forceStopping);
     busy.delete(topic);
     this.forceStopping = busy;
-    if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else if (outcome.kind === "uncertain") this.showToast(`${outcome.message} The agent may have stopped; check its chat before trying again.`, true);
+    this.sayAgent("force_stop", outcome);
     this.changed();
     return outcome;
   }
@@ -576,10 +542,8 @@ export class AgentsSlice {
     const restarting = new Set(this.restarting);
     restarting.delete(topic);
     this.restarting = restarting;
-    if (outcome.kind === "done") this.showToast("Restarted");
-    else if (outcome.kind === "failed") {
-      if (!restartOffersForce(outcome.message)) this.showToast(outcome.message, true);
-    } else this.showToast(`${outcome.message} The agent may have restarted; check its chat before trying again.`, true);
+    // A refusal that offers Force restart is the caller's to ask about.
+    if (outcome.kind !== "failed" || !restartOffersForce(outcome.message)) this.sayAgent("restart", outcome, { name: displayName(this.state, topic) });
     this.changed();
     return outcome;
   }
@@ -591,12 +555,11 @@ export class AgentsSlice {
   async interruptAgent(this: AppStore, topic: string): Promise<RequestOutcome> {
     this.interrupting = new Set(this.interrupting).add(topic);
     this.changed();
-    const outcome = await this.call("agents", "interrupt", { topic }, 30, true);
+    const outcome = await this.call("agents", "interrupt", { topic }, 30);
     const interrupting = new Set(this.interrupting);
     interrupting.delete(topic);
     this.interrupting = interrupting;
-    if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else if (outcome.kind === "uncertain") this.showToast(`${outcome.message} The turn may have ended; check its chat before trying again.`, true);
+    if (outcome.kind !== "done") this.sayAgent("interrupt", outcome);
     else {
       const last = this.state.messages[topic]?.at(-1);
       if (last) this.interrupted = new Map(this.interrupted).set(topic, last.id);
@@ -619,7 +582,7 @@ export class AgentsSlice {
       this.resuming = resuming;
     }
     if (outcome.kind === "done") {
-      this.showToast(`Resuming ${entry.title || "the conversation"}`);
+      this.sayAgent("resume", outcome, { name: entry.title || "the conversation" });
       const topic = entry.topic;
       if (topic && !this.state.messages[topic]?.length) {
         this.awaitingHistory = new Set(this.awaitingHistory).add(topic);
@@ -633,8 +596,7 @@ export class AgentsSlice {
           }
         }, 30_000);
       }
-    } else if (outcome.kind === "failed") this.showToast(outcome.message, true);
-    else this.showToast(`${outcome.message} It may be resuming; check the list before trying again.`, true);
+    } else this.sayAgent("resume", outcome);
     this.refreshHistory();
     return outcome;
   }
@@ -649,7 +611,7 @@ export class AgentsSlice {
     const keyOf = (t: DeleteTarget) => t.topic ?? t.conversationKey ?? "";
     this.deleting = new Set([...this.deleting, ...targets.map(keyOf)]);
     this.changed();
-    let deleted = 0;
+    const deleted: string[] = [];
     let firstError: string | undefined;
     for (const target of targets) {
       const outcome = await this.call("agents", "delete", target.topic ? { topic: target.topic } : { conversation_key: target.conversationKey }, 60);
@@ -657,18 +619,14 @@ export class AgentsSlice {
       rest.delete(keyOf(target));
       this.deleting = rest;
       if (outcome.kind === "done") {
-        deleted++;
+        deleted.push(target.title);
         const key = str(obj(outcome.value).conversation_key) ?? target.conversationKey;
         // Its entry goes now; its app chat goes with the server's topic_deleted.
         this.history = this.history?.filter((e) => !(key && e.conversationKey === key) && !(target.topic && e.topic === target.topic));
-      } else firstError ??= outcome.kind === "failed" ? outcome.message : `${outcome.message} It may have been deleted; check the list before trying again.`;
+      } else firstError ??= agentToast("delete", outcome.kind, outcome.message)?.text ?? outcome.message;
       this.changed();
     }
-    if (targets.length === 1) {
-      if (firstError) this.showToast(firstError, true);
-      else this.showToast(`Deleted ${targets[0].title}`);
-    } else if (firstError) this.showToast(`Deleted ${deleted} of ${targets.length}; ${firstError}`, true);
-    else this.showToast(`Deleted ${targets.length} chats`);
+    this.showToast(kit.launchDeletionOutcome(JSON.stringify(deleted), targets.length, firstError), !!firstError);
     this.refreshHistory();
   }
 }

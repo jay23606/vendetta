@@ -5,8 +5,10 @@
 //! export; `exports.rs` exports what both apps call alike, and `wasm.rs` and
 //! `ffi.rs` adapt the rest. Where the apps differed, the kit does what iOS did.
 
+pub mod agent_toasts;
 pub mod approval;
 pub mod carry;
+pub mod carry_switch;
 pub mod chat;
 pub mod chat_list;
 pub mod chat_menu;
@@ -24,6 +26,8 @@ pub mod fold;
 mod fold_tables;
 pub mod harnesses;
 pub mod keymap;
+pub mod launch;
+pub mod link;
 pub mod live;
 pub mod logins;
 pub mod mark_draft;
@@ -40,6 +44,7 @@ pub mod place;
 pub mod placement;
 pub mod push;
 pub mod question;
+pub mod requests;
 pub mod restart;
 pub mod rows;
 pub mod schedules;

@@ -14,6 +14,7 @@ The app transport (`plugins/app`), app media, the web client (`web/`), and the i
 - iOS: `ChatState` is a copy of the one `ChatEngine` the app owns and takes each report in place; a copy that changes on its own copies the engine first. `AppModel` changes its state only in place.
 - Web (`src/kit/chatState.ts`): each change returns a new state replacing only what the report names; an engine changes only from the newest state it made, so nothing applies twice to one state.
 - After changing the kit's exported API run `ios/scripts/kit.sh bindings` and commit `KitFFI.swift` and `VendettaKitFFI.h`. `crates/kit/src/ffi_c.rs` is declared by hand in `VendettaKitC.h`: change both together.
+- The link (`link.rs`), request retries (`requests.rs`) and the endpoint switch (`carry_switch.rs`) hold no socket or timer: each app owns those and asks the kit what to send, wait and keep. Web takes plain `ws://` to loopback always; iOS only when a DEBUG build allows it.
 - `fixtures/kit/*.json` are the kit's cases (`cargo test -p vendetta-kit`). Engine timing: `cargo run --release -p vendetta-kit --example chat_bench -- SNAPSHOT.json`, VendettaKit's `EngineBenchmarkTests`.
 
 ### Server

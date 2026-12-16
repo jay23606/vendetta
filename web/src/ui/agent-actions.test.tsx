@@ -109,7 +109,7 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   expect(first).toHaveAccessibleName("Restart · update available");
   expect(first.querySelector(".menu__badge")).toHaveTextContent("1");
   await pick(user, "Restart · update available");
-  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted$/));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
   await waitFor(() => expect(moreButton()).toBeNull());
   expect(head().querySelector(".more-badge")).toBeNull();
   expect(restarts.filter((f) => f.action === "restart").map((f) => f.args)).toEqual([{ topic: "t9" }]);
@@ -122,7 +122,7 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   expect(dialog).toHaveTextContent("It is working or waiting on a question. Restart it anyway? Its current turn stops.");
   expect(document.querySelector(".toast--error")).toBeNull();
   await again.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restart" }));
-  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted$/));
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
   await waitFor(() => expect(title()).toHaveTextContent("Ready"));
   expect(restarts.filter((f) => f.action === "restart").map((f) => f.args)).toEqual([{ topic: "t14" }, { topic: "t14", force: true }]);
 });

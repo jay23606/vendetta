@@ -51,7 +51,8 @@ public actor Session {
 
     let factory: SocketFactory
     let url: URL
-    var credentials: Credentials
+    /// The credentials, the next hello, and the backoff (the kit's `link::Link`).
+    let link: KitLink
     let resume: ResumePoint
     /// Content keys of the messages the app holds: a snapshot leaves out
     /// transcript history it already has.
@@ -68,11 +69,8 @@ public actor Session {
     var trial: SocketConnection?
     var socket: SocketConnection?
     var task: Task<Void, Never>?
-    var backoff = Backoff()
     /// The closed link is being replaced on purpose: connect again without waiting.
     var replacing = false
-    /// The next hello asks for the full state instead of resuming.
-    var fresh = false
     var wake: CheckedContinuation<Void, Never>?
     var sleeper = 0
     var lastFrame = Date()
@@ -90,7 +88,10 @@ public actor Session {
         self.url = url
         self.endpoints = endpoints
         self.onEndpoint = onEndpoint
-        self.credentials = credentials
+        switch credentials {
+        case .token(let token): link = KitLink.withToken(token: token)
+        case .pairing(let code, let name): link = KitLink.pairing(code: code, device: name)
+        }
         self.pingInterval = pingInterval
         self.resume = resume
         self.known = known
@@ -127,7 +128,7 @@ public actor Session {
 
     /// Reconnect now, e.g. after the network or app came back.
     public func nudge() {
-        backoff.reset()
+        link.nudged()
         if let wake {
             self.wake = nil
             wake.resume()
@@ -138,7 +139,7 @@ public actor Session {
     /// background: a link left while suspended is often dead without knowing
     /// it, and would hold back the latest messages until it failed.
     public func reconnect() {
-        backoff.reset()
+        link.nudged()
         if let socket {
             replacing = true
             socket.close()
@@ -150,7 +151,7 @@ public actor Session {
     /// Reconnect for the full state, as when the app may have missed
     /// something: the server answers a hello without a cursor with a snapshot.
     public func resync() {
-        fresh = true
+        link.resync()
         reconnect()
     }
 
@@ -236,7 +237,7 @@ public actor Session {
             // A replacement on purpose is no failure; its successor's outcome counts.
             endpoints?.failed(nowMs: Self.now())
             // A coordinator pairing tries again soon enough to move to a worker on time.
-            let delay = endpoints?.hasWorkers() == true ? min(backoff.next(), 2) : backoff.next()
+            let delay = link.retryDelay(jitter: Double.random(in: 0.8...1.2), hasWorkers: endpoints?.hasWorkers() == true)
             await set(.waiting(seconds: delay))
             await sleep(delay)
         }
@@ -261,47 +262,36 @@ public actor Session {
         }
     }
 
-    func stale(after seconds: Double) -> Bool {
-        Date().timeIntervalSince(lastFrame) > seconds
+    /// Whether a link that pings every `interval` seconds heard nothing for so long it is closed.
+    func silent(interval: Double) -> Bool {
+        linkSilent(lastFrameMs: Self.ms(lastFrame), nowMs: Self.now(), intervalMs: Int64(interval * 1000))
     }
 
     /// Returns true when the server refused this device.
     func connectOnce() async throws -> Bool {
         let socket = try await factory.connect(await target())
         self.socket = socket
-        var first: [String: JSON]
-        switch credentials {
-        case .pairing(let code, let name):
-            first = ["type": "pair", "code": .string(code), "device_name": .string(name)]
-        case .token(let token):
-            let point = fresh ? (epoch: "", seq: UInt64(0)) : await resume()
-            fresh = false
-            first = [
-                "type": "hello", "token": .string(token), "epoch": .string(point.epoch),
-                "cursor": .string(String(point.seq)),
-            ]
-            let known = await self.known()
-            if !known.isEmpty { first["known"] = .array(known.map(JSON.string)) }
-            if socket.streams { first["deflate"] = "stream" }
-        }
-        try await socket.send(JSON.object(first).serialized())
+        let hello = link.token() != nil
+        let point = hello && !link.fresh() ? await resume() : (epoch: "", seq: UInt64(0))
+        let known = hello ? await self.known() : []
+        try await socket.send(link.opened(epoch: point.epoch, seq: point.seq, known: known, stream: socket.streams))
         lastFrame = Date()
         // Each ping gets a pong; a silent link is closed so receive fails fast.
         let pinger = Task { [pingInterval] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: UInt64(pingInterval * 1_000_000_000))
                 if Task.isCancelled { return }
-                if self.stale(after: pingInterval * 2.5) {
+                if self.silent(interval: pingInterval) {
                     socket.close()
                     return
                 }
                 try? await socket.send(#"{"type":"ping"}"#)
             }
         }
-        // A coordinator that accepts but never welcomes counts as down, so a worker serves on time.
+        // A server that accepts but never welcomes is tried again, and a coordinator so counts
+        // as down, so a worker serves on time.
         let before = connections
-        let welcomeWait = Task { [weak self, hasWorkers = endpoints?.hasWorkers() == true] in
-            guard hasWorkers else { return }
+        let welcomeWait = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(LinkHealth.connectTimeout * 1_000_000_000))
             if !Task.isCancelled, await self?.connections == before { socket.close() }
         }
@@ -309,41 +299,40 @@ public actor Session {
             pinger.cancel()
             welcomeWait.cancel()
         }
-        var authenticated = false
         while !Task.isCancelled {
             let text = try await socket.receive()
             lastFrame = Date()
             guard let frame = try? JSON.parse(text) else { continue }
             let type = frame["type"].string
-            if type == "error", let code = frame["code"].string,
-                ["unauthorized", "pairing", "busy"].contains(code)
-            {
-                let message = frame["message"].string ?? "Refused"
-                // A busy server is temporary; a refused device is not.
-                if code == "busy" { return false }
-                await set(.refused(code: code, message: message))
+            let welcomedBefore = link.welcomed()
+            var heard: Heard?
+            if let type, ["error", "paired", "welcome", "snapshot"].contains(type) {
+                heard = link.heard(
+                    frame: HeardFrame(
+                        kind: type, code: frame["code"].string, message: frame["message"].string,
+                        token: frame["token"].string, deflateStream: frame["features"]["deflate_stream"].bool == true))
+            }
+            // A busy server is temporary; a refused device is not.
+            if heard?.busy == true { return false }
+            if let heard, let code = heard.refused {
+                await set(.refused(code: code, message: heard.message))
                 await onFrame(frame, text)
                 return true
-            }
-            if type == "paired", let token = frame["token"].string {
-                credentials = .token(token)
             }
             if let endpoints, type == "snapshot" || type == "welcome" {
                 // A server naming itself a worker is a worker's pairing, which never falls back.
                 endpoints.serving(selfWorker: frame["self_worker"].string)
                 endpoints.workers(workers: Self.workers(frame["workers"]))
-                if !authenticated { endpoints.answered(nowMs: Self.now()) }
+                if !welcomedBefore { endpoints.answered(nowMs: Self.now()) }
                 await onEndpoint(endpoints.direct())
             } else if let endpoints, let listed = Self.workersEvent(frame) {
                 // A worker linked or dropped off: as a snapshot's list, applied before the app hears it.
                 endpoints.workers(workers: Self.workers(listed))
                 await onEndpoint(endpoints.direct())
             }
-            if !authenticated, type == "snapshot" || type == "welcome" {
-                if socket.streams, frame["features"]["deflate_stream"].bool == true { socket.startStream() }
-                authenticated = true
+            if let heard, heard.welcomed {
+                if socket.streams, heard.stream { socket.startStream() }
                 connections += 1
-                backoff.reset()
                 await set(.online)
             }
             await onFrame(frame, text)
@@ -357,7 +346,9 @@ public actor Session {
         return events.last(where: { $0["type"] == "workers" })?["workers"]
     }
 
-    static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+    static func now() -> Int64 { ms(Date()) }
+
+    static func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1000) }
 
     /// `workers` as `welcome` and `snapshot` carry it; none when absent. One with no `url` is
     /// never fallen back to; `state` says whether the coordinator hears it.
@@ -373,14 +364,14 @@ public actor Session {
         guard let endpoints else { return url }
         let target = endpoints.target(nowMs: Self.now())
         // Another endpoint holds other state: it is read whole.
-        if target.fresh { fresh = true }
+        if target.fresh { link.resync() }
         await onEndpoint(target.worker)
         return URL(string: target.url) ?? url
     }
 
     /// While a worker serves: once due, a connection to the coordinator, and back to it if it answers.
     func tryCoordinator() async {
-        guard let endpoints, task != nil, trial == nil, case .token(let token) = credentials,
+        guard let endpoints, task != nil, trial == nil, let hello = link.trialHello(),
             let due = endpoints.retryDue(nowMs: Self.now()), let url = URL(string: due)
         else { return }
         guard let trial = try? await factory.connect(url) else { return }
@@ -388,12 +379,10 @@ public actor Session {
         let answered = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
                 do {
-                    let hello: JSON = ["type": "hello", "token": .string(token), "epoch": "", "cursor": "0"]
-                    try await trial.send(hello.serialized())
+                    try await trial.send(hello)
                     while !Task.isCancelled {
                         let type = (try? JSON.parse(try await trial.receive()))?["type"].string
-                        if type == "welcome" || type == "snapshot" { return true }
-                        if type == "error" { return false }
+                        if let answer = linkTrialAnswer(kind: type ?? "") { return answer }
                     }
                 } catch {}
                 return false

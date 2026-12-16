@@ -10,69 +10,38 @@ export interface PairingLink {
   code: string;
 }
 
+/** Plain `ws://` is accepted on this device's loopback, where a development server runs. */
+const LOOPBACK_PLAIN = true;
+
 export function normalizeCode(code: string): string {
-  return code.toUpperCase().replace(/[\s-]/g, "");
+  return kit.linkNormalizeCode(code);
 }
 
-/** Only `wss://` endpoints are accepted, except plain `ws://` on this host for development. */
+/** Only `wss://` endpoints are accepted, except plain `ws://` on this device's loopback for development. */
 export function serverUrl(text: string): string | undefined {
-  let value = text.trim();
-  if (!value) return undefined;
-  if (!value.includes("://")) value = "wss://" + value;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return undefined;
-  }
-  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
-  if (url.protocol !== "wss:" && !(url.protocol === "ws:" && local)) return undefined;
-  if (!url.hostname) return undefined;
-  if (url.pathname === "" || url.pathname === "/") url.pathname = "/v1";
-  return url.toString();
+  return kit.linkServerUrl(text, LOOPBACK_PLAIN);
 }
+
+const found = (json: string | undefined): PairingLink | undefined => (json === undefined ? undefined : (JSON.parse(json) as PairingLink));
 
 /** `vendetta://pair?url=wss://…&code=…`, as printed by `vendetta app pair`. */
 export function parsePairingLink(text: string): PairingLink | undefined {
-  const trimmed = text.trim();
-  const match = /^vendetta:\/\/pair\?(.*)$/.exec(trimmed);
-  if (!match) return undefined;
-  const params = new URLSearchParams(match[1]);
-  return pairing(params.get("url") ?? "", params.get("code") ?? "");
+  return found(kit.linkPairingLink(text, LOOPBACK_PLAIN));
 }
 
 export function pairing(server: string, code: string): PairingLink | undefined {
-  const url = serverUrl(server);
-  const normalized = normalizeCode(code);
-  return url && normalized.length === 20 ? { url, code: normalized } : undefined;
+  return found(kit.linkPairing(server, code, LOOPBACK_PLAIN));
 }
 
 /** What the owner entered by hand: a whole pairing link in the code field (it carries its
  * server), else the code with the server typed under "Another server", else with `last`. */
 export function enteredPairing(code: string, server: string, last: string | undefined): PairingLink | undefined {
-  const link = parsePairingLink(code);
-  if (link) return link;
-  if (server.trim()) return pairing(server, code);
-  return last ? pairing(last, code) : undefined;
+  return found(kit.linkEnteredPairing(code, server, last, LOOPBACK_PLAIN));
 }
 
 /** The endpoint on this page's own origin, where the messaging plugin serves the app. */
 export function sameOriginServer(location: Location): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1`;
-}
-
-/** Reconnect delays with jitter, reset after a stable connection. */
-export class Backoff {
-  static readonly steps = [0.5, 1, 2, 4, 8, 15, 30];
-  attempt = 0;
-  next(jitter = 0.8 + Math.random() * 0.4): number {
-    const delay = Backoff.steps[Math.min(this.attempt, Backoff.steps.length - 1)] * jitter;
-    this.attempt++;
-    return delay;
-  }
-  reset() {
-    this.attempt = 0;
-  }
 }
 
 /**

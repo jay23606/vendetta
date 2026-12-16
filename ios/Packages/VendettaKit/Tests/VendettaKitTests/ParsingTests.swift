@@ -149,12 +149,4 @@ final class ParsingTests: XCTestCase {
         XCTAssertNil(PairingLink.entered(code: "abcde-fghjk-lmnpq-rstuv", server: "", last: nil))
         XCTAssertNil(PairingLink.entered(code: "short", server: "", last: last))
     }
-
-    func testBackoffGrowsCapsAndResets() {
-        var backoff = Backoff()
-        let delays = (0..<9).map { _ in backoff.next(jitter: 1) }
-        XCTAssertEqual(delays, [0.5, 1, 2, 4, 8, 15, 30, 30, 30])
-        backoff.reset()
-        XCTAssertEqual(backoff.next(jitter: 1), 0.5)
-    }
 }

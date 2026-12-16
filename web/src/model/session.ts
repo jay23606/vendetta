@@ -1,7 +1,6 @@
 // Keeps one authenticated WebSocket alive with reconnect and resume.
 import type { Endpoints, WorkerAddress } from "../kit/connect";
-import { Inflater } from "../kit/rust";
-import { Backoff } from "../kit/support";
+import * as kit from "../kit/rust";
 
 export type Credentials = { kind: "token"; token: string } | { kind: "pairing"; code: string; deviceName: string };
 
@@ -13,23 +12,35 @@ export type LinkState =
   /** The server refused this device; reconnecting will not help. */
   | { kind: "refused"; code: string; message: string };
 
-/** When a send checks the link before it goes, and how long it waits, in seconds. */
-const CHECK_AFTER = 15;
+const TIMES = JSON.parse(kit.linkTimes()) as { checkAfterMs: number; pingWaitMs: number; reconnectWaitMs: number; connectTimeoutMs: number; pingIntervalMs: number };
 
+/** When a send checks the link before it goes, and how long it waits, in seconds (the kit's `link`). */
 export const LinkHealth = {
   /** A link silent this long may be dead without knowing it: a send pings first. */
-  checkAfter: CHECK_AFTER,
+  checkAfter: TIMES.checkAfterMs / 1000,
   /** How long a send waits for the server to answer that ping. */
-  pingWait: 3,
+  pingWait: TIMES.pingWaitMs / 1000,
   /** How long a send waits for a fresh connection before it fails as not sent. */
-  reconnectWait: 8,
+  reconnectWait: TIMES.reconnectWaitMs / 1000,
   /** How long a connection may take from opening to being welcomed before it is tried again. */
-  connectTimeout: 15,
+  connectTimeout: TIMES.connectTimeoutMs / 1000,
   /** Whether a send must check the link: nothing came from the server for `after` seconds. */
-  needsCheck(lastFrame: number, now: number = Date.now(), after: number = CHECK_AFTER): boolean {
-    return now - lastFrame > after * 1000;
+  needsCheck(lastFrame: number, now: number = Date.now(), after: number = TIMES.checkAfterMs / 1000): boolean {
+    return kit.linkNeedsCheck(lastFrame, now, after * 1000);
   },
 };
+
+/** What a frame says of the link (the kit's `link::Heard`). */
+interface Heard {
+  refused?: string | null;
+  message: string;
+  busy: boolean;
+  welcomed: boolean;
+  stream: boolean;
+}
+
+/** Frames whose kind says something of the link. */
+const LINK_FRAMES = new Set(["error", "paired", "welcome", "snapshot"]);
 
 /**
  * What became of one send written through `Session.sendChecked`: written to a
@@ -88,20 +99,18 @@ async function inflate(data: ArrayBuffer): Promise<string> {
 
 export class Session {
   private socket?: WebSocket;
-  private backoff = new Backoff();
+  /** The credentials, the next hello, and the backoff (the kit's `link::Link`). */
+  private link: kit.KitLink;
   private timer?: ReturnType<typeof setTimeout>;
   private pinger?: ReturnType<typeof setInterval>;
   private stopped = false;
   private lastFrame = Date.now();
-  private authenticated = false;
   /** Counts connections that reached the server, so a wait can tell a fresh one. */
   private connections = 0;
   /** Bounds one attempt from opening the socket to being welcomed. */
   private connectTimer?: ReturnType<typeof setTimeout>;
   /** A check of a quiet link under way, which sends and nudges share. */
   private checking?: Promise<boolean>;
-  /** The next hello asks for the full state instead of resuming. */
-  private fresh = false;
   /** While a worker serves, how often the coordinator is looked for again. */
   private retrier?: ReturnType<typeof setInterval>;
   /** A connection that tries the coordinator, while a worker serves. */
@@ -109,10 +118,9 @@ export class Session {
   /** Connections this session closed on purpose, to replace them: their end says nothing of their endpoint. */
   private replaced = new WeakSet<WebSocket>();
   state: LinkState = { kind: "idle" };
-  private credentials: Credentials;
-
   constructor(private options: SessionOptions) {
-    this.credentials = options.credentials;
+    const credentials = options.credentials;
+    this.link = credentials.kind === "token" ? kit.KitLink.withToken(credentials.token) : kit.KitLink.pairing(credentials.code, credentials.deviceName);
   }
 
   start() {
@@ -141,7 +149,7 @@ export class Session {
    *  connection if that goes unanswered. */
   nudge() {
     if (this.stopped || this.state.kind === "refused") return;
-    this.backoff.reset();
+    this.link.nudged();
     this.tryCoordinator(true);
     if (this.state.kind === "waiting") {
       clearTimeout(this.timer);
@@ -177,7 +185,7 @@ export class Session {
    *  hidden: a socket the browser suspended can look open long after it died. */
   reconnect() {
     if (this.stopped || this.state.kind === "refused") return;
-    this.backoff.reset();
+    this.link.nudged();
     this.tryCoordinator(true);
     const old = this.socket;
     if (!old) return this.nudge();
@@ -194,7 +202,7 @@ export class Session {
   /** Reconnect for the full state, as when the app may have missed
    *  something: the server answers a hello without a cursor with a snapshot. */
   resync() {
-    this.fresh = true;
+    this.link.resync();
     this.reconnect();
   }
 
@@ -298,7 +306,7 @@ export class Session {
     if (!endpoints) return this.options.url;
     const target = endpoints.target(Date.now());
     // Another endpoint holds other state: it is read whole.
-    if (target.fresh) this.fresh = true;
+    if (target.fresh) this.link.resync();
     this.options.onEndpoint?.(target.worker);
     return target.url;
   }
@@ -307,7 +315,8 @@ export class Session {
    *  meanwhile), a connection to the coordinator, and back to it if it answers. */
   private tryCoordinator(now = false) {
     const endpoints = this.options.endpoints;
-    if (this.stopped || !endpoints || this.trial || this.credentials.kind !== "token") return;
+    const hello = this.link.trialHello();
+    if (this.stopped || !endpoints || this.trial || hello === undefined) return;
     const url = now ? (endpoints.direct() ? endpoints.coordinator : undefined) : endpoints.retryDue(Date.now());
     if (!url) return;
     let trial: WebSocket;
@@ -317,9 +326,8 @@ export class Session {
       return;
     }
     this.trial = trial;
-    const token = this.credentials.token;
     const done = setTimeout(() => trial.close(), LinkHealth.connectTimeout * 1000);
-    trial.onopen = () => trial.send(JSON.stringify({ type: "hello", token, epoch: "", cursor: "0" }));
+    trial.onopen = () => trial.send(hello);
     trial.binaryType = "arraybuffer";
     trial.onmessage = async (event) => {
       const data: unknown = event.data;
@@ -331,7 +339,10 @@ export class Session {
       } catch {
         return;
       }
-      if (type !== "welcome" && type !== "snapshot") return;
+      const answer = kit.linkTrialAnswer(typeof type === "string" ? type : "");
+      if (answer === undefined) return;
+      // Refused: the coordinator is tried again once due.
+      if (!answer) return trial.close();
       if (this.trial !== trial) return;
       trial.onclose = null;
       trial.close();
@@ -352,7 +363,6 @@ export class Session {
   private connect() {
     if (this.stopped) return;
     this.set({ kind: "connecting" });
-    this.authenticated = false;
     let socket: WebSocket;
     try {
       socket = new WebSocket(this.target());
@@ -367,32 +377,25 @@ export class Session {
     // A socket stuck connecting, or never welcomed, is tried again.
     clearTimeout(this.connectTimer);
     this.connectTimer = setTimeout(() => {
-      if (this.socket === socket && !this.authenticated) socket.close();
+      if (this.socket === socket && !this.link.welcomed()) socket.close();
     }, LinkHealth.connectTimeout * 1000);
     socket.onopen = () => {
       this.lastFrame = Date.now();
-      let first: Record<string, unknown>;
-      if (this.credentials.kind === "pairing") {
-        first = { type: "pair", code: this.credentials.code, device_name: this.credentials.deviceName };
-      } else {
-        const point = this.fresh ? { epoch: "", seq: 0 } : this.options.resume();
-        this.fresh = false;
-        first = { type: "hello", token: this.credentials.token, epoch: point.epoch, cursor: String(point.seq), deflate: "stream" };
-        let known: string[] = [];
-        try {
-          known = this.options.known?.() ?? [];
-        } catch (error) {
-          // A state that cannot say what it holds asks for everything.
-          console.error("Vendetta: the messages held could not be listed", error);
-        }
-        if (known.length) first.known = known;
+      const hello = this.link.token() !== undefined;
+      const point = hello && !this.link.fresh() ? this.options.resume() : { epoch: "", seq: 0 };
+      let known: string[] = [];
+      try {
+        if (hello) known = this.options.known?.() ?? [];
+      } catch (error) {
+        // A state that cannot say what it holds asks for everything.
+        console.error("Vendetta: the messages held could not be listed", error);
       }
-      socket.send(JSON.stringify(first));
-      const interval = (this.options.pingInterval ?? 25) * 1000;
+      socket.send(this.link.opened(point.epoch, point.seq, JSON.stringify(known), true));
+      const interval = this.options.pingInterval === undefined ? TIMES.pingIntervalMs : this.options.pingInterval * 1000;
       clearInterval(this.pinger);
       // Each ping gets a pong; a silent link is closed so it reconnects quickly.
       this.pinger = setInterval(() => {
-        if (Date.now() - this.lastFrame > interval * 2.5) {
+        if (kit.linkSilent(this.lastFrame, Date.now(), interval)) {
           socket.close();
           return;
         }
@@ -401,7 +404,7 @@ export class Session {
     };
     // Once the first frame agrees, every binary frame continues one deflate stream
     // (`features.deflate_stream`); before that, each is deflated on its own.
-    let inflater: Inflater | undefined;
+    let inflater: kit.Inflater | undefined;
     let closed = false;
     const decode = async (data: unknown): Promise<string> => {
       if (typeof data === "string") return data;
@@ -437,7 +440,7 @@ export class Session {
       // A stream's frame cannot be skipped.
       step.catch((error) => {
         if (inflater) broken(error);
-        else if (this.socket === socket && !this.authenticated) {
+        else if (this.socket === socket && !this.link.welcomed()) {
           console.error("Vendetta: the server's first frame could not be read", error);
           socket.close();
         } else this.frameError(error);
@@ -453,22 +456,26 @@ export class Session {
         return;
       }
       const type = frame.type;
-      if (type === "error" && typeof frame.code === "string" && ["unauthorized", "pairing", "busy"].includes(frame.code)) {
-        // A busy server is temporary; a refused device is not.
-        if (frame.code !== "busy") {
-          refused = true;
-          this.set({ kind: "refused", code: frame.code, message: typeof frame.message === "string" ? frame.message : "Refused" });
-        }
+      const welcomedBefore = this.link.welcomed();
+      const heard: Heard | undefined =
+        typeof type === "string" && LINK_FRAMES.has(type)
+          ? (JSON.parse(this.link.heard(JSON.stringify({ type, code: frame.code, message: frame.message, token: frame.token, features: { deflate_stream: (frame.features as { deflate_stream?: unknown } | undefined)?.deflate_stream } }))) as Heard)
+          : undefined;
+      // A busy server is temporary: this connection ends, and the next waits its turn.
+      if (heard?.busy) return socket.close();
+      if (heard?.refused) {
+        // A refused device is not.
+        refused = true;
+        this.set({ kind: "refused", code: heard.refused, message: heard.message });
         this.options.onFrame(frame);
         return;
       }
-      if (type === "paired" && typeof frame.token === "string") this.credentials = { kind: "token", token: frame.token };
       const endpoints = this.options.endpoints;
       if (endpoints && (type === "snapshot" || type === "welcome")) {
         // Before its list: a worker's pairing reads it for showing only.
         endpoints.serving(typeof frame.self_worker === "string" ? frame.self_worker : undefined);
         endpoints.workers(frame.workers);
-        if (!this.authenticated) endpoints.answered(Date.now());
+        if (!welcomedBefore) endpoints.answered(Date.now());
         this.options.onEndpoint?.(endpoints.direct());
         this.options.onWorkers?.(Array.isArray(frame.workers) ? (frame.workers as WorkerAddress[]) : []);
       }
@@ -477,12 +484,10 @@ export class Session {
         this.options.onEndpoint?.(endpoints.direct());
         this.options.onWorkers?.(Array.isArray(frame.workers) ? (frame.workers as WorkerAddress[]) : []);
       }
-      if (!this.authenticated && (type === "snapshot" || type === "welcome")) {
-        if ((frame.features as { deflate_stream?: boolean } | undefined)?.deflate_stream) inflater = new Inflater();
-        this.authenticated = true;
+      if (heard?.welcomed) {
+        if (heard.stream) inflater = new kit.Inflater();
         clearTimeout(this.connectTimer);
         this.connections++;
-        this.backoff.reset();
         this.set({ kind: "online" });
       }
       try {
@@ -520,7 +525,7 @@ export class Session {
   private retry() {
     if (this.stopped) return;
     // A coordinator pairing tries again soon enough to move to a worker on time.
-    const delay = this.options.endpoints?.hasWorkers() ? Math.min(this.backoff.next(), 2) : this.backoff.next();
+    const delay = this.link.retryDelay(0.8 + Math.random() * 0.4, this.options.endpoints?.hasWorkers() ?? false);
     this.set({ kind: "waiting", seconds: delay });
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.connect(), delay * 1000);

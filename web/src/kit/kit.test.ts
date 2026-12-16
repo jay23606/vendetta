@@ -7,7 +7,7 @@ import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import { lastReply, teamBadge, todoShare } from "./ui";
 import { parseRuns, parseStatus, scheduleConfig, target } from "./schedules";
-import { Backoff, RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
+import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
 import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, grouped, ordered, parseTaskList } from "./tasks";
 import type * as Wire from "./wire";
@@ -413,12 +413,6 @@ describe("messages", () => {
     expect(pairing("arch.example.ts.net:8743", "abcde-fghjk-lmnpq-rstuv")).toEqual({ url: "wss://arch.example.ts.net:8743/v1", code: "ABCDEFGHJKLMNPQRSTUV" });
   });
 
-  it("grows, caps, and resets the backoff", () => {
-    const backoff = new Backoff();
-    expect(Array.from({ length: 9 }, () => backoff.next(1))).toEqual([0.5, 1, 2, 4, 8, 15, 30, 30, 30]);
-    backoff.reset();
-    expect(backoff.next(1)).toBe(0.5);
-  });
 
   it("names a conversation the way notifications do", async () => {
     const [entry] = parseHistory({ entries: [{ id: "h1", title: "Personal coach", provider: "claude", project: "", state: "exited", updated_ms: 0, topic: "t9", conversation_key: "vendetta:conversation:v1/6:claude/3:abc" }] });

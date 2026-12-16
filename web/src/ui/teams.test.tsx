@@ -302,7 +302,7 @@ test("a sub-manager leaves its team keeping its own, and a manager never joins a
   await check(user, "Fix the HUD resize");
   await user.click(barButton("Add to Manager…"));
   await user.click(await waitFor(() => choice("Docs lead")[0] ?? Promise.reject(new Error("no Docs lead"))));
-  await waitFor(() => expect(toast()).toHaveTextContent(/^Added 1 agent to Docs lead$/));
+  await waitFor(() => expect(toast()).toHaveTextContent(/^Added to Docs lead's team$/));
   await waitFor(() => expect(one(docs(), "Fix the HUD resize")).toHaveAttribute("data-depth", "1"));
   expect(one(docs(), "Web client parity")).toHaveAttribute("data-depth", "2");
   // A sub-manager's menu offers leaving its team, never dissolving its own.
@@ -370,7 +370,7 @@ test("adds agents to a manager from another project, and warns when it was not t
   expect(choices().filter((c) => c.textContent?.includes("Web client parity"))).toHaveLength(1);
   await user.click(choice("Fix the HUD resize")[0]);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add to Manager" })).toBeNull());
-  await waitFor(() => expect(toast()).toHaveTextContent(/^Added 1 agent to Fix the HUD resize$/));
+  await waitFor(() => expect(toast()).toHaveTextContent(/^Added to Fix the HUD resize's team$/));
   expect(bar()).toBeNull();
   // It shows beneath its manager, and is left out of its own project's sidebar list.
   await waitFor(() => expect(one(group("vendetta"), "Checkout copy")).toHaveClass("row--member"));

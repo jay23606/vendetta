@@ -1,0 +1,853 @@
+{
+ "titles": [
+  [
+   "host",
+   "This host"
+  ],
+  [
+   "vm",
+   "vm"
+  ],
+  [
+   "vm/shop",
+   "shop on vm"
+  ]
+ ],
+ "paths": [
+  [
+   "/home/g/projects/x",
+   "~/projects/x"
+  ],
+  [
+   "/Users/ana",
+   "~"
+  ],
+  [
+   "/srv/x",
+   "/srv/x"
+  ],
+  [
+   "/home/",
+   "/home/"
+  ]
+ ],
+ "places": [
+  {
+   "place": {
+    "place": "host",
+    "os": "linux",
+    "tags": [],
+    "clonable": false,
+    "checkout": "/home/g/projects/vendetta"
+   },
+   "project": "vendetta",
+   "view": {
+    "name": "This host",
+    "chip": "On This host",
+    "detail": "Linux",
+    "note": "In ~/projects/vendetta",
+    "status": "In ~/projects/vendetta",
+    "starts": true,
+    "glyph": "desktop"
+   }
+  },
+  {
+   "place": {
+    "place": "mac",
+    "os": "macos",
+    "tags": [],
+    "clonable": true
+   },
+   "project": "vendetta",
+   "view": {
+    "name": "mac",
+    "chip": "On mac",
+    "detail": "macOS",
+    "note": "Clones vendetta there first",
+    "status": "Clones it there first",
+    "glyph": "laptop"
+   }
+  },
+  {
+   "place": {
+    "place": "vm/vendetta",
+    "os": "linux",
+    "tags": [
+     "gpu",
+     "big"
+    ],
+    "clonable": false,
+    "kind": "sandbox",
+    "on": "vm",
+    "checkout": "/work/vendetta"
+   },
+   "project": "vendetta",
+   "view": {
+    "name": "vendetta",
+    "chip": "In sandbox vendetta",
+    "detail": "Sandbox on vm · Linux · gpu, big",
+    "note": "In /work/vendetta",
+    "sandbox": true,
+    "new_sandbox": false,
+    "glyph": "sandbox"
+   }
+  },
+  {
+   "place": {
+    "place": "vendetta",
+    "os": "linux",
+    "tags": [],
+    "clonable": false,
+    "kind": "sandbox"
+   },
+   "project": "vendetta",
+   "view": {
+    "name": "New sandbox for vendetta",
+    "chip": "In a new sandbox",
+    "detail": "On this host · Linux",
+    "note": "Can't start here: No checkout there",
+    "starts": false,
+    "new_sandbox": true
+   }
+  },
+  {
+   "place": {
+    "place": "vendetta",
+    "os": "linux",
+    "tags": [],
+    "clonable": true,
+    "kind": "sandbox"
+   },
+   "project": "vendetta",
+   "view": {
+    "note": "Makes a sandbox for vendetta on this host first",
+    "status": "Made first, with its own clone"
+   }
+  },
+  {
+   "place": {
+    "place": "box",
+    "os": "linux",
+    "tags": [],
+    "clonable": false,
+    "refused": "project_unreachable"
+   },
+   "project": "vendetta",
+   "view": {
+    "note": "Can't start here: Its remote does not answer from there",
+    "starts": false
+   }
+  },
+  {
+   "place": {
+    "place": "box2",
+    "os": "linux",
+    "tags": [],
+    "clonable": false,
+    "refused": "worker_unreachable",
+    "reason": "  Box is asleep "
+   },
+   "project": "vendetta",
+   "view": {
+    "status": "Box is asleep"
+   }
+  },
+  {
+   "place": {
+    "place": "host",
+    "os": "linux",
+    "tags": [],
+    "clonable": false,
+    "checkout": "/home/g/projects/vendetta"
+   },
+   "project": "Chats",
+   "chats": true,
+   "view": {
+    "note": "In a folder of its own there",
+    "status": "In a folder of its own there",
+    "starts": true
+   }
+  },
+  {
+   "place": {
+    "place": "vm",
+    "os": "linux",
+    "tags": [],
+    "clonable": false
+   },
+   "project": "Chats",
+   "chats": true,
+   "view": {
+    "status": "In a folder of its own there",
+    "starts": true
+   }
+  },
+  {
+   "place": {
+    "place": "box",
+    "os": "linux",
+    "tags": [],
+    "clonable": false,
+    "refused": "project_unreachable"
+   },
+   "project": "Chats",
+   "chats": true,
+   "view": {
+    "starts": false,
+    "note": "Can't start here: Its remote does not answer from there"
+   }
+  }
+ ],
+ "args": [
+  {
+   "name": "a record on its default",
+   "project": {
+    "name": "vendetta",
+    "cwd": "/home/g/projects/vendetta",
+    "record": "p1",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "mac",
+      "os": "macos",
+      "tags": [],
+      "clonable": true
+     },
+     {
+      "place": "vm/vendetta",
+      "os": "linux",
+      "tags": [
+       "gpu",
+       "big"
+      ],
+      "clonable": false,
+      "kind": "sandbox",
+      "on": "vm",
+      "checkout": "/work/vendetta"
+     }
+    ]
+   },
+   "chosen": null,
+   "args": {
+    "project_id": "p1"
+   },
+   "offers": true,
+   "picks": true
+  },
+  {
+   "name": "a record elsewhere",
+   "project": {
+    "name": "vendetta",
+    "cwd": "/home/g/projects/vendetta",
+    "record": "p1",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "mac",
+      "os": "macos",
+      "tags": [],
+      "clonable": true
+     },
+     {
+      "place": "vm/vendetta",
+      "os": "linux",
+      "tags": [
+       "gpu",
+       "big"
+      ],
+      "clonable": false,
+      "kind": "sandbox",
+      "on": "vm",
+      "checkout": "/work/vendetta"
+     }
+    ]
+   },
+   "chosen": "mac",
+   "args": {
+    "project_id": "p1",
+    "place": "mac"
+   }
+  },
+  {
+   "name": "a record on an unlisted place starts on its default",
+   "project": {
+    "name": "vendetta",
+    "cwd": "/home/g/projects/vendetta",
+    "record": "p1",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "mac",
+      "os": "macos",
+      "tags": [],
+      "clonable": true
+     },
+     {
+      "place": "vm/vendetta",
+      "os": "linux",
+      "tags": [
+       "gpu",
+       "big"
+      ],
+      "clonable": false,
+      "kind": "sandbox",
+      "on": "vm",
+      "checkout": "/work/vendetta"
+     }
+    ]
+   },
+   "chosen": "nowhere",
+   "args": {
+    "project_id": "p1"
+   }
+  },
+  {
+   "name": "a default the places do not list never runs",
+   "project": {
+    "name": "vendetta",
+    "cwd": "/home/g/projects/vendetta",
+    "record": "p1",
+    "default_place": "gone",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "mac",
+      "os": "macos",
+      "tags": [],
+      "clonable": true
+     },
+     {
+      "place": "vm/vendetta",
+      "os": "linux",
+      "tags": [
+       "gpu",
+       "big"
+      ],
+      "clonable": false,
+      "kind": "sandbox",
+      "on": "vm",
+      "checkout": "/work/vendetta"
+     }
+    ]
+   },
+   "chosen": null,
+   "args": {
+    "project_id": "p1",
+    "place": "host"
+   }
+  },
+  {
+   "name": "a record with one place",
+   "project": {
+    "name": "vendetta",
+    "cwd": "/home/g/projects/vendetta",
+    "record": "p1",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     }
+    ]
+   },
+   "chosen": null,
+   "args": {
+    "project_id": "p1"
+   },
+   "offers": false,
+   "picks": false
+  },
+  {
+   "name": "no record: its name and folder",
+   "project": {
+    "name": "scratch",
+    "cwd": "/tmp/scratch"
+   },
+   "chosen": null,
+   "args": {
+    "project": "scratch",
+    "cwd": "/tmp/scratch"
+   },
+   "offers": false
+  },
+  {
+   "name": "a shared project: its name, folder and group",
+   "project": {
+    "name": "shop",
+    "group": "g-shop",
+    "record": "x",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "mac",
+      "os": "macos",
+      "tags": [],
+      "clonable": true
+     }
+    ]
+   },
+   "chosen": null,
+   "args": {
+    "project": "shop",
+    "cwd": "",
+    "group": "g-shop"
+   },
+   "offers": false,
+   "picks": false
+  },
+  {
+   "name": "Chats on this host names nothing",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": "host",
+   "args": {},
+   "offers": false,
+   "picks": true
+  },
+  {
+   "name": "Chats unchosen names nothing",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": null,
+   "args": {}
+  },
+  {
+   "name": "Chats on another worker",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": "vm",
+   "args": {
+    "project_id": "chats",
+    "place": "vm"
+   }
+  },
+  {
+   "name": "Chats on an unlisted place names nothing",
+   "project": {
+    "name": "Chats",
+    "record": "chats",
+    "default_place": "host",
+    "places": [
+     {
+      "place": "host",
+      "os": "linux",
+      "tags": [],
+      "clonable": false,
+      "checkout": "/home/g/projects/vendetta"
+     },
+     {
+      "place": "vm",
+      "os": "linux",
+      "tags": [],
+      "clonable": false
+     }
+    ],
+    "chats": true
+   },
+   "chosen": "gone",
+   "args": {}
+  }
+ ],
+ "search": [
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "",
+   "found": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "  VEN ",
+   "found": [
+    0,
+    4,
+    2
+   ]
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "cafe",
+   "found": [
+    1
+   ]
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "CAFÉ",
+   "found": [
+    1
+   ]
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "~/cafe",
+   "found": [
+    1
+   ]
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "srv",
+   "found": [
+    3
+   ]
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "zzz",
+   "found": []
+  },
+  {
+   "projects": [
+    [
+     "vendetta",
+     "/home/g/projects/vendetta"
+    ],
+    [
+     "Café",
+     "/home/g/cafe"
+    ],
+    [
+     "notes",
+     "/home/g/vendetta-notes"
+    ],
+    [
+     "shop",
+     "/srv/shop"
+    ],
+    [
+     "avendetta",
+     "/x"
+    ]
+   ],
+   "query": "home",
+   "found": []
+  }
+ ],
+ "models": [
+  {
+   "typed": "",
+   "problem": null,
+   "model": null
+  },
+  {
+   "typed": "  opus-4 ",
+   "problem": null,
+   "model": "opus-4"
+  },
+  {
+   "typed": "two words",
+   "problem": "A model name is one word.",
+   "model": null
+  },
+  {
+   "typed": "tab\there",
+   "problem": "A model name is one word.",
+   "model": null
+  },
+  {
+   "typed": "bell\u0007",
+   "problem": "A model name is one word.",
+   "model": null
+  },
+  {
+   "typed": "-x",
+   "problem": "A model name cannot start with -.",
+   "model": null
+  },
+  {
+   "typed": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "problem": null,
+   "model": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "typed": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "problem": "A model name is at most 256 bytes.",
+   "model": null
+  }
+ ],
+ "deletions": [
+  {
+   "deleted": [
+    "Release"
+   ],
+   "total": 1,
+   "error": null,
+   "toast": "Deleted Release"
+  },
+  {
+   "deleted": [
+    "a",
+    "b"
+   ],
+   "total": 2,
+   "error": null,
+   "toast": "Deleted 2 chats"
+  },
+  {
+   "deleted": [],
+   "total": 1,
+   "error": "Not yours",
+   "toast": "Not yours"
+  },
+  {
+   "deleted": [],
+   "total": 3,
+   "error": "Not yours",
+   "toast": "Not yours"
+  },
+  {
+   "deleted": [
+    "a"
+   ],
+   "total": 3,
+   "error": "Not yours",
+   "toast": "Deleted 1 of 3; Not yours"
+  }
+ ]
+}

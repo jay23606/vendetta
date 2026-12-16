@@ -78,8 +78,8 @@ final class NoteTests: XCTestCase {
     }
 
     func testNotesAreAReadToAskAgainAndTheirResultsReachTheApp() {
-        XCTAssertTrue(RequestRetry.isRead(kind: "notes", action: "people"))
-        XCTAssertFalse(RequestRetry.isRead(kind: "notes", action: "add"))
+        XCTAssertTrue(requestKind(kind: "notes", action: "people").read)
+        XCTAssertFalse(requestKind(kind: "notes", action: "add").read)
         // Through the engine, which passes the results it holds nothing of.
         var state = ChatState()
         let effects = state.apply([

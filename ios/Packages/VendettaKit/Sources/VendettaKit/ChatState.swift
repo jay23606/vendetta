@@ -52,7 +52,7 @@ public struct RequestResult: Equatable, Sendable {
     /// people. Nothing reached the sandbox, so it is never uncertain.
     public var refusal: WireRefusal?
     /// Refused because too many requests already wait: it ran nothing, and a
-    /// read may be asked again ([`RequestRetry`]).
+    /// read may be asked again (the kit's `requestKind`).
     public var busy = false
 
     public init(
