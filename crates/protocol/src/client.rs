@@ -1,13 +1,13 @@
 use crate::wire::{
     Event, Frame, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe, Topic, Welcome,
-    read_frame_within, write_frame,
+    read_frame_within,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 use std::{
     collections::HashMap,
     fmt,
-    io::BufReader,
+    io::{BufReader, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     sync::{
@@ -44,6 +44,8 @@ struct Shared {
     next: AtomicU64,
     /// Events came faster than they were taken, and some were dropped.
     overflowed: AtomicBool,
+    /// The longest request line sent: the core's [`MAX_FRAME`], less in a test.
+    max_request: std::sync::atomic::AtomicUsize,
 }
 
 /// Events queued before the oldest are dropped for one `Resync`: events
@@ -118,6 +120,7 @@ impl Client {
         let reader_stream = stream.try_clone()?;
         let shared = Arc::new(Shared {
             writer: Mutex::new(stream),
+            max_request: std::sync::atomic::AtomicUsize::new(MAX_FRAME),
             pending: Mutex::new(Some(HashMap::new())),
             next: AtomicU64::new(1),
             overflowed: AtomicBool::new(false),
@@ -223,10 +226,29 @@ impl Client {
             method: method.into(),
             params,
         };
+        // A request that cannot be sent is refused alone, before anything is
+        // written: the connection and other calls on it go on.
+        let line = serde_json::to_vec(&frame)
+            .map_err(anyhow::Error::from)
+            .and_then(|mut line| {
+                anyhow::ensure!(
+                    line.len() < self.shared.max_request.load(Ordering::Relaxed),
+                    "Control frame is too large"
+                );
+                line.push(b'\n');
+                Ok(line)
+            });
+        let line = match line {
+            Ok(line) => line,
+            Err(error) => {
+                self.forget(id);
+                return Err(error.context(format!("Control request {method} was not sent")));
+            }
+        };
         let written = {
             let stream = self.shared.writer.lock().unwrap();
             let deadline = Instant::now() + timeout.unwrap_or_else(write_wait);
-            let written = write_frame(&mut crate::bounded::Within::new(&*stream, deadline), &frame);
+            let written = crate::bounded::Within::new(&*stream, deadline).write_all(&line);
             if written.is_err() {
                 // A frame cut short frames nothing after it.
                 let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -497,6 +519,37 @@ mod tests {
         );
         drop(done);
         drop(client);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_request_over_the_frame_limit_is_refused_alone() {
+        let (_directory, path, server) = serve(|reader, writer| {
+            let (id, method) = request(reader);
+            assert_eq!(method, "list_agents");
+            write_frame(
+                writer,
+                &Frame::Response {
+                    id,
+                    result: Some(json!({"agents": []})),
+                    error: None,
+                },
+            )
+            .unwrap();
+        });
+        let client = Client::connect(&path, "test").unwrap();
+        client.shared.max_request.store(1024, Ordering::Relaxed);
+        let error = client
+            .call("send_message", json!({"text": "x".repeat(2048)}))
+            .unwrap_err();
+        assert!(!uncertain(&error), "nothing was written: {error:#}");
+        assert!(format!("{error:#}").contains("too large"), "{error:#}");
+        // The connection goes on.
+        assert!(!client.closed());
+        assert_eq!(
+            client.call("list_agents", json!({})).unwrap(),
+            json!({"agents": []})
+        );
         server.join().unwrap();
     }
 
