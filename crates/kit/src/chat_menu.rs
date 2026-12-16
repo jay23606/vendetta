@@ -325,6 +325,8 @@ fn item(
             "interrupt" => topic.running,
             // Not while its Stop is on its way.
             "restart" => !topic.stopping,
+            // An exited agent has nothing left to stop.
+            "stop" | "pause" => !topic.exited,
             _ => true,
         };
     let update = action == "restart" && topic.update;

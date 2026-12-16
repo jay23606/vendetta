@@ -833,6 +833,45 @@
       ]
     },
     {
+      "name": "bar: an exited agent keeps a disabled Stop",
+      "menu": "bar",
+      "chat": {
+        "exited": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "quickActions",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "terminal",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "stop": {
+          "enabled": false
+        }
+      }
+    },
+    {
       "name": "bar: a shared chat",
       "menu": "bar",
       "chat": {
