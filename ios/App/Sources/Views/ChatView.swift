@@ -891,147 +891,12 @@ struct ChatMenu: View {
 
     var body: some View {
         Menu {
-            let access = info?.access ?? ChatAccess(nil)
-            // Its worker out of reach: read-only, its menu keeps what reads it, and the owner's mute and read marker.
-            let away = model.unreachableWorker(info) != nil
-            // A waiting update, which the ⋯ button counts, leads the menu with the same count.
-            if let topic, let info, restartable(info), model.updateLine(info) != nil {
-                restartButton(topic, update: true)
-                Divider()
-            }
-            // Always first in an agent's chat, so it never moves; only a running turn can end.
-            if let topic, access.drives, !away {
-                Button { Task { await model.interrupt(topic: topic) } } label: {
-                    Label("Interrupt", systemImage: "hand.raised")
-                }
-                .disabled(!running || model.interrupting.contains(topic))
-            }
-            if model.voiceModeOn && access.drives && !away {
-                Button { model.startVoiceMode(topic: topic) } label: {
-                    Label("Voice Mode", systemImage: "waveform")
-                }
-            }
-            if !away {
-                QuickActions(topic: topic, state: info?.state ?? .unknown)
-            }
-            Button { photos = true } label: { Label("Photos and Videos", systemImage: "photo.on.rectangle") }
-            Button { refreshes += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-            Button { finding = "" } label: { Label("Search in Chat", systemImage: "magnifyingglass") }
-            if topic != nil {
-                Button { inspecting = true } label: { Label("Usage & Context", systemImage: "gauge.with.dots.needle.50percent") }
-            }
-            // Stored as folding, which Off here turns on.
-            Toggle(isOn: Binding(get: { !foldSetting }, set: { foldSetting = !$0 })) {
-                Label("Show In-Between Responses", systemImage: "rectangle.expand.vertical")
-            }
-            if topic == nil {
-                Button { model.send(text: "/agents", topic: nil) } label: { Label("Agents", systemImage: "person.3") }
-            }
-            if let topic {
-                Divider()
-                // The Master is always first; a shared or read-only chat has none.
-                if info?.master != true && access.manages && !away {
-                    let action: ChatAction = model.pins.pinned(agent: topic) ? .unpin : .pin
-                    Button { Task { await model.setPinned(topic: topic, action == .pin) } } label: {
-                        Label(action.title, systemImage: action.symbol)
-                    }
-                    .accessibilityIdentifier(action == .pin ? "chat-pin" : "chat-unpin")
-                }
-                let muted = info?.muted == true
-                Button { Task { await model.setMuted(topic: topic, !muted) } } label: {
-                    Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")
-                }
-                .disabled(model.muting.contains(topic))
-                .accessibilityIdentifier(muted ? "chat-unmute" : "chat-mute")
-                if away {
-                    if model.hasUnread(chats: [topic]) {
-                        Button { model.markRead(chats: [topic]) } label: {
-                            Label(ChatAction.read.title, systemImage: ChatAction.read.symbol)
-                        }
-                        .accessibilityIdentifier("chat-read")
-                    }
-                } else {
-                    PluginMenuItems(topic: topic, live: (info?.state ?? .unknown) != .exited)
-                }
-            }
-            if let topic, access.manages, !away {
-                // Auto-delete never removes the Master, so it is never kept.
-                if let info, !info.master {
-                    Button { Task { await model.setKept(topic: topic, !info.kept) } } label: {
-                        Label(info.kept ? "Don’t Keep" : "Keep", systemImage: info.kept ? "bookmark.slash" : "bookmark")
-                    }
-                    .disabled(model.keeping.contains(topic))
-                    .accessibilityIdentifier(info.kept ? "chat-unkeep" : "chat-keep")
-                }
-                // An ephemeral chat goes once idle; keeping it ends that, and back.
-                if let info, !info.master, info.declared == nil {
-                    let action: ChatAction = info.ephemeral ? .notEphemeral : .ephemeral
-                    Button { Task { await model.setEphemeral(topic: topic, !info.ephemeral) } } label: {
-                        Label(action.title, systemImage: action.symbol)
-                    }
-                    .disabled(model.keeping.contains(topic))
-                    .accessibilityIdentifier(info.ephemeral ? "chat-not-ephemeral" : "chat-ephemeral")
-                }
-                // A declared agent is named in its file.
-                if info?.master != true && info?.declared == nil {
-                    Button { renaming = true } label: { Label("Rename…", systemImage: "pencil") }
-                }
-                if let info, !info.master, info.declared == nil {
-                    Button { choosingManagers = true } label: {
-                        Label(ChatAction.managers.title, systemImage: ChatAction.managers.symbol)
-                    }
-                    .accessibilityIdentifier("chat-managers")
-                }
-                // A manager's team may still hold unread chats while its own is open.
-                if model.hasUnread(chats: [topic]) {
-                    Button { model.markRead(chats: [topic]) } label: {
-                        Label(ChatAction.read.title, systemImage: ChatAction.read.symbol)
-                    }
-                    .accessibilityIdentifier("chat-read")
-                }
-                if let info, info.manager, !info.master {
-                    Button { choosingTeam = true } label: {
-                        Label(ChatAction.teamChoices.title, systemImage: ChatAction.teamChoices.symbol)
-                    }
-                    .accessibilityIdentifier("chat-team-choices")
-                    Button { addingToTeam = true } label: {
-                        Label("New Agent in Team…", systemImage: "person.badge.plus")
-                    }
-                    .accessibilityIdentifier("chat-new-in-team")
-                }
-                Button { picturing = true } label: { Label("Change Picture…", systemImage: "face.smiling") }
-                if let declared = info?.declared, declared.startable {
-                    Button {
-                        Task { await model.startDeclared(folder: declared.folder, id: declared.id) }
-                    } label: {
-                        Label(ChatAction.start.title, systemImage: ChatAction.start.symbol)
-                    }
-                    .accessibilityIdentifier("chat-start-declared")
-                }
-                // Restart: it stops and resumes its conversation on the newest build.
-                if let info, restartable(info), model.updateLine(info) == nil {
-                    restartButton(topic, update: false)
-                }
-                if model.unreachableWorker(info) == nil, info?.state != .exited || info?.declared == nil {
-                    let control = stopControl(info, now: stopNow)
-                    if control.phase == "stop" {
-                        Button(role: .destructive) { confirmStop = true } label: {
-                            info?.declared != nil
-                                ? Label("Pause agent", systemImage: "pause.circle") : Label("Stop agent", systemImage: "stop.circle")
-                        }
-                    } else {
-                        // Stopping counts, then Force stop, which asks first.
-                        Button(role: control.destructive ? .destructive : nil) { confirmForceStop = true } label: {
-                            Label(control.label, systemImage: StopControlSymbol.of(control))
-                        }
-                        .disabled(control.action == nil)
-                        .accessibilityIdentifier("chat-force-stop")
-                    }
-                }
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    Label("Delete agent and chat…", systemImage: "trash")
-                }
-            }
+            ChatBarMenuItems(
+                topic: topic, stopNow: stopNow, photos: $photos, refreshes: $refreshes, finding: $finding,
+                inspecting: $inspecting, renaming: $renaming, choosingManagers: $choosingManagers,
+                choosingTeam: $choosingTeam, addingToTeam: $addingToTeam, picturing: $picturing,
+                confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, restartAsking: $restartAsking,
+                confirmDelete: $confirmDelete)
         } label: {
             let updateBadge = info.map { restartable($0) && model.updateLine($0) != nil } ?? false
             ZStack(alignment: .topTrailing) {
@@ -1056,16 +921,6 @@ extension ChatMenu {
     /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach.
     private func restartable(_ info: Topic) -> Bool {
         info.state != .exited && !info.starting && info.access.manages && model.unreachableWorker(info) == nil
-    }
-
-    /// Restart, or with `update` the waiting update's restart, its icon the ⋯ button's "1":
-    /// a menu item draws no badge of its own.
-    private func restartButton(_ topic: String, update: Bool) -> some View {
-        Button { requestRestart(topic, asking: $restartAsking, model: model) } label: {
-            Label(update ? "Restart · Update Available" : ChatAction.restart.title, systemImage: update ? "1.circle.fill" : ChatAction.restart.symbol)
-        }
-        .disabled(model.restarting.contains(topic))
-        .accessibilityIdentifier("chat-restart")
     }
 }
 
