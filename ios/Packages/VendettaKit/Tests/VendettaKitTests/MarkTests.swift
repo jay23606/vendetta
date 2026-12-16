@@ -206,16 +206,6 @@ final class VideoDecodingTests: XCTestCase {
     }
 }
 
-final class MarkedMessageTests: XCTestCase {
-    func testAMarkedReplyWithoutWordsIsNotBlank() {
-        var message = Message(id: "1", topic: "t", from: .owner, ts: 1, text: "")
-        XCTAssertTrue(message.isBlank)
-        message.marks = [Mark(blob: "m-a", note: "", region: .rect(MarkRect(x: 0, y: 0, w: 0.5, h: 0.5)))]
-        XCTAssertFalse(message.isBlank)
-        XCTAssertEqual(message.preview, "1 mark")
-    }
-}
-
 final class SpokenTests: XCTestCase {
     func testASpokenReplyIsContentAndDecodes() throws {
         let message = try XCTUnwrap(Message(json: JSON.parse("""
@@ -231,10 +221,6 @@ final class SpokenTests: XCTestCase {
         XCTAssertEqual(spoken[1].mark, nil)
         XCTAssertEqual(spoken[1].blob?.duration, 4)
         XCTAssertEqual(message.preview, "Voice message")
-        var only = Message(id: "2", topic: "t", from: .owner, ts: 1, text: "")
-        only.spoken = [Spoken(mark: nil, blob: nil, transcript: "fix it")]
-        XCTAssertFalse(only.isBlank)
-        XCTAssertEqual(only.preview, "🎤 fix it")
     }
 
     func testTranscriptionFeatureIsKept() throws {

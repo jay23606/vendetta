@@ -163,7 +163,7 @@ final class BenchmarkTests: XCTestCase {
         var wires: [WireMessage] = []
         Bench.time("  snapshot apply: decode messages", runs: 3) { wires = ChatState.each(frame["messages"], WireMessage.self) }
         var models: [Message] = []
-        Bench.time("  snapshot apply: Message(wire:)", runs: 3) { models = wires.map(Message.init(wire:)) }
+        Bench.time("  snapshot apply: Message(json:)", runs: 3) { models = (frame["messages"].array ?? []).compactMap(Message.init(json:)) }
         Bench.time("  snapshot apply: upsert into an empty state", runs: 3) {
             var state = ChatState()
             state.upsert(contentsOf: models)

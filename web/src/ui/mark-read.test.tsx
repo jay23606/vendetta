@@ -35,7 +35,7 @@ test("a project's Mark as read marks every chat it shows, its manager's team els
 test("a manager's Mark as read marks its team at any depth, each chat once", async () => {
   const { user } = await openApp("#/");
   await user.pointer({ keys: "[MouseRight]", target: titledRow("Docs lead") });
-  await user.click(await screen.findByRole("menuitem", { name: "Mark as read" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Mark as Read" }));
   await waitFor(() => expect(toast()).toHaveTextContent(/^Marked 5 chats as read$/));
   await waitFor(() => expect(unreadIn(team)).toEqual(["", "", "", "", ""]));
 });

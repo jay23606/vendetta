@@ -417,7 +417,7 @@ test("removes agents from their manager, and confirms before dissolving a team",
 test("stops a manager managing from its menu, once confirmed", async () => {
   const { user } = await openApp();
   await rightClick(user, byTitle("Fix the HUD resize"));
-  await user.click(await screen.findByRole("menuitem", { name: "Stop Managing" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Stop Managing…" }));
   const confirm = await screen.findByRole("dialog", { name: "Stop managing Fix the HUD resize's team?" });
   expect(confirm).toHaveTextContent("2 agents leave the team");
   await user.click(within(confirm).getByRole("button", { name: "Stop Managing" }));

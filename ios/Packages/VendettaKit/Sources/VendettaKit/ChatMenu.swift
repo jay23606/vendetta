@@ -1,7 +1,7 @@
 import Foundation
 
-/// What can be done to a chat wherever it is listed or shown, in the order
-/// every one of its menus lists it.
+/// What can be done to a chat wherever it is listed or shown, as the kit's
+/// chat menu names it (`crates/kit/src/chat_menu.rs`): a toggle names what it does now.
 public enum ChatAction: String, CaseIterable, Sendable {
     case open, interrupt, voiceNote
     /// Marks the chat read, and a manager's team at any depth with it.
@@ -12,112 +12,84 @@ public enum ChatAction: String, CaseIterable, Sendable {
     case mute, unmute
     /// Keeps the conversation from auto-delete, or no longer.
     case keep, unkeep
-    /// Makes the conversation go once idle for a while, or no longer; keeping
-    /// it ends that, and making it ephemeral stops keeping it.
+    /// Makes the conversation go once idle for a while, or no longer.
     case ephemeral, notEphemeral
-    case terminal, rename, picture
+    /// The agent's usage and context.
+    case usage
+    case terminal
+    /// Talks with the chat.
+    case voiceMode
+    case rename, picture
     /// Takes a member out of a team: beneath a manager, that manager's;
     /// elsewhere, every team it is in.
     case removeFromManager
-    /// Chooses the agent's managers: adds and removes any (`managers`).
+    /// Chooses the agent's managers.
     case managers
     /// What the agents a manager creates run with.
     case teamChoices
-    /// Ends a manager's team; its members stay, free. A manager in another's
-    /// team leaves it first (Remove from Manager), keeping its own.
+    /// Ends a manager's team; its members stay, free.
     case stopManaging
     /// Starts a declared agent that is paused or failed (`start_declared`).
     case start
     /// Runs a new agent's failed start again in its chat (`agents retry`).
     case retry
-    /// Stops a live agent and resumes its conversation in the same chat on
-    /// the harness build a launch starts now (`agents restart`).
+    /// Stops a live agent and resumes its conversation on the harness build a launch starts now.
     case restart
     /// A declared agent's stop: it pauses, not restarted until started.
     case pause
     case stop, delete
+}
 
-    /// A chat's menu in sections: Interrupt where the agent's terminal shows,
-    /// then voice note, pin or unpin, mute or unmute, its terminal, rename and
-    /// picture, its team (a manager's model and effort for it too), and restart, stop, and delete. Where nothing else opens the chat, as on
-    /// the board, Open Chat and the voice note come first, before Interrupt.
-    /// The Master is never renamed, kept, or deleted (auto-delete never removes
-    /// it), and an exited agent is not stopped.
-    /// A declared agent (its project's vendetta.toml runs it) is named and
-    /// teamed by its file, so it is never renamed or moved between teams here;
-    /// its stop is Pause, and Start shows while it is paused or failed.
-    /// Without `voice`, where Vendetta transcribes nothing, there is no voice note.
-    /// With `unread`, the chat or its team has something unread: Mark as Read leads the rest.
-    /// While its agent starts, it is neither interrupted, stopped, nor sent a voice note.
-    /// With `pinned`, the owner pinned its agent: Unpin in place of Pin. The Master and a shared chat are never pinned.
-    /// With `unreachable`, its worker is out of reach (`workerUnreachable`): the chat is read-only,
-    /// and its menu keeps only opening it and the owner's own mute and read marker.
-    /// A chat of a project another person shares works as one's own but for
-    /// what stays the sharer's (rename, keep, picture, teams, stop, delete);
-    /// while the sharer cannot be reached, nothing that sends.
+/// One item of a chat's menu, as the kit words it.
+public struct ChatMenuItem: Hashable, Sendable {
+    public let action: ChatAction
+    public let title: String
+    /// Stopping and deleting end the agent; both ask first.
+    public let destructive: Bool
+    public let enabled: Bool
+    /// Counted on the menu's button: a waiting update for Restart.
+    public let badge: String?
+}
+
+extension ChatAction {
+    /// A chat's menu in sections, as the kit decides it. `open` puts Open Chat
+    /// and a voice note first, where nothing else opens the chat; `interrupt`
+    /// lists Interrupt where the agent's terminal shows; `under` is the manager
+    /// its row is drawn beneath, `names` its managers' titles; `pending` the
+    /// actions on their way to the server.
+    public static func items(
+        for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true, voiceMode: Bool = false,
+        unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
+        names: [String: String] = [:], pending: [ChatAction] = []
+    ) -> [[ChatMenuItem]] {
+        let chat = KitMenuChat(
+            master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
+            kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,
+            startable: topic.declared?.startable == true, starting: topic.starting,
+            retry: topic.start?.phase == .failed && topic.start?.retry == true,
+            running: topic.state == .running, exited: topic.state == .exited,
+            shared: topic.shared.map { $0.state == .linked }, stopping: topic.stoppingMs != nil,
+            update: topic.staleBuild != nil)
+        let context = KitMenuContext(
+            window: open, interrupt: interrupt, voice: voice, voiceMode: voiceMode, unread: unread,
+            unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue))
+        return chatMenu(chat: chat, context: context, names: names).map { section in
+            section.compactMap { item in
+                ChatAction(rawValue: item.action).map {
+                    ChatMenuItem(action: $0, title: item.title, destructive: item.destructive, enabled: item.enabled, badge: item.badge)
+                }
+            }
+        }
+    }
+
+    /// The actions of `items`, in its sections.
     public static func menu(
-        for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true,
+        for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true, voiceMode: Bool = false,
         unread: Bool = false, unreachable: Bool = false, pinned: Bool = false
     ) -> [[ChatAction]] {
-        var sections = fullMenu(for: topic, interrupt: interrupt, open: open, voice: voice, unread: unread, pinned: pinned)
-        // A starting agent takes nothing yet and cannot be stopped; it can be deleted.
-        if topic.starting {
-            sections = sections.map { $0.filter { !startingHidden.contains($0) } }.filter { !$0.isEmpty }
-        }
-        if unreachable {
-            sections = sections.map { $0.filter { unreachableKept.contains($0) } }.filter { !$0.isEmpty }
-        }
-        return sections
+        items(
+            for: topic, interrupt: interrupt, open: open, voice: voice, voiceMode: voiceMode, unread: unread,
+            unreachable: unreachable, pinned: pinned
+        ).map { $0.map(\.action) }
     }
-
-    /// What a chat offers none of while its agent starts (`Topic.starting`).
-    public static let startingHidden: Set<ChatAction> = [.interrupt, .voiceNote, .restart, .stop, .pause]
-
-    /// What a read-only chat keeps while its worker is out of reach (the kit's `chat_menu`):
-    /// reading it, and the owner's own mute and read marker.
-    public static let unreachableKept: Set<ChatAction> = [.open, .read, .mute, .unmute]
-
-    static func fullMenu(
-        for topic: Topic, interrupt: Bool, open: Bool, voice: Bool, unread: Bool, pinned: Bool = false
-    ) -> [[ChatAction]] {
-        let access = topic.access
-        let read: [ChatAction] = unread ? [.read] : []
-        if !access.manages {
-            let drives = access.drives
-            var rest: [ChatAction] = read + [topic.muted ? .unmute : .mute, .terminal]
-            if !open && voice && drives { rest.insert(.voiceNote, at: 0) }
-            return [open ? (voice && drives ? [.open, .voiceNote] : [.open]) : [], interrupt && drives ? [.interrupt] : [], rest]
-                .filter { !$0.isEmpty }
-        }
-        // Pins are the owner's own agents': never a shared chat's.
-        var rest: [ChatAction] = read + (topic.master ? [] : [pinned ? .unpin : .pin]) + [topic.muted ? .unmute : .mute]
-        if !topic.master {
-            rest.append(topic.kept ? .unkeep : .keep)
-            if topic.declared == nil { rest.append(topic.ephemeral ? .notEphemeral : .ephemeral) }
-        }
-        rest += [.terminal]
-        let declared = topic.declared != nil
-        if !topic.master && !declared { rest.append(.rename) }
-        rest.append(.picture)
-        if !topic.master && !declared && !topic.managers.isEmpty { rest.append(.removeFromManager) }
-        if !topic.master && !declared { rest.append(.managers) }
-        if !topic.master && topic.manager {
-            rest += topic.managers.isEmpty && !declared ? [.teamChoices, .stopManaging] : [.teamChoices]
-        }
-        if topic.declared?.startable == true { rest.append(.start) }
-        if topic.start?.phase == .failed && topic.start?.retry == true { rest.append(.retry) }
-        if topic.state != .exited { rest += [.restart, declared ? .pause : .stop] }
-        if !topic.master { rest.append(.delete) }
-        if !open && voice { rest.insert(.voiceNote, at: 0) }
-        return [open ? (voice ? [.open, .voiceNote] : [.open]) : [], interrupt ? [.interrupt] : [], rest].filter { !$0.isEmpty }
-    }
-
-    /// Whether it can be chosen now: only a running turn can be interrupted,
-    /// and only once until the server answers.
-    public static func enabled(_ action: ChatAction, topic: Topic, interrupting: Bool) -> Bool {
-        action != .interrupt || (topic.state == .running && !interrupting)
-    }
-
-    /// Stopping and deleting end the agent; both still ask first.
-    public var destructive: Bool { self == .stop || self == .pause || self == .delete }
 }

@@ -2,51 +2,20 @@ import XCTest
 
 @testable import VendettaKit
 
+// What a menu holds is the kit's (fixtures/kit/chat_menu.json); these check the Swift side reads it.
 final class ChatMenuTests: XCTestCase {
-    func testAWindowsMenuPutsInterruptFirstThenTheChatListsActions() {
+    func testTheKitsMenuReadsAsActionsWithTheirTitlesAndStates() {
         let running = Topic(id: "t", title: "Fix", state: .running)
-        XCTAssertEqual(
-            ChatAction.menu(for: running, interrupt: true),
-            [[.interrupt], [.voiceNote, .pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
-        XCTAssertTrue(ChatAction.enabled(.interrupt, topic: running, interrupting: false))
-        // Only once until the server answers.
-        XCTAssertFalse(ChatAction.enabled(.interrupt, topic: running, interrupting: true))
-        // The chat list has no Interrupt.
-        XCTAssertEqual(ChatAction.menu(for: running, interrupt: false).first?.first, .voiceNote)
-        // A board window's menu opens its chat or records a voice note first, then
-        // the rest in their order, each once.
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, open: true),
-            [[.open, .voiceNote], [.interrupt], [.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
+            [[.open, .voiceNote], [.interrupt],
+             [.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .restart, .stop, .delete]])
+        let items = ChatAction.items(for: running, interrupt: true, pending: [.interrupt]).joined()
+        XCTAssertEqual(items.first { $0.action == .interrupt }?.enabled, false)
+        XCTAssertEqual(items.first { $0.action == .open }, nil)
+        XCTAssertEqual(items.filter(\.destructive).map(\.action), [.stop, .delete])
+        XCTAssertEqual(items.first { $0.action == .terminal }?.title, "View Terminal")
         XCTAssertEqual(
-            ChatAction.menu(for: Topic(id: "m", title: "Master", state: .idle, master: true), interrupt: true, open: true),
-            [[.open, .voiceNote], [.interrupt], [.mute, .terminal, .picture, .restart, .stop]])
-        XCTAssertTrue(ChatAction.enabled(.open, topic: running, interrupting: true))
-        XCTAssertTrue(ChatAction.enabled(.voiceNote, topic: running, interrupting: true))
-    }
-
-    func testAnUnreachableWorkersChatIsReadOnly() {
-        let running = Topic(id: "t", title: "Fix", state: .running)
-        // Reading it, and the owner's own mute and read marker: nothing that sends or changes it.
-        XCTAssertEqual(
-            ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true),
-            [[.read, .mute]])
-        XCTAssertEqual(
-            ChatAction.menu(for: running, interrupt: true, open: true, unreachable: true),
-            [[.open], [.mute]])
-        XCTAssertEqual(ChatAction.unreachableKept, [.open, .read, .mute, .unmute])
-    }
-
-    func testAnIdleWindowCannotBeInterruptedAndTheMasterIsNeverRenamedOrDeleted() {
-        let idle = Topic(id: "m", title: "Master", state: .idle, master: true)
-        let menu = ChatAction.menu(for: idle, interrupt: true)
-        XCTAssertEqual(menu, [[.interrupt], [.voiceNote, .mute, .terminal, .picture, .restart, .stop]])
-        XCTAssertFalse(ChatAction.enabled(.interrupt, topic: idle, interrupting: false))
-        XCTAssertTrue(menu.joined().filter { $0 != .interrupt }.allSatisfy { ChatAction.enabled($0, topic: idle, interrupting: false) })
-        // An exited agent is neither stopped nor restarted.
-        let exited = Topic(id: "x", title: "Done", state: .exited)
-        XCTAssertFalse(ChatAction.menu(for: exited, interrupt: true).joined().contains(.stop))
-        XCTAssertFalse(ChatAction.menu(for: exited, interrupt: true).joined().contains(.restart))
-        XCTAssertEqual(ChatAction.allCases.filter(\.destructive), [.pause, .stop, .delete])
+            ChatAction.menu(for: running, interrupt: true, unread: true, unreachable: true), [[.read, .mute]])
     }
 }

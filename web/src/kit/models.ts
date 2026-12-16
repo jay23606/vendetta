@@ -1,9 +1,8 @@
 // Local views of the app protocol's generated wire types (wire.ts).
 import type * as Wire from "./wire";
-import { alertSound } from "./alerts";
-import { type Timer, parseTimer } from "./timers";
-import { agentNeedsAttention, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, originTitle as kitOriginTitle, placeFull, placeShort, toolCallLine, toolKind } from "./rust";
-import { type Ref, parseRefs } from "./references";
+import { type Timer } from "./timers";
+import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, toolCallLine, toolKind } from "./rust";
+import { type Ref } from "./references";
 import { type ShareTo, type SharedFrom } from "./sharing";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -53,17 +52,8 @@ export function needsAttention(state: AgentState): boolean {
   return agentNeedsAttention(state);
 }
 
-export const stateLabel: Record<AgentState, string> = {
-  running: "Running",
-  idle: "Ready",
-  question: "Question waiting",
-  approval: "Approval required",
-  starting: "Starting…",
-  team_working: "Team working",
-  limited: "Usage limit",
-  unknown: "Unknown",
-  exited: "Exited",
-};
+/** What each agent state reads as, in the kit's words: "Ready", "Question waiting". */
+export const stateLabel = Object.fromEntries(STATES.map((state) => [state, agentStateLabel(state)])) as Record<AgentState, string>;
 
 export interface ProjectGroup {
   id: string;
@@ -307,21 +297,6 @@ export interface Blob {
   subtitles?: Wire.Subtitle[];
 }
 
-function fromWireBlob(blob: Wire.BlobRef): Blob {
-  return {
-    id: blob.id,
-    mime: blob.mime,
-    size: blob.size,
-    width: blob.width,
-    height: blob.height,
-    fileName: blob.file_name,
-    duration: blob.duration,
-    durationMs: blob.duration_ms,
-    frameRate: blob.frame_rate,
-    subtitles: blob.subtitles,
-  };
-}
-
 export function aspectRatio(blob: Blob): number | undefined {
   return blobAspectRatio(blob.width, blob.height);
 }
@@ -442,6 +417,8 @@ export interface Message {
   isStatus?: boolean;
   /** It may have prose to read aloud; `spokenText` derives it. */
   mayBeSpoken?: boolean;
+  /** A text message without text, media, or buttons; a timer or an alert shows without text. */
+  blank?: boolean;
 }
 
 /** One question of an answer, as asked, with what was picked or typed. */
@@ -451,82 +428,11 @@ export type Answered = Wire.Answered;
 /** How a question menu ended: answered or cancelled here, or resolved otherwise, as in the agent's terminal. */
 export type Resolution = "answered" | "cancelled" | "resolved";
 
-/** An answer card's data; anything malformed is none, and the receipt shows its text. */
-export function parseAnswered(value: unknown): Answered | undefined {
-  const fields = obj(value);
-  const cancelled = bool(fields.cancelled);
-  if (cancelled === undefined || !Array.isArray(fields.items)) return undefined;
-  const items = arr(fields.items).flatMap((entry): AnsweredItem[] => {
-    const f = obj(entry);
-    const question = str(f.question)?.trim();
-    if (!question) return [];
-    const item: AnsweredItem = { question };
-    const header = str(f.header)?.trim();
-    const choices = arr(f.choices).flatMap((c) => (typeof c === "string" && c.trim() ? [c] : []));
-    const custom = str(f.custom);
-    const note = str(f.note);
-    if (header) item.header = header;
-    if (choices.length) item.choices = choices;
-    if (custom?.trim()) item.custom = custom;
-    if (note?.trim()) item.note = note;
-    return [item];
-  });
-  // An answer names its questions; a cancellation may stand alone.
-  if (!items.length && !cancelled) return undefined;
-  return { cancelled, items };
-}
-
+/** A message frame's payload as the kit's engine reads it. */
 export function fromWire(message: Wire.Message): Message {
-  const history = message.history === true;
-  const answered = parseAnswered(message.answered);
-  const origin = message.from === "owner" ? parseOrigin(message.origin) : undefined;
-  // A prompt someone else sent is not the owner's to track.
-  const own = message.from === "owner" && !history && !origin;
-  return {
-    id: message.id,
-    topic: message.topic,
-    from: message.from,
-    ts: message.ts,
-    kind: message.kind,
-    text: message.text,
-    format: message.format,
-    bold: message.bold ?? [],
-    responses: message.responses,
-    thinking: message.responses && message.thinking?.length ? message.thinking : undefined,
-    ...(message.progress ? { progress: message.progress } : {}),
-    ...(message.progress_update ? { progressUpdate: message.progress_update } : {}),
-    ...(message.progress_item ? { progressItem: message.progress_item } : {}),
-    question: message.question,
-    ...(answered ? { answered } : {}),
-    ...(message.approval ? { approval: message.approval } : {}),
-    ...(message.secret ? { secret: message.secret } : {}),
-    buttons: message.buttons ?? [],
-    replyPrompt: message.reply_prompt ?? false,
-    replyTo: message.reply_to,
-    blobs: (message.blobs ?? []).map(fromWireBlob),
-    clientId: message.client_id,
-    edited: message.edited,
-    delivery: origin ? undefined : (message.outcome ?? (own ? "queued" : undefined)),
-    receipt: own ? message.receipt : undefined,
-    ...(own && message.receipt === "waiting" && message.cancellable ? { cancellable: true } : {}),
-    ...(own && message.outcome === "rejected" && message.reason ? { reason: message.reason } : {}),
-    ...(message.marks?.length ? { marks: message.marks, marked: message.marked ?? [] } : {}),
-    ...(message.spoken?.length ? { spoken: message.spoken } : {}),
-    ...(message.page_marks?.length ? { pageMarks: message.page_marks } : {}),
-    history: history || undefined,
-    quiet: message.quiet || undefined,
-    transcript: message.transcript,
-    ...(message.interrupted ? { interrupted: true } : {}),
-    links: message.links,
-    same: message.same,
-    alert: message.from === "agent" ? alertSound(message.alert) : undefined,
-    page: message.from === "owner" ? message.page || undefined : undefined,
-    timer: message.from === "agent" ? parseTimer(message.timer) : undefined,
-    anchor: message.anchor || undefined,
-    refs: parseRefs(message.refs),
-    ...(origin ? { origin } : {}),
-    ...(message.rev ? { rev: message.rev } : {}),
-  };
+  const read = messageFromWire(JSON.stringify(message));
+  if (read === undefined) throw new Error("Not a message");
+  return JSON.parse(read) as Message;
 }
 
 /** Who sent an owner-side message in the owner's place. */
@@ -540,25 +446,6 @@ export interface Origin {
   via?: Wire.OriginVia;
 }
 
-const ORIGIN_KINDS: readonly string[] = ["agent", "worker", "schedule", "dictation", "person", "plugin", "process"] satisfies Wire.OriginKind[];
-const VIA_KINDS: readonly string[] = ["app", "terminal", "agent", "dictation", "schedule"] satisfies Wire.OriginViaKind[];
-
-function parseOrigin(value: unknown): Origin | undefined {
-  const fields = obj(value);
-  const kind = str(fields.kind);
-  if (!kind || !ORIGIN_KINDS.includes(kind)) return undefined;
-  const name = str(fields.name)?.trim();
-  const topic = str(fields.topic);
-  const via = obj(fields.via);
-  const viaKind = kind === "person" ? str(via.kind) : undefined;
-  const viaName = str(via.name)?.trim();
-  return {
-    kind: kind as Wire.OriginKind,
-    ...(name ? { name } : {}),
-    ...(topic ? { topic } : {}),
-    ...(viaKind && VIA_KINDS.includes(viaKind) ? { via: { kind: viaKind as Wire.OriginViaKind, ...(viaName ? { name: viaName } : {}) } } : {}),
-  };
-}
 
 /**
  * An origin card's label: a lead, and the sender's name after it, which links to
@@ -642,19 +529,8 @@ export function latestLine(message: Message): string {
   return kitLatestLine(message.responses?.at(-1) ?? message.text);
 }
 
-/** A text message without text, media, marks, or buttons. */
-export function isBlank(message: Message): boolean {
-  return (
-    message.kind === "text" &&
-    !message.marks?.length &&
-    !message.pageMarks?.length &&
-    !message.spoken?.length &&
-    !message.text.trim() &&
-    !message.responses?.length &&
-    message.blobs.length === 0 &&
-    message.buttons.length === 0
-  );
-}
+/** A text message without text, media, or buttons, as the kit reads it: a timer or an alert shows without text. */
+export const isBlank = (message: Message): boolean => !!message.blank;
 
 /** Consecutive messages from one sender, a few minutes apart, on one day. */
 export function sameRun(a: Message, b: Message): boolean {

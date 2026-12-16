@@ -361,7 +361,7 @@ describe("desktop", () => {
     await waitFor(() => expect(cardEl("Checkout copy").querySelector('[aria-label="Muted"]')).toBeNull());
 
     // Rename dialog opens from card menu.
-    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Rename" }));
+    await user.click(within(await openMenu("Checkout copy")).getByRole("menuitem", { name: "Rename…" }));
     await screen.findByRole("dialog", { name: "Rename agent" });
     await user.keyboard("{Escape}");
 

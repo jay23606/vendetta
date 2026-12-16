@@ -1,6 +1,7 @@
-// The composers' rich text: Markdown read into styled lines and written back, and the
-// editor's HTML for them. What is sent is always Markdown, as agents read it and the apps render it.
-// Later move: crates/kit, once both apps' composers settle (iOS keeps its own copy for now).
+// The composers' rich text: Markdown read into styled lines and written back, as the kit does it
+// for both apps (crates/kit/src/rich_text.rs), and the editor's HTML for them. What is sent is always
+// Markdown, as agents read it and the apps render it.
+import { richInline, richInlineMarkdown, richParse, richWrite } from "./rust";
 
 export type Mark = "b" | "i" | "s" | "code";
 
@@ -14,11 +15,13 @@ export interface Run {
 export interface Line {
   kind: "p" | "quote" | "bullet" | "code";
   runs: Run[];
+  /** A code block's fence language. */
+  fence?: string;
 }
 
 const ORDER: Mark[] = ["b", "i", "s", "code"];
-// Italic as `_`, so it never runs into bold's `**`.
-const OPEN: Record<Mark, string> = { b: "**", i: "_", s: "~~", code: "`" };
+/** Each mark's bit in the kit's runs. */
+const BITS: Record<Mark, number> = { b: 1, i: 2, s: 4, code: 8 };
 
 const sameMarks = (a: Run, b: Run) => a.href === b.href && a.marks.length === b.marks.length && a.marks.every((m) => b.marks.includes(m));
 
@@ -36,126 +39,68 @@ export function normalize(runs: Run[]): Run[] {
   return out;
 }
 
-// MARK: Markdown → lines
+// MARK: Markdown ↔ lines, in the kit
 
-/** Inline Markdown as the renderer reads it (ui/Markdown.tsx `inline`), without images and bare links. */
-const INLINE =
-  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]]+)\]\(([^)\s]+)\)|(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\5|~~(?=\S)([\s\S]+?)(?<=\S)~~|(?<![\w*])\*(?=[^\s*])([^*]+?)(?<=\S)\*(?![\w*])|(?<![\w_])_(?=[^\s_])([^_]+?)(?<=\S)_(?![\w_])/g;
-
-export function parseInline(text: string, marks: Mark[] = [], href?: string): Run[] {
-  const out: Run[] = [];
-  let at = 0;
-  const plain = (t: string) => t && out.push(href ? { text: t, marks, href } : { text: t, marks });
-  for (const match of text.matchAll(INLINE)) {
-    const index = match.index ?? 0;
-    plain(text.slice(at, index));
-    at = index + match[0].length;
-    const [, , code, linkText, linkHref, , strong, strike, em, em2] = match;
-    const add = (m: Mark) => (marks.includes(m) ? marks : [...marks, m]);
-    if (code !== undefined) out.push(href ? { text: code, marks: add("code"), href } : { text: code, marks: add("code") });
-    else if (linkHref !== undefined) out.push(...parseInline(linkText, marks, linkHref));
-    else if (strong !== undefined) out.push(...parseInline(strong, add("b"), href));
-    else if (strike !== undefined) out.push(...parseInline(strike, add("s"), href));
-    else out.push(...parseInline(em ?? em2, add("i"), href));
-  }
-  plain(text.slice(at));
-  return normalize(out);
+interface KitRun {
+  text: string;
+  style: number;
+  link?: string;
+}
+interface KitParagraph {
+  block: "plain" | "quote" | "bullet" | "code";
+  runs: KitRun[];
+  fence?: string;
 }
 
-/** Markdown as the editor's lines: fenced code, `> ` quotes, `- `/`* ` bullets, and paragraph lines. */
+const fromKit = (run: KitRun): Run => {
+  const marks = ORDER.filter((m) => run.style & BITS[m]);
+  return run.link ? { text: run.text, marks, href: run.link } : { text: run.text, marks };
+};
+const toKit = (run: Run): KitRun => ({ text: run.text, style: run.marks.reduce((bits, m) => bits | BITS[m], 0), ...(run.href ? { link: run.href } : {}) });
+
+/** One line's inline Markdown as styled runs: code spans, links, bold, italic, and strikethrough. */
+export function parseInline(text: string): Run[] {
+  return (JSON.parse(richInline(text)) as KitRun[]).map(fromKit);
+}
+
+/** Markdown as the editor's lines: fenced code (one line per block), `> ` quotes, `- ` `* ` `+ ` `• ` bullets, and paragraph lines. */
 export function parseMarkdown(markdown: string): Line[] {
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const out: Line[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const fence = /^\s*```/.exec(line);
-    if (fence) {
-      const end = lines.findIndex((l, j) => j > i && /^\s*```\s*$/.test(l));
-      if (end > i) {
-        out.push({ kind: "code", runs: normalize([{ text: lines.slice(i + 1, end).join("\n"), marks: [] }]) });
-        i = end;
-        continue;
-      }
-    }
-    const quote = /^> ?(.*)$/.exec(line);
-    if (quote) {
-      out.push({ kind: "quote", runs: parseInline(quote[1]) });
+  let code: string[] | undefined;
+  for (const p of JSON.parse(richParse(markdown)) as KitParagraph[]) {
+    const text = p.runs.map((r) => r.text).join("");
+    // A code block's lines are one of the editor's; a fence's language starts another.
+    if (p.block === "code" && code && p.fence === undefined) {
+      code.push(text);
+      out[out.length - 1].runs = normalize([{ text: code.join("\n"), marks: [] }]);
       continue;
     }
-    const bullet = /^[-*•] (.*)$/.exec(line);
-    if (bullet) {
-      out.push({ kind: "bullet", runs: parseInline(bullet[1]) });
+    code = undefined;
+    if (p.block === "code") {
+      code = [text];
+      out.push({ kind: "code", runs: normalize([{ text, marks: [] }]), ...(p.fence ? { fence: p.fence } : {}) });
       continue;
     }
-    out.push({ kind: "p", runs: parseInline(line) });
+    out.push({ kind: p.block === "plain" ? "p" : p.block, runs: p.runs.map(fromKit) });
   }
   return out;
 }
-
-// MARK: Lines → Markdown
 
 /** One line's runs as inline Markdown; a style's spaces at its ends go outside its markers, where Markdown reads them. */
 export function writeInline(runs: Run[]): string {
-  let out = "";
-  const all = normalize(runs);
-  for (let i = 0; i < all.length; ) {
-    let j = i + 1;
-    while (j < all.length && all[j].href === all[i].href) j++;
-    const inner = writeStyled(all.slice(i, j));
-    out += all[i].href ? `[${inner}](${all[i].href})` : inner;
-    i = j;
-  }
-  return out;
-}
-
-/** Runs of one link (or none): styles open and close as a stack, so bold around an italic word stays one bold. */
-function writeStyled(runs: Run[]): string {
-  let out = "";
-  const stack: Mark[] = [];
-  const close = (to: number) => {
-    // A closing marker goes before the spaces already written, where Markdown reads it.
-    const trail = /\s*$/.exec(out)![0];
-    out = out.slice(0, out.length - trail.length);
-    while (stack.length > to) out += OPEN[stack.pop()!];
-    out += trail;
-  };
-  for (const run of runs) {
-    const want: Mark[] = run.marks.filter((m) => m !== "code");
-    const code = run.marks.includes("code");
-    const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(run.text)!;
-    if (!core && !code) {
-      out += run.text;
-      continue;
-    }
-    let keep = 0;
-    while (keep < stack.length && want.includes(stack[keep])) keep++;
-    close(keep);
-    out += code ? "" : lead;
-    for (const m of want) {
-      if (stack.includes(m)) continue;
-      stack.push(m);
-      out += OPEN[m];
-    }
-    if (code) {
-      const ticks = run.text.includes("`") ? "``" : "`";
-      const pad = run.text.startsWith("`") || run.text.endsWith("`") ? " " : "";
-      out += `${ticks}${pad}${run.text}${pad}${ticks}`;
-    } else out += core + trail;
-  }
-  close(0);
-  return out;
+  return richInlineMarkdown(JSON.stringify(normalize(runs).map(toKit)));
 }
 
 export function writeMarkdown(lines: Line[]): string {
-  return lines
-    .map((line) => {
-      if (line.kind === "code") return "```\n" + line.runs.map((r) => r.text).join("") + "\n```";
-      const text = writeInline(line.runs);
-      if (line.kind === "quote") return `> ${text}`;
-      if (line.kind === "bullet") return `- ${text}`;
-      return text;
-    })
-    .join("\n");
+  const paragraphs: KitParagraph[] = lines.flatMap((line): KitParagraph[] => {
+    if (line.kind !== "code") return [{ block: line.kind === "p" ? "plain" : line.kind, runs: normalize(line.runs).map(toKit) }];
+    return line.runs
+      .map((r) => r.text)
+      .join("")
+      .split("\n")
+      .map((text, i) => ({ block: "code", runs: text ? [{ text, style: 0 }] : [], ...(i === 0 && line.fence ? { fence: line.fence } : {}) }));
+  });
+  return richWrite(JSON.stringify(paragraphs));
 }
 
 // MARK: Lines → HTML

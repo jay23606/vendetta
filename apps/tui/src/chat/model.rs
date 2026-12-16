@@ -534,6 +534,18 @@ impl Model {
             | Effect::Alerted { .. }
             | Effect::Unshared { .. }
             | Effect::ProjectFiles(_) => {}
+            // The apps' reading of passed frames, which this reads itself above.
+            Effect::Rejected { .. }
+            | Effect::Toast { .. }
+            | Effect::Blob { .. }
+            | Effect::Tasks(_)
+            | Effect::RequestFailed { .. }
+            | Effect::Result(_)
+            | Effect::NarrationPart { .. }
+            | Effect::PushRegistered
+            | Effect::WebPushRegistered
+            | Effect::WebPushUnregistered
+            | Effect::Projects => {}
         }
         Changed::default()
     }

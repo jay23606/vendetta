@@ -128,7 +128,7 @@ pub struct KitMessage {
 /// count (u32) and items; `plan`, `progress`, `progress_update`, `progress_item`, `question`, `answered`, `approval`, `secret`, `refs`, `origin`,
 /// `marks`, `spoken`, `page_marks`, `mentions`, and `note` as their JSON. After `rev`, what the kit works
 /// out of it: `is_own`, `offers_send_again`, `resend_text`, `is_status`,
-/// `may_be_spoken`, and `is_thinking` and `step` (a shown response's).
+/// `may_be_spoken`, `is_thinking` and `step` (a shown response's), `is_blank`, and `preview`.
 /// VendettaKit's `Pack` reads it.
 struct Pack(Vec<u8>);
 
@@ -266,10 +266,12 @@ impl Pack {
         self.bool(m.may_be_spoken());
         self.bool(m.is_thinking);
         self.bool(m.step);
+        self.bool(m.is_blank());
+        self.str(&m.preview());
     }
 }
 
-fn pack<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Vec<u8> {
+pub(crate) fn pack<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Vec<u8> {
     let mut pack = Pack(Vec::new());
     for m in messages {
         pack.message(m);
@@ -493,6 +495,25 @@ pub struct KitEffect {
     pub token: Option<String>,
     pub project: Option<String>,
     pub by: Option<String>,
+    /// A `rejected`'s code.
+    pub code: Option<String>,
+    /// A `toast`'s text.
+    pub text: Option<String>,
+    pub warning: bool,
+    /// A `blob`'s or `narration_part`'s type and base64 data.
+    pub mime: Option<String>,
+    pub data: Option<String>,
+    pub file_name: Option<String>,
+    /// A `result`'s, `request_failed`'s, or `narration_part`'s request.
+    pub request: Option<String>,
+    pub ok: bool,
+    pub uncertain: bool,
+    pub busy: bool,
+    /// A `result`'s value, as JSON.
+    pub value: Option<String>,
+    /// A `narration_part`'s place, and the whole reading's estimated seconds.
+    pub part: Option<u32>,
+    pub length: Option<f64>,
 }
 
 fn effect(effect: Effect) -> KitEffect {
@@ -508,6 +529,19 @@ fn effect(effect: Effect) -> KitEffect {
         token: None,
         project: None,
         by: None,
+        code: None,
+        text: None,
+        warning: false,
+        mime: None,
+        data: None,
+        file_name: None,
+        request: None,
+        ok: false,
+        uncertain: false,
+        busy: false,
+        value: None,
+        part: None,
+        length: None,
     };
     e.kind = match effect {
         Effect::Pass(index) => {
@@ -556,6 +590,58 @@ fn effect(effect: Effect) -> KitEffect {
             (e.topic, e.project, e.by) = (Some(topic), Some(project), Some(by));
             "unshared"
         }
+        Effect::Tasks(index) => {
+            e.index = index.map(|i| i as u32);
+            "tasks"
+        }
+        Effect::Rejected { code, message } => {
+            (e.code, e.message) = (Some(code), Some(message));
+            "rejected"
+        }
+        Effect::Toast { text, warning } => {
+            (e.text, e.warning) = (Some(text), warning);
+            "toast"
+        }
+        Effect::Blob {
+            id,
+            mime,
+            data,
+            file_name,
+        } => {
+            (e.id, e.mime, e.data, e.file_name) = (Some(id), Some(mime), Some(data), file_name);
+            "blob"
+        }
+        Effect::RequestFailed { request, message } => {
+            (e.request, e.message) = (Some(request), Some(message));
+            "request_failed"
+        }
+        Effect::Result(r) => {
+            (e.request, e.ok, e.message, e.uncertain, e.busy, e.reason) = (
+                Some(r.request),
+                r.ok,
+                r.message,
+                r.uncertain,
+                r.busy,
+                r.reason,
+            );
+            e.value = Some(json(&r.value));
+            "result"
+        }
+        Effect::NarrationPart {
+            request,
+            index,
+            mime,
+            data,
+            length,
+        } => {
+            (e.request, e.part, e.mime, e.data, e.length) =
+                (Some(request), Some(index), Some(mime), Some(data), length);
+            "narration_part"
+        }
+        Effect::PushRegistered => "push_registered",
+        Effect::WebPushRegistered => "web_push_registered",
+        Effect::WebPushUnregistered => "web_push_unregistered",
+        Effect::Projects => "projects",
     }
     .to_owned();
     e
@@ -924,7 +1010,7 @@ impl ChatEngine {
     pub fn apply(&self, frame: String) -> KitReport {
         let value: serde_json::Value = serde_json::from_str(&frame).unwrap_or_default();
         self.with(|chat| {
-            let effects = chat.apply(&value);
+            let effects = crate::passed::expand(chat.apply(&value), &value);
             report(chat, effects, false)
         })
     }

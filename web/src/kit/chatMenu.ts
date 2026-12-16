@@ -1,156 +1,90 @@
-// What a chat's actions menu lists, in order: on a chat row, in the overview,
-// and on the board, where its window's menu puts the chat and a voice note first.
+// What a chat's actions menu lists, in sections, as the kit decides it (crates/kit/src/chat_menu.rs):
+// on a chat row, in the overview, and on the board, where its window's menu puts the chat and a voice note first.
+import * as kit from "./rust";
+import { type Topic, startable } from "./models";
 
-/** One of a chat's actions. */
+/** One of a chat's actions; a toggle names what it does now (`unpin`, `unmute`, …). */
 export type ChatAction =
   | "open"
-  | "voice"
+  | "voiceNote"
   | "interrupt"
-  | "pin"
-  | "mute"
-  | "keep"
-  | "ephemeral"
   | "read"
+  | "pin"
+  | "unpin"
+  | "mute"
+  | "unmute"
+  | "keep"
+  | "unkeep"
+  | "ephemeral"
+  | "notEphemeral"
   | "usage"
   | "terminal"
   | "voiceMode"
   | "rename"
   | "picture"
-  | "managers"
   | "removeFromManager"
+  | "managers"
   | "teamChoices"
   | "stopManaging"
   | "start"
+  | "retry"
   | "restart"
+  | "pause"
   | "stop"
   | "delete";
 
-import { type ChatAction as ChatActionOfShare, type SharedFrom, allows } from "./sharing";
+export interface ChatMenuItem {
+  action: ChatAction;
+  title: string;
+  /** Stopping and deleting end the agent; both ask first. */
+  destructive: boolean;
+  enabled: boolean;
+  /** Counted on the menu's button: a waiting update for Restart. */
+  badge?: string | null;
+}
 
-/** A rule between groups of actions. */
-export const RULE = "-";
-
-export interface ChatMenuOptions {
-  /** On the board: Open chat and a voice note first. */
+/** Where the menu shows and what the app knows beyond the chat. */
+export interface ChatMenuContext {
+  /** On the board: Open Chat and a voice note first. */
   window?: boolean;
-  /** Interrupt, which ends the turn where the agent's terminal shows. */
+  /** Interrupt, where the agent's terminal shows. */
   interrupt?: boolean;
-  /** Whether the chat has unread messages to mark as read. */
-  unread?: boolean;
-  /** Master's chat, which is never renamed, kept, or deleted. */
-  master?: boolean;
-  /** Whether the agent is still there to stop. */
-  live?: boolean;
-  /** In a manager's team, which it can leave. Any agent but the Master and a declared one can have its managers changed. */
-  member?: boolean;
-  /** Manages a team: what its agents run on can change, and, in no team itself, it can stop managing. A sub-manager that leaves its team keeps its own. */
-  manager?: boolean;
-  /** Vendetta transcribes voice, so voice notes and voice mode are offered. */
+  /** Vendetta transcribes voice: voice notes. */
   voice?: boolean;
-  /**
-   * Its project's vendetta.toml declares it: the file names it and places it in
-   * its team, so it is never renamed or removed from its manager here; a stop pauses it.
-   */
-  declared?: boolean;
-  /** A declared agent paused or failed, which Start starts again. */
-  startable?: boolean;
-  /** Another person shares it: only what the role allows, and nothing of the sharer's own. */
-  shared?: SharedFrom;
-  /** A new agent starts (`Topic.start`): it takes nothing yet and cannot be stopped; it can be deleted. */
-  starting?: boolean;
-  /** Its worker is out of reach: the chat is read-only, and nothing changes it. */
+  /** Voice mode can talk with the chat. */
+  voiceMode?: boolean;
+  /** The chat, or a manager's team at any depth, has something unread. */
+  unread?: boolean;
+  /** Its worker is out of reach: read-only. */
   unreachable?: boolean;
+  /** The owner pinned its agent. */
+  pinned?: boolean;
+  /** The manager the row is drawn beneath. */
+  under?: string;
+  /** Actions on their way to the server. */
+  pending?: ChatAction[];
 }
 
-/** What a chat offers none of while its agent starts, as iOS's `ChatMenu.startingHidden`. */
-/** What a read-only chat keeps while its worker is out of reach: reading it, and the owner's own mute and read marker. */
-export const UNREACHABLE_KEPT: ReadonlySet<ChatAction> = new Set<ChatAction>(["open", "mute", "read", "usage"]);
-
-export const STARTING_HIDDEN: ReadonlySet<ChatAction> = new Set<ChatAction>(["interrupt", "voice", "restart", "stop"]);
-
-/** Rules only between what is left, none first or last or twice. */
-const tidy = (actions: (ChatAction | typeof RULE)[]) => {
-  const kept = actions.filter((action, i) => action !== RULE || (i > 0 && actions[i - 1] !== RULE && i < actions.length - 1));
-  while (kept.at(-1) === RULE) kept.pop();
-  while (kept[0] === RULE) kept.shift();
-  return kept;
-};
-
-/** What a shared chat's menu keeps: reading it, this person's own mute, and what a Collaborator may do. */
-const SHARED: Record<ChatAction, ChatActionOfShare | "always" | "never"> = {
-  open: "always",
-  voice: "send",
-  interrupt: "interrupt",
-  pin: "never",
-  mute: "always",
-  keep: "never",
-  ephemeral: "never",
-  read: "always",
-  usage: "always",
-  terminal: "always",
-  voiceMode: "send",
-  rename: "never",
-  picture: "never",
-  managers: "never",
-  removeFromManager: "never",
-  teamChoices: "never",
-  stopManaging: "never",
-  start: "never",
-  restart: "never",
-  stop: "never",
-  delete: "never",
-};
-
-/** The chat's actions in its menu's order, with rules between their groups; each action once. */
-export function chatMenu(options: ChatMenuOptions): (ChatAction | typeof RULE)[] {
-  let actions = menuActions(options);
-  if (options.voice === false) actions = actions.filter((action) => action !== "voice" && action !== "voiceMode");
-  const shared = options.shared;
-  if (shared) {
-    actions = actions.filter((action) => {
-      if (action === RULE) return true;
-      const need = SHARED[action];
-      return need === "always" || (need !== "never" && allows(shared, need));
-    });
-    // Rules only between what is left.
-    actions = actions.filter((action, i) => action !== RULE || (i > 0 && actions[i - 1] !== RULE && i < actions.length - 1));
-    while (actions.at(-1) === RULE) actions.pop();
-  }
-  if (options.starting) actions = tidy(actions.filter((action) => action === RULE || !STARTING_HIDDEN.has(action)));
-  if (options.unreachable) actions = tidy(actions.filter((action) => action === RULE || UNREACHABLE_KEPT.has(action)));
-  // An ended Master's menu has nothing after its last rule.
-  return tidy(actions);
-}
-
-function menuActions({ window = false, interrupt = false, unread = false, master = false, live = true, member = false, manager = false, declared = false, startable = false }: ChatMenuOptions): (ChatAction | typeof RULE)[] {
-  // The Master is never in a team; a declared agent's team is its file's.
-  const team: (ChatAction | typeof RULE)[] = master ? [] : [...(member && !declared ? (["removeFromManager"] as const) : []), ...(manager ? (member || declared ? (["teamChoices"] as const) : (["teamChoices", "stopManaging"] as const)) : [])];
-  if (team.length) team.unshift(RULE);
-  return [
-    ...(window ? (["open", "voice", RULE] as const) : []),
-    ...(interrupt ? (["interrupt", RULE] as const) : []),
-    ...(window ? [] : (["voice"] as const)),
-    // Pinned first in its project, on every device; the Master is always first.
-    ...(master ? [] : (["pin"] as const)),
-    "mute",
-    // Auto-delete never removes the Master, so it is never kept.
-    ...(master ? [] : (["keep"] as const)),
-    // Ephemeral goes once idle; never the Master or an agent its project's file declares.
-    ...(master || declared ? [] : (["ephemeral"] as const)),
-    ...(unread ? (["read"] as const) : []),
-    RULE,
-    "usage",
-    "terminal",
-    "voiceMode",
-    ...(master || declared ? [] : (["rename"] as const)),
-    "picture",
-    // After Change Picture…, as on iOS: never the Master's, nor a declared agent's, whose file names its managers.
-    ...(master || declared ? [] : (["managers"] as const)),
-    ...team,
-    RULE,
-    ...(declared && startable ? (["start"] as const) : []),
-    // Restart resumes the conversation on the harness build a launch starts now.
-    ...(live ? (["restart", "stop"] as const) : []),
-    ...(master ? [] : (["delete"] as const)),
-  ];
+/**
+ * The chat's menu in sections, a rule between each; `managers` are its managers' chats, `names` their titles.
+ */
+export function chatMenu(topic: Topic, context: ChatMenuContext, managers: string[] = topic.managers ?? [], names: Record<string, string> = {}): ChatMenuItem[][] {
+  const chat = {
+    master: topic.master,
+    manager: topic.manager,
+    managers,
+    muted: topic.muted,
+    kept: topic.kept,
+    ephemeral: topic.ephemeral,
+    declared: !!topic.declared,
+    startable: startable(topic.declared),
+    starting: !!topic.start,
+    retry: topic.start?.phase === "failed" && !!topic.start.retry,
+    running: topic.state === "running",
+    exited: topic.state === "exited",
+    shared: topic.shared ? topic.shared.state === "linked" : null,
+    stopping: topic.stoppingMs !== undefined,
+    update: !!topic.staleBuild,
+  };
+  return JSON.parse(kit.chatMenu(JSON.stringify(chat), JSON.stringify(context), JSON.stringify(names))) as ChatMenuItem[][];
 }

@@ -44,6 +44,7 @@ pub mod names;
 pub mod overview;
 pub mod page_marks;
 pub mod pages;
+pub mod passed;
 pub mod photo_edit;
 pub mod pins;
 pub mod place;
@@ -52,6 +53,7 @@ pub mod push;
 pub mod question;
 pub mod requests;
 pub mod restart;
+pub mod rich_text;
 pub mod rows;
 pub mod schedules;
 pub mod secret_card;
@@ -101,6 +103,8 @@ mod ffi_push;
 mod ffi_upload;
 #[cfg(feature = "ffi")]
 mod ffi_voice;
+#[cfg(feature = "ffi")]
+mod ffi_chat_view;
 #[cfg(feature = "wasm")]
 mod wasm;
 #[cfg(feature = "wasm")]
@@ -121,6 +125,8 @@ mod wasm_push;
 mod wasm_upload;
 #[cfg(feature = "wasm")]
 mod wasm_voice;
+#[cfg(feature = "wasm")]
+mod wasm_chat_view;
 
 /// The kit's version, which both apps can show beside their own.
 pub fn version() -> &'static str {

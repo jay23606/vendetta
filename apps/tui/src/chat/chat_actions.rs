@@ -3,7 +3,7 @@
 //! `chat_menu` items. Voice and voice mode, which need a microphone, are
 //! left out. Picked by digit, or ↑↓ and Enter.
 use serde_json::Value;
-use vendetta_kit::chat_menu::{self, RULE};
+use vendetta_kit::chat_menu;
 use vendetta_kit::models::Topic;
 
 /// What an entry does.
@@ -55,72 +55,62 @@ pub(crate) struct About {
     pub unread: bool,
     /// Its worker is out of reach.
     pub unreachable: bool,
-    /// It is in a manager's team.
-    pub member: bool,
     /// The owner pinned it.
     pub pinned: bool,
 }
 
-/// The chat's entries, in the apps' order.
-pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> Vec<Entry> {
-    let working = topic.state.working();
-    let options = chat_menu::Options {
-        interrupt: !topic.start.is_some(),
+/// The chat's entries, in the apps' order; `title_of` names another chat.
+pub(crate) fn entries(
+    topic: &Topic,
+    about: About,
+    contributions: &[Value],
+    title_of: &dyn Fn(&str) -> Option<String>,
+) -> Vec<Entry> {
+    let context = chat_menu::Context {
+        interrupt: true,
         unread: about.unread,
-        master: topic.master,
-        live: topic.state != vendetta_kit::models::AgentState::Exited,
-        member: about.member,
-        manager: topic.manager,
-        voice: false,
-        declared: topic.declared.is_some(),
-        startable: topic
-            .declared
-            .as_ref()
-            .is_some_and(|d| d.paused || d.idle_stopped || d.failed.is_some()),
-        shared: topic
-            .shared
-            .as_ref()
-            .map(|shared| shared.state == vendetta_app_wire::PeerState::Linked),
-        starting: topic.start.is_some(),
         unreachable: about.unreachable,
-        ..chat_menu::Options::default()
+        pinned: about.pinned,
+        ..chat_menu::Context::default()
     };
     let mut out = vec![Entry {
         label: "Search in chat".into(),
         act: Act::Find,
     }];
-    for action in chat_menu::actions(&options) {
-        let (label, act) = match action {
+    // Sections are rules in the apps' menus; this one lists by number.
+    for item in chat_menu::menu(&chat_menu::Chat::of(topic), &context, title_of)
+        .into_iter()
+        .flatten()
+    {
+        let act = match item.action {
             // Interrupt ends a turn only while there is one.
-            "interrupt" if working => ("Interrupt", Act::Interrupt),
-            "mute" if topic.muted => ("Unmute", Act::Mute(false)),
-            "mute" => ("Mute", Act::Mute(true)),
-            "keep" if topic.kept => ("Don't keep", Act::Keep(false)),
-            "keep" => ("Keep", Act::Keep(true)),
-            "pin" if about.pinned => ("Unpin", Act::Pin(false)),
-            "pin" => ("Pin", Act::Pin(true)),
-            "ephemeral" if topic.ephemeral => ("Not Ephemeral", Act::Ephemeral(false)),
-            "ephemeral" => ("Make Ephemeral", Act::Ephemeral(true)),
-            "read" => ("Mark as read", Act::Read),
-            "terminal" => ("View terminal", Act::Terminal),
-            "usage" => ("Usage & context…", Act::Usage),
-            "rename" => ("Rename", Act::Rename),
-            "picture" => ("Change picture…", Act::Picture),
-            "managers" => ("Managers…", Act::Managers),
-            "teamChoices" => ("Team model & effort…", Act::TeamChoices),
-            "removeFromManager" => ("Leave the team", Act::Release),
-            "stopManaging" => ("Stop Managing", Act::StopManaging),
-            "start" => ("Start agent", Act::Start),
-            "restart" => ("Restart", Act::Restart),
-            "stop" if topic.declared.is_some() => ("Pause agent", Act::Stop),
-            "stop" => ("Stop agent", Act::Stop),
-            "delete" => ("Delete agent and chat", Act::Delete),
-            // Rules group the apps' menu; this one lists by number.
-            RULE => continue,
+            "interrupt" if item.enabled => Act::Interrupt,
+            "mute" => Act::Mute(true),
+            "unmute" => Act::Mute(false),
+            "keep" => Act::Keep(true),
+            "unkeep" => Act::Keep(false),
+            "pin" => Act::Pin(true),
+            "unpin" => Act::Pin(false),
+            "ephemeral" => Act::Ephemeral(true),
+            "notEphemeral" => Act::Ephemeral(false),
+            "read" => Act::Read,
+            "terminal" => Act::Terminal,
+            "usage" => Act::Usage,
+            "rename" => Act::Rename,
+            "picture" => Act::Picture,
+            "managers" => Act::Managers,
+            "teamChoices" => Act::TeamChoices,
+            "removeFromManager" => Act::Release,
+            "stopManaging" => Act::StopManaging,
+            "start" => Act::Start,
+            "restart" => Act::Restart,
+            "stop" | "pause" => Act::Stop,
+            "delete" => Act::Delete,
+            // Voice needs a microphone; the rest the chooser does elsewhere.
             _ => continue,
         };
         out.push(Entry {
-            label: label.into(),
+            label: item.title,
             act,
         });
     }
@@ -173,11 +163,12 @@ impl ChatView {
         let about = About {
             unread: self.model.unread(&topic.id) > 0,
             unreachable: self.model.unreachable(&topic).is_some(),
-            member: !topic.managers.is_empty(),
             pinned: self.model.pinned(&topic.id),
         };
         self.chat_menu = Some(Menu {
-            entries: entries(&topic, about, &self.model.contributions),
+            entries: entries(&topic, about, &self.model.contributions, &|id| {
+                self.model.topic(id).map(|t| t.title.clone())
+            }),
             topic: topic.id,
             at: 0,
         });

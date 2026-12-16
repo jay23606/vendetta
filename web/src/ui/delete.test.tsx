@@ -17,7 +17,7 @@ for (const size of [
   test(`a row's menu asks right there and deletes; no chat opens (${size.name})`, async () => {
     const { user } = await openApp("#/", size);
     await user.pointer({ keys: "[MouseRight]", target: row("Checkout copy") });
-    await user.click(await screen.findByRole("menuitem", { name: "Delete agent and chat" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete Agent…" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete Checkout copy?" });
     expect(dialog).toHaveTextContent(MESSAGE);
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -52,7 +52,7 @@ test("a refusal shows where Delete was chosen and changes nothing", async () => 
   await user.click(await screen.findByRole("menuitem", { name: "Keep" }));
   await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Keeping Pantry sync$/));
   await user.pointer({ keys: "[MouseRight]", target: row("Pantry sync") });
-  await user.click(await screen.findByRole("menuitem", { name: "Delete agent and chat" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete Agent…" }));
   await user.click(within(await screen.findByRole("dialog", { name: "Delete Pantry sync?" })).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(document.querySelector(".toast--error")).toHaveTextContent(/^It is kept; stop keeping it first\. Nothing was deleted\.$/));
   expect(row("Pantry sync")).toBeInTheDocument();

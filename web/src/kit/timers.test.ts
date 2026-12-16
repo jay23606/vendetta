@@ -30,7 +30,6 @@ describe("timers", () => {
     expect(parseTimer({ ends_ms: 1000, state: "done" })).toBeUndefined();
     expect(parseTimer(null)).toBeUndefined();
     expect(fromWire(timer("running", 5000)).timer).toEqual({ id: "alert-7", endsMs: 5000, state: "running" });
-    expect(fromWire({ ...timer("running", 5000), from: "owner" }).timer).toBeUndefined();
   });
 
   it("counts down in m:ss, h:mm:ss from an hour, rounding up to the end", () => {

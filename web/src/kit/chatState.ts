@@ -100,7 +100,15 @@ type KitEffect =
   | { kind: "send_failed"; clientId: string; message: string; reason?: string }
   | { kind: "incoming" | "alerted" | "get_message"; topic: string | null; id: string }
   | { kind: "older"; topic: string | null; id: string }
-  | { kind: "unshared"; topic: string; project: string; by: string };
+  | { kind: "unshared"; topic: string; project: string; by: string }
+  | { kind: "tasks"; index: number | null }
+  | { kind: "rejected"; code: string; message: string }
+  | { kind: "toast"; text: string; warning: boolean }
+  | { kind: "blob"; id: string; mime: string; data: string; fileName: string | null }
+  | { kind: "request_failed"; request: string; message: string }
+  | { kind: "result"; request: string; ok: boolean; message: string | null; uncertain: boolean; busy: boolean; reason: string | null; value: unknown }
+  | { kind: "narration_part"; request: string; index: number; mime: string; data: string; length: number | null }
+  | { kind: "push_registered" | "web_push_registered" | "web_push_unregistered" | "projects" };
 
 type ChatReport = { key: string; gone?: true; order?: string[]; changed: Message[]; updated?: number[]; appended?: number };
 
@@ -328,7 +336,9 @@ export type Effect =
   /** Ask for a chat's messages before `before` (`older`): the owner scrolled up to the oldest held, or a snapshot left a gap the server fills. */
   | { type: "older"; topic?: string; before: string }
   /** A project record changed (its name, colour, default place, or checkouts): the projects are read again. */
-  | { type: "projects" };
+  | { type: "projects" }
+  /** A chat another person shared is gone here: the share ended, its role no longer covers it, or its sharer deleted it. */
+  | { type: "unshared"; topic: string; project: string; by: string };
 
 export const key = (topic?: string | null): string => topic ?? ROOT_KEY;
 
@@ -337,19 +347,16 @@ export const key = (topic?: string | null): string => topic ?? ROOT_KEY;
 /** Applies a frame from the server, as parsed, with its text when there is one. */
 export function apply(state: ChatState, frame: unknown, text?: string): [ChatState, Effect[]] {
   const f = obj(frame);
-  let [next, report] = call(state, (e) => e.apply(text ?? JSON.stringify(f)));
+  const [next, report] = call(state, (e) => e.apply(text ?? JSON.stringify(f)));
   const engine = engineOf(next);
   const events = str(f.type) === "events" ? arr(f.events).map(obj) : [];
   const effects: Effect[] = [];
   const message = (topic: string | null, id: string) => find(next, topic ?? undefined, id);
   for (const effect of report.effects) {
     switch (effect.kind) {
-      case "pass": {
-        const passed = framePassed(next, effect.index === null ? f : (events[effect.index] ?? {}));
-        next = passed[0];
-        effects.push(...passed[1]);
+      case "tasks":
+        effects.push({ type: "tasks", list: parseTaskList(effect.index === null ? f : (events[effect.index] ?? {})) });
         break;
-      }
       case "paired":
         effects.push({ type: "paired", device: effect.device, token: effect.token });
         break;
@@ -360,8 +367,7 @@ export function apply(state: ChatState, frame: unknown, text?: string): [ChatSta
         effects.push({ type: "sent", clientId: effect.clientId, id: effect.id });
         break;
       case "send_failed": {
-        const failed = [f, ...events].find((e) => e.type === "send_failed" && e.client_id === effect.clientId);
-        const reason = parseRefusal(failed?.reason);
+        const reason = parseRefusal(effect.reason);
         effects.push({ type: "sendFailed", clientId: effect.clientId, message: effect.message, ...(reason ? { reason } : {}) });
         break;
       }
@@ -377,73 +383,45 @@ export function apply(state: ChatState, frame: unknown, text?: string): [ChatSta
       case "older":
         effects.push(olderEffect(effect));
         break;
+      case "unshared":
+        effects.push({ type: "unshared", topic: effect.topic, project: effect.project, by: effect.by });
+        break;
+      case "rejected":
+        effects.push({ type: "rejected", code: effect.code, message: effect.message });
+        break;
+      case "toast":
+        effects.push(effect.warning ? { type: "toast", text: effect.text, warning: true } : { type: "toast", text: effect.text });
+        break;
+      case "blob":
+        effects.push({ type: "blob", id: effect.id, mime: effect.mime, data: effect.data, ...(effect.fileName ? { fileName: effect.fileName } : {}) });
+        break;
+      case "request_failed":
+        effects.push({ type: "requestFailed", request: effect.request, message: effect.message });
+        break;
+      case "result": {
+        const reason = parseRefusal(effect.reason);
+        const result: RequestResult = { request: effect.request, ok: effect.ok, value: effect.value, message: effect.message ?? undefined, uncertain: effect.uncertain, ...(reason ? { reason } : {}), ...(effect.busy ? { busy: true } : {}) };
+        effects.push({ type: "result", result });
+        break;
+      }
+      case "narration_part":
+        effects.push({ type: "narrationPart", request: effect.request, index: effect.index, mime: effect.mime, data: effect.data, ...(effect.length !== null ? { length: effect.length } : {}) });
+        break;
+      case "push_registered":
+        effects.push({ type: "pushRegistered" });
+        break;
+      case "web_push_registered":
+        effects.push({ type: "webPushRegistered" });
+        break;
+      case "web_push_unregistered":
+        effects.push({ type: "webPushUnregistered" });
+        break;
+      case "projects":
+        effects.push({ type: "projects" });
+        break;
     }
   }
   return [own(engine, next), effects];
-}
-
-/** A frame or event the engine holds nothing of: the results, lists, and notices the app reads itself. */
-function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, Effect[]] {
-  const type = str(f.type);
-  switch (type) {
-    case "error": {
-      const code = str(f.code) ?? "error";
-      const message = str(f.message) ?? "Request failed";
-      const requestId = str(f.id);
-      if ((code === "request" || code === "busy") && requestId) {
-        // Refused before it ran: certainly not applied.
-        return [state, [{ type: "result", result: { request: requestId, ok: false, message, value: null, uncertain: false, ...(code === "busy" ? { busy: true } : {}) } }]];
-      }
-      if (code === "request") return [state, [{ type: "requestFailed", request: str(f.request) ?? "", message }]];
-      return [state, [{ type: "rejected", code, message }]];
-    }
-    case "toast": {
-      const text = str(f.text);
-      // A warning: the press it answers did nothing, or its outcome is unknown.
-      return [state, text ? [f.warning === true ? { type: "toast", text, warning: true } : { type: "toast", text }] : []];
-    }
-    case "blob": {
-      const blobId = str(f.blob);
-      const data = str(f.data);
-      if (!blobId || data === undefined) return [state, []];
-      return [state, [{ type: "blob", id: blobId, mime: str(f.mime) ?? "application/octet-stream", data, fileName: str(f.file_name) }]];
-    }
-    case "tasks":
-      return [state, [{ type: "tasks", list: parseTaskList(f) }]];
-    case "projects":
-      return [state, [{ type: "projects" }]];
-    case "narration_part": {
-      const request = str(f.request);
-      const index = num(f.index);
-      const data = str(f.data);
-      if (!request || index === undefined || data === undefined) return [state, []];
-      const length = num(f.length);
-      return [state, [{ type: "narrationPart", request, index, mime: str(f.mime) ?? "audio/mpeg", data, ...(length !== undefined && length > 0 ? { length } : {}) }]];
-    }
-    case "push_registered":
-      return [state, [{ type: "pushRegistered" }]];
-    case "web_push_registered":
-      return [state, [{ type: "webPushRegistered" }]];
-    case "web_push_unregistered":
-      return [state, [{ type: "webPushUnregistered" }]];
-  }
-  if (!type?.endsWith("_result")) return [state, []];
-  const request = str(f.request);
-  if (!request) return [state, []];
-  // A media grant's refusal says whether the copy is gone: the store reads the frame whole.
-  const ok = type === "queue_result" || type === "media_result" ? true : bool(f.ok) === true;
-  const whole = type === "narration_result" || type === "queue_result" || type === "media_result" || type === "transcribe_result";
-  // A sandbox refusal never reached the sandbox: certainly not applied.
-  const reason = ok ? undefined : parseRefusal(f.reason);
-  const result: RequestResult = {
-    request,
-    ok,
-    value: whole ? f : type === "page_result" ? (f.data ?? null) : (f.value ?? null),
-    message: ok ? undefined : (str(f.message) ?? "Request failed"),
-    uncertain: !reason && bool(f.uncertain) === true,
-    ...(reason ? { reason } : {}),
-  };
-  return [state, [{ type: "result", result }]];
 }
 
 /**

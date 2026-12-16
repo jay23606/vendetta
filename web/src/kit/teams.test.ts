@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { RULE, chatMenu } from "./chatMenu";
 import { MEMBER_TAG_LENGTH, above, between, clip, foldTeams, inTeams, isManager, managerChoices, memberTags, teamSize, toggleFold } from "./teams";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
@@ -291,13 +290,6 @@ describe("selecting agents for teams", () => {
     expect(between(order, "x", "b")).toEqual(["b", "a", "x"]);
     expect(between(order, undefined, "b")).toEqual(["b"]);
     expect(between(order, "gone", "b")).toEqual(["b"]);
-  });
-
-  it("offers a member Remove from Manager and a manager Stop Managing, never the Master", () => {
-    expect(chatMenu({ member: true })).toEqual(["voice", "pin", "mute", "keep", "ephemeral", RULE, "usage", "terminal", "voiceMode", "rename", "picture", "managers", RULE, "removeFromManager", RULE, "restart", "stop", "delete"]);
-    expect(chatMenu({ manager: true })).toContain("stopManaging");
-    expect(chatMenu({ master: true, member: true, manager: true })).not.toContain("stopManaging");
-    expect(chatMenu({ master: true, member: true })).not.toContain("removeFromManager");
   });
 });
 

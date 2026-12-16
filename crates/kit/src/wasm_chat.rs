@@ -174,6 +174,9 @@ struct WebMessage<'a> {
     /// A response that is the agent's thinking.
     #[serde(skip_serializing_if = "skip")]
     thought: bool,
+    /// A text message without text, media, or buttons; a timer or an alert shows without text.
+    #[serde(skip_serializing_if = "skip")]
+    blank: bool,
 }
 
 /// The media marks name, as the wire has them.
@@ -252,7 +255,13 @@ fn message(m: &Message) -> WebMessage<'_> {
         may_be_spoken: m.may_be_spoken(),
         step: m.step,
         thought: m.is_thinking,
+        blank: m.is_blank(),
     }
+}
+
+/// A message frame's payload as the engine reads it, as the web's `Message` JSON; none when it is not one.
+pub(crate) fn message_json(m: &Message) -> String {
+    serde_json::to_string(&message(m)).unwrap_or_default()
 }
 
 fn topic(t: &Topic) -> Value {
@@ -328,41 +337,7 @@ fn topic(t: &Topic) -> Value {
 }
 
 fn effect(e: Effect) -> Value {
-    match e {
-        Effect::Pass(index) => json!({ "kind": "pass", "index": index }),
-        Effect::ProjectFiles(index) => json!({ "kind": "project_files", "index": index }),
-        Effect::Paired { device, token } => {
-            json!({ "kind": "paired", "device": device, "token": token })
-        }
-        Effect::Connected => json!({ "kind": "connected" }),
-        Effect::Resynced => json!({ "kind": "resynced" }),
-        Effect::Sent { client_id, id } => {
-            json!({ "kind": "sent", "clientId": client_id, "id": id })
-        }
-        Effect::SendFailed {
-            client_id,
-            message,
-            reason,
-        } => {
-            let mut effect =
-                json!({ "kind": "send_failed", "clientId": client_id, "message": message });
-            if let Some(reason) = reason {
-                effect["reason"] = json!(reason);
-            }
-            effect
-        }
-        Effect::Incoming { topic, id } => json!({ "kind": "incoming", "topic": topic, "id": id }),
-        Effect::Alerted { topic, id } => json!({ "kind": "alerted", "topic": topic, "id": id }),
-        Effect::GetMessage { topic, id } => {
-            json!({ "kind": "get_message", "topic": topic, "id": id })
-        }
-        Effect::Older { topic, before } => {
-            json!({ "kind": "older", "topic": topic, "id": before })
-        }
-        Effect::Unshared { topic, project, by } => {
-            json!({ "kind": "unshared", "topic": topic, "project": project, "by": by })
-        }
-    }
+    crate::passed::json_of(e)
 }
 
 fn report(
@@ -538,7 +513,7 @@ impl WebChatEngine {
     /// Applies a frame as the server sent it, in JSON.
     pub fn apply(&mut self, frame: &str) -> String {
         let value: Value = serde_json::from_str(frame).unwrap_or_default();
-        let effects = self.chat.apply(&value);
+        let effects = crate::passed::expand(self.chat.apply(&value), &value);
         report(&mut self.chat, effects, false, Map::new())
     }
 

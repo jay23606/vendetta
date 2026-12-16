@@ -13,8 +13,7 @@ The rest of the chooser: [chooser.md](chooser.md); Chats: [chooser-chats.md](cho
 
 ## Chats' chat menu and page letters
 
-- Alt+. lists the chat's actions in `vendetta_kit::chat_menu` order, then plugins' `chat_menu` items (read from `ui` frames before the chat engine, which drops them); voice and voice mode left out. Restart asks first, and again with force when refused as busy. Pins are per device (`chat_pins`). Usage & context reads `agents info` at once and every 10 s while shown (never a toast) and offers `set_choice` only where the harness has `changes_model_live` and the chat is not ended, shared, or a sandbox's.
-- `fixtures/kit/chat_menu.json` is generated from web's `chatMenu` by `web/scripts/chat-menu-fixture.ts`; both the kit's and web's tests check it. Regenerate after changing web's.
+- Alt+. lists the chat's actions as `vendetta_kit::chat_menu` decides them (the iOS and web row menus too; cases in `fixtures/kit/chat_menu.json`), then plugins' `chat_menu` items (read from `ui` frames before the chat engine, which drops them); open, retry, voice and voice mode left out. Restart asks first, and again with force when refused as busy. Pins are per device (`chat_pins`). Usage & context reads `agents info` at once and every 10 s while shown (never a toast) and offers `set_choice` only where the harness has `changes_model_live` and the chat is not ended, shared, or a sandbox's.
 - A plugin page's letter is the `letter` the worker gives its contribution ([plugin-ui.md](plugin-ui.md)), the same on every client; `g` then the letter opens it in Chats, the preview's chat, and the Overview.
 - The list holds its order for `HOLD` after a key, so a digit opens the chat it showed; added or removed chats list at once. Ctrl+c in a box with text clears it (Ctrl+z undoes) before quitting.
 

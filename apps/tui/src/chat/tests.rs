@@ -1622,15 +1622,15 @@ fn alt_period_lists_the_chats_actions_and_each_acts_as_in_the_apps() {
             "Mute",
             "Keep",
             "Make Ephemeral",
-            "Usage & context…",
-            "View terminal",
-            "Rename",
-            "Change picture…",
+            "Usage & Context",
+            "View Terminal",
+            "Rename…",
+            "Change Picture…",
             "Managers…",
             "Pin to board",
             "Restart",
-            "Stop agent",
-            "Delete agent and chat"
+            "Stop Agent",
+            "Delete Agent…"
         ]
     );
     let screen = drawn(&mut view, 120, 30).join("\n");
@@ -1710,7 +1710,7 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
         .into_iter()
         .map(|e| e.label)
         .collect();
-    for never in ["Keep", "Rename", "Delete agent and chat", "Make Ephemeral"] {
+    for never in ["Keep", "Rename…", "Delete Agent…", "Make Ephemeral"] {
         assert!(!master.iter().any(|l| l == never), "{never}: {master:?}");
     }
     // A running manager: Interrupt first, its team's model, and Stop Managing.
@@ -1721,14 +1721,14 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
     let labels: Vec<String> = menu.entries.iter().map(|e| e.label.clone()).collect();
     assert_eq!(labels[1], "Interrupt", "{labels:?}");
     assert!(
-        labels.iter().any(|l| l == "Team model & effort…")
-            && labels.iter().any(|l| l == "Stop Managing")
+        labels.iter().any(|l| l == "Team Model & Effort…")
+            && labels.iter().any(|l| l == "Stop Managing…")
     );
     // Team model & effort is the switcher's dialog, for this agent.
     view.chat_menu = Some(menu);
     let at = labels
         .iter()
-        .position(|l| *l == "Team model & effort…")
+        .position(|l| *l == "Team Model & Effort…")
         .unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     assert!(matches!(
@@ -1737,7 +1737,7 @@ fn the_masters_and_a_running_managers_menus_differ_as_the_apps() {
     ));
     // Stop Managing asks, then releases the team.
     view.key(alt_period);
-    let at = labels.iter().position(|l| *l == "Stop Managing").unwrap();
+    let at = labels.iter().position(|l| *l == "Stop Managing…").unwrap();
     view.chat_menu.as_mut().unwrap().at = at;
     press(&mut view, KeyCode::Enter);
     assert!(matches!(view.dialog, Some(Dialog::Confirm { .. })));
@@ -1878,7 +1878,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         json!({"topics": ["t2", "t1", "t3"]})
     );
     // An emoji sets the picture; an empty field removes it.
-    pick_from_menu(&mut view, "t2", "Change picture…");
+    pick_from_menu(&mut view, "t2", "Change Picture…");
     assert!(matches!(view.dialog, Some(Dialog::Picture { .. })));
     view.model.outbox.clear();
     typed(&mut view, "🦊");
@@ -1888,7 +1888,7 @@ fn pin_puts_the_chat_first_and_picture_and_managers_send_as_the_apps() {
         view.model.outbox[0]["args"],
         json!({"topic": "t2", "emoji": "🦊"})
     );
-    pick_from_menu(&mut view, "t2", "Change picture…");
+    pick_from_menu(&mut view, "t2", "Change Picture…");
     view.model.outbox.clear();
     press(&mut view, KeyCode::Enter);
     assert_eq!(view.model.outbox[0]["args"], json!({"topic": "t2"}));
@@ -1954,7 +1954,7 @@ fn a_picture_file_goes_as_it_is_within_the_servers_limits() {
 #[test]
 fn usage_reads_the_agent_and_switches_its_model_and_effort_as_the_apps() {
     let mut view = view(&fixture("sync.json")[..1]);
-    pick_from_menu(&mut view, "t2", "Usage & context…");
+    pick_from_menu(&mut view, "t2", "Usage & Context");
     assert!(matches!(&view.dialog, Some(Dialog::Usage(_))));
     let asked = view.model.outbox.last().unwrap().clone();
     assert_eq!(asked["action"], "info");

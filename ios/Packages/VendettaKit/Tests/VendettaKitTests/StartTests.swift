@@ -79,12 +79,12 @@ final class StartTests: XCTestCase {
         let starting = Topic(id: "t", title: "Claude", state: .starting, start: start)
         XCTAssertEqual(
             ChatAction.menu(for: starting, interrupt: true),
-            [[.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .delete]])
+            [[.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .delete]])
         let failed = Topic(
             id: "t", title: "Claude", state: .exited,
             start: WireStart(phase: .failed, reason: "It exited.", since_ms: 0, retry: true, manager: nil))
         XCTAssertEqual(
             ChatAction.menu(for: failed, interrupt: false, open: true),
-            [[.open], [.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .retry, .delete]])
+            [[.open], [.pin, .mute, .keep, .ephemeral, .usage, .terminal, .rename, .picture, .managers, .retry, .delete]])
     }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
-import { type Message, fromWire, parseAnswered } from "./models";
+import { type Message, fromWire } from "./models";
 import { askedPages, isResolvedMenu, questionCard, questionCount, questionTitle, showsButtons } from "./question";
 import type * as Wire from "./wire";
 import { engineState } from "../test/messages";
@@ -54,19 +54,7 @@ const answer: Wire.Answered = {
 };
 
 describe("answers", () => {
-  it("parses the answer the agent took, and drops what is malformed", () => {
-    expect(parseAnswered(answer)).toEqual(answer);
-    expect(parseAnswered({ cancelled: true, items: [{ question: "Why?", choices: [] }] })).toEqual({ cancelled: true, items: [{ question: "Why?" }] });
-    // Blank fields and choices go; an item without its question goes.
-    expect(parseAnswered({ cancelled: false, items: [{ header: " ", question: "Pick", choices: ["A", "", 3], custom: "  ", note: "n" }, { choices: ["B"] }] })).toEqual({
-      cancelled: false,
-      items: [{ question: "Pick", choices: ["A"], note: "n" }],
-    });
-    // A cancellation may stand alone; an answer to nothing is none.
-    expect(parseAnswered({ cancelled: true, items: [] })).toEqual({ cancelled: true, items: [] });
-    expect(parseAnswered({ cancelled: false, items: [] })).toBeUndefined();
-    expect(parseAnswered({ items: [] })).toBeUndefined();
-    expect(parseAnswered("Question answered.")).toBeUndefined();
+  it("reads the answer the agent took", () => {
     expect(receipt("20", answer).answered).toEqual(answer);
     expect(fromWire(wire({ id: "21", from: "agent", text: "plain" })).answered).toBeUndefined();
   });

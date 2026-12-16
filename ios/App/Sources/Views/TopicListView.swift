@@ -1282,7 +1282,9 @@ extension ChatAction {
         case .unkeep: "Don’t Keep"
         case .ephemeral: "Make Ephemeral"
         case .notEphemeral: "Not Ephemeral"
+        case .usage: "Usage & Context"
         case .terminal: "View Terminal"
+        case .voiceMode: "Voice Mode"
         case .rename: "Rename…"
         case .picture: "Change Picture…"
         case .removeFromManager: "Remove from Manager"
@@ -1296,16 +1298,6 @@ extension ChatAction {
         case .stop: "Stop Agent"
         case .delete: "Delete Agent…"
         }
-    }
-
-    /// What the menu reads for `topic` drawn beneath `under`: Remove from
-    /// Manager names the team it leaves.
-    func title(for topic: Topic, under: String?, in topics: [String: Topic]) -> String {
-        guard self == .removeFromManager else { return title }
-        let from = under.flatMap { topic.managers.contains($0) ? $0 : nil } ?? (topic.managers.count == 1 ? topic.managers[0] : nil)
-        guard let from else { return "Remove from Every Team" }
-        guard let name = topics[from]?.title else { return title }
-        return "Remove from \(TeamTag.shortened(name))’s Team"
     }
 
     var symbol: String {
@@ -1322,7 +1314,9 @@ extension ChatAction {
         case .unkeep: "bookmark.slash"
         case .ephemeral: "flame"
         case .notEphemeral: "infinity"
+        case .usage: "gauge.with.dots.needle.50percent"
         case .terminal: "apple.terminal"
+        case .voiceMode: "waveform"
         case .rename: "pencil"
         case .picture: "face.smiling"
         case .removeFromManager: "person.badge.minus"
@@ -1353,6 +1347,7 @@ final class ChatModalPresenter {
         case picture(String)
         case record(topic: String, title: String)
         case team(String)
+        case usage(String)
 
         var id: String {
             switch self {
@@ -1360,6 +1355,7 @@ final class ChatModalPresenter {
             case .picture(let topic): "picture:\(topic)"
             case .record(let topic, _): "record:\(topic)"
             case .team(let topic): "team:\(topic)"
+            case .usage(let topic): "usage:\(topic)"
             }
         }
     }
@@ -1425,6 +1421,8 @@ struct ChatModalHost: ViewModifier {
                         .presentationDragIndicator(.visible)
                 case .team(let topic):
                     TeamChoicesSheet(topic: topic).environment(model)
+                case .usage(let topic):
+                    AgentInfoSheet(topic: topic).environment(model)
                 }
             }
             .confirmationDialog(
@@ -1614,36 +1612,11 @@ struct ChatActions: ViewModifier {
             }
     }
 
-    /// The shared list: Interrupt first where the terminal shows, so it never moves.
-    @ViewBuilder private var items: some View {
-        let sections = ChatAction.menu(
-            for: topic, interrupt: interrupt, voice: model.listing.transcription,
-            unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil,
-            pinned: pinned)
-        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
-            if index > 0 { Divider() }
-            // The plugins' items, a group of their own before the last (stopping and deleting).
-            if index == sections.count - 1 && model.unreachableWorker(topic) == nil {
-                PluginMenuItems(topic: topic.id, live: topic.state != .exited, trailing: true)
-            }
-            ForEach(section, id: \.self) { action in
-                if action == .stop || action == .pause, case let control = stopControl(topic, now: now), control.phase != "stop" {
-                    // Stopping counts, then Force stop, which asks first as Stop does.
-                    Button(role: control.destructive ? .destructive : nil) { perform(action) } label: {
-                        Label(control.label, systemImage: StopControlSymbol.of(control))
-                    }
-                    .disabled(control.action == nil)
-                } else {
-                    Button(role: action.destructive ? .destructive : nil) { perform(action) } label: {
-                        Label(action.title(for: topic, under: under, in: model.listing.topics), systemImage: action.symbol)
-                    }
-                    .disabled(
-                        !ChatAction.enabled(action, topic: topic, interrupting: model.interrupting.contains(topic.id))
-                            || (action == .restart && model.restarting.contains(topic.id)))
-                }
-            }
-            if index == 0 && placement == .row { ManagerMenuItems(topic: topic, under: under) }
-        }
+    /// The kit's menu, Interrupt first where the terminal shows, so it never moves; drawn only as it opens.
+    private var items: some View {
+        ChatMenuSections(
+            topic: topic, interrupt: interrupt, under: under, pinned: pinned, row: placement == .row, now: now,
+            perform: perform)
     }
 
     /// Carries out a chosen action; stopping and deleting ask first.
@@ -1651,7 +1624,7 @@ struct ChatActions: ViewModifier {
         switch action {
         case .open: model.push(.topic(topic.id))
         case .interrupt:
-            guard ChatAction.enabled(.interrupt, topic: topic, interrupting: model.interrupting.contains(topic.id)) else { return }
+            guard topic.state == .running, !model.interrupting.contains(topic.id) else { return }
             Task { await model.interrupt(topic: topic.id) }
         case .voiceNote: modals?.sheet = .record(topic: topic.id, title: title)
         case .read: model.markRead(chats: [topic.id])
@@ -1660,6 +1633,8 @@ struct ChatActions: ViewModifier {
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
         case .terminal: model.inspect(topic: topic.id)
+        case .usage: modals?.sheet = .usage(topic.id)
+        case .voiceMode: model.startVoiceMode(topic: topic.id)
         case .rename: modals?.rename = (topic.id, title)
         case .picture: modals?.sheet = .picture(topic.id)
         case .removeFromManager:
@@ -1678,6 +1653,54 @@ struct ChatActions: ViewModifier {
             }
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
+        }
+    }
+}
+
+/// A chat's menu as the kit lists it, in sections with a rule between each, the
+/// plugins' items before the last; computed only as the menu opens, never as
+/// its row draws.
+private struct ChatMenuSections: View {
+    @Environment(AppModel.self) private var model
+    var topic: Topic
+    var interrupt: Bool
+    var under: String?
+    var pinned: Bool
+    /// On a chat row: a member's Open Manager items after the first section.
+    var row: Bool
+    var now: Date
+    var perform: (ChatAction) -> Void
+
+    var body: some View {
+        let away = model.unreachableWorker(topic) != nil
+        let names = Dictionary(
+            topic.managers.compactMap { id in model.listing.topics[id].map { (id, $0.title) } }, uniquingKeysWith: { a, _ in a })
+        let pending: [ChatAction] =
+            (model.interrupting.contains(topic.id) ? [.interrupt] : []) + (model.restarting.contains(topic.id) ? [.restart] : [])
+        let sections = ChatAction.items(
+            for: topic, interrupt: interrupt, voice: model.listing.transcription, voiceMode: model.voiceModeOn,
+            unread: model.hasUnread(chats: [topic.id]), unreachable: away, pinned: pinned, under: under, names: names,
+            pending: pending)
+        ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
+            if index > 0 { Divider() }
+            if index == sections.count - 1 && !away {
+                PluginMenuItems(topic: topic.id, live: topic.state != .exited, trailing: true)
+            }
+            ForEach(section, id: \.self) { item in
+                if item.action == .stop || item.action == .pause, case let control = stopControl(topic, now: now), control.phase != "stop" {
+                    // Stopping counts, then Force stop, which asks first as Stop does.
+                    Button(role: control.destructive ? .destructive : nil) { perform(item.action) } label: {
+                        Label(control.label, systemImage: StopControlSymbol.of(control))
+                    }
+                    .disabled(control.action == nil)
+                } else {
+                    Button(role: item.destructive ? .destructive : nil) { perform(item.action) } label: {
+                        Label(item.title, systemImage: item.action.symbol)
+                    }
+                    .disabled(!item.enabled)
+                }
+            }
+            if index == 0 && row { ManagerMenuItems(topic: topic, under: under) }
         }
     }
 }

@@ -1462,6 +1462,14 @@ export class AppStore {
           // Only once read: a screen that offers projects reads them when it opens.
           if (this.projects) void this.refreshProjects();
           break;
+        case "unshared": {
+          // Its chat is gone: never left open with a composer that would send elsewhere.
+          if (this.route.kind === "topic" && this.route.topic === effect.topic) this.show({ kind: "home" });
+          // One notice for a project's chats going together.
+          const text = `${effect.by} no longer shares ${effect.project} with you`;
+          if (this.toast?.text !== text) this.showWarning(text);
+          break;
+        }
         case "narrationPart":
           this.requests.get(effect.request)?.part?.(effect);
           break;

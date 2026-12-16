@@ -159,7 +159,7 @@ test("mutes and unmutes a chat from its row and its chat: a muted glyph, no noti
 
 test("keeps and stops keeping a chat from its row and its chat, and /keep does the same: never on the Master", async () => {
   const { user } = await openApp();
-  expect(await offers(user, "Training coach", "Don’t keep")).toBe(false);
+  expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
   // The Master is never auto-deleted, so its menu has no Keep.
   await rightClick(user, row("Master"));
   expect(await screen.findByRole("menuitem", { name: "Mute" })).toBeInTheDocument();
@@ -169,22 +169,22 @@ test("keeps and stops keeping a chat from its row and its chat, and /keep does t
   await rightClick(user, row("Training coach"));
   await pick(user, "Keep");
   await toasted("Keeping Training coach");
-  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
   // Its chat's menu stops keeping it.
   await openRow(user, "Training coach");
-  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
   await user.click(within(screen.getByRole("main", { name: "Training coach" })).getByRole("button", { name: "More" }));
   await pick(user, "Don’t keep");
   await toasted("No longer keeping Training coach");
-  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(false));
-  expect(await offers(user, "Training coach", "Don’t keep")).toBe(false);
+  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(false));
+  expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
   // /keep typed in the chat does the same, through Vendetta, and /unkeep undoes it.
   const said = (text: string) => all(".message--agent", screen.getByRole("main", { name: "Training coach" })).some((el) => el.textContent?.includes(text));
   await send(user, "/keep");
-  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
   await waitFor(() => expect(said("Kept. Auto-delete never removes this conversation.")).toBe(true));
   await send(user, "/unkeep");
-  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(false));
+  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(false));
   await waitFor(() => expect(said("No longer kept.")).toBe(true));
 });
 
@@ -206,14 +206,14 @@ test("makes a chat ephemeral from its row and its chat: and keeping it ends ephe
   await more();
   expect(await screen.findByRole("menuitem", { name: "Not Ephemeral" })).toBeInTheDocument();
   await user.click(screen.getByRole("menuitem", { name: "Keep" }));
-  await poll(() => offers(user, "Training coach", "Don’t keep"), (has) => expect(has).toBe(true));
+  await poll(() => offers(user, "Training coach", "Don’t Keep"), (has) => expect(has).toBe(true));
   expect(await offers(user, "Training coach", "Not Ephemeral")).toBe(false);
   expect(await offers(user, "Training coach", "Not Ephemeral")).toBe(false);
   // And ephemeral again ends keeping.
   await more();
   await pick(user, "Make Ephemeral");
   await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(true));
-  expect(await offers(user, "Training coach", "Don’t keep")).toBe(false);
+  expect(await offers(user, "Training coach", "Don’t Keep")).toBe(false);
   await more();
   await pick(user, "Not Ephemeral");
   await poll(() => offers(user, "Training coach", "Not Ephemeral"), (has) => expect(has).toBe(false));

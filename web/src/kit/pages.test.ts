@@ -53,12 +53,9 @@ describe("pinned pages", () => {
 });
 
 describe("messages from pages and alerts", () => {
-  it("keeps an owner message's page and an agent's alert, and nothing else", () => {
+  it("keeps a message's page and alert, as the kit reads them", () => {
     expect(fromWire(wire({ id: "1", from: "owner", text: "3 sets", page: "Training log" })).page).toBe("Training log");
-    expect(fromWire(wire({ id: "2", from: "agent", text: "x", page: "Training log" })).page).toBeUndefined();
     expect(fromWire(wire({ id: "3", from: "agent", text: "Next set", alert: "alarm" })).alert).toBe("alarm");
-    expect(fromWire(wire({ id: "4", from: "agent", text: "Next set", alert: "siren" as Wire.AlertSound })).alert).toBeUndefined();
-    expect(fromWire(wire({ id: "5", from: "owner", text: "x", alert: "ping" })).alert).toBeUndefined();
   });
 
   it("shows a page's message as sending, from that page, until the server echoes it", () => {
