@@ -1586,3 +1586,26 @@ fn deletions_list_skips_requests_when_since_matches_generation() {
     assert!(mismatched["requests"].is_array());
     assert!(mismatched.get("unchanged").is_none());
 }
+
+#[test]
+fn deletions_list_never_answers_unchanged_after_worker_restart() {
+    let first_gen = vendetta_instance::Instance::new("worker-1").run(|| {
+        vendetta_layers_testing::serve();
+        let (_dir, mut control) = plugin_control(true);
+        let first = control.call("deletions_list", json!({})).unwrap();
+        first["generation"].as_u64().unwrap()
+    });
+    vendetta_instance::Instance::new("worker-2").run(|| {
+        vendetta_layers_testing::serve();
+        let (_dir, mut control) = plugin_control(true);
+        // Cold miss after worker restart with the old worker's generation must
+        // return full requests and a new generation, never `unchanged: true`.
+        let restarted = control
+            .call("deletions_list", json!({"since": first_gen}))
+            .unwrap();
+        let second_gen = restarted["generation"].as_u64().unwrap();
+        assert_ne!(second_gen, first_gen);
+        assert!(restarted["requests"].is_array());
+        assert!(restarted.get("unchanged").is_none());
+    });
+}

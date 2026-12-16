@@ -67,7 +67,8 @@ fn deletions_list(control: &mut Control, name: &str, arguments: Value) -> Result
         static LAST: std::sync::Mutex<Option<CachedDeletions>> = std::sync::Mutex::new(None);
     }
     vendetta_instance::instance_local! {
-        static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        static GEN: std::sync::atomic::AtomicU64 =
+            std::sync::atomic::AtomicU64::new(initial_generation());
     }
     let cacheable = stamp.is_some() || !directory.join("lifecycle").exists();
     if cacheable
@@ -108,10 +109,18 @@ fn deletions_list(control: &mut Control, name: &str, arguments: Value) -> Result
         *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
             Some((directory, stamp, exited, generation, Arc::clone(&raw)));
     }
-    if args.since == Some(generation) {
-        return Ok(json!({"generation": generation, "unchanged": true}));
-    }
     Ok(control.set_raw_reply(raw))
+}
+
+/// Seeds `GEN` uniquely per worker instance so a plugin that stayed running
+/// across a worker restart never collides with the new worker's first generation.
+fn initial_generation() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64;
+    let pid = std::process::id() as u64;
+    (((nanos ^ pid.rotate_left(17)) & 0xFFFF_FFFF) << 20).max(1 << 20) | 1
 }
 
 fn deletions_transition(control: &mut Control, name: &str, arguments: Value) -> Result<Value> {
