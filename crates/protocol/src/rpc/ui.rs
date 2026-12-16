@@ -106,7 +106,7 @@ request!(UiSetContributions = "ui_set_contributions" => Done);
 pub struct Contribution {
     /// A lowercase word, unique among the plugin's.
     pub id: String,
-    /// The slot it goes in, such as `nav`, `settings`, `people`, `connections`, or `new_project`.
+    /// The slot it goes in, such as `nav`, `chat_menu`, `connections`, or `new_project`.
     pub slot: String,
     /// At most 64 characters, one line.
     pub label: String,
@@ -128,9 +128,6 @@ pub struct Contribution {
     /// A nav contribution the apps open first.
     #[serde(default, skip_serializing_if = "off")]
     pub home: bool,
-    /// `simple`, `advanced`: the modes it shows in; every mode without.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modes: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i64>,
     /// A people contribution drawn inline.

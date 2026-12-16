@@ -43,7 +43,6 @@ const WORKER_CONNECTION: u64 = u64::MAX;
 pub const COMMAND_TIME: Duration = Duration::from_secs(30);
 /// How long opening a page built on request waits for it.
 pub const WANTED_TIME: Duration = Duration::from_secs(8);
-const MODES: [&str; 2] = ["simple", "advanced"];
 
 /// A page as the worker keeps it: each node as its JSON text. As a value
 /// tree every JSON object takes a map leaf of ~640 bytes, however few its
@@ -437,16 +436,6 @@ fn contribution(value: &Value) -> Result<Value> {
     if value["home"] == true {
         ensure!(slot == "nav", "Only a nav contribution is a home");
         out.insert("home".into(), json!(true));
-    }
-    if !value["modes"].is_null() {
-        let modes: Vec<&str> = value["modes"]
-            .as_array()
-            .context("modes is a list")?
-            .iter()
-            .map(|mode| mode.as_str().filter(|mode| MODES.contains(mode)))
-            .collect::<Option<_>>()
-            .context("modes are simple or advanced")?;
-        out.insert("modes".into(), json!(modes));
     }
     if !value["order"].is_null() {
         out.insert(
