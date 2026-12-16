@@ -46,11 +46,13 @@ pub fn mark_draft_problem(marks: &str, media: &str, cues: &str) -> Option<String
     mark_draft::problem(&marks, &media, &cues)
 }
 
+/// At most this many marks, marked pictures, and note scalars a send.
 #[wasm_bindgen(js_name = markDraftLimits)]
 pub fn mark_draft_limits() -> Vec<u32> {
     vec![
         mark_draft::MAX_MARKS as u32,
         mark_draft::MAX_PICTURES as u32,
+        crate::marks::MAX_NOTE as u32,
     ]
 }
 

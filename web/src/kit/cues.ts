@@ -3,19 +3,9 @@
 import * as kit from "./rust";
 import { type Cue, before, trackTitle } from "./vtt";
 import type * as Wire from "./wire";
-import { markTime } from "./marks";
+import { fitted, markTime } from "./marks";
 
 export type CueEdit = Wire.CueEdit;
-
-/** A note's or wording's length as Vendetta counts it: Unicode scalars. */
-export function scalars(text: string): number {
-  let count = 0;
-  for (const _ of text) count++;
-  return count;
-}
-
-export const MAX_NOTE = 1000;
-export const MAX_MARKS = 20;
 
 /** Wording as Vendetta compares it: each line trimmed, outer blank lines gone. */
 export function normalized(text: string): string {
@@ -136,11 +126,6 @@ export function cueWords(mark: Wire.Mark, current: string | undefined): string |
 }
 
 // MARK: The edit sheet
-
-/** A note cut to what Vendetta takes, by scalars. */
-export function fitted(note: string): string {
-  return scalars(note) > MAX_NOTE ? [...note].slice(0, MAX_NOTE).join("") : note;
-}
 
 export type CueEditKind = "change" | "remove" | "add" | "note";
 

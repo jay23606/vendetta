@@ -129,7 +129,7 @@ public struct Mark: Equatable, Sendable, Codable, Identifiable {
     /// On a subtitle cue: which, and what the owner suggests.
     public var cue: CueMark?
 
-    public static let maxNote = 1_000
+    public static let maxNote = Int(markDraftLimits()[2])
 
     /// A note's length as Vendetta counts it: Unicode scalars, not characters.
     public static func noteLength(_ note: String) -> Int { Int(markNoteLength(note: note)) }

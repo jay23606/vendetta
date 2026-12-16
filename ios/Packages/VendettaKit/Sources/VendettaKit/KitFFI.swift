@@ -14331,6 +14331,9 @@ public func loginsRow(options: String, place: String, provider: String) -> [KitL
     )
 })
 }
+/**
+ * At most this many marks, marked pictures, and note scalars a send.
+ */
 public func markDraftLimits() -> [UInt32]  {
     return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_mark_draft_limits($0
@@ -15845,7 +15848,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_logins_row() != 37949) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_mark_draft_limits() != 50904) {
+    if (uniffi_vendetta_kit_checksum_func_mark_draft_limits() != 40632) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_mark_draft_order() != 16310) {

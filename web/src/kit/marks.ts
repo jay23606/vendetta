@@ -63,9 +63,9 @@ export interface DraftMark {
   cue?: CueMark;
 }
 
-const [maxMarks, maxPictures] = kit.markDraftLimits();
+const [maxMarks, maxPictures, maxNote] = kit.markDraftLimits();
 export const MAX_MARKS = maxMarks;
-export const MAX_NOTE = 1000;
+export const MAX_NOTE = maxNote;
 export const MAX_PICTURES = maxPictures;
 /** The marked pictures' long side. */
 export const PICTURE_PIXELS = 2048;
