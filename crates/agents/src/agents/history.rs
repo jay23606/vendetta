@@ -156,27 +156,40 @@ impl Journals {
     /// Each journal's entries, parsed again only when its file changed. A
     /// journal that cannot be read or parsed is left out, as before.
     fn read(files: impl Iterator<Item = (PathBuf, Stamp)>) -> Vec<Journal> {
-        let mut cache = JOURNALS.lock().unwrap_or_else(|poison| poison.into_inner());
-        let previous = cache.take().unwrap_or_default();
-        let mut current = std::collections::HashMap::new();
-        let mut journals = Vec::new();
-        for (path, stamp) in files {
-            let journal = match previous.get(&path) {
-                Some((cached, journal)) if *cached == stamp => journal.clone(),
-                _ => {
-                    let Some(entries) = read_journal(&path) else {
-                        continue;
-                    };
-                    std::sync::Arc::new(entries)
+        let wanted: Vec<(PathBuf, Stamp)> = files.collect();
+        let mut hits: Vec<Option<Journal>> = Vec::with_capacity(wanted.len());
+        let mut misses: Vec<(usize, PathBuf, Stamp)> = Vec::new();
+        {
+            let cache = JOURNALS.lock().unwrap_or_else(|poison| poison.into_inner());
+            for (idx, (path, stamp)) in wanted.iter().enumerate() {
+                if let Some((cached, journal)) = cache.as_ref().and_then(|map| map.get(path))
+                    && cached == stamp
+                {
+                    hits.push(Some(journal.clone()));
+                } else {
+                    hits.push(None);
+                    misses.push((idx, path.clone(), *stamp));
                 }
-            };
-            journals.push(journal.clone());
-            current.insert(path, (stamp, journal));
+            }
         }
-        // Only the journals this load read stay: the cache stays as small
-        // as one history.
-        *cache = Some(current);
-        journals
+        let mut loaded = Vec::with_capacity(misses.len());
+        for (idx, path, stamp) in misses {
+            if let Some(entries) = read_journal(&path) {
+                loaded.push((idx, path, stamp, std::sync::Arc::new(entries)));
+            }
+        }
+        let mut cache = JOURNALS.lock().unwrap_or_else(|poison| poison.into_inner());
+        let map = cache.get_or_insert_with(std::collections::HashMap::new);
+        for (idx, path, stamp, journal) in loaded {
+            hits[idx] = Some(journal.clone());
+            map.insert(path, (stamp, journal));
+        }
+        if map.len() > LISTED_JOURNALS * 4 {
+            let keep: std::collections::HashSet<&PathBuf> =
+                wanted.iter().map(|(path, _)| path).collect();
+            map.retain(|path, _| keep.contains(path));
+        }
+        hits.into_iter().flatten().collect()
     }
 }
 
@@ -1238,7 +1251,10 @@ fn refresh_journals(
         }
         observe(dir, &observation);
     }
-    let exited: Vec<_> = saved.iter().map(Entry::process_exited).collect();
+    let exited: Vec<_> = saved
+        .iter()
+        .map(|entry| !processes.contains(&entry.agent_key()) && entry.process_exited())
+        .collect();
     // A monitored-out live process also suppresses its older conversation.
     for (entry, &exited) in saved.iter().zip(&exited) {
         if !exited {

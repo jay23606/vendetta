@@ -126,11 +126,13 @@ fn idle_bookkeeping_records_are_not_activity() {
 
 fn scan_at(at: std::time::Instant, server: &str) -> Arc<Scan> {
     Arc::new(Scan {
+        id: 0,
         at,
         server: server.into(),
         panes: Vec::new(),
         unplaced: Vec::new(),
         processes: Arc::new(HashMap::new()),
+        pid_info: Arc::new(HashMap::new()),
         generation: scan_generation(),
         launches: launch_generation(),
     })

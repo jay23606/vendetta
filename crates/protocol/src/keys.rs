@@ -2,7 +2,9 @@ use std::fmt::Write as _;
 
 /// Length-prefixed, self-describing identity keys shared by the core and plugins.
 pub fn serialized_key(kind: &str, values: &[&str]) -> String {
-    let mut key = format!("vendetta:{kind}:v1");
+    let extra: usize = values.iter().map(|v| 5 + v.len()).sum();
+    let mut key = String::with_capacity(12 + kind.len() + extra);
+    let _ = write!(&mut key, "vendetta:{kind}:v1");
     for value in values {
         let _ = write!(&mut key, "/{}:{}", value.len(), value);
     }

@@ -130,6 +130,7 @@ struct Inventory {
     /// Each terminal's last panes, so a terminal restarting reads as unavailable,
     /// not as its agents having moved or ended.
     panes: HashMap<String, (Instant, Vec<crate::Pane>)>,
+    server_key: Option<(Instant, String)>,
 }
 
 /// How often the terminal sockets are rechecked.
@@ -583,11 +584,22 @@ impl Terminals {
     /// The current terminal lifetime of the default terminal; placed agents carry
     /// it as their server.
     pub fn server_key(&self) -> Result<String> {
-        match self.default_terminal() {
-            Ok(terminal) => terminal.server_key(),
-            // No terminal to launch into is no reason to stop listing agents.
-            Err(_) => Ok(self.socket.to_string_lossy().into_owned()),
+        {
+            let inventory = self.inventory.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, key)) = &inventory.server_key
+                && at.elapsed() < DISCOVERY
+            {
+                return Ok(key.clone());
+            }
         }
+        let key = match self.default_terminal() {
+            Ok(terminal) => terminal.server_key()?,
+            // No terminal to launch into is no reason to stop listing agents.
+            Err(_) => self.socket.to_string_lossy().into_owned(),
+        };
+        let mut inventory = self.inventory.lock().unwrap_or_else(|e| e.into_inner());
+        inventory.server_key = Some((Instant::now(), key.clone()));
+        Ok(key)
     }
     /// Every pane of every terminal, without agents placed in them.
     pub fn panes<A>(&self) -> Result<Vec<Pane<A>>> {
