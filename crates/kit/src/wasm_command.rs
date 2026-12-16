@@ -198,3 +198,10 @@ impl WebCommandLine {
         json(&self.line.cancel(spoken))
     }
 }
+
+/// A chat's slash commands from the `commands` reply's JSON, as JSON
+/// `{live, commands: [{name, description, hint?, source}]}`; none when it is not one.
+#[wasm_bindgen(js_name = slashCommandList)]
+pub fn slash_command_list(json: &str) -> Option<String> {
+    crate::commands::read_list(&serde_json::from_str(json).ok()?).map(|list| self::json(&list))
+}

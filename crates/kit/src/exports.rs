@@ -301,6 +301,18 @@ pub fn photo_edit_colors() -> Vec<String> {
         .collect()
 }
 
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditColorName))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn photo_edit_color_name(hex: &str) -> String {
+    crate::photo_edit::color_name(hex)
+}
+
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditUndoLimit))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn photo_edit_undo_limit() -> u32 {
+    crate::photo_edit::UNDO_LIMIT as u32
+}
+
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditWidths))]
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn photo_edit_widths() -> Vec<f64> {

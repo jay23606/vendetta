@@ -94,3 +94,70 @@ pub fn matching(query: &str, commands: &[(&str, &str)]) -> Vec<(usize, u32)> {
     });
     found
 }
+
+/// A slash command a chat's agent takes, as Vendetta lists it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct SlashCommand {
+    /// Exactly what follows the `/` when typed: `compact`, `marketing-skills:copywriting`.
+    pub name: String,
+    /// May be empty.
+    pub description: String,
+    /// The arguments it takes, as the provider writes them: `<optional instructions>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// `builtin`, `user`, `project`, `plugin`, `skill`, `mcp`, `extension`, `prompt`, or `vendetta`.
+    pub source: String,
+}
+
+/// A chat's slash commands, as `agents commands` answers.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct SlashCommandList {
+    /// The running agent listed them itself, rather than Vendetta's table and files.
+    pub live: bool,
+    pub commands: Vec<SlashCommand>,
+}
+
+fn trimmed(value: Option<&serde_json::Value>) -> Option<&str> {
+    value.and_then(|v| v.as_str()).map(str::trim)
+}
+
+/// One listed command; none when its name could never be typed as one.
+fn read_command(value: &serde_json::Value) -> Option<SlashCommand> {
+    let name = trimmed(value.get("name"))?;
+    let name = name.strip_prefix('/').unwrap_or(name);
+    if name.is_empty() || name.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(SlashCommand {
+        name: name.to_owned(),
+        description: trimmed(value.get("description")).unwrap_or("").to_owned(),
+        hint: trimmed(value.get("hint"))
+            .filter(|hint| !hint.is_empty())
+            .map(str::to_owned),
+        source: trimmed(value.get("source"))
+            .filter(|source| !source.is_empty())
+            .map_or_else(|| "builtin".to_owned(), str::to_lowercase),
+    })
+}
+
+/// The `commands` reply; anything that is not an object is not one. An
+/// unreadable entry leaves out only itself; each name once, the first kept.
+pub fn read_list(value: &serde_json::Value) -> Option<SlashCommandList> {
+    let object = value.as_object()?;
+    let mut commands: Vec<SlashCommand> = Vec::new();
+    for command in object
+        .get("commands")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(read_command)
+    {
+        if !commands.iter().any(|known| known.name == command.name) {
+            commands.push(command);
+        }
+    }
+    Some(SlashCommandList {
+        live: object.get("live").and_then(|v| v.as_bool()) == Some(true),
+        commands,
+    })
+}

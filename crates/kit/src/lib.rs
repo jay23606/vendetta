@@ -26,8 +26,10 @@ pub mod harnesses;
 pub mod keymap;
 pub mod live;
 pub mod logins;
+pub mod mark_draft;
 pub mod markdown;
 pub mod marks;
+pub mod media;
 pub mod mentions;
 pub mod models;
 pub mod names;
@@ -36,6 +38,7 @@ pub mod pages;
 pub mod photo_edit;
 pub mod place;
 pub mod placement;
+pub mod push;
 pub mod question;
 pub mod restart;
 pub mod rows;
@@ -52,6 +55,7 @@ pub mod team;
 mod text;
 pub mod tree;
 pub mod ui;
+pub mod upload;
 pub mod waiting;
 pub mod words;
 
@@ -68,12 +72,28 @@ mod ffi_c;
 mod ffi_chat;
 #[cfg(feature = "ffi")]
 mod ffi_command;
+#[cfg(feature = "ffi")]
+mod ffi_mark_draft;
+#[cfg(feature = "ffi")]
+mod ffi_media;
+#[cfg(feature = "ffi")]
+mod ffi_push;
+#[cfg(feature = "ffi")]
+mod ffi_upload;
 #[cfg(feature = "wasm")]
 mod wasm;
 #[cfg(feature = "wasm")]
 mod wasm_chat;
 #[cfg(feature = "wasm")]
 mod wasm_command;
+#[cfg(feature = "wasm")]
+mod wasm_mark_draft;
+#[cfg(feature = "wasm")]
+mod wasm_media;
+#[cfg(feature = "wasm")]
+mod wasm_push;
+#[cfg(feature = "wasm")]
+mod wasm_upload;
 
 /// The kit's version, which both apps can show beside their own.
 pub fn version() -> &'static str {

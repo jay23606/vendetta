@@ -1,0 +1,37 @@
+{
+  "resolve": [
+    {"path": "/media/a/b.mp4", "endpoint": "ws://127.0.0.1:8743/v1", "url": "http://127.0.0.1:8743/media/a/b.mp4"},
+    {"path": "/media/t/a.mp4?x=1", "endpoint": "wss://h.example/v1?pair=1", "url": "https://h.example/media/t/a.mp4?x=1"},
+    {"path": "https://cdn.example/a.mp4", "endpoint": null, "url": "https://cdn.example/a.mp4"},
+    {"path": "file:///tmp/a.mp4", "endpoint": null, "url": "file:///tmp/a.mp4"},
+    {"path": "/m", "endpoint": "ftp://h", "url": null},
+    {"path": "/m", "endpoint": null, "url": null}
+  ],
+  "results": [
+    {"frame": {"type": "media_result", "request": "media:b", "ok": true, "url": "/media/t/a.mp4", "expires_ms": 99}, "endpoint": "wss://h/v1", "grant": {"kind": "url", "url": "https://h/media/t/a.mp4", "expires": 99}},
+    {"frame": {"type": "media_result", "request": "r", "ok": true, "url": "/m"}, "endpoint": "ws://h/v1", "now": 1000, "grant": {"kind": "url", "url": "http://h/m", "expires": 3601000}},
+    {"frame": {"type": "media_result", "request": "r", "ok": false, "gone": true, "message": "This video is no longer kept"}, "grant": {"kind": "gone", "message": "This video is no longer kept"}},
+    {"frame": {"type": "media_result", "request": "r", "ok": false}, "grant": {"kind": "refused", "message": "This video can't be played."}},
+    {"frame": {"type": "media_result", "request": "r", "ok": true, "gone": true}, "grant": {"kind": "gone", "message": "This video can't be played."}},
+    {"frame": {"type": "blob", "request": "r"}, "grant": null}
+  ],
+  "failures": [
+    {"status": 404, "decode": false, "failure": "renew"},
+    {"status": 403, "decode": true, "failure": "renew"},
+    {"status": 410, "decode": false, "failure": "gone"},
+    {"status": 200, "decode": true, "failure": "unplayable"},
+    {"status": 200, "decode": false, "failure": "retry"},
+    {"status": null, "decode": true, "failure": "retry"}
+  ],
+  "ranges": [
+    {"status": 206, "range": "bytes 3145728-8072967/8072968", "offset": 3145728, "answer": "append"},
+    {"status": 206, "range": "bytes 0-9/10", "offset": 4, "answer": "refused"},
+    {"status": 206, "range": "bytes */10", "offset": 4, "answer": "refused"},
+    {"status": 206, "range": null, "offset": 4, "answer": "refused"},
+    {"status": 200, "range": null, "offset": 4, "answer": "restart"},
+    {"status": 416, "range": null, "offset": 4, "answer": "refused"}
+  ],
+  "backoff": [[0, 1], [1, 1], [2, 2], [3, 4], [4, 8], [9, 8]],
+  "fps": [[null, 30], [25, 25], [0, 30], [500, 30]],
+  "refresh": [[3600000, 0, 3300000], [100000, 0, 60000]]
+}

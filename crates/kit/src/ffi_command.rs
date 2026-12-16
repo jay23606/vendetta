@@ -171,3 +171,38 @@ impl KitCommandLine {
         self.with(|line| line.cancel(spoken))
     }
 }
+
+/// A slash command as `commands::SlashCommand` reads it.
+#[derive(uniffi::Record)]
+pub struct KitSlashCommand {
+    pub name: String,
+    pub description: String,
+    pub hint: Option<String>,
+    pub source: String,
+}
+
+/// A chat's slash commands, as `agents commands` answers.
+#[derive(uniffi::Record)]
+pub struct KitSlashCommandList {
+    pub live: bool,
+    pub commands: Vec<KitSlashCommand>,
+}
+
+/// A chat's slash commands from the `commands` reply's JSON; none when it is not one.
+#[uniffi::export]
+pub fn slash_command_list(json: String) -> Option<KitSlashCommandList> {
+    let list = crate::commands::read_list(&serde_json::from_str(&json).ok()?)?;
+    Some(KitSlashCommandList {
+        live: list.live,
+        commands: list
+            .commands
+            .into_iter()
+            .map(|c| KitSlashCommand {
+                name: c.name,
+                description: c.description,
+                hint: c.hint,
+                source: c.source,
+            })
+            .collect(),
+    })
+}
