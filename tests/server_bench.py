@@ -1086,7 +1086,8 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
     if args.readers:
         reader = owned_worker.Control(env, 'bench-reader')
         reader.call('subscribe', {'topics': ['agents']})
-        first = listed[0]['id']
+        # Handles are a connection's own: this one's, listed on it.
+        first = reader.call('list_agents')['agents'][0]['id']
         reads = (('read_agent_messages', {'id': first}), ('read_agent_progress', {'id': first}),
                  ('idle_agent_status', {'id': first}), ('agent_info', {'id': first}))
         read_turn = iter(range(10**9))
