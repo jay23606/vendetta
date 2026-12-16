@@ -1,7 +1,15 @@
 {
   "metrics": {
+    "count.deletions_list.connect": {
+      "value": 0.0,
+      "floor": 0.5
+    },
     "count.idle_agent_status.all": {
       "value": 43.0
+    },
+    "count.idle_agent_status.connect": {
+      "value": 0.0,
+      "floor": 0.5
     },
     "count.idle_agent_status.getdents": {
       "value": 0.0
@@ -21,6 +29,10 @@
     "count.idle_per_minute.all": {
       "value": 132182.0
     },
+    "count.idle_per_minute.connect": {
+      "value": 0.0,
+      "floor": 30
+    },
     "count.idle_per_minute.getdents": {
       "value": 882.0
     },
@@ -38,6 +50,10 @@
     },
     "count.list_agents.all": {
       "value": 931.0
+    },
+    "count.list_agents.connect": {
+      "value": 0.0,
+      "floor": 0.5
     },
     "count.list_agents.getdents": {
       "value": 5.0
@@ -57,6 +73,10 @@
     "count.list_history.all": {
       "value": 3251.0
     },
+    "count.list_history.connect": {
+      "value": 0.0,
+      "floor": 0.5
+    },
     "count.list_history.getdents": {
       "value": 5.0
     },
@@ -72,8 +92,16 @@
     "count.list_history.stat": {
       "value": 1102.0
     },
+    "count.list_projects.connect": {
+      "value": 0.0,
+      "floor": 0.5
+    },
     "count.overview.all": {
       "value": 8.0
+    },
+    "count.overview.connect": {
+      "value": 0.0,
+      "floor": 0.5
     },
     "count.overview.getdents": {
       "value": 0.0
@@ -93,6 +121,10 @@
     "count.read_agent_messages.all": {
       "value": 5.0
     },
+    "count.read_agent_messages.connect": {
+      "value": 0.0,
+      "floor": 0.5
+    },
     "count.read_agent_messages.getdents": {
       "value": 0.0
     },
@@ -110,6 +142,10 @@
     },
     "count.read_agent_progress.all": {
       "value": 17.0
+    },
+    "count.read_agent_progress.connect": {
+      "value": 0.0,
+      "floor": 0.5
     },
     "count.read_agent_progress.getdents": {
       "value": 0.0
