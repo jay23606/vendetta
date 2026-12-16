@@ -48,10 +48,10 @@ import {
 const page = (nodes: UiPage["nodes"], root = "top"): UiPage => ({ rev: 1, title: "T", root, nodes });
 
 describe("plugin UI", () => {
-  it("reads contributions, skipping what it cannot follow, and slots them by mode and order", () => {
+  it("reads contributions, skipping what it cannot follow, and slots them by order", () => {
     const list = parseContributions([
       { plugin: "b", id: "z", slot: "nav", label: "Z", order: 1, key: "q", letter: "z", on: { page: "z" } },
-      { plugin: "a", id: "y", slot: "nav", label: "Y", modes: ["advanced"], home: true, badge: 3, on: { page: "y" } },
+      { plugin: "a", id: "y", slot: "nav", label: "Y", home: true, badge: 3, on: { page: "y" } },
       { plugin: "a", id: "x", slot: "nav", label: "X", on: { navigate: { somewhere: {} } } },
       { plugin: "a", id: "w", slot: "chat_menu", label: "W", when: { live: true }, on: { action: "w" } },
       { id: "no plugin", slot: "nav", label: "N", on: { page: "n" } },
@@ -59,10 +59,8 @@ describe("plugin UI", () => {
     expect(list.map((c) => c.id)).toEqual(["z", "y", "w"]);
     // The worker's letter, and the one its plugin asked for.
     expect([list[0].letter, list[0].key]).toEqual(["z", "q"]);
-    expect(slotted(list, "nav", false).map((c) => c.id)).toEqual(["y", "z"]);
-    expect(slotted(list, "nav", true).map((c) => c.id)).toEqual(["z"]);
-    expect(homeOf(list, false)?.id).toBe("y");
-    expect(homeOf(list, true)).toBeUndefined();
+    expect(slotted(list, "nav").map((c) => c.id)).toEqual(["y", "z"]);
+    expect(homeOf(list)?.id).toBe("y");
     expect(showsFor(list[2], true)).toBe(true);
     expect(showsFor(list[2], false)).toBe(false);
   });

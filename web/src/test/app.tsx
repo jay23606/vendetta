@@ -48,7 +48,6 @@ export async function openApp(route = "#/", { prefs = {}, delays = {}, width = 1
   (globalThis as unknown as { happyDOM: { setViewport(size: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
   localStorage.clear();
   localStorage.setItem("vendetta.credentials", JSON.stringify({ server: `${MOCK.replace(/^http/, "ws")}/v1`, token: "mock-token" }));
-  localStorage.setItem("vendetta.simple", "false");
   for (const [name, value] of Object.entries(prefs)) localStorage.setItem(`vendetta.${name}`, value);
   history.replaceState(null, "", `/${route}`);
   return load();

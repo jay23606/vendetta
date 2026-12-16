@@ -4,7 +4,7 @@
 // engine's report of what each call changed.
 import * as kit from "./rust";
 import { type AgentState, type ChatRow, type Message, type ProjectGroup, type Resolution, type Topic, arr, bool, num, numericId, obj, parseRefusal, str, topicPlace } from "./models";
-import { type Job, type Person, type Shares, groupTitle, parseJobs, parsePeople, parseShares, shownSandboxState } from "./sharing";
+import { groupTitle } from "./sharing";
 import { type TaskList, parseTaskList } from "./tasks";
 import type * as Wire from "./wire";
 import { foldText } from "./rust";
@@ -36,12 +36,6 @@ export interface ChatState {
   webPushKey?: string;
   /** This device's person is the admin: it manages people. */
   admin?: boolean;
-  /** The people on this host, as the newest `people` event or list said. */
-  people?: Person[];
-  /** Shares given and received, as the newest `shares` event or list said. */
-  shares?: Shares;
-  /** Slow jobs (people and sandbox projects), as the newest `jobs` event said. */
-  jobs?: Job[];
   device?: string;
   /** Messages queued per agent chat for after the agent's turn, as the server holds them. */
   queues: Record<string, MessageQueue>;
@@ -222,9 +216,6 @@ interface Saved {
   version: number;
   meta: string;
   chats: Record<string, string>;
-  people?: Person[];
-  shares?: Shares;
-  jobs?: Job[];
 }
 
 /** Each chat's saved form, while its list is the same. */
@@ -274,7 +265,7 @@ export function sameMeta(a: ChatState, b: ChatState): boolean {
 export function saveState(state: ChatState): Saved {
   const chats: Record<string, string> = {};
   for (const [k, list] of Object.entries(state.messages)) chats[k] = saveChat(state, k, list);
-  return { version: STATE_VERSION, meta: saveMeta(state), chats, people: state.people, shares: state.shares, jobs: state.jobs };
+  return { version: STATE_VERSION, meta: saveMeta(state), chats };
 }
 
 /** Restores a saved state, or undefined when the version or metadata cannot be read. */
@@ -286,7 +277,7 @@ export function tryRestoreState(value: unknown): ChatState | undefined {
   if (!engine.loadMeta(saved.meta)) return undefined;
   for (const [k, chat] of Object.entries(obj(saved.chats))) if (typeof chat === "string") engine.loadChat(k, chat);
   const [restored] = call(state, (e) => e.everything());
-  return own(engine, { ...restored, people: saved.people, shares: saved.shares, jobs: saved.jobs });
+  return own(engine, restored);
 }
 
 export function restoreState(value: unknown): ChatState {
@@ -331,11 +322,8 @@ export type Effect =
   | { type: "getMessage"; topic?: string; id: string }
   /** Ask for a chat's messages before `before` (`older`): the owner scrolled up to the oldest held, or a snapshot left a gap the server fills. */
   | { type: "older"; topic?: string; before: string }
-  /** A project sandbox changed state: the sandbox projects shown are read again. */
-  | { type: "sandboxes" }
   /** A project record changed (its name, colour, default place, or checkouts): the projects are read again. */
-  | { type: "projects" }
-  | { type: "peopleOverview"; value: unknown };
+  | { type: "projects" };
 
 export const key = (topic?: string | null): string => topic ?? ROOT_KEY;
 
@@ -417,18 +405,8 @@ function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, 
     }
     case "tasks":
       return [state, [{ type: "tasks", list: parseTaskList(f) }]];
-    case "people":
-      return [{ ...state, people: parsePeople(f) }, []];
-    case "shares":
-      return [{ ...state, shares: parseShares(f) }, []];
-    case "jobs":
-      return [{ ...state, jobs: parseJobs(f) }, []];
-    case "sandboxes":
-      return [state, [{ type: "sandboxes" }]];
     case "projects":
       return [state, [{ type: "projects" }]];
-    case "people_overview":
-      return [state, [{ type: "peopleOverview", value: f.value }]];
     case "narration_part": {
       const request = str(f.request);
       const index = num(f.index);
@@ -463,8 +441,8 @@ function framePassed(state: ChatState, f: Record<string, unknown>): [ChatState, 
   return [state, [{ type: "result", result }]];
 }
 
-/** The state with the lists the app reads itself (people, shares, jobs) changed. */
-export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "people" | "shares" | "jobs" | "list" | "pinned">>): ChatState {
+/** The state with the lists the app changes itself ahead of the server (the list, the pins) changed. */
+export function withLists(state: ChatState, lists: Partial<Pick<ChatState, "list" | "pinned">>): ChatState {
   return own(engineOf(state), { ...state, ...lists });
 }
 
@@ -819,46 +797,6 @@ export interface TreeSection {
   topics: Topic[];
   /** The project's group: its sharer and sandbox. */
   group?: ProjectGroup;
-  /** A sandbox project listed with no agents yet: how its sandbox is. */
-  status?: ProjectStatus;
-}
-
-/** A sandbox project's state as home shows it: being made, failed to be made, or as it runs. */
-export type ProjectStatus = Wire.SandboxState | "building" | "failed" | "starting";
-
-const PROJECT_JOBS: ReadonlySet<string> = new Set(["project_create", "project_remove", "sandbox_recreate", "sandboxes_update"]);
-
-/** Whose sandbox projects to reread: each project job that started or ended since `before`, by the person it ran for (undefined for one's own). */
-export function changedProjectJobs(before: readonly Job[] | undefined, after: readonly Job[] | undefined): (string | undefined)[] {
-  const was = new Map((before ?? []).map((j) => [j.id, j.state]));
-  const ended = (after ?? []).filter((j) => PROJECT_JOBS.has(j.kind) && was.get(j.id) !== j.state);
-  return [...new Set(ended.map((j) => j.person ?? ""))].map((i) => i || undefined);
-}
-
-/**
- * The list's sandbox projects with how each sandbox is, for a project with no
- * chats yet (docs/app-protocol.md, Chat list): from the sandbox list and the
- * jobs, by the section's title. A project being made, or one that failed to
- * be, has no sandbox to name yet.
- */
-export function withSandboxes(tree: Tree, state: ChatState, sandboxes: readonly Wire.SandboxProject[]): Tree {
-  const byName = new Map(sandboxes.filter((c) => c.name !== CHATS).map((c) => [c.name, c]));
-  if (!byName.size) return tree;
-  let changed = false;
-  const sections = tree.sections.map((section) => {
-    const project = byName.get(section.title);
-    if (!project || section.topics.length || section.group?.sharedBy) return section;
-    const job = state.jobs?.find((j) => j.kind === "project_create" && !j.person && j.target === project.name);
-    // The job is the word on it: done is ready even while the list, a moment behind, still says absent.
-    // With no create running, one never finished: it failed, or a restart cut it off and the worker finishes it.
-    // One being recreated reads updating, whatever the list says meanwhile.
-    const listed = shownSandboxState(project, state.jobs);
-    const status: ProjectStatus = job?.state === "running" ? "building" : listed !== "absent" ? listed : job?.state === "done" ? "running" : "failed";
-    const sandbox = status === "building" || status === "failed" || status === "starting" ? undefined : { name: project.name, state: status };
-    changed = true;
-    return { ...section, group: section.group ?? { id: section.id, name: project.name, ...(sandbox ? { sandbox } : {}) }, status };
-  });
-  return changed ? { ...tree, sections } : tree;
 }
 
 export interface Tree {
@@ -1124,21 +1062,4 @@ export function search(state: ChatState, query: string, options: { topic?: strin
 
 export function displayName(state: ChatState, topic?: string): string {
   return (topic && state.topics[topic]?.title) || "Vendetta";
-}
-
-/**
- * A project's chats as Simple mode lists them: no teams, every chat on its
- * own, newest activity first, whether its agent runs or not. `shown` holds
- * every chat that works or needs the owner, then the newest others up to
- * `limit`; `hidden` the rest, for "Show N more".
- */
-export function simpleChats(state: ChatState, section: TreeSection): { shown: Topic[]; hidden: Topic[] } {
-  // Each chat by one index, though listed beneath several managers, so it shows once.
-  const rows = section.rows.filter((row) => !row.topic.master);
-  const topics = [...new Map(rows.map((row) => [row.topic.id, row.topic])).values()];
-  const index = new Map(topics.map((t, i) => [t.id, i]));
-  const flat = Uint32Array.from(rows.flatMap((row) => [index.get(row.topic.id)!, row.depth]));
-  const read = JSON.parse(kit.treeSimple(flat, Float64Array.from(topics.map((t) => activity(state, t))), topics.map((t) => t.state), false)) as { chats: number[]; shown: boolean[] };
-  const chats = read.chats.map((i) => topics[i]);
-  return { shown: chats.filter((_, i) => read.shown[i]), hidden: chats.filter((_, i) => !read.shown[i]) };
 }

@@ -12,7 +12,7 @@ import { COUNTED_STATES } from "../kit/projects";
 import { testMs } from "../model/words";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
-import { type ReceivedShare, groupTitle } from "../kit/sharing";
+import { groupTitle } from "../kit/sharing";
 import { store, useApp } from "../model/store";
 import { holdFor } from "./press";
 import { finePointer } from "./viewport";
@@ -108,8 +108,7 @@ function TeamGlyph({ size }: { size: number }) {
  * with the state in a corner.
  */
 export function Avatar({ name, state, master, size = 40, dim, avatar, team, topic }: { name: string; state?: AgentState; master?: boolean; size?: number; dim?: boolean; avatar?: ChatAvatar; team?: boolean; topic?: string }) {
-  const simple = useApp((s) => s.simple);
-  const badge = team && !simple;
+  const badge = team;
   const emoji = avatar && "emoji" in avatar ? avatar.emoji : undefined;
   const fallback = master ? <Crown size={size * 0.44} strokeWidth={1.75} /> : <span style={{ fontSize: size * 0.36 }}>{initials(name)}</span>;
   return (
@@ -183,12 +182,8 @@ export function EphemeralMark({ className }: { className?: string }) {
   );
 }
 
-/** What a chat waiting to reload for new tools says: plain words in Simple, when it happens in Advanced. */
-export function reloadWords(simple: boolean): { label: string; title: string } {
-  return simple
-    ? { label: "Updating tools", title: "Updating tools: new tools arrive once it finishes what it is doing" }
-    : { label: "Updating tools when idle", title: "Updating tools when idle: its session reloads for the new tools it was given" };
-}
+/** What a chat waiting to reload for new tools says. */
+export const RELOAD_WORDS = { label: "Updating tools when idle", title: "Updating tools when idle: its session reloads for the new tools it was given" };
 
 /** How long a member's reference names its manager; shorter when it names two. */
 const MEMBER_REFERENCE = 18;
@@ -233,7 +228,7 @@ export function MemberTag({ tags, also = false, opens = false, member, className
   };
   const editable = useApp((s) => {
     const t = member ? s.state.topics[member] : undefined;
-    return !!t && !t.master && !t.declared && !t.shared && !s.simple;
+    return !!t && !t.master && !t.declared && !t.shared;
   });
   const content = (
     <>
@@ -287,11 +282,9 @@ export function MemberTag({ tags, also = false, opens = false, member, className
  * tag: its avatar's team badge marks it.
  */
 export function TeamTags({ topic, under, opens = false, className }: { topic?: string; under?: string; opens?: boolean; className?: string }) {
-  const simple = useApp((s) => s.simple);
   // As one string, so the selector's value stays the same between renders.
   const leads = useApp((s) => memberTags(s.state, topic, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
-  // Simple mode has no teams to show.
-  if (simple || !leads) return null;
+  if (!leads) return null;
   const tags = leads.split("\n").map((line) => line.split("\t") as [string, string]);
   return <MemberTagOf tags={tags} also={!!under} opens={opens} member={topic} className={className} />;
 }
@@ -406,10 +399,8 @@ export function DeclaredMark({ declared, state, reason, className }: { declared?
 
 /** When auto-delete removes a stopped conversation, where its state shows; nothing for one it keeps. */
 export function DeletesIn({ deletesMs, className }: { deletesMs?: number; className?: string }) {
-  const simple = useApp((s) => s.simple);
   const text = deletesIn(deletesMs);
-  // Simple mode leaves auto-delete's countdown to Advanced.
-  if (!text || simple) return null;
+  if (!text) return null;
   return (
     <span className={cx("deletes-in", className)} title={`Vendetta deletes this conversation ${new Date(deletesMs!).toLocaleString()}; its files stay. Keep it to stop that.`}>
       {text}
@@ -867,25 +858,23 @@ export const mod = isMac ? "⌘" : "Ctrl";
 // MARK: Colour: projects' colours and managers' own (COLOR-DECISIONS.md)
 
 const noColors = new Map<string, number>();
-const colorsOf = new WeakMap<object, { received?: readonly ReceivedShare[]; map: Map<string, number> }>();
+const colorsOf = new WeakMap<object, Map<string, number>>();
 
-/** Each project's colour index, by the name the lists give it, a shared project's included. */
+/** Each of one's own projects' colour index, by the name the lists give it. */
 export function useBoardColors(): Map<string, number> {
   return useApp((s) => {
     const colors = s.projectColors;
     if (!colors) return noColors;
-    const received = s.state.shares?.received;
     let held = colorsOf.get(colors);
-    if (!held || held.received !== received) colorsOf.set(colors, (held = { received, map: colorsByProject(colors, received) }));
-    return held.map;
+    if (!held) colorsOf.set(colors, (held = colorsByProject(colors)));
+    return held;
   });
 }
 
-/** What `canvas_color` names for a project's group: its own name, or a shared one's name and sharer's person; none while that is unknown. */
+/** What `canvas_color` names for a project's group: one's own project by its name; none for a shared one. */
 export function useColorTarget(group?: { id: string; name: string; sharedBy?: string }, title?: string): { project: string; person?: string } | undefined {
-  const share = useApp((s) => (group?.sharedBy ? s.state.shares?.received.find((r) => r.group === group.id) : undefined));
-  if (!group?.sharedBy) return { project: group?.name ?? title ?? "" };
-  return share ? { project: share.project, person: share.person } : undefined;
+  if (group?.sharedBy) return undefined;
+  return { project: group?.name ?? title ?? "" };
 }
 
 /** Whether the theme shows dark, following the system unless Settings pick one. */
@@ -1216,12 +1205,11 @@ function RowStatusMark({
   className?: string;
   children: ReactNode;
 }) {
-  const simple = useApp((s) => s.simple);
   const effectiveState = state ?? "exited";
   const tone = error ? "alarm" : stateTone[effectiveState];
   const label = error ? "Failed" : stateLabel[effectiveState];
   const showRing = !!state || !!error;
-  const showHarness = !!(provider && !simple);
+  const showHarness = !!provider;
   return (
     <span className={cx("q-mark", "chat-mark", dim && "is-dim", muted && "is-muted", showRing && `tone-${tone}`, className)}>
       <span className="q-mark__circle" aria-hidden>

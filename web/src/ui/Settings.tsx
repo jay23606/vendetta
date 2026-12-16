@@ -1,15 +1,10 @@
 // Settings and pairing.
-import { Bell, BellOff, BellRing, Brain, Check, ChevronRight, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, SlidersHorizontal, Sun, UnfoldVertical, Unlink, Volume2 } from "lucide-react";
+import { Bell, BellOff, BellRing, Brain, Check, Layers, Link2, ListTree, Palette, Monitor, Moon, Paintbrush, RotateCw, Server, Sun, UnfoldVertical, Unlink, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ALERT_SOUNDS, alertLabel } from "../kit/alerts";
 import { type PairingLink, enteredPairing, parsePairingLink, sameOriginServer } from "../kit/support";
 import { PROJECT_LIMITS, store, useApp } from "../model/store";
-import { WorkersPanel } from "./Workers";
 import { Button, type Confirmation, ConfirmDialog, Logo, RuledRow, RuledTable, SectionLabel, Segmented, Spinner, Switch, cx } from "./common";
-import { ConnectionsPanel } from "./Connections";
-import { HomeScreenPanel } from "./HomePins";
-import { UiIcon } from "./plugin/icons";
-import { runContribution, useSlot } from "./plugin/slots";
 import { ShortcutsPanel } from "./shortcuts";
 
 function deviceName(): string {
@@ -142,66 +137,11 @@ function AccentPicker() {
   );
 }
 
-/**
- * The `settings` slot (docs/dev/plugin-ui-settings.md), after the app's own
- * entries as on iOS: a row per contribution, by order, opening its page, with
- * its badge, the count of what waits for the owner there, and "from PLUGIN"
- * when another plugin than the worker's own offers it.
- */
-function PluginSettings() {
-  // The admin's Secrets live on Sharing.
-  const admin = useApp((s) => !!s.state.admin);
-  const slot = useSlot("settings").filter((c) => !(admin && c.plugin === "vendetta" && c.id === "secrets"));
-  if (!slot.length) return null;
-  return (
-    <section className="panel panel--slot" aria-label="More settings">
-      {slot.map((c) => (
-        <div key={`${c.plugin}/${c.id}`} className="setting" data-testid={`settings-ui-${c.plugin}-${c.id}`}>
-          <UiIcon icon={c.icon} size={18} />
-          <div className="setting__text">
-            <strong>{c.label}</strong>
-            {/* Only the worker's own pages go unnamed: another plugin's row says whose it is. */}
-            {c.plugin !== "vendetta" && <span className="small muted">from {c.plugin}</span>}
-          </div>
-          {!!c.badge && (
-            <span className="setting__count num" aria-label={`${c.badge} waiting`}>
-              {c.badge > 99 ? "99+" : c.badge}
-            </span>
-          )}
-          <Button size="sm" label={`Open ${c.label}`} onClick={() => runContribution(c)}>
-            Open
-          </Button>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/** Fleet: the hosts this fleet's workers made as VMs, the admin's only. */
-function FleetPanel() {
-  // Counted once Hosts has read them; Settings asks no worker by itself.
-  const count = useApp((s) => (s.hostWorkers.length ? s.hostWorkers.reduce((n, w) => n + w.hosts.length, 0) : undefined));
-  return (
-    <section className="panel" aria-label="Fleet">
-      <SectionLabel title="Fleet" />
-      <a className="setting setting--link" href="#/hosts" id="settings-hosts">
-        <Server size={18} aria-hidden />
-        <span className="setting__text">
-          <strong>Hosts</strong>
-          <span className="small muted">VMs and micro VMs your workers made.</span>
-        </span>
-        {count !== undefined && <span className="mono small muted">{count}</span>}
-        <ChevronRight size={15} aria-hidden className="muted" />
-      </a>
-    </section>
-  );
-}
-
-export function Settings({ section }: { section?: "connections" | "shortcuts" }) {
-  // `#/connections` and `#/shortcuts` open here, at that panel, as iOS opens their screens.
+export function Settings({ section }: { section?: "shortcuts" }) {
+  // `#/shortcuts` opens here, at that panel, as iOS opens its screen.
   useEffect(() => {
     if (!section) return;
-    const label = section === "connections" ? "Connections" : "Shortcuts";
+    const label = "Shortcuts";
     let tries = 0;
     const find = () => {
       const panel = document.querySelector<HTMLElement>(`.settings section[aria-label="${label}"]`);
@@ -226,8 +166,6 @@ export function Settings({ section }: { section?: "connections" | "shortcuts" })
   const alertSounds = useApp((s) => s.alertSounds);
   const matchProjects = useApp((s) => s.matchProjects);
   const narration = useApp((s) => s.state.narration);
-  const simple = useApp((s) => s.simple);
-  const admin = useApp((s) => !!s.state.admin);
   const [confirm, setConfirm] = useState<Confirmation>();
   const [permission, setPermission] = useState(() => ("Notification" in window ? Notification.permission : "unsupported"));
   const host = server ? new URL(server.replace(/^ws/, "http")).host : "Not paired";
@@ -240,18 +178,6 @@ export function Settings({ section }: { section?: "connections" | "shortcuts" })
       </header>
       <div className="screen__body">
         <div className="settings">
-          {/* First, so a device can be switched at once: every device starts in Simple. */}
-          <section className="panel">
-            <SectionLabel title="Mode" />
-            <div className="setting">
-              <SlidersHorizontal size={18} aria-hidden />
-              <div className="setting__text">
-                <strong>Advanced</strong>
-                <span className="small muted">Models, managers, history, the overview, tasks, and schedules. Off, the app keeps to your chats by project.</span>
-              </div>
-              <Switch checked={!simple} label="Advanced" onChange={(on) => store.setSimple(!on)} />
-            </div>
-          </section>
           <section className="panel">
             <SectionLabel title="Connection" />
             <div className="setting">
@@ -276,11 +202,6 @@ export function Settings({ section }: { section?: "connections" | "shortcuts" })
               </div>
             )}
           </section>
-          <WorkersPanel />
-          {admin && <FleetPanel />}
-          <ConnectionsPanel />
-          <PluginSettings />
-          <HomeScreenPanel />
           <section className="panel">
             <SectionLabel title="Appearance" />
             <div className="setting">
@@ -311,7 +232,6 @@ export function Settings({ section }: { section?: "connections" | "shortcuts" })
               <Switch checked={matchProjects} label="Match project colors" onChange={(on) => store.setMatchProjects(on)} />
             </div>
           </section>
-          {!simple && (
           <section className="panel">
               <SectionLabel title="Chats" />
               <div className="setting">
@@ -353,7 +273,6 @@ export function Settings({ section }: { section?: "connections" | "shortcuts" })
                 <Switch checked={showToolCalls} label="Show tool calls" onChange={(on) => store.setShowToolCalls(on)} />
               </div>
             </section>
-          )}
           <section className="panel">
             <SectionLabel title="Notifications" />
             <div className="setting">
@@ -440,12 +359,10 @@ export function Settings({ section }: { section?: "connections" | "shortcuts" })
               )}
             </div>
           </section>
-          {!simple && (
           <section className="panel">
-              <SectionLabel title="Listening" />
-              <p className="muted small">{narration ? "Replies are read with the server’s voice, and cached in this browser so a replay is instant." : "The server has no voice service, so the browser’s own voice reads replies."}</p>
-            </section>
-          )}
+            <SectionLabel title="Listening" />
+            <p className="muted small">{narration ? "Replies are read with the server’s voice, and cached in this browser so a replay is instant." : "The server has no voice service, so the browser’s own voice reads replies."}</p>
+          </section>
           <section className="panel">
             <SectionLabel title="This browser" />
             <div className="setting">

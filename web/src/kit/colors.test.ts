@@ -30,15 +30,11 @@ describe("a manager's colour", () => {
 
 describe("what the lists colour from", () => {
   const read = (colors: unknown) => parseColors({ colors });
-  test("every kept colour, a project with no live agent's too; a shared one's only with its share", () => {
+  test("every kept colour of one's own, a project with no live agent's too", () => {
     const kept = read([{ project: "atlas", color: 7 }, { project: "ended", color: 2 }, { project: "theirs", person: "ana", color: 9 }, { project: "bad", color: 12 }, { project: "half", color: 1.5 }, { color: 3 }]);
     expect(colorsByProject(kept)).toEqual(new Map([["atlas", 7], ["ended", 2]]));
     expect(colorsByProject(undefined).size).toBe(0);
     expect(colorsByProject(read(undefined)).size).toBe(0);
-    // With the shares that name its person, a shared project's colour is under the name the lists give it.
-    const received = [{ id: "r1", project: "theirs", group: "g9", by: "Ana", person: "ana", state: "linked" as const }];
-    expect(colorsByProject(kept, received).get("theirs · Ana")).toBe(9);
-    expect(colorsByProject(recolored(kept, "theirs", 3, "ana"), received).get("theirs · Ana")).toBe(3);
   });
   test("a recolour shows at once, and the manager moves off it", () => {
     const colors = read([{ project: "atlas", color: 7 }]);

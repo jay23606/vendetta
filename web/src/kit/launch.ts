@@ -1,5 +1,5 @@
 // What a new agent starts with: its provider's model and effort, and the project it starts in.
-import type { Topic } from "./models";
+import type { ProjectGroup, Topic } from "./models";
 import { createArgs } from "./places";
 import type { ProjectSession } from "./support";
 import type * as Wire from "./wire";
@@ -298,29 +298,26 @@ export function rankProjects<P extends ProjectSession>(projects: readonly P[], q
   return tiers.flat();
 }
 
-/**
- * The projects a new agent can start in: Chats first, then the server's, then
- * the person's own sandbox projects it does not list yet, as a fresh
- * Vendetta has none of the first until an agent starts in one. One being made
- * is not ready to.
- */
-export function launchProjects(
-  all: readonly ProjectSession[],
-  sandboxes: readonly Wire.SandboxProject[],
-  received: readonly Wire.ReceivedShare[] = [],
-  jobs: readonly Wire.Job[] = [],
-): LaunchProject[] {
+/** The projects a new agent can start in: Chats first, then the server's, then those others share. */
+export function launchProjects(all: readonly ProjectSession[], shared: readonly SharedProject[] = []): LaunchProject[] {
   // Chats is offered once, as its record: each chat there gets a new folder the worker makes.
   const chats: LaunchProject = { ...(all.find((p) => p.chats) ?? CHATS_PROJECT), chats: true };
   const projects = all.filter((p) => !p.chats && p.name !== CHATS);
-  const listed = new Set(projects.map((p) => p.name));
-  // A create job that is done made it, though the list a moment behind still says absent.
-  const made = (name: string) => jobs.find((j) => j.kind === "project_create" && !j.person && j.target === name)?.state === "done";
-  const ready = sandboxes.filter((c) => (c.state !== "absent" || made(c.name)) && c.repo && !listed.has(c.name) && c.name !== CHATS);
-  // Projects others share with this person, agents or not, while their Vendetta is linked:
-  // an agent there starts at the sharer's, named by the project's group here.
-  const shared = received.filter((r): r is Wire.ReceivedShare & { group: string } => !!r.group && r.state === "linked");
-  return [chats, ...projects, ...ready.map((c) => ({ name: c.name, cwd: c.repo })), ...shared.map((r) => ({ name: r.project, cwd: "", group: r.group, by: r.by }))];
+  // An agent in a project another person shares starts at the sharer's, named by the project's group here.
+  return [chats, ...projects, ...shared.map((g) => ({ name: g.name, cwd: "", group: g.id, by: g.sharedBy }))];
+}
+
+/** A project another person shares whose Vendetta is linked, as its group names it. */
+export interface SharedProject {
+  id: string;
+  name: string;
+  sharedBy: string;
+}
+
+/** The projects others share with this person while their Vendetta is linked, as its chats last said. */
+export function sharedProjects(groups: Readonly<Record<string, ProjectGroup>>, topics: Readonly<Record<string, Topic>>): SharedProject[] {
+  const linked = new Set(Object.values(topics).flatMap((t) => (t.group && t.shared?.state === "linked" ? [t.group] : [])));
+  return Object.values(groups).flatMap((g) => (g.sharedBy && linked.has(g.id) ? [{ id: g.id, name: g.name, sharedBy: g.sharedBy }] : []));
 }
 
 /** Chats as a new agent's project: no folder of its own to name. */

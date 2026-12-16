@@ -191,13 +191,12 @@ describe("Chats", () => {
     root_read: "0",
     queues: [],
   });
-  const sandbox = (name: string): Wire.SandboxProject => ({ name, state: "running", repo: `/home/nora/projects/${name}`, origin: "new", image_current: true, memory: "4g", agents: 1 });
   const titles = (tree: chat.Tree) => tree.sections.map((s) => s.title);
 
   const pinebox: [string, string][] = [["project:pinebox", "pinebox"]];
 
   it("is listed right below the Master with only the Master in it, the Master never a row of it", () => {
-    const home = chat.withSandboxes(listed(state, { empty: pinebox }), state, [sandbox("pinebox")]);
+    const home = listed(state, { empty: pinebox });
     expect(home.master?.id).toBe("tm");
     expect(titles(home)).toEqual(["Chats", "shop", "pinebox"]);
     expect(home.sections[0].id).toBe("g-chats");

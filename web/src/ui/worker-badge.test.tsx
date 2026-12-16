@@ -35,7 +35,7 @@ test("on a fleet every chat names where it runs, search finds it by that, and sa
   const here = on("Product photos")!;
   expect(here).toBeTruthy();
   // Folding one leaves the other open, after a reload too.
-  await user.click(within(here).getByRole("button", { name: /^acme-art\.shop/, expanded: true }));
+  await user.click(within(here).getByRole("button", { name: "Hide acme-art.shop's agents", expanded: true }));
   await waitFor(() => expect(rows("Product photos")).toHaveLength(0));
   expect(rows("Checkout copy").length).toBeGreaterThan(0);
   await reloadApp();

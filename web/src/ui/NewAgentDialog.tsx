@@ -1,16 +1,15 @@
 // The new agent and new manager dialog: project and its place, provider, model and effort, and a manager's team.
 import { isManager } from "../kit/teams";
-import { Check, ChevronDown, Folder, Plus, Search, X } from "lucide-react";
+import { Check, ChevronDown, Folder, Search, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type Choice, type LaunchProject, choiceArgs, launchableProviders, sandboxOnlyWords, sandboxProvider, sandboxProviders, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, CHATS_NOTE, modelProblem, providerChoices, rankProjects, shortPath, teamArg } from "../kit/launch";
+import { type Choice, type LaunchProject, choiceArgs, launchableProviders, sandboxOnlyWords, sandboxProvider, sandboxProviders, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_NOTE, modelProblem, providerChoices, rankProjects, shortPath, teamArg } from "../kit/launch";
 import { CHATS } from "../kit/constants";
 import { readLocal, writeLocal } from "../model/storage";
 import { store, useApp } from "../model/store";
 import { Avatar, Button, Dialog, Empty, ProviderIcon, Segmented, TeamTags, Spinner, cx, providerName } from "./common";
 import { finePointer } from "./viewport";
 import { ChoicePicker, teamDefaults } from "./TeamChoices";
-import { SandboxDialog } from "./Sharing";
 import { highlight } from "./TopicRow";
 import { PlaceLine, PlacePicker } from "./Places";
 import { HOST, offersPlaces, shownPlace, startsThere } from "../kit/places";
@@ -44,16 +43,12 @@ function liveIn(state: chat.ChatState): Map<string, number> {
  */
 export function NewAgentDialog({ project, members: chosen, manager = false, onClose }: { project?: string; members?: string[]; manager?: boolean; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
-  const sandboxes = useApp((s) => s.sandboxes[""]);
-  const received = useApp((s) => s.state.shares?.received);
-  const jobs = useApp((s) => s.state.jobs);
+  const groups = useApp((s) => s.state.groups);
+  const topics = useApp((s) => s.state.topics);
   const admin = useApp((s) => s.state.admin);
-  const projects = useMemo(
-    () => (listed || sandboxes?.length || received?.some((r) => r.group) ? launchProjects(listed ?? [], sandboxes ?? [], manager ? [] : (received ?? []), jobs) : undefined),
-    [listed, sandboxes, received, manager, jobs],
-  );
-  /** A project made here, then offered with the others. */
-  const [making, setMaking] = useState(false);
+  // A manager starts in one's own projects only.
+  const shared = useMemo(() => (manager ? [] : sharedProjects(groups, topics)), [manager, groups, topics]);
+  const projects = useMemo(() => (listed || shared.length ? launchProjects(listed ?? [], shared) : undefined), [listed, shared]);
   const projectsError = useApp((s) => s.projectsError);
   const projectsLoading = useApp((s) => s.projectsLoading);
   const options = useApp((s) => s.launchOptions);
@@ -62,10 +57,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const live = useApp((s) => s.state);
   const [members, setMembers] = useState<string[]>(() => chosen ?? []);
   const [kind, setKind] = useState<AgentKind>(manager || members.length ? "manager" : "agent");
-  // Simple mode: a project and a first message, no type, provider, model, or effort.
-  const simple = useApp((s) => s.simple) && !manager && !members.length;
-  /** What the new agent is asked first, sent once it takes input. */
-  const [firstMessage, setFirstMessage] = useState("");
   // A team's manager starts where its first agent runs, unless a project was named.
   const [query, setQuery] = useState("");
   /** Opened from a project, the dialog offers it alone until asked for others. */
@@ -92,7 +83,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const projectField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     store.refreshProjects();
-    void store.refreshSandboxes();
     // After the dialog opens, which focuses its first control. On a touch screen the
     // keyboard would cover the choices, so the field waits for a tap, as on iOS.
     if (finePointer()) projectField.current?.focus();
@@ -124,13 +114,12 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   const managing = kind === "manager";
   const chosenProject = projects?.find((p) => p.name === place);
   // A project is chosen for a manager, for an agent whose project was named, and once one that asks where is.
-  const picking = managing || simple || project !== undefined || (!!chosenProject && offersPlaces(chosenProject));
+  const picking = managing || project !== undefined || (!!chosenProject && offersPlaces(chosenProject));
   // Another project starts on its own default.
   useEffect(() => setPlacePick(undefined), [place]);
   // Where it starts: Chats, a shared project, and one with no record list no places.
   const startsOn = shownPlace(chosenProject, placePick);
   const placeRefuses = !!startsOn && !startsThere(startsOn, !!chosenProject?.chats);
-  const simpleChosen = simple ? chosenProject : undefined;
   const lone = !others && !searching && found.length === 1 && found[0].name === project;
   const projectLabel = managing
     ? `Project · ${chosenProject?.name ?? "choose one"}`
@@ -173,18 +162,15 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
   // A place that denies the chosen harness moves the pick to one it allows; a model of another login is dropped.
   const harnessDenied = useAllowedPick({ options, harnesses, place: placeKey, provider, active: !inSandbox, changeProvider: (p) => changeProvider(p, false), offered, choices, login, model: choice.model, clearModel: () => setChoice({ ...choice, model: "" }) });
   // What the place refuses, harnesses first, then the chosen harness's logins; none in a sandbox project.
-  const notes = simple || inSandbox ? [] : placementNotes(options, placeKey, provider, providerName);
+  const notes = inSandbox ? [] : placementNotes(options, placeKey, provider, providerName);
   /** Enter in a typed model's field moves on to the project. */
   const toProject = () => projectField.current?.focus();
   const start = async (p: LaunchProject) => {
     if (problem) return;
     setStarting(launchKey(p));
     // A sandbox's agent is one sandboxes run: the server's default may be another its image lacks.
-    // Simple mode leaves the provider and its model and effort to the server, but in a sandbox.
     const where = launchWhere(p, p === chosenProject ? placePick : undefined);
-    const launch = simple
-      ? { ...where, provider: sandboxOnly(p) ? inSandboxProvider() : undefined, prompt: firstMessage }
-      : { ...where, provider: sandboxOnly(p) ? inSandboxProvider() : provider || undefined, ...choiceArgs(choice), ...(sandboxOnly(p) ? {} : loginArg) };
+    const launch = { ...where, provider: sandboxOnly(p) ? inSandboxProvider() : provider || undefined, ...choiceArgs(choice), ...(sandboxOnly(p) ? {} : loginArg) };
     const outcome = managing ? await store.createAgent({ ...launch, manager: true, members, task: request, team: teamArg(choices?.provider, teamPick) }) : await store.createAgent(launch);
     setStarting(null);
     if (outcome.kind === "failed") return;
@@ -193,7 +179,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
     if (outcome.kind === "done") onClose();
   };
   // A tap starts an agent at once only where there is no place to choose.
-  const pick = (p: LaunchProject) => (managing || simple || offersPlaces(p) ? setPlace(p.name) : void start(p));
+  const pick = (p: LaunchProject) => (managing || offersPlaces(p) ? setPlace(p.name) : void start(p));
   const findKeys = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -215,12 +201,11 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
         picking && (
           <>
             {managing && starting !== null && <span className="muted small dialog__note">It reads its brief before Vendetta answers.</span>}
-            {simple && starting !== null && firstMessage.trim() && <span className="muted small dialog__note">It gets your message once it is ready.</span>}
             <Button onClick={onClose}>{starting !== null ? "Close" : "Cancel"}</Button>
             <Button
               variant="primary"
               busy={starting !== null}
-              disabled={!chosenProject || (!simple && (!!problem || harnessDenied)) || starting !== null || placeRefuses}
+              disabled={!chosenProject || !!problem || harnessDenied || starting !== null || placeRefuses}
               label={!managing && chosenProject ? `Start the agent in ${chosenProject.name}` : undefined}
               onClick={() => chosenProject && start(chosenProject)}
             >
@@ -230,7 +215,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
         )
       }
     >
-      {!simple && (
       <div className="launch-choices">
         {!members.length && (
           <>
@@ -349,23 +333,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
           </>
         )}
       </div>
-      )}
-      {simpleChosen ? (
-        // Simple, in two steps: the project, then what to say to the agent there.
-        <div className="field">
-          <span className="field__label">Project</span>
-          <div className="project-option is-chosen chosen-project">
-            <Folder size={16} aria-hidden />
-            <span className="project-option__text">
-              <span className="project-option__name">{simpleChosen.name}</span>
-            </span>
-            <button type="button" className="link-button" disabled={starting !== null} onClick={() => setPlace(undefined)}>
-              Change
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
       <label className="field">
         <span className="field__label">{projectLabel}</span>
         <span className="search">
@@ -399,16 +366,9 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
               <Spinner label="Loading projects" />
             </div>
           ))}
-        {!projects && projectsError && !projectsLoading && (
-          <button type="button" className="project-picker__more" onClick={() => setMaking(true)}>
-            <Plus size={15} aria-hidden /> New project…
-          </button>
-        )}
         {projects && !shown.length && searching && <p className="muted project-picker__none">No project matches “{query.trim()}”.</p>}
         {projects && !projects.length && !searching && (
-          <Empty title="No projects yet" action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setMaking(true)}>New project</Button>}>
-            An agent starts in a project. Make one: empty, cloned from a URL, or one of your folders.
-          </Empty>
+          <Empty title="No projects yet">An agent starts in a project.</Empty>
         )}
         {shown.map((p, i) => {
           const isPlace = (managing || offersPlaces(p)) && place === p.name;
@@ -430,13 +390,13 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
               <Folder size={16} aria-hidden />
               <span className="project-option__text">
                 <span className="project-option__name">{highlight(p.name, query)}</span>
-                {p.chats ? <span className="muted small">{CHATS_NOTE}</span> : p.by ? <span className="muted small">Shared by {p.by}</span> : (!simple || projects!.filter((o) => o.name === p.name).length > 1) && <span className="mono muted">{highlight(shortPath(p.cwd), query)}</span>}
+                {p.chats ? <span className="muted small">{CHATS_NOTE}</span> : p.by ? <span className="muted small">Shared by {p.by}</span> : <span className="mono muted">{highlight(shortPath(p.cwd), query)}</span>}
               </span>
               {!!running && <span className="project-option__live muted small num">{running} live</span>}
               {!runs(p) && <span className="project-option__live muted small">{sandboxOnlyWords(harnesses)}</span>}
-              {!managing && !simple && starting === launchKey(p) ? (
+              {!managing && starting === launchKey(p) ? (
                 <Spinner label={`Starting an agent in ${p.name}`} />
-              ) : !managing && !simple && p.name === project && !offersPlaces(p) ? (
+              ) : !managing && p.name === project && !offersPlaces(p) ? (
                 <span className="project-option__start">Start</span>
               ) : picking && place === p.name ? (
                 <Check size={16} className="project-option__check" aria-hidden />
@@ -455,14 +415,6 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
           <ChevronDown size={15} aria-hidden /> Show all {found.length} projects
         </button>
       )}
-      {/* The list ends with a way to make the project wanted. */}
-      {!managing && projects && projects.length > 0 && (
-        <button type="button" className="project-picker__more" disabled={starting !== null} onClick={() => setMaking(true)}>
-          <Plus size={15} aria-hidden /> New project…
-        </button>
-      )}
-        </>
-      )}
       {startsOn && chosenProject && picking && (
         <div className="field">
           <span className="field__label">Place</span>
@@ -479,36 +431,7 @@ export function NewAgentDialog({ project, members: chosen, manager = false, onCl
       {pickingPlace && chosenProject && startsOn && (
         <PlacePicker project={chosenProject} chosen={startsOn.place} onPick={(picked) => setPlacePick(picked === chosenProject.defaultPlace ? undefined : picked)} onClose={() => setPickingPlace(false)} />
       )}
-      {making && (
-        <SandboxDialog
-          onClose={() => {
-            setMaking(false);
-            store.refreshProjects();
-            void store.refreshSandboxes();
-          }}
-        />
-      )}
-      {simpleChosen && (
-        <label className="field">
-          <span className="field__label">First message</span>
-          <textarea
-            autoFocus
-            value={firstMessage}
-            onChange={(e) => setFirstMessage(e.target.value)}
-            rows={3}
-            placeholder="What should it do? (optional)"
-            aria-label="First message"
-            disabled={starting !== null}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && chosenProject && starting === null) {
-                e.preventDefault();
-                void start(chosenProject);
-              }
-            }}
-          />
-        </label>
-      )}
-      {!simple && <p className="muted small">{launchNote(placeKind, managing)}</p>}
+      <p className="muted small">{launchNote(placeKind, managing)}</p>
     </Dialog>
   );
 }

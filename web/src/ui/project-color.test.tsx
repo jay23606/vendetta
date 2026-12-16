@@ -1,7 +1,7 @@
 // A project's Color from the chat list's project menu and the project page, at phone width:
 // any project, one with no live agent too, and everything in its colour follows at once.
-import { describe, expect, test } from "vitest";
-import { agentsSent, all, go, mock, openApp, poll, reloadApp, screen, waitFor } from "../test/app";
+import { expect, test } from "vitest";
+import { agentsSent, all, go, openApp, poll, reloadApp, screen, waitFor } from "../test/app";
 
 const PHONE = { width: 390, height: 844 };
 type User = Awaited<ReturnType<typeof openApp>>["user"];
@@ -74,24 +74,4 @@ test("a team's manager colour moves off its project's new colour", async () => {
     go("#/");
     await waitFor(() => expect(context()).toBeNull());
   }
-});
-
-describe("shared", () => {
-  test("a project another person shares takes a colour named with their person, its own same-named one untouched", async () => {
-    const picks = agentsSent("canvas_color");
-    const { user } = await openApp("#/", { ...PHONE, before: () => mock("/sharing?on") });
-    const title = "recipes · Ana";
-    const before = await waitFor(() => bar(title));
-    await listColor(user, title);
-    await user.click(await waitFor(() => swatch("Violet")));
-    await poll(() => picks.length, (n) => expect(n).toBe(1));
-    expect(picks[0]).toEqual({ project: "recipes", color: 8, person: "ana" });
-    await waitFor(() => expect(bar(title)).not.toBe(before));
-
-    // Its page offers it too, the new one checked.
-    go(`#/project/${encodeURIComponent(title)}`);
-    await waitFor(() => expect(context()).not.toBeNull());
-    await user.click(await screen.findByRole("button", { name: "Color" }));
-    await waitFor(() => expect(swatch("Violet")).toHaveAttribute("aria-checked", "true"));
-  });
 });

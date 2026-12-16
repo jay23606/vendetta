@@ -1,39 +1,7 @@
 import { describe, expect, test } from "vitest";
 import * as chat from "./chatState";
 import { originLabel, parseRefusal } from "./models";
-import * as kit from "./rust";
-import {
-  allows,
-  jobTitle,
-  sandboxError,
-  peopleJobs,
-  type Job,
-  canShare,
-  cloneName,
-  groupTitle,
-  inputBlocked,
-  jobSteps,
-  parseSandboxHosts,
-  parseSandboxProjects,
-  shownSandboxState,
-  parseJobs,
-  parsePeople,
-  parsePlan,
-  parseShared,
-  parseShares,
-  sharedWith,
-  shareable,
-  validDisplayName,
-  validPersonName,
-  sandboxName,
-  folderName,
-  until,
-  tokens,
-  endedShares,
-  endedText,
-  repeatsEnded,
-  plainJobFailure,
-} from "./sharing";
+import { allows, groupTitle, inputBlocked, parseShared, sharedWith } from "./sharing";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 import { served } from "../test/served";
@@ -74,14 +42,6 @@ describe("shared chats", () => {
     expect(inputBlocked({ ...shared, state: "unreachable" })).toBe("Georgi's Vendetta is not reachable. What shows is the last it sent.");
     expect(inputBlocked(shared)).toBeUndefined();
     expect(inputBlocked(undefined)).toBeUndefined();
-  });
-
-  test("only one's own sandbox projects can be shared", () => {
-    const sandbox = { name: "groceries", state: "running" } as const;
-    expect(canShare({ sandbox })).toBe(true);
-    expect(canShare({})).toBe(false);
-    expect(canShare({ sandbox, shared })).toBe(false);
-    expect(canShare({ sandbox, sharedBy: "Georgi" })).toBe(false);
   });
 
   test("a given chat's header names who has its project", () => {
@@ -128,210 +88,16 @@ describe("groups", () => {
 });
 
 describe("events", () => {
-  test("people, shares, and jobs events replace their lists; the admin feature is kept", () => {
-    let state = chat.emptyState();
-    [state] = chat.apply(state, { type: "welcome", epoch: "e", seq: 0, device: "d", features: { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900, admin: true } });
+  test("the admin feature is kept", () => {
+    const [state] = chat.apply(chat.emptyState(), { type: "welcome", epoch: "e", seq: 0, device: "d", features: { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900, admin: true } });
     expect(state.admin).toBe(true);
-    [state] = chat.apply(state, { type: "people", seq: 1, people: [{ name: "ana", display_name: "Ana", admin: false, me: false, state: "linked" }, { name: "georgi", display_name: "Georgi", admin: true, me: true, state: "linked" }] });
-    expect(shareable(state.people!).map((p) => p.name)).toEqual(["ana"]);
-    [state] = chat.apply(state, { type: "shares", seq: 2, given: [{ id: "s1", project: "groceries", person: "ana", name: "Ana", created_ms: 5 }], received: [] });
-    expect(state.shares?.given[0].name).toBe("Ana");
-    [state] = chat.apply(state, { type: "jobs", seq: 3, jobs: [{ id: "j1", kind: "project_create", person: "georgi", target: "groceries", step: "image", steps: ["config", "image", "create"], state: "running", started_ms: 1 }] });
-    expect(state.jobs?.[0].step).toBe("image");
   });
 
-  test("a job on the admin's own sandbox before its first step reads as starting, every step waiting", () => {
-    let state = chat.emptyState();
-    [state] = chat.apply(state, { type: "jobs", seq: 1, jobs: [{ id: "j1", kind: "people_add", person: null, target: "mira", step: null, steps: ["user", "home"], state: "running", started_ms: 1 }] as never });
-    const [job] = state.jobs!;
-    expect(job.person).toBeUndefined();
-    expect(job.step).toBeUndefined();
-    expect(job.step_label).toBe("Starting");
-    expect(jobSteps(job).map((s) => s.state)).toEqual(["waiting", "waiting"]);
-  });
-
-  test("a shared chat that goes is only a chat going: a share's end is the shares list's to say", () => {
+  test("a shared chat that goes is only a chat going: its project's share is unchanged", () => {
     let state = chat.emptyState();
     [state] = chat.apply(state, { type: "topic", seq: 1, topic: topic({ id: "s", title: "shopper", shared: wireShared() }) });
     const [after, effects] = chat.apply(state, { type: "topic_deleted", seq: 2, topic: "s" });
     expect(effects).toEqual([]);
     expect(after.topics.s).toBeUndefined();
-  });
-
-  test("a refused share request carries its reason and is certain", () => {
-    const [, effects] = chat.apply(chat.emptyState(), { type: "shares_result", request: "r1", action: "share", ok: false, uncertain: true, reason: "not_sandbox", message: "Only sandbox projects can be shared" });
-    expect(effects).toEqual([{ type: "result", result: { request: "r1", ok: false, value: null, message: "Only sandbox projects can be shared", uncertain: false, reason: "not_sandbox" } }]);
-    const [, done] = chat.apply(chat.emptyState(), { type: "people_result", request: "r2", action: "list", ok: true, value: { people: [] } });
-    expect(done[0]).toMatchObject({ type: "result", result: { ok: true, value: { people: [] } } });
-    for (const type of ["projects_result", "hosts_result"]) expect(chat.apply(chat.emptyState(), { type, request: "r", ok: true, value: {} })[1]).toHaveLength(1);
-  });
-});
-
-describe("parsers", () => {
-  test("shares lists: one project to one person, with no role or kind", () => {
-    const shares = parseShares({
-      given: [{ id: "s1", kind: "project", project: "groceries", person: "ana", name: "Ana", role: "collaborator", created_ms: 9 }, { id: "bad" }],
-      received: [{ id: "s2", project: "garden", group: "g2", by: "Georgi", person: "georgi", state: "unreachable" }],
-    });
-    expect(shares.given).toEqual([{ id: "s1", project: "groceries", person: "ana", name: "Ana", created_ms: 9 }]);
-    expect(shares.received[0]).toEqual({ id: "s2", project: "garden", group: "g2", by: "Georgi", person: "georgi", state: "unreachable" });
-  });
-
-  test("people default their display name to their name", () => {
-    expect(parsePeople({ people: [{ name: "ana" }, { display_name: "nobody" }] })).toEqual([{ name: "ana", display_name: "ana", admin: false, me: false, state: "unreachable" }]);
-  });
-
-  test("sandbox projects", () => {
-    const [p] = parseSandboxProjects({ projects: [{ name: "groceries", state: "rebooting", repo: "/home/g/projects/groceries", origin: "clone", image_current: false, memory: "4g", agents: 2, unfetched: ["wip"], shares: [{ id: "s1", name: "Ana" }] }] });
-    expect(p).toMatchObject({ name: "groceries", state: "unreachable", origin: "clone", image_current: false, agents: 2, unfetched: ["wip"] });
-    expect(p.shares).toHaveLength(1);
-    expect(p.host).toBeUndefined();
-    const [onHost] = parseSandboxProjects({ projects: [{ name: "garden", state: "updating", host: "lab" }] });
-    expect(onHost).toMatchObject({ name: "garden", state: "updating", host: "lab" });
-  });
-
-  test("sandbox projects keep one with no memory limit, and an attached one", () => {
-    const projects = parseSandboxProjects({ projects: [{ name: "notes", state: "absent", origin: "new", memory: null, agents: 0 }, { name: "lab", state: "running", origin: "attached", memory: "8g" }] });
-    expect(projects.map((p) => p.name)).toEqual(["notes", "lab"]);
-    expect(projects[0].memory).toBeUndefined();
-    expect(projects[1]).toMatchObject({ origin: "attached", memory: "8g" });
-  });
-
-  test("the hosts a new project can run on", () => {
-    expect(parseSandboxHosts({ projects: [], hosts: [{ name: "lab", tags: ["gpu", 3] }, { name: "attic", tags: [] }, { tags: ["x"] }] })).toEqual([{ name: "lab", tags: ["gpu"] }, { name: "attic" }]);
-    expect(parseSandboxHosts({ projects: [] })).toEqual([]);
-  });
-
-  test("a sandbox being recreated reads updating, whatever the list says meanwhile", () => {
-    const job = (fields: Partial<Job>): Job => ({ id: "j", kind: "sandbox_recreate", target: "garden", steps: ["recreate"], state: "running", started_ms: 1, ...fields }) as Job;
-    expect(shownSandboxState({ name: "garden", state: "updating" }, [])).toBe("updating");
-    expect(shownSandboxState({ name: "garden", state: "absent" }, [job({})])).toBe("updating");
-    expect(shownSandboxState({ name: "garden", state: "unavailable" }, [job({})])).toBe("updating");
-    // Another project's, another person's, or one that ended: as listed.
-    expect(shownSandboxState({ name: "garden", state: "absent" }, [job({ target: "soup" })])).toBe("absent");
-    expect(shownSandboxState({ name: "garden", state: "stopped" }, [job({ person: "ana" })])).toBe("stopped");
-    expect(shownSandboxState({ name: "garden", state: "stopped" }, [job({ person: "ana" })], "ana")).toBe("updating");
-    expect(shownSandboxState({ name: "garden", state: "running" }, [job({ state: "done" })])).toBe("running");
-    // An update gives no error beside it, and its words come from the kit.
-    expect(sandboxError({ state: "updating", error: "podman container: timed out" }, false)).toBeUndefined();
-    expect(kit.sandboxStateLabel("updating")).toBe("Updating");
-    expect(["existing", "new", "clone", "attached"].map((o) => kit.sandboxOriginLabel(o))).toEqual(["Existing folder", "New repository", "Cloned", "Another Vendetta's sandbox"]);
-    expect(jobTitle({ kind: "sandboxes_update", target: "all" })).toBe("Updating the sandboxes");
-  });
-
-  test("a job's steps: done before its step, its step as the job is, waiting after", () => {
-    const labels = ["Write the configuration", "Build the image", "Create the sandbox", "Ready"];
-    expect(parseJobs({ jobs: [{ id: "t", kind: "people_update", target: "ana", title: "Turning Master off for Ana", steps: [], state: "running", started_ms: 1 }] })[0].title).toBe("Turning Master off for Ana");
-    expect(parseJobs({ jobs: [{ id: "u", kind: "people_update", target: "ana", steps: [], state: "running", started_ms: 1 }] })[0].title).toBeUndefined();
-    const [job] = parseJobs({ jobs: [{ id: "j", kind: "project_create", person: "g", target: "p", step: "image", steps: ["config", "image", "create", "ready"], labels, step_label: "Build the image", state: "failed", error: "podman build: no space", started_ms: 1, ended_ms: 2 }] });
-    expect(jobSteps(job)).toEqual([
-      { step: "config", label: "Write the configuration", state: "done" },
-      { step: "image", label: "Build the image", state: "failed" },
-      { step: "create", label: "Create the sandbox", state: "waiting" },
-      { step: "ready", label: "Ready", state: "waiting" },
-    ]);
-    expect(job.step_label).toBe("Build the image");
-    expect(jobSteps({ ...job, state: "done" }).every((s) => s.state === "done")).toBe(true);
-    expect(parseJobs({ jobs: [{ id: "x", state: "lost" }] })).toEqual([]);
-  });
-
-  test("a removal plan keeps its token whole", () => {
-    expect(parsePlan({ plan: { name: "ana", hash: "h" }, lines: ["user ana", 3] })).toEqual({ plan: { name: "ana", hash: "h" }, lines: ["user ana"], warnings: [], folderOptional: false, deleteFolder: false });
-    // A sandbox project's: what would be lost, and its folder.
-    expect(parsePlan({ plan: "shop:1:ab", lines: ["a", "1 commit in /p isn't pushed anywhere and will be lost"], warnings: ["1 commit in /p isn't pushed anywhere and will be lost"], folder: "/p", folder_optional: true, delete_folder: true })).toEqual({ plan: "shop:1:ab", lines: ["a", "1 commit in /p isn't pushed anywhere and will be lost"], warnings: ["1 commit in /p isn't pushed anywhere and will be lost"], folder: "/p", folderOptional: true, deleteFolder: true });
-    expect(parsePlan({ lines: [] })).toBeUndefined();
-  });
-
-  test("token counts read as people say them", () => {
-    expect([tokens(950), tokens(31000), tokens(1_200_000)]).toEqual(["950", "31k", "1.2M"]);
-    expect(tokens(12_345)).toBe("12.3k");
-  });
-
-  test("a time ahead", () => {
-    expect(until(10 * 60_000, 0)).toBe("in 10 min");
-    expect(until(5 * 3_600_000, 0)).toBe("in 5 h");
-    expect(until(3 * 86_400_000, 0)).toBe("in 3 days");
-    expect(until(0, 5)).toBe("now");
-  });
-
-  test("names", () => {
-    expect(validPersonName("ana")).toBe(true);
-    expect(validPersonName("1ana")).toBe(false);
-    expect(validPersonName("_ana")).toBe(false);
-    expect(validPersonName("root")).toBe(false);
-    expect(validPersonName("a".repeat(31))).toBe(true);
-    expect(validPersonName("a".repeat(32))).toBe(false);
-    expect(validDisplayName("Ana")).toBe(true);
-    expect(validDisplayName('A"na')).toBe(false);
-    expect(validDisplayName("")).toBe(false);
-    expect(cloneName("https://git.example.com/me/Shop-List.git")).toBe("Shop-List");
-    expect(sandboxName(cloneName("https://git.example.com/me/Shop-List.git"))).toBe("shop-list");
-    expect(cloneName("git@host:me/notes/")).toBe("notes");
-    expect(sandboxName(folderName("~/projects/MyApp/"))).toBe("myapp");
-  });
-
-  test("an added person's job carries their first connect card", () => {
-    const connect = { url: "https://w/", code: "ABCD", qr: "https://w/#pair=ABCD", expires_ms: 9, invite: "Open https://w/ and enter ABCD." };
-    const [job] = parseJobs({ jobs: [{ id: "j1", kind: "people_add", target: "mira", steps: ["ready"], step: "ready", state: "done", started_ms: 1, connect }] });
-    expect(job.connect).toEqual(connect);
-    expect(parseJobs({ jobs: [{ id: "j2", kind: "people_add", target: "ana", steps: [], state: "done", started_ms: 1 }] })[0].connect).toBeUndefined();
-  });
-
-  // The worker's own cases (crates/protocol), which the iOS kit runs too.
-  const names = Object.values(import.meta.glob<{ typed: string; name: string | null }[]>("../../../fixtures/sandbox-names.json", { eager: true, import: "default" }))[0] ?? [];
-  test("typed project names fold as the worker folds them", () => {
-    expect(names.length).toBeGreaterThan(10);
-    for (const { typed, name } of names) expect([typed, sandboxName(typed)]).toEqual([typed, name ?? undefined]);
-  });
-});
-
-describe("a share that ends", () => {
-  const recipes = { id: "r1", project: "recipes", by: "Ana", person: "ana", state: "linked" } as const;
-  const trip = { id: "r2", project: "trip", by: "Boris", person: "boris", state: "unreachable" } as const;
-  test("says whose project went, never one this person left", () => {
-    expect(endedShares([recipes, trip], [trip], new Set())).toEqual([{ id: "r1", by: "Ana", what: "recipes" }]);
-    expect(endedShares([recipes, trip], [], new Set(["r1"]))).toEqual([{ id: "r2", by: "Boris", what: "trip" }]);
-    expect(endedShares(undefined, [], new Set())).toEqual([]);
-    expect(endedText({ by: "Ana", what: "recipes" })).toBe("Ana stopped sharing recipes with you.");
-  });
-
-  test("Vendetta's own toast for the same share is a repeat", () => {
-    expect(repeatsEnded("Ana stopped sharing recipes with you.", [{ by: "Ana" }])).toBe(true);
-    expect(repeatsEnded("Boris stopped sharing trip with you.", [{ by: "Ana" }])).toBe(false);
-    expect(repeatsEnded("Up to date", [{ by: "Ana" }])).toBe(false);
-  });
-});
-describe("plainJobFailure", () => {
-  test("says what a failed create means, plainly", () => {
-    expect(plainJobFailure("project_create", "== qa-badclone: clone ==\nfatal: repository 'http://vendetta-git/x.git/' not found")).toBe("That repository wasn't found, or you can't reach it.");
-    expect(plainJobFailure("project_create", "fatal: could not read Username for 'https://github.com'")).toBe("That repository wasn't found, or you can't reach it.");
-    expect(plainJobFailure("project_create", "The requested URL returned error: 403")).toBe("That repository wasn't found, or you can't reach it.");
-    expect(plainJobFailure("project_create", "destination path 'soup' already exists")).toBe("A project with that name already exists.");
-    expect(plainJobFailure("project_create", "write error: No space left on device")).toBe("This host is out of disk space.");
-    expect(plainJobFailure("project_create", "podman: image build failed")).toBe("Making the project didn't work.");
-    expect(plainJobFailure("sandbox_recreate", "anything")).toBe("That didn't work.");
-  });
-});
-
-describe("people's jobs and sandboxes, as iOS words them", () => {
-  const job = (kind: Job["kind"], target: string, state: Job["state"] = "running", started_ms = 1): Job => ({ id: `${kind}-${target}`, kind, target, steps: [], state, started_ms });
-  test("titles each job", () => {
-    expect(jobTitle(job("people_add", "ana"))).toBe("Adding ana");
-    expect(jobTitle(job("people_update", ""))).toBe("Updating everyone");
-    expect(jobTitle(job("people_update", "all"))).toBe("Updating everyone");
-    expect(jobTitle(job("people_update", "ana"))).toBe("Updating ana");
-    expect(jobTitle(job("people_remove", "ana"))).toBe("Removing ana");
-    // The worker's own title wins: a switch's update says what it switches.
-    expect(jobTitle({ ...job("people_update", "ana"), title: "Turning Claude on for Ana" })).toBe("Turning Claude on for Ana");
-  });
-  test("In progress lists people's jobs running or failed, newest first", () => {
-    const list = peopleJobs([job("people_add", "a", "done", 1), job("people_update", "b", "running", 2), job("project_create", "p", "running", 3), job("people_remove", "c", "failed", 4)]);
-    expect(list.map((j) => j.target)).toEqual(["c", "b"]);
-  });
-  test("shows a sandbox's error in any state but while settling or for a closed link out of reach", () => {
-    expect(sandboxError({ state: "running", error: "disk full" }, false)).toBe("disk full");
-    expect(sandboxError({ state: "running", error: "disk full" }, true)).toBeUndefined();
-    expect(sandboxError({ state: "unreachable", error: "event channel closed" }, false)).toBeUndefined();
-    expect(sandboxError({ state: "stopped", error: " " }, false)).toBeUndefined();
   });
 });

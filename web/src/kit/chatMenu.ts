@@ -56,10 +56,6 @@ export interface ChatMenuOptions {
   startable?: boolean;
   /** Another person shares it: only what the role allows, and nothing of the sharer's own. */
   shared?: SharedFrom;
-  /** Simple mode: what a chat needs, without keeping, status, usage, terminals, pictures, voice mode, or teams. */
-  simple?: boolean;
-  /** The agent works on a turn (running or starting): in Simple, only then can it be stopped. */
-  working?: boolean;
   /** A new agent starts (`Topic.start`): it takes nothing yet and cannot be stopped; it can be deleted. */
   starting?: boolean;
   /** Its worker is out of reach: the chat is read-only, and nothing changes it. */
@@ -71,9 +67,6 @@ export interface ChatMenuOptions {
 export const UNREACHABLE_KEPT: ReadonlySet<ChatAction> = new Set<ChatAction>(["open", "mute", "read", "usage"]);
 
 export const STARTING_HIDDEN: ReadonlySet<ChatAction> = new Set<ChatAction>(["interrupt", "voice", "restart", "stop"]);
-
-/** What Simple mode's menus keep: opening it, a voice note, muting, marking it read, renaming, starting, stopping, and deleting. */
-const SIMPLE: ReadonlySet<ChatAction> = new Set<ChatAction>(["open", "voice", "mute", "read", "rename", "start", "stop", "delete"]);
 
 /** Rules only between what is left, none first or last or twice. */
 const tidy = (actions: (ChatAction | typeof RULE)[]) => {
@@ -123,8 +116,6 @@ export function chatMenu(options: ChatMenuOptions): (ChatAction | typeof RULE)[]
     actions = actions.filter((action, i) => action !== RULE || (i > 0 && actions[i - 1] !== RULE && i < actions.length - 1));
     while (actions.at(-1) === RULE) actions.pop();
   }
-  // Simple never says whether an agent runs: Stop is there only while it works, as in the composer.
-  if (options.simple) actions = tidy(actions.filter((action) => action === RULE || (SIMPLE.has(action) && (action !== "stop" || !!options.working))));
   if (options.starting) actions = tidy(actions.filter((action) => action === RULE || !STARTING_HIDDEN.has(action)));
   if (options.unreachable) actions = tidy(actions.filter((action) => action === RULE || UNREACHABLE_KEPT.has(action)));
   // An ended Master's menu has nothing after its last rule.

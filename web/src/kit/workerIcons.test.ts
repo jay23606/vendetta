@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { builtInIcon, osName, workerIcon, workerIconTitle, workerIconValid, workerIcons } from "./workers";
+import { builtInIcon, osName, workerIcon, workerIconTitle } from "./workers";
+
+const BUILT_IN = ["linux", "apple", "desktop", "laptop", "server", "raspberry-pi", "cloud"];
 
 describe("a worker's icon", () => {
   it("is the owner's pick, else apple for macOS and linux for any other", () => {
@@ -11,15 +13,8 @@ describe("a worker's icon", () => {
     expect(workerIcon({ os: "macos", icon: "🦀" })).toBe("🦀");
   });
 
-  it("is one of the built-in set or one emoji", () => {
-    expect(workerIcons()).toEqual(["linux", "apple", "desktop", "laptop", "server", "raspberry-pi", "cloud"]);
-    for (const icon of workerIcons()) expect(builtInIcon(icon), icon).toBe(true);
-    expect(workerIconValid("🦀")).toBe(true);
-    expect(workerIconValid("👩🏽‍💻")).toBe(true);
-    expect(workerIconValid("🦀 🦀")).toBe(false);
-    expect(workerIconValid("rocket")).toBe(false);
-    expect(workerIconValid("a")).toBe(false);
-    expect(workerIconValid("")).toBe(false);
+  it("distinguishes built-in icons from emojis", () => {
+    for (const icon of BUILT_IN) expect(builtInIcon(icon), icon).toBe(true);
     expect(builtInIcon("🦀")).toBe(false);
   });
 

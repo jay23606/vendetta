@@ -31,8 +31,6 @@ describe("a chat's menu", () => {
     expect(chatMenu({ master: true })).not.toContain("managers");
     // A declared agent's managers are its file's.
     expect(chatMenu({ declared: true, member: true })).not.toContain("managers");
-    // Simple has no teams; a shared chat's are the sharer's.
-    expect(chatMenu({ simple: true, member: true })).not.toContain("managers");
   });
 
   test("Master's is never pinned, renamed, kept, or deleted, and an agent no longer there is not stopped", () => {
@@ -63,39 +61,6 @@ describe("a chat's menu", () => {
     // Out of reach, nothing that writes.
     expect(chatMenu({ interrupt: true, shared: { ...shared, state: "unreachable" } })).toEqual(["mute", RULE, "usage", "terminal"]);
   });
-
-});
-
-describe("Simple mode's menus", () => {
-  const advanced = ["pin", "restart", "keep", "ephemeral", "usage", "terminal", "voiceMode", "picture", "interrupt", "removeFromManager", "teamChoices", "stopManaging"];
-  it("never offer an advanced action, for any chat", () => {
-    for (const options of [
-      { unread: true },
-      { master: true, interrupt: true },
-      { manager: true, member: true, interrupt: true },
-      { live: false },
-      { declared: true, startable: true },
-      { window: true },
-      { shared: { by: "Ana", state: "linked" as const } },
-    ]) {
-      const menu = chatMenu({ ...options, simple: true });
-      for (const action of advanced) expect(menu, JSON.stringify(options)).not.toContain(action);
-      expect(menu[0]).not.toBe(RULE);
-      expect(menu.at(-1)).not.toBe(RULE);
-      expect(menu.some((a, i) => a === RULE && menu[i + 1] === RULE)).toBe(false);
-    }
-  });
-  it("keep what a chat needs", () => {
-    expect(chatMenu({ unread: true, simple: true, working: true })).toEqual(["voice", "mute", "read", RULE, "rename", RULE, "stop", "delete"]);
-    expect(chatMenu({ live: false, simple: true })).toEqual(["voice", "mute", RULE, "rename", RULE, "delete"]);
-  });
-  it("offer Stop only while the agent works, ready or not running alike", () => {
-    expect(chatMenu({ simple: true })).toEqual(["voice", "mute", RULE, "rename", RULE, "delete"]);
-    expect(chatMenu({ simple: true, live: false })).toEqual(chatMenu({ simple: true }));
-    expect(chatMenu({ simple: true, working: true })).toContain("stop");
-    // Advanced is unchanged.
-    expect(chatMenu({})).toContain("stop");
-  });
 });
 
 describe("a starting chat's menu", () => {
@@ -111,7 +76,7 @@ describe("a starting chat's menu", () => {
 
 // The kit's Rust chat_menu tests read the same cases (web/scripts/chat-menu-fixture.ts writes them).
 test("every case of the shared fixture lists what it says", () => {
-  expect(fixture.cases.length).toBeGreaterThan(300);
+  expect(fixture.cases.length).toBeGreaterThan(200);
   for (const { options, actions } of fixture.cases) {
     const { shared, ...flags } = options;
     const asked = { ...flags, ...(shared ? { shared: { by: "Ana", state: shared } } : {}) } as Parameters<typeof chatMenu>[0];

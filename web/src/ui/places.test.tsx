@@ -133,7 +133,6 @@ test("a project's actions on a phone are in one menu beside its pin", async () =
   expect(head.getByRole("button", { name: "Pin project" })).toBeInTheDocument();
   await user.click(head.getByRole("button", { name: "Project actions" }));
   expect(await screen.findByRole("menuitem", { name: "Settings…" })).toBeInTheDocument();
-  expect(screen.getByRole("menuitem", { name: "Run in a sandbox" })).toBeInTheDocument();
 });
 
 test("hosts first, then the project's sandbox: one with no checkout clones there first, one not linked says why quietly", async () => {

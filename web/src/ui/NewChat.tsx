@@ -4,7 +4,7 @@
 import { ArrowUp, Camera, Check, ChevronDown, Crown, Folder, ImagePlus, Paperclip, Plus, Search, Flame } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readPaste } from "../kit/clipboard";
-import { type Choice, type LaunchProject, choiceArgs, launchableProviders, sandboxOnlyWords, sandboxProvider, sandboxProviders, launchNote, launchPlace, defaultLabel, defaultProject, idleWords, keepChoice, launchKey, launchProjects, launchWhere, CHATS_NOTE, modelName, modelProblem, providerChoices, rankProjects, shortPath, teamArg } from "../kit/launch";
+import { type Choice, type LaunchProject, choiceArgs, launchableProviders, sandboxOnlyWords, sandboxProvider, sandboxProviders, launchNote, launchPlace, defaultLabel, defaultProject, idleWords, keepChoice, launchKey, launchProjects, launchWhere, sharedProjects, CHATS_NOTE, modelName, modelProblem, providerChoices, rankProjects, shortPath, teamArg } from "../kit/launch";
 import { withDraft } from "../kit/forward";
 import { Recorder, type VoiceNote } from "../model/recorder";
 import { readLocal, writeLocal } from "../model/storage";
@@ -13,7 +13,6 @@ import { Button, Dialog, Menu, type MenuItem, ProviderIcon, Spinner, cx, provide
 import { AttachmentTray, RecordingBar, VoiceButton, attachAll, prepareFiles } from "./Composer";
 import { PhotoEditor } from "./PhotoEditor";
 import { FormatBar, RichField, type RichFieldHandle } from "./RichField";
-import { SandboxDialog } from "./Sharing";
 import { PlaceLine, PlacePicker } from "./Places";
 import { HOST, shownPlace, startsThere } from "../kit/places";
 import { harnessVerdict, loginValue, useAllowedPick, useLoginPick } from "./loginPick";
@@ -30,17 +29,13 @@ const DRAFT = "newChatDraft";
  */
 export function NewChat({ project: from, draft, inTeam, onClose }: { project?: string; draft?: string; inTeam?: string; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
-  const sandboxes = useApp((s) => s.sandboxes[""]);
-  const received = useApp((s) => s.state.shares?.received);
-  const jobs = useApp((s) => s.state.jobs);
-  const projects = useMemo(
-    () => (listed || sandboxes?.length || received?.some((r) => r.group) ? launchProjects(listed ?? [], sandboxes ?? [], received ?? [], jobs) : undefined),
-    [listed, sandboxes, received, jobs],
-  );
+  const groups = useApp((s) => s.state.groups);
+  const topics = useApp((s) => s.state.topics);
+  const shared = useMemo(() => sharedProjects(groups, topics), [groups, topics]);
+  const projects = useMemo(() => (listed || shared.length ? launchProjects(listed ?? [], shared) : undefined), [listed, shared]);
   const options = useApp((s) => s.launchOptions);
   const online = useApp((s) => s.link.kind === "online");
   const harnesses = useApp((s) => s.harnesses);
-  const simple = useApp((s) => s.simple);
   const voiceOn = useApp((s) => s.state.transcription);
   // The Master's chat as the list shows it: the most recently active of them, as an
   // owner with older, exited Master chats has several.
@@ -59,12 +54,9 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   const [choice, setChoice] = useState<Choice>({ model: "", effort: "" });
   const [teamPick, setTeamPick] = useState<Choice>({ model: "", effort: "" });
   const [choosing, setChoosing] = useState(false);
-  const [making, setMaking] = useState(false);
   /** The place picked for the project; none is its default. */
   const [placePick, setPlacePick] = useState<string>();
   const [pickingPlace, setPickingPlace] = useState(false);
-  /** The projects offered when New project opened: the first new one after is where it starts. */
-  const madeFrom = useRef<ReadonlySet<string>>(undefined);
   const [busy, setBusy] = useState<"start" | "master" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -87,7 +79,6 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
 
   useEffect(() => {
     store.refreshProjects();
-    void store.refreshSandboxes();
     dialog.current?.showModal();
     // The keyboard comes up with the field, as on iOS.
     field.current?.focus();
@@ -98,13 +89,6 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   }, [online]);
   useEffect(() => writeLocal(DRAFT, text), [text]);
 
-  useEffect(() => {
-    const before = madeFrom.current;
-    const made = before && projects?.find((p) => !before.has(launchKey(p)));
-    if (!made) return;
-    madeFrom.current = undefined;
-    setPicked(launchKey(made));
-  }, [projects]);
   const project = (picked !== undefined ? projects?.find((p) => launchKey(p) === picked) : undefined) ?? (projects ? defaultProject(projects, from) : undefined);
   // Another project starts on its own default.
   const projectKey = project && launchKey(project);
@@ -147,7 +131,7 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
   const harnessDenied = useAllowedPick({ options, harnesses, place: placeKey, provider, active: !inSandbox, changeProvider: (p) => changeProvider(p, false), offered, choices, login, model: choice.model, clearModel: () => setChoice({ ...choice, model: "" }) });
   // What the place refuses, harnesses first, then the chosen harness's logins; none in a sandbox project.
   const loginLabel = row?.find((l) => loginValue(l) === loginValue(login))?.label ?? "None allowed here";
-  const notes = simple || inSandbox ? [] : placementNotes(options, placeKey, provider, providerName);
+  const notes = inSandbox ? [] : placementNotes(options, placeKey, provider, providerName);
   const canStart = filled && !!project && !problem && busy === null && !filesRefused && !placeRefuses && !harnessDenied;
 
   const finish = () => {
@@ -164,10 +148,9 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
     // Sent: the draft goes, and comes back only if the start is refused.
     writeLocal(DRAFT, "");
     const where = { ...launchWhere(project, placePick), ...(ephemeral ? { ephemeral: true } : {}), ...(inTeam ? { inTeam } : {}) };
-    // Simple leaves the provider and its model and effort to the server, but in a sandbox.
-    const runs = simple ? { provider: inSandbox ? chosenProvider || undefined : undefined } : { provider: chosenProvider || undefined, ...choiceArgs(choice), ...(inSandbox ? {} : loginArg) };
+    const runs = { provider: chosenProvider || undefined, ...choiceArgs(choice), ...(inSandbox ? {} : loginArg) };
     const outcome =
-      managing && !simple
+      managing
         ? await store.createAgent({ ...where, ...runs, manager: true, members: [], task: voice ? undefined : typed, team: teamArg(choices?.provider, teamPick), voice })
         : await store.createAgent({ ...where, ...runs, prompt: typed || undefined, attachments: attachments.length ? attachments : undefined, voice });
     setBusy(null);
@@ -246,13 +229,7 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
           >
             <Flame size={18} aria-hidden />
           </button>
-          <ProjectPicker projects={projects} chosen={project} runs={(p) => !sandboxOnly(p) || !provider || sandboxProviders(harnesses).includes(provider)} onPick={(p) => {
-            madeFrom.current = undefined;
-            setPicked(launchKey(p));
-          }} onMake={() => {
-            madeFrom.current = new Set((projects ?? []).map(launchKey));
-            setMaking(true);
-          }} simple={simple} />
+          <ProjectPicker projects={projects} chosen={project} runs={(p) => !sandboxOnly(p) || !provider || sandboxProviders(harnesses).includes(provider)} onPick={(p) => setPicked(launchKey(p))} />
         </header>
         {inTeam && (
           <p className="new-chat__note" data-testid="new-chat-in-team">
@@ -318,8 +295,8 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
         </div>
         {busy === "start" && uploading !== undefined && <p className="muted small new-chat__starting" role="status">Uploading {Math.floor(uploading * 100)}%</p>}
         {busy === "start" && uploading === undefined && text.trim() && !managing && <p className="muted small new-chat__starting">It gets your message once it is ready.</p>}
-        {/* Where it starts, as New agent always said; Simple leaves it out. */}
-        {!simple && <p className="muted small new-chat__place">{launchNote(startsAt, managing)}</p>}
+        {/* Where it starts, as New agent always said. */}
+        <p className="muted small new-chat__place">{launchNote(startsAt, managing)}</p>
         {filesRefused && <p className="muted small new-chat__refused">A manager’s request is text or a voice note: remove the attachments, or start an Agent.</p>}
         {error && (
           <p className="new-chat__error" role="alert">
@@ -329,27 +306,25 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
         <footer className="new-chat__foot">
           {/* A manager's request is text or a voice note, as on iOS. */}
           {takesFiles && <Button variant="ghost" label="Attach" icon={<Plus size={20} />} onClick={attachMenu.fromButton} disabled={recording} />}
-          {!simple && (
-            <div className="new-chat__chips" role="group" aria-label="Agent">
-              <button type="button" className="q-chip new-chat__chip" onClick={providerMenu.fromButton} aria-label={`Provider: ${providerLabel}`} aria-haspopup="menu">
-                {(chosenProvider || options?.default_provider) && <ProviderIcon provider={chosenProvider || options?.default_provider || ""} decorative />}
-                {providerLabel} <ChevronDown size={12} aria-hidden />
+          <div className="new-chat__chips" role="group" aria-label="Agent">
+            <button type="button" className="q-chip new-chat__chip" onClick={providerMenu.fromButton} aria-label={`Provider: ${providerLabel}`} aria-haspopup="menu">
+              {(chosenProvider || options?.default_provider) && <ProviderIcon provider={chosenProvider || options?.default_provider || ""} decorative />}
+              {providerLabel} <ChevronDown size={12} aria-hidden />
+            </button>
+            {!inSandbox && row && row.length > 0 && (
+              <button type="button" className="q-chip new-chat__chip" onClick={loginMenu.fromButton} aria-label={`Login: ${loginLabel}`} aria-haspopup="menu">
+                <span className="muted">Login</span> {loginLabel} <ChevronDown size={12} aria-hidden />
               </button>
-              {!inSandbox && row && row.length > 0 && (
-                <button type="button" className="q-chip new-chat__chip" onClick={loginMenu.fromButton} aria-label={`Login: ${loginLabel}`} aria-haspopup="menu">
-                  <span className="muted">Login</span> {loginLabel} <ChevronDown size={12} aria-hidden />
-                </button>
-              )}
-              {choices && (
-                <button type="button" className={cx("q-chip new-chat__chip", !!problem && "is-wrong")} onClick={() => setChoosing(true)} aria-label={`Model and effort: ${modelLabel}, ${effortLabel}`}>
-                  <span className={cx(modelLabel === choice.model && "mono")}>{modelLabel}</span> · {effortLabel} <ChevronDown size={12} aria-hidden />
-                </button>
-              )}
-              <button type="button" className="q-chip new-chat__chip" onClick={kindMenu.fromButton} aria-label={`Type: ${managing ? "Manager" : "Agent"}`} aria-haspopup="menu">
-                {managing ? "Manager" : "Agent"} <ChevronDown size={12} aria-hidden />
+            )}
+            {choices && (
+              <button type="button" className={cx("q-chip new-chat__chip", !!problem && "is-wrong")} onClick={() => setChoosing(true)} aria-label={`Model and effort: ${modelLabel}, ${effortLabel}`}>
+                <span className={cx(modelLabel === choice.model && "mono")}>{modelLabel}</span> · {effortLabel} <ChevronDown size={12} aria-hidden />
               </button>
-            </div>
-          )}
+            )}
+            <button type="button" className="q-chip new-chat__chip" onClick={kindMenu.fromButton} aria-label={`Type: ${managing ? "Manager" : "Agent"}`} aria-haspopup="menu">
+              {managing ? "Manager" : "Agent"} <ChevronDown size={12} aria-hidden />
+            </button>
+          </div>
           <span className="new-chat__spacer" />
           {/* Always there for an agent, beside the mic while empty, waiting for something to send. */}
           {master && !managing && !inTeam && (
@@ -427,21 +402,12 @@ export function NewChat({ project: from, draft, inTeam, onClose }: { project?: s
       {pickingPlace && project && place && (
         <PlacePicker project={project} chosen={place.place} onPick={(picked) => setPlacePick(picked === project.defaultPlace ? undefined : picked)} onClose={() => setPickingPlace(false)} />
       )}
-      {making && (
-        <SandboxDialog
-          onClose={() => {
-            setMaking(false);
-            store.refreshProjects();
-            void store.refreshSandboxes();
-          }}
-        />
-      )}
     </dialog>
   );
 }
 
 /** The project dropdown: a compact button with the project's name, its menu searchable when long. */
-function ProjectPicker({ projects, chosen, runs, onPick, onMake, simple }: { projects?: LaunchProject[]; chosen?: LaunchProject; runs: (p: LaunchProject) => boolean; onPick: (p: LaunchProject) => void; onMake: () => void; simple: boolean }) {
+function ProjectPicker({ projects, chosen, runs, onPick }: { projects?: LaunchProject[]; chosen?: LaunchProject; runs: (p: LaunchProject) => boolean; onPick: (p: LaunchProject) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -509,7 +475,7 @@ function ProjectPicker({ projects, chosen, runs, onPick, onMake, simple }: { pro
           )}
           <div className="project-menu__list" role="listbox" aria-label="Projects">
             {!projects && (projectsError ? <p className="muted small">{projectsError}</p> : <Spinner label="Loading projects" />)}
-            {projects && !projects.length && <p className="muted small project-menu__none">No projects yet. An agent starts in a project: make one, empty, cloned from a URL, or one of your folders.</p>}
+            {projects && !projects.length && <p className="muted small project-menu__none">No projects yet.</p>}
             {projects && projects.length > 0 && !found.length && <p className="muted small project-menu__none">No project matches “{query.trim()}”.</p>}
             {found.map((p, i) => (
               <button
@@ -525,23 +491,12 @@ function ProjectPicker({ projects, chosen, runs, onPick, onMake, simple }: { pro
                 <Folder size={16} aria-hidden />
                 <span className="project-option__text">
                   <span className="project-option__name">{highlight(p.name, query)}</span>
-                  {/* Simple names a folder only where two projects share a name. */}
-                  {p.chats ? <span className="muted small">{CHATS_NOTE}</span> : p.by ? <span className="muted small">Shared by {p.by}</span> : (!simple || projects!.filter((o) => o.name === p.name).length > 1) && <span className="mono muted">{highlight(shortPath(p.cwd), query)}</span>}
+                  {p.chats ? <span className="muted small">{CHATS_NOTE}</span> : p.by ? <span className="muted small">Shared by {p.by}</span> : <span className="mono muted">{highlight(shortPath(p.cwd), query)}</span>}
                 </span>
                 {chosen === p && <Check size={16} className="project-option__check" aria-hidden />}
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className="project-picker__more"
-            onClick={() => {
-              setOpen(false);
-              onMake();
-            }}
-          >
-            <Plus size={15} aria-hidden /> New project…
-          </button>
         </div>
       )}
     </div>

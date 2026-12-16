@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { agentState, idleLike, needsAttention, simpleState, stateLabel, takesInput } from "./models";
+import { agentState, idleLike, needsAttention, stateLabel, takesInput } from "./models";
 import { countsLabel } from "./projects";
 import { limitResets } from "./support";
 import type * as Wire from "./wire";
@@ -10,10 +10,9 @@ const now = Date.UTC(2026, 11, 1, 12);
 const topic = (fields: Partial<Wire.Topic> = {}): Wire.Topic => ({ id: "t1", title: "meals", state: "limited", master: false, manager: false, read: "0", created_ms: 0, muted: false, kept: false, ephemeral: false, reload_pending: false, ...fields });
 
 describe("a chat at its usage limit", () => {
-  test("is its own state: Usage limit, kept in Simple mode, never needing the owner or idle, and it takes a prompt", () => {
+  test("is its own state: Usage limit, never needing the owner or idle, and it takes a prompt", () => {
     expect(agentState("limited")).toBe("limited");
     expect(stateLabel.limited).toBe("Usage limit");
-    expect(simpleState("limited")).toBe("limited");
     expect(needsAttention("limited")).toBe(false);
     expect(idleLike("limited")).toBe(false);
     expect(takesInput("limited")).toBe(true);
