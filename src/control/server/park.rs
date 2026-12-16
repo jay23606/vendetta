@@ -160,6 +160,9 @@ struct Parked<C> {
     waiting: HashMap<u64, Slot<C>>,
     /// Connections being answered, by key: their descriptors, to stop.
     out: HashMap<u64, RawFd>,
+    /// When the poller wakes next to let idle connections go: none while
+    /// it waits for requests alone.
+    deadline: Option<Instant>,
 }
 
 struct Slot<C> {
@@ -199,6 +202,7 @@ impl<C: Connection> Park<C> {
                 next: 0,
                 waiting: HashMap::new(),
                 out: HashMap::new(),
+                deadline: None,
             }),
             pool,
             idle_after,
@@ -237,21 +241,20 @@ impl<C: Connection> Park<C> {
         let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
         loop {
             let wait = {
-                let parked = self.parked.lock().unwrap();
+                let mut parked = self.parked.lock().unwrap();
                 if parked.closed {
                     break;
                 }
-                parked
+                parked.deadline = parked
                     .waiting
                     .values()
                     .filter(|slot| !slot.released)
-                    .map(|slot| {
-                        (slot.since + self.idle_after).saturating_duration_since(Instant::now())
-                    })
-                    .min()
-                    .map_or(-1, |wait| {
-                        i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
-                    })
+                    .map(|slot| slot.since + self.idle_after)
+                    .min();
+                parked.deadline.map_or(-1, |deadline| {
+                    let wait = deadline.saturating_duration_since(Instant::now());
+                    i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
+                })
             };
             // SAFETY: a buffer of `events.len()` entries for the call's length.
             let ready = unsafe {
@@ -347,9 +350,16 @@ impl<C: Connection> Park<C> {
             slot.connection.end();
             return;
         }
+        // Its idle deadline comes before the poller's next wake, if any.
+        let deadline = slot_deadline(&parked, key, self.idle_after);
+        let sooner = deadline.is_some_and(|at| parked.deadline.is_none_or(|next| at < next));
+        if sooner {
+            parked.deadline = deadline;
+        }
         drop(parked);
-        // A new idle deadline may come before the poller's.
-        self.poke();
+        if sooner {
+            self.poke();
+        }
     }
 
     fn poke(&self) {
@@ -370,6 +380,15 @@ impl<C: Connection> Park<C> {
         let parked = self.parked.lock().unwrap();
         parked.waiting.len() + parked.out.len()
     }
+}
+
+/// When the waiting connection `key` lets go of what it kept, unless it did.
+fn slot_deadline<C>(parked: &Parked<C>, key: u64, idle_after: Duration) -> Option<Instant> {
+    parked
+        .waiting
+        .get(&key)
+        .filter(|slot| !slot.released)
+        .map(|slot| slot.since + idle_after)
 }
 
 fn watched() -> u32 {

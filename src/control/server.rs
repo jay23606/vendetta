@@ -869,6 +869,10 @@ fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 
 type Connections = Arc<Mutex<HashMap<u64, UnixStream>>>;
 
+/// How long a connection's thread waits on a client that stopped midway,
+/// sending a frame or reading an answer, before it ends the connection.
+const STALLED: Duration = Duration::from_secs(30);
+
 /// Threads kept for connections however idle.
 const POOL_WARM: usize = 2;
 /// How long a connection's thread no connection needs waits before it ends.
@@ -987,6 +991,13 @@ impl Connection {
         key: Option<u64>,
         label: Label,
     ) -> Result<Self> {
+        // Read only once readable, a connection waits here only inside a
+        // frame its client stopped sending; an answer, only on a client that
+        // stopped reading. Either ends the connection, freeing its thread.
+        // Events never wait: they are sent without blocking.
+        let stalled = vendetta_protocol::deadline("CONTROL_STALLED", STALLED);
+        stream.set_read_timeout(Some(stalled))?;
+        stream.set_write_timeout(Some(stalled))?;
         Ok(Self {
             writer: Conduit::new(&stream, &context.outgoing)?,
             reader: BufReader::new(stream),
@@ -1510,7 +1521,7 @@ impl Session {
             match crate::worker::proxies::proxy_call(coordinator, params) {
                 Ok((method, params, plugin)) => (method, params, Some(plugin)),
                 Err(error) => {
-                    respond(&writer, &mut *reply_buf, id, Err(error))?;
+                    respond(writer, &mut *reply_buf, id, Err(error))?;
                     return Ok(());
                 }
             }
@@ -1528,11 +1539,11 @@ impl Session {
             Ok(None) => None,
             Ok(Some(crate::control::requests::Begin::Run(ticket))) => Some(ticket),
             Ok(Some(crate::control::requests::Begin::Answer(answer))) => {
-                respond(&writer, &mut *reply_buf, id, answer)?;
+                respond(writer, &mut *reply_buf, id, answer)?;
                 return Ok(());
             }
             Err(error) => {
-                respond(&writer, &mut *reply_buf, id, Err(error))?;
+                respond(writer, &mut *reply_buf, id, Err(error))?;
                 return Ok(());
             }
         };
@@ -2602,9 +2613,9 @@ impl Session {
         if let Some(raw) = raw_reply
             && result.is_ok()
         {
-            respond_raw(&writer, &mut *reply_buf, id, &raw)?;
+            respond_raw(writer, &mut *reply_buf, id, &raw)?;
         } else {
-            respond(&writer, &mut *reply_buf, id, result)?;
+            respond(writer, &mut *reply_buf, id, result)?;
         }
         Ok(())
     }
