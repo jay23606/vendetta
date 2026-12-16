@@ -111,7 +111,6 @@ final class ChatScroll: NSObject {
         view.delegate = self
         view.prefetchDataSource = self
         view.isPrefetchingEnabled = true
-        view.selfSizingInvalidation = .enabled
         let cells = UICollectionView.CellRegistration<ChatCell, String> { [weak self] cell, _, id in
             self?.configure(cell, id)
         }
@@ -135,11 +134,8 @@ final class ChatScroll: NSObject {
         // Measured as it draws now already, as a row scrolled back to: not again.
         if measuredLooks[id] != look || !layout.measured(id) { dirty.insert(id) }
         cell.resized = { [weak self] in self?.redraw(id) }
-        cell.contentConfiguration = UIHostingConfiguration {
-            content.environment(\.self, environment).id(id)
-        }
-        .margins(.all, 0)
-        cell.backgroundConfiguration = .clear()
+        // A row under the status bar is as tall as anywhere: the list keeps clear of the bars itself.
+        cell.show(AnyView(content.environment(\.self, environment).id(id).ignoresSafeArea()))
     }
 
     /// The chat's entries as it now draws them, the safe area around them, and its environment.
@@ -226,7 +222,8 @@ final class ChatScroll: NSObject {
 
     /// Measures the cells of these entries that are laid out, as they draw now.
     @discardableResult func measure(_ ids: [String]? = nil, now: Bool = true) -> Bool {
-        guard let view else { return false }
+        // Not laid out yet: nothing to measure at.
+        guard let view, view.bounds.width > 0 else { return false }
         let wanted = ids.map(Set.init)
         var changed = false
         for case let cell as ChatCell in view.visibleCells {
@@ -321,7 +318,7 @@ final class ChatScroll: NSObject {
             pin()
         } else {
             animatingToEnd = true
-            view.setContentOffset(CGPoint(x: 0, y: end), animated: true)
+            view.animate(to: end)
         }
         metrics()
     }
@@ -342,7 +339,7 @@ final class ChatScroll: NSObject {
         guard let target = target(of: id, center: center) else { return }
         if animated {
             scrollAnimating = true
-            view.setContentOffset(CGPoint(x: 0, y: target), animated: true)
+            view.animate(to: target)
         } else {
             // Rows around it settle to their heights as they show: placed again until it holds.
             for _ in 0..<4 {
@@ -484,6 +481,22 @@ final class ChatCollectionView: UICollectionView {
         MainActor.assumeIsolated { scroll?.laidOut() }
     }
 
+    /// Whether the chat itself scrolls animated now (`animate(to:)`).
+    private var animating = false
+
+    /// UIKit's own corrections, as content shrinking under the offset, land at once:
+    /// animated, they would go on moving the list after the chat placed it.
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        super.setContentOffset(contentOffset, animated: animated && animating)
+    }
+
+    /// Scrolls there animated, as the chat does to an entry or its end.
+    func animate(to offset: CGFloat) {
+        animating = true
+        defer { animating = false }
+        setContentOffset(CGPoint(x: 0, y: offset), animated: true)
+    }
+
     override func adjustedContentInsetDidChange() {
         super.adjustedContentInsetDidChange()
         collectionViewLayout.invalidateLayout()
@@ -493,6 +506,9 @@ final class ChatCollectionView: UICollectionView {
 /// A chat entry's cell: as tall as its SwiftUI content at the list's width.
 final class ChatCell: UICollectionViewCell {
     var id: String?
+    /// Its SwiftUI content, laid out by frame: no Auto Layout, which isim's UIKit
+    /// solves in seconds for a hosted row.
+    private var host: Host?
 
     override var safeAreaInsets: UIEdgeInsets { .zero }
 
@@ -501,15 +517,50 @@ final class ChatCell: UICollectionViewCell {
         id = nil
     }
 
+    func show(_ content: AnyView) {
+        if let host {
+            host.rootView = content
+            return
+        }
+        let host = Host(rootView: content)
+        host.cell = self
+        host.sizingOptions = .preferredContentSize
+        host.view.backgroundColor = .clear
+        host.view.frame = contentView.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        contentView.addSubview(host.view)
+        self.host = host
+        adopt()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        adopt()
+    }
+
+    /// The host is a child of the screen's controller, as SwiftUI needs for the sheets,
+    /// covers, and dialogs a row presents.
+    private func adopt() {
+        guard let host, window != nil else { return }
+        var responder = next
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        let parent = responder as? UIViewController
+        guard host.parent !== parent else { return }
+        if host.parent != nil {
+            host.willMove(toParent: nil)
+            host.removeFromParent()
+        }
+        guard let parent else { return }
+        parent.addChild(host)
+        host.didMove(toParent: parent)
+    }
+
     func fittingHeight(width: CGFloat) -> CGFloat {
-        // The content as last configured, not as the cell last drew it.
-        contentView.layoutIfNeeded()
-        let size = contentView.systemLayoutSizeFitting(
-            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        // Whole pixels, as UIKit lays them out.
+        guard let host else { return 0 }
+        let size = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        // Whole pixels, as SwiftUI lays them out.
         let scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        return (size.height * scale).rounded(.up) / scale
+        return (size.height * scale).rounded() / scale
     }
 
     /// The list measures its cells itself, as each is drawn (`ChatScroll.laidOut`):
@@ -521,9 +572,12 @@ final class ChatCell: UICollectionViewCell {
     /// Its SwiftUI content changed size by itself, as a card it holds opening.
     var resized: (() -> Void)?
 
-    override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
-        resized?()
+    final class Host: UIHostingController<AnyView> {
+        weak var cell: ChatCell?
+
+        override var preferredContentSize: CGSize {
+            didSet { if preferredContentSize.height != oldValue.height { cell?.resized?() } }
+        }
     }
 }
 
@@ -885,3 +939,4 @@ extension EnvironmentValues {
         }
     }
 #endif
+

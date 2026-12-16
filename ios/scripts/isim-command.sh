@@ -57,9 +57,10 @@ check not says allowed "Deploy asks to run"
 check says muted "Unmute"
 check not says unmuted "Unmute"
 check says unmuted "Listening"
-# A row opens the agent's chat as a sheet; Done closes it; End leaves for the app as it was.
+# A row opens the agent's chat as a sheet, at its newest message; Done closes it; End leaves for
+# the app as it was.
 check has sheet command-sheet-done
-check says sheet "Run the suite and fix flakes"
+check says sheet "It fails about one run in five"
 check not has closed command-sheet-done
 check has closed command-screen
 check not has ended command-screen

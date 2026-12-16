@@ -398,28 +398,35 @@ final class CommandMode {
 /// Two soft tones a fifth apart: something arrived that the owner did not ask for.
 @MainActor
 enum CommandTone {
-    private static var player: AVAudioPlayer?
-    private static var ticker: AVAudioPlayer?
+    /// The players are set up and started on a queue of their own: starting audio waits on
+    /// the system's audio server, and the main thread never does (as `AlertPlayer`).
+    private nonisolated static let queue = DispatchQueue(label: "dev.gngeorgiev.vendetta.tones", qos: .userInitiated)
+    private nonisolated(unsafe) static var player: AVAudioPlayer?
+    private nonisolated(unsafe) static var ticker: AVAudioPlayer?
 
     /// A quiet click while the Master thinks.
     static func tick() {
-        if ticker == nil { ticker = try? AVAudioPlayer(data: wav(tones: [(1320, 0)], length: 0.05, level: 0.08)) }
-        ticker?.currentTime = 0
-        ticker?.play()
+        queue.async {
+            if ticker == nil { ticker = try? AVAudioPlayer(data: wav(tones: [(1320, 0)], length: 0.05, level: 0.08)) }
+            ticker?.currentTime = 0
+            ticker?.play()
+        }
     }
 
     static func play() async {
-        if player == nil { player = try? AVAudioPlayer(data: wav()) }
-        guard let player else { return }
-        player.volume = 0.5
-        player.currentTime = 0
-        player.play()
+        queue.async {
+            if player == nil { player = try? AVAudioPlayer(data: wav()) }
+            guard let player else { return }
+            player.volume = 0.5
+            player.currentTime = 0
+            player.play()
+        }
         try? await Task.sleep(nanoseconds: 400_000_000)
     }
 
     /// Tones (Hz, start in seconds), `length` seconds each with soft edges,
     /// as 16-bit mono WAV; by default 660 Hz then 990 Hz.
-    static func wav(tones: [(Double, Double)] = [(660, 0), (990, 0.12)], length: Double = 0.2, level: Double = 0.25, rate: Int = 22_050) -> Data {
+    nonisolated static func wav(tones: [(Double, Double)] = [(660, 0), (990, 0.12)], length: Double = 0.2, level: Double = 0.25, rate: Int = 22_050) -> Data {
         var samples: [Int16] = []
         for (frequency, start) in tones {
             let from = Int(start * Double(rate))
