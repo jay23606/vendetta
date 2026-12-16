@@ -173,7 +173,9 @@ def main():
         stack.callback(git_host.shutdown)
         environ = {key: value for key, value in os.environ.items()
                    if not key.startswith(('CLAUDE', 'ANTHROPIC', 'TMUX', 'GIT_'))}
-        timers = {'VENDETTA_TEST_COORDINATOR_POLL_MS': '200', 'VENDETTA_TEST_CLAUDE_SOURCES_MS': '300'}
+        told_ms = 2000
+        timers = {'VENDETTA_TEST_COORDINATOR_POLL_MS': '200', 'VENDETTA_TEST_CLAUDE_SOURCES_MS': '300',
+                  'VENDETTA_TEST_PROXY_TOLD_MS': str(told_ms)}
 
         def environment(name):
             env = {**environ, **timers, 'XDG_STATE_HOME': str(temp / name / 'state'),
@@ -431,19 +433,21 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
                 work=load)
         print('PASS 120 requests, 24 at once, each past a pipe\'s window')
 
-        # The coordinator down: connections end at once, the sockets stay.
+        # The coordinator down: a connection waits PROXY_TOLD for it to come back, then is refused saying
+        # why; the sockets stay.
         stop_coordinator()
         waiting.wait(lambda: control.call('coordinator_status')['state'] != 'linked', 'still linked', 30)
         assert claude_socket.exists() and git_socket.exists()
         started = time.monotonic()
         code = answers(claude_socket)
-        assert code != 200 and time.monotonic() - started < 5, code
+        took = time.monotonic() - started
+        assert code == 503 and told_ms / 1000 - 0.2 <= took < told_ms / 1000 + 3, (code, took)
         assert 'unreachable' in (refused(claude_socket) or ''), refused(claude_socket)
         assert 'unreachable' in (refused(bo_shop / 'claude.sock') or ''), refused(bo_shop / 'claude.sock')
         before = len(proxy.seen)
         assert answers(shop / 'claude.sock') == 200
         assert proxy.seen[-1]['authorization'] == f'Bearer {WORKER_CLAUDE_TOKEN}', proxy.seen[before:]
-        print('PASS the coordinator down, its targets get an API error saying so at once, the sockets stay, '
+        print('PASS the coordinator down, its targets get an API error saying so after PROXY_TOLD, the sockets stay, '
               'and ana\'s on this worker\'s login keeps working')
 
         coordinator = start_coordinator()
