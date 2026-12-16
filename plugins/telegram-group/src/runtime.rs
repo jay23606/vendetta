@@ -8,7 +8,7 @@ use crate::{
     PLUGIN,
     config::{GroupBinding, Settings, validate},
     resolve::{BindingStatus, ResolvedBindings, TargetAgent, resolve_all_bindings},
-    state::StateStore,
+    state::{PersistedTurn, StateStore},
     telegram_io::{
         AlbumMember, BotMessageTracker, InboundAction, InboundMedia, decode_update,
         format_group_prompt, get_updates_long_poll, send_audio, send_chunk, send_document,
@@ -19,7 +19,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::Path,
     sync::{
         Arc,
@@ -35,8 +35,9 @@ use vendetta_chat_router::{
 use vendetta_media::{Image, MAX_IMAGE_BYTES};
 use vendetta_protocol::{
     AgentInfo, CallerKind, Client, Event, Heartbeat, MethodDeclaration, ServiceCall,
-    ServiceDeclaration, State, Topic,
+    ServiceDeclaration, State, Topic, now_ms,
     rpc::{
+        Request as RpcRequest,
         agents::{HistoryListing, ListAgents, ListHistory},
         conversation::{ReadAgentMessages, ReadFinal},
         launch::ResumeAgent,
@@ -68,22 +69,83 @@ const MAX_PENDING_ALBUMS: usize = 128;
 const MAX_COMBINED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_COMBINED_DOCUMENT_BYTES: usize = 40 * 1024 * 1024;
 
+/// Control-socket client abstraction so `run_loop` and `ui` can run against
+/// either the real `vendetta_protocol::Client` or an in-memory worker fake.
+pub(crate) trait WorkerClient: Send + 'static {
+    fn subscribe(&self, topics: &[Topic]) -> Result<()>;
+    fn call(&self, method: &str, params: Value) -> Result<Value>;
+    fn call_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value>;
+    fn next_event(&self, timeout: Duration) -> Result<Option<Event>>;
+    fn drain_events(&self) -> Result<Vec<Event>>;
+    fn closed(&self) -> bool;
+}
+
+impl WorkerClient for Client {
+    fn subscribe(&self, topics: &[Topic]) -> Result<()> {
+        Client::subscribe(self, topics)
+    }
+
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        Client::call(self, method, params)
+    }
+
+    fn call_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+        Client::call_timeout(self, method, params, timeout)
+    }
+
+    fn next_event(&self, timeout: Duration) -> Result<Option<Event>> {
+        Client::next_event(self, timeout)
+    }
+
+    fn drain_events(&self) -> Result<Vec<Event>> {
+        Client::drain_events(self)
+    }
+
+    fn closed(&self) -> bool {
+        Client::closed(self)
+    }
+}
+
+fn worker_request<R: RpcRequest>(
+    client: &dyn WorkerClient,
+    request: &R,
+    timeout: Duration,
+) -> Result<R::Reply> {
+    let params = request.params()?;
+    let reply = client.call_timeout(R::METHOD, params, timeout)?;
+    Ok(serde_json::from_value(reply)?)
+}
+
 /// Runtime tuning parameters (overridable in loopback tests).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PollConfig {
     pub poll_timeout_secs: u64,
+    pub poll_error_backoff: Duration,
     pub event_wait: Duration,
     pub typing_interval: Duration,
     pub finishing_turn_grace: Duration,
+    pub album_quiet: Duration,
+    pub album_deadline: Duration,
+    pub resume_wait: Duration,
+    pub resume_poll: Duration,
+    pub retry_min: Duration,
+    pub retry_max: Duration,
 }
 
 impl Default for PollConfig {
     fn default() -> Self {
         Self {
             poll_timeout_secs: POLL_TIMEOUT_SECS,
+            poll_error_backoff: POLL_ERROR_BACKOFF,
             event_wait: EVENT_WAIT,
             typing_interval: TYPING_INTERVAL,
             finishing_turn_grace: FINISHING_TURN_GRACE,
+            album_quiet: ALBUM_QUIET,
+            album_deadline: ALBUM_DEADLINE,
+            resume_wait: RESUME_WAIT,
+            resume_poll: RESUME_POLL,
+            retry_min: Duration::from_secs(1),
+            retry_max: Duration::from_secs(60),
         }
     }
 }
@@ -113,6 +175,7 @@ struct GroupTurn {
     submitted: bool,
     seen_busy: bool,
     replied: bool,
+    started_ms: u64,
 }
 
 struct PendingSend {
@@ -244,13 +307,13 @@ pub fn run() -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn run_loop(
+pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     settings: Settings,
     mut state: StateStore,
     bot: BotClient,
     identity: BotIdentity,
-    feed: Client,
-    actions: Client,
+    feed: F,
+    actions: A,
     stop: Arc<AtomicBool>,
     config: PollConfig,
 ) -> Result<()> {
@@ -271,17 +334,18 @@ pub(crate) fn run_loop(
 
     let mut agents = fetch_agents(&feed)?;
     let mut history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
-    let mut cursors: HashMap<String, String> = HashMap::new();
+    let (mut active_turns, mut cursors) =
+        restore_persisted_turns(&state, config.finishing_turn_grace);
     let mut attention: HashMap<String, AttentionState> = HashMap::new();
     let mut in_flight_keys: HashSet<String> = HashSet::new();
-    let mut active_turns: HashMap<String, GroupTurn> = HashMap::new();
     let mut outbound_queue: VecDeque<PendingSend> = VecDeque::new();
     let mut pending_albums: HashMap<AlbumKey, PendingAlbum> = HashMap::new();
     let mut bot_error: Option<String> = None;
 
     let mut resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
 
-    // Baseline existing bound conversations at startup so historical messages are never replayed.
+    // Baseline existing bound conversations at startup so historical messages are never replayed,
+    // while keeping persisted pre-turn cursors for turns that were active across a restart.
     sync_baselines(
         &feed,
         &agents,
@@ -291,6 +355,28 @@ pub(crate) fn run_loop(
         &mut attention,
         &heartbeat,
     );
+    if !active_turns.is_empty() {
+        deliver_new_replies(
+            &feed,
+            &mut outbound_queue,
+            &agents,
+            &resolved,
+            true,
+            &HashSet::new(),
+            &mut cursors,
+            &mut active_turns,
+            &heartbeat,
+        );
+        drain_outbound_queue_with_retry_bounds(
+            &bot,
+            &mut tracker,
+            &mut outbound_queue,
+            &heartbeat,
+            config.retry_min,
+            config.retry_max,
+        );
+    }
+    sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
     ui.sync_pages(
         &feed,
         &UiContext {
@@ -308,10 +394,18 @@ pub(crate) fn run_loop(
     let initial_offset = state.data.last_update_id.map(|id| id.saturating_add(1));
     let poll_stop = stop.clone();
     let poll_timeout = config.poll_timeout_secs;
-    thread::Builder::new()
+    let poll_backoff = config.poll_error_backoff;
+    let poll_handle = thread::Builder::new()
         .name("telegram-group-poll".into())
         .spawn(move || {
-            poll_updates_loop(poll_bot, initial_offset, poll_timeout, poll_tx, poll_stop);
+            poll_updates_loop(
+                poll_bot,
+                initial_offset,
+                poll_timeout,
+                poll_backoff,
+                poll_tx,
+                poll_stop,
+            );
         })
         .context("Start Telegram poll thread")?;
 
@@ -321,6 +415,8 @@ pub(crate) fn run_loop(
     let action_bot = bot.clone_client()?;
     let media_cache = PhotoCache::new(state.media_dir())?;
     let action_typing_interval = config.typing_interval;
+    let action_resume_wait = config.resume_wait;
+    let action_resume_poll = config.resume_poll;
     let action_handle = thread::Builder::new()
         .name("telegram-group-actions".into())
         .spawn(move || {
@@ -331,6 +427,8 @@ pub(crate) fn run_loop(
                 action_rx,
                 outcome_tx,
                 action_typing_interval,
+                action_resume_wait,
+                action_resume_poll,
                 action_stop,
             );
         })
@@ -472,6 +570,8 @@ pub(crate) fn run_loop(
                 &mut active_turns,
                 &mut outbound_queue,
                 &action_tx,
+                config.album_quiet,
+                config.album_deadline,
                 Instant::now(),
             );
 
@@ -535,6 +635,7 @@ pub(crate) fn run_loop(
                                 submitted: true,
                                 seen_busy: is_busy,
                                 replied: false,
+                                started_ms: now_ms(),
                             });
                         deliver_for_conversation(
                             &feed,
@@ -612,7 +713,15 @@ pub(crate) fn run_loop(
             }
 
             // Flush any immediate responses before waiting on control-socket events.
-            drain_outbound_queue(&bot, &mut tracker, &mut outbound_queue, &heartbeat);
+            drain_outbound_queue_with_retry_bounds(
+                &bot,
+                &mut tracker,
+                &mut outbound_queue,
+                &heartbeat,
+                config.retry_min,
+                config.retry_max,
+            );
+            sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
 
             // 3. Wait for and drain control-socket events.
             let mut events = Vec::new();
@@ -763,7 +872,15 @@ pub(crate) fn run_loop(
             );
 
             // Drain outbound queue each loop tick (handling 429 retry_after backoff).
-            drain_outbound_queue(&bot, &mut tracker, &mut outbound_queue, &heartbeat);
+            drain_outbound_queue_with_retry_bounds(
+                &bot,
+                &mut tracker,
+                &mut outbound_queue,
+                &heartbeat,
+                config.retry_min,
+                config.retry_max,
+            );
+            sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
 
             heartbeat.beat();
             ui.sync_pages(
@@ -784,6 +901,40 @@ pub(crate) fn run_loop(
     stop.store(true, Ordering::Release);
     drop(action_tx);
     let _ = action_handle.join();
+    let _ = poll_handle.join();
+    while let Ok(outcome) = outcome_rx.try_recv() {
+        if let ActionOutcome::Submitted {
+            chat_id,
+            thread_id,
+            message_id,
+            conversation_key,
+            baseline_cursor,
+            ..
+        } = outcome
+        {
+            if let Some(cursor) = baseline_cursor {
+                cursors.entry(conversation_key.clone()).or_insert(cursor);
+            }
+            active_turns
+                .entry(conversation_key)
+                .and_modify(|turn| {
+                    turn.idle_since = None;
+                    turn.submitted = true;
+                })
+                .or_insert_with(|| GroupTurn {
+                    chat_id,
+                    thread_id,
+                    reply_to_message_id: Some(message_id),
+                    idle_since: None,
+                    last_typing_at: Some(Instant::now()),
+                    submitted: true,
+                    seen_busy: false,
+                    replied: false,
+                    started_ms: now_ms(),
+                });
+        }
+    }
+    let _ = sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue);
     result
 }
 
@@ -791,6 +942,7 @@ fn poll_updates_loop(
     bot: BotClient,
     mut next_offset: Option<i64>,
     timeout_secs: u64,
+    error_backoff: Duration,
     tx: mpsc::Sender<PollEvent>,
     stop: Arc<AtomicBool>,
 ) {
@@ -820,11 +972,8 @@ fn poll_updates_loop(
                 eprintln!("vendetta-telegram-group: getUpdates error: {err:#}");
                 had_error = true;
                 let _ = tx.send(PollEvent::Error(format!("{err:#}")));
-                if vendetta_telegram_bot::api::wait_until(
-                    Instant::now() + POLL_ERROR_BACKOFF,
-                    &stop,
-                )
-                .is_err()
+                if vendetta_telegram_bot::api::wait_until(Instant::now() + error_backoff, &stop)
+                    .is_err()
                 {
                     break;
                 }
@@ -833,13 +982,16 @@ fn poll_updates_loop(
     }
 }
 
-fn actions_worker(
-    actions: Client,
+#[allow(clippy::too_many_arguments)]
+fn actions_worker<A: WorkerClient>(
+    actions: A,
     bot: BotClient,
     mut media_cache: PhotoCache,
     rx: mpsc::Receiver<ActionJob>,
     tx: mpsc::Sender<ActionOutcome>,
     typing_interval: Duration,
+    resume_wait: Duration,
+    resume_poll: Duration,
     stop: Arc<AtomicBool>,
 ) {
     while let Ok(job) = rx.recv() {
@@ -872,6 +1024,8 @@ fn actions_worker(
                     needs_resume,
                     already_baselined,
                     typing_interval,
+                    resume_wait,
+                    resume_poll,
                     &stop,
                 );
                 if tx.send(outcome).is_err() {
@@ -889,13 +1043,14 @@ enum WaitError {
 
 #[allow(clippy::too_many_arguments)]
 fn wait_for_resumed_ready(
-    actions: &Client,
+    actions: &dyn WorkerClient,
     bot: &BotClient,
     chat_id: i64,
     thread_id: Option<i64>,
     target_key: &str,
     deadline: Instant,
     typing_interval: Duration,
+    resume_poll: Duration,
     last_typing_at: &mut Instant,
     stop: &AtomicBool,
 ) -> std::result::Result<AgentInfo, WaitError> {
@@ -907,8 +1062,7 @@ fn wait_for_resumed_ready(
             let _ = bot.send_chat_action(chat_id, thread_id, "typing");
             *last_typing_at = Instant::now();
         }
-        let list = actions
-            .request_timeout(&ListAgents {}, RPC_TIMEOUT)
+        let list = worker_request(actions, &ListAgents {}, RPC_TIMEOUT)
             .map_err(|err| WaitError::Failed(format!("{err:#}")))?;
         if let Some(found) = list
             .agents
@@ -949,13 +1103,13 @@ fn wait_for_resumed_ready(
             return Err(WaitError::Rejected("unknown_state".into()));
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        thread::sleep(RESUME_POLL.min(remaining));
+        thread::sleep(resume_poll.min(remaining));
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn execute_deliver_prompt(
-    actions: &Client,
+    actions: &dyn WorkerClient,
     bot: &BotClient,
     media_cache: &mut PhotoCache,
     chat_id: i64,
@@ -968,6 +1122,8 @@ fn execute_deliver_prompt(
     needs_resume: bool,
     already_baselined: bool,
     typing_interval: Duration,
+    resume_wait: Duration,
+    resume_poll: Duration,
     stop: &AtomicBool,
 ) -> ActionOutcome {
     let fail = |error: String| ActionOutcome::Failed {
@@ -987,7 +1143,8 @@ fn execute_deliver_prompt(
 
     let mut last_typing_at = Instant::now();
     let (mut live_agent, resume_deadline) = if needs_resume {
-        let hist = match actions.request_timeout(
+        let hist = match worker_request(
+            actions,
             &ListHistory {
                 limit: None,
                 conversation_key: Some(target_key.to_owned()),
@@ -1007,10 +1164,10 @@ fn execute_deliver_prompt(
         };
         let _ = bot.send_chat_action(chat_id, thread_id, "typing");
         last_typing_at = Instant::now();
-        if let Err(err) = actions.request_timeout(&ResumeAgent { id: entry.id }, RPC_TIMEOUT) {
+        if let Err(err) = worker_request(actions, &ResumeAgent { id: entry.id }, RPC_TIMEOUT) {
             return fail(format!("Could not resume agent: {err:#}"));
         }
-        let deadline = Instant::now() + vendetta_chat_router::timer("RESUME_WAIT", RESUME_WAIT);
+        let deadline = Instant::now() + resume_wait;
         match wait_for_resumed_ready(
             actions,
             bot,
@@ -1019,6 +1176,7 @@ fn execute_deliver_prompt(
             target_key,
             deadline,
             typing_interval,
+            resume_poll,
             &mut last_typing_at,
             stop,
         ) {
@@ -1027,7 +1185,7 @@ fn execute_deliver_prompt(
             Err(WaitError::Failed(error)) => return fail(error),
         }
     } else {
-        let list = match actions.request_timeout(&ListAgents {}, RPC_TIMEOUT) {
+        let list = match worker_request(actions, &ListAgents {}, RPC_TIMEOUT) {
             Ok(list) => list,
             Err(err) => return fail(format!("{err:#}")),
         };
@@ -1042,7 +1200,8 @@ fn execute_deliver_prompt(
     };
 
     let baseline_cursor = if !already_baselined {
-        match actions.request_timeout(
+        match worker_request(
+            actions,
             &ReadAgentMessages {
                 id: live_agent.id.clone(),
                 cursor: None,
@@ -1068,7 +1227,8 @@ fn execute_deliver_prompt(
     // `unknown_state` right after a resume is retryable within the deadline.
     loop {
         let agent_id = live_agent.id.clone();
-        match actions.request_timeout(
+        match worker_request(
+            actions,
             &PluginPrompt {
                 id: live_agent.id.clone(),
                 text: final_prompt.clone(),
@@ -1101,7 +1261,7 @@ fn execute_deliver_prompt(
                 {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if !remaining.is_zero() {
-                        thread::sleep(RESUME_POLL.min(remaining));
+                        thread::sleep(resume_poll.min(remaining));
                     }
                     match wait_for_resumed_ready(
                         actions,
@@ -1111,6 +1271,7 @@ fn execute_deliver_prompt(
                         target_key,
                         deadline,
                         typing_interval,
+                        resume_poll,
                         &mut last_typing_at,
                         stop,
                     ) {
@@ -1291,6 +1452,7 @@ fn submit_group_prompt(
                         submitted: false,
                         seen_busy: false,
                         replied: false,
+                        started_ms: now_ms(),
                     },
                 );
                 let _ = action_tx.send(ActionJob::DeliverPrompt {
@@ -1364,13 +1526,15 @@ fn flush_pending_albums(
     active_turns: &mut HashMap<String, GroupTurn>,
     outbound_queue: &mut VecDeque<PendingSend>,
     action_tx: &mpsc::Sender<ActionJob>,
+    album_quiet: Duration,
+    album_deadline: Duration,
     now: Instant,
 ) {
     let ready_keys: Vec<AlbumKey> = pending_albums
         .iter()
         .filter(|(_, album)| {
-            now.duration_since(album.last) >= ALBUM_QUIET
-                || now.duration_since(album.first) >= ALBUM_DEADLINE
+            now.duration_since(album.last) >= album_quiet
+                || now.duration_since(album.first) >= album_deadline
         })
         .map(|(k, _)| k.clone())
         .collect();
@@ -1513,27 +1677,27 @@ fn find_binding_with_status<'a>(
         .find(|(b, _)| b.chat_id == chat_id)
 }
 
-fn fetch_agents(client: &Client) -> Result<Vec<AgentInfo>> {
-    Ok(client.request_timeout(&ListAgents {}, RPC_TIMEOUT)?.agents)
+fn fetch_agents(client: &dyn WorkerClient) -> Result<Vec<AgentInfo>> {
+    Ok(worker_request(client, &ListAgents {}, RPC_TIMEOUT)?.agents)
 }
 
 fn fetch_history(
-    client: &Client,
+    client: &dyn WorkerClient,
     settings: &Settings,
     ui_bindings: &[GroupBinding],
     heartbeat: &Heartbeat,
 ) -> Result<Vec<HistoryListing>> {
     heartbeat.beat();
-    let mut entries = client
-        .request_timeout(
-            &ListHistory {
-                limit: Some(HISTORY_LIMIT),
-                conversation_key: None,
-                conversation_keys: Vec::new(),
-            },
-            RPC_TIMEOUT,
-        )?
-        .entries;
+    let mut entries = worker_request(
+        client,
+        &ListHistory {
+            limit: Some(HISTORY_LIMIT),
+            conversation_key: None,
+            conversation_keys: Vec::new(),
+        },
+        RPC_TIMEOUT,
+    )?
+    .entries;
 
     let mut seen: HashSet<String> = entries.iter().map(|e| e.conversation_key.clone()).collect();
     let missing_keys: Vec<String> = all_bindings(settings, ui_bindings)
@@ -1546,16 +1710,16 @@ fn fetch_history(
 
     if !missing_keys.is_empty() {
         heartbeat.beat();
-        let extra = client
-            .request_timeout(
-                &ListHistory {
-                    limit: None,
-                    conversation_key: None,
-                    conversation_keys: missing_keys,
-                },
-                RPC_TIMEOUT,
-            )?
-            .entries;
+        let extra = worker_request(
+            client,
+            &ListHistory {
+                limit: None,
+                conversation_key: None,
+                conversation_keys: missing_keys,
+            },
+            RPC_TIMEOUT,
+        )?
+        .entries;
         for entry in extra {
             heartbeat.beat();
             if seen.insert(entry.conversation_key.clone()) {
@@ -1567,7 +1731,7 @@ fn fetch_history(
 }
 
 fn sync_baselines(
-    feed: &Client,
+    feed: &dyn WorkerClient,
     agents: &[AgentInfo],
     resolved: &ResolvedBindings,
     in_flight_keys: &HashSet<String>,
@@ -1602,7 +1766,8 @@ fn sync_baselines(
             .entry(key.clone())
             .or_insert_with(|| AttentionState::of(agent));
         if !cursors.contains_key(key) && !in_flight_keys.contains(key) {
-            match feed.request_timeout(
+            match worker_request(
+                feed,
                 &ReadAgentMessages {
                     id: agent.id.clone(),
                     cursor: None,
@@ -1672,7 +1837,7 @@ fn check_attention_transitions(
 
 #[allow(clippy::too_many_arguments)]
 fn deliver_new_replies(
-    feed: &Client,
+    feed: &dyn WorkerClient,
     outbound_queue: &mut VecDeque<PendingSend>,
     agents: &[AgentInfo],
     resolved: &ResolvedBindings,
@@ -1686,36 +1851,60 @@ fn deliver_new_replies(
 
     for status in &resolved.per_binding {
         heartbeat.beat();
-        let BindingStatus::Exact(TargetAgent::Live(agent)) = status else {
-            continue;
-        };
-        if !resync && !transcript_processes.contains(&agent.process_key) {
-            continue;
+        match status {
+            BindingStatus::Exact(TargetAgent::Live(agent)) => {
+                if !resync && !transcript_processes.contains(&agent.process_key) {
+                    continue;
+                }
+                let key = &agent.conversation_key;
+                if key.is_empty() {
+                    eprintln!(
+                        "vendetta-telegram-group: skipping transcript event for agent {} (process {}): empty conversation_key",
+                        agent.id, agent.process_key
+                    );
+                    continue;
+                }
+                if !processed_keys.insert(key.clone()) {
+                    continue;
+                }
+                deliver_for_conversation(
+                    feed,
+                    outbound_queue,
+                    key,
+                    &agent.id,
+                    Path::new(&agent.cwd),
+                    agent.sandbox.is_some(),
+                    agent_is_busy_or_waiting(agent),
+                    resolved.conflicted_keys.contains(key),
+                    cursors,
+                    active_turns,
+                    heartbeat,
+                );
+            }
+            BindingStatus::Exact(TargetAgent::History(entry)) if resync => {
+                let key = &entry.conversation_key;
+                if key.is_empty()
+                    || !active_turns.contains_key(key)
+                    || !processed_keys.insert(key.clone())
+                {
+                    continue;
+                }
+                deliver_for_conversation(
+                    feed,
+                    outbound_queue,
+                    key,
+                    &entry.id,
+                    Path::new(&entry.entry.cwd),
+                    entry.sandbox.is_some(),
+                    false,
+                    resolved.conflicted_keys.contains(key),
+                    cursors,
+                    active_turns,
+                    heartbeat,
+                );
+            }
+            _ => {}
         }
-        let key = &agent.conversation_key;
-        if key.is_empty() {
-            eprintln!(
-                "vendetta-telegram-group: skipping transcript event for agent {} (process {}): empty conversation_key",
-                agent.id, agent.process_key
-            );
-            continue;
-        }
-        if !processed_keys.insert(key.clone()) {
-            continue;
-        }
-        deliver_for_conversation(
-            feed,
-            outbound_queue,
-            key,
-            &agent.id,
-            Path::new(&agent.cwd),
-            agent.sandbox.is_some(),
-            agent_is_busy_or_waiting(agent),
-            resolved.conflicted_keys.contains(key),
-            cursors,
-            active_turns,
-            heartbeat,
-        );
     }
 
     for agent in agents {
@@ -1748,7 +1937,7 @@ fn deliver_new_replies(
 
 #[allow(clippy::too_many_arguments)]
 fn deliver_for_conversation(
-    feed: &Client,
+    feed: &dyn WorkerClient,
     outbound_queue: &mut VecDeque<PendingSend>,
     key: &str,
     agent_id: &str,
@@ -1767,7 +1956,8 @@ fn deliver_for_conversation(
     let mut collected = Vec::new();
     for _ in 0..MAX_TRANSCRIPT_PAGES {
         heartbeat.beat();
-        let resp = match feed.request_timeout(
+        let resp = match worker_request(
+            feed,
             &ReadAgentMessages {
                 id: agent_id.to_owned(),
                 cursor: Some(cursor.clone()),
@@ -1832,7 +2022,7 @@ fn deliver_for_conversation(
         let mut body = msg.text;
         if body.trim().is_empty()
             && let Some(reference) = msg.final_reference
-            && let Ok(full) = feed.request_timeout(&ReadFinal { reference }, RPC_TIMEOUT)
+            && let Ok(full) = worker_request(feed, &ReadFinal { reference }, RPC_TIMEOUT)
         {
             body = full.text;
         }
@@ -2221,6 +2411,7 @@ fn read_reply_media_file(
     Ok((bytes, mime))
 }
 
+#[cfg(test)]
 fn drain_outbound_queue(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
@@ -2228,6 +2419,25 @@ fn drain_outbound_queue(
     heartbeat: &Heartbeat,
 ) {
     drain_outbound_queue_at(bot, tracker, queue, heartbeat, Instant::now());
+}
+
+fn drain_outbound_queue_with_retry_bounds(
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    queue: &mut VecDeque<PendingSend>,
+    heartbeat: &Heartbeat,
+    retry_min: Duration,
+    retry_max: Duration,
+) {
+    drain_outbound_queue_with_retry_bounds_at(
+        bot,
+        tracker,
+        queue,
+        heartbeat,
+        retry_min,
+        retry_max,
+        Instant::now(),
+    );
 }
 
 fn send_outbound_payload(
@@ -2310,11 +2520,32 @@ fn send_outbound_payload(
     }
 }
 
+#[cfg(test)]
 fn drain_outbound_queue_at(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
     queue: &mut VecDeque<PendingSend>,
     heartbeat: &Heartbeat,
+    now: Instant,
+) {
+    drain_outbound_queue_with_retry_bounds_at(
+        bot,
+        tracker,
+        queue,
+        heartbeat,
+        Duration::from_secs(1),
+        Duration::from_secs(60),
+        now,
+    );
+}
+
+fn drain_outbound_queue_with_retry_bounds_at(
+    bot: &BotClient,
+    tracker: &mut BotMessageTracker,
+    queue: &mut VecDeque<PendingSend>,
+    heartbeat: &Heartbeat,
+    retry_min: Duration,
+    retry_max: Duration,
     now: Instant,
 ) {
     while let Some(front) = queue.front_mut() {
@@ -2338,7 +2569,8 @@ fn drain_outbound_queue_at(
                 if let Some(refused) = err.downcast_ref::<api::Refused>()
                     && let Some(delay) = refused.retry_after
                 {
-                    let clamped = delay.clamp(Duration::from_secs(1), Duration::from_secs(60));
+                    let min = retry_min.min(retry_max);
+                    let clamped = delay.clamp(min, retry_max);
                     front.next_attempt_at = now + clamped;
                     eprintln!(
                         "vendetta-telegram-group: Telegram rate limited chat {}; retrying chunk in {}s",
@@ -2357,8 +2589,102 @@ fn drain_outbound_queue_at(
     }
 }
 
+fn restore_persisted_turns(
+    state: &StateStore,
+    finishing_turn_grace: Duration,
+) -> (HashMap<String, GroupTurn>, HashMap<String, String>) {
+    let mut turns = HashMap::new();
+    let mut cursors = HashMap::new();
+    let current_ms = now_ms();
+    let now = Instant::now();
+
+    for (key, persisted) in &state.data.active_turns {
+        if persisted.replied {
+            continue;
+        }
+        let idle_since = if let Some(idle_ms) = persisted.idle_since_ms {
+            let elapsed = Duration::from_millis(current_ms.saturating_sub(idle_ms));
+            let limit = if persisted.seen_busy {
+                finishing_turn_grace
+            } else {
+                TURN_REPLY_TTL
+            };
+            if elapsed >= limit {
+                continue;
+            }
+            Some(now.checked_sub(elapsed).unwrap_or(now))
+        } else {
+            None
+        };
+
+        turns.insert(
+            key.clone(),
+            GroupTurn {
+                chat_id: persisted.chat_id,
+                thread_id: persisted.thread_id,
+                reply_to_message_id: persisted.reply_to_message_id,
+                idle_since,
+                last_typing_at: None,
+                submitted: true,
+                seen_busy: persisted.seen_busy,
+                replied: false,
+                started_ms: persisted.started_ms,
+            },
+        );
+        if let Some(cursor) = state.data.turn_cursors.get(key) {
+            cursors.insert(key.clone(), cursor.clone());
+        }
+    }
+    (turns, cursors)
+}
+
+fn sync_persisted_turns(
+    state: &mut StateStore,
+    active_turns: &HashMap<String, GroupTurn>,
+    cursors: &HashMap<String, String>,
+    _outbound_queue: &VecDeque<PendingSend>,
+) -> Result<()> {
+    let current_ms = now_ms();
+    let now = Instant::now();
+    let mut next_turns = BTreeMap::new();
+    let mut next_cursors = BTreeMap::new();
+
+    for (key, turn) in active_turns {
+        if !turn.submitted || turn.replied || key.is_empty() {
+            continue;
+        }
+        let idle_since_ms = turn.idle_since.map(|since| {
+            let elapsed = now
+                .saturating_duration_since(since)
+                .as_millis()
+                .try_into()
+                .unwrap_or(u64::MAX);
+            current_ms.saturating_sub(elapsed)
+        });
+        next_turns.insert(
+            key.clone(),
+            PersistedTurn {
+                chat_id: turn.chat_id,
+                thread_id: turn.thread_id,
+                reply_to_message_id: turn.reply_to_message_id,
+                seen_busy: turn.seen_busy,
+                replied: false,
+                started_ms: turn.started_ms,
+                idle_since_ms,
+            },
+        );
+        if let Some(cursor) = cursors.get(key) {
+            next_cursors.insert(key.clone(), cursor.clone());
+        }
+    }
+
+    state.data.active_turns = next_turns;
+    state.data.turn_cursors = next_cursors;
+    state.save_if_changed()
+}
+
 fn flush_finishing_turns(
-    feed: &Client,
+    feed: &dyn WorkerClient,
     outbound_queue: &mut VecDeque<PendingSend>,
     resolved: &ResolvedBindings,
     cursors: &mut HashMap<String, String>,
@@ -2720,6 +3046,10 @@ fn execute_post_service(
         "unknown service method {:?}",
         taken.method
     );
+    ensure!(
+        taken.caller.on_behalf.is_none(),
+        "post service is only available to the owner's local worker"
+    );
     let args: PostArgs =
         serde_json::from_value(taken.args.clone()).context("invalid arguments for post")?;
     let Some((_, status)) = find_binding_with_status(settings, ui_bindings, resolved, args.chat)
@@ -2753,7 +3083,7 @@ fn execute_post_service(
 
 #[allow(clippy::too_many_arguments)]
 fn handle_service_call(
-    feed: &Client,
+    feed: &dyn WorkerClient,
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
     settings: &Settings,
@@ -3466,6 +3796,7 @@ mod tests {
                     event_wait: Duration::from_millis(20),
                     typing_interval: Duration::from_secs(60),
                     finishing_turn_grace: FINISHING_TURN_GRACE,
+                    ..Default::default()
                 },
             )
         }
@@ -4122,6 +4453,7 @@ mod tests {
                 submitted: true,
                 seen_busy: false,
                 replied: false,
+                started_ms: now_ms(),
             },
         );
 
@@ -4200,6 +4532,7 @@ mod tests {
                 submitted: true,
                 seen_busy: false,
                 replied: false,
+                started_ms: now_ms(),
             },
         );
         refresh_typing_at(
@@ -4246,6 +4579,7 @@ mod tests {
                 submitted: true,
                 seen_busy: false,
                 replied: false,
+                started_ms: now_ms(),
             },
         );
         refresh_typing_at(
@@ -4314,6 +4648,7 @@ mod tests {
                 event_wait: Duration::from_millis(20),
                 typing_interval: Duration::from_secs(60),
                 finishing_turn_grace: Duration::from_millis(80),
+                ..Default::default()
             },
         );
 
@@ -4788,6 +5123,8 @@ mod tests {
             &mut active_turns,
             &mut outbound_queue,
             &action_tx,
+            ALBUM_QUIET,
+            ALBUM_DEADLINE,
             now,
         );
 

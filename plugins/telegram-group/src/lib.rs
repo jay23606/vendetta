@@ -3,6 +3,8 @@
 //! bot while delivering completed replies back to the group.
 
 mod config;
+#[cfg(test)]
+mod e2e_tests;
 mod resolve;
 mod runtime;
 mod state;

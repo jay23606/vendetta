@@ -8,7 +8,10 @@
 use crate::{PLUGIN, config::GroupBinding, config::validate_binding};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+};
 use vendetta_protocol::{
     Atomic, load_state, private_state_directory, state_directory, write_atomic,
 };
@@ -19,6 +22,23 @@ const MAX_STATE_BYTES: u64 = 1024 * 1024;
 /// A group binding created from the Vendetta UI.
 pub type UiBinding = GroupBinding;
 
+/// Non-sensitive metadata for an in-flight group turn persisted across restarts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedTurn {
+    pub chat_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<i64>,
+    #[serde(default)]
+    pub seen_busy: bool,
+    #[serde(default)]
+    pub replied: bool,
+    pub started_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_since_ms: Option<u64>,
+}
+
 /// Non-sensitive persistent metadata stored on disk.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -27,6 +47,12 @@ pub struct PersistedState {
     pub last_update_id: Option<i64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ui_bindings: Vec<UiBinding>,
+    /// Transcript cursor per conversation key for active turns only.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub turn_cursors: BTreeMap<String, String>,
+    /// In-flight group turns awaiting reply delivery across restarts.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub active_turns: BTreeMap<String, PersistedTurn>,
 }
 
 /// Manages private state persistence in `$XDG_STATE_HOME/vendetta/telegram-group/state.json`.
@@ -129,6 +155,27 @@ fn validate_state(data: &PersistedState) -> Result<()> {
         {
             ensure!(seen_ids.insert(id), "Duplicate UI binding for id {id}");
         }
+    }
+    for (key, turn) in &data.active_turns {
+        ensure!(
+            !key.is_empty() && key.len() <= 512,
+            "Invalid active turn key"
+        );
+        ensure!(
+            turn.chat_id < 0,
+            "Invalid active turn chat_id {}",
+            turn.chat_id
+        );
+    }
+    for (key, cursor) in &data.turn_cursors {
+        ensure!(
+            !key.is_empty() && key.len() <= 512,
+            "Invalid turn cursor key"
+        );
+        ensure!(
+            cursor.len() <= vendetta_protocol::MAX_CURSOR_BYTES,
+            "Invalid turn cursor length"
+        );
     }
     Ok(())
 }
