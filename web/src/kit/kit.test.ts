@@ -5,6 +5,7 @@ import { served } from "../test/served";
 import { type Message, currentTool, fromWire, inFlight, isFinal, latestLine, rowMessages, subagentLine, subagentStatus, subagentTool, subagentsLabel, toolText } from "./models";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
+import overviewCases from "../../../fixtures/kit/overview.json";
 import { lastReply, teamBadge, todoShare } from "./ui";
 import { parseRuns, parseStatus, scheduleConfig, target } from "./schedules";
 import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
@@ -622,18 +623,11 @@ describe("overview", () => {
     expect(todoShare({ done: 0, total: 0 })).toBe(0);
   });
 
-  it("reads times briefly in the given zone", () => {
-    const now = Date.parse("2026-10-27T08:00:00Z");
-    expect(when(Date.parse("2026-10-27T09:30:00Z"), now, "UTC")).toBe("09:30 · in 1h");
-    expect(when(Date.parse("2026-10-28T09:30:00Z"), now, "UTC")).toBe("tomorrow 09:30");
-    expect(when(Date.parse("2026-10-30T09:30:00Z"), now, "UTC")).toBe("Fri 09:30");
-    expect(when(Date.parse("2099-01-04T09:30:00Z"), now, "UTC")).toBe("4 Jan 2099 09:30");
-    const task: Wire.OverviewTask = { id: "t", title: "T", all_day: false, deadline: true, overdue: false, due_ms: Date.parse("2026-10-27T14:00:00Z") };
-    expect(taskDue(task, "UTC")).toBe("14:00");
-    expect(taskDue({ ...task, overdue: true }, "UTC")).toBe("overdue");
-    expect(taskDue({ ...task, all_day: true }, "UTC")).toBe("today");
-    const started = { ...task, deadline: false, all_day: true, due_ms: Date.parse("2026-10-22T00:00:00Z") };
-    expect(taskDue(started, "UTC", now)).toBe("since 22 Oct");
+  it("reads times briefly in the given zone, as fixtures/kit/overview.json has them", () => {
+    const H = 3_600_000;
+    const zoneOf = (offset = 0) => (offset === 0 ? "UTC" : offset === 2 * H ? "Africa/Johannesburg" : "America/Bogota");
+    for (const c of overviewCases.when as { ms: number; now: number; offset?: number; text: string }[]) expect(when(c.ms, c.now, zoneOf(c.offset))).toBe(c.text);
+    for (const c of overviewCases.due as { task: Wire.OverviewTask; now: number; offset?: number; text: string }[]) expect(taskDue({ ...c.task, id: "t", title: "T" }, zoneOf(c.offset), c.now)).toBe(c.text);
   });
 });
 

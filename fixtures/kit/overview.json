@@ -1,0 +1,119 @@
+{
+ "when": [
+  {
+   "ms": 1793093400000,
+   "now": 1793088000000,
+   "text": "09:30 · in 1h"
+  },
+  {
+   "ms": 1793088020000,
+   "now": 1793088000000,
+   "text": "08:00 · now"
+  },
+  {
+   "ms": 1793090700000,
+   "now": 1793088000000,
+   "text": "08:45 · in 45m"
+  },
+  {
+   "ms": 1793179800000,
+   "now": 1793088000000,
+   "text": "tomorrow 09:30"
+  },
+  {
+   "ms": 1793352600000,
+   "now": 1793088000000,
+   "text": "Fri 09:30"
+  },
+  {
+   "ms": 1793871000000,
+   "now": 1793088000000,
+   "text": "Thu 5 Nov 09:30"
+  },
+  {
+   "ms": 4071202200000,
+   "now": 1793088000000,
+   "text": "4 Jan 2099 09:30"
+  },
+  {
+   "ms": 1793007000000,
+   "now": 1793088000000,
+   "text": "Mon 26 Oct 09:30 · now"
+  },
+  {
+   "ms": 1793143800000,
+   "now": 1793088000000,
+   "offset": 7200000,
+   "nowOffset": 7200000,
+   "text": "tomorrow 01:30 · in 15h"
+  },
+  {
+   "ms": 1793143800000,
+   "now": 1793088000000,
+   "text": "23:30 · in 15h"
+  }
+ ],
+ "due": [
+  {
+   "task": {
+    "all_day": false,
+    "deadline": true,
+    "overdue": false,
+    "due_ms": 1793109600000
+   },
+   "now": 1793088000000,
+   "text": "14:00"
+  },
+  {
+   "task": {
+    "all_day": false,
+    "deadline": true,
+    "overdue": true,
+    "due_ms": 1793109600000
+   },
+   "now": 1793088000000,
+   "text": "overdue"
+  },
+  {
+   "task": {
+    "all_day": true,
+    "deadline": true,
+    "overdue": false,
+    "due_ms": 1793109600000
+   },
+   "now": 1793088000000,
+   "text": "today"
+  },
+  {
+   "task": {
+    "all_day": false,
+    "deadline": true,
+    "overdue": false
+   },
+   "now": 1793088000000,
+   "text": "today"
+  },
+  {
+   "task": {
+    "all_day": true,
+    "deadline": false,
+    "overdue": false,
+    "due_ms": 1792627200000
+   },
+   "now": 1793088000000,
+   "text": "since 22 Oct"
+  },
+  {
+   "task": {
+    "all_day": false,
+    "deadline": true,
+    "overdue": false,
+    "due_ms": 1793109600000
+   },
+   "now": 1793088000000,
+   "offset": -18000000,
+   "nowOffset": -18000000,
+   "text": "09:00"
+  }
+ ]
+}

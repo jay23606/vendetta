@@ -1,8 +1,14 @@
 import Foundation
 
-/// The overview's times as the plugin pages show them: how long ago, when
-/// a run comes up, and when a task is due.
+/// The overview's times as the plugin pages show them, as the shared kit
+/// words them: how long ago, when a run comes up, and when a task is due.
+/// Named zones stay here: the kit takes their offsets.
 public enum Overview {
+    static func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded(.down)) }
+    static func offset(_ zone: TimeZone, at ms: Int64) -> Int64 {
+        Int64(zone.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))) * 1000
+    }
+
     /// How long ago, briefly; nothing when the time is unknown.
     public static func ago(_ ms: Int64, now: Date = Date()) -> String {
         wordsAgo(ms: ms, nowMs: Int64(now.timeIntervalSince1970 * 1000))
@@ -10,46 +16,16 @@ public enum Overview {
 
     /// A coming time: the hour today, else its day too, and how soon.
     public static func when(_ ms: Int64, now: Date = Date(), zone: TimeZone = .current) -> String {
-        let at = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: at)).day ?? 0
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.timeZone = zone
-        format.dateFormat = "HH:mm"
-        let time = format.string(from: at)
-        // A weekday names a day only within the coming week.
-        let sameYear = calendar.component(.year, from: at) == calendar.component(.year, from: now)
-        format.dateFormat = (2...6).contains(days) ? "EEE" : sameYear ? "EEE d MMM" : "d MMM yyyy"
-        let day = days == 0 ? "" : days == 1 ? "tomorrow " : format.string(from: at) + " "
-        let minutes = max(0, Int((at.timeIntervalSince(now)) / 60))
-        let soon =
-            minutes == 0 ? " · now" : minutes < 60 ? " · in \(minutes)m" : minutes < 1440 ? " · in \(minutes / 60)h" : ""
-        return "\(day)\(time)\(soon)"
+        let nowMs = Self.ms(now)
+        return overviewWhen(ms: ms, nowMs: nowMs, offsetMs: offset(zone, at: ms), nowOffsetMs: offset(zone, at: nowMs))
     }
 
     /// When a task of today is due: overdue, since its passed start, a time,
     /// or the whole day.
     public static func due(_ task: WireOverviewTask, zone: TimeZone = .current, now: Date = Date()) -> String {
-        if task.overdue { return "overdue" }
-        if !task.deadline, let ms = task.due_ms {
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone
-            let start = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-            if calendar.startOfDay(for: start) < calendar.startOfDay(for: now) {
-                let format = DateFormatter()
-                format.locale = Locale(identifier: "en_GB")
-                format.timeZone = zone
-                format.dateFormat = "d MMM"
-                return "since \(format.string(from: start))"
-            }
-        }
-        guard !task.all_day, let ms = task.due_ms else { return "today" }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB")
-        format.timeZone = zone
-        format.dateFormat = "HH:mm"
-        return format.string(from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))
+        let nowMs = ms(now)
+        return overviewTaskDue(
+            overdue: task.overdue, deadline: task.deadline, allDay: task.all_day, dueMs: task.due_ms, nowMs: nowMs,
+            offsetMs: offset(zone, at: task.due_ms ?? nowMs), nowOffsetMs: offset(zone, at: nowMs))
     }
 }

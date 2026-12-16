@@ -17733,6 +17733,36 @@ public func originTitle(kind: String, name: String?) -> String  {
     )
 })
 }
+/**
+ * When a task of today is due, from its wire `OverviewTask` fields.
+ */
+public func overviewTaskDue(overdue: Bool, deadline: Bool, allDay: Bool, dueMs: Int64?, nowMs: Int64, offsetMs: Int64, nowOffsetMs: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_overview_task_due(
+        FfiConverterBool.lower(overdue),
+        FfiConverterBool.lower(deadline),
+        FfiConverterBool.lower(allDay),
+        FfiConverterOptionInt64.lower(dueMs),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt64.lower(offsetMs),
+        FfiConverterInt64.lower(nowOffsetMs),$0
+    )
+})
+}
+/**
+ * A coming time as the overview words it; offsets are the zone's, in
+ * milliseconds east of UTC, at `ms` and at `now_ms`.
+ */
+public func overviewWhen(ms: Int64, nowMs: Int64, offsetMs: Int64, nowOffsetMs: Int64) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_overview_when(
+        FfiConverterInt64.lower(ms),
+        FfiConverterInt64.lower(nowMs),
+        FfiConverterInt64.lower(offsetMs),
+        FfiConverterInt64.lower(nowOffsetMs),$0
+    )
+})
+}
 public func pageReply(replies: [KitReplyFacts]) -> KitPageReply  {
     return try!  FfiConverterTypeKitPageReply_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_page_reply(
@@ -19170,6 +19200,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_origin_title() != 29060) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_overview_task_due() != 20986) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_overview_when() != 8842) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_page_reply() != 2735) {

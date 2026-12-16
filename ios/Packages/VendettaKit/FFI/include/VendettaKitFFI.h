@@ -1409,6 +1409,16 @@ RustBuffer uniffi_vendetta_kit_fn_func_origin_label(RustBuffer kind, RustBuffer 
 RustBuffer uniffi_vendetta_kit_fn_func_origin_title(RustBuffer kind, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OVERVIEW_TASK_DUE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OVERVIEW_TASK_DUE
+RustBuffer uniffi_vendetta_kit_fn_func_overview_task_due(int8_t overdue, int8_t deadline, int8_t all_day, RustBuffer due_ms, int64_t now_ms, int64_t offset_ms, int64_t now_offset_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OVERVIEW_WHEN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_OVERVIEW_WHEN
+RustBuffer uniffi_vendetta_kit_fn_func_overview_when(int64_t ms, int64_t now_ms, int64_t offset_ms, int64_t now_offset_ms, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_REPLY
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_REPLY
 RustBuffer uniffi_vendetta_kit_fn_func_page_reply(RustBuffer replies, RustCallStatus *_Nonnull out_status
@@ -2905,6 +2915,18 @@ uint16_t uniffi_vendetta_kit_checksum_func_origin_label(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ORIGIN_TITLE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ORIGIN_TITLE
 uint16_t uniffi_vendetta_kit_checksum_func_origin_title(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_OVERVIEW_TASK_DUE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_OVERVIEW_TASK_DUE
+uint16_t uniffi_vendetta_kit_checksum_func_overview_task_due(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_OVERVIEW_WHEN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_OVERVIEW_WHEN
+uint16_t uniffi_vendetta_kit_checksum_func_overview_when(void
     
 );
 #endif

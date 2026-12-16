@@ -27,20 +27,20 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(Overview.ago(0, now: now), "")
         XCTAssertEqual(Overview.ago(ms(-300), now: now), "5m")
         XCTAssertEqual(Overview.ago(ms(-3 * 3600), now: now), "3h")
-        XCTAssertEqual(Overview.when(ms(5400), now: now, zone: utc), "09:30 · in 1h")
-        XCTAssertEqual(Overview.when(ms(86_400 + 5400), now: now, zone: utc), "tomorrow 09:30")
-        XCTAssertEqual(Overview.when(ms(3 * 86_400 + 5400), now: now, zone: utc), "Fri 09:30")
-        let far = Int64(4_070_943_000) * 1000  // 2099-01-01T09:30:00Z
-        XCTAssertEqual(Overview.when(far, now: now, zone: utc), "1 Jan 2099 09:30")
-        let task = WireOverviewTask(
-            id: "t", title: "T", project: nil, due_ms: ms(6 * 3600), all_day: false, deadline: true, overdue: false)
-        XCTAssertEqual(Overview.due(task, zone: utc, now: now), "14:00")
-        let started = WireOverviewTask(
-            id: "s", title: "S", project: nil, due_ms: ms(-5 * 86_400), all_day: true, deadline: false, overdue: false)
-        XCTAssertEqual(Overview.due(started, zone: utc, now: now), "since 22 Oct")
-        XCTAssertEqual(
-            Overview.due(
-                WireOverviewTask(id: "t", title: "T", project: nil, due_ms: nil, all_day: true, deadline: true, overdue: true),
-                zone: utc), "overdue")
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/overview.json").standardized
+        let cases = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        func zone(_ offset: JSON) -> TimeZone { TimeZone(secondsFromGMT: (offset.int ?? 0) / 1000)! }
+        func date(_ ms: JSON) -> Date { Date(timeIntervalSince1970: (ms.number ?? 0) / 1000) }
+        for c in cases["when"].array ?? [] {
+            XCTAssertEqual(Overview.when(Int64(c["ms"].int ?? 0), now: date(c["now"]), zone: zone(c["offset"])), c["text"].string)
+        }
+        for c in cases["due"].array ?? [] {
+            let t = c["task"]
+            let task = WireOverviewTask(
+                id: "t", title: "T", project: nil, due_ms: t["due_ms"].int.map(Int64.init), all_day: t["all_day"] == .bool(true),
+                deadline: t["deadline"] == .bool(true), overdue: t["overdue"] == .bool(true))
+            XCTAssertEqual(Overview.due(task, zone: zone(c["offset"]), now: date(c["now"])), c["text"].string)
+        }
     }
 }
