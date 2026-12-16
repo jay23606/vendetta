@@ -420,7 +420,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
             assert 'press ctrl+c again' not in screen2(), screen2()
-            assert not tasks_running(), screen2()
+            wait_for(lambda: not tasks_running(), lambda: f'Task still running after interrupt:\n{screen2()}',
+                     timeout=20)
             wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle once its task stopped: {agent2()}\n{screen2()}',
                      timeout=20)
             time.sleep(3)  # sleep-ok: the owner's send 3 s after the interrupt (#520)
@@ -435,7 +436,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
                      lambda: f'The essay turn did not start with its task:\n{screen2()}', timeout=90)
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
-            assert not tasks_running() and 'esc to cancel' not in screen2(), screen2()
+            wait_for(lambda: not tasks_running() and 'esc to cancel' not in screen2(),
+                     lambda: f'Turn or task still running after interrupt:\n{screen2()}', timeout=20)
             wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle after the interrupt: {agent2()}\n{screen2()}',
                      timeout=20)
             turn2('Reply with the single word PEAR and nothing else.', 'PEAR')

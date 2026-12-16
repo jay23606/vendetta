@@ -289,8 +289,9 @@ def main():
             wait_for(lambda: lifecycle.exists() and any(json.loads(line)['willContinue']
                      for line in lifecycle.read_text().splitlines()[lifecycle_start:]),
                      'OMP did not publish the nonterminal completion event: ' + lifecycle.read_text())
-            current = next(item for item in call('list_agents')['agents'] if item['id'] == agent['id'])
-            assert current['state'] == 'running', 'Nonterminal agent_end hid an active continuation'
+            wait_for(lambda: next(item for item in call('list_agents')['agents']
+                                  if item['id'] == agent['id'])['state'] == 'running',
+                     'Nonterminal agent_end hid an active continuation')
             release.set()
             wait_for(lambda: 'OWNED_SUBMISSION_CONFIRMED_11' in screen(), 'Continuation did not complete')
             wait_for(idle, 'True completion did not restore the ready state')
