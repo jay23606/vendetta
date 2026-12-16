@@ -267,6 +267,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     type CachedAgents = (
         u64,
         u64,
+        u64,
         Option<String>,
         Option<&'static str>,
         std::sync::Arc<vendetta_agents::agents::teams::Teams>,
@@ -282,6 +283,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     }
     let scan_id = control.recent_scan_id();
     let pub_gen = crate::control::server::published();
+    let state_gen = state_generation();
     let teams_now = vendetta_agents::agents::teams::current();
     let mutes_now = vendetta_agents::agents::mutes::current();
     let kept_now = vendetta_agents::agents::kept::current();
@@ -291,9 +293,10 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .as_ref()
-                .filter(|(id, p, m, mv, t, mu, k, at, _, _)| {
+                .filter(|(id, p, sg, m, mv, t, mu, k, at, _, _)| {
                     *id == scan_id
                         && *p == pub_gen
+                        && *sg == state_gen
                         && m.as_deref() == master
                         && *mv == moved
                         && std::sync::Arc::ptr_eq(t, &teams_now)
@@ -301,7 +304,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
                         && std::sync::Arc::ptr_eq(k, &kept_now)
                         && at.elapsed() < recent_read()
                 })
-                .map(|(_, _, _, _, _, _, _, _, identities, values)| {
+                .map(|(_, _, _, _, _, _, _, _, _, identities, values)| {
                     (identities.clone(), values.clone())
                 })
         })
@@ -392,12 +395,16 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
     vendetta_agents::agents::relay::observe_quiet(&mut agents, now_ms);
     vendetta_agents::agents::idle_members::observe(&mut agents, now_ms);
     vendetta_agents::agents::annotations::mark(&mut agents);
-    if scan_id != 0 && pub_gen == crate::control::server::published() {
+    if scan_id != 0
+        && pub_gen == crate::control::server::published()
+        && state_gen == state_generation()
+    {
         *LAST_AGENTS
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
             scan_id,
             pub_gen,
+            state_gen,
             master.map(str::to_owned),
             moved,
             teams_now,
@@ -1043,6 +1050,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
         type CachedHistory = (
             u64,
             u64,
+            u64,
             usize,
             Option<String>,
             std::sync::Arc<vendetta_agents::agents::teams::Teams>,
@@ -1058,6 +1066,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
         }
         let scan_id = control.recent_scan_id();
         let pub_gen = crate::control::server::published();
+        let state_gen = state_generation();
         let teams_now = vendetta_agents::agents::teams::current();
         let mutes_now = vendetta_agents::agents::mutes::current();
         let kept_now = vendetta_agents::agents::kept::current();
@@ -1067,9 +1076,10 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .as_ref()
-                    .filter(|(id, p, l, m, t, mu, k, at, _, _)| {
+                    .filter(|(id, p, sg, l, m, t, mu, k, at, _, _)| {
                         *id == scan_id
                             && *p == pub_gen
+                            && *sg == state_gen
                             && *l == limit
                             && m.as_deref() == master
                             && std::sync::Arc::ptr_eq(t, &teams_now)
@@ -1077,7 +1087,7 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
                             && std::sync::Arc::ptr_eq(k, &kept_now)
                             && at.elapsed() < std::time::Duration::from_secs(2)
                     })
-                    .map(|(_, _, _, _, _, _, _, _, raw_entries, values)| {
+                    .map(|(_, _, _, _, _, _, _, _, _, raw_entries, values)| {
                         (raw_entries.clone(), values.clone())
                     })
             })
@@ -1220,12 +1230,14 @@ fn list_history(control: &mut Control, _name: &str, arguments: Value) -> Result<
             && sorted.len() == raw_entries.len()
             && scan_id != 0
             && pub_gen == crate::control::server::published()
+            && state_gen == state_generation()
         {
             *LAST_HISTORY
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
                 scan_id,
                 pub_gen,
+                state_gen,
                 limit,
                 master.map(str::to_owned),
                 teams_now,

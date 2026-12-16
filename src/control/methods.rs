@@ -197,6 +197,54 @@ vendetta_instance::instance_local! {
     static LAUNCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 }
 
+vendetta_instance::instance_local! {
+    /// Each write method bumps this so shared read caches rebuild after any write.
+    static STATE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+}
+
+pub(super) fn state_generation() -> u64 {
+    STATE_GENERATION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn bump_state_generation() {
+    STATE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
+fn is_read_method(name: &str) -> bool {
+    reads_recent_scan(name)
+        || matches!(
+            name,
+            "agent_commands"
+                | "agent_in_window"
+                | "caller_identity"
+                | "check_project_file"
+                | "coordinator_status"
+                | "deletions_list"
+                | "expose_targets"
+                | "fleet_resources"
+                | "harness_logo"
+                | "harnesses"
+                | "launch_options"
+                | "list_tmux_sessions"
+                | "list_workers"
+                | "picture_targets"
+                | "pins"
+                | "process_gone"
+                | "process_replaced"
+                | "project_files"
+                | "read_agent"
+                | "screen"
+                | "service_call"
+                | "admin_service_call"
+                | "proxy_call"
+                | "service_reply"
+                | "service_take"
+                | "shares_with_me"
+                | "ui_set_page"
+                | "worker_status"
+        )
+}
+
 fn scan_generation() -> u64 {
     SCANS.load(std::sync::atomic::Ordering::Acquire)
 }
@@ -5007,6 +5055,9 @@ impl Control {
         self.depth -= 1;
         if CHANGES_AGENTS.contains(&name) {
             agents_launched();
+        }
+        if !is_read_method(name) {
+            bump_state_generation();
         }
         // Drawn pictures, on this worker's and its sandboxes' and people's entries alike.
         let mut result = result;

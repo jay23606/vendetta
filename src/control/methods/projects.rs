@@ -31,17 +31,19 @@ fn check_project_file(control: &mut Control, _name: &str, arguments: Value) -> R
 fn list_projects(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: ListProjects = serde_json::from_value(arguments)?;
     vendetta_instance::instance_local! {
-        static LAST: std::sync::Mutex<Option<(u64, u64, std::time::Instant, Value)>> =
+        static LAST: std::sync::Mutex<Option<(u64, u64, u64, std::time::Instant, Value)>> =
             std::sync::Mutex::new(None);
     }
     let scan_gen = scan_generation();
     let pub_gen = crate::control::server::published();
-    if let Some((g, p, when, projects)) = LAST
+    let state_gen = state_generation();
+    if let Some((g, p, sg, when, projects)) = LAST
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .as_ref()
         && *g == scan_gen
         && *p == pub_gen
+        && *sg == state_gen
         && when.elapsed() < std::time::Duration::from_secs(2)
     {
         return Ok(projects.clone());
@@ -49,9 +51,17 @@ fn list_projects(control: &mut Control, _name: &str, arguments: Value) -> Result
     // A read: the worker's newest scan serves its sessions and agent counts,
     // as it does the overview's, instead of a scan of its own.
     let result = control.one_scan(recent_read(), listing)?;
-    if scan_gen == scan_generation() && pub_gen == crate::control::server::published() {
-        *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            Some((scan_gen, pub_gen, std::time::Instant::now(), result.clone()));
+    if scan_gen == scan_generation()
+        && pub_gen == crate::control::server::published()
+        && state_gen == state_generation()
+    {
+        *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
+            scan_gen,
+            pub_gen,
+            state_gen,
+            std::time::Instant::now(),
+            result.clone(),
+        ));
     }
     Ok(result)
 }
