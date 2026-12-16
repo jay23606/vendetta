@@ -138,6 +138,27 @@ app's `people_overview` as its links dropped, held every worker restart about 10
 logs each call it waits on and the calls that call makes in turn. `people_overview` also probes
 unlinked people's endpoints all at once within 300 ms, and none once the worker stops.
 
+## A thread per job under way, not per connection
+
+An idle connection, subscriber, channel or listener holds no thread of its own: it waits in a
+poller, and a thread takes it only while there is work. `control-poll` parks the control
+socket's connections between requests and hands a ready one to the `control-connection` pool
+(`src/control/server/park.rs`), which starts at most 8 threads at once and more only for a job
+that waited 20 ms, so a long call holds up nothing and a burst starts no crowd (glibc keeps the
+stacks of threads that ended). A thread that answered waits 2 ms for the next request before
+it parks the connection: back to back calls pay no hand-off. One `control-subscriber` thread
+writes every connection's events without blocking (`conduit.rs`); a slow reader gets `resync`,
+and stalls nobody else. A coordinator link reads all its channels on one `link channels`
+thread, and the mirrored proxy sockets share one `proxy accept` thread. Bench, 100 more
+subscribed connections idle:
+
+- Worker threads 71 → 271 before, 49 → 49 after; PSS 185–210 → 25–61 KB a connection, and
+  once they closed, 79.4–81.0 → 66.6–68.8 MB. Live, the owner's worker ran ~255 threads, 83 of
+  them connections and subscribers.
+- Unchanged within noise: control-method medians (`list_agents` 1.1–1.4 → 1.2 ms), the worker's
+  CPU with 5 agents running (5.5–6.9 → 6.0–6.4%), a state change reaching the app (41–50 →
+  43–46 ms median).
+
 ## Allocate less on hot paths
 
 The worker uses eight glibc arenas, every other process four (`few_arenas`, `WORKER_ARENAS`,
