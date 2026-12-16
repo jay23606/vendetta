@@ -59,16 +59,13 @@ impl State {
             stamp,
             blob: page_blob_id(&read),
             title: page_title(&read.bytes, page),
-            app: page_meta(&read.bytes, "vendetta-app"),
-            icon: page_meta(&read.bytes, "vendetta-icon"),
         };
         // Only pinned pages stay cached, so the cache stays bounded.
-        if self.persisted.home.iter().any(|pinned| pinned == page)
-            || self
-                .persisted
-                .topics
-                .values()
-                .any(|topic| !topic.deleted && topic.pins.iter().any(|pinned| pinned == page))
+        if self
+            .persisted
+            .topics
+            .values()
+            .any(|topic| !topic.deleted && topic.pins.iter().any(|pinned| pinned == page))
         {
             self.page_cache
                 .borrow_mut()
@@ -88,6 +85,16 @@ impl State {
         });
         let excess = chats.len().saturating_sub(MAX_PAGE_CHATS);
         chats.drain(..excess);
+    }
+
+    /// The chat a page was last delivered or pinned in, while it still exists.
+    fn page_topic(&self, page: &str) -> Option<String> {
+        self.persisted
+            .page_chats
+            .iter()
+            .find(|chat| chat.page == page)
+            .and_then(|chat| chat.topic.clone())
+            .filter(|topic| self.topic(topic).is_some())
     }
 
     /// A page by name as the web client opens it: its current blob ID and
@@ -168,7 +175,6 @@ impl State {
             .values()
             .filter(|topic| !topic.deleted)
             .flat_map(|topic| &topic.pins)
-            .chain(&self.persisted.home)
             .collect();
         self.page_cache
             .borrow_mut()
@@ -187,7 +193,6 @@ impl State {
             return;
         }
         self.pins_checked = Some(Instant::now());
-        self.watch_home();
         let changed: Vec<TopicMeta> = self
             .persisted
             .topics
@@ -379,58 +384,6 @@ pub(super) fn page_file(directory: &Path, page: &str) -> Result<(PathBuf, PathBu
 pub(super) const TITLE_SCAN: usize = 64 * 1024;
 
 pub(super) const MAX_TITLE_CHARS: usize = 120;
-
-/// The longest value a page's `vendetta-*` meta tag gives.
-const MAX_META_CHARS: usize = 64;
-
-/// The `content` of a page's `<meta name="NAME">` in its head: a short id
-/// of `a-z`, `0-9`, `-`, `_`, and at most one `/`, else nothing.
-pub(super) fn page_meta(bytes: &[u8], name: &str) -> Option<String> {
-    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(TITLE_SCAN)]);
-    // ASCII lowercasing keeps every byte offset, so `lower` finds and `head` reads.
-    let lower = head.to_ascii_lowercase();
-    let end = lower.find("</head").unwrap_or(lower.len());
-    // An attribute's value in the tag at `range`, as written.
-    let attribute = |range: std::ops::Range<usize>, key: &str| -> Option<&str> {
-        let tag = &lower[range.clone()];
-        let at = tag.match_indices(key).find(|(at, _)| {
-            tag[..*at]
-                .chars()
-                .next_back()
-                .is_some_and(|ch| ch.is_ascii_whitespace())
-                && tag[at + key.len()..].trim_start().starts_with('=')
-        })?;
-        let after = &tag[at.0 + key.len()..];
-        let after = after.trim_start()[1..].trim_start();
-        let from = range.start + (tag.len() - after.len());
-        let original = &head[from..range.end];
-        match original.chars().next()? {
-            quote @ ('"' | '\'') => {
-                let rest = &original[1..];
-                Some(&rest[..rest.find(quote)?])
-            }
-            _ => original
-                .split(|ch: char| ch.is_ascii_whitespace() || ch == '/')
-                .next(),
-        }
-    };
-    lower[..end].match_indices("<meta").find_map(|(at, _)| {
-        let close = at + lower[at..].find('>')?;
-        if !attribute(at..close, "name")?.eq_ignore_ascii_case(name) {
-            return None;
-        }
-        let value = attribute(at..close, "content")?.trim();
-        let valid = !value.is_empty()
-            && value.len() <= MAX_META_CHARS
-            && value.matches('/').count() <= 1
-            && value.bytes().all(|byte| {
-                byte.is_ascii_lowercase()
-                    || byte.is_ascii_digit()
-                    || matches!(byte, b'-' | b'_' | b'/' | b'.')
-            });
-        valid.then(|| value.to_owned())
-    })
-}
 
 /// A page's `<title>` as one line of plain text, else its file name made
 /// readable.

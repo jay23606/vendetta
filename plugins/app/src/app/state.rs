@@ -162,7 +162,6 @@ pub(super) fn subject(event: &Value) -> Option<String> {
         "read" => ("read", &event["topic"]),
         "tasks" => return Some("tasks".into()),
         "project_files" => return Some("project_files".into()),
-        "home" => return Some("home".into()),
         "list" => return Some("list".into()),
         _ => return None,
     };
@@ -338,7 +337,6 @@ impl State {
             older: self.snapshot_older(),
             workers: self.workers.clone(),
             self_worker: self.worker_id.clone(),
-            home: self.home_pins(),
             list: self.list.clone(),
             pinned: self.topic_pins(),
         }
@@ -374,8 +372,6 @@ impl State {
             workers: &'a [wire::WorkerAddress],
             #[serde(skip_serializing_if = "Option::is_none")]
             self_worker: Option<&'a str>,
-            #[serde(skip_serializing_if = "Vec::is_empty")]
-            home: Vec<wire::HomePin>,
             #[serde(skip_serializing_if = "wire::ChatList::is_empty")]
             list: wire::ChatList,
             #[serde(skip_serializing_if = "wire::Pinned::is_empty")]
@@ -413,7 +409,6 @@ impl State {
             older: self.snapshot_older(),
             workers: &self.workers,
             self_worker: self.worker_id.as_deref(),
-            home: self.home_pins(),
             list: self.list.clone(),
             pinned: self.topic_pins(),
         };

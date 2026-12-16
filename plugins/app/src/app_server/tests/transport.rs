@@ -460,8 +460,7 @@ fn owner_media_streams_uploads_resume_and_revocation_ends_them() {
 
 /// A chat lists the commands it can run; it shows an emoji, then an image
 /// picture fetched back whole from a private file; a page pins to it, opens
-/// with it, keeps its state, follows a rewrite, sends with its title, goes on
-/// the Home Screen with its glance, and has a web app manifest.
+/// with it, keeps its state, follows a rewrite, and sends with its title.
 #[test]
 fn a_chat_has_commands_a_picture_and_pages() {
     let (plugin, _worker, _) = plugin();
@@ -749,72 +748,6 @@ fn a_chat_has_commands_a_picture_and_pages() {
         agent_text(f, "New agent session")
     });
 
-    // On the Home Screen with its chat and glance, which it follows.
-    let home = |socket: &mut Client, seen: &mut Vec<Value>, pins: Value| {
-        socket.until(seen, "home", |f| f["type"] == "home" && f["pins"] == pins);
-    };
-    std::fs::write(
-        &state,
-        json!({"sets": data["sets"], "glance": "Smoke: 1 set"}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(
-        ask(
-            &mut socket,
-            &mut seen,
-            "page",
-            "home_pin",
-            json!({"page": "smoke-tracker"})
-        )["ok"],
-        true
-    );
-    let pin = json!({"page": "smoke-tracker", "title": "Smoke tracker v2", "blob": second,
-                     "glance": "Smoke: 1 set", "topic": chat});
-    home(&mut socket, &mut seen, json!([pin]));
-    assert_eq!(
-        ask(
-            &mut socket,
-            &mut seen,
-            "page",
-            "home_pin",
-            json!({"page": "missing"})
-        )["ok"],
-        false
-    );
-    std::fs::write(
-        &state,
-        json!({"sets": data["sets"], "glance": "Smoke: 2 sets"}).to_string(),
-    )
-    .unwrap();
-    let mut changed = pin.clone();
-    changed["glance"] = json!("Smoke: 2 sets");
-    home(&mut socket, &mut seen, json!([changed]));
-    let mut web = stream(fixture);
-    write!(web, "GET /pin.webmanifest?page=smoke-tracker&title=Smoke%20tracker HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").unwrap();
-    let mut response = Vec::new();
-    web.read_to_end(&mut response).unwrap();
-    let response = String::from_utf8(response).unwrap();
-    let (head, body) = response.split_once("\r\n\r\n").unwrap();
-    assert!(
-        head.starts_with("HTTP/1.1 200") && head.contains("application/manifest+json"),
-        "{head}"
-    );
-    let manifest: Value = serde_json::from_str(body).unwrap();
-    assert_eq!(
-        (&manifest["start_url"], &manifest["name"]),
-        (&json!("/?pin=smoke-tracker"), &json!("Smoke tracker"))
-    );
-    assert_eq!(
-        ask(
-            &mut socket,
-            &mut seen,
-            "page",
-            "home_unpin",
-            json!({"page": "smoke-tracker"})
-        )["ok"],
-        true
-    );
-    home(&mut socket, &mut seen, json!([]));
     assert_eq!(
         ask(
             &mut socket,

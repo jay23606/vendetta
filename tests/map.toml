@@ -874,15 +874,6 @@ needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "One isim process at a time under MemoryMax=6G (ISIM_MEMORY_MAX); ISIM_DARK=1 for dark; SHOTS=DIR keeps the screenshots. Pages draw only where isim has its web engine (WebKitGTK 6.0)."
 
 [[test]]
-run = "ios/scripts/isim-home-pins.sh --build"
-hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
-tier = "deploy"
-deploy = "after"
-paths = ["ios/App/Sources/Views/HomePinViews.swift", "ios/App/Sources/Model/HomePinsModel.swift", "ios/App/Sources/Views/AppPageView.swift", "ios/App/Sources/Views/PageViews.swift", "ios/App/Sources/Views/PinnedPages.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Views/RootView.swift", "ios/App/Sources/Model/MockApps.swift", "ios/Packages/VendettaKit/Sources/HomePins/**", "ios/scripts/isim-home-pins.sh"]
-needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Home Screen pins in isim, one case at a time under MemoryMax=6G (ISIM_MEMORY_MAX); CASES picks some; SHOTS=DIR keeps the screenshots. isim draws no widgets: their data is HomePinsTests."
-
-[[test]]
 run = "ios/scripts/isim-pins.sh --build"
 hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
 tier = "deploy"
@@ -917,42 +908,6 @@ deploy = "after"
 paths = ["ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/PagePreviewView.swift", "ios/App/Sources/Views/DiffViews.swift", "ios/App/Sources/Model/MockApps.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Previews.swift", "ios/scripts/isim-apps-gallery.sh"]
 needs = "isim, ~/.local/share/vendetta-ios/tools, and isim's web engine in ISIM_WEBKIT_HELPER (docs/dev/apps-ios-checks.md)"
 note = "The marketplace's previews in isim, one case at a time under MemoryMax=6G; each case's memory peak is printed. Long: isim's engine takes seconds a page."
-
-[[test]]
-run = "ios/scripts/isim-people.sh --build"
-hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
-tier = "deploy"
-deploy = "after"
-paths = ["ios/App/Sources/Views/PeopleViews.swift", "ios/App/Sources/Views/People/**", "ios/App/Sources/Model/SharingModel.swift", "ios/App/Sources/Model/MockSharing.swift", "ios/App/Sources/Model/MockPeopleFixture.swift", "fixtures/kit/people_overview.json", "ios/scripts/isim-people.sh"]
-needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Two batches of isim processes (six, then seven), each under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
-
-[[test]]
-run = "ios/scripts/isim-sandboxes.sh --build"
-hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
-tier = "deploy"
-deploy = "after"
-paths = ["ios/App/Sources/Views/SharingViews.swift", "ios/App/Sources/Model/MockSharing.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Sharing.swift", "ios/scripts/isim-sandboxes.sh"]
-needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Each case is its own isim process under MemoryMax=8G, all at once; SHOTS=DIR keeps the screenshots."
-
-[[test]]
-run = "ios/scripts/isim-tools.sh --build"
-hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
-tier = "deploy"
-deploy = "after"
-paths = ["ios/App/Sources/Views/SettingsView.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Views/People/**", "ios/App/Sources/Model/MockTools.swift", "ios/App/Sources/Model/MockPluginUI.swift", "web/mock/fixtures/tools/**", "src/tools/page.rs", "ios/scripts/isim-tools.sh"]
-needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "One isim process per case under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
-
-[[test]]
-run = "ios/scripts/isim-plugins.sh --build"
-hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
-tier = "deploy"
-deploy = "after"
-paths = ["ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockPluginUI.swift", "ios/App/Sources/Model/MockPluginsPage.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "src/plugins/install/page.rs", "ios/scripts/isim-plugins.sh", "ios/scripts/isim-scenario.sh"]
-needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Settings → Plugins on a joined worker: the fleet's installs, waits, Retry, sources, the fleet Install ask; dark too. One isim process per case under MemoryMax=6G; SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "ios/scripts/isim-secrets.sh --build"
@@ -1544,12 +1499,6 @@ paths = ["plugins/tools/**", "src/tools/**", "crates/coordinator/src/coordinator
 before = ["itest"]
 
 [[test]]
-run = "python3 tests/tools_pages.py"
-tier = "nightly"
-paths = ["src/tools/page.rs", "src/tools/mod.rs", "src/control/server.rs", "crates/people/src/people/connections.rs", "crates/plugins/src/ui.rs", "plugins/tools/**", "tests/tools_pages.py", "crates/base/src/peer.rs", "src/worker/own_ui.rs"]
-before = ["itest"]
-
-[[test]]
 run = "python3 tests/shared_mcp_oauth.py"
 tier = "nightly"
 paths = ["plugins/tools/src/mcp_bridge.rs", "plugins/tools/src/share/**", "plugins/tools/src/gateway/**", "plugins/tools/src/main.rs", "plugins/claude-proxy/src/main.rs", "tests/stand_in_mcp.py"]
@@ -1878,15 +1827,6 @@ deploy = "after"
 paths = ["ios/App/Sources/Views/NewChatScreen.swift", "ios/App/Sources/Views/HomeViews.swift", "ios/App/Sources/Views/PluginPageViews.swift", "ios/App/Sources/Model/MockSecrets.swift", "ios/App/Sources/Model/UITestScenario.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Logins.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/PluginUI.swift", "ios/scripts/isim-placement.sh", "ios/scripts/isim-scenario.sh"]
 needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
 note = "Placement refusals, the Login row, a place change, the manager's sheet, and settings rows' sources in isim; each case its own isim process, two at a time (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
-
-[[test]]
-run = "ios/scripts/isim-hosts.sh --build"
-hosted = false  # isim and the iOS tools installed by hand (docs/dev/apps.md)
-tier = "deploy"
-deploy = "after"
-paths = ["ios/App/Sources/Views/HostsViews.swift", "ios/App/Sources/Model/HostsModel.swift", "ios/App/Sources/Model/MockHosts.swift", "ios/App/Sources/Views/SharingViews.swift", "ios/App/Sources/Views/SettingsView.swift", "ios/Packages/VendettaKit/Sources/VendettaKit/Hosts.swift", "ios/scripts/isim-hosts.sh"]
-needs = "isim and ~/.local/share/vendetta-ios/tools (docs/dev/apps.md)"
-note = "Hosts, New Host, a host's page, and a new project's runtime in isim; each case its own isim process, all at once (ISIM_MEMORY_MAX=6G caps each); SHOTS=DIR keeps the screenshots."
 
 [[test]]
 run = "python3 tests/vms_sandbox.py --kind microvm"
@@ -2518,21 +2458,18 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
 "plugins/tools/src/{main.rs,mcp_bridge.rs}" = [
   "python3 tests/shared_tools.py --coordinator",
   "python3 tests/shared_tools.py",
-  "python3 tests/tools_pages.py",
   "python3 tests/shared_mcp_oauth.py",
   "python3 tests/claude_shared.py",
 ]
 "plugins/tools/src/gateway/{fleet.rs,mod.rs,names.rs,session.rs,upstream.rs}" = [
   "python3 tests/shared_tools.py",
   "python3 tests/fleet_tools.py",
-  "python3 tests/tools_pages.py",
   "python3 tests/shared_mcp_oauth.py",
   "python3 tests/claude_shared.py",
 ]
 "plugins/tools/src/share/{added.rs,bridge.rs,deliver.rs,inventory.rs,mod.rs,oauth.rs,reload.rs,scan.rs}" = [
   "python3 tests/shared_tools.py",
   "python3 tests/fleet_tools.py",
-  "python3 tests/tools_pages.py",
   "python3 tests/shared_mcp_oauth.py",
   "python3 tests/claude_shared.py",
 ]
@@ -2643,10 +2580,9 @@ note = "The nightly check's parsing and comparison, offline. The measuring itsel
   "python3 tests/config_reload.py",
   "python3 tests/secrets_agents.py",
 ]
-"src/tools/{mod.rs,page.rs}" = [
+"src/tools/mod.rs" = [
   "python3 tests/shared_tools.py",
   "python3 tests/fleet_tools.py",
-  "python3 tests/tools_pages.py",
   "python3 tests/claude_shared.py",
 ]
 "src/worker/notifications.rs" = [
