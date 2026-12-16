@@ -18,7 +18,7 @@ struct AttachButton: View {
     var body: some View {
         Menu {
             Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            if Self.camera {
                 Button { showCamera = true } label: { Label("Camera", systemImage: "camera") }
             }
             Button { showFiles = true } label: { Label("File", systemImage: "doc") }
@@ -46,6 +46,9 @@ struct AttachButton: View {
             Self.prepare(urls.prefix(room).map { url -> () async throws -> OutgoingAttachment in { try await FilePreparation.attachment(at: url) } }, into: $attachments, model: model)
         }
     }
+
+    /// The device has a camera: asked once, not at every redraw.
+    private static let camera = UIImagePickerController.isSourceTypeAvailable(.camera)
 
     static var tooMany: AppModel.Toast { AppModel.Toast(text: "A message takes at most 10 attachments.", isError: true) }
     static var tooLarge: AppModel.Toast {
