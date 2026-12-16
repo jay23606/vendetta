@@ -56,7 +56,7 @@ const POLL_ERROR_BACKOFF: Duration = Duration::from_secs(2);
 const EVENT_WAIT: Duration = Duration::from_millis(150);
 const TYPING_INTERVAL: Duration = Duration::from_secs(4);
 const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
-const FINISHING_TURN_GRACE: Duration = Duration::from_secs(5);
+const FINISHING_TURN_GRACE: Duration = Duration::from_secs(8);
 const RESUME_WAIT: Duration = Duration::from_secs(30);
 const RESUME_POLL: Duration = Duration::from_millis(150);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
@@ -2452,10 +2452,17 @@ fn refresh_typing_at(
 
     active_turns.retain(|key, turn| {
         if live_busy_or_waiting.contains(key) {
-            if turn.submitted && !(turn.seen_busy && turn.idle_since.is_some()) {
-                turn.seen_busy = true;
-                turn.idle_since = None;
+            if turn.submitted && turn.seen_busy && turn.idle_since.is_some() {
+                eprintln!(
+                    "vendetta-telegram-group: retiring active group turn for {key} (chat {}): agent started a new busy turn during idle grace",
+                    turn.chat_id
+                );
+                return false;
             }
+            if turn.submitted {
+                turn.seen_busy = true;
+            }
+            turn.idle_since = None;
             return true;
         }
         if turn.replied {
@@ -5401,5 +5408,114 @@ mod tests {
             replies[1]
         );
         assert!(sent_msgs.is_empty());
+    }
+
+    #[test]
+    fn new_busy_turn_during_finishing_grace_retires_group_turn_and_does_not_leak() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                messages: vec![json!({"id": "m0", "text": "preexisting", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 90,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot run silent task",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && !harness
+                .bot_state
+                .lock()
+                .reactions
+                .iter()
+                .any(|r| r["message_id"] == 90 && r["reaction"][0]["emoji"] == "👍")
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Group turn runs (`Running`), then finishes (`Input`) with no reply yet (enters FINISHING_TURN_GRACE).
+        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(1, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(2, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        // Within FINISHING_TURN_GRACE, a new busy turn (owner's private prompt) starts.
+        // The group turn must retire at once rather than staying alive for the new turn's reply.
+        let pages_before_owner_running = harness.ctrl_state.lock().settings_pages.len();
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(3, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.ctrl_state.lock().settings_pages.len() == pages_before_owner_running
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("input", false)];
+            c.messages.push(json!({
+                "id": "m-owner-private",
+                "text": "owner private reply",
+                "schedule_run": null
+            }));
+        }
+        harness.emit_event(4, Event::Agents);
+        harness.emit_event(
+            5,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.ctrl_state.lock().cursor < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        assert!(
+            !sent.iter().any(|m| {
+                m["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("owner private reply"))
+            }),
+            "new busy turn during FINISHING_TURN_GRACE must not leak to group: {sent:?}"
+        );
     }
 }

@@ -1848,6 +1848,9 @@ fn serve_connection(
                 }
                 // Whoever the method names: checked here, from the kernel's peer.
                 "service_call" => (|| -> Result<Value> {
+                    if control.is_coordinator_link() && !control.is_linked_owner() {
+                        anyhow::bail!("owner_only: service_call is only for the owner's workers");
+                    }
                     if let Some(at) = params.get("at").filter(|at| !at.is_null()) {
                         serde_json::from_value::<vendetta_protocol::At>(at.clone()).context(
                             "at is {sandbox: NAME}, {sandboxes: \"all\"}, or {person: NAME}",
