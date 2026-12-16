@@ -5,7 +5,6 @@
 
 #![warn(unreachable_pub)]
 
-pub mod claude_login;
 pub mod claude_proxy;
 pub mod credentials;
 pub mod git_proxy;

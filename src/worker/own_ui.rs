@@ -21,11 +21,6 @@ pub(crate) fn republish() -> Result<bool> {
         contributions.push(contribution);
         pages.push(page);
     }
-    // Logins: where each target's logins come from.
-    if let Some((contribution, page)) = vendetta_people::claude_login::published() {
-        contributions.push(contribution);
-        pages.push(page);
-    }
     // Plugins installed from a Git repository, and the public index's.
     if let Some((contribution, page)) = crate::plugins::install::page::published() {
         contributions.push(contribution);
