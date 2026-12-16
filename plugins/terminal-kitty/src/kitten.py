@@ -150,6 +150,9 @@ def typed(window, pid, start, kind, payload):
     if kind == 'key':
         window.send_key(payload)
         return {}
+    if kind == 'submit':
+        if payload.rstrip('\r\n').endswith('\\'):
+            payload += ' '
     bracketed = window.screen.in_bracketed_paste_mode
     text = payload.encode()
     if bracketed:

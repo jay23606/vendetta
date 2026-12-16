@@ -2,6 +2,7 @@
 use crate::{TerminalRef, Tmux};
 use anyhow::{Context, Result, ensure};
 use std::{
+    borrow::Cow,
     io::Write,
     process::Stdio,
     sync::atomic::{AtomicU64, Ordering},
@@ -82,7 +83,7 @@ impl Target {
     }
 
     pub fn submit(&self, tmux: &Tmux, text: &str) -> Result<()> {
-        self.paste_input(tmux, text, true)
+        self.paste_input(tmux, &submit_text(text), true)
     }
 
     fn paste_input(&self, _tmux: &Tmux, text: &str, submit: bool) -> Result<()> {
@@ -186,6 +187,17 @@ impl Target {
     }
 }
 
+/// Appends a trailing space when `text` (ignoring trailing newlines) ends in
+/// a backslash so TUIs that treat `\`+Enter as line continuation submit
+/// instead of inserting a newline, while keeping the owner's text intact.
+pub fn submit_text(text: &str) -> Cow<'_, str> {
+    if text.trim_end_matches(['\r', '\n']).ends_with('\\') {
+        Cow::Owned(format!("{text} "))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 /// A key's `send-keys` arguments; `None` for a name that names no key.
 pub(crate) fn encode(key: &KeyPress) -> Option<String> {
     let mut characters = key.key.chars();
@@ -282,5 +294,19 @@ mod tests {
         assert_eq!(key("f12", false, false, false).unwrap(), "F12");
         assert_eq!(key("null", false, false, false).unwrap(), "-H 00");
         assert_eq!(key("hyper", false, false, false), None);
+    }
+
+    #[test]
+    fn submit_text_defeats_trailing_backslash_continuation_intact() {
+        assert_eq!(submit_text("hello"), "hello");
+        assert_eq!(
+            submit_text(r#"added a repo key in "github repo api key"\"#),
+            r#"added a repo key in "github repo api key"\ "#
+        );
+        assert_eq!(submit_text(r"foo\\"), r"foo\\ ");
+        assert_eq!(submit_text("foo\\\n"), "foo\\\n ");
+        assert_eq!(submit_text("foo\\\r\n"), "foo\\\r\n ");
+        assert_eq!(submit_text("foo\\\nbar"), "foo\\\nbar");
+        assert_eq!(submit_text("foo\\ "), "foo\\ ");
     }
 }

@@ -251,6 +251,16 @@ def main():
                  lambda: f'The prompt sent while compacting never reached the model:\n{screen()}', timeout=60)
             wait(idle, lambda: f'Claude did not end the turn after compacting:\n{screen()}', timeout=60)
             assert len(carrying(AFTER_COMPACT)) >= 1
+
+            # Prompts ending in a backslash or with backslash-newline reach Claude intact.
+            for marker, check in (
+                ('CLAUDE_BACKSLASH\\', 'CLAUDE_BACKSLASH\\\\'),
+                ('CLAUDE_SLASHNL\\\nSECOND_LINE', 'CLAUDE_SLASHNL\\\\\\nSECOND_LINE'),
+            ):
+                send(marker)
+                wait(lambda c=check: carrying(c),
+                     lambda m=marker: f'{m!r} never reached the model:\n{screen()}', timeout=60)
+                wait(idle, lambda: f'Claude did not end the backslash turn:\n{screen()}', timeout=60)
         print('PASS a slash command sent to a Claude session runs at once idle, and sent mid-turn '
               'settles at once, leaves the session taking prompts, and runs once after the turn ends; '
               'a long /compact is accepted and a prompt sent meanwhile goes after it')
