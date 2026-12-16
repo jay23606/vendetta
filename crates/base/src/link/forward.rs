@@ -3,7 +3,7 @@
 //! closes the channel. The thread runs while any stream is open.
 
 use super::{Line, Link};
-use crate::poller::{EventFlags, Poller, WAKE};
+use crate::poller::{Event, Events, PollMode, Poller};
 use rustix::net::{RecvFlags, recv};
 use std::{
     collections::HashMap,
@@ -62,7 +62,7 @@ impl Forwards {
         let key = state.next;
         state.next += 1;
         self.poller
-            .add(&stream, key, EventFlags::IN | EventFlags::RDHUP)?;
+            .add(&stream, Event::readable(key as usize), PollMode::Level)?;
         state.streams.insert(
             key,
             Stream {
@@ -93,7 +93,7 @@ impl Forwards {
 }
 
 fn run(link: &Weak<Link>) {
-    let mut events = Vec::with_capacity(64);
+    let mut events = Events::new();
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         let Some(forwards) = link.upgrade().map(|link| link.forwards.clone()) else {
@@ -103,11 +103,8 @@ fn run(link: &Weak<Link>) {
         let Some(link) = link.upgrade() else {
             return;
         };
-        for event in events.drain(..) {
-            let key = event.data.u64();
-            if key == WAKE {
-                continue;
-            }
+        for event in events.iter() {
+            let key = event.key as u64;
             let taken = forwards.state.lock().unwrap().streams.remove(&key);
             let Some(mut stream) = taken else { continue };
             match read(&link, &mut stream, &mut chunk) {

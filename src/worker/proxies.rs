@@ -37,7 +37,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_base::link::wire::Folder;
-use vendetta_base::poller::{EventFlags, Poller, WAKE};
+use vendetta_base::poller::{Event, Events, PollMode, Poller};
 use vendetta_base::proxies::HOST;
 use vendetta_base::proxies::{
     AGY_SOCKET, CLAUDE_PLUGIN, CLAUDE_SOCKET, CODEX_SOCKET, GIT_PLUGIN, GITCONFIG, claude, dir,
@@ -607,7 +607,8 @@ impl Accepting {
         let mut state = self.state.lock().unwrap();
         let key = state.next;
         state.next += 1;
-        self.poller.add(&listener, key, EventFlags::IN)?;
+        self.poller
+            .add(&listener, Event::readable(key as usize), PollMode::Level)?;
         state.listeners.insert(
             key,
             Accepted {
@@ -643,7 +644,7 @@ impl Accepting {
     }
 
     fn run(&self) {
-        let mut events = Vec::with_capacity(32);
+        let mut events = Events::new();
         loop {
             let wait = {
                 let mut state = self.state.lock().unwrap();
@@ -661,11 +662,8 @@ impl Accepting {
             self.poller.wait(&mut events, wait);
             // Held while it accepts, so a listener removed takes nothing after.
             let mut state = self.state.lock().unwrap();
-            for event in events.drain(..) {
-                let key = event.data.u64();
-                if key == WAKE {
-                    continue;
-                }
+            for event in events.iter() {
+                let key = event.key as u64;
                 if let Some(accepted) = state.listeners.get_mut(&key) {
                     self.take(accepted);
                 }
@@ -674,7 +672,11 @@ impl Accepting {
             for (key, accepted) in state.listeners.iter_mut() {
                 if accepted.paused.is_some_and(|until| now >= until) {
                     accepted.paused = None;
-                    let _ = self.poller.add(&accepted.listener, *key, EventFlags::IN);
+                    let _ = self.poller.add(
+                        &accepted.listener,
+                        Event::readable(*key as usize),
+                        PollMode::Level,
+                    );
                 }
             }
         }

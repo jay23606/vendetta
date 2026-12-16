@@ -14,12 +14,12 @@ use std::{
     },
     sync::{
         Arc, Mutex, TryLockError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering, fence},
     },
     thread::JoinHandle,
     time::Duration,
 };
-use vendetta_base::poller::{EventFlags, Poller, WAKE};
+use vendetta_base::poller::{Event, Events, PollMode, Poller};
 use vendetta_protocol::{Event, Frame};
 
 /// Events queued for one connection at most; past it, its reader gets one
@@ -160,6 +160,9 @@ impl Conduit {
             };
             begun.and_then(|()| write(&mut out.stream))
         };
+        // Unlocked before `deferred` is read, as [`Self::flush`] sets it
+        // before it tries the lock again: one of the two sees the other.
+        fence(Ordering::SeqCst);
         if self.deferred.swap(false, Ordering::AcqRel) {
             self.outgoing.schedule(self);
         }
@@ -178,6 +181,7 @@ impl Conduit {
                 // An answer is being written: its writer hands the events back,
                 // unless it finished before it could see this.
                 self.deferred.store(true, Ordering::SeqCst);
+                fence(Ordering::SeqCst);
                 match self.out.try_lock() {
                     Ok(out) => out,
                     Err(TryLockError::WouldBlock) => return Flushed::Deferred,
@@ -189,11 +193,7 @@ impl Conduit {
         let out = &mut *out;
         loop {
             while out.sent < out.pending.len() {
-                match send(
-                    &out.stream,
-                    &out.pending[out.sent..],
-                    SendFlags::DONTWAIT | SendFlags::NOSIGNAL,
-                ) {
+                match send(&out.stream, &out.pending[out.sent..], SEND) {
                     Ok(sent) => out.sent += sent,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         return Flushed::Blocked;
@@ -255,6 +255,13 @@ enum Flushed {
     Ended,
 }
 
+/// Sends that never wait; on Linux nor raise SIGPIPE (elsewhere Rust
+/// ignores it).
+#[cfg(target_os = "linux")]
+const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
+#[cfg(not(target_os = "linux"))]
+const SEND: SendFlags = SendFlags::DONTWAIT;
+
 /// The events writer's list: connections with events to write.
 pub(super) struct Outgoing {
     ready: Mutex<Vec<Arc<Conduit>>>,
@@ -303,16 +310,12 @@ impl Outgoing {
         // Connections whose readers are slow, by descriptor, until their
         // socket takes more.
         let mut blocked: HashMap<RawFd, Arc<Conduit>> = HashMap::new();
-        let mut events = Vec::with_capacity(64);
+        let mut events = Events::new();
         let mut turn: Vec<Arc<Conduit>> = Vec::new();
         while !self.stop.load(Ordering::Acquire) {
             self.poller.wait(&mut events, None);
-            for event in events.drain(..) {
-                let key = event.data.u64();
-                if key == WAKE {
-                    continue;
-                }
-                if let Some(conduit) = blocked.remove(&(key as RawFd)) {
+            for event in events.iter() {
+                if let Some(conduit) = blocked.remove(&(event.key as RawFd)) {
                     self.poller.delete(&conduit.peer);
                     turn.push(conduit);
                 }
@@ -333,12 +336,19 @@ impl Outgoing {
                     continue;
                 }
                 if let Flushed::Blocked = conduit.flush() {
-                    let watched = EventFlags::OUT | EventFlags::ONESHOT;
-                    if self.poller.add(&conduit.peer, fd as u64, watched).is_ok() {
+                    let room = Event::writable(fd as usize);
+                    if self
+                        .poller
+                        .add(&conduit.peer, room, PollMode::Oneshot)
+                        .is_ok()
+                    {
                         blocked.insert(fd, conduit);
                     }
                 }
             }
+        }
+        for conduit in blocked.values() {
+            self.poller.delete(&conduit.peer);
         }
     }
 }

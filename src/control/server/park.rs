@@ -10,7 +10,7 @@ use std::{
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
-use vendetta_base::poller::{EventFlags, Poller, WAKE};
+use vendetta_base::poller::{Event, Events, PollMode, Poller};
 
 /// A parked connection's side of the bargain.
 pub(super) trait Connection: Send + 'static {
@@ -33,6 +33,8 @@ thread_local! {
 }
 
 /// Threads that run jobs, as many as are busy plus a few kept warm.
+/// Hand-written: the pool crates are fixed-size, and this one grows when a
+/// job waits and shrinks when threads are unneeded.
 pub(super) struct Pool {
     name: &'static str,
     state: Mutex<PoolState>,
@@ -57,8 +59,13 @@ struct PoolState {
     /// the next job queued rather than a new thread.
     finishing: usize,
     threads: Vec<JoinHandle<()>>,
+    /// A thread could not be started: none is tried again until then.
+    no_threads_until: Option<Instant>,
     stop: bool,
 }
+
+/// How long the pool waits to start a thread again after one failed.
+const SPAWN_RETRY: Duration = Duration::from_secs(1);
 
 impl Pool {
     pub(super) fn new(
@@ -94,15 +101,29 @@ impl Pool {
         }
     }
 
-    fn spawn(self: &Arc<Self>, state: &mut PoolState) {
+    /// False when no thread could be started, now or lately.
+    fn spawn(self: &Arc<Self>, state: &mut PoolState) -> bool {
+        let now = Instant::now();
+        if state.no_threads_until.is_some_and(|until| now < until) {
+            return false;
+        }
+        state.no_threads_until = None;
         let pool = self.clone();
         match vendetta_instance::Builder::new()
             .name(self.name.into())
             .spawn(move || pool.work())
         {
-            Ok(thread) => state.threads.push(thread),
-            // No thread to be had: an idle one takes it once free.
-            Err(error) => eprintln!("Control: no thread for a connection: {error}"),
+            Ok(thread) => {
+                state.threads.push(thread);
+                true
+            }
+            // No thread to be had: an idle one takes it once free, and
+            // none is tried for a while.
+            Err(error) => {
+                eprintln!("Control: no thread for a connection: {error}");
+                state.no_threads_until = Some(now + SPAWN_RETRY);
+                false
+            }
         }
     }
 
@@ -119,14 +140,16 @@ impl Pool {
             .skip(free)
             .filter(|(_, queued)| now >= *queued + self.grow_after)
             .count();
-        for _ in 0..stuck {
-            self.spawn(&mut state);
+        let mut started = 0;
+        while started < stuck && self.spawn(&mut state) {
+            started += 1;
         }
         state
             .jobs
             .iter()
-            .skip(free + stuck)
-            .map(|(_, queued)| *queued + self.grow_after)
+            .skip(free + started)
+            .map(|(_, queued)| (*queued + self.grow_after).max(now))
+            .map(|at| state.no_threads_until.map_or(at, |until| at.max(until)))
             .min()
     }
 
@@ -244,7 +267,11 @@ impl<C: Connection> Park<C> {
         }
         let key = parked.next;
         parked.next += 1;
-        if self.poller.add(connection.fd(), key, watched()).is_err() {
+        if self
+            .poller
+            .add(&connection.fd(), watched(key), PollMode::Oneshot)
+            .is_err()
+        {
             drop(parked);
             connection.end();
             return;
@@ -261,7 +288,7 @@ impl<C: Connection> Park<C> {
 
     /// Answers connections as their requests come, until [`Self::close`].
     pub(super) fn run(self: &Arc<Self>) {
-        let mut events = Vec::with_capacity(64);
+        let mut events = Events::new();
         loop {
             let wait = {
                 let mut parked = self.parked.lock().unwrap();
@@ -287,11 +314,8 @@ impl<C: Connection> Park<C> {
             if parked.closed {
                 break;
             }
-            for event in events.drain(..) {
-                let key = event.data.u64();
-                if key == WAKE {
-                    continue;
-                }
+            for event in events.iter() {
+                let key = event.key as u64;
                 // Gone: out being let go of; it is armed again once back.
                 if let Some(slot) = parked.waiting.remove(&key) {
                     parked.out.insert(key);
@@ -319,7 +343,7 @@ impl<C: Connection> Park<C> {
             parked.waiting.drain().collect()
         };
         for (_, slot) in waiting {
-            self.poller.delete(slot.connection.fd());
+            self.poller.delete(&slot.connection.fd());
             slot.connection.end();
         }
     }
@@ -340,7 +364,11 @@ impl<C: Connection> Park<C> {
             if readable {
                 slot.since = Instant::now();
             }
-            park.pool.finishing();
+            // Parked again, what is left takes no time; an end (the
+            // session's cleanup) may, so it counts as busy.
+            if open {
+                park.pool.finishing();
+            }
             park.back(key, slot, open);
         }));
     }
@@ -351,14 +379,14 @@ impl<C: Connection> Park<C> {
         parked.out.remove(&key);
         if !open || parked.closed {
             drop(parked);
-            self.poller.delete(slot.connection.fd());
+            self.poller.delete(&slot.connection.fd());
             slot.connection.end();
             return;
         }
         // Armed again, it reports a request already waiting.
         if self
             .poller
-            .modify(slot.connection.fd(), key, watched())
+            .modify(&slot.connection.fd(), watched(key), PollMode::Oneshot)
             .is_err()
         {
             drop(parked);
@@ -406,8 +434,9 @@ fn slot_deadline<C>(parked: &Parked<C>, key: u64, idle_after: Duration) -> Optio
         .map(|slot| slot.since + idle_after)
 }
 
-fn watched() -> EventFlags {
-    EventFlags::IN | EventFlags::RDHUP | EventFlags::ONESHOT
+/// Its next request, or its end, which reads as readable too.
+fn watched(key: u64) -> Event {
+    Event::readable(key as usize)
 }
 
 #[cfg(test)]
