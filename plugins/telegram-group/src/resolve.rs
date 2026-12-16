@@ -86,7 +86,7 @@ pub enum Resolution {
 }
 
 /// Resolution result for a [`GroupBinding`] in the context of all configured
-/// and UI-managed bindings, flagging 1:1 exclusivity conflicts.
+/// bindings, flagging 1:1 exclusivity conflicts.
 #[derive(Clone, Debug)]
 pub enum BindingStatus {
     None,

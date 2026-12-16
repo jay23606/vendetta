@@ -634,7 +634,7 @@ before = ["itest"]
 run = "cargo nextest run -p vendetta-telegram-bot -p vendetta-telegram-group"
 paths = ["crates/telegram/**", "plugins/telegram-group/**", "crates/chat-router/**", "crates/plugins/**"]
 within = "tests/rust-tests"
-note = "Shared Telegram Bot API client/entity renderer and the Telegram group bridge in-process e2e suite (config, strict 1:1 resolution, update filtering, forum topics, media, auto-resume, grace/owner isolation, post service, UI pages, restart recovery, and error handling)."
+note = "Shared Telegram Bot API client/entity renderer and the Telegram group bridge in-process e2e suite (config, strict 1:1 resolution, update filtering, forum topics, media, auto-resume, grace/owner isolation, post service, restart recovery, and error handling)."
 
 [[test]]
 run = "python3 tests/tmux_telegram_lifecycle.py"

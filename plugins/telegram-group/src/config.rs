@@ -79,7 +79,7 @@ pub fn validate(settings: &Settings) -> Result<()> {
     Ok(())
 }
 
-/// Validates a single [`GroupBinding`] (used for both TOML and UI-managed bindings).
+/// Validates a single [`GroupBinding`].
 pub(crate) fn validate_binding(binding: &GroupBinding) -> Result<()> {
     ensure!(
         binding.chat_id < 0,

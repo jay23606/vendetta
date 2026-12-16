@@ -1,9 +1,9 @@
 //! In-process end-to-end tests for `vendetta-telegram-group`.
 //!
-//! Exercises the real plugin runtime (`run_loop`), UI manager (`UiManager`), config/resolution,
+//! Exercises the real plugin runtime (`run_loop`), config/resolution,
 //! state persistence (`StateStore`), and Telegram Bot API client (`BotClient`) against:
-//! - an in-memory fake worker implementing [`WorkerClient`] that validates UI pages/contributions
-//!   via `vendetta_plugins::ui` and service declarations via `vendetta_plugins::services`;
+//! - an in-memory fake worker implementing [`WorkerClient`] that validates service declarations
+//!   via `vendetta_plugins::services`;
 //! - an in-process loopback HTTP stub on `127.0.0.1:0` modelling Telegram Bot API JSON methods,
 //!   multipart uploads, file downloads, rate limits (`429 retry_after`), `502` failures, and timeouts.
 
@@ -35,7 +35,7 @@ use vendetta_protocol::{
 use vendetta_telegram_bot::api::BotClient;
 use vendetta_ui_common::plugin::parse_plugin_table;
 
-static TEST_UI_LOCK: Mutex<()> = Mutex::new(());
+static TEST_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 
 const TEST_TIMEOUT: Duration = Duration::from_secs(4);
@@ -575,12 +575,8 @@ struct FakeWorkerState {
     scripted_prompts: VecDeque<PendingPromptScript>,
     subscriptions: Vec<Topic>,
     health_reports: Vec<Value>,
-    contributions_published: bool,
     services_registered: bool,
-    settings_page_sets: usize,
     agents_list_polls: usize,
-    pending_ui_calls: HashMap<u64, Value>,
-    ui_replies: HashMap<u64, Value>,
     next_call_id: u64,
     pending_service_calls: HashMap<u64, ServiceCall>,
     service_replies: HashMap<u64, Value>,
@@ -602,12 +598,8 @@ impl FakeWorkerState {
             scripted_prompts: VecDeque::new(),
             subscriptions: Vec::new(),
             health_reports: Vec::new(),
-            contributions_published: false,
             services_registered: false,
-            settings_page_sets: 0,
             agents_list_polls: 0,
-            pending_ui_calls: HashMap::new(),
-            ui_replies: HashMap::new(),
             next_call_id: 1,
             pending_service_calls: HashMap::new(),
             service_replies: HashMap::new(),
@@ -702,22 +694,6 @@ impl FakeWorker {
         cv.notify_all();
     }
 
-    fn send_ui_call(&self, call_payload: Value) -> u64 {
-        let (lock, cv) = &*self.shared;
-        let mut g = lock.lock();
-        let id = g.next_call_id;
-        g.next_call_id += 1;
-        let mut payload = call_payload;
-        payload["call"] = json!(id);
-        g.pending_ui_calls.insert(id, payload);
-        g.events.push_back(Event::UiCall {
-            call: id,
-            plugin: PLUGIN.to_owned(),
-        });
-        cv.notify_all();
-        id
-    }
-
     fn call_post_service(&self, args: Value, caller: Caller) -> Value {
         let id = {
             let (lock, cv) = &*self.shared;
@@ -804,50 +780,6 @@ impl WorkerClient for FakeWorkerClient {
                 vendetta_plugins::services::set(conn_id, PLUGIN, &decls)?;
                 let mut g = lock.lock();
                 g.services_registered = true;
-                cv.notify_all();
-                Ok(json!({}))
-            }
-            "ui_set_contributions" => {
-                let conn_id = lock.lock().conn_id;
-                let changed = vendetta_plugins::ui::set_contributions(
-                    conn_id,
-                    PLUGIN,
-                    &params["contributions"],
-                    &params["on_demand"],
-                    &params["fresh"],
-                )?;
-                let mut g = lock.lock();
-                g.contributions_published = true;
-                cv.notify_all();
-                Ok(json!({ "changed": changed }))
-            }
-            "ui_set_page" => {
-                let conn_id = lock.lock().conn_id;
-                let changed = vendetta_plugins::ui::set_page(conn_id, PLUGIN, &params)?;
-                if params["page"] == "settings" {
-                    lock.lock().settings_page_sets += 1;
-                }
-                cv.notify_all();
-                Ok(json!({ "changed": changed }))
-            }
-            "ui_remove_page" => {
-                let conn_id = lock.lock().conn_id;
-                let page = params["page"].as_str().unwrap_or("");
-                let removed = vendetta_plugins::ui::remove_page(conn_id, PLUGIN, page);
-                cv.notify_all();
-                Ok(json!({ "removed": removed }))
-            }
-            "ui_take" => {
-                let id = params["call"].as_u64().unwrap_or(0);
-                let mut g = lock.lock();
-                g.pending_ui_calls
-                    .remove(&id)
-                    .context("missing pending ui call")
-            }
-            "ui_reply" => {
-                let id = params["call"].as_u64().unwrap_or(0);
-                let mut g = lock.lock();
-                g.ui_replies.insert(id, params);
                 cv.notify_all();
                 Ok(json!({}))
             }
@@ -1100,7 +1032,7 @@ impl WorkerClient for FakeWorkerClient {
 }
 
 struct TestHarness {
-    _ui_guard: parking_lot::MutexGuard<'static, ()>,
+    _guard: parking_lot::MutexGuard<'static, ()>,
     _tmp: tempfile::TempDir,
     state_dir: PathBuf,
     worker: FakeWorker,
@@ -1131,11 +1063,11 @@ impl TestHarness {
         config: PollConfig,
         bot_timeout: Duration,
     ) -> Self {
-        let ui_guard = TEST_UI_LOCK.lock();
+        let guard = TEST_LOCK.lock();
         let tmp = tempfile::tempdir().unwrap();
         let state_dir = tmp.path().join("state");
         Self::spawn_in(
-            ui_guard,
+            guard,
             tmp,
             state_dir,
             worker,
@@ -1148,7 +1080,7 @@ impl TestHarness {
 
     #[allow(clippy::too_many_arguments)]
     fn spawn_in(
-        ui_guard: parking_lot::MutexGuard<'static, ()>,
+        guard: parking_lot::MutexGuard<'static, ()>,
         tmp: tempfile::TempDir,
         state_dir: PathBuf,
         worker: FakeWorker,
@@ -1171,7 +1103,7 @@ impl TestHarness {
             stop.clone(),
         );
         Self {
-            _ui_guard: ui_guard,
+            _guard: guard,
             _tmp: tmp,
             state_dir,
             worker,
@@ -1213,13 +1145,11 @@ impl TestHarness {
     fn restart(&mut self) {
         self.stop_loop();
         let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
-        vendetta_plugins::ui::forget(self.worker.shared.0.lock().conn_id);
         vendetta_plugins::services::forget(self.worker.shared.0.lock().conn_id);
         {
             let mut g = self.worker.shared.0.lock();
             g.conn_id = conn_id;
             g.services_registered = false;
-            g.contributions_published = false;
             g.events.clear();
         }
         let stop = Arc::new(AtomicBool::new(false));
@@ -1238,9 +1168,8 @@ impl TestHarness {
     }
 
     fn wait_ready(&self) {
-        self.worker.wait_until("startup ready", |w| {
-            w.contributions_published && w.services_registered
-        });
+        self.worker
+            .wait_until("startup ready", |w| w.services_registered);
     }
 
     fn stop_loop(&mut self) {
@@ -1267,7 +1196,6 @@ impl Drop for TestHarness {
         let (_, bcv) = &*self.bot.shared;
         bcv.notify_all();
         let conn_id = self.worker.shared.0.lock().conn_id;
-        vendetta_plugins::ui::forget(conn_id);
         vendetta_plugins::services::forget(conn_id);
     }
 }
@@ -1304,73 +1232,6 @@ fn e2e_startup_validation_rejects_bad_config_and_failed_get_me() {
     let me_err = client.get_me().unwrap_err();
     assert!(me_err.to_string().contains("401") || me_err.to_string().contains("Unauthorized"));
     stop.store(true, Ordering::Release);
-}
-
-#[test]
-fn e2e_settings_page_accepted_by_worker_and_ui_binding_lifecycle() {
-    let tmp = tempfile::tempdir().unwrap();
-    let worker = FakeWorker::new();
-    {
-        let mut w = worker.shared.0.lock();
-        w.agents.push(live_agent(
-            "ag-1",
-            "conv-1",
-            "backend-api",
-            "input",
-            tmp.path(),
-        ));
-        w.agents.push(live_agent(
-            "ag-2",
-            "conv-2",
-            "frontend-web",
-            "input",
-            tmp.path(),
-        ));
-    }
-    let harness = TestHarness::start(
-        worker,
-        MockBotState::default(),
-        json!({
-            "token": {"env": "UNUSED"},
-            "allowed_user_ids": [42],
-            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
-        }),
-    );
-    harness.wait_ready();
-
-    // Real worker UI validation accepted contributions & `settings` page.
-    let page = vendetta_plugins::ui::read_page(PLUGIN, "settings", None).unwrap();
-    let page_json = serde_json::to_value(page).unwrap();
-    let rendered = page_json.to_string();
-    assert!(rendered.contains("@grp_bot"));
-    assert!(rendered.contains("backend-api"));
-
-    // Inject owner UI call to add a second binding via UI (`share_chat`), then remove it.
-    let call_id = harness.worker.send_ui_call(json!({
-        "page": "settings",
-        "node": "share",
-        "action": "share_chat",
-        "args": {"conversation_key": "conv-2"},
-        "context": {"fields": {"chat_id": "-1002", "allowed_user_ids": "77", "label": "tg-ui"}},
-        "caller": {"owner": true}
-    }));
-    harness
-        .worker
-        .wait_until("ui add reply and settings refresh", |w| {
-            w.ui_replies.contains_key(&call_id) && w.settings_page_sets >= 2
-        });
-    let reply = harness.worker.shared.0.lock().ui_replies[&call_id].clone();
-    assert!(reply.get("error").is_none(), "unexpected ui error: {reply}");
-
-    let store = StateStore::open_in(harness.state_dir.clone()).unwrap();
-    assert_eq!(store.data.ui_bindings.len(), 1);
-    assert_eq!(store.data.ui_bindings[0].chat_id, -1002);
-    assert_eq!(store.data.ui_bindings[0].allowed_user_ids, vec![77]);
-
-    let updated_page =
-        serde_json::to_value(vendetta_plugins::ui::read_page(PLUGIN, "settings", None).unwrap())
-            .unwrap();
-    assert!(updated_page.to_string().contains("frontend-web"));
 }
 
 #[test]
@@ -2585,12 +2446,6 @@ fn e2e_telegram_errors_502_timeout_429_retry_and_get_file_failure() {
             .iter()
             .any(|m| m["text"] == "Delivered after 429")
     });
-    // `bot_error` is now cleared on the Settings page after successful polling + updates.
-    let page =
-        serde_json::to_value(vendetta_plugins::ui::read_page(PLUGIN, "settings", None).unwrap())
-            .unwrap();
-    assert!(!page.to_string().contains("Bad Gateway"));
-
     // 2) Photo whose getFile returns 502 -> 👎 reaction + failure note, no prompt delivered.
     harness.bot.push_update(json!({
         "update_id": 2,
