@@ -17,6 +17,7 @@ Usage, after cargo build --profile itest --locked (or --release, naming target/r
                                   [--strace THREAD] [--perf THREAD] [--processes N] [--counts]
                                   [--lifecycle N] [--peer-polls HZ] [--listers HZ]
                                   [--connections N] [--runtimes N] [--dir PATH] [--router-trace MS]
+                                  [--probe N]
 Run it under `tests/slot --integration`, before and after a change; windows of 300 s or
 more keep status bursts from phase-locking with the worker's scan grid.
 
@@ -35,6 +36,8 @@ idle_agent_status and overview, on the thread that serves it. They vary far less
 than times do: tests/perf/nightly.py holds them to baselines.
 --perf THREAD samples where those threads spend their time while agents run; give it
 the itest build (target/itest), which keeps symbols (with sudo -n, as --strace).
+--probe N times list_agents, list_history and teams on N connections of their own, 10 calls a
+second each, through every window, and prints their p50 and p99: what concurrent callers wait.
 --processes N starts N idle processes, so each scan of /proc walks as many as a busy
 desktop's. --lifecycle N keeps N deletion requests. --peer-polls HZ (with --peer) has the
 person's side open a link connection and list agents HZ times a second, as a person's
@@ -594,6 +597,21 @@ def count_calls(env, control, root, worker, extra):
 KINDS = ('all', 'proc_stat', 'proc_other', 'stat', 'history_stat', 'getdents')
 
 
+def probe(env, name, done, times, hz=10):
+    """Times list_agents, list_history and teams in turn on its own connection,
+    `hz` calls a second, until `done`."""
+    client = owned_worker.Control(env, name)
+    methods = ('list_agents', 'list_history', 'teams')
+    turn = 0
+    while not done.wait(1 / hz):
+        method = methods[turn % len(methods)]
+        turn += 1
+        started = time.perf_counter()
+        client.call(method)
+        times[method].append(1000 * (time.perf_counter() - started))
+    client.socket.close()
+
+
 def timed(control, method, params=None, n=10):
     times = []
     for _ in range(n):
@@ -668,6 +686,8 @@ def main():
                         help='reproduce the live worker concurrent plugin/coordinator read mix')
     parser.add_argument('--connections', type=int, default=0, metavar='N',
                         help="what N more subscribed control connections cost the worker, idle")
+    parser.add_argument('--probe', type=int, default=0, metavar='N',
+                        help='N connections timing list_agents, list_history and teams, 10 a second each, in every window')
     parser.add_argument('--dir', type=Path, metavar='PATH',
                         help="where the owned state directory goes (default under /tmp); a disk's fsync costs show only on it")
     parser.add_argument('--router-trace', type=int, metavar='MS',
@@ -902,10 +922,18 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         print(f'app {label}: {frame["type"]} median {statistics.median(times):.1f} ms '
               f'min {min(times):.1f} max {max(times):.1f}')
 
+    probed = collections.defaultdict(list)
+
     def window(label, strace=None, perf=None):
         """The worker tree's CPU, memory, and process launches over args.seconds;
         with `strace`, the syscalls of the worker's threads so named instead of
         comparable CPU; with `perf`, where those threads spend their time."""
+        probing = threading.Event()
+        probes = [threading.Thread(target=probe, args=(env, f'bench-probe-{i}', probing, probed), daemon=True)
+                  for i in range(args.probe)]
+        probed.clear()
+        for thread in probes:
+            thread.start()
         before, names = tree_cpu(worker.pid)
         parents = [pid for pid in before if names[pid].startswith('vendetta')]
         threads_before = thread_cpu(parents, names)
@@ -979,6 +1007,13 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             label += ' (under perf)'
         after, names = tree_cpu(worker.pid)
         threads_after = thread_cpu(parents, names)
+        probing.set()
+        for thread in probes:
+            thread.join()
+        for method, times in sorted(probed.items()):
+            times.sort()
+            print(f'probe {method} {label}: n {len(times)}  p50 {times[len(times) // 2]:.2f} ms  '
+                  f'p99 {times[min(len(times) - 1, len(times) * 99 // 100)]:.2f} ms  max {times[-1]:.2f} ms')
         launches = collections.Counter(seen.values())
         print(f'launches/s {label}: ' + '  '.join(f'{parent}:{what}={n / args.seconds:.2f}'
                                                  for (parent, what), n in launches.most_common(10)))
