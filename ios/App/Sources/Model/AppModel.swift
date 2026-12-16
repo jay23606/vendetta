@@ -96,6 +96,8 @@ final class ChatFeed {
     /// showed, so the hidden list never redraws for other chats' messages.
     private(set) var homeUnread: Int
     private(set) var homeMarkable: Bool
+    /// What its row shows, as the kit decides it (`AppModel.refreshLooks`), from what the home list shows.
+    private(set) var look: RowLook
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
@@ -150,6 +152,7 @@ final class ChatFeed {
         markable = marks
         homeUnread = summary.unread
         homeMarkable = marks
+        look = RowLook(state: summary.topic?.state ?? .unknown)
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
@@ -180,6 +183,10 @@ final class ChatFeed {
         if dropped != summary.dropped { dropped = summary.dropped }
         let plan = id.flatMap { state.progress[$0] }
         if progress != plan { progress = plan }
+    }
+
+    func show(_ look: RowLook) {
+        if self.look != look { self.look = look }
     }
 
     /// The home list shows this chat as it now is.
@@ -296,12 +303,15 @@ final class AppModel {
         didSet {
             lateListing = nil
             if !homeCovered && homeListing != listing { homeListing = listing }
+            placeDeclared()
         }
     }
     /// The home list's snapshot: held still while covered on a phone so background
     /// chat traffic never invalidates the hidden home rows, while `listing` stays live
     /// for pushed screens (`ProjectView`, `ChatTitle`).
-    private(set) var homeListing = Listing()
+    private(set) var homeListing = Listing() {
+        didSet { summarize() }
+    }
     /// A listing that differs from the one shown only in when chats were last active,
     /// as with every new message: shown at most once a second, and not while a chat
     /// covers the home list (`homeCovered`), which alone orders chats by it.
@@ -317,6 +327,7 @@ final class AppModel {
             if homeListing != listing { homeListing = listing }
             if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
+            refreshLooks(feeds.keys)
         }
     }
 
@@ -355,7 +366,9 @@ final class AppModel {
     @ObservationIgnored private var historyRereading: Task<Void, Never>?
     private(set) var link: LinkState = .idle
     /// The worker serving directly while the coordinator does not answer; nil on the paired server.
-    private(set) var direct: KitWorker?
+    private(set) var direct: KitWorker? {
+        didSet { if direct != oldValue { refreshLooks(feeds.keys) } }
+    }
     /// The chats run on more than one worker (one naming none counts as one), as the web
     /// counts them: only then do chats name their worker.
     private(set) var onWorkers = false
@@ -363,15 +376,21 @@ final class AppModel {
     private var knownWorkerNames: [String: String] = [:]
     /// Whether the coordinator hears each of its workers, by id, as its latest list says;
     /// a chat on one it does not hear is out of reach.
-    private(set) var workerLinks: [String: Bool] = [:]
+    private(set) var workerLinks: [String: Bool] = [:] {
+        didSet { if workerLinks != oldValue { refreshLooks(feeds.keys) } }
+    }
     /// The coordinator's workers with their OS and icon, as its latest list gives them, kept
     /// between runs so icons draw before the first snapshot; empty off a coordinator.
     private(set) var workers: [WireWorkerAddress] = AppModel.savedWorkers()
     /// The worker the app is paired with, on a worker's pairing (`self_worker`): it never falls
     /// back, and every other worker's chat is read-only.
-    private(set) var pairedWorker: String?
+    private(set) var pairedWorker: String? {
+        didSet { if pairedWorker != oldValue { refreshLooks(feeds.keys) } }
+    }
     /// The paired server's endpoints, the session's.
-    @ObservationIgnored private var endpoints: KitEndpoints?
+    @ObservationIgnored private var endpoints: KitEndpoints? {
+        didSet { refreshLooks(feeds.keys) }
+    }
     private(set) var server: URL?
     private(set) var hasCredentials = false
     /// The phone's navigation stack.
@@ -483,6 +502,8 @@ final class AppModel {
                 if let topic = entry.topic, map[topic] == nil { map[topic] = entry.provider }
             }
             if map != providerByTopic { providerByTopic = map }
+            summarize()
+            placeDeclared()
         }
     }
     /// Harness name keyed by topic ID for O(1) lookups during row rendering.
@@ -526,7 +547,9 @@ final class AppModel {
     /// When the home list last read its project colours.
     @ObservationIgnored var colorsRead: Date?
     /// Every project's vendetta.toml, as the server last listed or pushed them.
-    var projectFiles = ProjectFiles()
+    var projectFiles = ProjectFiles() {
+        didSet { placeDeclared() }
+    }
     /// Project files and declared agents with a trust, approval, or start on its way.
     var projectBusy: Set<String> = []
     /// Who else sees each shared chat, as `notes people` last listed them: what @ offers first.
@@ -540,32 +563,37 @@ final class AppModel {
     /// Conversations resumed from this device, by conversation key and chat,
     /// shown as starting until the server lists them live or a minute passes.
     var resumingConversations: Set<String> = []
-    var resumingTopics: Set<String> = []
+    var resumingTopics: Set<String> = [] {
+        didSet {
+            summarize()
+            placeDeclared()
+        }
+    }
     /// Agents being deleted, by chat or history entry ID.
-    var deletingAgents: Set<String> = []
+    var deletingAgents: Set<String> = [] { didSet { busyChanged(oldValue, deletingAgents) } }
     /// The chat Create answered with, opened once it is listed: the server
     /// sends it before its answer, so this is only for a frame that lags.
     @ObservationIgnored var opening: String?
     /// Chats whose failed start is being retried, until the server answers.
     var retryingStarts: Set<String> = []
     /// Chats being renamed, until the server answers.
-    var renaming: Set<String> = []
+    var renaming: Set<String> = [] { didSet { busyChanged(oldValue, renaming) } }
     /// Chats whose agent is being stopped, until the server answers.
-    var stopping: Set<String> = []
+    var stopping: Set<String> = [] { didSet { busyChanged(oldValue, stopping) } }
     /// Chats whose agent is being force stopped, until the server answers.
-    var forceStopping: Set<String> = []
+    var forceStopping: Set<String> = [] { didSet { busyChanged(oldValue, forceStopping) } }
     /// Chats whose agent is being restarted, until the server answers.
-    var restarting: Set<String> = []
+    var restarting: Set<String> = [] { didSet { busyChanged(oldValue, restarting) } }
     /// Chats whose agent's turn is being interrupted, until the server answers.
     var interrupting: Set<String> = []
     /// Turns this device interrupted, by chat: when. The server adds nothing
     /// to the chat; it shows the mark until a message newer than that comes.
     var interrupted: [String: Date] = [:]
     /// Chats being muted or unmuted, until the server answers.
-    var muting: Set<String> = []
+    var muting: Set<String> = [] { didSet { busyChanged(oldValue, muting) } }
     /// Chats, or history entries without one by conversation key, being kept
     /// or no longer, until the server answers.
-    var keeping: Set<String> = []
+    var keeping: Set<String> = [] { didSet { busyChanged(oldValue, keeping) } }
     /// A reply a reference link opened, for its chat to scroll to and
     /// highlight once.
     var referenceTarget: ReferenceTarget?
@@ -822,7 +850,64 @@ final class AppModel {
         if let feed = feeds[key] { return feed }
         let feed = ChatFeed(topic: topic, state: state)
         feeds[key] = feed
+        refreshLooks([key])
         return feed
+    }
+
+    /// What each row was last drawn from, so only rows whose facts changed go to the kit.
+    @ObservationIgnored private var lookFacts: [String: RowLook.Facts] = [:]
+
+    /// Works out the rows of chats `ids` again, in one crossing for those whose facts changed:
+    /// their chat, the unread count the home list shows, their worker's reach, and the owner's
+    /// changes on their way.
+    private func refreshLooks(_ ids: some Sequence<String>) {
+        var changed: [(ChatFeed, RowLook.Facts)] = []
+        for id in ids {
+            guard let feed = feeds[id], let topic = feed.topic else { continue }
+            var facts = RowLook.Facts(topic)
+            facts.away = unreachableWorker(topic) != nil
+            facts.unread = feed.homeUnread
+            facts.deleting = deletingAgents.contains(id)
+            facts.stopping = facts.stopping || stopping.contains(id) || forceStopping.contains(id)
+            facts.restarting = restarting.contains(id)
+            facts.renaming = renaming.contains(id)
+            facts.muting = muting.contains(id)
+            facts.keeping = keeping.contains(id)
+            guard lookFacts[id] != facts else { continue }
+            lookFacts[id] = facts
+            changed.append((feed, facts))
+        }
+        for ((feed, _), look) in zip(changed, RowLook.looks(changed.map(\.1))) { feed.show(look) }
+    }
+
+    /// An owner's change went out or was answered for some chats: their rows' marks.
+    private func busyChanged(_ before: Set<String>, _ after: Set<String>) {
+        if before != after { refreshLooks(before.symmetricDifference(after)) }
+    }
+
+    /// Each project's header counts, as the home list shows them, by name.
+    private(set) var summaries: [String: ProjectSummary] = [:]
+
+    /// Counts the projects again, from the home list's chats and history's ended conversations.
+    private func summarize() {
+        let tree = homeListing.tree(exited: true, starting: resumingTopics, once: true)
+        let next = Dictionary(
+            ProjectSummary.list(tree: tree, history: history, held: Array(homeListing.topics.keys)).map { ($0.name, $0) },
+            uniquingKeysWith: { first, _ in first })
+        if next != summaries { summaries = next }
+    }
+
+    /// Each project with declared agents, by name: its section with them placed among its chats.
+    private(set) var placed: [String: TreeSection] = [:]
+
+    /// Places the declared agents again, in every project that declares some.
+    private func placeDeclared() {
+        var next: [String: TreeSection] = [:]
+        for project in Set(projectFiles.files.filter { !$0.agents.isEmpty }.map(\.project)) {
+            let listed = listing.tree(starting: resumingTopics, project: project).sections.first { $0.title == project }
+            next[project] = projectFiles.placing(listed, project: project, history: history)
+        }
+        if next != placed { placed = next }
     }
 
     /// Changes the state in place, as `body` does through the engine, and
@@ -862,9 +947,13 @@ final class AppModel {
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }
         if feeds[ChatState.rootKey] == nil { feeds[ChatState.rootKey] = ChatFeed(topic: nil, state: chat) }
         let every = changes.queues || changes.dropped
+        var shown: [String] = []
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
-            feed.update(chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id))
+            let home = !homeCovered || isViewing(feed.id)
+            feed.update(chat, messages: changes.chats.contains(key), home: home)
+            if home { shown.append(key) }
         }
+        refreshLooks(shown)
         if !changes.topics.isEmpty || changes.groups || changes.list { covers = [:] }
         if changed {
             let next = stays ? listing : Listing(chat, list: heldList)

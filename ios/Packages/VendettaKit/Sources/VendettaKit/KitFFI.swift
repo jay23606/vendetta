@@ -11272,6 +11272,76 @@ public func FfiConverterTypeKitTaskKey_lower(_ value: KitTaskKey) -> RustBuffer 
 }
 
 
+public struct KitTeam {
+    public var members: [String]
+    public var folded: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(members: [String], folded: Bool) {
+        self.members = members
+        self.folded = folded
+    }
+}
+
+#if compiler(>=6)
+extension KitTeam: Sendable {}
+#endif
+
+
+extension KitTeam: Equatable, Hashable {
+    public static func ==(lhs: KitTeam, rhs: KitTeam) -> Bool {
+        if lhs.members != rhs.members {
+            return false
+        }
+        if lhs.folded != rhs.folded {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(members)
+        hasher.combine(folded)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitTeam: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitTeam {
+        return
+            try KitTeam(
+                members: FfiConverterSequenceString.read(from: &buf), 
+                folded: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitTeam, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.members, into: &buf)
+        FfiConverterBool.write(value.folded, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitTeam_lift(_ buf: RustBuffer) throws -> KitTeam {
+    return try FfiConverterTypeKitTeam.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitTeam_lower(_ value: KitTeam) -> RustBuffer {
+    return FfiConverterTypeKitTeam.lower(value)
+}
+
+
 public struct KitTeamFold {
     public var summary: String
     public var action: String
@@ -17913,6 +17983,56 @@ fileprivate struct FfiConverterSequenceTypeKitTaskKey: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitTeam: FfiConverterRustBuffer {
+    typealias SwiftType = [KitTeam]
+
+    public static func write(_ value: [KitTeam], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitTeam.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitTeam] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitTeam]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitTeam.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitTeamFold: FfiConverterRustBuffer {
+    typealias SwiftType = [KitTeamFold]
+
+    public static func write(_ value: [KitTeamFold], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitTeamFold.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitTeamFold] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitTeamFold]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitTeamFold.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitTool: FfiConverterRustBuffer {
     typealias SwiftType = [KitTool]
 
@@ -19807,6 +19927,19 @@ public func questionShowsButtons(hasButtons: Bool, answerable: String?, shared: 
 })
 }
 /**
+ * Hits by their indexes as searches list them (`switcher::rank_hits`):
+ * unmuted chats' first, each newest first, at most `limit`.
+ */
+public func rankHits(times: [Int64], muted: [Bool], limit: UInt32) -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_rank_hits(
+        FfiConverterSequenceInt64.lower(times),
+        FfiConverterSequenceBool.lower(muted),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+/**
  * The pause in ms before a busy read goes again after `tries` busy refusals; none once they ran out.
  */
 public func requestBusyPause(tries: UInt32) -> Int64?  {
@@ -20230,13 +20363,12 @@ public func taskStatusLabel(status: String) -> String  {
 })
 }
 /**
- * A manager's team strip (`chat_row::team_fold`), its members' states each once.
+ * Managers' team strips (`chat_row::team_fold`) in bulk, each team's members' states each once.
  */
-public func teamFold(members: [String], folded: Bool) -> KitTeamFold  {
-    return try!  FfiConverterTypeKitTeamFold_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_team_fold(
-        FfiConverterSequenceString.lower(members),
-        FfiConverterBool.lower(folded),$0
+public func teamFolds(teams: [KitTeam]) -> [KitTeamFold]  {
+    return try!  FfiConverterSequenceTypeKitTeamFold.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_team_folds(
+        FfiConverterSequenceTypeKitTeam.lower(teams),$0
     )
 })
 }
@@ -21119,6 +21251,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_question_shows_buttons() != 38639) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_rank_hits() != 63746) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_request_busy_pause() != 43112) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -21251,7 +21386,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_task_status_label() != 30359) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_team_fold() != 1080) {
+    if (uniffi_vendetta_kit_checksum_func_team_folds() != 50508) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_team_member_names() != 56591) {

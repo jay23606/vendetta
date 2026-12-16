@@ -114,6 +114,8 @@ public struct TreeSection: Equatable, Sendable, Identifiable {
     public var rows: [TreeRow]
     /// A sandbox project listed with no agents yet: how its sandbox is.
     public var status: ProjectStatus?
+    /// Its managers' team strips, by manager, as the kit words them (`withTeams`).
+    public var teams: [String: TeamFoldWords.Pair] = [:]
 
     public init(id: String, title: String, rows: [TreeRow], status: ProjectStatus? = nil) {
         self.id = id
@@ -129,6 +131,13 @@ public struct TreeSection: Equatable, Sendable, Identifiable {
 
     /// Every chat it shows, each manager followed by its members, each once.
     public var topics: [Topic] { rows.flatMap { [$0.topic] + $0.members }.once }
+
+    /// The sections with their team strips worded, all in one crossing.
+    public static func withTeams(_ sections: [TreeSection]) -> [TreeSection] {
+        var sections = sections
+        for (at, teams) in TeamFoldWords.of(sections.map(\.rows)).enumerated() { sections[at].teams = teams }
+        return sections
+    }
 }
 
 extension Array where Element == Topic {
@@ -531,7 +540,8 @@ extension Tree {
         let view = listView(list: list, chats: chats, options: options)
         self.init(
             master: view.master.flatMap(shown),
-            sections: view.sections.map { TreeSection(id: $0.id, title: $0.title, rows: TreeSection.nested($0.rows, topic: shown)) })
+            sections: TreeSection.withTeams(
+                view.sections.map { TreeSection(id: $0.id, title: $0.title, rows: TreeSection.nested($0.rows, topic: shown)) }))
     }
 
     /// The project a chat runs in, as its section is titled.

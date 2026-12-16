@@ -205,7 +205,7 @@ public struct ProjectFiles: Equatable, Sendable {
             keys: history.compactMap { entry in
                 entry.topic.flatMap { wanted.contains(entry.conversationKey) ? Placing.Key(key: entry.conversationKey, topic: $0) : nil }
             })
-        let placed = Self.placed(key) { $0.kit() }
+        let placed = key.kit()
         guard placed.contains(where: { $0.chat == nil }) else { return section }
         var index = 0
         func level(_ above: Int) -> [TreeRow] {
@@ -227,21 +227,21 @@ public struct ProjectFiles: Equatable, Sendable {
         }
         var placedSection = section
         placedSection.rows = level(-1)
-        return placedSection
+        return TreeSection.withTeams([placedSection])[0]
     }
 
-    /// Placing's inputs, as the kit reads them; the project view asks again on each redraw.
-    struct Placing: Hashable {
-        struct Row: Hashable {
+    /// Placing's inputs, as the kit reads them.
+    struct Placing {
+        struct Row {
             var id: String, folder: String?, declared: String?, depth: Int
         }
-        struct Agent: Hashable {
+        struct Agent {
             var id: String, manager: String?, key: String?, superseded: Bool, manages: Bool
         }
-        struct File: Hashable {
+        struct File {
             var folder: String, agents: [Agent]
         }
-        struct Key: Hashable {
+        struct Key {
             var key: String, topic: String
         }
         var rows: [Row], files: [File], keys: [Key]
@@ -257,8 +257,6 @@ public struct ProjectFiles: Equatable, Sendable {
                 keys: keys.map { KitConversation(key: $0.key, topic: $0.topic) }, elsewhere: [])
         }
     }
-
-    private static let placed = KitMemo<Placing, [KitPlaced]>(limit: 16)
 
     static func placeholderId(_ file: ProjectFile, _ id: String) -> String {
         Topic.placeholderPrefix + file.folder + "#" + id

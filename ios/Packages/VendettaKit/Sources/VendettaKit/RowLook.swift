@@ -2,9 +2,8 @@ import Foundation
 
 /// What a chat's row shows, as the kit decides it (`chat_row::look`): the
 /// state its mark draws, whether its picture dims, its unread dot and count,
-/// the mark after its title, and what VoiceOver reads. Rows ask on every
-/// redraw, so looks are kept by their facts: the kit is crossed only for a
-/// combination not seen before.
+/// the mark after its title, and what VoiceOver reads. Worked out in bulk
+/// when the model changes (`looks(_:)`), and handed to the rows ready.
 public struct RowLook: Equatable, Sendable {
     public enum Mark: Equatable, Sendable {
         case start
@@ -77,10 +76,17 @@ public struct RowLook: Equatable, Sendable {
         spoken = kit.spoken
     }
 
-    private static let looks = KitMemo<Facts, RowLook>(limit: 1024)
+    /// Before the kit has said: its state, nothing else.
+    public init(state: AgentState) {
+        self.state = state
+        dimmed = false
+        unread = false
+        spoken = state.label
+    }
 
-    public static func of(_ facts: Facts) -> RowLook {
-        looks(facts) { RowLook(rowLooks(rows: [$0.kit])[0]) }
+    /// Each row's look, in one crossing.
+    public static func looks(_ facts: [Facts]) -> [RowLook] {
+        facts.isEmpty ? [] : rowLooks(rows: facts.map(\.kit)).map(RowLook.init)
     }
 }
 
@@ -91,19 +97,39 @@ public struct TeamFoldWords: Equatable, Sendable {
     /// Folded, its members by state in the counts' order; open, none.
     public var counts: [ProjectSummary.Count]
 
-    private struct Key: Hashable {
-        var members: [AgentState]
-        var folded: Bool
+    /// A team's words open and folded.
+    public struct Pair: Equatable, Sendable {
+        public var open: TeamFoldWords
+        public var folded: TeamFoldWords
+
+        public func callAsFunction(folded: Bool) -> TeamFoldWords { folded ? self.folded : open }
     }
 
-    private static let words = KitMemo<Key, TeamFoldWords>(limit: 256)
+    init(_ kit: KitTeamFold) {
+        summary = kit.summary
+        action = kit.action
+        counts = kit.counts.map(ProjectSummary.Count.init)
+    }
 
-    /// `members` each once, at any depth.
-    public static func of(_ members: [AgentState], folded: Bool) -> TeamFoldWords {
-        words(Key(members: members, folded: folded)) { key in
-            let fold = teamFold(members: key.members.map(\.rawValue), folded: key.folded)
-            return TeamFoldWords(summary: fold.summary, action: fold.action, counts: fold.counts.map(ProjectSummary.Count.init))
+    /// Each section's teams, at any depth, by their managers' chats: their members each once.
+    /// One crossing for them all.
+    public static func of(_ sections: [[TreeRow]]) -> [[String: Pair]] {
+        var managers: [(section: Int, id: String, members: [String])] = []
+        func walk(_ rows: [TreeRow], _ section: Int) {
+            for row in rows where !row.team.isEmpty {
+                managers.append((section, row.id, row.members.map(\.state.rawValue)))
+                walk(row.team, section)
+            }
         }
+        for (at, rows) in sections.enumerated() { walk(rows, at) }
+        var out = [[String: Pair]](repeating: [:], count: sections.count)
+        guard !managers.isEmpty else { return out }
+        let words = teamFolds(teams: managers.flatMap { [KitTeam(members: $0.members, folded: false), KitTeam(members: $0.members, folded: true)] })
+            .map(TeamFoldWords.init)
+        for (at, manager) in managers.enumerated() where out[manager.section][manager.id] == nil {
+            out[manager.section][manager.id] = Pair(open: words[2 * at], folded: words[2 * at + 1])
+        }
+        return out
     }
 }
 

@@ -1588,6 +1588,11 @@ int8_t uniffi_vendetta_kit_fn_func_push_cleared(RustBuffer topic, RustBuffer mes
 int8_t uniffi_vendetta_kit_fn_func_question_shows_buttons(int8_t has_buttons, RustBuffer answerable, RustBuffer shared, int8_t approval, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
+RustBuffer uniffi_vendetta_kit_fn_func_rank_hits(RustBuffer times, RustBuffer muted, uint32_t limit, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_REQUEST_BUSY_PAUSE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_REQUEST_BUSY_PAUSE
 RustBuffer uniffi_vendetta_kit_fn_func_request_busy_pause(uint32_t tries, RustCallStatus *_Nonnull out_status
@@ -1809,9 +1814,9 @@ RustBuffer uniffi_vendetta_kit_fn_func_task_priority_label(RustBuffer priority, 
 RustBuffer uniffi_vendetta_kit_fn_func_task_status_label(RustBuffer status, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_FOLD
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_FOLD
-RustBuffer uniffi_vendetta_kit_fn_func_team_fold(RustBuffer members, int8_t folded, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_FOLDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_FOLDS
+RustBuffer uniffi_vendetta_kit_fn_func_team_folds(RustBuffer teams, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TEAM_MEMBER_NAMES
@@ -3153,6 +3158,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_question_shows_buttons(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_RANK_HITS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_RANK_HITS
+uint16_t uniffi_vendetta_kit_checksum_func_rank_hits(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_REQUEST_BUSY_PAUSE
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_REQUEST_BUSY_PAUSE
 uint16_t uniffi_vendetta_kit_checksum_func_request_busy_pause(void
@@ -3417,9 +3428,9 @@ uint16_t uniffi_vendetta_kit_checksum_func_task_status_label(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_FOLD
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_FOLD
-uint16_t uniffi_vendetta_kit_checksum_func_team_fold(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_FOLDS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TEAM_FOLDS
+uint16_t uniffi_vendetta_kit_checksum_func_team_folds(void
     
 );
 #endif

@@ -347,9 +347,7 @@ private struct ChatsTabView: View, Equatable {
                 .modifier(ChatActions(topic: master, title: "Master", stop: { stopping = $0 }))
             }
             // Each project's agents by state, exited ones counted too.
-            let summaries = Dictionary(
-                ProjectSummary.list(tree: unfiltered, history: model.history)
-                    .map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+            let summaries = model.summaries
             ForEach(tree.sections) { section in
                 let folded = query.isEmpty && collapsed.contains(section.title)
                 Section {
@@ -366,7 +364,7 @@ private struct ChatsTabView: View, Equatable {
                         // Each row moves only among its siblings: its level, beneath the same manager, in its group.
                         let moves = !filtered && !selecting
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
-                            let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id)) { fold(line.row.id) }
+                            let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
                             chatRow(
                                 line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row,
                                 siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
@@ -2232,25 +2230,10 @@ struct TopicRow: View, Equatable {
     /// The room above and below its line.
     static func pad(shrunk: Bool) -> CGFloat { shrunk ? 3 : 8 }
 
-    /// What it shows, as the kit decides it from the chat and what is on its way to it;
-    /// kept by those facts, so a redraw crosses into the kit only for a new combination.
-    private func look(unread: Int) -> RowLook {
-        var facts = RowLook.Facts(topic)
-        facts.away = model.unreachableWorker(topic) != nil
-        facts.unread = unread
-        facts.deleting = model.deletingAgents.contains(topic.id)
-        facts.stopping = facts.stopping || model.stopping.contains(topic.id) || model.forceStopping.contains(topic.id)
-        facts.restarting = model.restarting.contains(topic.id)
-        facts.renaming = model.renaming.contains(topic.id)
-        facts.muting = model.muting.contains(topic.id)
-        facts.keeping = model.keeping.contains(topic.id)
-        return RowLook.of(facts)
-    }
-
     var body: some View {
-        // Its chat's feed: the row redraws when its chat changes, not when any does.
-        let unread = model.feed(topic.id).homeUnread
-        let look = look(unread: unread)
+        // Its chat's feed holds what it shows, worked out when it changed: the row
+        // redraws when its own look changes, not when any chat's does.
+        let look = model.feed(topic.id).look
         let shrunk = model.rowDrag?.shown == true
         HStack(alignment: .center, spacing: shrunk ? 8 : 12) {
             AgentMark(
@@ -2358,11 +2341,11 @@ struct TeamFold {
     var words: TeamFoldWords
     var toggle: () -> Void
 
-    /// Nil for a chat with no members shown beneath it.
-    init?(row: TreeRow, folded: Bool, toggle: @escaping () -> Void) {
-        guard !row.members.isEmpty else { return nil }
+    /// Nil for a chat with no members shown beneath it. `teams` are its section's (`TreeSection.teams`).
+    init?(row: TreeRow, folded: Bool, teams: [String: TeamFoldWords.Pair], toggle: @escaping () -> Void) {
+        guard !row.members.isEmpty, let pair = teams[row.id] else { return nil }
         self.folded = folded
-        words = TeamFoldWords.of(row.members.map(\.state), folded: folded)
+        words = pair(folded: folded)
         self.toggle = toggle
     }
 

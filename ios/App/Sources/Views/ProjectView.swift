@@ -17,10 +17,9 @@ struct ProjectView: View {
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
 
     var body: some View {
-        let listed = model.listing.tree(starting: model.resumingTopics, project: project).sections
-            .first { $0.title == project }
         // Declared agents with no chat yet show from the project's file, in their teams.
-        let section = model.projectFiles.placing(listed, project: project, history: model.history)
+        let section = (model.placed[project]
+            ?? model.listing.tree(starting: model.resumingTopics, project: project).sections.first { $0.title == project })
             .map { $0.matching(query) }
         let files = model.projectFiles.files(in: project)
         let topics = section?.topics ?? []
@@ -56,7 +55,7 @@ struct ProjectView: View {
                         let moves = query.trimmingCharacters(in: .whitespaces).isEmpty
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
                             // A declared agent with no chat yet has no place in the order.
-                            team(line, folds: folds, siblings: moves ? {
+                            team(line, folds: folds, teams: section?.teams ?? [:], siblings: moves ? {
                                 let placeholders = Set(lines.filter(\.topic.isPlaceholder).map(\.row.id))
                                 return TreeSection.siblings(lines, at: at).filter { !placeholders.contains($0) }
                             } : nil)
@@ -194,8 +193,8 @@ struct ProjectView: View {
 
     /// A chat's line: a manager's with its team's fold, a declared agent's before its chat.
     @ViewBuilder
-    private func team(_ line: TeamLine, folds: FoldedTeams, siblings: (() -> [String])?) -> some View {
-        let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id)) {
+    private func team(_ line: TeamLine, folds: FoldedTeams, teams: [String: TeamFoldWords.Pair], siblings: (() -> [String])?) -> some View {
+        let fold = TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: teams) {
             Haptics.select()
             var folds = FoldedTeams(foldedRaw)
             folds.toggle(line.row.id)

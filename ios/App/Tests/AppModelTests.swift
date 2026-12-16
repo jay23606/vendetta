@@ -2660,6 +2660,15 @@ final class AppModelTests: XCTestCase {
             model.listing.tree(project: "shop").sections.first { $0.title == "shop" }, project: "shop")
         let store = try XCTUnwrap(section?.rows.first { $0.id == "t-store" })
         XCTAssertEqual(store.team.filter(\.topic.isPlaceholder).map(\.topic.title), ["Search index", "Image resizer", "Review moderation"])
+        // The model holds it placed, its team strip worded, before any screen asks.
+        XCTAssertEqual(model.placed["shop"], section)
+        XCTAssertEqual(model.placed["shop"]?.teams["t-store"]?(folded: false).summary, "\(store.members.count) members")
+        // A row's look follows what is on its way to its chat, worked out by the model.
+        XCTAssertNil(model.feed("t-store").look.mark)
+        model.deletingAgents.insert("t-store")
+        XCTAssertEqual(model.feed("t-store").look.mark, .busy("Deleting"))
+        model.deletingAgents.remove("t-store")
+        XCTAssertNil(model.feed("t-store").look.mark)
         // The blog's file is edited after the app read it.
         let shown = try XCTUnwrap(model.projectFiles.files(in: "blog").first)
         if case .object(var blog) = MockSocket.projectFiles[1] {

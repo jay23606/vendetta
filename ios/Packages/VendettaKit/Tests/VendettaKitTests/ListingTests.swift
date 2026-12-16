@@ -96,9 +96,9 @@ final class ListingTests: XCTestCase {
             return Tree(
                 master: tree.master.map(strip),
                 sections: tree.sections.map { section in
-                    TreeSection(
-                        id: section.id, title: section.title,
-                        rows: section.rows.map(stripped))
+                    var section = section
+                    section.rows = section.rows.map(stripped)
+                    return section
                 })
         }
         for (filter, exited, starting, project) in [
@@ -194,8 +194,8 @@ final class FoldedTeamTests: XCTestCase {
         folded.toggle("lead")
         XCTAssertEqual(row.lines(folded: folded, searching: false).map(\.id), ["lead"])
         XCTAssertEqual(row.lines(folded: folded, searching: true).map(\.id), ["lead", "lead/m0", "lead/m1"])
-        XCTAssertEqual(TeamFoldWords.of(row.members.map(\.state), folded: false).summary, "2 members")
-        XCTAssertEqual(TeamFoldWords.of(row.members.map(\.state), folded: true).summary, "2 members hidden")
+        XCTAssertEqual(words(row, folded: false).summary, "2 members")
+        XCTAssertEqual(words(row, folded: true).summary, "2 members hidden")
     }
 
     /// Lead > (Sub > Deep, Solo): each line knows its depth; folding a
@@ -212,22 +212,30 @@ final class FoldedTeamTests: XCTestCase {
         XCTAssertEqual(lines.map(\.depth), [0, 1, 2, 1])
         folded.toggle("sub")
         XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead", "lead/sub", "lead/solo"])
-        XCTAssertEqual(TeamFoldWords.of(sub.members.map(\.state), folded: true).summary, "1 member hidden, 1 needs you")
+        XCTAssertEqual(words(sub, folded: true).summary, "1 member hidden, 1 needs you")
         folded.toggle("lead")
         XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead"])
-        XCTAssertEqual(TeamFoldWords.of(lead.members.map(\.state), folded: true).summary, "3 members hidden, 1 needs you")
+        XCTAssertEqual(words(lead, folded: true).summary, "3 members hidden, 1 needs you")
         XCTAssertEqual(lead.lines(folded: folded, searching: true).map(\.depth), [0, 1, 2, 1])
         // A project's search keeps a deep match with the managers above it.
         let section = TreeSection(id: "p", title: "p", rows: [lead]).matching("deep")
         XCTAssertEqual(section.topics.map(\.id), ["lead", "sub", "deep"])
+        // Its strips are worded for what it shows.
+        XCTAssertEqual(section.teams["lead"]?(folded: true).summary, "2 members hidden, 1 needs you")
+        XCTAssertEqual(section.teams["sub"]?(folded: false).summary, "1 member")
     }
 
     /// A hidden member waiting on the owner surfaces on its manager, the
     /// most urgent first.
     func testAFoldedTeamSurfacesMembersThatNeedTheOwner() {
-        let words = TeamFoldWords.of(team([.question, .approval, .exited]).members.map(\.state), folded: true)
+        let words = words(team([.question, .approval, .exited]), folded: true)
         XCTAssertEqual(words.summary, "3 members hidden, 2 need you")
         XCTAssertEqual(words.counts.map(\.state), [.approval, .question, .exited])
     }
 
+
+    /// A team's strip as its section words it, in one crossing.
+    private func words(_ row: TreeRow, folded: Bool) -> TeamFoldWords {
+        TeamFoldWords.of([[row]])[0][row.id]!(folded: folded)
+    }
 }

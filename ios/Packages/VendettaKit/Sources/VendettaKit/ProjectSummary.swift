@@ -41,31 +41,17 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
         self.spoken = spoken
     }
 
-    private struct Key: Hashable {
-        var sections: [[String]]
-        var states: [[AgentState]]
-        var ended: [[String?]]
-    }
-
-    private static let lists = KitMemo<Key, [KitSummary]>(limit: 8)
-
     /// Every project, in the tree's order, the server's, counted by the kit
     /// (`chat_row::summary`). `tree` should list exited chats, so they count,
     /// and each chat once (`Listing.tree(once:)`): a member beneath a manager
     /// in another project counts with its manager, not in its own project too.
-    /// A conversation whose chat the tree holds anywhere counts there.
-    public static func list(tree: Tree, history: [HistoryEntry]) -> [ProjectSummary] {
+    /// A conversation whose chat the app holds (`held`), listed or not, counts there.
+    public static func list(tree: Tree, history: [HistoryEntry], held: [String]) -> [ProjectSummary] {
         let sections = tree.sections
-        let ended = history.filter(\.exited)
-        let key = Key(
-            sections: sections.map { [$0.title] + $0.topics.map(\.id) }, states: sections.map { $0.topics.map(\.state) },
-            ended: ended.map { [$0.project, $0.topic] })
-        let kit = lists(key) { _ in
-            projectSummaries(
-                sections: sections.map { KitSummarySection(name: $0.title, states: $0.topics.map(\.state.rawValue)) },
-                ended: ended.map { KitEnded(project: $0.project, topic: $0.topic) },
-                held: sections.flatMap { $0.topics.map(\.id) })
-        }
+        let kit = projectSummaries(
+            sections: sections.map { KitSummarySection(name: $0.title, states: $0.topics.map(\.state.rawValue)) },
+            ended: history.filter(\.exited).map { KitEnded(project: $0.project, topic: $0.topic) },
+            held: held)
         return zip(sections, kit).map { section, summary in
             ProjectSummary(
                 name: section.title, counts: summary.counts.map(Count.init), exited: Int(summary.exited), chats: section.topics.map(\.id),
@@ -88,6 +74,6 @@ extension TreeSection {
         let (rows, topics, managers) = kit
         var section = self
         section.rows = Self.nested(treeMatching(rows: rows, titles: topics.map(\.title), query: query), topics: topics, managers: managers)
-        return section
+        return Self.withTeams([section])[0]
     }
 }
