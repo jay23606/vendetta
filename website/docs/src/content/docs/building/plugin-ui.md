@@ -28,12 +28,11 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 
 | Slot | Where it shows | Context sent with a click |
 | --- | --- | --- |
-| `nav` | The sidebar on the web, the tab bar or sidebar on iOS, tabs in the chooser's Advanced mode | none |
+| `nav` | The sidebar on the web, the tab bar or sidebar on iOS, tabs in the chooser | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; the app plugin adds `conversation_key` |
-| `connections` | Settings → Connections | `{secret}` from a secret flow |
-| `new_project` | New project, one source per contribution | `{query?, cursor?}` |
-| `people` | The admin's People screen | none |
-| `settings` | A row in the app's Settings, with a `badge` for what waits there; the chooser lists them on the overview's Settings tab | none |
+| `connections` | CLI only (`vendetta providers`) | `{secret}` from a secret flow |
+| `new_project` | CLI only (`vendetta providers`) | `{query?, cursor?}` |
+| `people` | CLI only | none |
 
 ## Contributions
 
@@ -181,7 +180,7 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 
 | | Web client | iPhone app | Chooser |
 | --- | --- | --- | --- |
-| `nav` | Sidebar entry with its badge | Home dock with its badge | A tab, in Advanced mode |
+| `nav` | Sidebar entry with its badge | Home dock with its badge | A tab |
 | `home` page | The main area when no chat is open | The detail area when wide and nothing is open | The page shown first |
 | `chat_menu` | A chat's actions menu | A chat's row and header menus | An agent card's actions |
 | `lanes` | Columns when wide; tabs when narrow | Columns from 900 points; else pages a swipe apart under tabs | Columns from 100 columns; else one lane under tabs |

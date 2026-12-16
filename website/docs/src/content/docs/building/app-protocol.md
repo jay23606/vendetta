@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-16
 lead: false
 ---
 
@@ -488,7 +488,7 @@ Clients derive their views from the list, each keeping its order:
   every row beneath it, wherever they are; on a project, every
   row of its section; Mark all as read, the Master, then every row in list order, then any
   chat in no row. Each chat once.
-- Simple mode and History keep their own order: newest activity first.
+- History keeps its own order: newest activity first.
 
 A manual reorder is `agents` `reorder {topics}`: one row's siblings by topic ID, in their new
 order (the worker's `set_agent_order`); it replies `{}`. A reorder and a pin (an agent's
@@ -2006,19 +2006,6 @@ order pinned. Each is `{page, title, blob, app?, icon?, glance?, topic?}`:
   characters, absent when the state has none.
 - `topic`: the chat the page was last delivered or pinned in, where its `vendetta.send` goes;
   absent for the root chat.
-
-`page {action: "home_pin", args: {page}}` adds a page by its name after the others (pinning
-again does nothing) and `home_unpin {page}` removes it; a page whose file is gone is left out of
-the list until it comes back, and makes room when the list is full. Every device gets a `home`
-event after each change, and when a pinned page is rewritten, its glance changes, or its file
-goes or comes back (checked every two seconds).
-
-Opening a pin shows its page full screen, without the chat around it: live as in a chat (state,
-`onchange`, `vendetta.send` to `topic`), with a control that closes it. The iOS app opens
-`vendetta://pin/PAGE` so; its widgets link there. The web client opens `/?pin=PAGE` so, and
-each pin installs as its own web app: `/pin.webmanifest?page=PAGE&title=TITLE` is its
-manifest (`start_url` and `id` `/?pin=PAGE`, `display: standalone`) and
-`/pin-icon.svg?title=TITLE` its icon, both made from the link alone and served without pairing.
 
 ### Alerts
 
