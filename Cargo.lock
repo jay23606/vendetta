@@ -3793,7 +3793,6 @@ dependencies = [
  "indexmap",
  "toml_datetime 1.1.1+spec-1.1.0",
  "toml_parser",
- "toml_writer",
  "winnow 1.0.4",
 ]
 
@@ -4320,7 +4319,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml 0.9.12+spec-1.1.0",
- "toml_edit",
  "tungstenite",
  "vendetta-harness",
  "vendetta-instance",
@@ -4881,7 +4879,6 @@ dependencies = [
  "vendetta-base",
  "vendetta-harness",
  "vendetta-instance",
- "vendetta-kit",
  "vendetta-layers-testing",
  "vendetta-link",
  "vendetta-media",
@@ -5394,7 +5391,6 @@ dependencies = [
  "imagesize",
  "libc",
  "png",
- "qrcode",
  "ratatui",
  "serde",
  "serde_json",

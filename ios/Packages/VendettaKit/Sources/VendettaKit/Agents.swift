@@ -248,26 +248,9 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     }
 
     /// The projects a new agent can start in: Chats first, then the server's,
-    /// then the person's own sandbox projects it does not list yet, as a
-    /// fresh Vendetta has none of the first until an agent starts in one. One
-    /// still being made is not ready to.
-    /// One the list still reads absent is ready once its create job is done:
-    /// the list was read before the sandbox linked.
-    public static func launchable(
-        _ projects: [ProjectSession], sandboxes: [WireSandboxProject], received: [WireReceivedShare] = [],
-        jobs: Jobs = Jobs()
-    ) -> [ProjectSession] {
-        let projects = [projects.first(where: \.isChats) ?? chats] + projects.filter { !$0.isChats }
-        let listed = Set(projects.map(\.name))
-        let ready = sandboxes.filter {
-            ($0.state != .absent || ProjectStatus(project: $0, jobs: jobs) == .running)
-                && !$0.repo.isEmpty && !listed.contains($0.name)
-        }
-        // Projects others share with this person, agents or not, while their Vendetta is linked.
-        let shared = received.compactMap { share in
-            share.group.flatMap { share.state == .linked ? ProjectSession(name: share.project, cwd: "", group: $0, sharedBy: share.by) : nil }
-        }
-        return projects + ready.map { ProjectSession(name: $0.name, cwd: $0.repo) } + shared
+    /// as a fresh Vendetta has none of the first until an agent starts in one.
+    public static func launchable(_ projects: [ProjectSession]) -> [ProjectSession] {
+        [projects.first(where: \.isChats) ?? chats] + projects.filter { !$0.isChats }
     }
 
     /// Its folder as people read it, with the home folder as ~.

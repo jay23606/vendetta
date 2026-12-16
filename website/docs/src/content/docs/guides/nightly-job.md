@@ -32,7 +32,7 @@ vendetta schedule add --id deps-nightly --cron '30 2 * * *' \
   prompt it again and resume it if it has exited. `--new` starts another agent each
   night instead.
 
-Or in the web client or the iPhone app, with [Advanced](/using/simple-advanced/) on:
+Or in the web client or the iPhone app:
 open **Schedules**, choose **New schedule**, and fill in **Name**, **Runs**
 (Repeatedly, Once, or On demand), **Conversation** (New each time, Same agent each
 time, or Resume one), the project, the folder, and the **Prompt**.

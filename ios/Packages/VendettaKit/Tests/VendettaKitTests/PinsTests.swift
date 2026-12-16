@@ -111,11 +111,10 @@ final class PinsTests: XCTestCase {
         XCTAssertEqual(pins.projects, ["z", "y"])
     }
 
-    func testPinIsOfferedBeforeMuteButNeverForTheMasterOrInSimple() {
+    func testPinIsOfferedBeforeMuteButNeverForTheMaster() {
         let chat = Topic(id: "t", title: "t", state: .idle, group: "g1")
         XCTAssertEqual(ChatAction.menu(for: chat, interrupt: false).last?.prefix(3), [.voiceNote, .pin, .mute])
         XCTAssertTrue(ChatAction.menu(for: chat, interrupt: false, pinned: true).joined().contains(.unpin))
-        XCTAssertFalse(ChatAction.menu(for: chat, interrupt: false, simple: true).joined().contains(.pin))
         XCTAssertFalse(ChatAction.menu(for: chat, interrupt: false, unreachable: true).joined().contains(.pin))
         let master = Topic(id: "m", title: "Master", state: .idle, master: true)
         XCTAssertFalse(ChatAction.menu(for: master, interrupt: false).joined().contains(.pin))

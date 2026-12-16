@@ -16,9 +16,6 @@ import { custom } from "./custom";
 import { diffAction, diffContributions, diffHooks, diffPage, diffRoute, resetDiff } from "./diff";
 import { forgesAction, forgesContributions, forgesPage, forgesRoute, resetForges } from "./forges";
 import { backupsPage, resetSecrets, secretsAct, secretsHooks, secretsPage, secretsRoute, settingsContributions } from "./secrets";
-import { workflowsAct, workflowsContributions, workflowsPage, workflowsRoute } from "./workflows";
-import { pluginsAct, pluginsContributions, pluginsPage, pluginsRoute } from "./plugins";
-import { resetTools, toolsAct, toolsContributions, toolsHooks, toolsPage, toolsRoute } from "./tools";
 import { appsAction, appsContributions, appsPageOf, resetApps } from "./apps";
 import { resetResources, resourcesContributions, resourcesHooks, resourcesOverview, resourcesPage, resourcesRoute } from "./resources";
 import { resetUsage, usageAction, usageContributions, usageHooks, usagePage, usageRoute } from "./usage";
@@ -51,7 +48,6 @@ export function resetUi() {
   resetDiff();
   resetForges();
   resetSecrets();
-  resetTools();
   resetApps();
   resetResources();
   resetUsage();
@@ -261,16 +257,13 @@ export function contributions(): J[] {
 function listed(): J[] {
   const o = overview();
   return [
-    ...(uiWorld.dashboard ? [{ plugin: "dashboard", id: "overview", slot: "nav", label: "Overview", icon: { symbol: "grid" }, home: true, modes: ["advanced"], order: 0, badge: o.attention.length, on: { page: "overview" } }] : []),
+    ...(uiWorld.dashboard ? [{ plugin: "dashboard", id: "overview", slot: "nav", label: "Overview", icon: { symbol: "grid" }, home: true, order: 0, badge: o.attention.length, on: { page: "overview" } }] : []),
     { plugin: "notes", id: "note", slot: "chat_menu", label: "Add note", on: { action: "note" } },
     ...diffContributions(),
     ...forgesContributions(),
     ...appsContributions(),
     ...connections.contributions(),
     ...settingsContributions(),
-    ...workflowsContributions(),
-    ...pluginsContributions(),
-    ...toolsContributions(),
     ...resourcesContributions(),
     ...usageContributions(),
     ...(custom.contributions?.() ?? []),
@@ -299,11 +292,7 @@ function builtPage(plugin: string, page: string) {
   if (plugin === "usage") return usagePage(page);
   // The worker's own Settings page (mock/secrets.ts).
   if (plugin === "vendetta" && page === "secrets") return secretsPage();
-  if (plugin === "vendetta" && page === "workflows") return workflowsPage();
-  if (plugin === "vendetta" && page === "plugins") return pluginsPage();
   if (plugin === "backup" && page === "backups") return backupsPage();
-  // The worker's MCP gateway pages (mock/tools.ts).
-  if (plugin === "vendetta" && toolsPage(page)) return toolsPage(page);
   if (connections.owns(plugin)) return connections.page(plugin, page);
   if (plugin === "dashboard" && page === "projects" && uiWorld.dashboard) return projectsPage(overview());
   return plugin === "dashboard" && page === "overview" && uiWorld.dashboard ? dashboardPage(overview()) : undefined;
@@ -431,7 +420,6 @@ emitted.add(worldChanged);
 diffHooks.changed = worldChanged;
 connections.hooks.changed = worldChanged;
 secretsHooks.changed = worldChanged;
-toolsHooks.changed = worldChanged;
 resourcesHooks.changed = worldChanged;
 usageHooks.changed = worldChanged;
 
@@ -488,30 +476,6 @@ export function handleUi(ws: any, frame: J): boolean {
         }, 100);
         return true;
       }
-      if (frame.plugin === "vendetta" && toolsPage(frame.page)) {
-        const on = publishedOn(frame);
-        const reply = (body: J) => out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...body }));
-        if (typeof on?.action !== "string") return reply({ ok: false, message: "No such action" }), true;
-        const body = toolsAct(frame.page, on.action, on.args ?? {}, frame.context ?? {});
-        setTimeout(() => reply(body), 100);
-        return true;
-      }
-      if (frame.plugin === "vendetta" && frame.page === "plugins") {
-        const on = publishedOn(frame);
-        const reply = (body: J) => out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...body }));
-        if (typeof on?.action !== "string") return reply({ ok: false, message: "No such action" }), true;
-        const body = pluginsAct(on.action, on.args ?? {}, frame.context ?? {});
-        setTimeout(() => reply(body), 100);
-        return true;
-      }
-      if (frame.plugin === "vendetta" && frame.page === "workflows") {
-        const on = publishedOn(frame);
-        const reply = (body: J) => out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...body }));
-        if (typeof on?.action !== "string") return reply({ ok: false, message: "No such action" }), true;
-        const body = workflowsAct(on.action, on.args ?? {}, frame.context ?? {});
-        setTimeout(() => reply(body), 100);
-        return true;
-      }
       if (frame.plugin === "vendetta" && frame.page === "secrets") {
         const on = publishedOn(frame);
         const reply = (body: J) => out(ws, JSON.stringify({ type: "ui_action_result", request: frame.request, ...body }));
@@ -564,20 +528,8 @@ export function uiRoute(url: URL): Response | undefined {
   if (url.pathname === "/ui-actions") return Response.json(uiActions);
   if (url.pathname === "/ui-opened") return Response.json(uiOpened);
   if (url.pathname === "/ui-keys") return Response.json(uiKeys);
-  const tools = toolsRoute(url);
-  if (tools) return tools;
   const secrets = secretsRoute(url);
   if (secrets) return secrets;
-  const plugins = pluginsRoute(url);
-  if (plugins) {
-    worldChanged();
-    return plugins;
-  }
-  const workflows = workflowsRoute(url);
-  if (workflows) {
-    worldChanged();
-    return workflows;
-  }
   const diff = diffRoute(url);
   if (diff) return diff;
   if (resourcesRoute(url)) {

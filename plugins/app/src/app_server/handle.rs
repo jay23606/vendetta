@@ -781,11 +781,11 @@ pub(super) fn handle(
                 ui::action(shared, connection, read_frame(value, "Invalid action")?)?;
                 Ok(None)
             }
-            "people" | "sharing" | "projects" | "hosts" | "shares" | "jobs" | "workers" => {
+            "projects" => {
                 let frame: wire::ActionRequest = read_frame(value, "Invalid request")?;
                 let request =
                     short_field(frame.request.as_deref(), "Missing request ID")?.to_owned();
-                sharing::request(shared, connection, kind, request, frame)?;
+                people::request(shared, connection, request, frame)?;
                 Ok(None)
             }
             "notes" => {
@@ -1172,9 +1172,7 @@ fn agents_answer(request: String, action: &str, value: Value) -> Value {
 
 /// One page action: `pin {topic, blob}` and `unpin {topic, page}` change a
 /// chat's pins, and every device gets its `topic` event; `open {page}`
-/// answers with the page's current blob, title, and chat; `home_pin {page}`
-/// and `home_unpin {page}` change the owner's Home Screen pins, and every
-/// device gets the `home` event; `load {blob}` and
+/// answers with the page's current blob, title, and chat; `load {blob}` and
 /// `save {blob, data}` read and replace the page's saved JSON, `load`
 /// answering with the saved value or `null`; `watch {blob}` and `unwatch
 /// {page}` follow its changes (`page_state`).
@@ -1203,16 +1201,6 @@ pub(super) fn page_request(
                 .hub
                 .lock()
                 .unpin_page(text("topic")?, text("page")?)?;
-            shared.hub.changed.notify_all();
-            Ok(None)
-        }
-        Some("home_pin") => {
-            shared.hub.lock().pin_home(text("page")?)?;
-            shared.hub.changed.notify_all();
-            Ok(None)
-        }
-        Some("home_unpin") => {
-            shared.hub.lock().unpin_home(text("page")?)?;
             shared.hub.changed.notify_all();
             Ok(None)
         }

@@ -836,7 +836,7 @@ pub fn build_projects(overview: &Value, projects_list: &Value, pins: &Value) -> 
 /// The nav entry that opens the page, with the count needing the owner.
 pub fn contributions(needs: usize) -> Value {
     json!([{"id": PAGE, "slot": "nav", "label": "Overview", "icon": {"symbol": "grid"},
-        "home": true, "modes": ["advanced"], "order": 0, "badge": needs,
+        "home": true, "order": 0, "badge": needs,
         "on": {"page": PAGE}}])
 }
 

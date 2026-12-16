@@ -156,22 +156,6 @@ impl Supervision {
         Ok(())
     }
 
-    /// The live plugins that show secrets' approval cards in chats
-    /// (Telegram, Discord): `approves_secrets`, the app plugin aside.
-    pub fn chat_approvers(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .trusted
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|(_, manifest)| manifest.approves_secrets && !manifest.serves_apps)
-            .map(|(name, _)| name.clone())
-            .collect();
-        names.sort();
-        names.dedup();
-        names
-    }
-
     pub fn report(&self, plugin: &str, state: &str) -> Result<()> {
         ensure!(
             HEALTH_STATES.contains(&state),

@@ -28,7 +28,6 @@ function empty(history: () => J[]): [string, string][] {
   const byName = [...groups].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const out: [string, string][] = [[chatsId(), "Chats"]];
   for (const g of byName) if (g.shared_by) out.push([g.id, g.name]);
-  for (const name of sharing.sandboxNames()) out.push([own(name), name]);
   for (const g of byName) if (!g.shared_by) out.push([g.id, g.name]);
   // The worker's own history: another person's shared conversations are not in it.
   const exited = history().filter((e) => e.state === "exited" && !e.topic && e.project && !e.shared).sort((a, b) => b.updated_ms - a.updated_ms);

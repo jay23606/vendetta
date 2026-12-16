@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { chatMenu } from "../src/kit/chatMenu";
 
-const FLAGS = ["window", "interrupt", "unread", "master", "live", "member", "manager", "voice", "declared", "startable", "simple", "working", "starting", "unreachable"] as const;
+const FLAGS = ["window", "interrupt", "unread", "master", "live", "member", "manager", "voice", "declared", "startable", "starting", "unreachable"] as const;
 type Flag = (typeof FLAGS)[number];
 type Case = Record<Flag, boolean> & { shared: "linked" | "unreachable" | null };
 

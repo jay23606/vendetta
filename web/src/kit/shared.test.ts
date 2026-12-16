@@ -16,7 +16,7 @@ import { countdown } from "./timers";
 import { addedHint, cueMark, cueProblem, cueSendProblem, lengthHint, normalized } from "./cues";
 import { parseVtt, trackTitle } from "./vtt";
 import { engineMessage, engineState } from "../test/messages";
-import { type Job, inputBlocked, jobSteps, jobTitle, plainJobFailure, tokens } from "./sharing";
+import { inputBlocked } from "./sharing";
 
 const files = import.meta.glob("../../../fixtures/kit/*.json", { eager: true, import: "default" });
 const views = Object.values(import.meta.glob("../../../fixtures/list-order/views.json", { eager: true, import: "default" }))[0] as {
@@ -173,15 +173,10 @@ describe("the shared kit's cases", () => {
       expect(label).toEqual(origin.label !== null ? { lead: origin.lead, name: origin.label } : { lead: origin.lead });
     }
   });
-  it("words jobs, sandboxes, shares, and token counts", () => {
+  it("words shares and token counts", () => {
     const people = fixture("people");
-    for (const { job, title, progress } of people.jobs as { job: Job; title: string; progress: { title: string; status: string }[] }[]) {
-      expect(jobTitle(job), JSON.stringify(job)).toBe(title);
-      expect(jobSteps(job).map((s) => ({ title: s.label, status: s.state })), JSON.stringify(job)).toEqual(progress);
-    }
-    for (const { kind, error, plain } of people.failures) expect(plainJobFailure(kind, error ?? "")).toBe(plain);
     for (const { linked, composer } of people.shared) expect(inputBlocked({ by: "Georgi", state: linked ? "linked" : "unreachable" }) ?? null).toBe(composer);
-    for (const { count, text } of people.tokens) expect(tokens(count)).toBe(text);
+    for (const { count, text } of people.tokens) expect(kit.wordsTokens(count)).toBe(text);
   });
   it("reads tracks, hints, and cue marks", () => {
     const subs = fixture("subtitles");

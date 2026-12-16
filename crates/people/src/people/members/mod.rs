@@ -214,8 +214,15 @@ pub fn command(config: Option<PathBuf>, command: Command) -> Result<()> {
     }
 }
 
+/// A person's name on this host, as `vendetta people add` takes it: lowercase
+/// letters, digits, `-` and `_`, starting with a letter, at most 31, never `root`.
 pub fn valid_name(name: &str) -> bool {
-    vendetta_kit::names::instance_name_problem(name).is_none()
+    name.len() <= 31
+        && name != "root"
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
 fn registered(store: &Store, name: &str) -> Result<Instance> {

@@ -15,7 +15,7 @@ What a person connects, and what the admin shares, as [plugin UI](plugin-ui.md).
 | Kind | Fields |
 |---|---|
 | `provider` | `name`, `description?`, `icon` (`{symbol}` or a PNG/SVG data URL `{image}`), `origin` (`own`, `admin`), `state {status, account?, detail?, flow?}`, `actions: [{id, on}]`, `items?` ([app protocol](../app-protocol.md#providers)) |
-| `toggle_row` | `title`, `detail?`, `status?`, `tone?`, `value`, `locked?` (disabled, `status` says why), `busy?` (spinner, disabled), `on?` (no switch without it), `ask?`, `confirm_off?`, `source?` ([settings](plugin-ui-settings.md#where-a-value-comes-from)), `spans?` (after `status`), `actions?: [{label, icon?, pressed?, aria?, on, ask?}]` |
+| `toggle_row` | `title`, `detail?`, `status?`, `tone?`, `value`, `locked?` (disabled, `status` says why), `busy?` (spinner, disabled), `on?` (no switch without it), `ask?`, `confirm_off?`, `source?` (`default` \| `coordinator` \| `here`), `spans?` (after `status`), `actions?: [{label, icon?, pressed?, aria?, on, ask?}]` |
 
 ### Ask
 

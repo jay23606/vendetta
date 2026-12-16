@@ -12,7 +12,6 @@ mod keys;
 mod launch_options;
 mod launch_ui;
 mod pages_ui;
-mod people_ui;
 mod plugin_page;
 mod preview;
 mod project_file_ui;

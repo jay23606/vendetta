@@ -46,7 +46,7 @@ describe("project records", () => {
     const [chats, shop, notes] = parseProjects(records);
     expect(chats.chats).toBe(true);
     expect(chats.cwd).toBe("");
-    expect(launchProjects([shop, chats], [])[0]).toMatchObject({ name: "Chats", chats: true });
+    expect(launchProjects([shop, chats])[0]).toMatchObject({ name: "Chats", chats: true });
     expect(shop).toMatchObject({ id: "git:https://forge.test/me/shop", color: 4, defaultPlace: "gpu", cwd: "/home/me/work/shop" });
     expect(placeOf(shop)?.place).toBe("gpu");
     expect(placeOf(shop, "mac")?.place).toBe("mac");

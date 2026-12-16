@@ -1,7 +1,7 @@
 // The home list: Master, projects and their agents, history, and search. Its rows
 // and dialogs are TopicRow, HistoryRow, NewAgentDialog, AddToManagerDialog, and PinsDialog.
 import { navIcon, runContribution, useSlot } from "./plugin/slots";
-import { AudioLines, Headset, MailOpen, CalendarClock, Layers, CalendarDays, ChevronDown, Clock, Container, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
+import { AudioLines, Headset, MailOpen, CalendarClock, Layers, CalendarDays, ChevronDown, Clock, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentState, needsAttention, stateLabel } from "../kit/models";
@@ -19,7 +19,7 @@ import { ConnectionBanner } from "./Bars";
 import { Button, type Confirmation, ConfirmDialog, Empty, Menu, SandboxMark, Segmented, TeamTags, SkeletonRows, cx, separator, useMenu, StateGlyph, TintedStatus, ProjectBar, projectColorItem, useBoardColors, useColorTarget, useDark, useProjectColor } from "./common";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
-import { ProjectName, SandboxDialog, useSharedStart } from "./Sharing";
+import { ProjectName, useSharedStart } from "./Sharing";
 import { groupTitle } from "../kit/sharing";
 import { AddToManagerDialog } from "./AddToManagerDialog";
 import { useFlip } from "./flip";
@@ -136,8 +136,6 @@ function useProjectMenu(project: string, pinned: boolean, onNewAgent: (project: 
   const shared = useSharedStart(group);
   const start = shared.own ? () => onNewAgent(project) : shared.start;
   const personalHub = useApp((s) => s.state.personalHub);
-  // Simple mode: no pins and no tasks.
-  const simple = useApp((s) => s.simple);
   const color = useProjectColor(project);
   const target = useColorTarget(group, project);
   const dark = useDark();
@@ -149,10 +147,10 @@ function useProjectMenu(project: string, pinned: boolean, onNewAgent: (project: 
         { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project }) },
         // Every chat the project shows, its teams wherever they run included.
         ...(store.hasUnread({ projects: [project] }) ? [{ label: "Mark as read", icon: <MailOpen size={15} />, onSelect: () => void store.markReadAll({ projects: [project] }) }] : []),
-        ...(simple ? [] : [{ label: pinned ? "Unpin project" : "Pin project", icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: () => store.pinProject(project, !pinned) }]),
+        { label: pinned ? "Unpin project" : "Pin project", icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, onSelect: () => store.pinProject(project, !pinned) },
         ...(start ? [{ label: "New agent here", icon: <Plus size={15} />, onSelect: start }] : []),
-        ...(personalHub && !simple ? [{ label: "Project tasks", icon: <ListChecks size={15} />, onSelect: () => store.show({ kind: "tasks", project }) }] : []),
-        // A shared project's colour is named with its sharer's person, once the share says who.
+        ...(personalHub ? [{ label: "Project tasks", icon: <ListChecks size={15} />, onSelect: () => store.show({ kind: "tasks", project }) }] : []),
+        // A shared project's colour is its sharer's.
         ...(target ? [projectColorItem(target, color, dark)] : []),
       ]}
     />
@@ -162,10 +160,9 @@ function useProjectMenu(project: string, pinned: boolean, onNewAgent: (project: 
 
 function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { section: chat.TreeSection; summary?: ProjectSummary; collapsed: boolean; pinned: boolean; onNewAgent: (project: string) => void }) {
   const { menu, layer } = useProjectMenu(section.title, pinned, onNewAgent, section.group);
-  const simple = useApp((s) => s.simple);
   const current = useApp((s) => s.route.kind === "project" && s.route.project === section.title);
   return (
-    <div className={cx("project", simple && "is-simple", current && "is-current")} data-project={section.title} onContextMenu={menu.fromContext}>
+    <div className={cx("project", current && "is-current")} data-project={section.title} onContextMenu={menu.fromContext}>
       {/* The chevron folds or unfolds on its own; the header opens the project, or folds/unfolds it when already open. */}
       <button
         type="button"
@@ -194,43 +191,17 @@ function ProjectHeader({ section, summary, collapsed, pinned, onNewAgent }: { se
         <ProjectBar project={section.title} />
         <ProjectName title={section.title} group={section.group} className="project__name" />
         {pinned && <Pin size={11} className="project__pin" aria-label="Pinned" />}
-        {summary?.fileNeed && !simple && <FileNeedTag need={summary.fileNeed} />}
-        {/* Simple marks a sandbox project always, naming its sandbox's state only when it is not running. */}
-        {section.status && (simple && section.status === "running" ? <SandboxMark sandbox={{ name: section.title, state: "running" }} named={false} className="project__sandbox" /> : <ProjectStatusTag status={section.status} />)}
-        {/* A sandbox project with agents keeps its sandbox's mark, as one without them does. */}
-        {!section.status && section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
-        {!simple && <StateCounts summary={summary} className="project__counts" fit />}
+        {summary?.fileNeed && <FileNeedTag need={summary.fileNeed} />}
+        {section.group?.sandbox && <SandboxMark sandbox={section.group.sandbox} named={false} className="project__sandbox" />}
+        <StateCounts summary={summary} className="project__counts" fit />
       </button>
-      {!simple && <ProjectLinks project={section.title} />}
+      <ProjectLinks project={section.title} />
       <NewHere project={section.title} group={section.group} onNewAgent={onNewAgent} />
       <button type="button" className="icon-button project__more" onClick={menu.fromButton} aria-label={`Actions for ${section.title}`} aria-haspopup="menu">
         <MoreHorizontal size={15} />
       </button>
       {layer}
     </div>
-  );
-}
-
-const PROJECT_STATUS: Record<chat.ProjectStatus, string> = { building: "building", failed: "not finished", running: "running", stopped: "stopped", unreachable: "unreachable", unavailable: "unavailable", updating: "updating", starting: "starting" };
-
-const PROJECT_STATUS_TITLE: Record<chat.ProjectStatus, string> = {
-  building: "Its sandbox is being made; agents can start in it once it is ready",
-  failed: "Its sandbox was never finished; its Sandbox sheet finishes creating it, or removes it",
-  running: "Its sandbox runs; no agents in it yet",
-  stopped: "Its sandbox is stopped; starting an agent starts it",
-  unreachable: "Its sandbox cannot be reached",
-  unavailable: "The container runtime is not available",
-  updating: "Its sandbox is being updated to Vendetta's new version; agents can start in it once it runs",
-  starting: "Vendetta just started and is reading its sandbox's state",
-};
-
-/** How a sandbox project with no agents yet is, beside its name. */
-function ProjectStatusTag({ status }: { status: chat.ProjectStatus }) {
-  return (
-    <span className={cx("team-tag", "project-status", status === "failed" && "is-alarm")} title={PROJECT_STATUS_TITLE[status]} aria-label={`Sandbox ${PROJECT_STATUS[status]}`}>
-      <Container size={11} aria-hidden />
-      <span className="project-status__text">{PROJECT_STATUS[status]}</span>
-    </span>
   );
 }
 
@@ -252,70 +223,11 @@ function useSummaries() {
     // Exited conversations come from history: the counts wait for it.
     if (online && !store.history && !store.historyLoading) store.refreshHistory();
   }, [online]);
-  const sandboxes = useApp((s) => s.sandboxes[""]);
   const files = useApp((s) => s.projectFiles);
   // Every project home lists, in this order, each chat once under its manager when shown.
-  const all = useMemo(() => chat.onceInTree(homeTree(state, sandboxes ?? [])), [state, sandboxes]);
+  const all = useMemo(() => chat.onceInTree(homeTree(state)), [state]);
   const summaries = useMemo(() => projectSummaries(state, all, history ?? [], files), [state, all, history, files]);
   return { all, summaries };
-}
-
-/**
- * Simple mode's home: one list of chats grouped by project, with no teams,
- * views, or history. A project's ended chats follow its live ones, greyed,
- * the newest few shown; tapping one resumes it.
- */
-function SimpleList({ query, onNewAgent, onConfirm }: { query: string; onNewAgent: (p?: string) => void; onConfirm: (c: Confirmation) => void }) {
-  const s = useVersion();
-  const state = s.view;
-  const route = s.route;
-  const selected = route.kind === "topic" ? route.topic : undefined;
-  const sandboxes = s.sandboxes[""];
-  const tree = useMemo(
-    () => chat.onceInTree(chat.withSandboxes(chat.tree(state, query, true), state, sandboxes ?? []), !!query.trim()),
-    [state, query, sandboxes, s.state.pinned],
-  );
-  const empty = !tree.master && !tree.sections.length;
-  return (
-    <div className="list" aria-label="Chats">
-      {tree.master && !query && <TopicRow topic={tree.master} title="Master" selected={selected === tree.master.id} onConfirm={onConfirm} query="" />}
-      {tree.sections.map((section) => {
-        const hidden = !query && s.collapsedProjects.includes(section.id);
-        const { shown, hidden: more_ } = chat.simpleChats(state, section);
-        // The chat on screen is always listed.
-        const all = !!query || (!!selected && more_.some((t) => t.id === selected));
-        const listed = all ? [...shown, ...more_].sort((a, b) => chat.activity(state, b) - chat.activity(state, a)) : shown;
-        return (
-          <section key={section.id} className="group" aria-label={section.title} data-flip={`group:${section.id}`}>
-            <ProjectHeader section={section} collapsed={hidden} pinned={false} onNewAgent={onNewAgent} />
-            {!hidden && listed.map((topic) => <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={onConfirm} query={query} />)}
-            {!hidden && !all && more_.length > 0 && (
-              <a className="see-all" href={`#/${routePath({ kind: "project", project: section.title })}`}>
-                <Layers size={15} aria-hidden /> Show {more_.length} more
-              </a>
-            )}
-          </section>
-        );
-      })}
-      {query && empty && <Empty title="No matches">Nothing matches "{query}".</Empty>}
-      {!query &&
-        chat.noAgents(tree) &&
-        (!state.epoch && s.link.kind !== "online" ? (
-          <SkeletonRows count={5} />
-        ) : (
-          <Empty
-            title="No agents yet"
-            action={
-              <Button variant="primary" icon={<Plus size={16} />} onClick={() => onNewAgent()}>
-                New agent
-              </Button>
-            }
-          >
-            Pick a project and say what you need.
-          </Empty>
-        ))}
-    </div>
-  );
 }
 
 function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: string; scope: SearchScope; onNewAgent: (p?: string) => void; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void }) {
@@ -330,8 +242,8 @@ function ChatsList({ query, scope, onNewAgent, onResume, onConfirm }: { query: s
   const titles = !searching || findsTitles(scope);
   // All agents (live and exited) stay in one unified list; status dot distinguishes them.
   const tree = useMemo(
-    () => chat.onceInTree(chat.withSandboxes(chat.tree(state, titles ? query : "", true), state, s.sandboxes[""] ?? []), searching && titles),
-    [state, titles, searching, query, s.state.pinned, s.sandboxes, home],
+    () => chat.onceInTree(chat.tree(state, titles ? query : "", true), searching && titles),
+    [state, titles, searching, query, s.state.pinned, home],
   );
   // Titles filter as the owner types; messages wait for a pause, and a newer query cancels them.
   const [found, setFound] = useState<MessageResults>(NO_MESSAGES);
@@ -521,8 +433,7 @@ function StatusSummary() {
     const n = { question: 0, approval: 0, running: 0 };
     for (const t of Object.values(s.view.topics)) if (t.state === "question" || t.state === "approval" || t.state === "running") n[t.state]++;
     const now = new Date();
-    // Tasks are Advanced's.
-    const late = s.simple ? 0 : s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled" && overdue(t, now)).length ?? 0;
+    const late = s.tasks?.tasks.filter((t) => t.status !== "done" && t.status !== "canceled" && overdue(t, now)).length ?? 0;
     return `${n.question} ${n.approval} ${n.running} ${late}`;
   });
   const [question, approval, running, late] = key.split(" ").map(Number);
@@ -565,21 +476,15 @@ function StatusSummary() {
   );
 }
 
-/** People shows for the admin, and for anyone a project is shared with or by. */
-function usePeopleShown(): boolean {
-  return useApp((s) => !!s.state.admin || !!s.state.shares?.received.length || !!s.state.shares?.given.length);
-}
-
 /**
  * The plugins' screens a phone's dock has no room for, at 44 px a button beside New
  * agent: the last in order of those but the home page, as many as must go; the list's
  * ⋯ menu holds them, and the app's own screens keep their places.
  */
-function useDockExtra(personalHub: boolean, simple: boolean) {
+function useDockExtra(personalHub: boolean) {
   const nav = useSlot("nav");
-  const people = usePeopleShown() && simple;
   const width = useApp(() => window.innerWidth);
-  const count = 1 + nav.length + (simple ? (people ? 1 : 0) + 1 : (personalHub ? 1 : 0) + 2);
+  const count = 1 + nav.length + (personalHub ? 1 : 0) + 2;
   const room = Math.max(3, Math.floor((width - 2 * 16 - 56 - 8 - 8 + 2) / 46));
   if (count <= room) return [];
   // The app's own screens and the home page keep their places; the plugins' others fill what is left, in order.
@@ -588,15 +493,12 @@ function useDockExtra(personalHub: boolean, simple: boolean) {
 }
 
 /** The chat list's floating dock on a phone, as on iOS: the other screens, and a new agent in its own circle. */
-function Dock({ personalHub, openTasks, onNewAgent, simple }: { personalHub: boolean; openTasks: number; onNewAgent: () => void; simple: boolean }) {
+function Dock({ personalHub, openTasks, onNewAgent }: { personalHub: boolean; openTasks: number; onNewAgent: () => void }) {
   const nav = useSlot("nav").map((c) => ({ label: c.label, icon: navIcon(c, 20), count: c.status ? undefined : c.badge, status: c.status, onClick: () => runContribution(c) }));
-  const extra = useDockExtra(personalHub, simple);
+  const extra = useDockExtra(personalHub);
   const chats = { label: "Chats", icon: <MessagesSquare size={20} />, current: true, onClick: () => document.querySelector(".sidebar__list")?.scrollTo({ top: 0, behavior: "smooth" }) };
   const settings = { label: "Settings", icon: <Settings size={20} />, action: "settings" as const, onClick: () => store.show({ kind: "settings" }) };
-  // Simple's dock has room for People; Advanced's is full, and its ⋯ menu holds People instead.
-  const people = usePeopleShown() && simple ? [{ label: "Sharing", icon: <UsersRound size={20} />, onClick: () => store.show({ kind: "people" }) }] : [];
-  // Simple mode: the chats and Settings, and New agent in its circle.
-  const items: { label: string; icon: React.ReactNode; current?: boolean; count?: number; status?: UiStatus; onClick: () => void; action?: BindingId }[] = simple ? [chats, ...nav, ...people, settings] : [
+  const items: { label: string; icon: React.ReactNode; current?: boolean; count?: number; status?: UiStatus; onClick: () => void; action?: BindingId }[] = [
     chats,
     ...nav,
     ...(personalHub
@@ -654,11 +556,9 @@ export function Sidebar() {
   const schedules = useApp((s) => s.schedules?.schedules.length ?? 0);
   const narrow = useApp(() => window.innerWidth < 900);
   const phone = usePhone();
-  const simple = useApp((s) => s.simple);
-  const dockExtra = useDockExtra(!!personalHub, simple);
+  const dockExtra = useDockExtra(!!personalHub);
   const voiceOn = useApp((s) => s.state.transcription);
   const talkOn = useApp(voiceModeOn);
-  const people = usePeopleShown();
   // Projects' colours: read once online, and again when a listed project has none yet.
   const colors = useBoardColors();
   const uncolored = useApp((s) => Object.values(s.state.groups).filter((g) => !colors.has(groupTitle(g))).length);
@@ -674,7 +574,6 @@ export function Sidebar() {
   };
   const [tab, setTabState] = useState<Tab>(() => readLocal("homeTab", "chats"));
   const [newAgent, setNewAgent] = useState<{ project?: string; members?: string[]; manager?: boolean } | null>(null);
-  const [newSandbox, setNewSandbox] = useState(false);
   const [addingTo, setAddingTo] = useState<string[] | null>(null);
   const [pins, setPins] = useState(false);
   const selection = useApp((s) => s.selection);
@@ -743,7 +642,7 @@ export function Sidebar() {
     });
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownTopic, shownProject, hasShownTopic, tab, route.kind, simple, jumpSeq, jumpedTopic]);
+  }, [shownTopic, shownProject, hasShownTopic, tab, route.kind, jumpSeq, jumpedTopic]);
   const more = useMenu();
   const online = link.kind === "online";
   useEffect(() => {
@@ -761,7 +660,7 @@ export function Sidebar() {
   const selecting = !!selection && tab === "chats";
   // The chat list's search is the switcher's, with a keyboard: the box opens it with what was typed.
   // History, agents being chosen, and a phone's list, as on iOS, filter in place.
-  const pops = (simple || tab === "chats") && !selecting && !phone;
+  const pops = tab === "chats" && !selecting && !phone;
   const listQuery = pops ? "" : query;
   const popUp = (text = "") => {
     search.current?.blur();
@@ -788,7 +687,6 @@ export function Sidebar() {
   });
   // The tabs and the header's buttons: each key does what its control does, the list shown.
   const showTab = (value: Tab) => {
-    if (simple) return false;
     revealList();
     setTab(value);
   };
@@ -803,9 +701,8 @@ export function Sidebar() {
       setTab("chats");
       store.startSelecting();
     },
-    !simple,
   );
-  useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn && !simple);
+  useShortcut("talkToMaster", () => store.startVoiceMode(store.masterTopic), talkOn);
   useShortcut("command", () => store.enterCommand(), !!voiceOn);
   const searchHint = useHint("searchChats");
   // Pulled down, the chat list reconnects at once and the history rereads, as on iOS.
@@ -826,7 +723,7 @@ export function Sidebar() {
               <Button variant="ghost" label="Command" icon={<Headset size={16} />} onClick={() => store.enterCommand()} />
             </Hinted>
           )}
-          {talkOn && !simple && (
+          {talkOn && (
             <Hinted action="talkToMaster">
               <Button variant="ghost" label="Talk to Master" icon={<AudioLines size={16} />} onClick={() => store.startVoiceMode(store.masterTopic)} />
             </Hinted>
@@ -837,7 +734,7 @@ export function Sidebar() {
               <Button variant="ghost" label="New agent" icon={<SquarePen size={16} />} onClick={() => setNewAgent({})} />
             </Hinted>
           )}
-          {(!phone || selecting) && !simple && (
+          {(!phone || selecting) && (
             <Hinted action="selectAgents">
             <Button
               variant="ghost"
@@ -861,7 +758,7 @@ export function Sidebar() {
             at={more.at}
             onClose={more.close}
             items={[
-              ...(phone && !selecting && !simple
+              ...(phone && !selecting
                 ? [
                     {
                       label: "Select agents",
@@ -874,7 +771,7 @@ export function Sidebar() {
                   ]
                 : []),
               // A phone has no sidebar nav: Calendar is in this menu, as on iOS.
-              ...(phone && personalHub && !simple
+              ...(phone && personalHub
                 ? [
                     {
                       label: "Calendar",
@@ -888,21 +785,14 @@ export function Sidebar() {
                 : []),
               // The plugins' screens the dock has no room for.
               ...(phone ? dockExtra.map((c) => ({ label: c.label, icon: navIcon(c, 15), onSelect: () => runContribution(c) })) : []),
-              // Simple mode: a new project and Settings; ended chats always show, greyed, and there are no pins.
-              ...(simple
-                ? []
-                : [
-                    { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => setPins(true) },
-                  ]),
-              { label: "New project", icon: <Plus size={15} />, onSelect: () => setNewSandbox(true) },
+              { label: "Edit pins", icon: <Pin size={15} />, onSelect: () => setPins(true) },
               separator,
-              ...(phone && !simple && people ? [{ label: "Sharing", icon: <UsersRound size={15} />, onSelect: () => store.show({ kind: "people" }) }] : []),
               { label: "Settings", icon: <Settings size={15} />, onSelect: () => store.show({ kind: "settings" }) },
             ]}
           />
         )}
       </header>
-      <SidebarNav simple={simple} personalHub={!!personalHub} people={people} openTasks={openTasks} schedules={schedules} narrow={narrow} />
+      <SidebarNav personalHub={!!personalHub} openTasks={openTasks} schedules={schedules} narrow={narrow} />
       <div className="sidebar__search">
         <span className="search">
           <Search size={15} aria-hidden />
@@ -927,8 +817,8 @@ export function Sidebar() {
                 else first.focus();
               }
             }}
-            placeholder={pops ? "Chats, projects, messages" : simple ? "Chats and projects" : tab !== "chats" ? "History" : searchPrompt(scope)}
-            aria-label={simple ? "Search chats" : tab !== "chats" ? "Search history" : "Search chats"}
+            placeholder={pops ? "Chats, projects, messages" : tab !== "chats" ? "History" : searchPrompt(scope)}
+            aria-label={tab !== "chats" ? "Search history" : "Search chats"}
           />
           {listQuery ? (
             <button type="button" className="search__clear" onClick={() => setQuery("")} aria-label="Clear search">
@@ -938,7 +828,7 @@ export function Sidebar() {
             searchHint && <HintChip keys={searchHint} />
           )}
         </span>
-        {tab === "chats" && listQuery && !simple && (
+        {tab === "chats" && listQuery && (
           <Segmented
             size="sm"
             label="Search in"
@@ -947,7 +837,6 @@ export function Sidebar() {
             options={SCOPES}
           />
         )}
-        {!simple && (
         <div className="sidebar__views">
           <span className="hinted hinted--views">
           <Segmented
@@ -964,26 +853,17 @@ export function Sidebar() {
           <ActionHint action="history" className="key-hint--caption history-hint" />
           </span>
         </div>
-        )}
       </div>
       <ConnectionBanner />
       <div className="sidebar__list" ref={list}>
         {pull.indicator}
-        {simple ? (
-          <SimpleList query={listQuery} onNewAgent={(project) => setNewAgent({ project })} onConfirm={setConfirm} />
-        ) : tab === "history" ? (
+        {tab === "history" ? (
           <HistoryList query={listQuery} onResume={onResume} onConfirm={setConfirm} />
         ) : (
           <ChatsList query={listQuery} scope={scope} onNewAgent={(project) => setNewAgent({ project })} onResume={onResume} onConfirm={setConfirm} />
         )}
-        {/* Advanced ends its lists with a new project, as the menu and New agent offer it. */}
-        {!simple && tab === "chats" && !listQuery.trim() && !selecting && (
-          <button type="button" className="see-all list-end" onClick={() => setNewSandbox(true)}>
-            <Plus size={15} aria-hidden /> New project
-          </button>
-        )}
       </div>
-      {phone && !selecting && <Dock personalHub={!!personalHub} openTasks={openTasks} onNewAgent={() => setNewAgent({})} simple={simple} />}
+      {phone && !selecting && <Dock personalHub={!!personalHub} openTasks={openTasks} onNewAgent={() => setNewAgent({})} />}
       {selecting && <SelectionBar chosen={selection} onNewManager={(members) => setNewAgent({ members, manager: true })} onAddTo={setAddingTo} onConfirm={setConfirm} />}
       {/* A manager of chosen chats keeps its dialog, with its team; every other new chat is the new chat screen. */}
       {newAgent &&
@@ -992,7 +872,6 @@ export function Sidebar() {
         ) : (
           <NewChat project={newAgent.project} onClose={() => setNewAgent(null)} />
         ))}
-      {newSandbox && <SandboxDialog onClose={() => setNewSandbox(false)} />}
       {addingTo && <AddToManagerDialog members={addingTo} onClose={() => setAddingTo(null)} />}
       {pins && <PinsDialog onClose={() => setPins(false)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}

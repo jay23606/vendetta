@@ -1,10 +1,10 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
-import { ArrowDown, ArrowUpRight, ArrowLeftRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Share2, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
 import { displayName, unread } from "../kit/chatState";
-import { type ChatRow, type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, sameRun, simpleSandbox, simpleState, simpleWorking, startable, stateLabel, topicPlace, turnStart, unreachableWorker } from "../kit/models";
+import { type ChatRow, type Message, type Pin, latestLine, sandboxDown, parseToolLine, rowMessages, sameRun, startable, stateLabel, topicPlace, turnStart, unreachableWorker } from "../kit/models";
 import { isResolvedMenu, showsButtons } from "../kit/question";
 import type * as Wire from "../kit/wire";
 import { groupPlaces } from "../kit/approval";
@@ -13,7 +13,7 @@ import { store, useApp, voiceModeOn, type Outgoing } from "../model/store";
 import { ApprovalBanner, ConnectionBanner, Dots, FindBar, ListenBar, QueueBar, WorkingBar } from "./Bars";
 import { belowButton } from "../kit/press";
 import { useShortcut } from "./shortcuts";
-import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, type MenuItem, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, reloadWords, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, teamStateCounts, useMenu } from "./common";
+import { Button, ChatMark, Chip, GlyphCounts, LimitedWords, type Confirmation, ConfirmDialog, DeclaredMark, DeletesIn, Dialog, Empty, MutedMark, Menu, RowHost, RELOAD_WORDS, Spinner, StaleFor, UnreadBadge, TeamTags, cx, separator, teamStateCounts, useMenu } from "./common";
 import { Composer, ComposerModes, prepareFiles } from "./Composer";
 import { Markdown, StyledText, ToolLine } from "./Markdown";
 import { ChatPictureDialog } from "./ChatPicture";
@@ -30,9 +30,8 @@ import { TeamChoicesDialog } from "./TeamChoices";
 import { UsageDialog } from "./Usage";
 import { StartCard, StartStatus, useStartView } from "./Start";
 import { VoicePanel, VoicePill } from "./Voice";
-import { type ChatAction as ShareAction, allows, canShare as shareableChat, inputBlocked, sharedWith } from "../kit/sharing";
-import { LeaveButton, SharedInputLine, SharedMark, leaveConfirmation, useLeave, useReceived } from "./Sharing";
-import { ShareProject } from "./People";
+import { type ChatAction as ShareAction, allows, inputBlocked, sharedWith } from "../kit/sharing";
+import { SharedInputLine, SharedMark } from "./Sharing";
 import { usePullUpToRefresh } from "./touch";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
 
@@ -102,31 +101,6 @@ export function Reader({ message, onClose }: { message: Message; onClose: () => 
   );
 }
 
-/** What Simple mode leaves out of a chat's menu: what models, terminals, and keeping are about. */
-const SIMPLE_HIDDEN: ReadonlySet<string> = new Set([
-  "Interrupt",
-  "Voice mode",
-  "Refresh",
-  "Show in-between responses",
-  "Usage & Context",
-  "View terminal",
-  "Change picture…",
-  "Team model & effort…",
-  "Keep",
-  "Don’t keep",
-  "Make Ephemeral",
-  "Not Ephemeral",
-  "Restart agent",
-]);
-
-/** A menu with no rule first, last, or twice. */
-function tidyMenu(items: MenuItem[]): MenuItem[] {
-  const kept = items.filter((item, i) => !item.separator || (i > 0 && !items[i - 1].separator && i < items.length - 1));
-  while (kept.at(-1)?.separator) kept.pop();
-  while (kept[0]?.separator) kept.shift();
-  return kept;
-}
-
 /** A chat whose history could not be read: says so with Retry, or that it is read again; `above` its messages, in place of the empty chat without. */
 function HistoryUnread({ topic, state, above }: { topic: string; state: Wire.TopicHistory; above: boolean }) {
   return (
@@ -190,8 +164,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const direct = useApp((s) => !!s.direct);
   const pairedWorker = useApp((s) => s.pairedWorker);
   const awayNote = useApp((s) => (away ? (s.endpoints?.unreachableNote(away.name) ?? "") : ""));
-  const received = useReceived(shared ? info?.group : undefined);
-  const [sharing, setSharing] = useState(false);
   const historyProvider = useApp((s) => (topic && !info?.provider ? s.history?.find((e) => e.topic === topic)?.provider : undefined));
   const provider = info?.provider ?? historyProvider;
   const stoppedEntry = useApp((s) => (topic && shared && info?.sandbox?.state === "stopped" ? s.history?.find((e) => e.topic === topic && e.exited) : undefined));
@@ -199,19 +171,17 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const hasQueue = useApp((s) => !!topic && (!!s.state.queues[topic] || !!s.state.droppedQueues[topic]));
   const voiceTopic = useApp((s) => (s.voiceMode ? s.voiceMode.topic ?? "" : s.voiceCall ? s.voiceCallTopic ?? "" : null));
   const speakingHere = useApp((s) => !!s.speaker.current && s.speaker.current.topic === topic);
-  // Simple mode: messages and replies, in-between responses folded, no thinking or tool calls.
-  const simple = useApp((s) => s.simple);
-  const foldResponses = useApp((s) => s.foldResponses) || simple;
+  const foldResponses = useApp((s) => s.foldResponses);
   const teamCounts = useMemo(() => {
-    if (!topic || !info || !isManager(info) || simple) return [];
+    if (!topic || !info || !isManager(info)) return [];
     return teamStateCounts(
       Object.values(state.topics)
         .filter((t) => t.id !== topic && above(state, t.id).includes(topic))
         .map((t) => t.state),
     );
-  }, [topic, info, simple, state]);
-  const showThinking = useApp((s) => s.showThinking) && !simple;
-  const showToolCalls = useApp((s) => s.showToolCalls) && !simple;
+  }, [topic, info, state]);
+  const showThinking = useApp((s) => s.showThinking);
+  const showToolCalls = useApp((s) => s.showToolCalls);
   const progress = useApp((s) => (topic ? s.state.progress[topic] : undefined));
   const progressReply = useApp((s) => (topic && s.progressReply?.topic === topic ? s.progressReply : undefined));
   const nameRow = useRef<HTMLDivElement>(null);
@@ -259,7 +229,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const [match, setMatch] = useState(0);
   const [confirm, setConfirm] = useState<Confirmation>();
   const deletingThis = useApp((s) => !!topic && s.deleting.has(topic));
-  const leave = useLeave();
   const [pending, setPending] = useState<Outgoing[]>([]);
   const [dropping, setDropping] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
@@ -319,16 +288,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const since = running ? turnStart(windowed, seen, info?.turnStartedMs) : undefined;
   // Running only for background work its ended turn left: no turn's timer, the worker's time since it ended.
   const background = running && info?.backgroundJobs !== undefined ? { jobs: info.backgroundJobs, sinceMs: info.backgroundSinceMs } : undefined;
-  // Simple's working line: a message sent to a conversation that is not running starts it, quietly.
-  const [now, setNow] = useState(() => Date.now());
-  const resumable = simple && info?.state === "exited";
-  useEffect(() => {
-    if (!resumable) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(timer);
-  }, [resumable, windowed.length]);
-  const simpleLine = simple && info ? simpleWorking(info.state, windowed, now) : undefined;
   const gallery = useMemo(() => chatMedia(list, topic), [list, topic]);
   const byId = useMemo(() => new Map(drawn.quotable.map((m) => [m.id, m])), [drawn]);
   const found = useMemo(() => {
@@ -553,7 +512,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     ...(topic && updateLabel && restartable(info, !!away) ? [restartItem(topic, restarting, setConfirm, updateLabel), separator] : []),
     // First in an agent's chat and always there, so its place never moves; it works only mid-turn.
     ...(topic && can("interrupt") && !info?.start && !away ? [{ label: "Interrupt", icon: <Hand size={15} />, disabled: !running || interrupting, onSelect: () => void store.interruptAgent(topic) }, separator] : []),
-    ...(topic && shareableChat(info) && !away ? [{ label: "Share project…", icon: <Share2 size={15} />, onSelect: () => setSharing(true) }, separator] : []),
     ...(voiceOn && can("send") && !away ? [{ label: "Voice mode", icon: <AudioLines size={15} />, onSelect: () => store.startVoiceMode(topic) }] : []),
     { label: "Search in chat", icon: <Search size={15} />, onSelect: () => setFinding("") },
     { label: "Photos and Videos", icon: <Images size={15} />, onSelect: () => setPhotos(true) },
@@ -568,7 +526,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           ...(shared || away ? [] : [{ label: "Change picture…", icon: <ImageIcon size={15} />, onSelect: () => setPicture(true) }]),
           // What the agents a manager starts run on.
           ...(info?.manager && !info.master && !shared && !away ? [{ label: "Team model & effort…", icon: <SlidersHorizontal size={15} />, onSelect: () => setTeamChoices(true) }] : []),
-          ...(info?.manager && !info.master && !shared && !simple && !away ? [{ label: "New agent in team…", icon: <UserPlus size={15} />, onSelect: () => setAddingToTeam(true) }] : []),
+          ...(info?.manager && !info.master && !shared && !away ? [{ label: "New agent in team…", icon: <UserPlus size={15} />, onSelect: () => setAddingToTeam(true) }] : []),
           {
             label: info?.muted ? "Unmute" : "Mute",
             icon: info?.muted ? <Bell size={15} /> : <BellOff size={15} />,
@@ -598,20 +556,16 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
                       },
                     ]),
               ]),
-          // Stopping and deleting stay with the sharer; the person may only leave.
-          ...(away
+          // Stopping and deleting stay with the sharer.
+          ...(away || shared
             ? []
-            : shared
-            ? received
-              ? [separator, { label: `Leave ${received.by}’s project`, icon: <ArrowLeftRight size={15} />, danger: true, onSelect: () => setConfirm(leaveConfirmation(received, leave)) }]
-              : []
             : [
           separator,
           ...(info?.declared && startable(info.declared) ? [{ label: "Start agent", icon: <Play size={15} />, disabled: starting, onSelect: () => void store.startDeclared(info.declared!.folder, info.declared!.id, name) }] : []),
           // On the harness build a launch starts now.
           ...(restartable(info, !!away) && !updateLabel ? [restartItem(topic, restarting, setConfirm)] : []),
           // A starting agent cannot be stopped: Delete ends its start.
-          ...((simple && info?.state !== "running" && info?.state !== "starting") || info?.start || away ? [] : [stopItem(topic, stopControl, {
+          ...(info?.start || away ? [] : [stopItem(topic, stopControl, {
             label: info?.declared ? "Pause agent" : "Stop agent",
             icon: <StopCircle size={15} />,
             danger: true,
@@ -619,7 +573,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             onSelect: () =>
               info?.declared ? setConfirm(stopConfirmation(info)) : setConfirm({
                 title: "Stop this agent?",
-                message: simple ? "The agent stops; its chat stays, and it picks up where it left off when you write to it again." : "The agent process exits; its conversation is kept and resumes with your next prompt or from History.",
+                message: "The agent process exits; its conversation is kept and resumes with your next prompt or from History.",
                 confirm: "Stop agent",
                 danger: true,
                 onConfirm: () => void store.stopAgent(topic),
@@ -636,8 +590,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         ]
       : [{ label: "Agents", icon: <Users size={15} />, onSelect: () => store.send("/agents") }]),
   ];
-  // Simple mode keeps searching, photos, sharing, muting, renaming, stopping, deleting, and leaving.
-  const menuItems = withPluginItems(simple ? tidyMenu(allMenuItems.filter((item) => !SIMPLE_HIDDEN.has(item.label))) : allMenuItems, pluginItems);
+  const menuItems = withPluginItems(allMenuItems, pluginItems);
 
   if (topic && !info) {
     return (
@@ -686,11 +639,11 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         <ChatMark
           name={name}
           master={info?.master}
-          state={info && simple ? simpleState(info.state) : info?.state}
+          state={info?.state}
           avatar={info?.avatar}
-          provider={!simple ? provider : undefined}
+          provider={provider}
           muted={info?.muted}
-          dim={!!away || sandboxDown(simple ? simpleSandbox(info?.sandbox) : info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")}
+          dim={!!away || sandboxDown(info?.sandbox) || (!!info?.shared && info.shared.state !== "linked")}
         />
         <div className="chat__title">
           <div className="chat__name" ref={nameRow}>
@@ -699,28 +652,27 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
             <SharedMark shared={shared} />
             <DeclaredMark declared={info?.declared} />
             {info?.reloadPending && (
-              <span className="chat__chip" role="img" aria-label={reloadWords(simple).label} title={reloadWords(simple).title}>
+              <span className="chat__chip" role="img" aria-label={RELOAD_WORDS.label} title={RELOAD_WORDS.title}>
                 <Chip icon={<RefreshCw size={12} aria-hidden />}>Updating tools</Chip>
               </span>
             )}
             {busy && <Spinner size={13} label={busy} className="chat__busy" />}
             <span className="chat__end">
               {info?.muted && <MutedMark className="chat__muted" />}
-              <RowHost place={place} away={away} sandbox={simple ? simpleSandbox(info?.sandbox) : info?.sandbox} />
+              <RowHost place={place} away={away} sandbox={info?.sandbox} />
             </span>
           </div>
           <p>
             {tagBelow && <TeamTags topic={topic} opens className="chat__tag line-tag" />}
             {info ? (
               <>
-                {/* Simple says only that the agent works or needs you; ready and not running look alike.
-                    For a manager whose team is working, its green ring and team counts say it. */}
+                {/* For a manager whose team is working, its green ring and team counts say it. */}
                 {away ? (
                   <span className="chat__state">Unreachable</span>
                 ) : info.start ? (
                   <StartStatus start={info.start} className="chat__state" />
-                ) : !(simple && simpleState(info.state) === "idle") && !(isManager(info) && !simple && info.state === "team_working") && (
-                  <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : simple && info.state === "starting" ? "Starting…" : stateLabel[simple ? simpleState(info.state) : info.state]}</span>
+                ) : !(isManager(info) && info.state === "team_working") && (
+                  <span className={cx("chat__state", info.state === "limited" && "tone-limit-text")}>{info.state === "limited" ? <LimitedWords resetsMs={info.limitResetsMs} /> : stateLabel[info.state]}</span>
                 )}
                 <StaleFor staleMs={info.staleMs} className="chat__stale" />
                 {!info.start && <DeletesIn deletesMs={info.deletesMs} className="chat__deletes" />}
@@ -762,12 +714,9 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
               Start
             </Button>
           )}
-          {received && <LeaveButton id={received.id} by={received.by} project={received.project} compact />}
-          {/* Simple mode: the title and ⋯, which holds search and sharing. */}
-          {!simple && topic && shareableChat(info) && !away && <Button variant="ghost" label="Share project" icon={<Share2 size={18} />} onClick={() => setSharing(true)} />}
-          {!simple && voiceOn && can("send") && !info?.start && !away && <Button variant="ghost" label="Voice mode" icon={<AudioLines size={18} />} onClick={() => store.startVoiceMode(topic)} />}
-          {!simple && <Button variant="ghost" label="Search in chat" icon={<Search size={18} />} onClick={() => setFinding((f) => (f === null ? "" : null))} pressed={finding !== null} />}
-          {!simple && topic && !inspector && !away && <Button variant="ghost" label="View terminal" icon={<SquareTerminal size={18} />} onClick={() => store.inspect(topic)} />}
+          {voiceOn && can("send") && !info?.start && !away && <Button variant="ghost" label="Voice mode" icon={<AudioLines size={18} />} onClick={() => store.startVoiceMode(topic)} />}
+          <Button variant="ghost" label="Search in chat" icon={<Search size={18} />} onClick={() => setFinding((f) => (f === null ? "" : null))} pressed={finding !== null} />
+          {topic && !inspector && !away && <Button variant="ghost" label="View terminal" icon={<SquareTerminal size={18} />} onClick={() => store.inspect(topic)} />}
           {topic && inspectorRoom && (
             <Button
               variant="ghost"
@@ -933,7 +882,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
         {speakingHere && !voiceHere && !command && !beside && <ListenBar />}
         {topic && info?.start && <StartCard topic={topic} start={info.start} />}
         {topic && hasQueue && !running && !away && <QueueBar topic={topic} />}
-        {((simple ? !!simpleLine : running) || !!progress) && <WorkingBar working={simple ? !!simpleLine : running} label={simple ? simpleLine : undefined} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running ? topic : undefined} background={simple ? undefined : background} accessory={!voiceHere && !blocked && !away && !simple ? <ComposerModes topic={topic} compact /> : undefined} />}
+        {(running || !!progress) && <WorkingBar working={running} since={running ? since : undefined} progress={progress} topic={topic} queued={topic && hasQueue && running ? topic : undefined} background={background} accessory={!voiceHere && !blocked && !away ? <ComposerModes topic={topic} compact /> : undefined} />}
         {topic && info?.subagents?.length ? <SubagentStrip subagents={info.subagents} /> : null}
         {topic && info?.ended && info.state === "exited" ? (
           <div className="shared-line ended-line" role="status">
@@ -973,7 +922,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
       {addingToTeam && topic && <NewChat project={project} inTeam={topic} onClose={() => setAddingToTeam(false)} />}
       {pinned && <PageViewer page={{ id: pinned.blob, fileName: `${pinned.page}.html` }} topic={topic} title={pinned.title} onClose={() => setPinned(undefined)} />}
       {confirm && <ConfirmDialog confirmation={confirm} onClose={() => setConfirm(undefined)} />}
-      {sharing && topic && project && <ShareProject project={project} onClose={() => setSharing(false)} />}
     </main>
   );
 }

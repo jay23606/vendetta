@@ -58,7 +58,7 @@ export function SecretCard({ card, message }: { card: Wire.SecretCard; message: 
     const go = () => press(choice, card.save ? vault : undefined);
     if (scope !== "always") return go();
     const project = card.requester.project || "its project";
-    setConfirm({ title: `Always allow ${what}?`, message: `Every agent of ${project} reads it without asking until you remove it on the Secrets page.`, confirm: "Always allow", onConfirm: go });
+    setConfirm({ title: `Always allow ${what}?`, message: `Every agent of ${project} reads it without asking until you revoke it with vendetta secret.`, confirm: "Always allow", onConfirm: go });
   };
   const outcome = card.decision ? outcomeWords(card.decision, card.access) : "";
   return (

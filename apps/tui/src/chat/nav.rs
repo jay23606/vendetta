@@ -11,17 +11,12 @@ pub(crate) struct NavLetter {
     pub title: String,
 }
 
-/// The `nav` pages Advanced shows, by `order`, the home page aside: the
+/// The `nav` pages, by `order`, the home page aside: the
 /// Overview is its own key.
 fn pages(contributions: &[Value]) -> Vec<&Value> {
     let mut navs: Vec<&Value> = contributions
         .iter()
         .filter(|c| c["slot"] == "nav")
-        .filter(|c| {
-            c["modes"]
-                .as_array()
-                .is_none_or(|modes| modes.iter().any(|mode| mode == "advanced"))
-        })
         .collect();
     let text = |c: &Value, key: &str| c[key].as_str().unwrap_or_default().to_owned();
     navs.sort_by(|a, b| {
@@ -77,14 +72,13 @@ mod tests {
             json!({"plugin": "resources", "id": "resources", "slot": "nav", "label": "Resources", "letter": "f", "on": {"page": "resources"}}),
             json!({"plugin": "forges", "id": "forges", "slot": "nav", "label": "Issues", "letter": "i", "on": {"page": "forges"}}),
             json!({"plugin": "diff", "id": "changes", "slot": "nav", "label": "Changes", "on": {"page": "changes"}}),
-            json!({"plugin": "simple", "id": "s", "slot": "nav", "label": "Simple only", "letter": "s", "modes": ["simple"], "on": {"page": "s"}}),
             json!({"plugin": "web", "id": "w", "slot": "nav", "label": "Elsewhere", "on": {"navigate": {"x": {}}}}),
         ];
         let given: Vec<(String, char)> = letters(&contributions)
             .into_iter()
             .map(|n| (n.plugin, n.letter))
             .collect();
-        // A page with no letter yet, Simple's, and a web route have none.
+        // A page with no letter yet and a web route have none.
         assert_eq!(
             given,
             vec![("forges".into(), 'i'), ("resources".into(), 'f')]

@@ -1,5 +1,5 @@
-//! Replays `fixtures/kit/tree.json`: a project's search, its live and ended
-//! teams, and Simple mode's lists, over the sections the list holds.
+//! Replays `fixtures/kit/tree.json`: a project's search, and its live and
+//! ended teams, over the sections the list holds.
 mod common;
 
 use serde_json::{Value, json};
@@ -48,7 +48,7 @@ fn strs(value: &Value) -> Vec<&str> {
 }
 
 #[test]
-fn searches_teams_and_simple_lists_read_as_on_ios() {
+fn searches_and_teams_read_as_on_ios() {
     let fixture = common::kit("tree");
     let searches = strs(&fixture["searches"]);
     for case in fixture["cases"].as_array().unwrap() {
@@ -69,11 +69,7 @@ fn searches_teams_and_simple_lists_read_as_on_ios() {
             let starting = strs(&q["starting"]);
             let sections = result["sections"].as_array().unwrap();
             let mut searched = result["searched"].as_array().unwrap().iter();
-            for ((section, live), simple) in sections
-                .iter()
-                .zip(result["live"].as_array().unwrap())
-                .zip(result["simple"].as_array().unwrap())
-            {
+            for (section, live) in sections.iter().zip(result["live"].as_array().unwrap()) {
                 let section = read(&section["rows"], &topics);
                 for query in &searches {
                     let found = tree::matching(&section, &topics, query);
@@ -86,33 +82,6 @@ fn searches_teams_and_simple_lists_read_as_on_ios() {
                 let (alive, ended) = tree::live_and_ended(&section, &topics, &starting);
                 assert_eq!(rows(&alive, &topics), live["live"], "{q}");
                 assert_eq!(rows(&ended, &topics), live["ended"], "{q}");
-
-                let chats = tree::simple_chats(&section, &topics);
-                let ids: Vec<&str> = chats.iter().map(|c| topics[*c].id).collect();
-                assert_eq!(json!(ids), simple["chats"], "{q}");
-                let states: Vec<AgentState> = chats
-                    .iter()
-                    .map(|c| {
-                        let topic = &topics[*c];
-                        if topic.state == AgentState::Exited && starting.contains(&topic.id) {
-                            AgentState::Starting
-                        } else {
-                            topic.state
-                        }
-                    })
-                    .collect();
-                let shown = tree::simple_shown(&states, false, tree::SIMPLE_LIMIT);
-                let shown_ids: Vec<&str> = ids
-                    .iter()
-                    .zip(&shown)
-                    .filter(|(_, s)| **s)
-                    .map(|(id, _)| *id)
-                    .collect();
-                assert_eq!(json!(shown_ids), simple["shown"], "{q}");
-                assert_eq!(
-                    json!(shown.iter().filter(|s| !**s).count()),
-                    simple["hidden"]
-                );
             }
         }
     }

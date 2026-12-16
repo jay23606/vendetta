@@ -7,7 +7,6 @@ import { createContext, memo, useCallback, useContext, useEffect, useId, useLayo
 import { type AgentState } from "../../kit/models";
 import { type OverviewAgent, taskDue, when } from "../../kit/overview";
 import { type UiAsk, type UiFilter, type UiNode, type UiOn, type UiPage, type NodeAction, type Visible, askOf, childrenOf, settingSourceLabel, drawable, filterKey, keptTrees, keptUiFilter, knownOn, narrows, needsUpdate, nodeActions, pathNode, pickerOptions, previewOf, segmentOptions, showsAt, teamOf, treePath, treeWords, treesKey, visible, withTrees } from "../../kit/ui";
-import { parseProviderNode } from "../../kit/providers";
 import { readLocal, writeLocal } from "../../model/storage";
 import { type UiTarget, pageKey, targetOf } from "../../model/slices/ui";
 import { routePath, store, useApp } from "../../model/store";
@@ -23,7 +22,6 @@ import { PagePreview } from "./PagePreview";
 import { AskDialog } from "./Ask";
 import { MeterView, SparklineView, TableView } from "./Figures";
 import { ForwardDialog, copyToClipboard } from "./Forward";
-import { ProviderElement } from "./Provider";
 import { uiBusyKey } from "../../model/slices/ui";
 
 /** A card answered here comes back if the page still asks for its answers this long after. */
@@ -44,8 +42,6 @@ const openingAs = (plugin: string, on: UiOn | undefined, label: string) => {
 
 /** The page of the same plugin each page was opened from, for its way back: iOS has its navigation stack, the web draws one. */
 const cameFrom = new Map<string, string>();
-/** The page `page` was opened from, of the same plugin. */
-export const cameFromPage = (plugin: string, page: string): string | undefined => cameFrom.get(`${plugin}/${page}`);
 
 /** Opens a web link outside the app. */
 const openUrl = (url: string) => void window.open(url, "_blank", "noopener,noreferrer");
@@ -124,8 +120,8 @@ function filterBarOf(page: UiPage): UiNode | undefined {
 
 // MARK: The screen
 
-/** A plugin page as a screen; `label` names it until it arrives (its contribution's). A `settings` page reads in Settings' column. */
-export function PluginScreen({ plugin, page: pageId, narrow, label, settings = false }: { plugin: string; page: string; narrow: boolean; label: string; settings?: boolean }) {
+/** A plugin page as a screen; `label` names it until it arrives (its contribution's). */
+export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: string; page: string; narrow: boolean; label: string }) {
   useEffect(() => {
     store.openUiPage(plugin, pageId);
     return () => store.closeUiPage(plugin, pageId);
@@ -343,7 +339,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label, settings = f
     );
   }
   return (
-    <main ref={root} className={cx("screen dash", narrow && "is-phone", settings && "is-settings")} aria-label={page?.title || label}>
+    <main ref={root} className={cx("screen dash", narrow && "is-phone")} aria-label={page?.title || label}>
       {body}
       <div ref={layer} className="dash-ghosts" aria-hidden />
       <div className="dash-ghosts is-under" aria-hidden />
@@ -579,10 +575,6 @@ function Node({ k }: { k: string }) {
     case "thread":
       // Drawn by its file, under its line; one elsewhere stands where it is.
       return <ThreadNode node={node} />;
-    case "provider": {
-      const provider = parseProviderNode(node);
-      return provider ? <ProviderElement plugin={c.plugin} page={c.pageId} k={k} provider={provider} /> : null;
-    }
     case "toggle_row":
       return <ToggleRow k={k} node={node} />;
     case "meter":

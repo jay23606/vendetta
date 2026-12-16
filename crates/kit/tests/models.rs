@@ -215,11 +215,10 @@ fn only_a_waiting_owner_prompt_is_cancellable() {
 
 #[test]
 fn a_limited_chat_says_when_its_usage_limit_resets_and_sorts_after_work() {
-    use vendetta_kit::{tree, words};
+    use vendetta_kit::words;
     assert_eq!(AgentState::parse("limited"), AgentState::Limited);
     assert_eq!(AgentState::Limited.label(), "Usage limit");
     assert!(!AgentState::Limited.needs_attention() && !AgentState::Limited.turn_ended());
-    assert_eq!(tree::simple_state(AgentState::Limited), AgentState::Limited);
     let wire: vendetta_app_wire::Topic = serde_json::from_value(json!({
         "id": "t1", "title": "Refactor", "state": "limited", "limit_resets_ms": 7_200_000,
         "read": "0", "created_ms": 1, "master": false, "manager": false, "muted": false,

@@ -2,7 +2,6 @@
 // chat history, attachments, and narrated audio in IndexedDB.
 import { type UseStore, clear, createStore, del, delMany, entries, get, keys, set, setMany } from "idb-keyval";
 import { type ChatState, STATE_VERSION, sameMeta, saveChat, saveMeta, tryRestoreState } from "../kit/chatState";
-import type { Job, Person, Shares } from "../kit/sharing";
 import type { KeptVoice } from "../kit/voice";
 
 const state = createStore("vendetta-state", "kv");
@@ -51,12 +50,9 @@ export const credentials = {
 const CHAT_PREFIX = "chat:";
 const OLD_STATE_KEY = "chat";
 const META_KEY = "meta";
-const PEOPLE_KEY = "people";
-const SHARES_KEY = "shares";
-const JOBS_KEY = "jobs";
 
 const isChatStateKey = (key: string): boolean =>
-  key === OLD_STATE_KEY || key === META_KEY || key === PEOPLE_KEY || key === SHARES_KEY || key === JOBS_KEY || key.startsWith(CHAT_PREFIX);
+  key === OLD_STATE_KEY || key === META_KEY || key.startsWith(CHAT_PREFIX);
 
 export interface ChatPersistence {
   load(): Promise<ChatState | undefined>;
@@ -74,9 +70,6 @@ export function createPersistence(store: UseStore): ChatPersistence {
   let lastState: ChatState | undefined;
   let lastMeta: string | undefined;
   let lastChats = new Map<string, string>();
-  let lastPeople: Person[] | undefined;
-  let lastShares: Shares | undefined;
-  let lastJobs: Job[] | undefined;
   let flushing: Promise<void> | undefined;
   let pending: ChatState | undefined;
   let hasPending = false;
@@ -85,9 +78,6 @@ export function createPersistence(store: UseStore): ChatPersistence {
     lastState = undefined;
     lastMeta = undefined;
     lastChats = new Map();
-    lastPeople = undefined;
-    lastShares = undefined;
-    lastJobs = undefined;
     hasBaseline = baseline;
   };
 
@@ -104,18 +94,6 @@ export function createPersistence(store: UseStore): ChatPersistence {
       if (!hasBaseline || !lastState || !sameMeta(lastState, current) || current.messages !== lastState.messages) {
         nextMeta = saveMeta(current);
         if (!hasBaseline || nextMeta !== lastMeta) writes.push([META_KEY, { version: STATE_VERSION, meta: nextMeta }]);
-      }
-
-      const lists: [string, unknown, unknown][] = [
-        [PEOPLE_KEY, current.people, lastPeople],
-        [SHARES_KEY, current.shares, lastShares],
-        [JOBS_KEY, current.jobs, lastJobs],
-      ];
-      for (const [key, nextValue, prevValue] of lists) {
-        if (!hasBaseline || nextValue !== prevValue) {
-          if (nextValue !== undefined) writes.push([key, nextValue]);
-          else if (hasBaseline && prevValue !== undefined) deletes.push(key);
-        }
       }
 
       const nextChats = new Map(lastChats);
@@ -156,9 +134,6 @@ export function createPersistence(store: UseStore): ChatPersistence {
       lastState = current;
       lastMeta = nextMeta;
       lastChats = nextChats;
-      lastPeople = current.people;
-      lastShares = current.shares;
-      lastJobs = current.jobs;
       hasBaseline = true;
     } catch {
       // History is a cache of the server's; losing a save is harmless.
@@ -172,23 +147,17 @@ export function createPersistence(store: UseStore): ChatPersistence {
         const all = (await entries(store)) as [unknown, unknown][];
         if (gen !== generation) return undefined;
         let metaValue: unknown;
-        let people: Person[] | undefined;
-        let shares: Shares | undefined;
-        let jobs: Job[] | undefined;
         const chats: Record<string, string> = {};
         const stateKeys: string[] = [];
         for (const [rawKey, value] of all) {
           if (typeof rawKey !== "string" || !isChatStateKey(rawKey)) continue;
           stateKeys.push(rawKey);
           if (rawKey === META_KEY) metaValue = value;
-          else if (rawKey === PEOPLE_KEY && Array.isArray(value)) people = value as Person[];
-          else if (rawKey === SHARES_KEY && value && typeof value === "object") shares = value as Shares;
-          else if (rawKey === JOBS_KEY && Array.isArray(value)) jobs = value as Job[];
           else if (rawKey.startsWith(CHAT_PREFIX) && typeof value === "string") chats[rawKey.slice(CHAT_PREFIX.length)] = value;
         }
 
         const metaRecord = metaValue && typeof metaValue === "object" ? (metaValue as { version?: unknown; meta?: unknown }) : undefined;
-        const restored = tryRestoreState({ version: metaRecord?.version, meta: metaRecord?.meta, chats, people, shares, jobs });
+        const restored = tryRestoreState({ version: metaRecord?.version, meta: metaRecord?.meta, chats });
         if (gen !== generation) return undefined;
         if (!restored) {
           if (stateKeys.length) delMany(stateKeys, store).catch(() => {});
@@ -211,9 +180,6 @@ export function createPersistence(store: UseStore): ChatPersistence {
         lastState = restored;
         lastMeta = metaRecord!.meta as string;
         lastChats = keptChats;
-        lastPeople = restored.people;
-        lastShares = restored.shares;
-        lastJobs = restored.jobs;
         hasBaseline = true;
         return restored;
       } catch {

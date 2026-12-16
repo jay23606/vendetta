@@ -1,26 +1,20 @@
 //! Persistent non-sensitive metadata for `telegram-group`.
 //!
-//! Stores only `last_update_id` and UI-created bindings in
+//! Stores only `last_update_id` and in-flight turns in
 //! `$XDG_STATE_HOME/vendetta/telegram-group/state.json` (`0700` dir, `0600` file),
 //! writing to disk only when the serialized state actually changes.
 //! Never persists prompt text, transcripts, or credentials.
 
-use crate::{PLUGIN, config::GroupBinding, config::validate_binding};
+use crate::PLUGIN;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::{BTreeMap, HashSet},
-    path::PathBuf,
-};
+use std::{collections::BTreeMap, path::PathBuf};
 use vendetta_protocol::{
     Atomic, load_state, private_state_directory, state_directory, write_atomic,
 };
 
 const STATE_FILE: &str = "state.json";
 const MAX_STATE_BYTES: u64 = 1024 * 1024;
-
-/// A group binding created from the Vendetta UI.
-pub type UiBinding = GroupBinding;
 
 /// Non-sensitive metadata for an in-flight group turn persisted across restarts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,8 +39,6 @@ pub struct PersistedTurn {
 pub struct PersistedState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_update_id: Option<i64>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub ui_bindings: Vec<UiBinding>,
     /// Transcript cursor per conversation key for active turns only.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub turn_cursors: BTreeMap<String, String>,
@@ -138,24 +130,6 @@ fn validate_state(data: &PersistedState) -> Result<()> {
     if let Some(id) = data.last_update_id {
         ensure!(id >= 0, "Persisted last_update_id must be non-negative");
     }
-    let mut seen_chats = HashSet::with_capacity(data.ui_bindings.len());
-    let mut seen_ids = HashSet::with_capacity(data.ui_bindings.len());
-    for binding in &data.ui_bindings {
-        validate_binding(binding)?;
-        ensure!(
-            seen_chats.insert(binding.chat_id),
-            "Duplicate UI binding for chat_id {}",
-            binding.chat_id
-        );
-        if let Some(id) = binding
-            .id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            ensure!(seen_ids.insert(id), "Duplicate UI binding for id {id}");
-        }
-    }
     for (key, turn) in &data.active_turns {
         ensure!(
             !key.is_empty() && key.len() <= 512,
@@ -185,18 +159,6 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-    fn sample_binding(chat_id: i64) -> UiBinding {
-        UiBinding {
-            chat_id,
-            project: Some("vendetta".into()),
-            title: Some("^worker$".into()),
-            id: None,
-            allowed_user_ids: vec![42],
-            auto_resume: true,
-            label: Some("group".into()),
-        }
-    }
-
     #[test]
     fn creates_private_dir_and_file_and_skips_unchanged_writes() {
         let tmp = tempfile::tempdir().unwrap();
@@ -220,7 +182,6 @@ mod tests {
 
         // Mutating writes the updated contents.
         store.set_last_update_id(10).unwrap();
-        store.data.ui_bindings.push(sample_binding(-100123));
         store.save_if_changed().unwrap();
         let file_meta_3 = std::fs::metadata(&path).unwrap();
         assert!(file_meta_3.len() > file_meta_2.len());
@@ -228,7 +189,6 @@ mod tests {
         // Reload round-trip.
         let reloaded = StateStore::open_in(dir).unwrap();
         assert_eq!(reloaded.data.last_update_id, Some(10));
-        assert_eq!(reloaded.data.ui_bindings, vec![sample_binding(-100123)]);
     }
 
     #[test]

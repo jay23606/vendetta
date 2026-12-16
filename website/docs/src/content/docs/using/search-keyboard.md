@@ -40,8 +40,6 @@ Use the search field above the chat list. It opens one search over the chats: in
 
 Search runs on the device, over the messages that device holds. Nothing is sent to the host to search, and a device that has loaded less of a chat finds less.
 
-In [Simple](/using/simple-advanced/) the scopes are hidden and search finds chats and projects by name.
-
 ## The web client's keyboard
 
 Press <kbd>?</kbd> outside a text box to see every shortcut. **Change shortcuts** at the bottom of that list opens Settings → Shortcuts.

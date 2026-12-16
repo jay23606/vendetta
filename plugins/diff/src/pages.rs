@@ -481,7 +481,7 @@ pub fn revision_picker(change: &Change, n: u32, view: View) -> Option<Value> {
 pub fn contributions(open_comments: usize) -> Value {
     json!([
         {"id": CHANGES, "slot": "nav", "label": "Changes", "icon": {"symbol": "git"},
-            "modes": ["advanced"], "order": 20, "badge": open_comments, "on": {"page": CHANGES}},
+            "order": 20, "badge": open_comments, "on": {"page": CHANGES}},
         {"id": "chat_changes", "slot": "chat_menu", "label": "Changes", "icon": {"symbol": "git"},
             "on": {"action": "chat_changes"}},
     ])

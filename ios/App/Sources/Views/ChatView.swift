@@ -58,11 +58,9 @@ struct ChatView: View {
     @AppStorage(ChatView.thinkingKey) private var thinkingSetting = true
     /// The tool calls agents made, between their responses, on this device.
     @AppStorage(ChatView.toolCallsKey) private var toolCallsSetting = true
-    /// Simple mode shows messages and replies: what agents write between them
-    /// folds, and thinking and tool calls stay out, whatever Advanced's settings say.
-    private var foldResponses: Bool { model.simple || foldSetting }
-    private var showThinking: Bool { !model.simple && thinkingSetting }
-    private var showToolCalls: Bool { !model.simple && toolCallsSetting }
+    private var foldResponses: Bool { foldSetting }
+    private var showThinking: Bool { thinkingSetting }
+    private var showToolCalls: Bool { toolCallsSetting }
     /// Folded runs opened in this chat.
     @State private var unfolded: Set<String> = []
     /// A pinned page open full screen.
@@ -98,19 +96,16 @@ struct ChatView: View {
 
     var body: some View {
         // The chat redraws as its messages change.
-        let all = messages
+        let _ = messages
         // Out of reach: neither working nor taking input until the coordinator is back.
         let away: WireTopicWorker? = model.unreachableWorker(info)
         let running: Bool = info?.state == .running && away == nil
-        // Simple: a message sent into a chat whose agent had exited resumes it, quietly "Starting…".
         // A new agent's start shows in its own bar until it is ready, and the composer queues meanwhile.
         let starting = info?.starting == true
-        let resuming = !running && !starting && model.simple
-            && info.map { SimpleState.working(state: model.shownState($0), messages: all, now: Date()) } == true
         // At its provider's usage limit: its own bar says until when.
         let limited: Bool = info?.state == .limited && away == nil && !starting
         // The message box draws its own rule only with no bar above it.
-        let ruled: Bool = !(running || resuming || starting || limited || feed.progress != nil)
+        let ruled: Bool = !(running || starting || limited || feed.progress != nil)
         let title = feed.title
         // The window, each response on its own, albums, a question's resolved
         // pages as one card, folded runs, and the running turn's status, which
@@ -207,15 +202,15 @@ struct ChatView: View {
                 // Its subagents, whatever its state: background ones outlive a turn.
                 SubagentsBar(feed: feed)
                 // Working, and the agent's Progress while it has one, all done included.
-                if running || resuming || feed.progress != nil {
+                if running || feed.progress != nil {
                     WorkingBar(
-                        working: running || resuming, progress: feed.progress, width: chatWidth,
-                        queued: feed.queued && (running || resuming) ? topic : nil, turn: { feed.messages },
+                        working: running, progress: feed.progress, width: chatWidth,
+                        queued: feed.queued && (running) ? topic : nil, turn: { feed.messages },
                         label: running ? "Working" : AgentState.starting.label,
                         background: running ? info?.background : nil,
                         started: running ? info?.turnStartedMs : nil
                     ) {
-                        if (running || resuming) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
+                        if (running) && model.voiceMode?.topic != topic && !model.callTalks(to: topic) {
                             ComposerModes(topic: topic, compact: true)
                         }
                     }
@@ -242,7 +237,7 @@ struct ChatView: View {
                         ruled: ruled)
                 }
             }
-            .animation(.quietMotion, value: running || resuming)
+            .animation(.quietMotion, value: running)
             .animation(.quietMotion, value: starting)
             .animation(.quietMotion, value: limited)
             .animation(.quietMotion, value: feed.progress == nil)
@@ -286,50 +281,11 @@ struct ChatView: View {
         .modifier(RenameAlert(topic: topic ?? "", title: title, isPresented: $renaming))
         .modifier(StopTicker(stoppingMs: info?.stoppingMs, now: $stopNow))
         .modifier(RestartConfirmation(topic: $restartAsking))
-        .sheet(isPresented: $picturing) {
-            if let topic { ChatPictureSheet(topic: topic).environment(model) }
-        }
-        .sheet(isPresented: $inspecting) {
-            if let topic { AgentInfoSheet(topic: topic).environment(model) }
-        }
-        .sheet(isPresented: $choosingTeam) {
-            if let topic { TeamChoicesSheet(topic: topic).environment(model) }
-        }
-        .sheet(isPresented: $choosingManagers) {
-            if let topic { ManagersSheet(topic: topic).environment(model) }
-        }
-        .fullScreenCover(isPresented: $addingToTeam) {
-            if let topic, let info = model.feed(topic).topic {
-                NewChatScreen(project: model.listing.projectName(info), inTeam: topic).environment(model)
-            }
-        }
-        .confirmationDialog(
-            info?.declared != nil ? "Pause this agent?" : "Stop this agent?", isPresented: $confirmStop, titleVisibility: .visible
-        ) {
-            Button(info?.declared != nil ? "Pause agent" : "Stop agent", role: .destructive) {
-                if let topic { Task { await model.stop(topic: topic) } }
-            }
-        } message: {
-            Text(
-                info?.declared != nil
-                    ? StopWording(info).message : "The agent process exits; its conversation is kept and resumes with your next prompt.")
-        }
-        .confirmationDialog(StopWording.forceTitle, isPresented: $confirmForceStop, titleVisibility: .visible) {
-            Button(StopWording.forceButton, role: .destructive) {
-                if let topic { Task { await model.forceStop(topic: topic) } }
-            }
-        } message: {
-            Text(StopWording.forceMessage)
-        }
-        .confirmationDialog(
-            AgentDeletion.question([.chat(topic ?? "", title: title)]), isPresented: $confirmDelete, titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let topic { Task { await model.delete([.chat(topic, title: title)]) } }
-            }
-        } message: {
-            Text(AgentDeletion.message([.chat(topic ?? "", title: title)]))
-        }
+        .modifier(ChatDialogs(
+            topic: topic, title: title, info: info,
+            picturing: $picturing, inspecting: $inspecting, choosingTeam: $choosingTeam,
+            choosingManagers: $choosingManagers, addingToTeam: $addingToTeam,
+            confirmStop: $confirmStop, confirmForceStop: $confirmForceStop, confirmDelete: $confirmDelete))
         .onAppear {
             model.pruneMarkDrafts()
             model.markRead(topic)
@@ -862,41 +818,37 @@ struct ChatMenu: View {
                 Divider()
             }
             // Always first in an agent's chat, so it never moves; only a running turn can end.
-            if let topic, access.drives, !model.simple, !away {
+            if let topic, access.drives, !away {
                 Button { Task { await model.interrupt(topic: topic) } } label: {
                     Label("Interrupt", systemImage: "hand.raised")
                 }
                 .disabled(!running || model.interrupting.contains(topic))
             }
-            if model.voiceModeOn && access.drives && !model.simple && !away {
+            if model.voiceModeOn && access.drives && !away {
                 Button { model.startVoiceMode(topic: topic) } label: {
                     Label("Voice Mode", systemImage: "waveform")
                 }
             }
-            if !model.simple && !away {
+            if !away {
                 QuickActions(topic: topic, state: info?.state ?? .unknown)
             }
             Button { photos = true } label: { Label("Photos and Videos", systemImage: "photo.on.rectangle") }
-            if !model.simple {
-                Button { refreshes += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-            }
+            Button { refreshes += 1 } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             Button { finding = "" } label: { Label("Search in Chat", systemImage: "magnifyingglass") }
-            if topic != nil && !model.simple {
+            if topic != nil {
                 Button { inspecting = true } label: { Label("Usage & Context", systemImage: "gauge.with.dots.needle.50percent") }
             }
-            if !model.simple {
-                // Stored as folding, which Off here turns on.
-                Toggle(isOn: Binding(get: { !foldSetting }, set: { foldSetting = !$0 })) {
-                    Label("Show In-Between Responses", systemImage: "rectangle.expand.vertical")
-                }
+            // Stored as folding, which Off here turns on.
+            Toggle(isOn: Binding(get: { !foldSetting }, set: { foldSetting = !$0 })) {
+                Label("Show In-Between Responses", systemImage: "rectangle.expand.vertical")
             }
             if topic == nil {
                 Button { model.send(text: "/agents", topic: nil) } label: { Label("Agents", systemImage: "person.3") }
             }
             if let topic {
                 Divider()
-                // The Master is always first; Simple leaves pins to Advanced; a shared or read-only chat has none.
-                if info?.master != true && !model.simple && access.manages && !away {
+                // The Master is always first; a shared or read-only chat has none.
+                if info?.master != true && access.manages && !away {
                     let action: ChatAction = model.pins.pinned(agent: topic) ? .unpin : .pin
                     Button { Task { await model.setPinned(topic: topic, action == .pin) } } label: {
                         Label(action.title, systemImage: action.symbol)
@@ -922,7 +874,7 @@ struct ChatMenu: View {
             }
             if let topic, access.manages, !away {
                 // Auto-delete never removes the Master, so it is never kept.
-                if let info, !info.master, !model.simple {
+                if let info, !info.master {
                     Button { Task { await model.setKept(topic: topic, !info.kept) } } label: {
                         Label(info.kept ? "Don’t Keep" : "Keep", systemImage: info.kept ? "bookmark.slash" : "bookmark")
                     }
@@ -942,7 +894,7 @@ struct ChatMenu: View {
                 if info?.master != true && info?.declared == nil {
                     Button { renaming = true } label: { Label("Rename…", systemImage: "pencil") }
                 }
-                if let info, !info.master, info.declared == nil, !model.simple {
+                if let info, !info.master, info.declared == nil {
                     Button { choosingManagers = true } label: {
                         Label(ChatAction.managers.title, systemImage: ChatAction.managers.symbol)
                     }
@@ -955,7 +907,7 @@ struct ChatMenu: View {
                     }
                     .accessibilityIdentifier("chat-read")
                 }
-                if let info, info.manager, !info.master, !model.simple {
+                if let info, info.manager, !info.master {
                     Button { choosingTeam = true } label: {
                         Label(ChatAction.teamChoices.title, systemImage: ChatAction.teamChoices.symbol)
                     }
@@ -965,10 +917,8 @@ struct ChatMenu: View {
                     }
                     .accessibilityIdentifier("chat-new-in-team")
                 }
-                if !model.simple {
-                    Button { picturing = true } label: { Label("Change Picture…", systemImage: "face.smiling") }
-                }
-                if let declared = info?.declared, declared.startable, !model.simple {
+                Button { picturing = true } label: { Label("Change Picture…", systemImage: "face.smiling") }
+                if let declared = info?.declared, declared.startable {
                     Button {
                         Task { await model.startDeclared(folder: declared.folder, id: declared.id) }
                     } label: {
@@ -976,15 +926,11 @@ struct ChatMenu: View {
                     }
                     .accessibilityIdentifier("chat-start-declared")
                 }
-                // Restart: it stops and resumes its conversation on the newest build; Advanced's.
+                // Restart: it stops and resumes its conversation on the newest build.
                 if let info, restartable(info), model.updateLine(info) == nil {
                     restartButton(topic, update: false)
                 }
-                // Simple stops an agent only while it works, as the composer's Stop.
-                if model.unreachableWorker(info) == nil, model.simple
-                    ? info.map { $0.state == .running || $0.state == .starting } ?? false
-                    : info?.state != .exited || info?.declared == nil
-                {
+                if model.unreachableWorker(info) == nil, info?.state != .exited || info?.declared == nil {
                     let control = stopControl(info, now: stopNow)
                     if control.phase == "stop" {
                         Button(role: .destructive) { confirmStop = true } label: {
@@ -1025,10 +971,9 @@ struct ChatMenu: View {
 }
 
 extension ChatMenu {
-    /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach, Advanced.
+    /// Whether this chat's agent can restart from its menu: live, not starting, managed, in reach.
     private func restartable(_ info: Topic) -> Bool {
-        info.state != .exited && !info.starting && info.access.manages && !model.simple
-            && model.unreachableWorker(info) == nil
+        info.state != .exited && !info.starting && info.access.manages && model.unreachableWorker(info) == nil
     }
 
     /// Restart, or with `update` the waiting update's restart, its icon the ⋯ button's "1":
@@ -1081,7 +1026,7 @@ struct ChatTitle: View {
                 if let info {
                     AgentMark(
                         topic: info, state: avatarState(info), symbol: masterSymbol, size: 26, bare: false,
-                        badges: AvatarBadges(provider: model.simple ? "" : provider(info), muted: info.muted))
+                        badges: AvatarBadges(provider: provider(info), muted: info.muted))
                 }
                 Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 if let info {
@@ -1146,21 +1091,17 @@ struct ChatTitle: View {
     /// The state its avatar shows, as its row's: none known while its worker is out of reach.
     private func avatarState(_ info: Topic) -> AgentState {
         if model.unreachableWorker(info) != nil { return .unknown }
-        let raw = model.shownState(info)
-        return model.simple ? SimpleState.shown(raw) : raw
+        return model.shownState(info)
     }
 
     /// Below the chat's name: its state (omitted for a manager whose team works: its counts
     /// say so), a manager's team by state, and its member link. The avatar and the title's
     /// end show its harness and host.
     private func stateLine(_ info: Topic, label: Bool, meta: Bool) -> some View {
-        let raw = model.shownState(info)
-        // Simple: working, or needing the person, or nothing; idle and exited alike.
-        let state = model.simple ? SimpleState.shown(raw) : raw
-        let quiet = (model.simple && state == .idle) || (info.manager && !model.simple && state == .teamWorking)
-        let word = model.simple ? (raw == .starting ? AgentState.starting.label : state == .running ? "Working" : state.label)
-            : info.declared?.stateLabel ?? state.label
-        let team = meta && !model.simple ? team(info) : []
+        let state = model.shownState(info)
+        let quiet = info.manager && state == .teamWorking
+        let word = info.declared?.stateLabel ?? state.label
+        let team = meta ? team(info) : []
         return HStack(spacing: 4) {
             // A new agent's start stands in for its state, worded and toned as the start bar.
             if model.unreachableWorker(info) != nil {
@@ -1180,7 +1121,7 @@ struct ChatTitle: View {
             }
             // A sub-manager names its own manager here too.
             if !info.managers.isEmpty { ManagerLink(topic: info, separated: true) }
-            if let sandbox = info.sandbox, sandbox.dimmed, !model.simple {
+            if let sandbox = info.sandbox, sandbox.dimmed {
                 Text("·")
                 SandboxMark(sandbox: sandbox, name: false)
             }
@@ -1199,7 +1140,7 @@ struct ChatTitle: View {
                 StaleFor(staleMs: info.staleMs)
             }
             // A stopped chat auto-delete will remove says when, as does an idle ephemeral one.
-            if state == .exited || info.ephemeral, info.deletesMs != nil, !model.simple || info.ephemeral, !info.starting {
+            if state == .exited || info.ephemeral, info.deletesMs != nil, !info.starting {
                 Text("·")
                 DeletesIn(deletesMs: info.deletesMs)
             }
@@ -2757,5 +2698,68 @@ struct UnreachableComposerNote: View {
         .background(.bar)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("unreachable-composer-note")
+    }
+}
+
+private struct ChatDialogs: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let topic: String?
+    let title: String
+    let info: Topic?
+    @Binding var picturing: Bool
+    @Binding var inspecting: Bool
+    @Binding var choosingTeam: Bool
+    @Binding var choosingManagers: Bool
+    @Binding var addingToTeam: Bool
+    @Binding var confirmStop: Bool
+    @Binding var confirmForceStop: Bool
+    @Binding var confirmDelete: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $picturing) {
+                if let topic { ChatPictureSheet(topic: topic).environment(model) }
+            }
+            .sheet(isPresented: $inspecting) {
+                if let topic { AgentInfoSheet(topic: topic).environment(model) }
+            }
+            .sheet(isPresented: $choosingTeam) {
+                if let topic { TeamChoicesSheet(topic: topic).environment(model) }
+            }
+            .sheet(isPresented: $choosingManagers) {
+                if let topic { ManagersSheet(topic: topic).environment(model) }
+            }
+            .fullScreenCover(isPresented: $addingToTeam) {
+                if let topic, let info = model.feed(topic).topic {
+                    NewChatScreen(project: model.listing.projectName(info), inTeam: topic).environment(model)
+                }
+            }
+            .confirmationDialog(
+                info?.declared != nil ? "Pause this agent?" : "Stop this agent?", isPresented: $confirmStop, titleVisibility: .visible
+            ) {
+                Button(info?.declared != nil ? "Pause agent" : "Stop agent", role: .destructive) {
+                    if let topic { Task { await model.stop(topic: topic) } }
+                }
+            } message: {
+                Text(
+                    info?.declared != nil
+                        ? StopWording(info).message : "The agent process exits; its conversation is kept and resumes with your next prompt.")
+            }
+            .confirmationDialog(StopWording.forceTitle, isPresented: $confirmForceStop, titleVisibility: .visible) {
+                Button(StopWording.forceButton, role: .destructive) {
+                    if let topic { Task { await model.forceStop(topic: topic) } }
+                }
+            } message: {
+                Text(StopWording.forceMessage)
+            }
+            .confirmationDialog(
+                AgentDeletion.question([.chat(topic ?? "", title: title)]), isPresented: $confirmDelete, titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let topic { Task { await model.delete([.chat(topic, title: title)]) } }
+                }
+            } message: {
+                Text(AgentDeletion.message([.chat(topic ?? "", title: title)]))
+            }
     }
 }

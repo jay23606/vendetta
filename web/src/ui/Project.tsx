@@ -1,10 +1,9 @@
 // One project with all of its agents: live chats, whatever checkout or worktree they run in,
 // exited chats, and exited conversations to resume, plus its tasks, schedules,
 // pin, and settings.
-import { CalendarClock, ChevronDown, Ellipsis, ListChecks, MailOpen, Palette, Pin, PinOff, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { CalendarClock, Ellipsis, ListChecks, MailOpen, Palette, Pin, PinOff, Plus, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import type { AgentSandbox, Topic } from "../kit/models";
 import { shownEntry } from "../kit/support";
 import { countIn } from "../kit/tasks";
 import { nameMatches } from "../kit/projects";
@@ -17,7 +16,7 @@ import { NewChat } from "./NewChat";
 import { TopicRow, siblingsOf, teamProps } from "./TopicRow";
 import { resumeConfirmation } from "./chatActions";
 import { DeclaredRow, ProjectFileCard } from "./ProjectFiles";
-import { ProjectSharing, useProjectSharing, useSharedStart } from "./Sharing";
+import { SharedMark, useSharedStart } from "./Sharing";
 import { usePhone } from "./viewport";
 import { usePullToRefresh } from "./touch";
 import { ProjectSettings } from "./Places";
@@ -35,7 +34,6 @@ export function Project({ project }: { project: string }) {
   const tasks = useApp((s) => countIn(s.tasks, project));
   const schedules = useApp((s) => s.schedules?.schedules.filter((x) => x.tmuxSession === project).length ?? 0);
   const online = useApp((s) => s.link.kind === "online");
-  const simple = useApp((s) => s.simple);
   const allFiles = useApp((s) => s.projectFiles);
   const files = useMemo(() => filesOf(allFiles, project), [allFiles, project]);
   const [confirm, setConfirm] = useState<Confirmation>();
@@ -60,13 +58,6 @@ export function Project({ project }: { project: string }) {
   // New agent: the usual dialog in one's own; at the sharer's in a shared one, while they are reachable.
   const sharedStart = useSharedStart(group);
   const newHere = sharedStart.own ? () => setNewAgent(true) : sharedStart.start;
-  const folder = useApp((s) => s.projects?.find((p) => p.name === name)?.cwd);
-  // A sandbox project: its group says so, or a chat in its sandbox, or the person's list of them.
-  const listed = useApp((s) => (sharedBy ? undefined : s.sandbox(name)));
-  const sandbox = group?.sandbox ?? all.find((r) => r.topic.sandbox && !r.topic.shared)?.topic.sandbox ?? (listed && listed.state !== "absent" && listed.state !== "starting" ? { name: listed.name, state: listed.state } : undefined);
-  useEffect(() => {
-    if (online && !sharedBy) void store.refreshSandboxes();
-  }, [online, sharedBy]);
   useEffect(() => {
     if (online && !sharedBy && !store.projects) void store.refreshProjects();
   }, [online, sharedBy]);
@@ -77,10 +68,6 @@ export function Project({ project }: { project: string }) {
   const rows = useMemo(() => (query.trim() ? (chat.tree(state, query, true, { starting: resuming.keys(), project }).sections.find((s) => s.title === project)?.rows ?? []) : all), [all, query, state, project, resuming]);
   const searching = query.trim() !== "";
   const topics = rows.map((r) => r.topic);
-  // One unified list of all project chats (live and exited together; status dot distinguishes them).
-  /** Simple shows the newest few and every chat that works or needs the owner, until asked for all. */
-  const [allChats, setAllChats] = useState(false);
-  useEffect(() => setAllChats(false), [project]);
   // Exited conversations without a chat here, ready to resume.
   const resumable = (history ?? [])
     .filter((e) => e.exited && e.project === name && (sharedBy ? e.shared?.by === sharedBy : !e.shared) && !(e.topic && all.some((r) => r.topic.id === e.topic)) && nameMatches(e.title, query))
@@ -90,26 +77,15 @@ export function Project({ project }: { project: string }) {
   const pinned = pins.projects.includes(project);
   const selected = route.kind === "topic" ? route.topic : undefined;
   // Folded teams show only their managers, as in the chat list.
-  // Simple has no teams: every chat on its own, newest first, running or not: one that is not resumes with the next message.
-  const simpleList = useMemo(() => (simple && section ? chat.simpleChats(state, chat.withRows(section, rows)) : { shown: [], hidden: [] }), [simple, section, rows, state]);
-  const expanded = allChats || searching;
-  const simpleShown = expanded ? [...simpleList.shown, ...simpleList.hidden].sort((a, b) => chat.activity(state, b) - chat.activity(state, a)) : simpleList.shown;
-  const flat = (list: Topic[]) => ({ rows: list.map((topic) => ({ topic, depth: 0 })), teams: new Map() as ReturnType<typeof foldTeams>["teams"] });
-  const shownAll = simple ? flat(simpleShown) : foldTeams(rows, dragging ? [...foldedTeams, dragging] : foldedTeams);
-  const moreChats = simple && !expanded ? simpleList.hidden.length : 0;
+  const shownAll = foldTeams(rows, dragging ? [...foldedTeams, dragging] : foldedTeams);
   // Declared agents no chat shows yet sit among the agents, in their declared teams, as on iOS.
   const chatOfKey = useMemo(() => new Map((history ?? []).flatMap((e) => (e.topic ? [[e.conversationKey, e.topic] as [string, string]] : []))), [history]);
-  const placed = simple
-    ? shownAll.rows.map((row) => ({ kind: "chat" as const, row }))
-    : placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query));
+  const placed = placeDeclared(shownAll.rows, files, chatOfKey, all.map((r) => r.topic)).filter((p) => p.kind === "chat" || nameMatches(p.agent.name ?? p.agent.id, query));
   const row =
     (teams: typeof shownAll.teams, list: readonly chat.TreeRow[]) =>
     (r: chat.TreeRow) => {
       const { topic, depth, above } = r;
-      return simple ? (
-        // Simple: every chat on its own, an ended one resuming on a tap.
-        <TopicRow key={topic.id} topic={topic} title={topic.title} selected={selected === topic.id} onConfirm={setConfirm} query={query} />
-      ) : (
+      return (
         <TopicRow
           key={chat.rowKey({ topic, depth, above })}
           above={above?.join("\n")}
@@ -131,11 +107,11 @@ export function Project({ project }: { project: string }) {
       <header className="screen__head">
         <ProjectTile project={project} className="screen__tile" />
         <h1>{name}</h1>
+        {sharedBy && <SharedMark shared={{ by: sharedBy, state: sharedStart.own || sharedStart.start ? "linked" : "unreachable" }} />}
         <span className="screen__spacer" />
         {/* Wider than a phone, each action is a button of its own. */}
         {!(phone && !sharedBy) && (
           <>
-            <ProjectSharing project={name} folder={folder} group={group?.id} sandbox={sandbox} sharedBy={sharedBy} />
             {store.hasUnread({ projects: [project] }) && (
               <Button variant="ghost" icon={<MailOpen size={16} />} onClick={() => store.markReadAll({ projects: [project] })}>
                 Mark as read
@@ -150,13 +126,11 @@ export function Project({ project }: { project: string }) {
             )}
           </>
         )}
-        {!simple && (
-          <Button variant="ghost" icon={pinned ? <PinOff size={16} /> : <Pin size={16} />} onClick={() => store.pinProject(project, !pinned)}>
-            {pinned ? "Unpin project" : "Pin project"}
-          </Button>
-        )}
+        <Button variant="ghost" icon={pinned ? <PinOff size={16} /> : <Pin size={16} />} onClick={() => store.pinProject(project, !pinned)}>
+          {pinned ? "Unpin project" : "Pin project"}
+        </Button>
         {/* A phone keeps the name in view: Pin, and the rest in one menu after it, as on iOS. */}
-        {phone && !sharedBy && <ProjectActions project={project} name={name} folder={folder} sandbox={sandbox} group={group} hasRecord={hasRecord} onSettings={() => setSettings(true)} />}
+        {phone && !sharedBy && <ProjectActions project={project} group={group} hasRecord={hasRecord} onSettings={() => setSettings(true)} />}
       </header>
       <div className="screen__body" ref={pull.ref}>
         {pull.indicator}
@@ -165,16 +139,16 @@ export function Project({ project }: { project: string }) {
             <Search size={15} aria-hidden />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Escape" && query && (e.stopPropagation(), setQuery(""))} placeholder={`Search ${project}`} aria-label={`Search ${project}`} />
           </span>
-          {((state.personalHub && !simple) || (!sharedBy && !simple) || newHere) && (
+          {(state.personalHub || !sharedBy || newHere) && (
             <nav className="shortcuts-row" aria-label="Project shortcuts">
-              {state.personalHub && !simple && (
+              {state.personalHub && (
                 <a className="project-shortcut" href={`#/tasks/${encodeURIComponent(project)}`}>
                   <ListChecks size={18} aria-hidden />
                   <span>Tasks</span>
                   {tasks > 0 && <> <span className="project-shortcut__count">{tasks}</span></>}
                 </a>
               )}
-              {!sharedBy && !simple && (
+              {!sharedBy && (
                 <a className="project-shortcut" href={`#/schedules/${encodeURIComponent(project)}`}>
                   <CalendarClock size={18} aria-hidden />
                   <span>Schedules</span>
@@ -189,23 +163,18 @@ export function Project({ project }: { project: string }) {
               )}
             </nav>
           )}
-          {!simple && files.map((file) => <ProjectFileCard key={file.folder} file={file} onConfirm={setConfirm} />)}
+          {files.map((file) => <ProjectFileCard key={file.folder} file={file} onConfirm={setConfirm} />)}
           {placed.length > 0 && (
-            <section className="project-group" aria-label={simple ? "Chats" : "Agents"}>
+            <section className="project-group" aria-label="Agents">
               <h2>
-                {simple ? "Chats" : "Agents"} <span className="num muted">{(simple ? simpleList.shown.length + simpleList.hidden.length : placed.length)}</span>
+                Agents <span className="num muted">{placed.length}</span>
               </h2>
               <div className="list">
                 {placed.map((p) => (p.kind === "chat" ? row(shownAll.teams, shownAll.rows)(p.row) : <DeclaredRow key={`${p.file.folder}#${p.agent.id}`} file={p.file} agent={p.agent} depth={p.depth} onConfirm={setConfirm} />))}
-                {moreChats > 0 && (
-                  <button type="button" className="see-all" onClick={() => setAllChats(true)}>
-                    <ChevronDown size={15} aria-hidden /> Show {moreChats} more
-                  </button>
-                )}
               </div>
             </section>
           )}
-          {resumable.length > 0 && !simple && (
+          {resumable.length > 0 && (
             <section className="project-group" aria-label="Resume">
               <h2>Resume</h2>
               <p className="muted small">
@@ -218,18 +187,18 @@ export function Project({ project }: { project: string }) {
               </div>
             </section>
           )}
-          {loadingHistory && !simple && (
+          {loadingHistory && (
             <section className="project-group" aria-label="Resume">
               <h2>Resume</h2>
               <SkeletonRows count={2} label="Loading earlier conversations" />
             </section>
           )}
-          {searching && !topics.length && (simple || (!resumable.length && !loadingHistory)) && (
+          {searching && !topics.length && !resumable.length && !loadingHistory && (
             <Empty title="No matches">
               No agent in {project} matches “{query.trim()}”.
             </Empty>
           )}
-          {!searching && !topics.length && placed.length === 0 && (simple || (!resumable.length && !loadingHistory)) && (
+          {!searching && !topics.length && placed.length === 0 && !resumable.length && !loadingHistory && (
             <Empty title="No agents" action={newHere && <Button variant="primary" icon={<Plus size={16} />} onClick={newHere}>New agent</Button>}>
               Nothing is running in {project} right now.
             </Empty>
@@ -270,23 +239,20 @@ function SettingsLoading({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** A project's actions on a phone, in one menu: Mark as read, Settings (or Color), and its sandbox and share actions. */
-function ProjectActions({ project, name, folder, sandbox, group, hasRecord, onSettings }: { project: string; name: string; folder?: string; sandbox?: AgentSandbox; group?: { id: string; name: string; sharedBy?: string }; hasRecord: boolean; onSettings: () => void }) {
+/** A project's actions on a phone, in one menu: Mark as read, and Settings (or Color). */
+function ProjectActions({ project, group, hasRecord, onSettings }: { project: string; group?: { id: string; name: string; sharedBy?: string }; hasRecord: boolean; onSettings: () => void }) {
   const menu = useMenu();
-  const sharing = useProjectSharing({ project: name, folder, sandbox });
   const color = useProjectColor(project);
   const target = useColorTarget(group, project);
   const dark = useDark();
   const items: MenuItem[] = [
     ...(store.hasUnread({ projects: [project] }) ? [{ label: "Mark as read", icon: <MailOpen size={15} />, onSelect: () => store.markReadAll({ projects: [project] }) }] : []),
     ...(hasRecord ? [{ label: "Settings…", icon: <SlidersHorizontal size={15} />, onSelect: onSettings }] : target ? [projectColorItem(target, color, dark)] : []),
-    ...sharing.items,
   ];
   return (
     <>
       <Button variant="ghost" label="Project actions" icon={<Ellipsis size={18} />} onClick={menu.fromButton} />
       {menu.at && <Menu at={menu.at} onClose={menu.close} items={items} />}
-      {sharing.dialogs}
     </>
   );
 }

@@ -1,7 +1,7 @@
 ---
 title: "The chooser"
 description: "The chooser is Vendetta's screen in your terminal."
-lastUpdated: 2026-12-13
+lastUpdated: 2026-12-16
 lead: false
 ---
 
@@ -105,9 +105,8 @@ A sandbox project another [person](/running/people/) shares with you is listed u
 row, the project and the sharer (`groceries ⇄ Ana`). Its preview is read-only; **Alt+v**
 shows its chat. You can resume its conversations and start agents in it; stopping,
 deleting, renaming, keeping, teams, and schedules stay with the sharer. When the
-sharer's Vendetta can't be reached, its agents are dimmed and refuse input. **U** shows
-People: each person, what they have from you, and their projects; `a` on a row lists its
-actions, as the apps' People and Sharing do.
+sharer's Vendetta can't be reached, its agents are dimmed and refuse input. People and
+sharing are managed with `vendetta people` and `vendetta share`.
 
 ## Keys
 
@@ -132,11 +131,9 @@ actions, as the apps' People and Sharing do.
 | n / N | New agent or manager / new ordinary tmux session |
 | s | Schedules: a new one for the selection, or the selected schedule |
 | p / C | Personal [tasks](/using/tasks/) / their week calendar |
-| U | People |
 | Ctrl+g | [Chats](#chats) |
 | o | The selected agent's chat, in Chats |
 | w, Alt+w | The [overview](/using/overview/) and the plugins' pages |
-| , | Settings |
 | Alt+r / Alt+Shift+R | Mark the selected agent's chat / every chat as read |
 | v | Show or hide the preview |
 | Shift+Enter, Alt+q | Type into the previewed terminal or chat / back to the list |
@@ -409,10 +406,9 @@ native = []
 | `schedule` | s | `trust` | A |
 | `tasks` | p | `native` | b |
 | `calendar` | C | `quit` | q |
-| `people` | U | `abort` | Ctrl+c |
-| `overview` | w, Alt+w | `prompt` | i |
-| `chats` | Ctrl+g | `actions` | a, Menu, Shift+F10 |
-| `settings` | ,  | `open_chat` | o |
+| `overview` | w, Alt+w | `abort` | Ctrl+c |
+| `chats` | Ctrl+g | `prompt` | i |
+| `actions` | a, Menu, Shift+F10 | `open_chat` | o |
 | `mark_read` | Alt+r | `interrupt` | Ctrl+x |
 | `mark_all_read` | Alt+R | `project_color` | c |
 | `next_waiting` | Alt+Shift+Down | `filter` | f |
@@ -431,7 +427,7 @@ so is 1–9.
 
 | Action | Does | Default |
 |---|---|---|
-| `overview`, `tasks`, `calendar`, `schedules`, `sharing`, `settings` | Go to that screen | o, t, c, r, e, s |
+| `overview`, `tasks`, `calendar`, `schedules` | Go to that screen | o, t, c, r |
 | `master`, `chats`, `history` | Go to the Master, Chats, History | m, l, h |
 | `tree`, `projects` | The Tree or Projects layout | u, p |
 | `goToPage` | A plugin page: then its letter | g |

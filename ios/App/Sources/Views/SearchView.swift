@@ -38,7 +38,7 @@ struct SearchSheet: View {
     }
 
     private var searching: Bool { ChatState.searchable(query) }
-    private var titles: Bool { !searching || scope.findsTitles || model.simple }
+    private var titles: Bool { !searching || scope.findsTitles }
 
     /// The chats and projects by name, ranked as the web ranks them.
     private var named: [SearchChoice] {
@@ -50,7 +50,7 @@ struct SearchSheet: View {
     }
 
     private var hits: [SearchHit] {
-        searching && scope.findsMessages && !model.simple ? found.hits : []
+        searching && scope.findsMessages ? found.hits : []
     }
 
     /// Ended conversations without a chat, ready to resume; one whose chat is listed is found as its chat.
@@ -72,7 +72,7 @@ struct SearchSheet: View {
             ScrollViewReader { scroller in
                 List {
                     Group {
-                        if !query.isEmpty && !model.simple {
+                        if !query.isEmpty {
                             Picker("Search in", selection: $scope) {
                                 ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                             }
@@ -139,9 +139,9 @@ struct SearchSheet: View {
             active = 0
             focused = true
         }
-        .task(id: MessageSearch(query: query, scope: model.simple ? .titles : scope)) {
+        .task(id: MessageSearch(query: query, scope: scope)) {
             // Messages wait for a pause in typing, away from the main actor; a newer query cancels them.
-            if let results = await model.state.messageResults(query, scope: model.simple ? .titles : scope) { found = results }
+            if let results = await model.state.messageResults(query, scope: scope) { found = results }
         }
         .task {
             // Which harness each chat runs comes from the history, as do ended conversations.
@@ -164,7 +164,7 @@ struct SearchSheet: View {
 
     /// Messages are being searched, or the history read, for what is typed.
     private var busy: Bool {
-        (searching && scope.findsMessages && !model.simple && found.query != query)
+        (searching && scope.findsMessages && found.query != query)
             || (searching && titles && model.history.isEmpty && model.isOnline)
     }
 
@@ -172,7 +172,7 @@ struct SearchSheet: View {
     private func field(_ options: [Option]) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Quiet.muted)
-            TextField(model.simple ? "Chats and projects" : scope == .messages ? "Messages" : "Chats, projects, messages", text: $query)
+            TextField(scope == .messages ? "Messages" : "Chats, projects, messages", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -234,9 +234,9 @@ struct SearchSheet: View {
         .accessibilityAddTraits(index == active ? .isSelected : [])
     }
 
-    /// The harness a chat runs, as the history names it; none in Simple.
+    /// The harness a chat runs, as the history names it.
     private func provider(_ choice: SearchChoice) -> String {
-        guard !model.simple, case .chat(let topic) = choice.kind else { return "" }
+        guard case .chat(let topic) = choice.kind else { return "" }
         return model.historyProvider(for: topic.id) ?? ""
     }
 
@@ -269,7 +269,7 @@ struct SearchChoiceRow: View {
         HStack(alignment: .center, spacing: Quiet.Metrics.markGap) {
             switch choice.kind {
             case .chat(let topic):
-                let state = model.simple ? SimpleState.shown(model.shownState(topic)) : model.shownState(topic)
+                let state = model.shownState(topic)
                 AgentMark(topic: topic, state: state, symbol: topic.master ? "crown.fill" : nil, dimmed: choice.exited)
                 VStack(alignment: .leading, spacing: Quiet.Metrics.lineGap) {
                     HStack(spacing: 6) {

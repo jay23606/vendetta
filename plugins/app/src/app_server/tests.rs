@@ -275,10 +275,10 @@ fn serve_control(
 
 mod agents;
 mod handle;
-mod jobs;
 mod live_activity;
 mod media_link;
 mod page_state;
+mod people;
 mod person_notes;
 mod plugin;
 mod projections;

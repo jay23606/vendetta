@@ -5,8 +5,6 @@ description: See the step an agent is on from the working line, its plan, the ov
 
 Where to look to see what an agent is doing without reading every line it writes, for anyone using the web client or the iPhone app. The quickest answer is the :term[working line] above the message box; the rest of this page covers the :term[plan], what the chat shows of a turn, the overview, the lock screen, and :term[usage].
 
-Most of this is in Advanced. [Simple](/using/simple-advanced/) folds in-between responses and hides thinking, tool calls, usage, and the terminal view.
-
 ::clip{slug=working-line-web}
 
 ## The working line

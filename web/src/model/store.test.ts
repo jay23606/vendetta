@@ -46,7 +46,6 @@ vi.mock("./storage", () => ({
 import { persistence, writeLocal } from "./storage";
 import { AppStore, UNCONFIRMED, appLink, parseRoute, routePath } from "./store";
 import { uiBusyKey } from "./slices/ui";
-import { parseProviderItems } from "../kit/providers";
 
 /** A store whose frames go to `sent` instead of a connection, and which takes frames as if from the server. */
 function connected() {
@@ -918,113 +917,30 @@ describe("network changes", () => {
   });
 });
 
-describe("a received share that ends", () => {
-  const trip = { id: "r-boris-trip", project: "trip", group: "g-trip", by: "Boris", person: "boris", state: "linked" };
-  const recipes = { id: "r-ana", project: "recipes", group: "g-recipes", by: "Ana", person: "ana", state: "linked" };
-  const setup = () => {
-    vi.useFakeTimers();
-    const { store, sent, receive } = connected();
-    const toasts: string[] = [];
-    const show = store.showToast.bind(store);
-    store.showToast = (text: string, error = false) => (toasts.push(text), show(text, error));
-    receive({ type: "shares", seq: 1, given: [], received: [trip, recipes] });
-    return { store, sent, receive, toasts };
-  };
-
-  it("says so itself, once, whether Vendetta's toast comes before the list or after", () => {
-    for (const order of [["shares", "toast"], ["toast", "shares"]]) {
-      const { receive, toasts } = setup();
-      let seq = 2;
-      for (const step of order) {
-        if (step === "shares") receive({ type: "shares", seq: seq++, given: [], received: [recipes] });
-        if (step === "toast") receive({ type: "toast", text: "Boris stopped sharing trip with you." });
-      }
-      vi.advanceTimersByTime(5000);
-      expect(toasts.filter((t) => t.includes("stopped sharing"))).toEqual(["Boris stopped sharing trip with you."]);
-      vi.useRealTimers();
-    }
-  });
-
-  it("says so with no toast from Vendetta", () => {
-    const { receive, toasts } = setup();
-    receive({ type: "shares", seq: 2, given: [], received: [recipes] });
-    vi.advanceTimersByTime(5000);
-    expect(toasts).toEqual(["Boris stopped sharing trip with you."]);
-    vi.useRealTimers();
-  });
-
-  it("leaving is no stopped sharing", () => {
-    const { store, receive, toasts } = setup();
-    void store.changeShare("leave", { id: "r-ana" });
-    receive({ type: "shares", seq: 2, given: [], received: [trip] });
-    receive({ type: "toast", text: "Ana stopped sharing recipes with you." });
-    vi.advanceTimersByTime(5000);
-    expect(toasts.filter((t) => t.includes("stopped sharing"))).toEqual([]);
-    vi.useRealTimers();
-  });
-
-  it("a list reply asked for before a shares event never brings back what the event removed", async () => {
-    vi.useRealTimers();
-    const { store, sent, receive } = connected();
-    const listed = store.refreshShares();
-    const request = sent.at(-1)!.request;
-    receive({ type: "shares", seq: 1, given: [], received: [recipes] });
-    receive({ type: "shares_result", request, action: "list", ok: true, value: { given: [], received: [trip, recipes] } });
-    await listed;
-    expect(store.state.shares?.received.map((r) => r.id)).toEqual(["r-ana"]);
-  });
-});
-
-describe("jobs after a reconnect", () => {
-  // As the worker gives a people_add just started on the admin's own sandbox.
-  const adding = { id: "j1", kind: "people_add", person: null, target: "mira", step: null, steps: ["user", "home"], state: "running", started_ms: 1 };
-
-  it("a jobs list brings back a job whose events were missed, with no person or step", async () => {
-    const { store, sent, receive } = connected();
-    const listed = store.refreshJobs();
-    const asked = sent.at(-1)!;
-    expect(asked).toMatchObject({ type: "jobs", action: "list" });
-    receive({ type: "jobs_result", request: asked.request, action: "list", ok: true, value: { jobs: [adding] } });
-    await listed;
-    expect(store.state.jobs).toEqual([{ id: "j1", kind: "people_add", target: "mira", steps: ["user", "home"], labels: [], step_label: "Starting", state: "running", started_ms: 1 }]);
-  });
-
-  it("a list reply asked for before a jobs event never replaces what the event said", async () => {
-    const { store, sent, receive } = connected();
-    const listed = store.refreshJobs();
-    const request = sent.at(-1)!.request;
-    receive({ type: "jobs", seq: 1, jobs: [{ ...adding, step: "home" }] });
-    receive({ type: "jobs_result", request, action: "list", ok: true, value: { jobs: [adding] } });
-    await listed;
-    expect(store.state.jobs?.[0].step).toBe("home");
-  });
-});
-
 describe("a request refused as busy", () => {
   it("is asked again after a pause when it only reads, and settles with the answer", async () => {
     vi.useFakeTimers();
     const { store, sent, receive } = connected();
-    const listed = store.refreshJobs();
-    expect(sent.at(-1)).toMatchObject({ type: "jobs", action: "list" });
-    receive({ type: "error", code: "busy", request: "jobs", id: sent.at(-1)!.request, message: "Too many requests at once; try again shortly" });
+    const listed = store.call("schedule", "list");
+    expect(sent.at(-1)).toMatchObject({ type: "schedule", action: "list" });
+    receive({ type: "error", code: "busy", request: "schedule", id: sent.at(-1)!.request, message: "Too many requests at once; try again shortly" });
     await vi.advanceTimersByTimeAsync(400);
     expect(sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(200);
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toMatchObject({ type: "jobs", action: "list" });
+    expect(sent[1]).toMatchObject({ type: "schedule", action: "list" });
     expect(sent[1].request).not.toBe(sent[0].request);
-    receive({ type: "jobs_result", request: sent[1].request, action: "list", ok: true, value: { jobs: [{ id: "j1", kind: "people_add", target: "mira", steps: [], state: "running", started_ms: 1 }] } });
-    await listed;
-    expect(store.state.jobs?.map((j) => j.id)).toEqual(["j1"]);
+    receive({ type: "schedule_result", request: sent[1].request, action: "list", ok: true, value: { schedules: [] } });
+    expect(await listed).toMatchObject({ kind: "done", value: { schedules: [] } });
     vi.useRealTimers();
   });
 
   it("stops after about ten seconds of pauses", async () => {
     vi.useFakeTimers();
     const { store, sent, receive } = connected();
-    const outcome = store.call("projects", "list");
+    const outcome = store.call("agents", "projects");
     for (let i = 0; i < 10; i++) {
-      receive({ type: "error", code: "busy", request: "projects", id: sent.at(-1)!.request, message: "busy" });
+      receive({ type: "error", code: "busy", request: "agents", id: sent.at(-1)!.request, message: "busy" });
       await vi.advanceTimersByTimeAsync(5000);
     }
     expect(sent).toHaveLength(6);
@@ -1044,16 +960,6 @@ describe("a request refused as busy", () => {
   });
 });
 
-describe("a sandbox changing state", () => {
-  it("reads again every sandbox project list shown, one's own and another person's", () => {
-    const { store, sent, receive } = connected();
-    Object.assign(store, { sandboxes: { "": [], ana: [] } });
-    receive({ type: "sandboxes", seq: 1 });
-    const lists = sent.filter((f) => f.type === "projects" && f.action === "list").map((f) => (f.args as { person?: string } | undefined)?.person ?? "");
-    expect(lists.sort()).toEqual(["", "ana"]);
-  });
-});
-
 describe("a project record changing", () => {
   it("reads the projects again once they were read, and not before", () => {
     const { store, sent, receive } = connected();
@@ -1067,24 +973,11 @@ describe("a project record changing", () => {
 
 describe("routes", () => {
   it("opens iOS's screens by their paths", () => {
-    expect(parseRoute("#/people")).toEqual({ kind: "people" });
-    expect(parseRoute("#/hosts")).toEqual({ kind: "hosts" });
-    expect(parseRoute("#/hosts/_/lab")).toEqual({ kind: "hosts", worker: "", host: "lab" });
-    expect(parseRoute("#/hosts/vm/box")).toEqual({ kind: "hosts", worker: "vm", host: "box" });
-    expect(routePath({ kind: "hosts", worker: "", host: "lab" })).toBe("hosts/_/lab");
-    expect(routePath({ kind: "hosts", worker: "vm", host: "box" })).toBe("hosts/vm/box");
-    expect(parseRoute("#/people/ana")).toEqual({ kind: "people", person: "ana" });
-    expect(parseRoute("#/people/ana/pinebox")).toEqual({ kind: "people", project: "pinebox", owner: "ana" });
-    expect(parseRoute("#/project/vendetta/sharing")).toEqual({ kind: "people", project: "vendetta" });
+    expect(parseRoute("#/people")).toEqual({ kind: "home" });
+    expect(parseRoute("#/hosts")).toEqual({ kind: "home" });
     expect(parseRoute("#/sharing")).toEqual({ kind: "home" });
-    expect(routePath({ kind: "people", project: "vendetta" })).toBe("project/vendetta/sharing");
-    expect(routePath({ kind: "people", project: "pinebox", owner: "ana" })).toBe("people/ana/pinebox");
-    expect(parseRoute("#/connections")).toEqual({ kind: "settings", section: "connections" });
     expect(parseRoute("#/shortcuts")).toEqual({ kind: "settings", section: "shortcuts" });
-    expect(parseRoute("#/items/vendetta/shared-tools")).toEqual({ kind: "items", plugin: "vendetta", page: "shared-tools" });
-    expect(parseRoute("#/items/github")).toEqual({ kind: "settings", section: "connections" });
-    expect(routePath({ kind: "items", plugin: "vendetta", page: "shared-tools" })).toBe("items/vendetta/shared-tools");
-    expect(routePath({ kind: "settings", section: "connections" })).toBe("connections");
+    expect(routePath({ kind: "settings", section: "shortcuts" })).toBe("shortcuts");
     expect(routePath({ kind: "settings" })).toBe("settings");
   });
 
@@ -1092,8 +985,7 @@ describe("routes", () => {
     expect(appLink("vendetta://voice")).toBe("#/voice");
     expect(appLink("vendetta://voice/t4")).toBe("#/voice/t4");
     expect(appLink("vendetta://topic/abc")).toBe("#/topic/abc");
-    expect(appLink("vendetta://people/ana")).toBe("#/people/ana");
-    expect(appLink("vendetta://project/vendetta/sharing")).toBe("#/project/vendetta/sharing");
+    expect(appLink("vendetta://people/ana")).toBeUndefined();
     expect(appLink("vendetta://sharing")).toBeUndefined();
     expect(appLink("vendetta://claude-login")).toBeUndefined();
     expect(appLink("vendetta://pair?url=x&code=y")).toBeUndefined();
@@ -1273,53 +1165,6 @@ describe("plugin pages", () => {
     expect(await done).toMatchObject({ kind: "failed", message: "No such person" });
     expect(store.uiBusy.size).toBe(0);
     expect(shown).toEqual([]);
-  });
-
-  it("reads a source's items from its action's reply", async () => {
-    const { store, sent, receive } = connected();
-    const done = store.uiAction("github", "github-source", { context: { query: "shop" }, inline: true, timeout: 35 });
-    expect(sent[0]).toMatchObject({ type: "ui_action", plugin: "github", node: "github-source", context: { query: "shop" } });
-    expect(sent[0].page).toBeUndefined();
-    receive({ type: "ui_action_result", request: sent[0].request, ok: true, items: [{ id: "1", title: "me/shop", clone_url: "https://git.test/me/shop.git" }], cursor: "2" });
-    const outcome = await done;
-    expect(outcome.kind === "done" && parseProviderItems(outcome.value)).toEqual({ items: [{ id: "1", title: "me/shop", clone_url: "https://git.test/me/shop.git" }], cursor: "2" });
-  });
-});
-
-describe("Home Screen pins", () => {
-  const features = { personal_hub: false, narration: false, narration_rewrite: false, voice_max_seconds: 900 };
-  const snapshot = (fields: Record<string, unknown> = {}) => ({ type: "snapshot", epoch: "e", seq: 1, device: "d", features, groups: [], topics: [], messages: [], root_read: "0", queues: [], ...fields });
-  const gym = { page: "gym-log-1a2b3c", title: "Gym log", blob: "b1", glance: "Today: 12 sets", topic: "t7" };
-  const plan = { page: "2026-10-31-plan", title: "Weekly plan", blob: "b2" };
-
-  it("takes the snapshot's list, a home event's in its place, and none from a snapshot without it", () => {
-    const { store, receive } = connected();
-    receive(snapshot({ home: [gym] }));
-    expect(store.homePins).toEqual([gym]);
-    expect(writeLocal).toHaveBeenCalledWith("homePins", [gym]);
-    const before = store.homePins;
-    receive({ type: "home", seq: 2, pins: [gym] });
-    // The same list keeps its value, so views read it as unchanged.
-    expect(store.homePins).toBe(before);
-    receive({ type: "home", seq: 3, pins: [gym, plan] });
-    expect(store.homePins.map((p) => p.page)).toEqual([gym.page, plan.page]);
-    receive({ type: "events", events: [{ type: "home", seq: 4, pins: [plan] }] });
-    expect(store.homePins).toEqual([plan]);
-    receive(snapshot({ seq: 5 }));
-    expect(store.homePins).toEqual([]);
-  });
-
-  it("pins and unpins by page name, and says when the server refused", async () => {
-    const { store, sent, receive } = connected();
-    const pinned = store.homePin(gym.page);
-    expect(sent[0]).toMatchObject({ type: "page", action: "home_pin", args: { page: gym.page } });
-    receive({ type: "page_result", request: sent[0].request, ok: true });
-    expect(await pinned).toBe(true);
-    const unpinned = store.homeUnpin(gym.page);
-    expect(sent[1]).toMatchObject({ type: "page", action: "home_unpin", args: { page: gym.page } });
-    receive({ type: "page_result", request: sent[1].request, ok: false, message: "That is not a page" });
-    expect(await unpinned).toBe(false);
-    expect(store.toast).toMatchObject({ text: "That is not a page", error: true });
   });
 });
 

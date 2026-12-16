@@ -34,7 +34,6 @@ pub mod pages;
 pub mod photo_edit;
 pub mod place;
 pub mod placement;
-pub mod providers;
 pub mod question;
 pub mod restart;
 pub mod rows;

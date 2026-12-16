@@ -7,18 +7,16 @@ import { type MenuItem } from "../common";
 import { copyToClipboard } from "./Forward";
 import { UiIcon } from "./icons";
 
-/** A slot's contributions in this mode, while the server offers the layer. */
+/** A slot's contributions, while the server offers the layer. */
 export function useSlot(slot: string): UiContribution[] {
   const list = useApp((s) => s.uiContributions());
-  const simple = useApp((s) => s.simple);
-  return slotted(list, slot, simple);
+  return slotted(list, slot);
 }
 
 /** The `nav` contribution whose page is the desktop's home now, if any. */
 export function useHome(): (UiContribution & { on: { page: string } }) | undefined {
   const list = useApp((s) => s.uiContributions());
-  const simple = useApp((s) => s.simple);
-  return homeOf(list, simple);
+  return homeOf(list);
 }
 
 /** Runs a contribution: its page, an app page, or its plugin's action with `context`. */

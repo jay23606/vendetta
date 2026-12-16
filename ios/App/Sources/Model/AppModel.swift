@@ -1,5 +1,4 @@
 import Foundation
-import HomePins
 import VendettaKit
 import Network
 import Observation
@@ -22,28 +21,8 @@ enum Route: Hashable {
     case projectSchedules(String)
     case schedule(String)
     case settings
-    /// The admin's people: You, Everyone, and each person.
-    case people
-    /// One person: their address, projects, and sharing.
-    case person(String)
-    /// What every person and sandbox project gets.
-    case everyone
-    /// A project's sharing: mine (owner nil) or a person's.
-    case projectSharing(owner: String?, name: String)
-    /// What this person can connect or is given.
-    case connections
-    /// The owner's Home Screen pins.
-    case homePins
-    /// A `provider` element's read-only rows, on its plugin's page.
-    case providerItems(plugin: String, page: String, node: String)
     /// A plugin's page, such as the dashboard plugin's Overview.
     case plugin(plugin: String, page: String)
-    /// The fleet's workers and the hosts they made.
-    case hosts
-    /// The coordinator's workers, each with its OS and icon.
-    case workers
-    /// A host a fleet worker made: `at` that worker's name, nil for the one the app is relayed through.
-    case madeHost(at: String?, name: String)
 
     /// A compact form for scene storage and links: `topic/<id>`, `root`, `tasks`, `settings`.
     var path: String {
@@ -58,19 +37,7 @@ enum Route: Hashable {
         case .projectSchedules(let project): return "schedules/\(project)"
         case .schedule(let id): return "schedule/\(id)"
         case .settings: return "settings"
-        case .people: return "people"
-        case .person(let name): return "people/\(name)"
-        case .everyone: return "everyone"
-        case .projectSharing(nil, let name): return "project/\(name)/sharing"
-        case .projectSharing(let owner?, let name): return "project/\(owner)/\(name)/sharing"
-        case .connections: return "connections"
-        case .homePins: return "home-pins"
-        case .providerItems(let plugin, let page, let node): return "items/\(plugin)/\(page)/\(node)"
         case .plugin(let plugin, let page): return "p/\(plugin)/\(page)"
-        case .hosts: return "hosts"
-        case .workers: return "workers"
-        case .madeHost(let at?, let name): return "hosts/\(at)/\(name)"
-        case .madeHost(nil, let name): return "hosts/\(name)"
         }
     }
 
@@ -79,11 +46,6 @@ enum Route: Hashable {
         switch parts.first {
         case "topic" where parts.count == 2 && !parts[1].isEmpty: self = .topic(parts[1])
         case "root": self = .topic(nil)
-        case "project" where parts.count == 2 && parts[1].hasSuffix("/sharing"):
-            // `project/NAME/sharing` is mine, `project/PERSON/NAME/sharing` a person's.
-            let rest = parts[1].dropLast("/sharing".count).split(separator: "/").map(String.init)
-            guard (1...2).contains(rest.count), !rest.contains(where: \.isEmpty) else { return nil }
-            self = .projectSharing(owner: rest.count == 2 ? rest[0] : nil, name: rest.last!)
         case "project" where parts.count == 2 && !parts[1].isEmpty: self = .project(parts[1])
         case "tasks" where parts.count == 2 && !parts[1].isEmpty: self = .projectTasks(parts[1])
         case "tasks": self = .tasks
@@ -92,21 +54,6 @@ enum Route: Hashable {
         case "schedules": self = .schedules
         case "schedule" where parts.count == 2 && !parts[1].isEmpty: self = .schedule(parts[1])
         case "settings": self = .settings
-        case "people" where parts.count == 2 && !parts[1].isEmpty && !parts[1].contains("/"): self = .person(parts[1])
-        case "people": self = .people
-        case "everyone": self = .everyone
-        case "connections": self = .connections
-        case "home-pins": self = .homePins
-        case "hosts" where parts.count == 2:
-            let rest = parts[1].split(separator: "/").map(String.init)
-            guard (1...2).contains(rest.count), !rest.contains(where: \.isEmpty) else { return nil }
-            self = .madeHost(at: rest.count == 2 ? rest[0] : nil, name: rest.last!)
-        case "hosts": self = .hosts
-        case "workers": self = .workers
-        case "items" where parts.count == 2:
-            let rest = parts[1].split(separator: "/", maxSplits: 2).map(String.init)
-            guard rest.count == 3, !rest.contains(where: \.isEmpty) else { return nil }
-            self = .providerItems(plugin: rest[0], page: rest[1], node: rest[2])
         // `p/…` as the app keeps it, `page/…` as chats link it (`vendetta://page/PLUGIN/PAGE`).
         case "p" where parts.count == 2, "page" where parts.count == 2:
             let rest = parts[1].split(separator: "/", maxSplits: 1).map(String.init)
@@ -582,46 +529,12 @@ final class AppModel {
     var projectFiles = ProjectFiles()
     /// Project files and declared agents with a trust, approval, or start on its way.
     var projectBusy: Set<String> = []
-    /// The people on this host, the shares, and the jobs, as last read or
-    /// pushed: apart from `state`, so a change redraws only what shows them.
-    private(set) var people: People?
-    private(set) var shares: WireShares?
-    var jobs = Jobs()
-    /// People, Everyone, and every project's sharing, as `people_overview` last gave them.
-    var peopleOverview: PeopleOverview?
-    var peopleOverviewError: String?
-    /// Plugin page nodes with a call on its way, by `busyKey`.
-    var providerBusy: Set<String> = []
-    /// Sandbox projects by person: "" for this person's own.
-    var sandboxProjects: [String: [WireSandboxProject]] = [:]
-    var sandboxProjectsError: [String: String] = [:]
-    /// The SSH hosts a new sandbox project can run on, by person as `sandboxProjects`.
-    var sandboxHosts: [String: [WireSandboxHost]] = [:]
-    /// What a new sandbox project of this person's can run on, as last read.
-    var sandboxRuntimes: SandboxRuntimes?
-    /// The fleet's workers with the hosts each can make and made, as Hosts last read them.
-    var fleetHosts: [FleetHostsWorker] = []
-    var fleetHostsRead = false
-    /// Other workers' jobs, by worker name, while one started from here runs.
-    var remoteJobs: [String: Jobs] = [:]
-    @ObservationIgnored var followingJobs: [String: Task<Void, Never>] = [:]
-    /// Shares being changed, left, or made, by ID (or `topic:`/`project:` for a new one).
-    var sharingBusy: Set<String> = []
     /// Who else sees each shared chat, as `notes people` last listed them: what @ offers first.
     var chatPeople: [String: [WireNotePerson]] = [:]
     /// Shared chats whose note is on its way.
     var notesSending: Set<String> = []
-    /// Shares this device just left, whose chats go without a toast saying so.
-    @ObservationIgnored var leftShares: Set<String> = []
     /// Why the worker refused each request it refused, by request ID, until read.
     @ObservationIgnored var refusals: [String: WireRefusal] = [:]
-    /// Simple mode: chats grouped by project and what a person needs to talk
-    /// to them, without models, managers, history, the overview, tasks, or
-    /// schedules. This device's own choice, Simple until switched in Settings.
-    var simple: Bool = UserDefaults.standard.object(forKey: AppModel.simpleKey) as? Bool ?? true {
-        didSet { UserDefaults.standard.set(simple, forKey: Self.simpleKey) }
-    }
-    static let simpleKey = "simpleMode"
     /// Chats of just-resumed conversations, empty until their history arrives.
     var awaitingHistory: Set<String> = []
     /// Conversations resumed from this device, by conversation key and chat,
@@ -805,16 +718,6 @@ final class AppModel {
     @ObservationIgnored var pageViewChat: String?
     /// Pages followed for their saved state, by name (PageViewModel).
     @ObservationIgnored var pageWatches: [String: PageWatching] = [:]
-    /// The owner's Home Screen pins, as the server's `home` list has them (HomePinsModel).
-    var homePins: [WireHomePin] = []
-    /// Pages being put on or taken off the Home Screen, by name, until the server answers.
-    var homePinning: Set<String> = []
-    /// A Home Screen pin open full screen, without its chat.
-    var homePinOpen: HomePinAsk?
-    /// Where the widget reads the pins: the App Group's, nil without one.
-    @ObservationIgnored var homeStore: HomePinStore? = HomePinStore.shared()
-    /// What the widget's file holds, so it is written only when the pins change.
-    @ObservationIgnored var homeWritten: [HomePin]?
     /// Timers being cancelled, by ID, until the server answers.
     var cancellingTimers: Set<String> = []
     var inspection: Inspection?
@@ -852,13 +755,6 @@ final class AppModel {
         }
         projectAll()
         prerenderRecent()
-        homeWritten = homeStore?.read()?.pins
-    }
-
-    /// Keeps what a `people` or `shares` reply said, as their events would.
-    func adoptSharing(people: People? = nil, shares: WireShares? = nil) {
-        if let people, people != self.people { self.people = people }
-        if let shares, shares != self.shares { self.shares = shares }
     }
 
     // MARK: Projections
@@ -1130,7 +1026,6 @@ final class AppModel {
         markSends = [:]
         UserDefaults.standard.removeObject(forKey: Self.markSendsKey)
         mediaGrants = [:]
-        takeHome(.null)
         takeWorkers(.null)
         knownWorkerNames = [:]
         workerLinks = [:]
@@ -1245,22 +1140,6 @@ final class AppModel {
             UserDefaults.standard.removeObject(forKey: Self.workersKey)
         } else {
             UserDefaults.standard.set(try? JSONEncoder().encode(listed), forKey: Self.workersKey)
-        }
-    }
-
-    /// Gives a worker the owner's icon, a built-in one or one emoji, or its default with nil.
-    /// Nil once the coordinator took it, else what to show.
-    func setWorkerIcon(_ worker: String, icon: String?) async -> String? {
-        if let icon, !VendettaKit.workerIconValid(icon: icon) { return "Pick one of the icons or a single emoji." }
-        let id = UUID().uuidString
-        switch await request(["type": "workers", "action": "set_icon", "args": ["id": .string(worker), "icon": icon.map(JSON.string) ?? .null]], id: id) {
-        case .done:
-            refusals[id] = nil
-            return nil
-        case .failed(let message), .uncertain(let message):
-            let refusal = refusals.removeValue(forKey: id)
-            if refusal == .coordinatorUnreachable { return "The coordinator can't be reached, so icons can't change until it is back." }
-            return message
         }
     }
 
@@ -1500,10 +1379,6 @@ final class AppModel {
             }
             logos.list(harnesses)
         }
-        // A snapshot holds the whole list, absent when none; each `home` event replaces it.
-        if let latest = events.last(where: { ["snapshot", "home"].contains($0["type"].string ?? "") }) {
-            takeHome(latest["type"] == "snapshot" ? latest["home"] : latest["pins"])
-        }
         if let latest = events.last(where: { ["snapshot", "welcome", "workers"].contains($0["type"].string ?? "") }) {
             // An empty list keeps the links and names known, as the session's endpoints do.
             let listed = Session.workers(latest["workers"])
@@ -1647,7 +1522,6 @@ final class AppModel {
                 Task { await refreshProjectFiles() }
                 reopenUiPages()
                 rewatchPages()
-                Task { [weak self] in await self?.refreshSharing() }
                 // The server's config may have changed: options read before are read again.
                 if launchOptions != nil { Task { await refreshLaunchOptions() } }
             case .resynced:
@@ -1658,26 +1532,9 @@ final class AppModel {
                 // Its chat is gone: never left open with a composer that would send elsewhere.
                 if wide, selection == .topic(topic) { selection = nil }
                 path.removeAll { $0 == .topic(topic) }
-                // A share this device left says so itself.
                 // One notice for a project's chats going together.
                 let text = "\(by) no longer shares \(project) with you"
-                if leftShares.isEmpty && toast?.text != text { toast = Toast(text: text, isWarning: true) }
-            case .people(let people): adoptSharing(people: people)
-            case .peopleOverview(let value): adoptOverview(value)
-            case .shares(let shares): adoptSharing(shares: shares)
-            case .jobs(let jobs):
-                // Sandbox projects are reread as a job to make, remove, or recreate one starts and ends,
-                // so home shows a new one building, then ready.
-                let changed = jobs.changedProjects(since: self.jobs)
-                let hostsChanged = jobs.hostJobsChanged(since: self.jobs)
-                self.jobs = jobs
-                for person in changed { Task { await refreshSandboxProjects(person: person) } }
-                if hostsChanged && fleetHostsRead { Task { await refreshFleetHosts() } }
-            case .sandboxesChanged:
-                // Each list shown is read again: a recreated sandbox reads running once it does.
-                for person in sandboxProjects.keys {
-                    Task { await refreshSandboxProjects(person: person.isEmpty ? nil : person) }
-                }
+                if toast?.text != text { toast = Toast(text: text, isWarning: true) }
             case .projectsChanged:
                 // Only once read: a screen that offers projects reads them when it opens.
                 if projectsLoaded { Task { await refreshProjects() } }

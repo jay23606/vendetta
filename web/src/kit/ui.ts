@@ -24,7 +24,6 @@ export interface UiContribution {
   /** `nav`: a page's letter, the worker's, the same in every client. */
   letter?: string;
   home?: boolean;
-  modes?: string[];
   order?: number;
   when?: { live?: boolean };
   /** `people`: its page drawn in each person's card rather than a row opening it. */
@@ -213,7 +212,6 @@ export function parseContributions(value: unknown): UiContribution[] {
       ...(typeof c.letter === "string" && /^[a-z]$/.test(c.letter) ? { letter: c.letter } : {}),
       ...(c.home === true ? { home: true } : {}),
       ...(c.inline === true ? { inline: true } : {}),
-      ...(Array.isArray(c.modes) ? { modes: strings(c.modes) } : {}),
       ...(typeof c.order === "number" ? { order: c.order } : {}),
       ...(c.when && typeof c.when === "object" ? { when: { ...(typeof obj(c.when).live === "boolean" ? { live: obj(c.when).live as boolean } : {}) } } : {}),
     });
@@ -228,17 +226,16 @@ function statusOf(value: unknown): { status?: UiStatus } {
   return { status: { text: s.text, ...(typeof s.tone === "string" && s.tone ? { tone: s.tone } : {}) } };
 }
 
-/** A slot's contributions shown in this mode, by `order`, then id. */
-export function slotted(list: readonly UiContribution[], slot: string, simple: boolean): UiContribution[] {
-  const mode = simple ? "simple" : "advanced";
+/** A slot's contributions, by `order`, then id. */
+export function slotted(list: readonly UiContribution[], slot: string): UiContribution[] {
   return list
-    .filter((c) => c.slot === slot && (!c.modes || c.modes.includes(mode)))
+    .filter((c) => c.slot === slot)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || (a.plugin < b.plugin ? -1 : 1));
 }
 
-/** The `nav` contribution whose page is the desktop's home in this mode: the first with `home`. */
-export function homeOf(list: readonly UiContribution[], simple: boolean): (UiContribution & { on: { page: string } }) | undefined {
-  return slotted(list, "nav", simple).find((c): c is UiContribution & { on: { page: string } } => !!c.home && "page" in c.on);
+/** The `nav` contribution whose page is the desktop's home: the first with `home`. */
+export function homeOf(list: readonly UiContribution[]): (UiContribution & { on: { page: string } }) | undefined {
+  return slotted(list, "nav").find((c): c is UiContribution & { on: { page: string } } => !!c.home && "page" in c.on);
 }
 
 /** A chat-menu contribution's `when` against a chat: `live` narrows to chats whose agent is there or gone. */
@@ -470,12 +467,6 @@ export function askOf(value: unknown): UiAsk | undefined {
     cancel: typeof ask.cancel === "string" && ask.cancel ? ask.cancel : "Cancel",
     choices: unknown ? [] : choices,
   };
-}
-
-/** A page's `provider` node: its root when it is one, else the first it holds. */
-export function providerKey(page: UiPage): string | undefined {
-  if (page.nodes[page.root]?.kind === "provider") return page.root;
-  return Object.keys(page.nodes).find((k) => page.nodes[k]?.kind === "provider");
 }
 
 /** The keys a layout draws, in order, that exist. */

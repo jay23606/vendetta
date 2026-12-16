@@ -475,8 +475,6 @@ pub(crate) fn run(
                 vendetta_people::people::admin::start(server.publisher());
                 // The coordinator this worker joined, if any.
                 crate::worker::credentials::install(server.publisher());
-                vendetta_people::secrets::worker()
-                    .install_synced(std::sync::Arc::new(crate::worker::credentials::Page));
                 adopt_handover();
                 crate::worker::proxies::watch();
                 crate::worker::coordinator::start(
@@ -488,8 +486,8 @@ pub(crate) fn run(
             // [owner] agents_may, confirmed on a card in an agent's chat.
             vendetta_people::secrets::worker()
                 .install_owner_agents(std::sync::Arc::new(crate::control::delegated::Card));
-            // What the admin gives this person, on their Connections.
-            crate::worker::own_ui::start(server.publisher());
+            // Plugins the config turns on and this worker lacks.
+            crate::plugins::install::auto::start();
             vendetta_base::serving();
             // The sharing store, whoever wrote it: `sharing` when it changed.
             vendetta_people::people::sharing::watch(server.publisher());
@@ -570,15 +568,6 @@ pub(crate) fn run(
         vendetta_people::secrets::start(server.owner_alert(), config.tmux_socket())?;
         vendetta_agents::agents::annotations::publish_with(server.publisher());
         vendetta_agents::agents::pictures::publish_with(server.publisher());
-        // The Secrets settings page; a sandbox's agents use their host's.
-        if vendetta_instance::var_os(vendetta_base::settings::sandboxes::INSIDE_ENV).is_none() {
-            let supervision = supervision.clone();
-            let publish = server.publisher();
-            vendetta_people::secrets::start_page(
-                move || supervision.chat_approvers(),
-                move || crate::worker::own_ui::republished(&publish),
-            );
-        }
     }
     let directory = history::directory();
     // The loop wakes with every change in the state folder, many a second

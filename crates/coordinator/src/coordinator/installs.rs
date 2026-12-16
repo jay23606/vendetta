@@ -6,9 +6,9 @@
 //! and later; changed asks get a new entry, which needs one again. Every link
 //! hears the store whole at its welcome and whenever its version rises.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+
 use std::{path::PathBuf, sync::Mutex};
 use vendetta_protocol::rpc::coordinator::{
     FleetInstall, FleetInstallWorker, FleetInstalls, InstallState, PluginsState,
@@ -81,44 +81,6 @@ impl Installs {
         if saved.entries != before {
             self.save(&mut saved);
         }
-    }
-
-    /// The owner pressed Install on entry `id` in the coordinator's own app,
-    /// and the relay worker approved it with `answer`
-    /// (`{install_confirm: {id, plugin, source, commit}}`): recorded only when
-    /// the answer names this entry as the coordinator holds it. Gives what
-    /// the shared layer pins: `(plugin, source, commit)`.
-    pub fn confirm(&self, id: u64, answer: &Value) -> Result<(String, String, String)> {
-        let given = &answer[vendetta_base::settings::edit::INSTALL_CONFIRM];
-        let mut saved = self.saved.lock().unwrap();
-        let entry = saved
-            .entries
-            .iter_mut()
-            .find(|entry| entry.id == id)
-            .context("install_refused: it changed since you saw it: look again")?;
-        ensure!(
-            given["id"].as_u64() == Some(id)
-                && given["plugin"] == entry.plugin.as_str()
-                && given["source"] == entry.source.as_str()
-                && given["commit"] == entry.commit.as_str(),
-            "install_refused: the worker answered for another install than {}",
-            entry.plugin
-        );
-        ensure!(
-            !entry.commit.is_empty(),
-            "install_refused: no worker could read {}",
-            entry.plugin
-        );
-        let pinned = (
-            entry.plugin.clone(),
-            entry.source.clone(),
-            entry.commit.clone(),
-        );
-        if !entry.confirmed {
-            entry.confirmed = true;
-            self.save(&mut saved);
-        }
-        Ok(pinned)
     }
 }
 
@@ -222,25 +184,6 @@ fn prune(entries: &mut Vec<FleetInstall>) {
             .any(|(plugin, id)| *plugin == entry.plugin && *id != entry.id);
         !(replaced && settled(entry))
     });
-}
-
-/// What a confirmation pins for every worker in `coordinator.toml`'s
-/// untargeted `[[shared]]`: the plugin's `source` and `commit`, so each
-/// worker, and any that joins later, installs exactly it. Vendetta's own are
-/// built at each core's commit and pin nothing.
-pub fn pin(path: &std::path::Path, plugin: &str, source: &str, commit: &str) -> Result<Value> {
-    if source != SHIPPED {
-        let set = |key: &str, value: &str| {
-            vendetta_base::settings::edit::write_shared(
-                path,
-                &format!("plugins.{plugin}.{key}"),
-                Some(&toml::Value::String(value.to_owned())),
-            )
-        };
-        set("source", source)?;
-        set("commit", commit)?;
-    }
-    Ok(json!({"notice": format!("Installing {plugin} on every worker that turns it on")}))
 }
 
 #[cfg(test)]
@@ -373,29 +316,5 @@ mod tests {
         assert_eq!(saved.entries.len(), 2);
         assert!(!saved.entries[1].confirmed);
         assert_eq!(saved.entries[1].id, 1);
-    }
-
-    #[test]
-    fn a_confirmation_names_the_entry_as_the_coordinator_holds_it() {
-        let directory = tempfile::tempdir().unwrap();
-        let installs = Installs::open(directory.path().join("installs.json")).unwrap();
-        let asks = ["Runs `./notes` as you"];
-        installs.report(
-            "a",
-            "arch",
-            &PluginsState {
-                installed: vec![],
-                wanted: vec![wanted("c1", &asks, InstallState::NeedsConfirm)],
-            },
-        );
-        let answer = |commit: &str| json!({"install_confirm": {"id": 0, "plugin": "notes", "source": "me/notes", "commit": commit}});
-        assert!(installs.confirm(0, &answer("c2")).is_err());
-        assert!(installs.confirm(7, &answer("c1")).is_err());
-        assert!(!installs.whole().entries[0].confirmed);
-        let pinned = installs.confirm(0, &answer("c1")).unwrap();
-        assert_eq!(pinned, ("notes".into(), "me/notes".into(), "c1".into()));
-        let again = Installs::open(directory.path().join("installs.json")).unwrap();
-        assert!(again.whole().entries[0].confirmed);
-        assert_eq!(again.version(), installs.version());
     }
 }

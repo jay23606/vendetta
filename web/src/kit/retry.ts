@@ -9,11 +9,6 @@ const READS: Record<string, readonly string[]> = {
   agents: ["history", "projects", "options", "project_files", "overview", "info", "commands", "team_choices"],
   schedule: ["list", "history", "preview"],
   task: ["list"],
-  people: ["list", "overview"],
-  sharing: ["sources", "search"],
-  shares: ["list"],
-  projects: ["list"],
-  jobs: ["list"],
   notes: ["people"],
   page: ["open", "load"],
 };

@@ -147,53 +147,10 @@ pub fn mark_fitted(note: &str) -> String {
     crate::marks::fitted(note).to_owned()
 }
 
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = displayNameProblem))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn name_display_problem(name: &str) -> Option<String> {
-    crate::names::display_name_problem(name).map(str::to_owned)
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = instanceNameProblem))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn name_instance_problem(name: &str) -> Option<String> {
-    crate::names::instance_name_problem(name).map(str::to_owned)
-}
-
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = sharedWith))]
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn name_shared_with(names_: Vec<String>) -> Option<String> {
     crate::names::shared_with(&strs(&names_))
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = providerStatusLine))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn provider_status_line(
-    status: &str,
-    account: Option<String>,
-    detail: Option<String>,
-) -> String {
-    crate::providers::status_line(status, account.as_deref(), detail.as_deref())
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = providerButtons))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn provider_buttons(origin: &str, actions: Vec<String>, showing_flow: bool) -> Vec<String> {
-    crate::providers::buttons(origin, &strs(&actions), showing_flow)
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = providerEntryStatus))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn provider_entry_status(status: &str) -> Option<String> {
-    crate::providers::entry_status(status).map(str::to_owned)
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = providerEntryDetail))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn provider_entry_detail(status: &str, detail: Option<String>) -> Option<String> {
-    crate::providers::entry_detail(status, detail.as_deref()).map(str::to_owned)
 }
 
 /// An alert sound's name as settings show it; `sound` as the wire names it.
@@ -217,53 +174,6 @@ pub fn agent_needs_attention(state: &str) -> bool {
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn origin_title(kind: &str, name: Option<String>) -> String {
     crate::models::origin_title(&crate::models::origin(kind, name))
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = sharingInstanceStatus))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn sharing_instance_status(
-    worker_running: bool,
-    linked: bool,
-    current: bool,
-    state: &str,
-) -> String {
-    crate::sharing::instance_status(worker_running, linked, current, state)
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = sandboxStateLabel))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn sandbox_state_label(state: &str) -> String {
-    crate::sharing::sandbox_project_state_label(state).to_owned()
-}
-
-/// For web; iOS reads it through `ffi::sandbox_origin_label`.
-#[cfg(feature = "wasm")]
-#[wasm_bindgen(js_name = sandboxOriginLabel)]
-pub fn sandbox_origin_label(origin: &str) -> String {
-    crate::sharing::sandbox_origin_label(origin).to_owned()
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = sandboxChangeLabel))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn sandbox_change_label(change: &str) -> String {
-    crate::sharing::sandbox_change_label(change).to_owned()
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = sandboxShownError))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn sandbox_shown_error(
-    state: &str,
-    error: Option<String>,
-    change: Option<String>,
-) -> Option<String> {
-    crate::sharing::sandbox_shown_error(state, error.as_deref(), change.as_deref())
-        .map(str::to_owned)
-}
-
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = sandboxFolderName))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
-pub fn sandbox_folder_name(path: &str) -> String {
-    crate::sharing::folder_name(path).to_owned()
 }
 
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = subtitleTrackTitle))]

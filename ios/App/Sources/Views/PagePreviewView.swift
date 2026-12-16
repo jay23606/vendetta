@@ -167,7 +167,7 @@ struct PagePreviewView: View {
                 .background(Quiet.paper, in: RoundedRectangle(cornerRadius: Quiet.Metrics.insetRadius, style: .continuous))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let icon {
-            ConnectionIcon(icon: icon, size: 40)
+            PreviewIcon(icon: icon, size: 40)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             Color.clear
@@ -316,6 +316,27 @@ struct PreviewGallery: View {
             .navigationTitle("Previews")
             .navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("preview-gallery")
+        }
+    }
+}
+
+/// A plugin icon's small picture, else its symbol, in the row mark's circle.
+private struct PreviewIcon: View {
+    var icon: UiIcon
+    var size: CGFloat
+
+    var body: some View {
+        if let data = icon.pngData, let image = UIImage(data: data) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .padding(size * 0.2)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Quiet.paper2))
+                .clipShape(Circle())
+                .accessibilityHidden(true)
+        } else {
+            RowMark(state: nil, symbol: icon.drawn.systemName, size: size)
         }
     }
 }

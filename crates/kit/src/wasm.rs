@@ -1,7 +1,7 @@
 //! The web client's bindings (`web/src/kit/rust.ts` loads them), where a core
 //! function cannot be exported as it is. Structured results go out as JSON
 //! text; offsets into text count UTF-16 units, as JavaScript strings do.
-use crate::exports::{cue_edit, name_of, strs, wire_name};
+use crate::exports::{cue_edit, name_of, wire_name};
 use crate::{commands, markdown, mentions};
 use std::fmt::Write;
 use wasm_bindgen::prelude::*;
@@ -11,8 +11,7 @@ use wasm_bindgen::prelude::*;
 pub fn kit_constants() -> String {
     use crate::constants::*;
     serde_json::json!({
-        "changedMessage": CHANGED_MESSAGE, "trustNote": TRUST_NOTE, "shareSummary": SHARE_SUMMARY,
-        "onlySandboxes": ONLY_SANDBOXES, "noReply": NO_REPLY, "updateNote": UPDATE_NOTE,
+        "changedMessage": CHANGED_MESSAGE, "trustNote": TRUST_NOTE, "noReply": NO_REPLY,
         "voiceSeconds": VOICE_SECONDS, "chats": CHATS,
     })
     .to_string()
@@ -254,94 +253,6 @@ pub fn video_frame_play_start(time: f64, duration: f64, duration_ms: Option<f64>
     marks::frames::play_start(time, duration, duration_ms.map(|ms| ms as i64), fps)
 }
 
-// MARK: Names, sharing, and providers.
-
-use crate::providers;
-
-/// `[kind, code, url, label, placeholder, help_url]`, empty strings for none.
-#[wasm_bindgen(js_name = providerFlow)]
-pub fn provider_flow(
-    kind: &str,
-    code: Option<String>,
-    url: Option<String>,
-    label: Option<String>,
-    placeholder: Option<String>,
-    help_url: Option<String>,
-) -> Vec<String> {
-    let flow = providers::flow(&providers::FlowIn {
-        kind,
-        code: code.as_deref(),
-        url: url.as_deref(),
-        expires_ms: None,
-        label: label.as_deref(),
-        placeholder: placeholder.as_deref(),
-        help_url: help_url.as_deref(),
-    });
-    let row = |kind: &str, code: &str, url: &str, label: &str, placeholder: &str, help: &str| {
-        [kind, code, url, label, placeholder, help]
-            .map(str::to_owned)
-            .to_vec()
-    };
-    match flow {
-        providers::Flow::DeviceCode { code, url, .. } => {
-            row("device_code", &code, &url, "", "", "")
-        }
-        providers::Flow::OpenUrl { url, .. } => row("open_url", "", &url, "", "", ""),
-        providers::Flow::Secret {
-            label,
-            placeholder,
-            help_url,
-        } => row(
-            "secret",
-            "",
-            "",
-            &label,
-            placeholder.as_deref().unwrap_or_default(),
-            help_url.as_deref().unwrap_or_default(),
-        ),
-        providers::Flow::Unknown => row("unknown", "", "", "", "", ""),
-    }
-}
-
-#[wasm_bindgen(js_name = providerExpiry)]
-pub fn provider_expiry(expires_ms: Option<f64>, now_ms: f64) -> Option<String> {
-    providers::expiry(expires_ms.map(|ms| ms as i64), now_ms)
-}
-
-/// For each row, the index of its group (`-1` when the query leaves it out);
-/// groups in the order they first appear. Subtitles and details empty for none.
-#[wasm_bindgen(js_name = providerEntryGroups)]
-pub fn provider_entry_groups(
-    titles: Vec<String>,
-    subtitles: Vec<String>,
-    details: Vec<String>,
-    query: &str,
-) -> Vec<i32> {
-    let rows: Vec<providers::EntryIn> = titles
-        .iter()
-        .zip(&subtitles)
-        .zip(&details)
-        .map(|((title, subtitle), detail)| providers::EntryIn {
-            title,
-            subtitle: (!subtitle.is_empty()).then_some(subtitle.as_str()),
-            detail: (!detail.is_empty()).then_some(detail.as_str()),
-            status: "",
-            actions: &[],
-            everyone: false,
-        })
-        .collect();
-    let mut group = vec![-1; rows.len()];
-    for (index, (_, members)) in providers::entry_groups(&rows, query)
-        .into_iter()
-        .enumerate()
-    {
-        for row in members {
-            group[row] = index as i32;
-        }
-    }
-    group
-}
-
 #[wasm_bindgen(js_name = timerClock)]
 pub fn timer_clock(seconds: f64) -> String {
     crate::models::timer_clock(seconds as i64)
@@ -382,32 +293,6 @@ pub fn message_live_alert(
 pub fn origin_label(kind: &str, name: Option<String>) -> Vec<String> {
     let label = crate::models::origin_label(&crate::models::origin(kind, name));
     std::iter::once(label.lead).chain(label.name).collect()
-}
-
-/// Each step's words then status, flattened: `[title, status, title, status, …]`.
-#[wasm_bindgen(js_name = sharingJobSteps)]
-pub fn sharing_job_steps(
-    steps: Vec<String>,
-    labels: Vec<String>,
-    step: Option<String>,
-    state: &str,
-) -> Vec<String> {
-    let (steps, labels) = (strs(&steps), strs(&labels));
-    crate::sharing::job_steps(&steps, step.as_deref(), state)
-        .into_iter()
-        .enumerate()
-        .flat_map(|(index, status)| {
-            [
-                crate::sharing::step_label(&steps, &labels, index).to_owned(),
-                status.name().to_owned(),
-            ]
-        })
-        .collect()
-}
-
-#[wasm_bindgen(js_name = sharingPlainJobFailure)]
-pub fn sharing_plain_job_failure(kind: &str, error: &str) -> String {
-    crate::sharing::plain_job_failure(kind, error).to_owned()
 }
 
 #[wasm_bindgen(js_name = wordsTokens)]
@@ -640,30 +525,6 @@ pub fn tree_live_and_ended(rows: Vec<u32>, alive: Vec<u8>) -> String {
         .collect();
     let (live, ended) = crate::tree::live_and_ended(&rows_read(&rows), &topics, &[]);
     serde_json::json!({"live": rows_json(&live), "ended": rows_json(&ended)}).to_string()
-}
-
-/// Simple mode's chats of a section, `{chats, shown}`: each once, newest
-/// first, and which show before "Show N more".
-#[wasm_bindgen(js_name = treeSimple)]
-pub fn tree_simple(
-    rows: Vec<u32>,
-    activity: Vec<f64>,
-    states: Vec<String>,
-    expanded: bool,
-) -> String {
-    let topics: Vec<crate::tree::TreeTopic> = activity
-        .iter()
-        .zip(&states)
-        .map(|(activity, state)| topic(crate::models::AgentState::parse(state), *activity as i64))
-        .collect();
-    let chats = crate::tree::simple_chats(&rows_read(&rows), &topics);
-    let shown_states: Vec<crate::models::AgentState> =
-        chats.iter().map(|c| topics[*c].state).collect();
-    serde_json::json!({
-        "chats": chats,
-        "shown": crate::tree::simple_shown(&shown_states, expanded, crate::tree::SIMPLE_LIMIT),
-    })
-    .to_string()
 }
 
 /// What a page's viewer shows of the agent's replies: `[{skip, format,

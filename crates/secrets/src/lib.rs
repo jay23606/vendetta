@@ -13,7 +13,6 @@ pub mod exec;
 mod github_app;
 pub mod methods;
 mod origin;
-pub mod page;
 pub mod policy;
 pub mod requests;
 pub mod sealed;
@@ -154,7 +153,6 @@ pub type Publish = Box<dyn Fn(&Event) + Send + Sync>;
 pub type Alert = Arc<dyn Fn(&str, &str) + Send + Sync>;
 pub type Notify = Box<dyn Fn(&str, &str) + Send + Sync>;
 pub type ReadConfig = Box<dyn Fn() -> Result<policy::FromConfig> + Send + Sync>;
-pub type ConfigPath = Box<dyn Fn() -> std::path::PathBuf + Send + Sync>;
 
 pub struct Secrets {
     store: Mutex<Option<Store>>,
@@ -162,8 +160,6 @@ pub struct Secrets {
     requests: Requests,
     providers: Box<dyn Providers>,
     config: ReadConfig,
-    /// The config file the worker runs with, which the page's switches edit.
-    config_path: ConfigPath,
     publish: Mutex<Option<Publish>>,
     alert: Mutex<Option<Alert>>,
     /// The pending config hash the owner was last alerted of.
@@ -175,30 +171,7 @@ pub struct Secrets {
     notify: Mutex<Option<Notify>>,
     /// Held while a decision is made.
     deciding: Mutex<()>,
-    /// The credentials synced through this worker's coordinator, for the page.
-    synced: Mutex<Option<Arc<dyn Synced>>>,
     owner_agents: Mutex<Option<Arc<dyn OwnerAgents>>>,
-}
-
-/// A synced credential as the page shows it (docs/dev/plugin-ui-secrets.md, `synced`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SyncedRow {
-    pub name: String,
-    pub version: u64,
-    /// How many workers hold it.
-    pub holders: usize,
-    /// Whether this worker holds it, and so may give it.
-    pub here: bool,
-    /// Enrolled workers that do not, as `(id, name)`: each waits for the owner.
-    pub pending: Vec<(String, String)>,
-}
-
-/// What the worker gives the page of its synced credentials: `None` from a
-/// worker that has joined no coordinator.
-pub trait Synced: Send + Sync {
-    fn list(&self) -> Option<Vec<SyncedRow>>;
-    /// The owner gives worker `worker` (an id) credential `name`.
-    fn approve(&self, name: &str, worker: &str) -> Result<()>;
 }
 
 /// What waits for a confirmation: its hash, and the card's lines as
@@ -300,34 +273,21 @@ pub(crate) struct Asked {
 }
 
 impl Secrets {
-    pub fn new(
-        dir: std::path::PathBuf,
-        providers: Box<dyn Providers>,
-        config: ReadConfig,
-        config_path: ConfigPath,
-    ) -> Self {
+    pub fn new(dir: std::path::PathBuf, providers: Box<dyn Providers>, config: ReadConfig) -> Self {
         Self {
             store: Mutex::new(None),
             dir,
             requests: Requests::default(),
             providers,
             config,
-            config_path,
             publish: Mutex::new(None),
             alert: Mutex::new(None),
             alerted: Mutex::new(None),
             coordinator: Mutex::new(None),
             notify: Mutex::new(None),
             deciding: Mutex::new(()),
-            synced: Mutex::new(None),
             owner_agents: Mutex::new(None),
         }
-    }
-
-    /// Where secrets events go: the worker's control server.
-    /// The worker's synced credentials, for the page.
-    pub fn install_synced(&self, synced: Arc<dyn Synced>) {
-        *self.synced.lock().unwrap() = Some(synced);
     }
 
     /// The worker's `[owner] agents_may`, for its confirmation card.
@@ -341,10 +301,7 @@ impl Secrets {
         })
     }
 
-    pub(crate) fn synced(&self) -> Option<Arc<dyn Synced>> {
-        self.synced.lock().unwrap().clone()
-    }
-
+    /// Where secrets events go: the worker's control server.
     pub fn install(&self, publish: Publish) {
         *self.publish.lock().unwrap() = Some(publish);
     }
@@ -419,7 +376,6 @@ impl Secrets {
     }
 
     fn changed(&self, changed: &[Changed]) {
-        page::touch(changed);
         if let Some(publish) = self.publish.lock().unwrap().as_ref() {
             publish(&Event::Secrets {
                 changed: changed.to_vec(),

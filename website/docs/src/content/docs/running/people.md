@@ -1,7 +1,7 @@
 ---
 title: "People"
 description: "A person is a Vendetta of their own on this host: their own worker, Master, schedules, address, and paired devices, running under your account."
-lastUpdated: 2026-12-14
+lastUpdated: 2026-12-16
 lead: false
 ---
 
@@ -236,5 +236,3 @@ lost device at once: `vendetta app devices`, then `vendetta app revoke ID`.
 People see each other's names only; yours is `[instances] display_name` in your config, your login name by default. You also see each person's projects and their state,
 and can start, stop, fetch, recreate, and remove them, and make new ones in their folder:
 their Vendetta does it. You never see their chats unless they share one.
-
-The chooser's People (`U`) lists people and what they have; **a** on a row lists what you can do there, as the app: add a person, connect a device, update, their own Master, rename, remove, share a project or stop sharing it, leave one shared with you, and Sharing's switches, Claude login, skills, MCP servers, and passwords. **?** lists its keys.

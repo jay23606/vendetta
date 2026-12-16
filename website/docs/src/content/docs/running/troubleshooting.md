@@ -140,7 +140,7 @@ A keyboard extension such as Vimium takes the keys first. Exclude the web client
 
 ### The apps open on the chat list, with no overview
 
-`[plugins.dashboard]` is off, or the device is in [Simple](/using/simple-advanced/).
+`[plugins.dashboard]` is off.
 
 ## Notifications
 

@@ -1,5 +1,4 @@
 import VendettaKit
-import HomePins
 import ShareQueue
 import SwiftUI
 
@@ -37,7 +36,6 @@ struct RootView: View {
             .fullScreenCover(item: newAgentAsk) { ask in NewChatScreen(project: ask.project, draft: ask.draft).environment(model) }
             .sheet(item: forwardAsk) { ask in ForwardSheet(draft: ask.draft).environment(model) }
             .fullScreenCover(item: pageViewAsk) { view in AppPageScreen(view: view).environment(model) }
-            .fullScreenCover(item: homePinOpen) { ask in HomePinScreen(page: ask.page).environment(model) }
             .fullScreenCover(isPresented: $previewGallery) { PreviewGallery().environment(model) }
             .fullScreenCover(isPresented: commandOn) {
                 if let command = model.command { CommandScreen(command: command).environment(model) }
@@ -108,9 +106,6 @@ struct RootView: View {
                     } else {
                         model.startVoiceMode(topic: model.listing.tree().master?.id)
                     }
-                } else if let page = HomePinLink.page(url) {
-                    // vendetta://pin/PAGE, as the Home Screen widget opens it: the page alone.
-                    model.openHomePin(page)
                 } else if url.scheme == "vendetta", ["view", "preview"].contains(url.host() ?? ""),
                           let page = url.pathComponents.dropFirst().first {
                     // vendetta://view/PAGE[/TOPIC] opens a pages-folder page with its chat, as a
@@ -240,55 +235,14 @@ struct RouteDestination: View {
         switch route {
         case .topic(let topic): ChatView(topic: topic).id(topic)
         case .project(let project): ProjectView(project: project)
-        case .tasks: TasksView().modifier(AdvancedNote())
-        case .task(let id): TasksView(open: id).modifier(AdvancedNote())
-        case .projectTasks(let project): TasksView(project: project).modifier(AdvancedNote())
-        case .schedules: SchedulesView().modifier(AdvancedNote())
-        case .projectSchedules(let project): SchedulesView(project: project).modifier(AdvancedNote())
-        case .schedule(let id): ScheduleDetailView(id: id).modifier(AdvancedNote())
+        case .tasks: TasksView()
+        case .task(let id): TasksView(open: id)
+        case .projectTasks(let project): TasksView(project: project)
+        case .schedules: SchedulesView()
+        case .projectSchedules(let project): SchedulesView(project: project)
+        case .schedule(let id): ScheduleDetailView(id: id)
         case .settings: SettingsView()
-        case .people: PeopleView()
-        case .person(let name): PersonView(name: name)
-        case .everyone: EveryoneView()
-        case .projectSharing(let owner, let name): ProjectSharingView(owner: owner, name: name)
-        case .connections: ConnectionsView()
-        case .hosts: HostsView()
-        case .workers: WorkersView()
-        case .madeHost(let at, let name): MadeHostView(at: at, name: name)
-        case .homePins: HomePinsView()
-        case .providerItems(let plugin, let page, let node): ProviderItemsScreen(plugin: plugin, page: page, node: node)
         case .plugin(let plugin, let page): PluginPageScreen(plugin: plugin, page: page)
-        }
-    }
-}
-
-/// A screen Simple mode leaves out, reached by a link or a notification
-/// anyway: it opens as usual, under a note saying so with the switch.
-struct AdvancedNote: ViewModifier {
-    @Environment(AppModel.self) private var model
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            if model.simple {
-                HStack(spacing: 10) {
-                    Image(systemName: "slider.horizontal.3").foregroundStyle(Quiet.ink2)
-                    Text("This is in Advanced mode.")
-                        .font(Quiet.Fonts.rowSecondary)
-                        .foregroundStyle(Quiet.ink)
-                    Spacer(minLength: 4)
-                    Button("Switch to Advanced") {
-                        Haptics.select()
-                        withAnimation(.quietMotion) { model.simple = false }
-                    }
-                    .font(Quiet.Fonts.rowSecondary.weight(.semibold))
-                    .accessibilityIdentifier("advanced-note-switch")
-                }
-                .padding(.horizontal, Quiet.Metrics.gutter)
-                .padding(.vertical, 10)
-                .background(Quiet.paper2)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("advanced-note")
-            }
         }
     }
 }
@@ -315,10 +269,6 @@ extension RootView {
 
     var forwardAsk: Binding<ForwardAsk?> {
         Binding(get: { model.forwardAsk }, set: { model.forwardAsk = $0 })
-    }
-
-    var homePinOpen: Binding<HomePinAsk?> {
-        Binding(get: { model.homePinOpen }, set: { model.homePinOpen = $0 })
     }
 
     var pageViewAsk: Binding<PageView?> {

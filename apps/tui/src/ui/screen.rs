@@ -22,11 +22,6 @@ pub(crate) enum Keyed {
     Close,
     /// The chooser exits.
     Quit,
-    /// The screen closes and a plugin's page opens.
-    Page {
-        plugin: String,
-        page: String,
-    },
 }
 
 pub(crate) trait Screen {
@@ -51,11 +46,10 @@ impl App {
     }
 
     /// The screens drawn in place of the tree, in the order they take keys.
-    fn full_screens(&self) -> [Option<&dyn Screen>; 3] {
+    fn full_screens(&self) -> [Option<&dyn Screen>; 2] {
         [
             self.tasks_screen.as_ref().map(|s| s as &dyn Screen),
             self.schedule_manager.as_ref().map(|s| s as &dyn Screen),
-            self.people_screen.as_ref().map(|s| s as &dyn Screen),
         ]
     }
 
@@ -86,9 +80,6 @@ impl App {
             self.tasks_screen
                 .as_mut()
                 .map(|screen| screen as &mut dyn Screen),
-            self.people_screen
-                .as_mut()
-                .map(|screen| screen as &mut dyn Screen),
         ];
         for screen in screens.into_iter().flatten() {
             screen.poll();
@@ -115,7 +106,6 @@ impl App {
             project_dialog,
             tasks_screen,
             schedule_manager,
-            people_screen,
             config,
             hub,
             schedules,
@@ -134,8 +124,6 @@ impl App {
         } else if let Some(screen) = tasks_screen {
             screen
         } else if let Some(screen) = schedule_manager {
-            screen
-        } else if let Some(screen) = people_screen {
             screen
         } else {
             return None;
@@ -159,9 +147,8 @@ impl App {
             && self.team_dialog.take().is_none()
             && self.project_dialog.take().is_none()
             && self.tasks_screen.take().is_none()
-            && self.schedule_manager.take().is_none()
         {
-            self.people_screen = None;
+            self.schedule_manager = None;
         }
     }
 }

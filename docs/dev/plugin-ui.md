@@ -9,8 +9,8 @@ pieces. No plugin code, HTML, or script reaches a device.
   with any slot, kind, or field change.
 - More: [what a click does](plugin-ui-on.md), [client state and data flow](plugin-ui-flow.md),
   [iOS, web, and the chooser](plugin-ui-clients.md), [providers](plugin-ui-providers.md),
-  [settings](plugin-ui-settings.md), [diffs](plugin-ui-diffs.md),
-  [figures](plugin-ui-resources.md#figure-elements), [MCP gateway](plugin-ui-tools.md).
+  [diffs](plugin-ui-diffs.md),
+  [figures](plugin-ui-resources.md#figure-elements).
 
 ## Slots
 
@@ -20,10 +20,9 @@ An app skips a contribution for a slot it doesn't know.
 |---|---|---|
 | `nav` | Web sidebar, iOS tab bar or sidebar, chooser tabs | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; messaging adds `conversation_key` |
-| `connections`, `new_project`, `people` | [providers](plugin-ui-providers.md) | as there |
-| `settings` | [Settings](plugin-ui-settings.md) | none |
+| `connections`, `new_project`, `people` | [providers](plugin-ui-providers.md) (CLI only) | as there |
 
-Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, modes?, order?, when?, on}`.
+Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, order?, when?, on}`.
 
 - `icon {symbol}`: a provider symbol or `grid`, `plus`, `team`, `list`, `bell`, `check`,
   `image`, `table`, `form`, `chart`, `cards`, `calendar`, `columns`, `utensils`,
@@ -34,7 +33,7 @@ Contribution: `{id, slot, label, icon?, badge?, status?, key?, home?, modes?, or
   add a dot. With `status`, `badge` is left out of the total.
 - `key` (`nav`): the wanted letter. The worker assigns `letter` (`src/plugins/page_letters.rs`),
   never one the web binds (`ui_page_keys`).
-- `modes` default both; `order` then id; `when {live?}` (`chat_menu`) narrows chats.
+- `order` then id; `when {live?}` (`chat_menu`) narrows chats.
 
 ## Pages
 

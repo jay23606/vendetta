@@ -85,9 +85,6 @@ function sampleState(): chat.ChatState {
     messages: [msg("1", undefined, "root msg"), msg("2", "t1", "chat one"), msg("3", "t2", "chat two")],
     root_read: "0",
   });
-  [state] = chat.apply(state, { type: "people", people: [{ name: "alice", trusted: true }] });
-  [state] = chat.apply(state, { type: "shares", given: [], received: [] });
-  [state] = chat.apply(state, { type: "jobs", jobs: [] });
   return state;
 }
 
@@ -106,12 +103,12 @@ describe("split chat persistence", () => {
     clearOps();
   });
 
-  it("stores meta, lists, and each chat under its own key and restores them", async () => {
+  it("stores meta and each chat under its own key and restores them", async () => {
     const p = createPersistence(store);
     const state = sampleState();
     await p.save(state);
 
-    expect([...kv().keys()].sort()).toEqual(["chat:", "chat:t1", "chat:t2", "jobs", "meta", "people", "shares"]);
+    expect([...kv().keys()].sort()).toEqual(["chat:", "chat:t1", "chat:t2", "meta"]);
     expect(kv().has("chat")).toBe(false);
 
     const restored = await createPersistence(store).load();
@@ -120,7 +117,7 @@ describe("split chat persistence", () => {
 
   it("does not rewrite unchanged chats or metadata on subsequent flushes", async () => {
     const p = createPersistence(store);
-    let state = sampleState();
+    const state = sampleState();
     await p.save(state);
     clearOps();
 
@@ -128,12 +125,6 @@ describe("split chat persistence", () => {
     await p.save(state);
     expect(writeOps).toHaveLength(0);
     expect(deleteOps).toHaveLength(0);
-
-    // Updating only people writes only the people key.
-    [state] = chat.apply(state, { type: "people", people: [{ name: "bob", trusted: false }] });
-    await p.save(state);
-    expect(writtenKeys()).toEqual(["people"]);
-    expect(deletedKeys()).toEqual([]);
   });
 
   it("writes only the touched chat's key when a change touches one chat", async () => {
@@ -162,20 +153,18 @@ describe("split chat persistence", () => {
     expect(writeOps).toHaveLength(0);
   });
 
-  it("deletes keys of removed chats and cleared lists", async () => {
+  it("deletes keys of removed chats", async () => {
     const p = createPersistence(store);
     let state = sampleState();
     await p.save(state);
     clearOps();
 
     [state] = chat.apply(state, { type: "topic_deleted", seq: 6, topic: "t2" });
-    state = chat.withLists(state, { jobs: undefined });
     await p.save(state);
 
     expect(writtenKeys()).toEqual(["meta"]);
-    expect(deletedKeys().sort()).toEqual(["chat:t2", "jobs"]);
+    expect(deletedKeys().sort()).toEqual(["chat:t2"]);
     expect(kv().has("chat:t2")).toBe(false);
-    expect(kv().has("jobs")).toBe(false);
     expect(await createPersistence(store).load()).toEqual(state);
   });
 

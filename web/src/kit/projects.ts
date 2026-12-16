@@ -1,10 +1,9 @@
 // Per-project agent state counts, home order, and vendetta.toml status.
-import { type ChatState, type Tree, type TreeSection, tree as chatTree, unread, withSandboxes } from "./chatState";
+import { type ChatState, type Tree, type TreeSection, tree as chatTree, unread } from "./chatState";
 import type { AgentState } from "./models";
 import * as kit from "./rust";
 import { type ProjectFile, fileView } from "./projectFiles";
 import { type HistoryEntry, entryProject } from "./support";
-import type * as Wire from "./wire";
 
 /** The states a project row counts, in the order it shows them: what needs the owner first. */
 export const COUNTED_STATES = ["approval", "question", "running", "starting", "team_working", "limited", "idle", "unknown"] as const satisfies readonly AgentState[];
@@ -76,11 +75,10 @@ export function projectSummaries(state: ChatState, tree: Tree, history: readonly
 
 /**
  * Every project home lists, in the server's order (docs/app-protocol.md, Chat
- * list), each section with every chat it has, exited ones included, and a
- * sandbox project with no chats with how its sandbox is.
+ * list), each section with every chat it has, exited ones included.
  */
-export function homeTree(state: ChatState, sandboxes: readonly Wire.SandboxProject[]): Tree {
-  return withSandboxes(chatTree(state, "", true), state, sandboxes);
+export function homeTree(state: ChatState): Tree {
+  return chatTree(state, "", true);
 }
 
 /** Whether a name holds the query, any case; an empty query holds every name. */

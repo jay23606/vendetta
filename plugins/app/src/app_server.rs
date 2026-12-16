@@ -90,7 +90,7 @@ pub(crate) struct Options {
     pub has_master: bool,
     /// How long a connection may send nothing, not even a pong: `IDLE`.
     pub idle: Duration,
-    /// Follow the worker's people, sharing, plugin pages, and harnesses: off
+    /// Follow the worker's people, shares, plugin pages, and harnesses: off
     /// for unit tests' stand-in workers, which record every call.
     pub watch_worker: bool,
 }
@@ -320,7 +320,7 @@ pub(crate) fn start(
     let _ = SERVED.set(shared.clone());
     start_hub(&shared, options.voice_calls.clone())?;
     if options.watch_worker {
-        sharing::watch(shared.clone())?;
+        people::watch(shared.clone())?;
         ui::watch(shared.clone())?;
         watch_harnesses(shared.clone())?;
     }
@@ -354,11 +354,11 @@ mod handle;
 mod harnesses;
 mod notes;
 mod page_state;
+mod people;
 mod projections;
 mod schedule;
 mod serve;
 mod session;
-mod sharing;
 mod starting;
 #[cfg(test)]
 mod tests;

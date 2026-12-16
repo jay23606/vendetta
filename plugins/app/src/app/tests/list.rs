@@ -191,7 +191,7 @@ fn a_batch_keeps_the_last_list_in_the_first_ones_place() {
         json!({"type": "pinned", "seq": 3, "agents": ["t1"], "projects": []}),
         json!({"type": "list", "seq": 4, "sections": [{"id": "g", "title": "a",
             "rows": [{"topic": "t1", "depth": 0, "band": "pinned"}]}]}),
-        json!({"type": "home", "seq": 5, "pins": []}),
+        json!({"type": "projects", "seq": 5}),
     ]
     .iter()
     .map(|event| Arc::new(event.to_string()))
@@ -203,7 +203,7 @@ fn a_batch_keeps_the_last_list_in_the_first_ones_place() {
                 "rows": [{"topic": "t1", "depth": 0, "band": "pinned"}]}]},
             {"type": "topic", "seq": 2, "topic": {"id": "t1", "state": "running"}},
             {"type": "pinned", "seq": 3, "agents": ["t1"], "projects": []},
-            {"type": "home", "seq": 5, "pins": []},
+            {"type": "projects", "seq": 5},
         ]})
     );
 }

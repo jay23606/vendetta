@@ -86,8 +86,5 @@ final class StartTests: XCTestCase {
         XCTAssertEqual(
             ChatAction.menu(for: failed, interrupt: false, open: true),
             [[.open], [.pin, .mute, .keep, .ephemeral, .terminal, .rename, .picture, .managers, .retry, .delete]])
-        // Simple mode keeps Delete too.
-        XCTAssertTrue(ChatAction.menu(for: starting, interrupt: false, simple: true).joined().contains(.delete))
-        XCTAssertFalse(ChatAction.menu(for: starting, interrupt: false, simple: true).joined().contains(.stop))
     }
 }

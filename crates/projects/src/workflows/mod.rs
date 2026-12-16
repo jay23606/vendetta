@@ -7,9 +7,8 @@ pub mod cli;
 pub mod host;
 pub mod launch;
 pub mod manifest;
-pub mod page;
 pub mod resolve;
 pub mod store;
 
 pub use resolve::configure;
-use vendetta_base::settings::workflows::{Configured, MAX_ADD, check};
+use vendetta_base::settings::workflows::{Configured, check};

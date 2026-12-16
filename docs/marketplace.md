@@ -49,9 +49,6 @@ browser by its web link, and `o` opens its agent's chat.
   shows the app itself, small, with its starting state. An app waiting for your Allow,
   from a source whose apps you review, shows its icon and "Waiting for you" until you
   open it.
-- **Sources**: where apps come from, each with its app count and when it was last
-  fetched, or its error. An added source's row offers **Refresh**, **Review each app** or
-  **Stop reviewing**, and **Remove**.
 
 ## Give an app to an agent
 
@@ -72,8 +69,7 @@ working.
 ## Sources
 
 A source is one public JSON file listing apps. The official one, `vendetta`, ships with
-Vendetta and needs no network. Your own apps are the source `local`. To add another,
-use **Add source** on the Sources tab, or:
+Vendetta and needs no network. Your own apps are the source `local`. To add another:
 
 ```sh
 vendetta apps source add ana https://ana.example/apps/index.json [--review]
@@ -96,12 +92,12 @@ An app's full name is `SOURCE/ID`: `vendetta/gym-log`, `local/meal-plan`, `ana/b
 - Agents use official apps and your own freely.
 - Adding a source is trusting it: agents can use its apps, and their updates, as soon as
   it is added, and they follow those apps' notes.
-- With **Review each app before agents use it** on (in Add source, or later from the
-  source's row), each app waits for your **Allow** on its page, which names the source and
-  the files' hashes. Until then an agent's `use` fails and the agent asks you. When the
-  source changes an allowed app, **Review update** asks again; agents keep the allowed
-  version until you accept. Turning review on keeps the apps in use allowed at their
-  current version; turning it off lets agents use every app as listed.
+- With review on (`--review`, or later `vendetta apps source review NAME on`), each app
+  waits for your **Allow** on its page, which names the source and the files' hashes.
+  Until then an agent's `use` fails and the agent asks you. When the source changes an
+  allowed app, **Review update** asks again; agents keep the allowed version until you
+  accept. Turning review on keeps the apps in use allowed at their current version;
+  turning it off lets agents use every app as listed.
 - Only you add, remove, or change a source; an agent cannot.
 - An app's notes reach the agent as notes from the app, not as your words.
 - Every file is checked against its hash, and the page must pass the same checks as any
@@ -135,9 +131,6 @@ An app is a folder:
 - `state.json`: the state a new copy starts with.
 - `preview_state` in `app.json` (optional): a state file the app's preview shows instead,
   such as a day half logged; new copies still start from `state.json`.
-- `glance` in the state (optional): a short line a Home Screen pin shows under the app's
-  name, such as "Arms + Core · 9/22 sets". The page saves it (list it in `page_keys`), or
-  the agent writes it. The pin's icon is the manifest's `icon`.
 
 Your own apps live in `~/.local/share/vendetta/marketplace/local/`. The gym log in the
 repository's `marketplace/gym-log/` is a complete example.

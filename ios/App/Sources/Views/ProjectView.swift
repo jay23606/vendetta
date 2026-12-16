@@ -10,16 +10,11 @@ struct ProjectView: View {
     @State private var stopping: Topic?
     @State private var resuming: HistoryEntry?
     @State private var newAgent = false
-    @State private var sandboxPanel = false
-    @State private var movingIntoSandbox = false
-    @State private var leaving = false
     @State private var settings = false
     /// Filters the project's agents by name.
     @State private var query = ""
     /// Managers whose teams are folded, as the chat list keeps them.
     @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
-    /// Simple mode shows every ended chat once asked.
-    @State private var allChats = false
 
     var body: some View {
         let listed = model.listing.tree(starting: model.resumingTopics, project: project).sections
@@ -49,9 +44,6 @@ struct ProjectView: View {
                 }
                 .quietListRows()
             }
-            if model.simple {
-                simpleChats()
-            } else {
             ForEach(files) { ProjectFileSection(file: $0) }
                 .listRowBackground(Color.clear)
             Group {
@@ -97,16 +89,15 @@ struct ProjectView: View {
                 }
             }
             .quietListRows()
-            }
-            if topics.isEmpty && (resumable.isEmpty || model.simple) && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            if topics.isEmpty && resumable.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
-            } else if topics.isEmpty && (resumable.isEmpty || model.simple) {
+            } else if topics.isEmpty && resumable.isEmpty {
                 ContentUnavailableView {
                     Label("No Agents", systemImage: "terminal")
                 } description: {
                     Text("Nothing is running in \(project) right now.")
                 } actions: {
-                    if creates { Button("New Agent") { newAgent = true }.buttonStyle(.borderedProminent) }
+                    Button("New Agent") { newAgent = true }.buttonStyle(.borderedProminent)
                 }
                 .listRowBackground(Color.clear)
             }
@@ -138,7 +129,6 @@ struct ProjectView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
             }
-            if !model.simple {
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     Task { await model.setPinned(project: project, !pinned) }
@@ -148,9 +138,8 @@ struct ProjectView: View {
                 .accessibilityLabel(pinned ? "Unpin Project" : "Pin Project")
                 .accessibilityIdentifier("project-pin")
             }
-            }
-            // Its Color, and in Simple mode otherwise only what a sandbox project has: Share and its Sandbox.
-            if colorTarget != nil || offersSharing || model.hasUnread(projects: [project]) {
+            // Its settings or Color, and Mark as Read.
+            if colorTarget != nil || hasRecord || model.hasUnread(projects: [project]) {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
                         if model.hasUnread(projects: [project]) {
@@ -162,32 +151,6 @@ struct ProjectView: View {
                                 .accessibilityIdentifier("project-settings")
                         } else if let target = colorTarget {
                             ProjectColorMenu(project: target.project, person: target.person)
-                        }
-                        if !offersSharing {
-                            EmptyView()
-                        } else if group?.sharedBy != nil {
-                            Button("Leave \(project)…", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                                leaving = true
-                            }
-                            .accessibilityIdentifier("project-leave")
-                        } else if group?.sandbox != nil
-                            || (model.sandboxProjects[""] ?? []).contains(where: { $0.name == project })
-                        {
-                            // One's own sandbox project, made or not, has its Sandbox sheet; once made, Share.
-                            if group?.sandbox != nil
-                                || (model.sandboxProjects[""] ?? []).contains(where: { $0.name == project && $0.state != .absent })
-                            {
-                                Button("Sharing", systemImage: "person.badge.plus") {
-                                    model.push(.projectSharing(owner: nil, name: project))
-                                }
-                                .accessibilityIdentifier("project-share")
-                            }
-                            Button("Sandbox…", systemImage: "shippingbox") { sandboxPanel = true }
-                                .accessibilityIdentifier("project-sandbox")
-                        } else {
-                            // Only sandbox projects can be shared: this one first runs in one.
-                            Button("Run in a Sandbox…", systemImage: "shippingbox") { movingIntoSandbox = true }
-                                .accessibilityIdentifier("project-run-in-sandbox")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -205,19 +168,9 @@ struct ProjectView: View {
                 ProgressView().task { await model.refreshProjects() }
             }
         }
-        .sheet(isPresented: $sandboxPanel) { SandboxPanel(project: project).environment(model) }
-        .sheet(isPresented: $movingIntoSandbox) {
-            NewSandboxProjectSheet(folder: model.projects.first { $0.name == project }?.shortPath ?? "~/projects/\(project)")
-                .environment(model)
-        }
-        .modifier(LeaveShareDialog(share: receivedProjectShare, isPresented: $leaving))
         // Read again once online: opened from a link, it may show before the connection.
         .task(id: model.link == .online) {
-            if group?.sandbox == nil {
-                async let sandboxes: Void = model.refreshSandboxProjects()
-                await model.refreshProjects()
-                await sandboxes
-            }
+            if group?.sandbox == nil { await model.refreshProjects() }
         }
         .modifier(StopConfirmation(topic: $stopping))
         .confirmationDialog(
@@ -265,25 +218,14 @@ struct ProjectView: View {
     private var record: ProjectSession? { group?.sharedBy == nil ? model.record(project) : nil }
     /// Its group is a record's, known before the records are read.
     private var hasRecord: Bool { (group?.sharedBy == nil && group?.projectId != nil) || record != nil }
-    /// Leave, Share, Sandbox, or Run in a Sandbox: none for the Master's project, nor in Simple mode outside a sandbox.
-    private var offersSharing: Bool { !isMaster && !(model.simple && group?.sharedBy == nil && group?.sandbox == nil) }
     private var colorTarget: (project: String, person: String?)? { model.colorTarget(project, group: group?.id) }
-    private var isMaster: Bool { model.listing.topics.values.contains { $0.master && model.listing.projectName($0) == project } }
-    private var receivedProjectShare: WireReceivedShare? {
-        model.shares?.received(group: group?.id)
-    }
-    private var creates: Bool { model.startsAgents(in: project) }
 
-    /// Who shares this project with this person, or whom this person shares it with.
+    /// Who shares this project with this person, or whom its chats are shared with.
     private var sharedLine: String? {
-        if let by = group?.sharedBy {
-            let share = receivedProjectShare
-            var line = "Shared by \(by)"
-            if share?.state == .unreachable { line += " · \(by)'s Vendetta is not reachable" }
-            return line
-        }
-        let shares = model.shares?.given(project: project) ?? []
-        return sharedWith(shares.map { WireShareTo(id: $0.id, name: $0.name) })
+        if let by = group?.sharedBy { return "Shared by \(by)" }
+        let chats = model.listing.topics.values.filter { model.listing.projectName($0) == project }
+        var seen = Set<String>()
+        return sharedWith(chats.flatMap(\.shares).filter { seen.insert($0.id).inserted })
     }
 
     /// A quiet section label: the section's name, its agents by state, and how many.
@@ -301,66 +243,20 @@ struct ProjectView: View {
         .modifier(QuietHeader())
     }
 
-    /// Simple mode's chats: every chat in the project flat, newest first,
-    /// whether their agents run or not; the newest six and every one working
-    /// or needing the person until Show more.
-    @ViewBuilder
-    private func simpleChats() -> some View {
-        let filter = query.trimmingCharacters(in: .whitespaces)
-        let tree = model.listing.tree(filter: filter, exited: true, starting: model.resumingTopics, project: project)
-        let section = SimpleHome.sections(tree, activity: model.listing.lastActive).first { $0.title == project }
-        let expanded = allChats || !filter.isEmpty
-        Group {
-            if let section, !section.chats.isEmpty {
-                Section {
-                    ForEach(section.shown(expanded: expanded)) { topic in
-                        ChatListRow(topic: topic, title: topic.title) { stopping = $0 }
-                    }
-                    let more = section.hidden(expanded: expanded)
-                    if more > 0 {
-                        Button {
-                            Haptics.select()
-                            withAnimation(.quietMotion) { allChats = true }
-                        } label: {
-                            Text("Show \(more) more")
-                                .font(Quiet.Fonts.rowSecondary.weight(.medium))
-                                .foregroundStyle(Quiet.muted)
-                                .frame(minHeight: 36)
-                                .padding(.leading, Quiet.Metrics.mark + Quiet.Metrics.markGap)
-                        }
-                        .buttonStyle(.plain)
-                        .listRowInsets(TopicRow.insets)
-                        .accessibilityIdentifier("chats-more-\(project)")
-                    }
-                } header: {
-                    SectionLabel(title: "Chats") {
-                        Text("\(section.chats.count)").font(Quiet.Fonts.count).monospacedDigit()
-                            .foregroundStyle(Quiet.muted)
-                    }
-                    .modifier(QuietHeader())
-                }
-            }
-        }
-        .quietListRows()
-    }
-
     /// This project's floating menu: a new agent, then its tasks and
-    /// schedules, each count a grey badge when there is any. Simple mode keeps New Agent.
+    /// schedules, each count a grey badge when there is any.
     private var menuItems: [DockItem] {
         let tasks = model.tasks?.count(in: project) ?? 0
         let schedules = model.schedules?.schedules.filter { $0.tmuxSession == project }.count ?? 0
-        var items: [DockItem] = []
-        if creates {
-            items.append(DockItem(id: "compose", symbol: "square.and.pencil", label: "New Agent", identifier: "project-new-agent"))
-        }
-        if model.listing.personalHub && !model.simple {
+        var items = [DockItem(id: "compose", symbol: "square.and.pencil", label: "New Agent", identifier: "project-new-agent")]
+        if model.listing.personalHub {
             items.append(
                 DockItem(
                     id: "tasks", symbol: "checkmark.circle", label: "Tasks", identifier: "project-tasks", badge: tasks,
                     plainBadge: true))
         }
         // Schedules stay with their owner.
-        if group?.sharedBy == nil && !model.simple {
+        if group?.sharedBy == nil {
             items.append(
                 DockItem(
                     id: "schedules", symbol: "clock", label: "Schedules", identifier: "project-schedules", badge: schedules,
