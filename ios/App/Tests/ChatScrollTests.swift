@@ -931,6 +931,25 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertTrue(ChatView.follows(relayed, following: true))
         XCTAssertTrue(ChatView.follows(reply, following: true))
     }
+
+    /// An external programmatic scroll up (status-bar tap, accessibility/UI test scroll-into-view)
+    /// exits following so subsequent live updates/layouts don't snap the reader back to the end.
+    func testAnExternalScrollUpStopsFollowing() {
+        let chat = Chat(rows: 80)
+        XCTAssertTrue(chat.scroll.following)
+        chat.view.setContentOffset(CGPoint(x: 0, y: max(-chat.view.adjustedContentInset.top, chat.offset - 2000)), animated: false)
+        chat.settle()
+        XCTAssertFalse(chat.scroll.following)
+        let shown = chat.firstShown!, place = chat.screenY(shown)!
+        chat.append(3, height: 180)
+        XCTAssertFalse(chat.scroll.following)
+        XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5)
+        chat.scroll.follow()
+        XCTAssertTrue(chat.scroll.following)
+        chat.view.contentOffset.y = -chat.view.adjustedContentInset.top
+        chat.scroll.scrollViewDidScrollToTop(chat.view)
+        XCTAssertFalse(chat.scroll.following)
+    }
 }
 
 @MainActor @Observable

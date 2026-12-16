@@ -155,6 +155,10 @@ final class ChatScroll: NSObject {
     let cache: RowHeightCache
     /// The list moves its own offset, for rows above what shows settling: not the reader scrolling.
     @ObservationIgnored var adjustingOffset = false
+    /// `set(_:)` is applying a programmatic offset of `ChatScroll`'s own.
+    @ObservationIgnored private var settingOffset = false
+    /// Layout / diffing pass underway: UIKit bounds clamps do not stop following.
+    @ObservationIgnored private var inLayout = false
 
     /// A cell laid its entry out at this size, as it first drew it, as its content changed
     /// size by itself (a card opening, a table or a card settling, something loading), or
@@ -332,6 +336,9 @@ final class ChatScroll: NSObject {
         let redraw = drawnWith.map { $0 != traits } ?? false
         drawnWith = traits
         if let view {
+            let was = inLayout
+            inLayout = true
+            defer { inLayout = was }
             let inset = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
             if view.contentInset != inset {
                 view.contentInset = inset
@@ -349,6 +356,9 @@ final class ChatScroll: NSObject {
     }
 
     private func apply(_ new: [ChatItem], reconfiguring changed: [String]) {
+        let wasInLayout = inLayout
+        inLayout = true
+        defer { inLayout = wasInLayout }
         // One entry per ID, as the list needs.
         var seen = Set<String>()
         let unique = new.filter { seen.insert($0.id).inserted }
@@ -607,6 +617,9 @@ final class ChatScroll: NSObject {
         }
         if changed {
             layout.shift(by: shift)
+            let wasInLayout = inLayout
+            inLayout = true
+            defer { inLayout = wasInLayout }
             UIView.performWithoutAnimation {
                 layout.invalidateLayout()
                 view.layoutIfNeeded()
@@ -641,6 +654,8 @@ final class ChatScroll: NSObject {
         // at 3x) lands, and an offset already there is left alone.
         let scale = max(view.traitCollection.displayScale, 3)
         let target = ((clamped ? min(max(offset, top), end) : offset) * scale).rounded() / scale
+        settingOffset = true
+        defer { settingOffset = false }
         if abs(view.contentOffset.y - target) >= 0.5 / scale { view.contentOffset.y = target }
     }
 
@@ -662,6 +677,9 @@ final class ChatScroll: NSObject {
 
     /// The list laid out again, as its size, insets, or content changed.
     func laidOut() {
+        let wasInLayout = inLayout
+        inLayout = true
+        defer { inLayout = wasInLayout }
         measureDrawn()
         premeasureSoon()
         if pinsEnd {
@@ -772,13 +790,19 @@ final class ChatScroll: NSObject {
     private func scrolled(_ view: UIScrollView) {
         // The list moved its offset for rows above that settled, before its content size
         // caught up: where the reader is follows once it lays out.
-        guard !adjustingOffset else { return }
-        if view.isTracking || view.isDragging || view.isDecelerating {
+        guard !adjustingOffset, !settingOffset else { return }
+        let userMoving = view.isTracking || view.isDragging || view.isDecelerating
+        if userMoving {
             lastMoved = CACurrentMediaTime()
         }
         let beyond = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom - view.contentSize.height
-        // Only the reader's own scrolling changes what they follow.
-        if view.isDragging || view.isDecelerating { following = beyond > -Self.pinned }
+        let resizing = (view as? ChatCollectionView)?.resizing == true
+        // Stop following on user scrolling OR external programmatic scrolls (status-bar
+        // scrollToTop, accessibility / UI test scroll-into-view), while preserving following
+        // across layout/resize passes and animated end jumps.
+        if userMoving || (!inLayout && !resizing && !animatingToEnd && !scrollAnimating) {
+            following = beyond > -Self.pinned
+        }
         if !view.isDragging && !view.isDecelerating { resting = max(0, beyond) }
         let pulled = max(0, beyond - resting)
         if !view.isDragging {
@@ -841,6 +865,8 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { rested() }
 
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) { rested() }
+
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         scrollAnimating = false
         if let centering, Date.now < centering.until { self.centering!.until = .now.addingTimeInterval(0.5) }
@@ -877,6 +903,26 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
 /// The chat's collection view: tells the chat each time it lays out.
 final class ChatCollectionView: UICollectionView {
     weak var scroll: ChatScroll?
+    /// Bounds/frame resize underway: UIKit clamps must not exit `following`.
+    private(set) var resizing = false
+
+    override var frame: CGRect {
+        get { super.frame }
+        set {
+            resizing = true
+            defer { resizing = false }
+            super.frame = newValue
+        }
+    }
+
+    override var bounds: CGRect {
+        get { super.bounds }
+        set {
+            resizing = true
+            defer { resizing = false }
+            super.bounds = newValue
+        }
+    }
 
     /// The list keeps its content clear of the bars and the keyboard by its insets
     /// (`ChatScroll.update`): its cells, wherever they are on screen, have no safe area,
