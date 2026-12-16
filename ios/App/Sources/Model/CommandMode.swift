@@ -183,15 +183,16 @@ final class CommandMode {
     }
 
     /// After every frame: the voice loop reads, new cards are announced, and
-    /// an answer whose card went (answered elsewhere) is dropped.
-    func update() {
+    /// an answer whose card went (answered elsewhere) is dropped. `topics`: the
+    /// frame added, changed or dropped chats, which the reply's rows resolve to.
+    func update(topics: Bool = false) {
         guard !closed, let model else { return }
         voice?.update()
         let now = model.state.priorityCards
         if now != cards { cards = now }
         run(kit.update(cards: now))
         let master = model.state.messages[ChatState.key(self.master)] ?? []
-        if master != replyFrom {
+        if master != replyFrom || topics {
             replyFrom = master
             let next = lastReply(in: model.state)
             if next != reply { reply = next }

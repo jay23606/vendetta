@@ -294,6 +294,24 @@ extension AppModelTests {
         endCommand(model)
     }
 
+    /// The Master names an agent whose chat comes a moment later: its row shows once the chat does.
+    func testAReplysAgentRowShowsOnceItsChatArrives() async throws {
+        let (model, command, _) = try await commandLine()
+        let socket = try XCTUnwrap(MockSocket.live)
+        let link = "vendetta://conversation/\(MockSocket.conversationHash("t-later"))"
+        socket.emitMessage(
+            topic: "t-master", from: "agent", text: "Started one more.\n\n[Docs](\(link))",
+            extra: ["format": "markdown", "refs": [["link": .string(link), "topic": "t-later"]]])
+        let replied = await wait { command.reply?.text.hasPrefix("Started one more") == true }
+        XCTAssertTrue(replied)
+        XCTAssertEqual(command.reply?.rows.map(\.topic), [])
+        socket.event(["type": "topic", "topic": MockSocket.topic("t-later", "Docs", "running", group: "g-mux")])
+        let row = await wait { command.reply?.rows.map(\.topic) == ["t-later"] }
+        XCTAssertTrue(row)
+        XCTAssertEqual(command.reply?.text, "Started one more.")
+        endCommand(model)
+    }
+
     func testACardsAgentOpensByItsChatsOwnConversationHash() async throws {
         let (model, command, _) = try await commandLine()
         let hash = MockSocket.conversationHash("t-approval")
