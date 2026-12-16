@@ -58,7 +58,10 @@ pub fn dial(url: &str, timeout: Duration) -> Result<Socket> {
     stream.set_nodelay(true)?;
     // A socket timeout restarts on every byte: a peer trickling its
     // handshake is cut off once the whole of it has taken `timeout`.
-    let cut = cut_off(stream.try_clone()?, timeout)?;
+    let shut = stream.try_clone()?;
+    let cut = vendetta_protocol::bounded::CutOff::after(timeout, move || {
+        let _ = shut.shutdown(std::net::Shutdown::Both);
+    })?;
     let shaken = tungstenite::client_tls_with_config(
         endpoint,
         stream,
@@ -91,37 +94,6 @@ fn resolve(host: &str, port: u16, wait: Duration) -> Result<SocketAddr> {
         Ok(found) => found?.with_context(|| format!("{host} has no address")),
         Err(_) => bail!("{host} did not resolve within {wait:?}"),
     }
-}
-
-/// Shuts `stream` once `wait` passes, unless [`CutOff::done`] came first.
-struct CutOff {
-    done: mpsc::Sender<()>,
-    cut: std::thread::JoinHandle<bool>,
-}
-
-impl CutOff {
-    /// Whether the stream was cut off.
-    fn done(self) -> bool {
-        drop(self.done);
-        self.cut.join().unwrap_or(false)
-    }
-}
-
-fn cut_off(stream: TcpStream, wait: Duration) -> Result<CutOff> {
-    let (done, finished) = mpsc::channel::<()>();
-    let cut = vendetta_instance::Builder::new()
-        .name("coordinator dial".into())
-        .spawn(move || {
-            let late = matches!(
-                finished.recv_timeout(wait),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            );
-            if late {
-                let _ = stream.shutdown(std::net::Shutdown::Both);
-            }
-            late
-        })?;
-    Ok(CutOff { done, cut })
 }
 
 pub fn tcp(socket: &Socket) -> Result<&TcpStream> {

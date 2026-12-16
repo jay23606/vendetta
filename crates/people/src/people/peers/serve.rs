@@ -173,54 +173,10 @@ pub fn connect(path: &std::path::Path) -> Result<UnixStream> {
 }
 
 fn connect_within(path: &std::path::Path, wait: std::time::Duration) -> Result<UnixStream> {
-    use std::os::fd::{FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
-    let bytes = path.as_os_str().as_bytes();
-    // SAFETY: a zeroed sockaddr_un is a valid empty address.
-    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    ensure!(bytes.len() < address.sun_path.len(), "Socket path too long");
-    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    for (slot, byte) in address.sun_path.iter_mut().zip(bytes) {
-        *slot = *byte as libc::c_char;
-    }
-    let length = std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1;
-    // SAFETY: socket has no preconditions; the descriptor is owned at once.
-    #[cfg(target_os = "linux")]
-    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0) };
-    #[cfg(not(target_os = "linux"))]
-    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
-    ensure!(fd >= 0, std::io::Error::last_os_error());
-    // SAFETY: fd is a new descriptor nothing else owns.
-    let socket = unsafe { OwnedFd::from_raw_fd(fd) };
-    // No SOCK_CLOEXEC there: set at once, before anything else runs here.
-    #[cfg(not(target_os = "linux"))]
-    // SAFETY: fcntl on the descriptor just made.
-    ensure!(
-        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } == 0,
-        std::io::Error::last_os_error()
-    );
-    // A listener that never accepts, its queue full, would hold connect
-    // forever: Linux bounds a Unix connect's wait by the send timeout.
-    let timeout = libc::timeval {
-        tv_sec: wait.as_secs() as libc::time_t,
-        tv_usec: wait.subsec_micros() as libc::suseconds_t,
-    };
-    // SAFETY: the option is a timeval of the given size, on our descriptor.
-    let set = unsafe {
-        libc::setsockopt(
-            fd,
-            libc::SOL_SOCKET,
-            libc::SO_SNDTIMEO,
-            (&raw const timeout).cast(),
-            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-        )
-    };
-    ensure!(set == 0, std::io::Error::last_os_error());
-    // SAFETY: address is a sockaddr_un of at least `length` bytes.
-    let connected =
-        unsafe { libc::connect(fd, (&raw const address).cast(), length as libc::socklen_t) };
-    ensure!(connected == 0, std::io::Error::last_os_error());
-    let stream = UnixStream::from(socket);
+    // A listener that never accepts, its queue full, would hold a connect forever.
+    let stream = vendetta_protocol::bounded::connect(path, std::time::Instant::now() + wait)?;
+    // A peer that stops reading holds no write longer.
+    stream.set_write_timeout(Some(wait))?;
     // Only this account's workers are peers.
     let (_, uid) = vendetta_protocol::process::peer(&stream)?;
     ensure!(
@@ -377,21 +333,33 @@ fn caller(directory: &Directory, socket: &str, label: &str) -> Option<Person> {
         .flatten()
 }
 
+/// A connection's first frame, whole within `wait` however its caller
+/// trickles it; past it the connection is shut.
+fn first_frame(
+    stream: UnixStream,
+    wait: std::time::Duration,
+) -> Result<(BufReader<UnixStream>, Option<Frame>)> {
+    let shut = stream.try_clone()?;
+    let cut = vendetta_protocol::bounded::CutOff::after(wait, move || {
+        let _ = shut.shutdown(std::net::Shutdown::Both);
+    })?;
+    let mut reader = BufReader::new(stream);
+    let first = vendetta_protocol::read_frame_within(&mut reader, MAX_FRAME);
+    ensure!(!cut.done(), "A link's hello took past {wait:?}");
+    Ok((reader, first?))
+}
+
 fn connection(peers: &Arc<Peers>, stream: UnixStream, socket: &str) -> Result<()> {
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     let writer: Writer = Arc::new(Mutex::new(stream.try_clone()?));
     // Watched while a long call runs: the caller leaving stops it.
     let watched = stream.try_clone()?;
     // Whoever connects says hello at once, or holds no connection.
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    let mut reader = BufReader::new(stream);
-    let Some(Frame::Request { id, method, params }) =
-        vendetta_protocol::read_frame_within(&mut reader, MAX_FRAME)?
-    else {
+    let (mut reader, first) = first_frame(stream, IO_TIMEOUT)?;
+    let Some(Frame::Request { id, method, params }) = first else {
         bail!("A link must start with a request");
     };
     // A known person's connection may then wait idle in their pool.
-    reader.get_ref().set_read_timeout(None)?;
     ensure!(method == "hello", "hello must come first");
     let hello: Hello = serde_json::from_value(params)?;
     let Some(person) = caller(&peers.directory(), socket, &hello.plugin) else {
@@ -1232,6 +1200,27 @@ mod tests {
     fn conversation(sandbox: &str, session: &str) -> String {
         let inner = vendetta_protocol::serialized_key("conversation", &["claude", session]);
         vendetta_protocol::sandbox_key(sandbox, &inner).unwrap()
+    }
+
+    #[test]
+    fn a_caller_trickling_its_hello_is_cut_off() {
+        use std::io::Write;
+        let (near, far) = UnixStream::pair().unwrap();
+        let trickle = std::thread::spawn(move || {
+            // sleep-ok: the caller's pace is what is under test.
+            while (&far).write_all(b" ").is_ok() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        });
+        let wait = std::time::Duration::from_millis(300);
+        let started = std::time::Instant::now();
+        let error = first_frame(near, wait).err().unwrap();
+        assert!(
+            format!("{error:#}").contains("hello took past"),
+            "{error:#}"
+        );
+        assert!(started.elapsed() < wait + std::time::Duration::from_secs(3));
+        trickle.join().unwrap();
     }
 
     #[test]

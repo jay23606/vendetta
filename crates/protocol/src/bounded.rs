@@ -186,6 +186,39 @@ pub fn connect(path: &Path, _: Instant) -> io::Result<UnixStream> {
     UnixStream::connect(path)
 }
 
+/// Runs a cut, such as shutting a socket, once a wait passes, unless
+/// [`CutOff::done`] comes first: for work that takes no deadline of its own,
+/// such as a library's handshake over a stream it owns.
+pub struct CutOff {
+    done: std::sync::mpsc::Sender<()>,
+    cut: std::thread::JoinHandle<bool>,
+}
+
+impl CutOff {
+    pub fn after(wait: Duration, cut: impl FnOnce() + Send + 'static) -> io::Result<Self> {
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let cut = vendetta_instance::Builder::new()
+            .name("cut off".into())
+            .spawn(move || {
+                let late = matches!(
+                    finished.recv_timeout(wait),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                );
+                if late {
+                    cut();
+                }
+                late
+            })?;
+        Ok(Self { done, cut })
+    }
+
+    /// Ends the wait: whether the cut came first.
+    pub fn done(self) -> bool {
+        drop(self.done);
+        self.cut.join().unwrap_or(false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,6 +271,23 @@ mod tests {
         let started = Instant::now();
         let written = Within::new(&near, started + DEADLINE).write_all(&vec![0; 64 * 1024 * 1024]);
         timed_out(written, started);
+    }
+
+    #[test]
+    fn a_cut_off_runs_only_past_its_wait() {
+        let (near, _far) = UnixStream::pair().unwrap();
+        let shut = near.try_clone().unwrap();
+        let cut = CutOff::after(DEADLINE, move || {
+            let _ = shut.shutdown(std::net::Shutdown::Both);
+        })
+        .unwrap();
+        let started = Instant::now();
+        // A blocking read with no timeout ends once the cut shuts the socket.
+        assert_eq!((&near).read(&mut [0]).unwrap(), 0);
+        assert!(started.elapsed() < DEADLINE + SLACK);
+        assert!(cut.done());
+        let early = CutOff::after(SLACK, || panic!("cut after done")).unwrap();
+        assert!(!early.done());
     }
 
     #[test]
