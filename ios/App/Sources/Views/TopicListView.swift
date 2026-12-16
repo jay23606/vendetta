@@ -1303,7 +1303,7 @@ extension ChatAction {
         case .inBetween: "Show In-Between Responses"
         case .agents: "Agents"
         case .newInTeam: "New Agent in Team…"
-        case .quickActions, .plugins: ""
+        case .plugins: ""
         }
     }
 
@@ -1342,7 +1342,7 @@ extension ChatAction {
         case .inBetween: "rectangle.expand.vertical"
         case .agents: "person.3"
         case .newInTeam: "person.badge.plus"
-        case .quickActions, .plugins: ""
+        case .plugins: ""
         }
     }
 }
@@ -1625,7 +1625,7 @@ struct ChatActions: ViewModifier {
         case .stop, .pause: stop(topic)
         case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
         // Only in the open chat's bar.
-        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .quickActions, .plugins: break
+        case .photos, .refresh, .search, .inBetween, .agents, .newInTeam, .plugins: break
         }
     }
 }
@@ -2962,22 +2962,6 @@ struct SearchHitRow: View {
         return value
     }
 }
-
-/// Read-only looks at an agent; the replies open in a sheet.
-struct QuickActions: View {
-    @Environment(AppModel.self) private var model
-    var topic: String?
-    var state: AgentState
-
-    var body: some View {
-        if let topic {
-            Button { model.inspect(topic: topic) } label: {
-                Label("View Terminal", systemImage: "apple.terminal")
-            }
-        }
-    }
-}
-
 
 /// A project's agents counted by state, each count before its state's icon,
 /// only the states it has, then its exited conversations.

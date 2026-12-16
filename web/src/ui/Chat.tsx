@@ -628,7 +628,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // A waiting update, which leads the menu, is counted on its button.
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
   const barItem = ({ action, title: label, destructive, enabled, badge, checked }: ChatMenuItem): MenuItem[] => {
-    if (action === "quickActions") return [];
     if (action === "plugins") return pluginItems;
     const item: MenuItem = { label, icon: barIcons[action], danger: destructive, disabled: !enabled, badge: badge ?? undefined, checked, onSelect: () => barRun(action) };
     if ((action === "stop" || action === "pause") && topic) return [stopItem(topic, stopControl, item, forcing, setConfirm)];

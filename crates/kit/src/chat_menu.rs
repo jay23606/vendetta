@@ -355,8 +355,7 @@ fn item(
 }
 
 /// The open chat's bar menu: a waiting update's Restart first; then what
-/// reads and drives it (`quickActions` is the app's own quick actions,
-/// drawn where an app has them); then its pin, mute, and the plugins' items
+/// reads and drives it; then its pin, mute, and the plugins' items
 /// (`plugins`); then, for the owner's own chat in reach, what changes or
 /// ends it.
 pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
@@ -376,15 +375,12 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     if c.voice_mode && drives && !away {
         reads.push("voiceMode");
     }
-    if !away {
-        reads.push("quickActions");
+    if agent && !away {
+        reads.push("terminal");
     }
     reads.extend(["photos", "refresh", "search"]);
     if agent {
         reads.push("usage");
-        if !away {
-            reads.push("terminal");
-        }
     }
     reads.push("inBetween");
     if c.root {

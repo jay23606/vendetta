@@ -675,12 +675,11 @@
         [
           "interrupt",
           "voiceMode",
-          "quickActions",
+          "terminal",
           "photos",
           "refresh",
           "search",
           "usage",
-          "terminal",
           "inBetween"
         ],
         [
@@ -733,12 +732,11 @@
         ],
         [
           "interrupt",
-          "quickActions",
+          "terminal",
           "photos",
           "refresh",
           "search",
           "usage",
-          "terminal",
           "inBetween"
         ],
         [
@@ -787,7 +785,6 @@
       },
       "sections": [
         [
-          "quickActions",
           "photos",
           "refresh",
           "search",
@@ -809,12 +806,11 @@
       "sections": [
         [
           "interrupt",
-          "quickActions",
+          "terminal",
           "photos",
           "refresh",
           "search",
           "usage",
-          "terminal",
           "inBetween"
         ],
         [
@@ -842,12 +838,11 @@
       "sections": [
         [
           "interrupt",
-          "quickActions",
+          "terminal",
           "photos",
           "refresh",
           "search",
           "usage",
-          "terminal",
           "inBetween"
         ],
         [
@@ -881,12 +876,11 @@
       "sections": [
         [
           "interrupt",
-          "quickActions",
+          "terminal",
           "photos",
           "refresh",
           "search",
           "usage",
-          "terminal",
           "inBetween"
         ],
         [

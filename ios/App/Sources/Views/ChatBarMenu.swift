@@ -46,8 +46,6 @@ struct ChatBarMenuItems: View {
     private func item(_ item: ChatMenuItem, info: Topic?) -> some View {
         let action = item.action
         switch action {
-        case .quickActions:
-            QuickActions(topic: topic, state: info?.state ?? .unknown)
         case .plugins:
             if let topic { PluginMenuItems(topic: topic, live: (info?.state ?? .unknown) != .exited) }
         case .inBetween:

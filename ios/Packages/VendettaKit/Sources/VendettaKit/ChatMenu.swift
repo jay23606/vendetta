@@ -45,8 +45,6 @@ public enum ChatAction: String, CaseIterable, Sendable {
     /// Asks the root chat for its agents.
     case agents
     case newInTeam
-    /// Where the app's quick actions go.
-    case quickActions
     /// Where the plugins' items go.
     case plugins
 }

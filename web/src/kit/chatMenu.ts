@@ -39,8 +39,6 @@ export type ChatAction =
   | "inBetween"
   | "agents"
   | "newInTeam"
-  /** Where an app draws its own quick actions; web has none. */
-  | "quickActions"
   /** Where the plugins' items go. */
   | "plugins";
 
