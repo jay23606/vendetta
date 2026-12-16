@@ -453,6 +453,12 @@ describe("tasks and schedules", () => {
     expect(agenda(list, new Date("2026-10-22T09:00:00Z"), now).map((e) => e.id)).toEqual(["c-deadline"]);
   });
 
+  it("ties a day's entries by title in code-point order, as iOS does", () => {
+    const day = (id: string, title: string) => ({ id, hash: "h", title, status: "open", priority: "normal", deadline: { date: "2026-10-26", zone: "UTC" } });
+    const tied = parseTaskList({ available: true, timezone: "UTC", tasks: [day("1", "beta"), day("2", "Zeta"), day("3", "alpha"), day("4", "Émile"), day("5", "😀 late")] });
+    expect(agenda(tied, new Date("2026-10-26T09:00:00Z"), now).map((e) => e.task.title)).toEqual(["Zeta", "alpha", "beta", "Émile", "😀 late"]);
+  });
+
   it("snoozes without touching dates and names the version", () => {
     const args = changeArgs(changeSnooze(list.tasks[1], new Date("2026-10-26T06:00:00.500Z")));
     expect(args.patch).toEqual({ snoozed_until: "2026-10-26T06:00:00Z" });

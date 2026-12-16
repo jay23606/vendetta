@@ -231,6 +231,17 @@ export interface AgendaEntry {
   carriedFrom?: HubTime;
 }
 
+/** Titles in code-point order, as iOS ties the agenda's entries: no locale, case apart. */
+function byCodePoint(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0)! - y[i].codePointAt(0)!;
+    if (d) return d;
+  }
+  return x.length - y.length;
+}
+
 /** The tasks on the day containing `day` in the hub's zone: whole-day dates first, then timed. */
 export function agenda(list: TaskList, day: Date, now = new Date()): AgendaEntry[] {
   const zone = validZone(list.timezone) ? list.timezone : localZone();
@@ -264,7 +275,7 @@ export function agenda(list: TaskList, day: Date, now = new Date()): AgendaEntry
     if (!a.time && b.time) return -1;
     if (a.time && !b.time) return 1;
     if (a.time && b.time && a.time.getTime() !== b.time.getTime()) return a.time.getTime() - b.time.getTime();
-    return a.task.title.localeCompare(b.task.title);
+    return byCodePoint(a.task.title, b.task.title);
   });
 }
 
