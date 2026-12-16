@@ -22,7 +22,7 @@ pub mod testing;
 mod trace;
 pub use effects::Effects;
 mod transport;
-pub use router::{document_entry, with_documents};
+pub use router::{ResumedReadiness, document_entry, resumed_agent_readiness, with_documents};
 pub use transport::*;
 
 /// A product timer, changed for an owned test by `VENDETTA_TEST_<NAME>_MS`, which only

@@ -68,6 +68,7 @@ mod live;
 mod writes;
 pub use alerts::{Origin, OriginKind, origin_name, shown_origin};
 pub use live::{Listed as LiveListed, ProjectCount, StatusAgent, StatusSource};
+pub use targets::{ResumedReadiness, resumed_agent_readiness};
 #[path = "commands.rs"]
 pub mod commands;
 #[path = "delivery_diagnostics.rs"]
