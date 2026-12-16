@@ -43,12 +43,10 @@ final class LimitedTests: XCTestCase {
         XCTAssertNil(state.topics["t1"]?.limitResetsMs)
     }
 
-    func testItNeitherNeedsTheOwnerNorWorksAndSimpleModeKeepsIt() {
+    func testItNeitherNeedsTheOwnerNorWorks() {
         XCTAssertFalse(AgentState.limited.needsAttention)
         XCTAssertFalse(AgentState.limited.working)
         XCTAssertEqual(AgentState.limited.own, .limited)
-        XCTAssertEqual(SimpleState.shown(.limited), .limited)
-        XCTAssertFalse(SimpleState.working(state: .limited, messages: [], now: Date()))
     }
 
     func testItSortsAfterWorkAndBeforeIdle() {

@@ -93,39 +93,8 @@ final class KitBenchmarkTests: XCTestCase {
     }
 
     func testBenchmarkKitLists() throws {
-        let providers: [UiProvider] = (0..<30).compactMap { i in
-            UiProvider([
-                "kind": "provider", "name": .string("Provider \(i)"), "icon": ["symbol": "code"], "origin": "own",
-                "state": ["status": i % 2 == 0 ? "connected" : "error", "account": "octo", "detail": "since Monday"],
-                "actions": [["id": "connect", "on": ["action": "connect"]], ["id": "disconnect", "on": ["action": "disconnect"]]],
-            ])
-        }
-        Bench.time("providers: 30 elements' statusLine and buttons") {
-            for provider in providers {
-                keep(provider.statusLine)
-                keep(provider.buttons)
-            }
-        }
-        var words = Bench.Words()
-        let rows: [UiProvider.Item] = (0..<200).map { i in
-            UiProvider.Item(
-                id: "r\(i)", title: words.sentence(3), subtitle: "Kind \(i % 4)", status: i % 3 == 0 ? "shared" : "off",
-                detail: words.sentence(5))
-        }
-        Bench.time("provider items: 200 rows grouped, per keystroke of 'deploy'") {
-            for query in ["", "d", "de", "dep", "depl", "deploy"] { keep(UiProvider.Group.groups(rows, query: query)) }
-        }
-        Bench.time("provider items: 200 rows' statusLabel, detailLine") {
-            for row in rows {
-                keep(row.statusLabel)
-                keep(row.detailLine)
-            }
-        }
         let shares = (0..<150).map { i in [WireShareTo(id: "u\(i)", name: "Person \(i)"), WireShareTo(id: "v\(i)", name: "Ana")] }
         Bench.time("sharedWith: 150 chat headers") { for list in shares { keep(sharedWith(list)) } }
-        Self.each("displayNameProblem", count: 10_000) {
-            for _ in 0..<10_000 { keep(displayNameProblem("Ana Petrova")) }
-        }
     }
 
     /// A stroke being drawn: its bounds on each touch move, and simplified once let go.

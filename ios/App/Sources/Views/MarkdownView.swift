@@ -15,7 +15,7 @@ struct MarkdownView: View {
     var collapsed = false
     /// Without a toggle the whole text shows and cannot collapse.
     var toggle: (() -> Void)? = nil
-    /// Simple mode's chats show no tool-call lines, nor do a device's that hides them.
+    /// A device that hides tool calls shows no tool-call lines.
     @Environment(\.hidesToolCalls) private var hidesToolCalls
 
     var body: some View {
@@ -103,8 +103,7 @@ private struct HidesToolCallsKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Tool-call lines (`⏺ Bash(…)`) are left out of replies, as Simple mode's chats
-    /// and a device that hides tool calls do.
+    /// Tool-call lines (`⏺ Bash(…)`) are left out of replies, as a device that hides tool calls does.
     var hidesToolCalls: Bool {
         get { self[HidesToolCallsKey.self] }
         set { self[HidesToolCallsKey.self] = newValue }

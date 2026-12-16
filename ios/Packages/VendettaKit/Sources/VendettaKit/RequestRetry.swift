@@ -10,13 +10,7 @@ public enum RequestRetry {
         "agents": ["history", "projects", "options", "project_files", "project_colors", "info", "commands", "team_choices"],
         "schedule": ["list", "history", "preview"],
         "task": ["list"],
-        "people": ["list", "overview"],
-        "sharing": ["sources", "search"],
-        "shares": ["list"],
         "notes": ["people"],
-        "projects": ["list", "runtimes"],
-        "jobs": ["list"],
-        "hosts": ["options", "list"],
         "page": ["open", "load"],
     ]
 

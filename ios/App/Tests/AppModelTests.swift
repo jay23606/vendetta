@@ -434,8 +434,7 @@ final class AppModelTests: XCTestCase {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
-        _ = await wait { model.people != nil && model.shares != nil }
-        _ = await model.request("people", "list")
+        _ = await model.request("agents", "project_colors")
         func arrive(_ topic: String, _ n: Int) {
             guard let socket = MockSocket.live else { return XCTFail("no connection") }
             socket.event([
@@ -494,11 +493,7 @@ final class AppModelTests: XCTestCase {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
-        // The connection's own reads (project files, people, shares, projects, jobs) land before
-        // counting starts: once people and shares are in, all were sent, and the mock answers in
-        // order, so one more round trip comes back after the rest.
-        _ = await wait { model.people != nil && model.shares != nil }
-        _ = await model.request("people", "list")
+        _ = await model.request("agents", "project_colors")
         let running = model.feed("t-running"), master = model.feed("t-master")
         let state = Redraws { _ = model.state }
         // The home list and its menu read only the listing.
@@ -1060,7 +1055,7 @@ final class AppModelTests: XCTestCase {
         let order = ["# legacy", "t-legacy", "# vendetta", "t-docs", "t-checklist", " t-audit", "t-running", "# Chats"]
         XCTAssertEqual(model.listing.tree().written, order)
         XCTAssertEqual(model.listing.tree().master?.id, "t-master")
-        XCTAssertEqual(model.listing.home(sandboxes: [], jobs: Jobs()).written, order)
+        XCTAssertEqual(model.listing.home().written, order)
         XCTAssertEqual(
             model.listing.tree(project: "vendetta").written, ["# vendetta", "t-docs", "t-checklist", " t-audit", "t-running"])
         // Hiding exited chats drops their rows in place, but one with unread
@@ -2874,7 +2869,7 @@ final class NewChatProjectTests: XCTestCase {
         [
             ProjectSession(name: "vendetta", cwd: "/p/vendetta"),
             ProjectSession(name: "shkolo-calendar", cwd: "/p/shkolo-calendar"),
-        ], sandboxes: [])
+        ])
 
     func testItStartsInTheProjectItWasOpenedFromElseInChats() {
         XCTAssertEqual(NewChatScreen.defaultProject(list, opened: "shkolo-calendar")?.name, "shkolo-calendar")
@@ -2967,17 +2962,6 @@ extension AppModelTests {
         XCTAssertTrue(named)
         XCTAssertEqual(model.path, [.topic("t-thinking")])
         XCTAssertEqual(model.draft("t-thinking"), "Kept across the switch")
-    }
-
-    /// A project's header names no host: its chats' rows each end with theirs.
-    func testSimpleProjectHeadersNameNoWorkers() async throws {
-        let model = await fleetModel()
-        let section = try XCTUnwrap(model.state.tree().sections.first { model.workerNames($0.topics) == ["vm"] })
-        var bare = section
-        bare.rows = []
-        let named = Self.drawn(SimpleProjectHeader(section: section).environment(model)).width
-        let unnamed = Self.drawn(SimpleProjectHeader(section: bare).environment(model)).width
-        XCTAssertEqual(named, unnamed, accuracy: 1, "the header draws no worker mark")
     }
 
     /// The size a view draws at, as it would take it with all the room it wants.
@@ -3103,12 +3087,9 @@ extension AppModelTests {
         XCTAssertEqual(model.pairedWorker, "00112233aabbccdd")
     }
 
-    /// Each worker's icon is its OS's until the admin picks one; `workers set_icon` sets it,
-    /// a `workers` event shows it, and a refusal says why plainly.
-    func testAWorkersIconFollowsTheListAndTheAdminSetsIt() async throws {
+    /// Each worker's icon defaults to its OS's.
+    func testAWorkersIconDefaultsToItsOs() async throws {
         addTeardownBlock { @MainActor in
-            MockFleet.icons = [:]
-            MockFleet.iconRefusal = nil
             UserDefaults.standard.removeObject(forKey: AppModel.workersKey)
         }
         let model = await fleetModel()
@@ -3117,42 +3098,11 @@ extension AppModelTests {
         XCTAssertEqual(model.workerIcon("00112233aabbccdd"), "linux")
         XCTAssertEqual(model.workerIcon("8899aabbccddeeff"), "apple")
         XCTAssertEqual(model.workerIcon("unknown"), "linux")
-
-        let crab = await model.setWorkerIcon("00112233aabbccdd", icon: "🦀")
-        XCTAssertNil(crab)
-        let shown = await wait { model.workerIcon("00112233aabbccdd") == "🦀" }
-        XCTAssertTrue(shown)
-        // Its chats' places and its projects' marks draw the pick in its name's place.
-        let thinking = try XCTUnwrap(model.state.topics["t-thinking"])
-        XCTAssertEqual(model.place(of: thinking)?.icon, "🦀")
-        XCTAssertEqual(model.place(of: thinking)?.full, "desk")
-        let marks = model.state.tree().sections.flatMap { model.workerMarks($0.topics) }
-        XCTAssertTrue(marks.contains(ShownWorker(name: "desk", icon: "🦀")))
-        XCTAssertTrue(marks.contains(ShownWorker(name: "vm", icon: "apple")))
-        let cloud = await model.setWorkerIcon("8899aabbccddeeff", icon: "cloud")
-        XCTAssertNil(cloud)
-        let clouded = await wait { model.workerIcon("8899aabbccddeeff") == "cloud" }
-        XCTAssertTrue(clouded)
-        // Back to its OS's.
-        let reset = await model.setWorkerIcon("00112233aabbccdd", icon: nil)
-        XCTAssertNil(reset)
-        let linux = await wait { model.workerIcon("00112233aabbccdd") == "linux" }
-        XCTAssertTrue(linux)
-
-        let word = await model.setWorkerIcon("00112233aabbccdd", icon: "rocket")
-        XCTAssertEqual(word, "Pick one of the icons or a single emoji.")
-        MockFleet.iconRefusal = "coordinator_unreachable"
-        let down = await model.setWorkerIcon("00112233aabbccdd", icon: "server")
-        XCTAssertEqual(down, "The coordinator can't be reached, so icons can't change until it is back.")
-        MockFleet.iconRefusal = "admin_only"
-        let notAdmin = await model.setWorkerIcon("00112233aabbccdd", icon: "server")
-        XCTAssertEqual(notAdmin, "Only the admin's devices can do this.")
-        XCTAssertEqual(model.workerIcon("00112233aabbccdd"), "linux")
     }
 
-    /// Every built-in icon the kit names has an SF Symbol and its words here.
+    /// Every built-in icon has an SF Symbol and its words here.
     func testEveryBuiltInWorkerIconHasASymbolAndWords() {
-        for icon in VendettaKit.workerIcons() {
+        for icon in ["linux", "apple", "desktop", "laptop", "server", "raspberry-pi", "cloud"] {
             XCTAssertNotNil(WorkerGlyph.symbol(icon), icon)
             XCTAssertNotEqual(WorkerGlyph.title(icon), icon, icon)
         }
@@ -3282,7 +3232,7 @@ extension AppModelTests {
     }
 
     func launchable(_ model: AppModel) -> [ProjectSession] {
-        ProjectSession.launchable(model.projects, sandboxes: model.sandboxProjects[""] ?? [], jobs: model.jobs)
+        ProjectSession.launchable(model.projects)
     }
 
     /// A running Claude chat's Switch model lists models by name, never an id, and a pick says
@@ -3342,27 +3292,24 @@ extension AppModelTests {
     }
 
     /// The composer's buttons: a running turn with text typed shows Queue beside Send, and
-    /// queued, Stop again; Simple mode never queues; attachments go by Send alone.
-    func testTheComposerQueuesWhileATurnRunsButNotInSimpleMode() async throws {
+    /// queued, Stop again; attachments go by Send alone.
+    func testTheComposerQueuesWhileATurnRuns() async throws {
         let typed = ComposerButtons(
-            recording: false, running: true, drafted: true, canSend: true, attached: false, simple: false, note: false,
+            recording: false, running: true, drafted: true, canSend: true, attached: false, note: false,
             queues: false, transcription: true)
         XCTAssertEqual(typed, [.queue, .send])
         let queued = ComposerButtons(
-            recording: false, running: true, drafted: false, canSend: false, attached: false, simple: false, note: false,
+            recording: false, running: true, drafted: false, canSend: false, attached: false, note: false,
             queues: false, transcription: true)
         XCTAssertEqual(queued, [.stop, .voice])
         XCTAssertEqual(ComposerButtons(
-            recording: false, running: true, drafted: true, canSend: true, attached: false, simple: true, note: false,
+            recording: false, running: true, drafted: true, canSend: true, attached: true, note: false,
             queues: false, transcription: true), [.send])
         XCTAssertEqual(ComposerButtons(
-            recording: false, running: true, drafted: true, canSend: true, attached: true, simple: false, note: false,
-            queues: false, transcription: true), [.send])
-        XCTAssertEqual(ComposerButtons(
-            recording: false, running: false, drafted: false, canSend: false, attached: false, simple: false, note: false,
+            recording: false, running: false, drafted: false, canSend: false, attached: false, note: false,
             queues: false, transcription: false), [.send], "no transcription: Send stands in for the voice button")
         XCTAssertEqual(ComposerButtons(
-            recording: true, running: true, drafted: false, canSend: false, attached: false, simple: false, note: false,
+            recording: true, running: true, drafted: false, canSend: false, attached: false, note: false,
             queues: false, transcription: true), [.voice])
         // Queued, the text goes after the two the mock starts with.
         let saved = MockSocket.queues

@@ -24,10 +24,8 @@ final class PluginUITests: XCTestCase {
         XCTAssertEqual(list[0].symbol, "grid")
         XCTAssertEqual(list[1].on, .action("note"))
         XCTAssertEqual(list[2].on, .navigate("tasks", [:]))
-        XCTAssertEqual(UiContribution.slotted(list, slot: "nav", simple: false).map(\.name), ["later", "overview"])
-        XCTAssertEqual(UiContribution.slotted(list, slot: "nav", simple: true).map(\.name), ["later"])
-        XCTAssertEqual(UiContribution.home(list, simple: false)?.name, "overview")
-        XCTAssertNil(UiContribution.home(list, simple: true), "Simple has no home page: the chat list")
+        XCTAssertEqual(UiContribution.slotted(list, slot: "nav").map(\.name), ["later", "overview"])
+        XCTAssertEqual(UiContribution.home(list)?.name, "overview")
         XCTAssertTrue(list[1].shows(live: true))
         XCTAssertFalse(list[1].shows(live: false))
     }
@@ -179,8 +177,6 @@ final class PluginUITests: XCTestCase {
         XCTAssertTrue(AgentState.teamWorking.working)
         XCTAssertFalse(AgentState.teamWorking.needsAttention)
         XCTAssertFalse(AgentState.idle.working)
-        XCTAssertEqual(SimpleState.shown(.teamWorking), .teamWorking)
-        XCTAssertFalse(SimpleState.working(state: .teamWorking, messages: [], now: Date()), "the manager itself is not replying")
     }
 
     // MARK: Providers' slots and elements
@@ -200,18 +196,16 @@ final class PluginUITests: XCTestCase {
                "order": -1, "on": {"page": "people"}}
             ]
             """))
-        XCTAssertEqual(UiContribution.slotted(list, slot: "connections", simple: true).map(\.name), ["claude-login", "github"])
-        let source = try XCTUnwrap(UiContribution.slotted(list, slot: "new_project", simple: false).first)
+        XCTAssertEqual(UiContribution.slotted(list, slot: "connections").map(\.name), ["claude-login", "github"])
+        let source = try XCTUnwrap(UiContribution.slotted(list, slot: "new_project").first)
         XCTAssertEqual(source.on, .action("list"))
         XCTAssertEqual(source.symbol, "git")
         XCTAssertNotNil(source.icon.pngData)
-        let slot = UiContribution.slotted(list, slot: "people", simple: false)
+        let slot = UiContribution.slotted(list, slot: "people")
         XCTAssertEqual(slot.map(\.name), ["given", "shared-tools"])
-        XCTAssertEqual(slot.map(\.inline), [true, false])
         let people = try XCTUnwrap(slot.last)
         XCTAssertEqual(people.on, .page("share"))
         XCTAssertNil(people.icon.image, "a picture that is not a data URL is dropped")
-        XCTAssertTrue(UiPage.drawable(["kind": "provider", "name": "GitHub"]))
         XCTAssertTrue(UiPage.drawable(["kind": "toggle_row", "title": "ledger", "value": true, "on": ["action": "share"]]))
     }
 

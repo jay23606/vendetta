@@ -35,18 +35,9 @@ public enum Effect: Equatable, Sendable {
     /// A chat another person shared is gone here: the share ended, its role
     /// no longer covers it, or its sharer deleted it.
     case unshared(topic: String, project: String, by: String)
-    /// A sandbox changed state: the sandbox projects shown are read again.
-    case sandboxesChanged
     /// A project record changed (its name, colour, default place, or
     /// checkouts): the projects are read again.
     case projectsChanged
-    /// The people on this host, the shares, or the jobs, each pushed whole:
-    /// kept by the app apart from the chats, so they redraw only what shows them.
-    case people(People)
-    /// `people_overview` as the app plugin pushes it: People, a person, and each project's sharing.
-    case peopleOverview(JSON)
-    case shares(WireShares)
-    case jobs(Jobs)
 }
 
 /// The reply to a schedule or task request.

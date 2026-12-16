@@ -46,8 +46,6 @@ struct UITestScenario {
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("ui-marks:") {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        // The scenarios show Advanced, all of it, unless `-UITestSimple 1` (MUX_SIMPLE=1) tests Simple.
-        model.simple = MockSharing.option("-UITestSimple", "MUX_SIMPLE") == "1"
         // `MUX_DRAFT=TEXT` starts the running chat (or `MUX_DRAFT_CHAT`) with TEXT typed, for isim, whose keyboard covers the composer.
         let environment = ProcessInfo.processInfo.environment
         MockSocket.startMidTurn()
@@ -80,8 +78,6 @@ struct UITestScenario {
 ///   vendetta://mock-fleet/vm-up    it hears vm again
 ///   MUX_FLEET_WORKER=1      the paired server is worker desk itself (`self_worker`): its list has
 ///                           no endpoints, and vm's chats are read-only there
-///   MUX_FLEET_ICON_REFUSE=REASON  `workers set_icon` is refused (admin_only, coordinator_unreachable)
-/// `workers set_icon` sets a worker's icon, and a `workers` event says so.
 enum MockFleet {
     static let worker: JSON = ["id": "00112233aabbccdd", "name": "desk", "os": "linux", "url": "wss://desk.mock.invalid/v1", "state": "linked"]
 
@@ -90,8 +86,6 @@ enum MockFleet {
     nonisolated(unsafe) static var on = ProcessInfo.processInfo.environment["MUX_FLEET"] == "1" || pairedWorker
     /// The owner's icons, by worker id.
     nonisolated(unsafe) static var icons: [String: String] = [:]
-    /// Why `workers set_icon` is refused, if it is.
-    nonisolated(unsafe) static var iconRefusal = ProcessInfo.processInfo.environment["MUX_FLEET_ICON_REFUSE"]
     nonisolated(unsafe) static var down = false
     /// The coordinator's sockets, to close when it goes down. Sockets connect off the main
     /// thread while tests take the coordinator down on it: the list is only touched under `lock`
@@ -148,37 +142,6 @@ enum MockFleet {
     /// `list` as a `workers` event on every open socket.
     static func pushWorkers(_ list: JSON) {
         for socket in open { socket.push(["type": "workers", "workers": list]) }
-    }
-
-    /// Answers `workers set_icon`; false for any other frame.
-    static func handle(_ frame: JSON, _ socket: MockSocket) -> Bool {
-        guard on, frame["type"] == "workers" else { return false }
-        var reply: [String: JSON] = ["type": "workers_result", "request": frame["request"]]
-        let args = frame["args"]
-        let id = args["id"].string ?? ""
-        let icon = args["icon"].string
-        if frame["action"] != "set_icon" {
-            reply["ok"] = false
-            reply["message"] = "Unsupported workers action"
-        } else if let reason = iconRefusal {
-            reply["ok"] = false
-            reply["reason"] = .string(reason)
-            reply["message"] = reason == "admin_only" ? "Only the admin's devices can do this." : "the coordinator's link is down"
-        } else if ![worker, other].contains(where: { $0["id"].string == id }) {
-            reply["ok"] = false
-            reply["message"] = "No such worker"
-        } else if let icon, !workerIconValid(icon: icon) {
-            reply["ok"] = false
-            reply["message"] = "An icon is one of the built-in icons or one emoji"
-        } else {
-            icons[id] = icon
-            reply["ok"] = true
-            socket.push(.object(reply))
-            toldWorkers()
-            return true
-        }
-        socket.push(.object(reply))
-        return true
     }
 
     /// The worker a chat's agent runs on, through the coordinator: desk's, but for a few on vm.
@@ -916,8 +879,6 @@ final class MockSocket: SocketConnection, @unchecked Sendable {
     }
 
     private func handle(_ frame: JSON) {
-        if MockHosts.handle(frame, self) { return }
-        if MockFleet.handle(frame, self) { return }
         if handlePin(frame) { return }
         if MockSharing.shared.handle(frame, self) { return }
         if handleDiffUi(frame) { return }

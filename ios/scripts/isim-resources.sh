@@ -5,7 +5,7 @@
 # sandboxes; studio unreachable, a title line with nothing to open; one host, open; a host still
 # measuring; the home menu's Resources entry with its status in place of a count; the figures
 # moving every 2 s; a worker an install left on its old build leading the Overview's notices
-# (MUX_REPLACED_WORKER), and its banner over the chats in Advanced and Simple. Phone light and
+# (MUX_REPLACED_WORKER), and its banner over the chats. Phone light and
 # dark, and an iPad. One case at a time, each its own isim
 # process capped at 6 GB, driven from here and waiting on the screen. With SHOTS set, the
 # screenshots are copied there.
@@ -99,7 +99,7 @@ worker() {
   until_says "It still runs the old build"
   look worker; to "shot $out/worker.png"
 }
-# The same worker's banner over the chats, Advanced and Simple; a tap says how to restart it.
+# The same worker's banner over the chats; a tap says how to restart it.
 banner() {
   until_has worker-outdated-banner
   look $case_name; to "shot $out/$case_name.png; tapid worker-outdated-banner"
@@ -123,7 +123,6 @@ want overview && { ISIM_DEVICE=ipadpro13 drive overview overview MUX_RESOURCES=1
 want notices && { drive notices notices MUX_RESOURCES=1 $still; cases_done; }
 want worker && { drive worker worker MUX_REPLACED_WORKER=1; cases_done; }
 want banner && { drive banner banner MUX_REPLACED_WORKER=1; cases_done; }
-want banner-simple && { drive banner-simple banner MUX_REPLACED_WORKER=1 MUX_SIMPLE=1; cases_done; }
 
 if [ -n "${CASES:-}" ]; then
   if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/ 2>/dev/null; fi
@@ -170,8 +169,6 @@ check says worker "Restart the worker"
 check says worker "It still runs the old build"
 check says banner "Restart the worker: it runs the old build"
 check says banner-told "systemctl --user restart vendetta-notify"
-check says banner-simple "Restart the worker: it runs the old build"
-check says banner-simple-told "systemctl --user restart vendetta-notify"
 
 if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/; fi
 exit $failed

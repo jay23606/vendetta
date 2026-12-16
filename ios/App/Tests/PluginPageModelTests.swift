@@ -48,10 +48,6 @@ extension AppModelTests {
 
     func testTheNavEntryOpensTheOverviewAsTheWideHome() async throws {
         let model = try await pageModel()
-        // The Overview is Advanced's; a new device starts in Simple.
-        let simple = UserDefaults.standard.object(forKey: AppModel.simpleKey)
-        addTeardownBlock { UserDefaults.standard.set(simple, forKey: AppModel.simpleKey) }
-        model.simple = false
         let nav = model.uiSlot("nav")
         // The diff plugin's Changes follows it, then the forges plugin's Issues, as the real plugins order them.
         XCTAssertEqual(nav.map(\.label), ["Overview", "Changes", "Issues"])
@@ -59,11 +55,6 @@ extension AppModelTests {
         XCTAssertEqual(nav.first?.badge, MockSocket.uiOwner?.overview()["attention"].array?.count, "the agents needing the owner")
         XCTAssertGreaterThan(nav.first?.badge ?? 0, 0)
         XCTAssertEqual(model.uiHome?.name, "overview")
-        model.simple = true
-        // Issues shows in both modes (docs/dev/forges-pages.md); the Overview and Changes are Advanced's.
-        XCTAssertEqual(model.uiSlot("nav").map(\.label), ["Issues"], "Overview and Changes are Advanced only")
-        XCTAssertNil(model.uiHome, "Simple's home is the chat list")
-        model.simple = false
         model.run(try XCTUnwrap(nav.first))
         XCTAssertEqual(model.current, .plugin(plugin: "dashboard", page: "overview"))
         XCTAssertEqual(Route(path: "p/dashboard/overview"), .plugin(plugin: "dashboard", page: "overview"))
@@ -242,86 +233,5 @@ extension AppModelTests {
             "the picks, not the search")
         first.setUiFilter("dashboard", "overview", UiFilter())
         XCTAssertEqual(second.uiFilter("dashboard", "overview"), UiFilter(), "cleared, it keeps nothing")
-    }
-
-    // MARK: Providers on plugin UI slots
-
-    /// The mock's providers (and, with `sharing`, People's pickers) on, online.
-    func providersModel(sharing: Bool = false) async throws -> AppModel {
-        MockProviders.testing = true
-        MockProviders.shared.reset()
-        MockSharing.testing = sharing
-        addTeardownBlock { @MainActor in
-            MockProviders.testing = false
-            MockSharing.testing = false
-            MockProviders.shared.reset()
-            MockSocket.uiSent = [:]
-            MockSocket.uiOwner = nil
-        }
-        let model = model()
-        model.start()
-        _ = await wait { model.isOnline && model.synced && !model.uiSlot("connections").isEmpty }
-        return model
-    }
-
-    func provider(_ model: AppModel, _ plugin: String, _ page: String) -> UiProvider? {
-        model.uiPages[AppModel.uiKey(plugin, page)]?.data?.nodes["provider"].flatMap(UiProvider.init)
-    }
-
-    func testConnectionsAreEachContributionsPageAndActionsNameTheirItem() async throws {
-        let model = try await providersModel()
-        XCTAssertEqual(
-            model.uiSlot("connections").map(\.id),
-            ["lantern/lantern", "quill/quill", "orbit/orbit", "beacon/beacon", "vendetta/relay", "vendetta/chorus", "tide/tide"])
-        model.openUiPage("quill", "quill")
-        _ = await wait { self.provider(model, "quill", "quill") != nil }
-        let quill = try XCTUnwrap(provider(model, "quill", "quill"))
-        XCTAssertEqual(quill.buttons, [.connect])
-        let connected = await model.providerAction(quill, .connect, plugin: "quill", page: "quill", key: "provider")
-        XCTAssertTrue(connected)
-        _ = await wait { self.provider(model, "quill", "quill")?.state == .connecting }
-        let asking = try XCTUnwrap(provider(model, "quill", "quill"))
-        XCTAssertEqual(asking.flow, .secret(label: "API token", placeholder: "qk_…", helpURL: URL(string: "https://quill.example/settings/tokens")))
-        XCTAssertEqual(asking.item(.submit), 1, "submit is the second action")
-        // The secret goes as `context.secret`: the mock refuses "bad".
-        let refused = await model.providerAction(asking, .submit, plugin: "quill", page: "quill", key: "provider", context: ["secret": "bad"])
-        XCTAssertFalse(refused)
-        XCTAssertEqual(model.toast?.text, "Quill refused that token.")
-        let taken = await model.providerAction(asking, .submit, plugin: "quill", page: "quill", key: "provider", context: ["secret": "qk_1"])
-        XCTAssertTrue(taken)
-        _ = await wait { self.provider(model, "quill", "quill")?.state == .connected }
-        XCTAssertEqual(provider(model, "quill", "quill")?.statusLine, "Connected as georgi · Token expires in 90 days")
-        XCTAssertTrue(model.providerBusy.isEmpty)
-        model.closeUiPage("quill", "quill")
-        XCTAssertNil(model.uiOpen[AppModel.uiKey("quill", "quill")], "the page closes with the screen")
-
-        // The admin's: status alone, from the worker's plugin.
-        model.openUiPage("vendetta", "relay")
-        _ = await wait { self.provider(model, "vendetta", "relay") != nil }
-        let relay = try XCTUnwrap(provider(model, "vendetta", "relay"))
-        XCTAssertTrue(relay.fromAdmin)
-        XCTAssertEqual(relay.buttons, [])
-    }
-
-    func testNewProjectSourcesListThroughTheirContribution() async throws {
-        let model = try await providersModel()
-        let sources = model.uiSlot("new_project")
-        XCTAssertEqual(sources.map(\.id), ["beacon/beacon-source"], "only connected providers offer a source")
-        XCTAssertEqual(sources.first?.label, "Copy from Beacon")
-        let source = try XCTUnwrap(sources.first)
-        let found = try await model.sourceItems(source, query: " work ").get()
-        XCTAssertEqual(found.items.map(\.title), ["workspace-notes"])
-        XCTAssertEqual(found.items.first?.source, .clone("https://beacon.example/georgi/workspace-notes.git", name: nil))
-        XCTAssertEqual(MockProviders.shared.calls.last?["context"], ["query": "work"])
-        let none = try await model.sourceItems(source, query: "zzz").get()
-        XCTAssertTrue(none.items.isEmpty)
-
-        // Lantern connects, and its source joins New project.
-        model.openUiPage("lantern", "lantern")
-        _ = await wait { self.provider(model, "lantern", "lantern") != nil }
-        MockProviders.shared.providers[0]["state"] = ["status": "connected", "account": "ana-lee"]
-        MockSocket.uiOwner?.refreshUi()
-        _ = await wait { model.uiSlot("new_project").count == 2 }
-        XCTAssertEqual(model.uiSlot("new_project").map(\.name), ["lantern-source", "beacon-source"])
     }
 }

@@ -3,93 +3,16 @@ import VendettaKit
 
 #if DEBUG
 
+/// A mock plugin call refused, with what the plugin says.
+struct MockRefusal: Error {
+    var message: String
+}
+
 // MARK: The mock's plugins, as messaging serves them
-
-/// Another plugin's settings page (MUX_BACKUPS): an ask whose multi-line
-/// field starts with what the plugin holds, which the page then shows a line
-/// at a time, so a check sees what the field sent.
-enum MockBackups {
-    static var on: Bool { ProcessInfo.processInfo.environment["MUX_BACKUPS"] != nil }
-    nonisolated(unsafe) static var skipped = "node_modules\ntarget"
-
-    static let contribution: JSON = [
-        "plugin": "backup", "id": "backups", "slot": "settings", "label": "Backups", "icon": ["symbol": "box"],
-        "order": 20, "on": ["page": "backups"],
-    ]
-
-    static func page(_ plugin: String, _ page: String) -> MockSocket.MockPage? {
-        guard plugin == "backup", page == "backups" else { return nil }
-        let lines = skipped.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var nodes: [String: JSON] = [
-            "head": ["kind": "header", "title": "Backups", "subtitle": "Nightly to the NAS"],
-            "skip": [
-                "kind": "button", "label": "Edit what to skip", "style": "secondary", "on": ["action": "skip"],
-                "ask": [
-                    "title": "What to skip", "text": "One path or pattern a line.",
-                    "fields": [["id": "skip", "label": "Skipped", "kind": "multiline", "value": .string(skipped)]],
-                    "choices": [["label": "Save", "style": "primary", "on": ["action": "skip"]]],
-                ],
-            ],
-        ]
-        for (index, line) in lines.enumerated() { nodes["line-\(index)"] = ["kind": "text", "text": .string("Skips line \(index + 1): “\(line)”")] }
-        let children: [JSON] = ["head", "skip"] + lines.indices.map { .string("line-\($0)") }
-        nodes["top"] = ["kind": "stack", "axis": "column", "children": .array(children)]
-        return MockSocket.MockPage(title: "Backups", root: "top", nodes: nodes)
-    }
-
-    static func call(plugin: String, on: JSON, context: JSON) -> Result<JSON, MockRefusal>? {
-        guard plugin == "backup", on["action"].string == "skip" else { return nil }
-        guard let text = context["fields"]["skip"].string else { return .failure(.init(message: "Nothing to save.")) }
-        skipped = text
-        return .success(["notice": "Saved"])
-    }
-}
-
-/// The worker's Settings → Plugins page on a joined worker, as
-/// `src/plugins/install/page.rs` builds it (`MockPluginsPage`, written by its
-/// `the_apps_fixture_is_current`): the fleet's installs, this worker's waits and
-/// failures, and installed plugins' sources. Actions are recorded and answered with a
-/// notice, but for the fleet's Install, which a worker's own page refuses as the worker
-/// does. On with `MUX_PLUGINS`, or `testing`.
-enum MockPlugins {
-    nonisolated(unsafe) static var testing = false
-    static var on: Bool { testing || ProcessInfo.processInfo.environment["MUX_PLUGINS"] != nil }
-    /// The actions taken, in order: appended on the mock socket's thread and read by tests,
-    /// so only under `lock`.
-    static var calls: [JSON] {
-        get { lock.withLock { taken } }
-        set { lock.withLock { taken = newValue } }
-    }
-    nonisolated(unsafe) private static var taken: [JSON] = []
-    private static let lock = NSLock()
-    /// The worker's refusal of `fleet_install` anywhere but the coordinator's own app.
-    static let confirmThere = "Confirm it in the app paired with your coordinator."
-
-    static let contribution: JSON = [
-        "plugin": .string(MockProviders.core), "id": "plugins", "slot": "settings", "label": "Plugins",
-        "icon": ["symbol": "box"], "order": 30, "modes": ["advanced"], "on": ["page": "plugins"],
-    ]
-
-    static func page(_ plugin: String, _ page: String) -> MockSocket.MockPage? {
-        guard plugin == MockProviders.core, page == "plugins",
-              let built = try? JSONDecoder().decode(JSON.self, from: Data(MockPluginsPage.json.utf8))
-        else { return nil }
-        return MockSocket.MockPage(title: built["title"].string ?? "Plugins", root: built["root"].string ?? "root",
-                                   nodes: built["nodes"].object ?? [:])
-    }
-
-    static func call(plugin: String, page: String?, on: JSON) -> Result<JSON, MockRefusal>? {
-        guard plugin == MockProviders.core, page == "plugins" else { return nil }
-        lock.withLock { taken.append(on) }
-        if on["action"].string == "fleet_install" { return .failure(.init(message: confirmThere)) }
-        return .success(["notice": .string("Done: \(on["action"].string ?? "")")])
-    }
-}
 
 /// The dashboard plugin's Overview page and its nav entry, built from the
 /// mock's overview as `plugins/dashboard/src/page.rs` builds it from the
-/// worker's; the providers' pages and slots (`MockProviders`); and their
-/// patches as messaging sends them.
+/// worker's, and its patches as messaging sends them.
 extension MockSocket {
     /// A page as a mock plugin builds it.
     struct MockPage {
@@ -116,20 +39,15 @@ extension MockSocket {
     /// A reread is waiting: events within half a second make one.
     nonisolated(unsafe) static var uiPending = false
 
-    /// Every contribution: the dashboard's nav entry with its badge, then the providers'.
+    /// Every contribution: the dashboard's nav entry with its badge, then the other mock plugins'.
     func contributions() -> [JSON] {
         let needs = overview()["attention"].array?.count ?? 0
         var list: [JSON] = [
             ["plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview", "icon": ["symbol": "grid"],
-             "home": true, "modes": ["advanced"], "order": 0, "badge": .number(Double(needs)), "on": ["page": "overview"]],
+             "home": true, "order": 0, "badge": .number(Double(needs)), "on": ["page": "overview"]],
         ]
-        if MockProviders.on { list += MockProviders.shared.contributions }
-        if MockSecrets.on { list.append(MockSecrets.shared.contribution) }
-        if MockTools.on { list += MockTools.shared.contributions }
         if MockApps.on { list += MockApps.contributions }
         if MockResources.on { list.append(MockResources.contribution()) }
-        if MockBackups.on { list.append(MockBackups.contribution) }
-        if MockPlugins.on { list.append(MockPlugins.contribution) }
         return list + diffContributions + forgesContributions
     }
 
@@ -163,14 +81,7 @@ extension MockSocket {
             return MockPage(title: "Projects", root: "top", nodes: Self.projectsPage(overview()))
         }
         if MockResources.on, plugin == "resources", page == "resources" { return MockResources.page() }
-        if MockProviders.on, let found = MockProviders.shared.page(plugin, page) {
-            return found
-        }
-        if MockSecrets.on, let found = MockSecrets.shared.page(plugin, page) { return found }
-        if MockTools.on, let found = MockTools.shared.page(plugin, page) { return found }
         if MockApps.on, let found = MockApps.page(plugin, page) { return found }
-        if MockBackups.on, let found = MockBackups.page(plugin, page) { return found }
-        if MockPlugins.on, let found = MockPlugins.page(plugin, page) { return found }
         return nil
     }
 
@@ -244,13 +155,7 @@ extension MockSocket {
             push(["type": "pinned", "agents": .array(Self.pinned.agents.map(JSON.string)), "projects": .array(Self.pinned.projects.map(JSON.string))])
             return answer(.success(["notice": .string(pinned ? "Pinned project" : "Unpinned project")]))
         }
-        if let result = (MockBackups.on ? MockBackups.call(plugin: plugin, on: on, context: frame["context"]) : nil)
-            ?? (MockSecrets.on ? MockSecrets.shared.call(plugin: plugin, page: page, on: on) : nil)
-            ?? (MockPlugins.on ? MockPlugins.call(plugin: plugin, page: page, on: on) : nil)
-            ?? (MockTools.on ? MockTools.shared.call(plugin: plugin, page: page, on: on) : nil)
-            ?? (MockApps.on ? MockAppsPlugin.shared.call(plugin: plugin, on: on, context: frame["context"]) : nil)
-            ?? MockProviders.shared.call(plugin: plugin, page: page, on: on, context: frame["context"])
-        {
+        if MockApps.on, let result = MockAppsPlugin.shared.call(plugin: plugin, on: on, context: frame["context"]) {
             return answer(result)
         }
         answer(.failure(.init(message: plugin == "dashboard" ? "The dashboard has no actions" : "No plugin answers that.")))

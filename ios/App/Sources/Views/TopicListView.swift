@@ -13,10 +13,6 @@ struct TopicListView: View {
     @State private var found = MessageResults()
     @AppStorage("homeTab") private var tab = HomeTab.chats
     @State private var newAgent: NewAgentTarget?
-    /// Simple mode: projects showing all their chats, not only the newest.
-    @State private var expandedChats: Set<String> = []
-    /// Making a sandbox project: an empty repository or a clone.
-    @State private var newSandboxProject = false
     @State private var editingPins = false
     @State private var stopping: Topic?
     @State private var resuming: HistoryEntry?
@@ -43,7 +39,7 @@ struct TopicListView: View {
 
     /// A new agent and the places, from the button at the bottom trailing corner.
     private var menu: FloatingMenu {
-        let selected: String? = model.simple || tab == .chats ? "chats" : nil
+        let selected: String? = tab == .chats ? "chats" : nil
         return FloatingMenu(items: HomePlaces.items(model), selected: selected, shown: !selecting) { item in
             HomePlaces.open(item, model: model, tab: $tab) { newAgent = .init() }
         }
@@ -64,17 +60,12 @@ struct TopicListView: View {
     /// Chats or History, as the home screen shows them.
     @ViewBuilder private var lists: some View {
         Group {
-            // Simple has one home: chats by project, no History.
-            switch model.simple ? .chats : tab {
+            switch tab {
             case .chats:
                 List {
                     Group {
-                        if model.simple {
-                            simpleRows
-                        } else {
-                            HomeTabs(tab: $tab, command: model.listing.transcription ? { model.enterCommand() } : nil)
-                            rows
-                        }
+                        HomeTabs(tab: $tab, command: model.listing.transcription ? { model.enterCommand() } : nil)
+                        rows
                     }
                     .quietListRows()
                 }
@@ -115,12 +106,12 @@ struct TopicListView: View {
             .modifier(
                 TopicListChrome(
                     query: $query, scope: $scope, searchActive: $searchActive, tab: $tab, selecting: $selecting, pops: pops,
-                    editPins: { editingPins = true }, newProject: { newSandboxProject = true }))
+                    editPins: { editingPins = true }))
     }
 
     /// The search field opens the one search over the chats, as the web's does:
     /// History and choosing agents filter in place.
-    private var pops: Bool { (model.simple || tab == .chats) && !selecting }
+    private var pops: Bool { tab == .chats && !selecting }
 
     var body: some View {
         framed
@@ -158,7 +149,6 @@ struct TopicListView: View {
         .fullScreenCover(item: Binding(get: { newAgent.flatMap { $0.forTeam ? nil : $0 } }, set: { newAgent = $0 })) { target in
             NewChatScreen(project: target.project).environment(model)
         }
-        .sheet(isPresented: $newSandboxProject) { NewSandboxProjectSheet().environment(model) }
         .sheet(isPresented: $choosingManager) {
             ManagerPicker(members: chosen.map(\.id)) { withAnimation(.quietMotion) { selecting = false } }
         }
@@ -227,7 +217,7 @@ struct TopicListView: View {
         let titles = !searching || scope.findsTitles
         // All agents (live and exited) in the server's order; status dot distinguishes them.
         let tree = listing.tree(filter: titles ? query : "", exited: true, starting: model.resumingTopics)
-            .withStatuses(model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups)
+            .withStatuses(groups: listing.groups)
             // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
             .once(dropEmpty: searching && titles)
         if searching && scope.findsMessages && !found.hits.isEmpty {
@@ -296,7 +286,7 @@ struct TopicListView: View {
                     let fit = ProjectLabelFit(
                         room: labelRoom, scale: labelScale, title: section.title, pinned: pinnedProject, need: need,
                         summary: summaries[section.title], tasks: todos, schedules: scheduled,
-                        plus: model.startsAgents(in: section.title))
+                        plus: true)
                     VStack(spacing: Quiet.Metrics.sectionBelow) {
                         HStack(spacing: 2) {
                             FoldChevron(project: section.title, folded: folded, noun: "agents") {
@@ -336,9 +326,7 @@ struct TopicListView: View {
                                 .accessibilityLabel("\(section.title) schedules, \(scheduled)")
                                 .accessibilityIdentifier("project-schedules-\(section.title)")
                             }
-                            if model.startsAgents(in: section.title) {
-                                NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
-                            }
+                            NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
                             Menu { projectMenu(section.title, group: section.id) } label: { SectionMenuLabel() }
                                 .accessibilityIdentifier("project-menu-\(section.title)")
                         }
@@ -354,21 +342,6 @@ struct TopicListView: View {
                     .contextMenu { projectMenu(section.title, group: section.id) }
                 }
             }
-        }
-        // The list ends with a new project, empty or not: a person's first one included.
-        if titles && !searching && !selecting {
-            Button {
-                Haptics.select()
-                newSandboxProject = true
-            } label: {
-                Label("New Project", systemImage: "shippingbox")
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity, minHeight: 36)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            .listRowSeparator(.hidden)
-            .accessibilityIdentifier("new-sandbox-project")
         }
         if searching {
             // Exited conversations without a chat are found here too, ready to
@@ -401,96 +374,6 @@ struct TopicListView: View {
                 .listRowBackground(Color.clear)
             }
         }
-    }
-
-    /// Simple mode's home: the Master, then each project's chats, flat (a
-    /// team's members are ordinary chats), newest first whether their agents
-    /// run or not, the newest six and every one working or needing the person
-    /// until Show more.
-    @ViewBuilder
-    private var simpleRows: some View {
-        let listing = model.listing
-        let filter = query.trimmingCharacters(in: .whitespaces)
-        let tree = listing.tree(filter: filter, exited: true, starting: model.resumingTopics)
-            .withStatuses(model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups)
-            .once(dropEmpty: !filter.isEmpty)
-        let sections = SimpleHome.sections(tree, activity: listing.lastActive)
-        if let master = tree.master {
-            RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                TopicRow(topic: master, title: "Master", icon: "crown.fill")
-            }
-            .listRowInsets(TopicRow.insets)
-            .accessibilityIdentifier("topic-master")
-            .modifier(ChatActions(topic: master, title: "Master", stop: { stopping = $0 }))
-        }
-        ForEach(sections) { section in
-            let folded = filter.isEmpty && collapsed.contains(section.title)
-            // A search shows every match.
-            let expanded = !filter.isEmpty || expandedChats.contains(section.id)
-            Section {
-                if !folded {
-                    ForEach(section.shown(expanded: expanded)) { chatRow($0) }
-                    let more = section.hidden(expanded: expanded)
-                    if more > 0 {
-                        Button {
-                            Haptics.select()
-                            withAnimation(.quietMotion) { expandedChats.insert(section.id) }
-                        } label: {
-                            Text("Show \(more) more")
-                                .font(Quiet.Fonts.rowSecondary.weight(.medium))
-                                .foregroundStyle(Quiet.muted)
-                                .frame(minHeight: 36)
-                                .padding(.leading, Quiet.Metrics.mark + Quiet.Metrics.markGap)
-                        }
-                        .buttonStyle(.plain)
-                        .listRowInsets(TopicRow.insets)
-                        .accessibilityIdentifier("chats-more-\(section.title)")
-                    }
-                }
-            } header: {
-                simpleHeader(section.section, folded: folded)
-            }
-        }
-        if tree.master == nil && tree.listsNothing && filter.isEmpty {
-            if !model.synced && model.link != .online {
-                Section { ForEach(0..<4, id: \.self) { _ in SkeletonRow() } }
-            } else {
-                ContentUnavailableView {
-                    Label("No chats yet", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("Start an agent in a project, and talk to it here.")
-                } actions: {
-                    Button("New Agent") { newAgent = .init() }.buttonStyle(.borderedProminent)
-                }
-                .listRowBackground(Color.clear)
-            }
-        }
-    }
-
-    /// A project's header in Simple mode: fold, its name and sandbox, and a new agent there.
-    private func simpleHeader(_ section: TreeSection, folded: Bool) -> some View {
-        VStack(spacing: Quiet.Metrics.sectionBelow) {
-            HStack(spacing: 2) {
-                FoldChevron(project: section.title, folded: folded, noun: "chats") {
-                    withAnimation(.quietMotion) { toggle(section.title) }
-                }
-                Button {
-                    tapHeader(section.title)
-                } label: {
-                    SimpleProjectHeader(section: section, color: model.projectColor(section.title, group: section.id))
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the project and shows its chats; on the open project, hides them")
-                if model.startsAgents(in: section.title) {
-                    NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
-                }
-            }
-            Hairline()
-        }
-        .padding(.top, Quiet.Metrics.sectionAbove - 8)
-        .padding(.bottom, 2)
-        .quietHeaderSurface(EdgeInsets(top: 0, leading: Quiet.Metrics.gutter - 4, bottom: 0, trailing: Quiet.Metrics.gutter - 8))
-        .contextMenu { projectMenu(section.title, group: section.id) }
     }
 
     /// A project's actions, from its label's `···` and its long press: a view of their
@@ -608,20 +491,16 @@ struct ProjectMenu: View {
             }
             .accessibilityIdentifier("project-read")
         }
-        if !model.simple {
-            Button {
-                Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
-            } label: {
-                model.pins.pinned(project: project)
-                    ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
-            }
+        Button {
+            Task { await model.setPinned(project: project, !model.pins.pinned(project: project)) }
+        } label: {
+            model.pins.pinned(project: project)
+                ? Label("Unpin Project", systemImage: "pin.slash") : Label("Pin Project", systemImage: "pin")
         }
-        if model.startsAgents(in: project) {
-            Button { newAgentHere() } label: {
-                Label("New Agent Here", systemImage: "plus.bubble")
-            }
+        Button { newAgentHere() } label: {
+            Label("New Agent Here", systemImage: "plus.bubble")
         }
-        if model.listing.personalHub && !model.simple {
+        if model.listing.personalHub {
             Button { model.show(.projectTasks(project)) } label: {
                 Label("Project Tasks", systemImage: "checklist")
             }
@@ -693,7 +572,6 @@ struct TopicListChrome: ViewModifier {
     /// The field opens the search rather than filtering the list.
     var pops = false
     var editPins: () -> Void
-    var newProject: () -> Void = {}
     @State private var width: CGFloat = 0
     @State private var markAllConfirming = false
     /// Each round button in the bar, grown with Dynamic Type.
@@ -702,7 +580,7 @@ struct TopicListChrome: ViewModifier {
     /// What the counts may take: the bar less its margins, the buttons at the
     /// right, and the padding of the glass behind each side on iOS 26.
     private var titleRoom: CGFloat {
-        var buttons: CGFloat = selecting ? button * 1.8 : model.simple ? button : model.listing.transcription ? button * 2 : button
+        var buttons: CGFloat = selecting ? button * 1.8 : model.listing.transcription ? button * 2 : button
         if !selecting && model.unreadChats > 0 { buttons += button }
         return width - 32 - buttons - 56
     }
@@ -716,11 +594,10 @@ struct TopicListChrome: ViewModifier {
             text: Binding(get: { pops ? "" : query }, set: { text in if pops { if !text.isEmpty { model.openSearch(text) } } else { query = text } }),
             isPresented: Binding(get: { pops ? false : searchActive }, set: { on in if pops { if on { model.openSearch() } } else { searchActive = on } }),
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: pops ? (model.simple ? "Chats and projects" : "Chats, projects, messages")
-                : model.simple ? "Chats and projects" : tab == .chats ? scope.prompt : "History")
+            prompt: pops ? "Chats, projects, messages" : tab == .chats ? scope.prompt : "History")
         .searchScopes($scope) {
-            // Simple finds chats and projects by name alone; the search has scopes of its own.
-            if tab == .chats && !model.simple && !pops {
+            // The search has scopes of its own.
+            if tab == .chats && !pops {
                 ForEach(SearchScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
         }
@@ -797,25 +674,6 @@ struct TopicListChrome: ViewModifier {
     /// the dock holds the places and a new agent.
     @ToolbarContentBuilder
     private func items(_ listing: Listing) -> some ToolbarContent {
-        if model.simple {
-            // Simple: a new project is the one thing past the dock's.
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(action: newProject) { Label("New Project", systemImage: "shippingbox") }
-                        .accessibilityIdentifier("home-new-project")
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("More")
-                .accessibilityIdentifier("home-more")
-            }
-        } else {
-            advancedItems(listing)
-        }
-    }
-
-    @ToolbarContentBuilder
-    private func advancedItems(_ listing: Listing) -> some ToolbarContent {
         if listing.transcription {
         ToolbarItem(placement: .topBarTrailing) {
             Button {
@@ -848,8 +706,6 @@ struct TopicListChrome: ViewModifier {
                     }
                 }
                 Button(action: editPins) { Label("Edit Pins", systemImage: "pin") }
-                Button(action: newProject) { Label("New Project", systemImage: "shippingbox") }
-                    .accessibilityIdentifier("home-new-project")
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -1489,8 +1345,8 @@ struct ChatActions: ViewModifier {
                     Button { deleting = true } label: { Label("Delete", systemImage: "trash") }
                         .tint(.red)
                 }
-                // Simple stops an agent only while it works; a new agent's start is never stopped.
-                if (model.simple ? topic.state == .running || topic.state == .starting : topic.state != .exited)
+                // A new agent's start is never stopped.
+                if topic.state != .exited
                     && topic.access.manages && !topic.starting && model.unreachableWorker(topic) == nil
                 {
                     let control = stopControl(topic, now: now)
@@ -1501,7 +1357,7 @@ struct ChatActions: ViewModifier {
                     .tint(control.destructive ? .red : .gray)
                     .disabled(control.action == nil)
                 }
-                if !topic.master && topic.access.manages && !model.simple && !away {
+                if !topic.master && topic.access.manages && !away {
                     Button { perform(pinned ? .unpin : .pin) } label: {
                         pinned ? Label(ChatAction.unpin.title, systemImage: ChatAction.unpin.symbol)
                             : Label(ChatAction.pin.title, systemImage: ChatAction.pin.symbol)
@@ -1529,7 +1385,7 @@ struct ChatActions: ViewModifier {
     @ViewBuilder private var items: some View {
         let sections = ChatAction.menu(
             for: topic, interrupt: interrupt, voice: model.listing.transcription,
-            simple: model.simple, unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil,
+            unread: model.hasUnread(chats: [topic.id]), unreachable: model.unreachableWorker(topic) != nil,
             pinned: pinned)
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
@@ -2016,60 +1872,6 @@ struct ProjectHeader: View {
     }
 }
 
-/// A project's label in Simple mode: its name, whole (wrapping before it is
-/// cut), then a sandbox's state only when it is not running, and a small
-/// mark when it is shared.
-struct SimpleProjectHeader: View {
-    @Environment(AppModel.self) private var model
-    var section: TreeSection
-    var color: UInt32? = nil
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            ProjectBar(color: color)
-            Text(section.title)
-                .font(Quiet.Fonts.section)
-                .foregroundStyle(Quiet.muted)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-                .textCase(nil)
-            // A sandbox project always wears its mark; its state only when not running.
-            if let mark = SimpleHome.sandboxMark(status: section.status, sandbox: group?.sandbox) {
-                HStack(spacing: 3) {
-                    Image(systemName: "shippingbox")
-                    if let word = mark.word { Text(word) }
-                }
-                .font(Quiet.Fonts.chip)
-                .foregroundStyle(section.status == .failed ? Quiet.alarm : Quiet.muted)
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(mark.word.map { "Sandbox \($0)" } ?? "Sandbox running")
-                .accessibilityIdentifier("project-sandbox-\(section.title)")
-            }
-            if shared {
-                Image(systemName: "person.2")
-                    .font(.caption2)
-                    .foregroundStyle(Quiet.faint)
-                    .accessibilityLabel("Shared")
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityIdentifier("project-\(section.title)")
-    }
-
-    /// This person's own group of that name, or the sharer's.
-    private var group: ProjectGroup? {
-        model.listing.groups.values.first { $0.name == section.title }
-    }
-
-    private var shared: Bool {
-        guard let group else { return false }
-        return group.sharedBy != nil || !(model.shares?.given(project: section.title) ?? []).isEmpty
-    }
-}
-
 /// How much of a project's label fits its room. The name says the most, so
 /// where room is short the task and schedule counts go first, then the exited
 /// count, then all but the counts that need the owner; only then is the name
@@ -2181,11 +1983,8 @@ struct TopicRow: View {
     /// Its worker while out of reach: its last state is no longer known.
     private var away: WireTopicWorker? { model.unreachableWorker(topic) }
 
-    /// The state the row draws: Simple's, where idle and exited look alike; none while its worker is out of reach.
-    private var state: AgentState {
-        if away != nil { return .unknown }
-        return model.simple ? SimpleState.shown(topic.state) : topic.state
-    }
+    /// The state the row draws; none while its worker is out of reach.
+    private var state: AgentState { away != nil ? .unknown : topic.state }
 
     var body: some View {
         // Its chat's feed: the row redraws when its chat changes, not when any does.
@@ -2195,7 +1994,7 @@ struct TopicRow: View {
             AgentMark(
                 topic: topic, state: shrunk ? nil : state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
                 size: Self.mark(nested: nested, shrunk: shrunk),
-                dimmed: (topic.sandbox?.dimmed == true && !model.simple) || !topic.access.reachable || away != nil,
+                dimmed: topic.sandbox?.dimmed == true || !topic.access.reachable || away != nil,
                 bare: false,
                 badges: shrunk ? nil : AvatarBadges(provider: provider, muted: topic.muted))
             if unread > 0 && !shrunk { UnreadDot(muted: topic.muted) }
@@ -2220,9 +2019,9 @@ struct TopicRow: View {
         .accessibilityValue("\(state.label)\(topic.muted ? ", muted" : "")\(unread > 0 ? ", \(unread) unread" : "")")
     }
 
-    /// Its harness, for its avatar's chip; none in Simple.
+    /// Its harness, for its avatar's chip.
     private var provider: String {
-        model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
+        topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? ""
     }
 
 
@@ -2265,7 +2064,7 @@ struct HostIcon: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("On \(away.name), unreachable")
                 .accessibilityIdentifier("worker-mark-\(away.name)-unreachable")
-            } else if let sandbox = topic.sandbox, sandbox.dimmed, !model.simple {
+            } else if let sandbox = topic.sandbox, sandbox.dimmed {
                 Image(systemName: "shippingbox")
                     .opacity(0.45)
                     .accessibilityLabel(sandbox.accessibilityLabel)
@@ -2376,9 +2175,8 @@ struct TeamTagMark: View {
     var opens = true
 
     var body: some View {
-        // Simple mode has no teams to show.
         let topics = model.listing.topics
-        if !model.simple, let topic, let tag = TeamTag.of(topic, in: topics, under: under) {
+        if let topic, let tag = TeamTag.of(topic, in: topics, under: under) {
             let others = TeamTag.others(of: topic, in: topics, under: under)
             if separated { Text("·").foregroundStyle(Quiet.faint) }
             // In its first named manager's colour.
@@ -2397,7 +2195,7 @@ struct ManagerLink: View {
     var separated = false
 
     var body: some View {
-        if !model.simple, let tag = TeamTag.of(topic, in: model.listing.topics) {
+        if let tag = TeamTag.of(topic, in: model.listing.topics) {
             let others = TeamTag.others(of: topic, in: model.listing.topics)
             if separated { Text("·") }
             TeamTagLabel(tag: tag, color: model.managerColor(id: others.first?.id))
@@ -2508,7 +2306,7 @@ struct ManagerMenuItems: View {
     var under: String? = nil
 
     var body: some View {
-        let managers = model.simple || topic == nil ? [] : TeamTag.others(of: topic!, in: model.listing.topics, under: under)
+        let managers = topic == nil ? [] : TeamTag.others(of: topic!, in: model.listing.topics, under: under)
         ForEach(managers) { manager in
             Button { model.push(.topic(manager.id)) } label: {
                 Label(managers.count == 1 ? "Open Manager" : "Open \(manager.title)", systemImage: "person.2")
@@ -2573,7 +2371,7 @@ struct ProjectStatusTag: View {
             Text(status.label)
         }
         .font(Quiet.Fonts.chip)
-        .foregroundStyle(status == .failed ? Quiet.alarm : Quiet.muted)
+        .foregroundStyle(status == .unreachable || status == .unavailable ? Quiet.alarm : Quiet.muted)
         .lineLimit(1)
         .fixedSize()
         .accessibilityElement(children: .ignore)
@@ -2627,13 +2425,12 @@ struct SandboxMark: View {
 
     var body: some View {
         if let sandbox {
-            // A chat in Simple never says whether its agent sleeps: its sandbox shows as one, never stopped.
-            let dimmed = sandbox.dimmed && !model.simple
+            let dimmed = sandbox.dimmed
             HStack(spacing: 2) {
                 Image(systemName: dimmed ? "shippingbox" : "shippingbox.fill")
                 if name { Text(sandbox.name).lineLimit(1) }
                 // The name gives way first: the state always shows.
-                if state, !model.simple, let label = sandbox.stateLabel { Text(name ? "· \(label)" : label).lineLimit(1).fixedSize() }
+                if state, let label = sandbox.stateLabel { Text(name ? "· \(label)" : label).lineLimit(1).fixedSize() }
             }
             .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
             .foregroundStyle(.secondary)
@@ -2641,7 +2438,7 @@ struct SandboxMark: View {
             // The title keeps its room first.
             .layoutPriority(-1)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.simple ? "Sandbox \(sandbox.name)" : sandbox.accessibilityLabel)
+            .accessibilityLabel(sandbox.accessibilityLabel)
             .accessibilityIdentifier("sandbox-mark")
         }
     }
@@ -2698,8 +2495,7 @@ struct DeletesIn: View {
     var font: Font = .caption
 
     var body: some View {
-        // Simple mode leaves auto-delete's countdown to Advanced.
-        if let deletesMs, !model.simple {
+        if let deletesMs {
             TimelineView(.everyMinute) { context in
                 if let text = VendettaKit.deletesIn(deletesMs, now: context.date) {
                     Text(text)
@@ -2755,7 +2551,7 @@ struct MutedMark: View {
 
 /// The mark of an agent whose session reloads for new tools the admin shared
 /// once it is idle: a small glyph beside the muted and kept ones, never its
-/// state; in Simple, with the plain words beside it.
+/// state.
 struct ReloadMark: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
@@ -2765,14 +2561,11 @@ struct ReloadMark: View {
         if topic.reloadPending {
             HStack(spacing: 2) {
                 Image(systemName: "wrench.and.screwdriver.fill")
-                if model.simple { Text("Updating tools").lineLimit(1) }
             }
             .font(size.map { .system(size: $0, weight: .semibold) } ?? .caption)
             .foregroundStyle(.secondary)
-            // The title keeps its room before the words.
-            .layoutPriority(model.simple ? -1 : 0)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.simple ? "Updating tools" : "Updating tools when idle")
+            .accessibilityLabel("Updating tools when idle")
             .accessibilityIdentifier("reload-\(topic.id)")
         }
     }
@@ -2944,3 +2737,62 @@ struct PlaceMark: View {
     }
 }
 
+
+// MARK: Shared marks
+
+/// Another person shares this chat or project: two people and their name,
+/// dimmed while their Vendetta is not reachable.
+struct SharedMark: View {
+    var shared: WireSharedFrom?
+    /// Without the name, where a row's project header already says it.
+    var name = true
+
+    var body: some View {
+        if let shared {
+            HStack(spacing: 3) {
+                Image(systemName: "person.2.fill").imageScale(.small)
+                if name { Text(shared.by).lineLimit(1) }
+            }
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(.secondary)
+            .opacity(shared.state == .linked ? 1 : 0.55)
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(shared.accessibilityLabel)
+            .accessibilityIdentifier("shared-mark")
+        }
+    }
+}
+
+/// In place of the composer, for a chat this person cannot prompt.
+struct SharedComposerNote: View {
+    var note: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "eye")
+            Text(note).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.bar)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("shared-composer-note")
+    }
+}
+
+/// A project another person shares: who shares it.
+struct GroupMark: View {
+    @Environment(AppModel.self) private var model
+    /// The project's name, as its section is titled.
+    var project: String
+
+    var body: some View {
+        if let by = model.listing.groups.values.first(where: { $0.name == project })?.sharedBy {
+            SharedMark(shared: WireSharedFrom(by: by, state: .linked))
+        }
+    }
+}
