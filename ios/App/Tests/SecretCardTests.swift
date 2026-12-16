@@ -35,7 +35,7 @@ final class SecretWordsTests: XCTestCase {
         XCTAssertEqual(SecretWords.item(try XCTUnwrap(read.items?.first)), "\(iso("password")) · \(iso("Agents")) · \(iso("Proton Pass"))")
         let always = SecretWords.always(read)
         XCTAssertEqual(always.title, "Always allow \(iso("GitHub PAT"))?")
-        XCTAssertEqual(always.message, "Every agent of \(iso("vendetta")) reads it without asking until you remove it in Settings → Secrets.")
+        XCTAssertEqual(always.message, "Every agent of \(iso("vendetta")) reads it without asking until you revoke it with vendetta secret.")
     }
 
     func testSeveralItemsAreCountedAndOneItemsFieldsNamedOnce() throws {

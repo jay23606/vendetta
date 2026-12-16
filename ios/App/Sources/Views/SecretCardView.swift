@@ -25,7 +25,7 @@ enum SecretWords {
         let project = card.requester.project.flatMap { $0.isEmpty ? nil : isolated($0) } ?? "its project"
         return (
             "Always allow \(what(card))?",
-            "Every agent of \(project) reads it without asking until you remove it in Settings → Secrets."
+            "Every agent of \(project) reads it without asking until you revoke it with vendetta secret."
         )
     }
 
