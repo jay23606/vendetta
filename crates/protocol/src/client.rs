@@ -439,6 +439,27 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_that_never_welcomes_ends_the_connect_by_its_deadline() {
+        let instance = vendetta_instance::Instance::new("no welcome");
+        instance.set_var("VENDETTA_TEST_CONTROL_HELLO_MS", "300");
+        let _entered = instance.enter();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("control.sock");
+        // Bound, accepting, and silent.
+        let listener = UnixListener::bind(&path).unwrap();
+        let held = vendetta_instance::spawn(move || listener.accept().map(|(stream, _)| stream));
+        let started = Instant::now();
+        let error = Client::connect(&path, "test").err().unwrap();
+        assert!(uncertain(&error), "{error:#}");
+        let took = started.elapsed();
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_secs(3),
+            "{took:?}"
+        );
+        drop(held.join());
+    }
+
+    #[test]
     fn a_bounded_client_refuses_a_frame_over_its_limit() {
         let (_directory, path, server) = serve(|reader, writer| {
             let (id, _) = request(reader);
