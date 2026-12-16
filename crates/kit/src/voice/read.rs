@@ -23,6 +23,7 @@ pub struct ReadPosition {
     /// The whole reading's length: while pieces are still coming, the
     /// server's estimate when it is longer than those received; none while
     /// nothing is measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
     /// 0 to 1.
     pub progress: f64,
@@ -47,7 +48,7 @@ pub enum ReadStep {
 
 /// The server's reading, piece by piece.
 #[derive(Clone, Debug, Default)]
-pub struct Timeline {
+pub struct ReadTimeline {
     /// Each piece's length once known.
     pieces: Vec<Option<f64>>,
     /// The piece playing; past the last while the next has yet to arrive.
@@ -58,7 +59,7 @@ pub struct Timeline {
     estimate: Option<f64>,
 }
 
-impl Timeline {
+impl ReadTimeline {
     pub fn new() -> Self {
         Self::default()
     }
@@ -235,7 +236,7 @@ mod tests {
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         for case in fixture["cases"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
-            let mut timeline = Timeline::new();
+            let mut timeline = ReadTimeline::new();
             for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
                 let num = |k: &str| step[k].as_f64();
                 let got = match step["call"].as_str().unwrap() {

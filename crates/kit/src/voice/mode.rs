@@ -56,7 +56,7 @@ pub fn own(state: AgentState) -> AgentState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum VoicePhase {
+pub enum VoiceModePhase {
     Listening,
     Sending,
     Waiting,
@@ -72,10 +72,10 @@ pub enum VoicePhase {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum VoiceAction {
+pub enum VoiceModeAction {
     /// The phase changed.
     Phase {
-        phase: VoicePhase,
+        phase: VoiceModePhase,
     },
     /// Starts a turn of the microphone; then `mic_started` with `attempt`.
     StartMic {
@@ -109,6 +109,7 @@ pub enum VoiceAction {
     /// Reads `text` aloud; the server's voice reads `server`.
     Speak {
         id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
         topic: Option<String>,
         text: String,
         server: String,
@@ -144,7 +145,7 @@ pub enum VoiceAction {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct VoiceOptions {
+pub struct VoiceModeOptions {
     /// An open line: replies nobody asked for are read as they arrive, after
     /// a tone, never over the owner; what arrives while they speak or while
     /// muted waits its turn instead of staying only on screen.
@@ -169,15 +170,17 @@ pub struct VoiceOptions {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct VoiceView {
-    pub phase: VoicePhase,
+pub struct VoiceModeView {
+    pub phase: VoiceModePhase,
     /// Speech began in this turn.
     pub heard: bool,
     /// When the last note went (ms), for how long the agent has been at it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<f64>,
     /// What waits to be read: while muted, the count the line shows.
     pub waiting: u32,
     /// What is being read now.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reading_text: Option<String>,
     /// Something was read, so Repeat has something.
     pub can_repeat: bool,
@@ -365,8 +368,8 @@ enum Post {
 
 pub struct VoiceMode {
     topic: Option<String>,
-    options: VoiceOptions,
-    phase: VoicePhase,
+    options: VoiceModeOptions,
+    phase: VoiceModePhase,
     heard: bool,
     sent_at: Option<f64>,
     turn: VoiceTurn,
@@ -379,7 +382,7 @@ pub struct VoiceMode {
     listening: u32,
     mic: Option<(u32, Mic)>,
     /// The reading waiting on its tone.
-    after_tone: Option<(u32, VoiceAction)>,
+    after_tone: Option<(u32, VoiceModeAction)>,
     said: Option<Said>,
     /// An open line reads what arrives after the newest message there was when it opened.
     since: i64,
@@ -387,15 +390,15 @@ pub struct VoiceMode {
     overhearing: bool,
     words_opened: bool,
     ended: bool,
-    out: Vec<VoiceAction>,
+    out: Vec<VoiceModeAction>,
 }
 
 impl VoiceMode {
-    pub fn new(topic: Option<String>, options: VoiceOptions) -> Self {
+    pub fn new(topic: Option<String>, options: VoiceModeOptions) -> Self {
         VoiceMode {
             topic,
             options,
-            phase: VoicePhase::Listening,
+            phase: VoiceModePhase::Listening,
             heard: false,
             sent_at: None,
             turn: VoiceTurn::default(),
@@ -416,8 +419,8 @@ impl VoiceMode {
         }
     }
 
-    pub fn view(&self) -> VoiceView {
-        VoiceView {
+    pub fn view(&self) -> VoiceModeView {
+        VoiceModeView {
             phase: self.phase,
             heard: self.heard,
             sent_at: self.sent_at,
@@ -428,7 +431,7 @@ impl VoiceMode {
         }
     }
 
-    pub fn phase(&self) -> VoicePhase {
+    pub fn phase(&self) -> VoiceModePhase {
         self.phase
     }
 
@@ -437,7 +440,7 @@ impl VoiceMode {
         self.turn.note.as_deref()
     }
 
-    fn done(&mut self) -> Vec<VoiceAction> {
+    fn done(&mut self) -> Vec<VoiceModeAction> {
         std::mem::take(&mut self.out)
     }
 
@@ -448,7 +451,7 @@ impl VoiceMode {
     // MARK: Calls
 
     /// `now_ms`: the time, for an open line that reads only what arrives from now.
-    pub fn start(&mut self, chat: &dyn VoiceChat, now_ms: f64) -> Vec<VoiceAction> {
+    pub fn start(&mut self, chat: &dyn VoiceChat, now_ms: f64) -> Vec<VoiceModeAction> {
         if self.options.continuous {
             let newest = chat
                 .messages(self.topic.as_deref())
@@ -461,19 +464,24 @@ impl VoiceMode {
         self.done()
     }
 
-    pub fn end(&mut self) -> Vec<VoiceAction> {
+    pub fn end(&mut self) -> Vec<VoiceModeAction> {
         self.ended = true;
         self.overhearing = false;
         self.listening += 1;
-        self.out.push(VoiceAction::WordsClose);
-        self.out.push(VoiceAction::CloseMic);
-        self.out.push(VoiceAction::StopSpeaker);
+        self.out.push(VoiceModeAction::WordsClose);
+        self.out.push(VoiceModeAction::CloseMic);
+        self.out.push(VoiceModeAction::StopSpeaker);
         self.done()
     }
 
     /// The microphone started a turn, or could not; `recognizes`: the
     /// device hears words itself in it.
-    pub fn mic_started(&mut self, attempt: u32, ok: bool, recognizes: bool) -> Vec<VoiceAction> {
+    pub fn mic_started(
+        &mut self,
+        attempt: u32,
+        ok: bool,
+        recognizes: bool,
+    ) -> Vec<VoiceModeAction> {
         let Some((started, why)) = self.mic.filter(|(a, _)| *a == attempt) else {
             return self.done();
         };
@@ -484,23 +492,23 @@ impl VoiceMode {
             Mic::Listen => {
                 if ok && !self.words_opened {
                     self.words_opened = true;
-                    self.out.push(VoiceAction::WordsOpen);
+                    self.out.push(VoiceModeAction::WordsOpen);
                 }
-                if !ok && current && self.phase == VoicePhase::Listening {
-                    self.set(VoicePhase::Paused);
-                    self.out.push(VoiceAction::MicFailed);
+                if !ok && current && self.phase == VoiceModePhase::Listening {
+                    self.set(VoiceModePhase::Paused);
+                    self.out.push(VoiceModeAction::MicFailed);
                 }
             }
             Mic::Overhear => {
                 if !ok && current {
                     self.overhearing = false;
-                    self.out.push(VoiceAction::MicFailed);
+                    self.out.push(VoiceModeAction::MicFailed);
                 }
             }
             Mic::Muted => {
                 // Without the device's own recognition there are no words to hear: the microphone stays off.
-                if ok && current && self.phase == VoicePhase::Muted && !recognizes {
-                    self.out.push(VoiceAction::CancelMic);
+                if ok && current && self.phase == VoiceModePhase::Muted && !recognizes {
+                    self.out.push(VoiceModeAction::CancelMic);
                 }
             }
         }
@@ -508,26 +516,26 @@ impl VoiceMode {
     }
 
     /// Speech began in this turn.
-    pub fn heard(&mut self) -> Vec<VoiceAction> {
-        if self.phase == VoicePhase::Listening
-            || (self.phase == VoicePhase::Waiting && self.overhearing)
+    pub fn heard(&mut self) -> Vec<VoiceModeAction> {
+        if self.phase == VoiceModePhase::Listening
+            || (self.phase == VoiceModePhase::Waiting && self.overhearing)
         {
             self.heard = true;
-            self.out.push(VoiceAction::Heard);
+            self.out.push(VoiceModeAction::Heard);
         }
         self.done()
     }
 
     /// The owner stopped speaking, or the turn reached its longest; `elapsed`
     /// seconds of speech in it.
-    pub fn input_ended(&mut self, elapsed: f64) -> Vec<VoiceAction> {
+    pub fn input_ended(&mut self, elapsed: f64) -> Vec<VoiceModeAction> {
         self.send(elapsed);
         self.done()
     }
 
     /// Sends what was said so far without waiting for a pause.
-    pub fn send_now(&mut self, elapsed: f64) -> Vec<VoiceAction> {
-        if self.phase == VoicePhase::Listening {
+    pub fn send_now(&mut self, elapsed: f64) -> Vec<VoiceModeAction> {
+        if self.phase == VoiceModePhase::Listening {
             self.send(elapsed);
         }
         self.done()
@@ -540,14 +548,14 @@ impl VoiceMode {
         chat: &dyn VoiceChat,
         note: bool,
         words: Option<String>,
-    ) -> Vec<VoiceAction> {
+    ) -> Vec<VoiceModeAction> {
         let words = words.map(|w| w.trim().to_owned());
         match self.said.take() {
             Some(Said::FinishingMuted) => {
                 if let Some(text) = words.filter(|w| !w.is_empty()) {
-                    self.out.push(VoiceAction::HeardWhileMuted { text });
+                    self.out.push(VoiceModeAction::HeardWhileMuted { text });
                 }
-                self.out.push(VoiceAction::ListenMuted);
+                self.out.push(VoiceModeAction::ListenMuted);
             }
             Some(Said::Finishing { overheard, short }) => {
                 if !note {
@@ -556,7 +564,7 @@ impl VoiceMode {
                     }
                 } else if self.ended {
                     // What was said goes even though voice mode ended as the recording closed.
-                    self.out.push(VoiceAction::SendVoice);
+                    self.out.push(VoiceModeAction::SendVoice);
                 } else if self.options.intercept && short && words.is_some() {
                     match words.filter(|w| !w.is_empty()) {
                         Some(text) => {
@@ -564,13 +572,13 @@ impl VoiceMode {
                                 overheard,
                                 otherwise: Post::Voice,
                             });
-                            self.out.push(VoiceAction::Intercept { text });
+                            self.out.push(VoiceModeAction::Intercept { text });
                         }
                         None => self.post(Post::Voice, overheard),
                     }
                 } else if self.options.intercept && short && self.options.transcribe {
                     self.said = Some(Said::Transcribing { overheard });
-                    self.out.push(VoiceAction::Transcribe);
+                    self.out.push(VoiceModeAction::Transcribe);
                 } else {
                     self.post(Post::Voice, overheard);
                 }
@@ -581,7 +589,7 @@ impl VoiceMode {
     }
 
     /// What Vendetta transcribed of the note; none when it could not.
-    pub fn transcribed(&mut self, text: Option<String>) -> Vec<VoiceAction> {
+    pub fn transcribed(&mut self, text: Option<String>) -> Vec<VoiceModeAction> {
         let Some(Said::Transcribing { overheard }) = self.said.clone() else {
             return self.done();
         };
@@ -589,14 +597,14 @@ impl VoiceMode {
         let text = text.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
         match text {
             // What was said goes even though voice mode ended: once transcribed, as that text.
-            Some(text) if self.ended => self.out.push(VoiceAction::SendText { text }),
-            None if self.ended => self.out.push(VoiceAction::SendVoice),
+            Some(text) if self.ended => self.out.push(VoiceModeAction::SendText { text }),
+            None if self.ended => self.out.push(VoiceModeAction::SendVoice),
             Some(text) => {
                 self.said = Some(Said::Intercepting {
                     overheard,
                     otherwise: Post::Text(text.clone()),
                 });
-                self.out.push(VoiceAction::Intercept { text });
+                self.out.push(VoiceModeAction::Intercept { text });
             }
             None => self.post(Post::Voice, overheard),
         }
@@ -604,7 +612,7 @@ impl VoiceMode {
     }
 
     /// Whether the words were handled here; else what was said goes.
-    pub fn intercepted(&mut self, chat: &dyn VoiceChat, handled: bool) -> Vec<VoiceAction> {
+    pub fn intercepted(&mut self, chat: &dyn VoiceChat, handled: bool) -> Vec<VoiceModeAction> {
         let Some(Said::Intercepting {
             overheard,
             otherwise,
@@ -615,7 +623,7 @@ impl VoiceMode {
         self.said = None;
         if !handled {
             self.post(otherwise, overheard);
-        } else if !self.ended && self.phase == VoicePhase::Sending {
+        } else if !self.ended && self.phase == VoiceModePhase::Sending {
             // A word handled here may have the line speak, mute, or end: else it listens on.
             self.resume_after(chat, overheard, true);
             self.update_in(chat);
@@ -629,7 +637,7 @@ impl VoiceMode {
         chat: &dyn VoiceChat,
         client_id: Option<String>,
         now_ms: f64,
-    ) -> Vec<VoiceAction> {
+    ) -> Vec<VoiceModeAction> {
         let overheard = match self.said.take() {
             Some(Said::Posting { overheard }) => overheard,
             other => {
@@ -652,7 +660,7 @@ impl VoiceMode {
     }
 
     /// The tone before a reading played.
-    pub fn tone_done(&mut self, attempt: u32) -> Vec<VoiceAction> {
+    pub fn tone_done(&mut self, attempt: u32) -> Vec<VoiceModeAction> {
         if let Some((waiting, speak)) = self.after_tone.take() {
             if waiting == attempt {
                 self.say_now(attempt, speak);
@@ -664,14 +672,14 @@ impl VoiceMode {
     }
 
     /// A reading ended: the next, or listen again unless the agent works on.
-    pub fn spoke(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceAction> {
+    pub fn spoke(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
         self.spoke_in(chat);
         self.done()
     }
 
     /// The owner spoke over the reader: it stops, and their turn goes on.
-    pub fn barged_in(&mut self) -> Vec<VoiceAction> {
-        if self.phase != VoicePhase::Speaking || self.ended {
+    pub fn barged_in(&mut self) -> Vec<VoiceModeAction> {
+        if self.phase != VoiceModePhase::Speaking || self.ended {
             return self.done();
         }
         if !self.options.continuous {
@@ -680,36 +688,36 @@ impl VoiceMode {
         let stopped = self.reading.take();
         self.reading_text = None;
         self.listening += 1;
-        self.out.push(VoiceAction::StopSpeaker);
+        self.out.push(VoiceModeAction::StopSpeaker);
         if let Some(stopped) = stopped {
-            self.out.push(VoiceAction::Read {
+            self.out.push(VoiceModeAction::Read {
                 id: stopped.id().to_owned(),
             });
         }
         self.heard = true;
-        self.out.push(VoiceAction::WordsBegin { keep: true });
-        self.set(VoicePhase::Listening);
+        self.out.push(VoiceModeAction::WordsBegin { keep: true });
+        self.set(VoiceModePhase::Listening);
         self.done()
     }
 
     /// Muted, nothing is heard or sent, and replies wait to be read on
     /// unmute; what was being read is read again then.
-    pub fn set_muted(&mut self, chat: &dyn VoiceChat, on: bool) -> Vec<VoiceAction> {
-        if self.ended || on == (self.phase == VoicePhase::Muted) {
+    pub fn set_muted(&mut self, chat: &dyn VoiceChat, on: bool) -> Vec<VoiceModeAction> {
+        if self.ended || on == (self.phase == VoiceModePhase::Muted) {
             return self.done();
         }
         self.listening += 1;
-        self.out.push(VoiceAction::CancelMic);
+        self.out.push(VoiceModeAction::CancelMic);
         if on {
-            if self.phase == VoicePhase::Speaking {
+            if self.phase == VoiceModePhase::Speaking {
                 if let Some(reading) = self.reading.clone() {
                     self.queue.push_front(reading);
                 }
             }
             self.reading = None;
             self.reading_text = None;
-            self.out.push(VoiceAction::StopSpeaker);
-            self.set(VoicePhase::Muted);
+            self.out.push(VoiceModeAction::StopSpeaker);
+            self.set(VoiceModePhase::Muted);
             self.listen_muted_in();
             return self.done();
         }
@@ -723,15 +731,17 @@ impl VoiceMode {
     }
 
     /// Muted, the device still recognizes words on its own, for "unmute"; nothing goes anywhere.
-    pub fn listen_muted(&mut self) -> Vec<VoiceAction> {
+    pub fn listen_muted(&mut self) -> Vec<VoiceModeAction> {
         self.listen_muted_in();
         self.done()
     }
 
     /// Reads the last reading again, unless the owner is speaking.
-    pub fn repeat(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceAction> {
-        let blocked = matches!(self.phase, VoicePhase::Muted | VoicePhase::NeedsScreen)
-            || (self.phase == VoicePhase::Listening && self.heard);
+    pub fn repeat(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        let blocked = matches!(
+            self.phase,
+            VoiceModePhase::Muted | VoiceModePhase::NeedsScreen
+        ) || (self.phase == VoiceModePhase::Listening && self.heard);
         let Some(mut again) = self.last.clone().filter(|_| !self.ended && !blocked) else {
             return self.done();
         };
@@ -739,8 +749,8 @@ impl VoiceMode {
             *unprompted = false;
         }
         self.listening += 1;
-        self.out.push(VoiceAction::CancelMic);
-        self.out.push(VoiceAction::StopSpeaker);
+        self.out.push(VoiceModeAction::CancelMic);
+        self.out.push(VoiceModeAction::StopSpeaker);
         self.queue.push_front(again);
         self.read_next(chat);
         self.done()
@@ -749,7 +759,12 @@ impl VoiceMode {
     /// An agent needs the owner: read at once, after a tone, but never over
     /// the owner (it waits for the end of what they are saying); it cuts in
     /// on a reply being read, which is read again after it.
-    pub fn announce(&mut self, chat: &dyn VoiceChat, id: String, text: String) -> Vec<VoiceAction> {
+    pub fn announce(
+        &mut self,
+        chat: &dyn VoiceChat,
+        id: String,
+        text: String,
+    ) -> Vec<VoiceModeAction> {
         if self.ended {
             return self.done();
         }
@@ -763,7 +778,7 @@ impl VoiceMode {
             .iter()
             .position(|r| !r.is_priority())
             .unwrap_or(self.queue.len());
-        if self.phase == VoicePhase::Speaking {
+        if self.phase == VoiceModePhase::Speaking {
             if matches!(self.reading, Some(Reading::Notice { .. })) {
                 self.queue.insert(after, notice);
                 return self.done();
@@ -773,21 +788,21 @@ impl VoiceMode {
             }
             self.queue.push_front(notice);
             self.listening += 1;
-            self.out.push(VoiceAction::StopSpeaker);
+            self.out.push(VoiceModeAction::StopSpeaker);
             self.read_next(chat);
             return self.done();
         }
         self.queue.insert(after, notice);
-        if self.phase == VoicePhase::Muted {
+        if self.phase == VoiceModePhase::Muted {
             return self.done();
         }
-        let free = (self.phase == VoicePhase::Listening && !self.heard)
-            || (self.phase == VoicePhase::Waiting && !(self.overhearing && self.heard))
-            || self.phase == VoicePhase::Paused;
+        let free = (self.phase == VoiceModePhase::Listening && !self.heard)
+            || (self.phase == VoiceModePhase::Waiting && !(self.overhearing && self.heard))
+            || self.phase == VoiceModePhase::Paused;
         if free {
             self.listening += 1;
-            if self.phase == VoicePhase::Listening {
-                self.out.push(VoiceAction::CancelMic);
+            if self.phase == VoiceModePhase::Listening {
+                self.out.push(VoiceModeAction::CancelMic);
             }
             self.read_next(chat);
         }
@@ -797,8 +812,8 @@ impl VoiceMode {
 
     /// Reads `text` now, in answer to what the owner just said: a read-back,
     /// or which approvals wait.
-    pub fn say(&mut self, chat: &dyn VoiceChat, id: String, text: String) -> Vec<VoiceAction> {
-        if self.ended || self.phase == VoicePhase::Muted {
+    pub fn say(&mut self, chat: &dyn VoiceChat, id: String, text: String) -> Vec<VoiceModeAction> {
+        if self.ended || self.phase == VoiceModePhase::Muted {
             return self.done();
         }
         self.queue.push_front(Reading::Notice {
@@ -808,37 +823,37 @@ impl VoiceMode {
         });
         self.reading = None;
         self.listening += 1;
-        if self.phase == VoicePhase::Listening {
-            self.out.push(VoiceAction::CancelMic);
+        if self.phase == VoiceModePhase::Listening {
+            self.out.push(VoiceModeAction::CancelMic);
         }
-        self.out.push(VoiceAction::StopSpeaker);
+        self.out.push(VoiceModeAction::StopSpeaker);
         self.read_next(chat);
         self.done()
     }
 
     /// Skip: what is being read, or about to be after its tone, goes; the
     /// next reading follows, else the line listens.
-    pub fn skip(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceAction> {
-        if self.phase == VoicePhase::Speaking {
+    pub fn skip(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        if self.phase == VoiceModePhase::Speaking {
             // Bumped first, so a reading still waiting on its tone never starts.
             self.listening += 1;
-            self.out.push(VoiceAction::StopSpeaker);
+            self.out.push(VoiceModeAction::StopSpeaker);
             self.spoke_in(chat);
         }
         self.done()
     }
 
     /// Stops what is being read, as "stop" does: the line listens, or waits on the agent.
-    pub fn stop_reading(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceAction> {
-        if self.phase != VoicePhase::Speaking {
+    pub fn stop_reading(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
+        if self.phase != VoiceModePhase::Speaking {
             return self.done();
         }
         let stopped = self.reading.take();
         self.reading_text = None;
         self.listening += 1;
-        self.out.push(VoiceAction::StopSpeaker);
+        self.out.push(VoiceModeAction::StopSpeaker);
         if let Some(stopped) = stopped {
-            self.out.push(VoiceAction::Read {
+            self.out.push(VoiceModeAction::Read {
                 id: stopped.id().to_owned(),
             });
         }
@@ -855,32 +870,32 @@ impl VoiceMode {
 
     /// After every frame: reads the agent's new replies to the last note,
     /// says when it was refused, and listens again once the agent is done.
-    pub fn update(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceAction> {
+    pub fn update(&mut self, chat: &dyn VoiceChat) -> Vec<VoiceModeAction> {
         self.update_in(chat);
         self.done()
     }
 
     // MARK: The loop
 
-    fn set(&mut self, new: VoicePhase) {
-        if self.phase == VoicePhase::Speaking && new != VoicePhase::Speaking {
-            self.out.push(VoiceAction::Monitor { on: false });
+    fn set(&mut self, new: VoiceModePhase) {
+        if self.phase == VoiceModePhase::Speaking && new != VoiceModePhase::Speaking {
+            self.out.push(VoiceModeAction::Monitor { on: false });
         }
-        if self.overhearing && new != VoicePhase::Waiting && new != VoicePhase::Sending {
+        if self.overhearing && new != VoiceModePhase::Waiting && new != VoiceModePhase::Sending {
             // Leaving the agent's turn: what was being overheard goes.
             self.overhearing = false;
             self.listening += 1;
-            self.out.push(VoiceAction::CancelMic);
+            self.out.push(VoiceModeAction::CancelMic);
         }
         if new != self.phase {
             self.phase = new;
-            self.out.push(VoiceAction::Phase { phase: new });
+            self.out.push(VoiceModeAction::Phase { phase: new });
         }
     }
 
     fn start_mic(&mut self, why: Mic) {
         self.mic = Some((self.listening, why));
-        self.out.push(VoiceAction::StartMic {
+        self.out.push(VoiceModeAction::StartMic {
             attempt: self.listening,
         });
     }
@@ -893,31 +908,31 @@ impl VoiceMode {
         if self.options.continuous && !self.queue.is_empty() {
             return self.read_next(chat);
         }
-        self.set(VoicePhase::Listening);
+        self.set(VoiceModePhase::Listening);
         self.heard = false;
         self.listening += 1;
-        self.out.push(VoiceAction::WordsBegin { keep: false });
+        self.out.push(VoiceModeAction::WordsBegin { keep: false });
         self.start_mic(Mic::Listen);
     }
 
     /// The agent works on the turn; with `overhear` the line listens meanwhile.
     fn wait(&mut self) {
-        if self.phase == VoicePhase::Waiting && self.overhearing {
+        if self.phase == VoiceModePhase::Waiting && self.overhearing {
             return;
         }
-        self.set(VoicePhase::Waiting);
+        self.set(VoiceModePhase::Waiting);
         if !self.options.overhear || self.ended {
             return;
         }
         self.overhearing = true;
         self.heard = false;
         self.listening += 1;
-        self.out.push(VoiceAction::WordsBegin { keep: false });
+        self.out.push(VoiceModeAction::WordsBegin { keep: false });
         self.start_mic(Mic::Overhear);
     }
 
     fn listen_muted_in(&mut self) {
-        if self.phase != VoicePhase::Muted || !self.options.listen_muted || self.ended {
+        if self.phase != VoiceModePhase::Muted || !self.options.listen_muted || self.ended {
             return;
         }
         self.listening += 1;
@@ -940,32 +955,32 @@ impl VoiceMode {
         if self.said.is_some() {
             return;
         }
-        if self.phase == VoicePhase::Muted {
+        if self.phase == VoiceModePhase::Muted {
             self.said = Some(Said::FinishingMuted);
-            self.out.push(VoiceAction::FinishMic { short: false });
+            self.out.push(VoiceModeAction::FinishMic { short: false });
             return;
         }
-        let overheard = self.phase == VoicePhase::Waiting && self.overhearing;
-        if self.phase != VoicePhase::Listening && !overheard {
+        let overheard = self.phase == VoiceModePhase::Waiting && self.overhearing;
+        if self.phase != VoiceModePhase::Listening && !overheard {
             return;
         }
         // Recorded while the agent works: it goes on working, so the turn's clock stays.
         self.overhearing = false;
         let short = elapsed <= WORD_SECONDS;
-        self.set(VoicePhase::Sending);
+        self.set(VoiceModePhase::Sending);
         self.said = Some(Said::Finishing { overheard, short });
-        self.out.push(VoiceAction::FinishMic { short });
+        self.out.push(VoiceModeAction::FinishMic { short });
     }
 
     fn post(&mut self, said: Post, overheard: bool) {
-        self.set(VoicePhase::Sending);
+        self.set(VoiceModePhase::Sending);
         if !self.options.continuous {
             self.queue.clear();
         }
         self.said = Some(Said::Posting { overheard });
         self.out.push(match said {
-            Post::Voice => VoiceAction::SendVoice,
-            Post::Text(text) => VoiceAction::SendText { text },
+            Post::Voice => VoiceModeAction::SendVoice,
+            Post::Text(text) => VoiceModeAction::SendText { text },
         });
     }
 
@@ -979,12 +994,15 @@ impl VoiceMode {
         if agent == Some(AgentState::Running) {
             self.turn.saw_running = true;
         }
-        let muted = self.phase == VoicePhase::Muted;
-        if agent == Some(AgentState::Approval) && self.phase != VoicePhase::NeedsScreen && !muted {
+        let muted = self.phase == VoiceModePhase::Muted;
+        if agent == Some(AgentState::Approval)
+            && self.phase != VoiceModePhase::NeedsScreen
+            && !muted
+        {
             return self.take_screen("voice-approval", APPROVAL_NOTICE);
         }
         // Answered on screen: the agent works on.
-        if self.phase == VoicePhase::NeedsScreen && agent == Some(AgentState::Running) {
+        if self.phase == VoiceModePhase::NeedsScreen && agent == Some(AgentState::Running) {
             self.wait();
         }
         if self.turn.refused(chat, topic) {
@@ -1029,25 +1047,25 @@ impl VoiceMode {
         }
         if !self.queue.is_empty() {
             // Overheard while the agent works: the owner finishes first.
-            if self.phase == VoicePhase::Waiting && self.overhearing && self.heard {
+            if self.phase == VoiceModePhase::Waiting && self.overhearing && self.heard {
                 return;
             }
             match self.phase {
-                VoicePhase::Waiting | VoicePhase::Sending => self.read_next(chat),
-                VoicePhase::Listening if !self.heard => {
+                VoiceModePhase::Waiting | VoiceModePhase::Sending => self.read_next(chat),
+                VoiceModePhase::Listening if !self.heard => {
                     // A reply that came after the agent went quiet: read before the owner speaks.
                     self.listening += 1;
-                    self.out.push(VoiceAction::CancelMic);
+                    self.out.push(VoiceModeAction::CancelMic);
                     self.read_next(chat);
                 }
-                VoicePhase::Speaking => {}
+                VoiceModePhase::Speaking => {}
                 // The owner is talking, or the screen has them: the reply stays on screen.
                 _ if !self.options.continuous => self.queue.clear(),
                 _ => {}
             }
             return;
         }
-        if self.phase == VoicePhase::Waiting
+        if self.phase == VoiceModePhase::Waiting
             && self.turn.saw_running
             && agent.is_some_and(|a| a != AgentState::Running && a != AgentState::Starting)
         {
@@ -1057,10 +1075,10 @@ impl VoiceMode {
 
     fn take_screen(&mut self, id: &str, text: &str) {
         self.queue.clear();
-        self.out.push(VoiceAction::CancelMic);
+        self.out.push(VoiceModeAction::CancelMic);
         self.listening += 1;
-        self.set(VoicePhase::NeedsScreen);
-        self.out.push(VoiceAction::Speak {
+        self.set(VoiceModePhase::NeedsScreen);
+        self.out.push(VoiceModeAction::Speak {
             id: id.to_owned(),
             topic: self.topic.clone(),
             text: text.to_owned(),
@@ -1087,7 +1105,7 @@ impl VoiceMode {
                     } else {
                         (spoken, narration_text(message))
                     };
-                    let speak = VoiceAction::Speak {
+                    let speak = VoiceModeAction::Speak {
                         id: id.clone(),
                         topic: message.topic.clone(),
                         text,
@@ -1096,7 +1114,7 @@ impl VoiceMode {
                     (speak, *unprompted)
                 }
                 Reading::Notice { id, text, priority } => {
-                    let speak = VoiceAction::Speak {
+                    let speak = VoiceModeAction::Speak {
                         id: id.clone(),
                         topic: self.topic.clone(),
                         text: text.clone(),
@@ -1105,7 +1123,7 @@ impl VoiceMode {
                     (speak, *priority)
                 }
             };
-            let VoiceAction::Speak { text, .. } = &speak else {
+            let VoiceModeAction::Speak { text, .. } = &speak else {
                 unreachable!()
             };
             if text.trim().is_empty() {
@@ -1114,16 +1132,16 @@ impl VoiceMode {
             self.reading_text = Some(text.clone());
             self.reading = Some(next.clone());
             self.last = Some(next);
-            self.set(VoicePhase::Speaking);
+            self.set(VoiceModePhase::Speaking);
             self.listening += 1;
             let attempt = self.listening;
             if tone && self.options.earcon {
                 // The owner may speak over the tone, as over the reading: "skip" then cancels what was about to be read.
                 if self.options.barge_in {
-                    self.out.push(VoiceAction::Monitor { on: true });
+                    self.out.push(VoiceModeAction::Monitor { on: true });
                 }
                 self.after_tone = Some((attempt, speak));
-                self.out.push(VoiceAction::Tone { attempt });
+                self.out.push(VoiceModeAction::Tone { attempt });
             } else {
                 self.say_now(attempt, speak);
             }
@@ -1134,27 +1152,27 @@ impl VoiceMode {
         self.after_reading(chat);
     }
 
-    fn say_now(&mut self, attempt: u32, speak: VoiceAction) {
-        if self.ended || attempt != self.listening || self.phase != VoicePhase::Speaking {
+    fn say_now(&mut self, attempt: u32, speak: VoiceModeAction) {
+        if self.ended || attempt != self.listening || self.phase != VoiceModePhase::Speaking {
             return;
         }
-        if let VoiceAction::Speak { id, .. } = &speak {
+        if let VoiceModeAction::Speak { id, .. } = &speak {
             self.read.push(id.clone());
         }
         self.out.push(speak);
         if self.options.barge_in {
-            self.out.push(VoiceAction::Monitor { on: true });
+            self.out.push(VoiceModeAction::Monitor { on: true });
         }
     }
 
     fn spoke_in(&mut self, chat: &dyn VoiceChat) {
-        if self.phase != VoicePhase::Speaking {
+        if self.phase != VoiceModePhase::Speaking {
             return;
         }
         let done = self.reading.take();
         self.reading_text = None;
         if let Some(done) = done {
-            self.out.push(VoiceAction::Read {
+            self.out.push(VoiceModeAction::Read {
                 id: done.id().to_owned(),
             });
         }

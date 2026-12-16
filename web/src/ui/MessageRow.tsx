@@ -600,7 +600,7 @@ export const MessageRow = memo(function MessageRow({
   const imagesOnly = (message.kind === "image" || message.kind === "video" || message.kind === "album") && !message.text && message.blobs.every(isVisual);
   const canListen = !!message.mayBeSpoken;
   // Read aloud as the chat shows it: without its tool lines while the chat hides them.
-  const listen = () => store.speaker.speak(message, chat.spokenText(store.state, message, store.showToolCalls));
+  const listen = () => store.speaker.speak(message, chat.spokenText(store.state, message, store.showToolCalls), chat.narrationText(store.state, message));
   const markable = message.blobs.find((b) => markableItems(message.topic, b.id))?.id;
   const toggle = preview ? undefined : () => store.toggleCollapsed(message.id);
   const onLink: LinkHandler = (href) => {

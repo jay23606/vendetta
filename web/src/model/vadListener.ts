@@ -3,7 +3,7 @@
 // word to just after the last.
 import { addTap, openMicrophone, problemText } from "./mic";
 import { compressedFormat, Recorder, type VoiceNote, voiceMaxSeconds } from "./recorder";
-import { LevelListener, type VoiceInput, VoiceMode } from "./speech";
+import { LONGEST_TURN, LevelListener, type VoiceInput } from "./speech";
 import { Frames, type Silero, SpeechGate, VAD_FRAME, VAD_RATE, frameLevel, loadSilero } from "./vad";
 
 const FRAME_SECONDS = VAD_FRAME / VAD_RATE;
@@ -231,7 +231,7 @@ export class VadListener implements VoiceInput {
     } else if (event === "ended") {
       this.end();
     } else if (this.gate.heard) {
-      if (this.time - (this.gate.onset ?? 0) > VoiceMode.longestTurn || this.elapsed >= this.maxDuration) this.end();
+      if (this.time - (this.gate.onset ?? 0) > LONGEST_TURN || this.elapsed >= this.maxDuration) this.end();
     } else if (this.time > Math.min(VadListener.idleRestart, this.maxDuration)) {
       this.begin();
     }

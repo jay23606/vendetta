@@ -99,6 +99,8 @@ mod ffi_media;
 mod ffi_push;
 #[cfg(feature = "ffi")]
 mod ffi_upload;
+#[cfg(feature = "ffi")]
+mod ffi_voice;
 #[cfg(feature = "wasm")]
 mod wasm;
 #[cfg(feature = "wasm")]
@@ -117,6 +119,8 @@ mod wasm_media;
 mod wasm_push;
 #[cfg(feature = "wasm")]
 mod wasm_upload;
+#[cfg(feature = "wasm")]
+mod wasm_voice;
 
 /// The kit's version, which both apps can show beside their own.
 pub fn version() -> &'static str {

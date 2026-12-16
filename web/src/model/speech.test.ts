@@ -144,8 +144,9 @@ describe("Speaker", () => {
     expect(speaker.duration).toBe(6);
     await send(4, 30);
     expect(speaker.duration).toBe(30);
+    // The last estimate stands until every piece came.
     await send(5);
-    expect(speaker.duration).toBe(15);
+    expect(speaker.duration).toBe(30);
     await end();
     expect(speaker.duration).toBe(15);
   });
@@ -240,14 +241,14 @@ describe("Speaker and thinking", () => {
     };
     const state = engineState([sent]);
     const turn: Message = engineMessage(sent);
-    expect(speaker.speak(turn, chat.spokenText(state, turn))).toBe(true);
+    expect(speaker.speak(turn, chat.spokenText(state, turn), chat.narrationText(state, turn))).toBe(true);
     await flush();
     expect(asked).toEqual(["Reading the logs\n\nFound it"]);
     expect(speaker.current?.text).toBe("Reading the logs. Found it.");
     const [thought] = engineRows([sent]).shown;
     expect(thought.thought).toBe(true);
     expect(thought.mayBeSpoken).toBeFalsy();
-    expect(speaker.speak(thought, chat.spokenText(state, thought))).toBe(false);
+    expect(speaker.speak(thought, chat.spokenText(state, thought), chat.narrationText(state, thought))).toBe(false);
     await flush();
     expect(asked).toHaveLength(1);
   });

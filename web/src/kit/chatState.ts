@@ -67,6 +67,11 @@ function engineOf(state: ChatState): kit.ChatEngine {
   return engine;
 }
 
+/** The engine a state reads from, for the kit's readers of the chat (voice mode). */
+export function engineReading(state: ChatState): kit.ChatEngine | undefined {
+  return engines.get(state);
+}
+
 function own(engine: kit.ChatEngine, state: ChatState): ChatState {
   engines.set(state, engine);
   heads.set(engine, state);
@@ -671,6 +676,12 @@ export function commandSpoken(state: ChatState, message: Pick<Message, "topic" |
 /** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
 export function priorityCardsJson(state: ChatState): string {
   return engines.get(state)?.priorityCards() ?? "[]";
+}
+
+/** What the server's voice reads of a message: a turn's responses without its thinking, else its text. */
+export function narrationText(state: ChatState, message: Message): string {
+  const engine = engines.get(state);
+  return engine ? kit.narrationText(engine, message.topic, message.id) : message.text;
 }
 
 // MARK: What a chat draws

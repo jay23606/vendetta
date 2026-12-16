@@ -211,7 +211,7 @@ describe("voice mode", () => {
     await tick();
     const note = await c.speak();
     c.frame({ type: "outcome", topic, id: note.id, outcome: "rejected", reason: "Transcribing your voice note failed." });
-    expect(c.voice.read).toEqual([`voice-refused-${c.voice.turn.note}`]);
+    expect(c.voice.read).toEqual([`voice-refused-${c.voice.noteId}`]);
     c.speaker.done();
     await tick();
     expect(c.voice.phase).toBe("listening");
@@ -219,8 +219,7 @@ describe("voice mode", () => {
   });
 
   it("stops reading when the owner speaks over it, where barge-in is on, and sends what they said", async () => {
-    const c = conversation();
-    c.voice.bargeIn = true;
+    const c = conversation({ bargeIn: true });
     c.voice.start();
     await tick();
     await c.speak();
@@ -467,7 +466,7 @@ describe("command mode's line", () => {
     await tick();
     await tick();
     expect(c.intercepted).toEqual(["allow"]);
-    expect(c.voice.turn.note).toBeUndefined();
+    expect(c.voice.noteId).toBeUndefined();
     expect(c.voice.phase).toBe("listening");
     expect(c.input.listening).toBe(true);
   });
@@ -487,12 +486,12 @@ describe("command mode's line", () => {
     expect(c.intercepted).toEqual(["stop"]);
     expect(c.voice.phase).toBe("waiting");
     expect(c.input.listening).toBe(true);
-    const first = c.voice.turn.note;
+    const first = c.voice.noteId;
     c.words.said = "and also check the deploy";
     c.input.say();
     await tick();
     await tick();
-    expect(c.voice.turn.note).not.toBe(first);
+    expect(c.voice.noteId).not.toBe(first);
     expect(c.voice.phase).toBe("waiting");
   });
 
@@ -564,7 +563,7 @@ describe("command mode's line without on-device words", () => {
     await tick();
     expect(transcribed).toEqual(["note"]);
     expect(intercepted).toEqual(["Mute."]);
-    expect(c.voice.turn.note).toBeUndefined();
+    expect(c.voice.noteId).toBeUndefined();
   });
 });
 

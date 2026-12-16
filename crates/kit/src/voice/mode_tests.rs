@@ -26,7 +26,7 @@ struct Line {
 }
 
 impl Line {
-    fn new(options: VoiceOptions) -> Line {
+    fn new(options: VoiceModeOptions) -> Line {
         let mut line = Line {
             chat: Chat::new(),
             voice: VoiceMode::new(Some(TOPIC.into()), options),
@@ -60,44 +60,44 @@ impl Line {
         self.run(actions);
     }
 
-    fn run(&mut self, actions: Vec<VoiceAction>) {
+    fn run(&mut self, actions: Vec<VoiceModeAction>) {
         for action in actions {
             self.log.push(format!("{action:?}"));
             let more = match action {
-                VoiceAction::StartMic { attempt } => {
+                VoiceModeAction::StartMic { attempt } => {
                     self.listening = true;
                     let recognizes = self.words.is_some();
                     self.voice.mic_started(attempt, true, recognizes)
                 }
-                VoiceAction::CancelMic | VoiceAction::CloseMic => {
+                VoiceModeAction::CancelMic | VoiceModeAction::CloseMic => {
                     self.listening = false;
                     vec![]
                 }
-                VoiceAction::FinishMic { .. } => {
+                VoiceModeAction::FinishMic { .. } => {
                     let note = std::mem::take(&mut self.listening);
                     let words = self.words.clone();
                     self.voice.finished(&self.chat, note, words)
                 }
-                VoiceAction::Monitor { on } => {
+                VoiceModeAction::Monitor { on } => {
                     self.monitoring = on;
                     vec![]
                 }
-                VoiceAction::StopSpeaker => {
+                VoiceModeAction::StopSpeaker => {
                     self.speaking = None;
                     vec![]
                 }
-                VoiceAction::Speak { id, text, .. } => {
+                VoiceModeAction::Speak { id, text, .. } => {
                     self.speaking = Some(id);
                     self.spoken_text = Some(text);
                     vec![]
                 }
-                VoiceAction::Tone { attempt } => self.voice.tone_done(attempt),
-                VoiceAction::Transcribe => self.voice.transcribed(Some("stop".into())),
-                VoiceAction::Intercept { .. } => {
+                VoiceModeAction::Tone { attempt } => self.voice.tone_done(attempt),
+                VoiceModeAction::Transcribe => self.voice.transcribed(Some("stop".into())),
+                VoiceModeAction::Intercept { .. } => {
                     let handled = self.handles;
                     self.voice.intercepted(&self.chat, handled)
                 }
-                VoiceAction::SendVoice | VoiceAction::SendText { .. } => {
+                VoiceModeAction::SendVoice | VoiceModeAction::SendText { .. } => {
                     let client = format!("c{}", self.sent.len() + 1);
                     self.sent.push(client.clone());
                     self.chat.add_outgoing(
@@ -108,7 +108,7 @@ impl Line {
                     let ts = self.ts as f64;
                     self.voice.posted(&self.chat, Some(client), ts)
                 }
-                VoiceAction::ListenMuted => self.voice.listen_muted(),
+                VoiceModeAction::ListenMuted => self.voice.listen_muted(),
                 _ => vec![],
             };
             self.run(more);
@@ -155,7 +155,7 @@ impl Line {
         id
     }
 
-    fn phase(&self) -> VoicePhase {
+    fn phase(&self) -> VoiceModePhase {
         self.voice.phase()
     }
 
@@ -171,11 +171,11 @@ fn topic(state: &str) -> Value {
 
 #[test]
 fn reads_a_reply_after_the_agent_ran_and_listens_again() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     assert!(line.listening);
     line.say(3.0);
     assert_eq!(line.sent.len(), 1);
-    assert_eq!(line.phase(), VoicePhase::Waiting);
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
     line.echo();
     line.agent("running");
     let id = line.reply("Two agents need you.");
@@ -184,18 +184,18 @@ fn reads_a_reply_after_the_agent_ran_and_listens_again() {
     assert!(!line.listening, "the microphone stops while it reads");
     line.agent("idle");
     line.heard_all();
-    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
     assert!(line.listening);
 }
 
 #[test]
 fn a_reply_after_the_agent_went_quiet_is_read_before_the_owner_speaks() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     line.say(3.0);
     line.echo();
     line.agent("running");
     line.agent("idle");
-    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
     let id = line.reply("Done.");
     assert_eq!(line.read(), vec![id]);
     assert!(!line.listening);
@@ -203,17 +203,17 @@ fn a_reply_after_the_agent_went_quiet_is_read_before_the_owner_speaks() {
 
 #[test]
 fn a_manager_whose_team_works_has_ended_its_turn() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     line.say(3.0);
     line.echo();
     line.agent("running");
     line.agent("team_working");
-    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
 }
 
 #[test]
 fn an_edited_reply_is_read_once() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     line.say(3.0);
     line.echo();
     let id = line.reply("Deploy waits.");
@@ -227,7 +227,7 @@ fn an_edited_reply_is_read_once() {
 
 #[test]
 fn a_refused_note_is_said_and_the_line_listens_again() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     line.say(3.0);
     line.echo();
     let id = line.next.to_string();
@@ -239,19 +239,19 @@ fn a_refused_note_is_said_and_the_line_listens_again() {
 
 #[test]
 fn approval_and_questions_take_the_screen() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     line.say(3.0);
     line.echo();
     line.agent("approval");
-    assert_eq!(line.phase(), VoicePhase::NeedsScreen);
+    assert_eq!(line.phase(), VoiceModePhase::NeedsScreen);
     assert_eq!(line.spoken_text.as_deref(), Some(APPROVAL_NOTICE));
     line.agent("running");
-    assert_eq!(line.phase(), VoicePhase::Waiting);
+    assert_eq!(line.phase(), VoiceModePhase::Waiting);
 }
 
 #[test]
 fn a_short_word_handled_here_is_never_sent() {
-    let mut line = Line::new(VoiceOptions {
+    let mut line = Line::new(VoiceModeOptions {
         intercept: true,
         ..Default::default()
     });
@@ -259,7 +259,7 @@ fn a_short_word_handled_here_is_never_sent() {
     line.handles = true;
     line.say(1.0);
     assert!(line.sent.is_empty());
-    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
     // Longer than a word: it goes.
     line.say(8.0);
     assert_eq!(line.sent.len(), 1);
@@ -267,7 +267,7 @@ fn a_short_word_handled_here_is_never_sent() {
 
 #[test]
 fn where_the_device_hears_no_words_vendetta_transcribes_and_it_goes_as_text() {
-    let mut line = Line::new(VoiceOptions {
+    let mut line = Line::new(VoiceModeOptions {
         intercept: true,
         transcribe: true,
         ..Default::default()
@@ -279,7 +279,7 @@ fn where_the_device_hears_no_words_vendetta_transcribes_and_it_goes_as_text() {
 
 #[test]
 fn muted_the_line_reads_nothing_and_reads_what_waited_on_unmute() {
-    let mut line = Line::new(VoiceOptions {
+    let mut line = Line::new(VoiceModeOptions {
         continuous: true,
         ..Default::default()
     });
@@ -296,7 +296,7 @@ fn muted_the_line_reads_nothing_and_reads_what_waited_on_unmute() {
 
 #[test]
 fn muted_the_device_still_hears_unmute() {
-    let mut line = Line::new(VoiceOptions {
+    let mut line = Line::new(VoiceModeOptions {
         listen_muted: true,
         ..Default::default()
     });
@@ -317,7 +317,7 @@ fn muted_the_device_still_hears_unmute() {
 
 #[test]
 fn an_open_line_reads_what_nobody_asked_for_after_a_tone() {
-    let mut line = Line::new(VoiceOptions {
+    let mut line = Line::new(VoiceModeOptions {
         continuous: true,
         earcon: true,
         barge_in: true,
@@ -330,13 +330,13 @@ fn an_open_line_reads_what_nobody_asked_for_after_a_tone() {
     // The owner speaks over it: it stops and their turn goes on.
     let actions = line.voice.barged_in();
     line.run(actions);
-    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert_eq!(line.phase(), VoiceModePhase::Listening);
     assert!(line.speaking.is_none());
 }
 
 #[test]
 fn an_agent_that_needs_the_owner_cuts_in_and_the_reply_is_read_again() {
-    let mut line = Line::new(VoiceOptions {
+    let mut line = Line::new(VoiceModeOptions {
         continuous: true,
         ..Default::default()
     });
@@ -352,7 +352,7 @@ fn an_agent_that_needs_the_owner_cuts_in_and_the_reply_is_read_again() {
 
 #[test]
 fn a_reply_the_owner_talks_over_stays_on_screen() {
-    let mut line = Line::new(VoiceOptions::default());
+    let mut line = Line::new(VoiceModeOptions::default());
     line.say(3.0);
     line.echo();
     line.agent("running");
@@ -366,18 +366,18 @@ fn a_reply_the_owner_talks_over_stays_on_screen() {
 
 #[test]
 fn a_microphone_that_will_not_start_pauses_and_says_so() {
-    let mut voice = VoiceMode::new(Some(TOPIC.into()), VoiceOptions::default());
+    let mut voice = VoiceMode::new(Some(TOPIC.into()), VoiceModeOptions::default());
     let chat = Chat::new();
     let actions = voice.start(&chat, 0.0);
-    let VoiceAction::StartMic { attempt } = actions
+    let VoiceModeAction::StartMic { attempt } = actions
         .iter()
-        .find(|a| matches!(a, VoiceAction::StartMic { .. }))
+        .find(|a| matches!(a, VoiceModeAction::StartMic { .. }))
         .unwrap()
         .clone()
     else {
         unreachable!()
     };
     let actions = voice.mic_started(attempt, false, false);
-    assert!(actions.contains(&VoiceAction::MicFailed));
-    assert_eq!(voice.phase(), VoicePhase::Paused);
+    assert!(actions.contains(&VoiceModeAction::MicFailed));
+    assert_eq!(voice.phase(), VoiceModePhase::Paused);
 }

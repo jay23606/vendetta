@@ -1,30 +1,24 @@
 // The `elevenlabs-websocket` transport: ElevenLabs' agent WebSocket at the signed URL the
 // provider minted, and its nudges, the provider's way to speak first. A nudge is a
-// `user_message` with the provider's nonce, sent only when it can't take a turn's place.
+// `user_message` with the provider's nonce, sent only when it can't take a turn's place:
+// the kit's nudges (crates/kit/src/voice/call.rs) decide when.
+import * as kit from "../../kit/rust";
 import type { CallView, Transport, TransportEvents, TransportModule } from "./call";
 
 export const KIND = "elevenlabs-websocket";
 
-/** A nudge waits for this much quiet on both sides; a continuation's only for its piece to end. */
-export const NUDGE_QUIET_MS = 500;
-/** A nudge older than this is dropped. */
-export const NUDGE_MAX_AGE_MS = 30_000;
-/** After a turn (the owner's or a nudge's), a nudge waits for its answer to start, or this long. */
-export const NUDGE_ANSWER_MS = 6000;
-
-const NONCE = /^[0-9a-f]{32}$/;
-const NUDGE = /⟦vt [0-9a-f]{32}⟧/;
-
 /** The text a nudge sends ElevenLabs. */
-export const nudgeText = (nonce: string) => `⟦vt ${nonce}⟧`;
+export const nudgeText = (nonce: string) => kit.nudgeText(nonce);
 /** A transcript of a nudge, which nobody said. */
-export const isNudge = (text: string) => NUDGE.test(text);
+export const isNudge = (text: string) => kit.isNudge(text);
 
 /** What ElevenLabs' socket reports. */
 export interface SocketEvents {
   speaking(on: boolean): void;
   interrupted(): void;
   transcript(role: "owner" | "voice", text: string): void;
+  /** How likely the owner is speaking now, 0 to 1. */
+  vad(score: number): void;
   closed(): void;
 }
 
@@ -59,96 +53,83 @@ export function elevenLabs(connect: Connector = connectClient, now: () => number
 
 export class ElevenLabsTransport implements Transport {
   socket!: Socket;
-  /** For tests: the nudges sent, in order. */
-  readonly nudged: string[] = [];
-  private nudges: { nonce: string; at: number; continues: boolean }[] = [];
-  private playing = false;
-  private quietSince?: number;
-  /** A turn waits for its answer until then; 0 once it started. */
-  private answerBy = 0;
+  private nudges = new kit.VoiceNudges();
+  private speech = new kit.OwnerSpeech(undefined);
+  private muted = false;
 
   constructor(
     private events: TransportEvents,
+    /** Milliseconds. */
     private now: () => number,
   ) {}
 
+  private get seconds(): number {
+    return this.now() / 1000;
+  }
+
   /** Nudges held for quiet. */
   get held(): number {
-    return this.nudges.length;
+    return this.nudges.held();
+  }
+
+  /** For tests: the nudges sent, in order. */
+  get nudged(): string[] {
+    return this.nudges.nudged();
   }
 
   socketEvents(): SocketEvents {
     return {
       speaking: (on) => {
-        this.playing = on;
-        // The answer is playing: the next nudge may follow once it ends.
-        if (on) this.answerBy = 0;
+        this.nudges.playing(on);
         this.events.speaking(on);
       },
       interrupted: () => {
-        this.playing = false;
+        this.nudges.interrupted();
         this.events.interrupted();
       },
       transcript: (role, text) => {
-        if (role === "owner") {
-          if (isNudge(text)) return;
-          // The owner's turn waits for its answer: a nudge now would take its place.
-          this.answerBy = this.now() + NUDGE_ANSWER_MS;
-        } else this.answerBy = 0;
-        this.events.transcript(role, text);
+        if (this.nudges.transcript(role === "owner", text, this.seconds)) this.events.transcript(role, text);
       },
+      vad: (score) => this.speech.vad(score, this.seconds),
       closed: () => this.events.closed(),
     };
   }
 
   event(event: Record<string, unknown>) {
-    // The last turn closed without a word: no answer to wait for.
-    if (event.kind === "unanswered") return void (this.answerBy = 0);
-    if (event.kind !== "nudge" || typeof event.nonce !== "string" || !NONCE.test(event.nonce)) return;
-    const continues = event.continue === true;
-    // A held nonce again, marked: it became a continuation.
-    const held = this.nudges.find((n) => n.nonce === event.nonce);
-    if (held) held.continues ||= continues;
-    else this.nudges.push({ nonce: event.nonce, at: this.now(), continues });
+    this.nudges.event(JSON.stringify(event), this.seconds);
   }
 
-  /** Sends a held nudge once both sides were quiet long enough and no turn waits. */
+  /** Follows the owner's level, then sends a held nudge once both sides were quiet long enough and no turn waits. */
   tick(call: CallView) {
-    const now = this.now();
-    const before = this.nudges.length;
-    this.nudges = this.nudges.filter((n) => now - n.at <= NUDGE_MAX_AGE_MS);
-    if (this.nudges.length !== before) this.events.changed();
-    // Thinking is a turn being answered: a nudge would replace it.
-    if (this.playing || call.playing || call.hearing || call.thinking) {
-      this.quietSince = undefined;
-      return;
+    const now = this.seconds;
+    this.speech.level(this.inputLevel(), now);
+    const tick = JSON.parse(this.nudges.tick(now, call.playing, call.hearing, call.thinking, true)) as { send?: string; changed: boolean };
+    if (tick.send) {
+      this.socket.sendUserMessage(kit.nudgeText(tick.send));
+      this.events.send({ kind: "nudged", nonce: tick.send });
     }
-    this.quietSince ??= now;
-    const quiet = this.nudges[0]?.continues ? 0 : NUDGE_QUIET_MS;
-    if (!this.nudges.length || now - this.quietSince < quiet || now < this.answerBy) return;
-    const { nonce } = this.nudges.shift()!;
-    this.socket.sendUserMessage(nudgeText(nonce));
-    this.events.send({ kind: "nudged", nonce });
-    this.nudged.push(nonce);
-    this.answerBy = now + NUDGE_ANSWER_MS;
-    this.quietSince = undefined;
-    this.events.changed();
+    if (tick.changed) this.events.changed();
   }
 
   setMuted(muted: boolean) {
+    this.muted = muted;
     this.socket.setMicMuted(muted);
   }
 
   inputLevel() {
-    return this.socket.inputLevel();
+    return this.muted ? 0 : this.socket.inputLevel();
   }
 
   outputLevel() {
     return this.socket.outputLevel();
   }
 
+  ownerSpeaking() {
+    return this.speech.speaking(this.seconds);
+  }
+
   end() {
-    this.nudges = [];
+    this.nudges.clear();
     return this.socket.end();
   }
 }

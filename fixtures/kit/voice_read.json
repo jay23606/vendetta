@@ -103,7 +103,6 @@
      "current": 1.0,
      "want": {
       "elapsed": 1.0,
-      "duration": null,
       "progress": 0.0
      }
     },

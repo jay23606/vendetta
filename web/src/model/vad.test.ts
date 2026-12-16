@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import * as ort from "onnxruntime-web";
 import { beforeAll, describe, expect, it } from "vitest";
-import { LevelGate } from "./speech";
+import * as kit from "../kit/rust";
 import { Frames, Silero, SpeechGate, VAD_FRAME, VAD_RATE, frameLevel } from "./vad";
 
 /** A 16-bit mono WAV's samples. */
@@ -77,7 +77,7 @@ describe("voice activity", () => {
     expect(events).toEqual([]);
     // The detector it replaces, on the same room, at its 0.1 s readings.
     const { samples, rate } = wav("noise.wav");
-    const level = new LevelGate();
+    const level = new kit.LevelTurn(Number.POSITIVE_INFINITY);
     const heard: number[] = [];
     const step = rate / 10;
     for (let at = 0; at + step <= samples.length; at += step) {

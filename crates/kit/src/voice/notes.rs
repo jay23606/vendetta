@@ -35,15 +35,15 @@ pub fn left_label(seconds: u32) -> String {
 /// A kept note: its ID, and when it was recorded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct KeptNote {
+pub struct KeptVoiceNote {
     pub id: String,
     pub at_ms: i64,
 }
 
 /// Which kept notes go: all but the newest `KEPT_COUNT`, and any older than
 /// `KEPT_AGE_MS`. Of two recorded at the same moment, the lower ID is newer.
-pub fn expired(notes: &[KeptNote], now_ms: i64) -> Vec<String> {
-    let mut ordered: Vec<&KeptNote> = notes.iter().collect();
+pub fn expired(notes: &[KeptVoiceNote], now_ms: i64) -> Vec<String> {
+    let mut ordered: Vec<&KeptVoiceNote> = notes.iter().collect();
     ordered.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| a.id.cmp(&b.id)));
     ordered
         .into_iter()
@@ -86,7 +86,7 @@ mod tests {
             );
         }
         for case in fixture["expired"].as_array().unwrap() {
-            let notes: Vec<KeptNote> = serde_json::from_value(case["notes"].clone()).unwrap();
+            let notes: Vec<KeptVoiceNote> = serde_json::from_value(case["notes"].clone()).unwrap();
             let want: Vec<String> = serde_json::from_value(case["expired"].clone()).unwrap();
             assert_eq!(
                 expired(&notes, case["now"].as_i64().unwrap()),

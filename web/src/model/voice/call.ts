@@ -1,6 +1,8 @@
 // A voice call (docs/app-protocol.md, Voice conversation): the server's session, and the
 // transport module of the kind the provider picked, which carries the audio and the
-// provider's events.
+// provider's events. The kit's session (crates/kit/src/voice/call.rs) decides; this
+// carries out what it asks with the transport, the timers, and the store.
+import * as kit from "../../kit/rust";
 import type * as Wire from "../../kit/wire";
 
 /** What the screen shows: the server's phase, with what this device hears and plays over it. */
@@ -8,6 +10,17 @@ export type CallPhase = "starting" | "connecting" | "listening" | "hearing" | "t
 
 /** The server's reasons, and `failed`: it never started or never connected. */
 export type EndReason = Wire.VoiceCallEnd | "failed";
+
+/** The kit's times, in seconds. */
+const TIMES = JSON.parse(kit.voiceConstants()) as { closeGrace: number; tick: number; vadHold: number; nudgeQuiet: number; nudgeMaxAge: number; nudgeAnswer: number };
+/** When the transport closes, the server's reason may follow this late. */
+export const CLOSE_GRACE_MS = TIMES.closeGrace * 1000;
+/** One high voice activity score counts this long. */
+export const SPEECH_HOLD_MS = TIMES.vadHold * 1000;
+export const NUDGE_QUIET_MS = TIMES.nudgeQuiet * 1000;
+export const NUDGE_MAX_AGE_MS = TIMES.nudgeMaxAge * 1000;
+export const NUDGE_ANSWER_MS = TIMES.nudgeAnswer * 1000;
+const TICK_MS = TIMES.tick * 1000;
 
 /** What a transport module tells the call. */
 export interface TransportEvents {
@@ -19,6 +32,8 @@ export interface TransportEvents {
   transcript(role: "owner" | "voice", text: string): void;
   /** The transport closed. */
   closed(): void;
+  /** It can't go on, saying why: the microphone is unavailable. */
+  failed(message: string): void;
   /** A client event for the provider, as `voice_provider`. */
   send(event: Record<string, unknown>): void;
   /** Something the screen shows changed. */
@@ -43,6 +58,8 @@ export interface Transport {
   inputLevel(): number;
   /** 0 to 1. */
   outputLevel(): number;
+  /** The owner is speaking now. */
+  ownerSpeaking(): boolean;
   end(): void | Promise<void>;
 }
 
@@ -65,228 +82,224 @@ export interface CallHost {
   ended(call: VoiceCall): void;
 }
 
-/** Input above this level is the owner speaking. */
-export const SPEECH_LEVEL = 0.06;
-/** The owner still speaks for this long after the level drops, so a breath isn't quiet. */
-export const SPEECH_HOLD_MS = 300;
-const TICK_MS = 100;
-/** When the transport closes, the server's reason may follow this late. */
-export const CLOSE_GRACE_MS = 1000;
+interface Screen {
+  phase: CallPhase;
+  session?: string;
+  topic?: string;
+  agent?: Wire.TopicState;
+  playing: boolean;
+  hearing: boolean;
+  thinking: boolean;
+  muted: boolean;
+  ending?: EndReason;
+  said?: string;
+  spoken?: string;
+  interruptions: number;
+  level: number;
+}
 
-const ENDINGS: Record<EndReason, string | undefined> = {
-  stopped: undefined,
-  hangup: undefined,
-  limit: "The conversation reached its time limit.",
-  connection: "The conversation's connection dropped.",
-  provider: "The voice service ended the conversation.",
-  brain: "The conversation's model stopped.",
-  refused: "Vendetta refused the conversation.",
-  replaced: "A new conversation took over.",
-  failed: undefined,
-};
-
-type Early = { kind: "voice"; event: Wire.VoiceCall } | { kind: "provider"; event: Record<string, unknown> };
+type CallAction =
+  | { kind: "request"; fields: string }
+  | { kind: "open"; transport: string; fields: string }
+  | { kind: "send"; frame: string }
+  | { kind: "provider"; event: string }
+  | { kind: "mute"; on: boolean }
+  | { kind: "tickLink" | "startTicks" | "closeLater" | "endLink" | "ended" | "changed" }
+  | { kind: "toast"; text: string; error: boolean };
 
 export class VoiceCall implements CallView {
-  session?: string;
-  /** The agent talked to; undefined for the Master. */
-  topic?: string;
-  /** That agent's state, as the server last said. */
-  agent?: Wire.TopicState;
-  server: Wire.VoiceCallPhase = "connecting";
-  /** Audio is playing. */
-  playing = false;
-  /** The owner is speaking. */
-  hearing = false;
-  muted = false;
-  ending?: EndReason;
-  /** The owner's last words, as the provider heard them. */
-  said?: string;
-  /** The voice's last words. */
-  spoken?: string;
-  /** For tests: each barge-in. */
-  interruptions = 0;
-  /** 0 to 1, for the orb: the voice while it speaks, the owner otherwise; as of the last tick. */
-  level = 0;
   onChange?: () => void;
 
+  private session: kit.VoiceCallSession;
+  private screen: Screen;
   private link?: Transport;
-  private heardAt = 0;
-  private early: Early[] = [];
   private timer?: ReturnType<typeof setInterval>;
+  /** Resolves once the transport opened or the call ended, for `start`. */
+  private settled?: Promise<void>;
 
   constructor(
     topic: string | undefined,
     private host: CallHost,
     private modules: TransportModule[],
-    private now: () => number = Date.now,
   ) {
-    this.topic = topic;
+    this.session = new kit.VoiceCallSession(
+      topic,
+      modules.map((m) => m.kind),
+    );
+    this.screen = JSON.parse(this.session.view()) as Screen;
   }
 
   get phase(): CallPhase {
-    if (this.ending) return "ended";
-    if (!this.session) return "starting";
-    if (!this.link || this.server === "connecting") return "connecting";
-    if (this.playing) return "speaking";
-    if (this.muted) return "muted";
-    if (this.hearing) return "hearing";
-    if (this.server === "thinking") return "thinking";
-    return "listening";
+    return this.screen.phase;
   }
-
+  /** The agent talked to; undefined for the Master. */
+  get topic(): string | undefined {
+    return this.screen.topic;
+  }
+  /** That agent's state, as the server last said. */
+  get agent(): Wire.TopicState | undefined {
+    return this.screen.agent;
+  }
+  /** Audio is playing. */
+  get playing(): boolean {
+    return this.screen.playing;
+  }
+  /** The owner is speaking. */
+  get hearing(): boolean {
+    return this.screen.hearing;
+  }
   get thinking(): boolean {
-    return this.server === "thinking";
+    return this.screen.thinking;
+  }
+  get muted(): boolean {
+    return this.screen.muted;
+  }
+  get ending(): EndReason | undefined {
+    return this.screen.ending;
+  }
+  /** The owner's last words, as the provider heard them. */
+  get said(): string | undefined {
+    return this.screen.said;
+  }
+  /** The voice's last words. */
+  get spoken(): string | undefined {
+    return this.screen.spoken;
+  }
+  /** For tests: each barge-in. */
+  get interruptions(): number {
+    return this.screen.interruptions;
+  }
+  /** 0 to 1, for the orb: the voice while it speaks, the owner otherwise; as of the last tick. */
+  get level(): number {
+    return this.screen.level;
   }
 
-  async start(): Promise<void> {
-    const transports = this.modules.map((m) => m.kind);
-    const outcome = await this.host.request({ type: "voice_start", ...(this.topic ? { topic: this.topic } : {}), transports });
-    if (this.ending) return;
-    if (outcome.kind !== "done") return this.finish("failed", outcome.message);
-    const reply = outcome.value as Wire.VoiceCallStarted;
-    const fields = reply.transport;
-    const module = this.modules.find((m) => m.kind === fields?.kind);
-    if (!reply.session || !fields || !module) return this.finish("failed", "Vendetta didn't start the conversation.");
-    const session = reply.session;
-    this.session = session;
-    // Provider events stay held until the transport is open.
-    const early = this.early;
-    this.early = early.filter((e) => e.kind === "provider");
-    for (const e of early) if (e.kind === "voice") this.voice(e.event);
-    this.changed();
-    if (this.ending) return;
+  private run(json: string, notify = true) {
+    const actions = JSON.parse(json) as CallAction[];
+    this.screen = JSON.parse(this.session.view()) as Screen;
+    let changed = notify;
+    for (const action of actions) changed = this.act(action) || changed;
+    if (changed) this.onChange?.();
+  }
+
+  /** Does what the session asks; true when the screen changed. */
+  private act(action: CallAction): boolean {
+    switch (action.kind) {
+      case "request":
+        this.settled = this.host.request(JSON.parse(action.fields)).then((outcome) =>
+          outcome.kind === "done" ? this.run(this.session.started(JSON.stringify(outcome.value ?? null), undefined)) : this.run(this.session.started(undefined, outcome.message)),
+        );
+        return false;
+      case "open":
+        this.settled = this.open(action.transport, JSON.parse(action.fields));
+        return false;
+      case "send":
+        this.host.send(JSON.parse(action.frame));
+        return false;
+      case "provider":
+        this.link?.event(JSON.parse(action.event));
+        return false;
+      case "mute":
+        this.link?.setMuted(action.on);
+        return false;
+      case "tickLink":
+        this.link?.tick(this);
+        return false;
+      case "startTicks":
+        this.timer = setInterval(() => this.tick(), TICK_MS);
+        return true;
+      case "closeLater":
+        setTimeout(() => this.run(this.session.closeGrace()), CLOSE_GRACE_MS);
+        return false;
+      case "endLink": {
+        const link = this.link;
+        this.link = undefined;
+        clearInterval(this.timer);
+        if (link) void Promise.resolve(link.end()).catch(() => {});
+        return true;
+      }
+      case "toast":
+        this.host.toast(action.text, action.error);
+        return false;
+      case "ended":
+        clearInterval(this.timer);
+        this.host.ended(this);
+        return true;
+      case "changed":
+        return true;
+    }
+  }
+
+  private async open(kind: string, fields: Record<string, unknown>) {
+    const module = this.modules.find((m) => m.kind === kind);
+    let link: Transport;
     try {
-      const link = await module.open(fields, {
-        speaking: (on) => {
-          this.playing = on;
-          this.changed();
-        },
-        interrupted: () => {
-          this.interruptions += 1;
-          this.playing = false;
-          this.changed();
-        },
-        transcript: (role, text) => {
-          if (role === "owner") this.said = text;
-          else this.spoken = text;
-          this.changed();
-        },
-        closed: () => {
-          // The server's `voice` event says why, when it ended the call itself.
-          setTimeout(() => {
-            if (this.ending) return;
-            this.send({ type: "voice_stop", session });
-            this.finish("connection");
-          }, CLOSE_GRACE_MS);
-        },
-        send: (event) => {
-          if (!this.ending) this.send({ type: "voice_provider", session, event });
-        },
-        changed: () => this.changed(),
+      if (!module) throw new Error(`No module for ${kind}`);
+      link = await module.open(fields, {
+        speaking: (on) => this.run(this.session.speaking(on)),
+        interrupted: () => this.run(this.session.interrupted()),
+        transcript: (role, text) => this.run(this.session.transcript(role === "owner", text)),
+        closed: () => this.run(this.session.closed()),
+        failed: (message) => this.run(this.session.failed(message)),
+        send: (event) => this.run(this.session.sendProvider(JSON.stringify(event)), false),
+        changed: () => this.onChange?.(),
       });
-      if (this.ending) return void link.end();
-      this.link = link;
-      link.setMuted(this.muted);
-      for (const e of this.early.splice(0)) if (e.kind === "provider") link.event(e.event);
-      this.timer = setInterval(() => this.tick(), TICK_MS);
-      this.changed();
     } catch (error) {
       console.warn("The voice conversation didn't connect", error);
-      if (this.ending) return;
-      this.send({ type: "voice_stop", session });
-      this.finish("failed", "The voice conversation didn't connect.");
+      return this.run(this.session.opened(false));
+    }
+    if (this.screen.ending) {
+      void Promise.resolve(link.end()).catch(() => {});
+      return this.run(this.session.opened(true));
+    }
+    this.link = link;
+    this.run(this.session.opened(true));
+  }
+
+  /** Asks Vendetta for the call, and connects its transport. */
+  async start(): Promise<void> {
+    this.run(this.session.start());
+    // The request, then the transport's opening, each set what to wait on.
+    for (let waited: Promise<void> | undefined; this.settled && this.settled !== waited; ) {
+      waited = this.settled;
+      await waited;
     }
   }
 
   /** A `voice` event; another session's is ignored. The first may be any phase. */
   voice(event: Wire.VoiceCall) {
-    if (this.ending) return;
-    if (!this.session) return void this.early.push({ kind: "voice", event });
-    if (event.session !== this.session) return;
-    if (event.phase === "ended") return this.finish(event.reason && event.reason in ENDINGS ? event.reason : "stopped");
-    this.server = event.phase;
-    this.topic = event.topic || undefined;
-    this.agent = event.agent;
-    this.link?.tick(this);
-    this.changed();
+    this.run(this.session.voice(JSON.stringify(event)));
   }
 
   /** A `voice_provider` event, for the transport. */
   provider({ session, event }: Wire.VoiceCallProvider) {
-    if (this.ending || !event || typeof event !== "object") return;
-    if (!this.session || (session === this.session && !this.link)) return void this.early.push({ kind: "provider", event });
-    if (session !== this.session) return;
-    this.link?.event(event);
+    if (event && typeof event === "object") this.run(this.session.provider(session, JSON.stringify(event)), false);
   }
 
   /** Follows the levels, then lets the transport act on them. */
   tick() {
     const link = this.link;
-    if (this.ending || !link) return;
-    const now = this.now();
-    const level = this.playing ? link.outputLevel() : this.muted ? 0 : link.inputLevel();
-    // The orb follows the levels.
-    if (Math.abs(level - this.level) > 0.02) {
-      this.level = level;
-      this.changed();
-    }
-    const loud = !this.muted && link.inputLevel() > SPEECH_LEVEL;
-    if (loud) this.heardAt = now;
-    const hearing = loud || (this.hearing && now - this.heardAt < SPEECH_HOLD_MS);
-    if (hearing !== this.hearing) {
-      this.hearing = hearing;
-      this.changed();
-    }
-    link.tick(this);
+    if (!link) return;
+    this.run(this.session.tick(link.inputLevel(), link.outputLevel(), link.ownerSpeaking()), false);
   }
 
   /** Talks about another agent, or the Master. */
   focus(topic: string | undefined) {
-    if (!this.session || this.ending) return;
-    this.send({ type: "voice_focus", session: this.session, ...(topic ? { topic } : {}) });
+    this.run(this.session.focus(topic), false);
   }
 
   /** Muted, the provider hears nothing; the voice still speaks. */
   setMuted(on: boolean) {
-    this.muted = on;
-    this.link?.setMuted(on);
-    if (on) this.hearing = false;
-    this.changed();
+    this.run(this.session.setMuted(on));
   }
 
   /** The owner ends it. */
   stop() {
-    if (this.ending) return;
-    if (this.session) this.send({ type: "voice_stop", session: this.session });
-    this.finish("stopped");
+    this.run(this.session.stop());
   }
 
   /** The app's connection dropped, which ended the call on the server. */
   dropped() {
-    if (this.session) this.finish("connection");
-  }
-
-  private send(frame: CallFrame) {
-    this.host.send(frame);
-  }
-
-  private finish(reason: EndReason, message?: string) {
-    if (this.ending) return;
-    this.ending = reason;
-    clearInterval(this.timer);
-    this.playing = this.hearing = false;
-    this.level = 0;
-    const link = this.link;
-    this.link = undefined;
-    if (link) void Promise.resolve(link.end()).catch(() => {});
-    const text = message ?? ENDINGS[reason];
-    if (text) this.host.toast(text, reason !== "limit");
-    this.changed();
-    this.host.ended(this);
-  }
-
-  private changed() {
-    this.onChange?.();
+    this.run(this.session.dropped());
   }
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLOSE_GRACE_MS, type CallHost, type CallOutcome, SPEECH_HOLD_MS, type TransportModule, VoiceCall } from "./call";
-import { KIND, NUDGE_ANSWER_MS, NUDGE_MAX_AGE_MS, NUDGE_QUIET_MS, type Socket, type SocketEvents, elevenLabs, nudgeText } from "./elevenlabs";
+import { CLOSE_GRACE_MS, type CallHost, type CallOutcome, NUDGE_ANSWER_MS, NUDGE_MAX_AGE_MS, NUDGE_QUIET_MS, SPEECH_HOLD_MS, type TransportModule, VoiceCall } from "./call";
+import { KIND, type Socket, type SocketEvents, elevenLabs, nudgeText } from "./elevenlabs";
 
 const NONCE = "0123456789abcdef0123456789abcdef";
 const OTHER = "fedcba9876543210fedcba9876543210";
@@ -41,6 +41,7 @@ function setup(reply: CallOutcome = started(), topic?: string, extra: TransportM
   let events!: SocketEvents;
   const connected: string[] = [];
   let endedCalls = 0;
+  let vad: number | undefined;
   const module = elevenLabs(
     async (url, e) => {
       connected.push(url);
@@ -64,7 +65,6 @@ function setup(reply: CallOutcome = started(), topic?: string, extra: TransportM
       ended: () => endedCalls++,
     },
     [module, ...extra],
-    () => clock,
   );
   return {
     call,
@@ -78,10 +78,15 @@ function setup(reply: CallOutcome = started(), topic?: string, extra: TransportM
     nudge: (nonce: string, session = "s1", more: Record<string, unknown> = {}) =>
       call.provider({ session, event: { kind: "nudge", nonce, ...more } }),
     nudged: () => frames.filter((f) => f.type === "voice_provider").map((f) => (f as { event: unknown }).event),
+    /** The owner speaks, as ElevenLabs' voice activity scores say at every tick, or stops. */
+    speaking(on: boolean) {
+      vad = on ? 0.9 : 0.1;
+    },
     /** Moves the clock in 100 ms ticks, as the call's timer would. */
     advance(ms: number) {
       for (let t = 0; t < ms; t += 100) {
         clock += 100;
+        if (vad !== undefined) events?.vad(vad);
         call.tick();
       }
     },
@@ -177,10 +182,10 @@ describe("VoiceCall", () => {
     t.events().interrupted();
     expect(t.call.phase).toBe("thinking");
     expect(t.call.interruptions).toBe(1);
-    t.socket.input = 0.3;
+    t.speaking(true);
     t.advance(100);
     expect(t.call.phase).toBe("hearing");
-    t.socket.input = 0;
+    t.speaking(false);
     t.advance(SPEECH_HOLD_MS + 100);
     expect(t.call.phase).toBe("thinking");
   });
@@ -221,10 +226,10 @@ describe("VoiceCall", () => {
     t.advance(3000);
     expect(t.socket.sent).toEqual([]);
     t.events().speaking(false);
-    t.socket.input = 0.4;
+    t.speaking(true);
     t.advance(2000);
     expect(t.socket.sent).toEqual([]);
-    t.socket.input = 0;
+    t.speaking(false);
     // The speech hold, then half a second of quiet.
     t.advance(SPEECH_HOLD_MS);
     expect(t.socket.sent).toEqual([]);
@@ -306,11 +311,11 @@ describe("VoiceCall", () => {
     const t = setup();
     await t.call.start();
     t.call.voice({ session: "s1", phase: "live" });
-    t.socket.input = 0.4;
+    t.speaking(true);
     t.nudge(NONCE, "s1", { continue: true });
     t.advance(1000);
     expect(t.socket.sent).toEqual([]);
-    t.socket.input = 0;
+    t.speaking(false);
     t.advance(SPEECH_HOLD_MS + 100);
     expect(t.socket.sent).toEqual([nudgeText(NONCE)]);
   });
@@ -387,7 +392,7 @@ describe("VoiceCall", () => {
     t.call.voice({ session: "s1", phase: "live" });
     t.nudge(NONCE);
     await start;
-    expect(t.call.server).toBe("live");
+    expect(t.call.phase).toBe("listening");
     t.advance(NUDGE_QUIET_MS + 100);
     expect(t.socket.sent).toEqual([nudgeText(NONCE)]);
   });

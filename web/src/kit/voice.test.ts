@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as chat from "./chatState";
 import type * as Wire from "./wire";
-import { KEPT_VOICE_AGE_MS, KEPT_VOICE_COUNT, type KeptVoice, boundKept, timeLeft, voiceLimit } from "./voice";
+import { type KeptVoice, boundKept, timeLeft, voiceLimit } from "./voice";
+
+const KEPT_VOICE_COUNT = 20;
+const KEPT_VOICE_AGE_MS = 7 * 24 * 3600 * 1000;
 
 describe("the voice limit", () => {
   it("is 300 s until the server says otherwise, and only a whole positive number", () => {
@@ -34,9 +37,9 @@ describe("kept voice notes", () => {
     expect(kept).toHaveLength(KEPT_VOICE_COUNT);
     expect(kept[0].clientId).toBe("c0");
     expect(dropped.map((n) => n.clientId)).toEqual(["c20", "c21", "c22", "c23", "c24"]);
-    // Of notes kept at the same moment, the earliest goes first.
+    // Of notes kept at the same moment, the lower ID counts as newer.
     const same = Array.from({ length: 21 }, (_, i) => note(i, 0));
-    expect(boundKept(same, now).dropped.map((n) => n.clientId)).toEqual(["c0"]);
+    expect(boundKept(same, now).dropped.map((n) => n.clientId)).toEqual(["c9"]);
   });
 
   it("forgets notes older than 7 days, however few", () => {

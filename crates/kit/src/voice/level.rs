@@ -36,7 +36,8 @@ pub fn frame_level(samples: &[f32]) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum GateEvent {
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum LevelGateEvent {
     Heard,
     Ended,
 }
@@ -53,7 +54,7 @@ pub struct LevelGate {
 }
 
 impl LevelGate {
-    pub fn feed(&mut self, level: f32, time: f64) -> Option<GateEvent> {
+    pub fn feed(&mut self, level: f32, time: f64) -> Option<LevelGateEvent> {
         let Some(floor) = self.floor else {
             self.floor = Some(level);
             return None;
@@ -63,7 +64,7 @@ impl LevelGate {
                 let since = *self.loud_since.get_or_insert(time);
                 if time - since > SPEECH_HOLD {
                     self.heard_at = Some(time);
-                    return Some(GateEvent::Heard);
+                    return Some(LevelGateEvent::Heard);
                 }
             } else {
                 self.loud_since = None;
@@ -79,7 +80,7 @@ impl LevelGate {
         if level < floor + SILENCE_MARGIN {
             let since = *self.quiet_since.get_or_insert(time);
             if time - since > END_SILENCE {
-                return Some(GateEvent::Ended);
+                return Some(LevelGateEvent::Ended);
             }
         } else {
             self.quiet_since = None;
@@ -90,7 +91,8 @@ impl LevelGate {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TurnEvent {
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum LevelTurnEvent {
     /// Speech began.
     Heard,
     /// The owner stopped speaking, or the turn reached its longest or the limit.
@@ -117,17 +119,17 @@ impl LevelTurn {
     }
 
     /// The level at `time`, seconds since the turn began.
-    pub fn feed(&mut self, level: f32, time: f64) -> Option<TurnEvent> {
+    pub fn feed(&mut self, level: f32, time: f64) -> Option<LevelTurnEvent> {
         let event = self.gate.feed(level, time);
-        if event == Some(GateEvent::Ended) {
-            return Some(TurnEvent::End);
+        if event == Some(LevelGateEvent::Ended) {
+            return Some(LevelTurnEvent::End);
         }
         match self.gate.heard_at {
             Some(heard) if time - heard > LONGEST_TURN || time >= self.limit => {
-                Some(TurnEvent::End)
+                Some(LevelTurnEvent::End)
             }
-            Some(_) => event.map(|_| TurnEvent::Heard),
-            None if time > IDLE_RESTART.min(self.limit) => Some(TurnEvent::Restart),
+            Some(_) => event.map(|_| LevelTurnEvent::Heard),
+            None if time > IDLE_RESTART.min(self.limit) => Some(LevelTurnEvent::Restart),
             None => None,
         }
     }
@@ -176,8 +178,8 @@ impl OwnerSpeech {
             return;
         }
         match self.gate.feed(level, now) {
-            Some(GateEvent::Heard) => self.loud = true,
-            Some(GateEvent::Ended) => {
+            Some(LevelGateEvent::Heard) => self.loud = true,
+            Some(LevelGateEvent::Ended) => {
                 self.loud = false;
                 self.gate = LevelGate::default();
             }

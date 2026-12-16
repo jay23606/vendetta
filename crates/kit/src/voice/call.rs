@@ -1,8 +1,8 @@
 //! A voice call (docs/app-protocol.md, Voice conversation): the server's
-//! session as the app follows it (`CallSession`), and the nudges of the
-//! `elevenlabs-websocket` transport (`Nudges`), the provider's way to speak
+//! session as the app follows it (`VoiceCallSession`), and the nudges of the
+//! `elevenlabs-websocket` transport (`VoiceNudges`), the provider's way to speak
 //! first. The app owns the transport, the audio and the timers; it tells the
-//! session what happened and does what each call returns (`CallAction`), in
+//! session what happened and does what each call returns (`VoiceCallAction`), in
 //! order. Wire values travel as JSON text. Times are seconds. As iOS did it.
 use crate::models::AgentState;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ pub const NOT_CONNECTED: &str = "The voice conversation didn't connect.";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum CallPhase {
+pub enum VoiceCallStage {
     Starting,
     Connecting,
     Listening,
@@ -58,7 +58,7 @@ fn reason_name(reason: VoiceCallEnd) -> String {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
-pub enum CallAction {
+pub enum VoiceCallAction {
     /// Sends `voice_start` (these fields, as JSON) as a request; then `started`.
     Request {
         fields: String,
@@ -102,12 +102,15 @@ pub enum CallAction {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct CallView {
-    pub phase: CallPhase,
+pub struct VoiceCallScreen {
+    pub phase: VoiceCallStage,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     /// The agent talked to; none for the Master.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
     /// That agent's state, as the server last said, by its wire name.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     /// Audio is playing.
     pub playing: bool,
@@ -117,10 +120,13 @@ pub struct CallView {
     pub thinking: bool,
     pub muted: bool,
     /// Why it ended: the server's reason, or `failed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ending: Option<String>,
     /// The owner's last words, as the provider heard them.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
     /// The voice's last words.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub spoken: Option<String>,
     /// Each barge-in, for tests.
     pub interruptions: u32,
@@ -133,7 +139,7 @@ enum Early {
     Provider(Value),
 }
 
-pub struct CallSession {
+pub struct VoiceCallSession {
     topic: Option<String>,
     transports: Vec<String>,
     session: Option<String>,
@@ -149,14 +155,14 @@ pub struct CallSession {
     interruptions: u32,
     level: f32,
     early: Vec<Early>,
-    out: Vec<CallAction>,
+    out: Vec<VoiceCallAction>,
 }
 
-impl CallSession {
+impl VoiceCallSession {
     /// About `topic`'s agent, the Master for none; `transports`: the kinds
     /// the app has modules for, most preferred first.
     pub fn new(topic: Option<String>, transports: Vec<String>) -> Self {
-        CallSession {
+        VoiceCallSession {
             topic,
             transports,
             session: None,
@@ -176,32 +182,32 @@ impl CallSession {
         }
     }
 
-    fn done(&mut self) -> Vec<CallAction> {
+    fn done(&mut self) -> Vec<VoiceCallAction> {
         std::mem::take(&mut self.out)
     }
 
-    pub fn phase(&self) -> CallPhase {
+    pub fn phase(&self) -> VoiceCallStage {
         if self.ending.is_some() {
-            CallPhase::Ended
+            VoiceCallStage::Ended
         } else if self.session.is_none() {
-            CallPhase::Starting
+            VoiceCallStage::Starting
         } else if !self.linked || self.server == VoiceCallPhase::Connecting {
-            CallPhase::Connecting
+            VoiceCallStage::Connecting
         } else if self.playing {
-            CallPhase::Speaking
+            VoiceCallStage::Speaking
         } else if self.muted {
-            CallPhase::Muted
+            VoiceCallStage::Muted
         } else if self.hearing {
-            CallPhase::Hearing
+            VoiceCallStage::Hearing
         } else if self.server == VoiceCallPhase::Thinking {
-            CallPhase::Thinking
+            VoiceCallStage::Thinking
         } else {
-            CallPhase::Listening
+            VoiceCallStage::Listening
         }
     }
 
-    pub fn view(&self) -> CallView {
-        CallView {
+    pub fn view(&self) -> VoiceCallScreen {
+        VoiceCallScreen {
             phase: self.phase(),
             session: self.session.clone(),
             topic: self.topic.clone(),
@@ -220,7 +226,7 @@ impl CallSession {
 
     fn send(&mut self, kind: &str, mut fields: Map<String, Value>) {
         fields.insert("type".into(), kind.into());
-        self.out.push(CallAction::Send {
+        self.out.push(VoiceCallAction::Send {
             frame: Value::Object(fields).to_string(),
         });
     }
@@ -234,12 +240,12 @@ impl CallSession {
         fields
     }
 
-    pub fn start(&mut self) -> Vec<CallAction> {
+    pub fn start(&mut self) -> Vec<VoiceCallAction> {
         let mut fields = json!({"type": "voice_start", "transports": self.transports});
         if let Some(topic) = &self.topic {
             fields["topic"] = topic.clone().into();
         }
-        self.out.push(CallAction::Request {
+        self.out.push(VoiceCallAction::Request {
             fields: fields.to_string(),
         });
         self.done()
@@ -247,7 +253,11 @@ impl CallSession {
 
     /// The reply to `voice_start` (`VoiceCallStarted` as JSON), or why the
     /// request failed or may not have arrived.
-    pub fn started(&mut self, reply: Option<String>, failure: Option<String>) -> Vec<CallAction> {
+    pub fn started(
+        &mut self,
+        reply: Option<String>,
+        failure: Option<String>,
+    ) -> Vec<VoiceCallAction> {
         if self.ending.is_some() {
             return self.done();
         }
@@ -280,7 +290,7 @@ impl CallSession {
             }
         }
         if self.ending.is_none() {
-            self.out.push(CallAction::Open {
+            self.out.push(VoiceCallAction::Open {
                 transport: kind,
                 fields: Value::Object(transport.into_iter().collect()).to_string(),
             });
@@ -289,10 +299,10 @@ impl CallSession {
     }
 
     /// The transport opened, or could not.
-    pub fn opened(&mut self, ok: bool) -> Vec<CallAction> {
+    pub fn opened(&mut self, ok: bool) -> Vec<VoiceCallAction> {
         if self.ending.is_some() {
             if ok {
-                self.out.push(CallAction::EndLink);
+                self.out.push(VoiceCallAction::EndLink);
             }
             return self.done();
         }
@@ -302,20 +312,20 @@ impl CallSession {
             return self.done();
         }
         self.linked = true;
-        self.out.push(CallAction::Mute { on: self.muted });
+        self.out.push(VoiceCallAction::Mute { on: self.muted });
         for early in std::mem::take(&mut self.early) {
             if let Early::Provider(event) = early {
-                self.out.push(CallAction::Provider {
+                self.out.push(VoiceCallAction::Provider {
                     event: event.to_string(),
                 });
             }
         }
-        self.out.push(CallAction::StartTicks);
+        self.out.push(VoiceCallAction::StartTicks);
         self.done()
     }
 
     /// A `voice` event (JSON); another session's is ignored. The first may be any phase.
-    pub fn voice(&mut self, event: &str) -> Vec<CallAction> {
+    pub fn voice(&mut self, event: &str) -> Vec<VoiceCallAction> {
         // A reason this app does not know ends the call all the same, as `stopped`.
         let mut value: Value = serde_json::from_str(event).unwrap_or_default();
         if value
@@ -353,12 +363,12 @@ impl CallSession {
             state.name().to_owned()
         });
         if self.linked {
-            self.out.push(CallAction::TickLink);
+            self.out.push(VoiceCallAction::TickLink);
         }
     }
 
     /// A `voice_provider` event (`session`, `event` as JSON), for the transport.
-    pub fn provider(&mut self, session: &str, event: &str) -> Vec<CallAction> {
+    pub fn provider(&mut self, session: &str, event: &str) -> Vec<VoiceCallAction> {
         let Ok(event) = serde_json::from_str::<Value>(event) else {
             return self.done();
         };
@@ -369,7 +379,7 @@ impl CallSession {
             None => self.early.push(Early::Provider(event)),
             Some(own) if own != session => {}
             Some(_) if !self.linked => self.early.push(Early::Provider(event)),
-            Some(_) => self.out.push(CallAction::Provider {
+            Some(_) => self.out.push(VoiceCallAction::Provider {
                 event: event.to_string(),
             }),
         }
@@ -379,20 +389,20 @@ impl CallSession {
     // MARK: What the transport says
 
     /// Audio started or stopped playing.
-    pub fn speaking(&mut self, on: bool) -> Vec<CallAction> {
+    pub fn speaking(&mut self, on: bool) -> Vec<VoiceCallAction> {
         self.playing = on;
         self.done()
     }
 
     /// The owner spoke over the voice: what was queued is gone.
-    pub fn interrupted(&mut self) -> Vec<CallAction> {
+    pub fn interrupted(&mut self) -> Vec<VoiceCallAction> {
         self.interruptions += 1;
         self.playing = false;
         self.done()
     }
 
     /// Words the provider heard (`owner`) or the voice spoke.
-    pub fn transcript(&mut self, owner: bool, text: String) -> Vec<CallAction> {
+    pub fn transcript(&mut self, owner: bool, text: String) -> Vec<VoiceCallAction> {
         if owner {
             self.said = Some(text);
         } else {
@@ -402,14 +412,14 @@ impl CallSession {
     }
 
     /// The transport closed: the server's `voice` event says why, when it ended the call itself.
-    pub fn closed(&mut self) -> Vec<CallAction> {
+    pub fn closed(&mut self) -> Vec<VoiceCallAction> {
         if self.ending.is_none() {
-            self.out.push(CallAction::CloseLater);
+            self.out.push(VoiceCallAction::CloseLater);
         }
         self.done()
     }
 
-    pub fn close_grace(&mut self) -> Vec<CallAction> {
+    pub fn close_grace(&mut self) -> Vec<VoiceCallAction> {
         if self.ending.is_none() {
             self.send("voice_stop", self.session_fields());
             self.finish("connection", None);
@@ -418,7 +428,7 @@ impl CallSession {
     }
 
     /// The transport can't go on, saying why: the microphone is unavailable.
-    pub fn failed(&mut self, message: String) -> Vec<CallAction> {
+    pub fn failed(&mut self, message: String) -> Vec<VoiceCallAction> {
         if self.ending.is_none() {
             self.send("voice_stop", self.session_fields());
             self.finish("failed", Some(message));
@@ -427,7 +437,7 @@ impl CallSession {
     }
 
     /// A client event (JSON) for the provider, as `voice_provider`.
-    pub fn send_provider(&mut self, event: &str) -> Vec<CallAction> {
+    pub fn send_provider(&mut self, event: &str) -> Vec<VoiceCallAction> {
         if self.ending.is_none()
             && let Ok(event) = serde_json::from_str::<Value>(event)
         {
@@ -442,7 +452,7 @@ impl CallSession {
 
     /// Follows the levels, then lets the transport act on them.
     /// `speaking`: the transport hears the owner now (`OwnerSpeech`).
-    pub fn tick(&mut self, input: f32, output: f32, speaking: bool) -> Vec<CallAction> {
+    pub fn tick(&mut self, input: f32, output: f32, speaking: bool) -> Vec<VoiceCallAction> {
         if self.ending.is_some() || !self.linked {
             return self.done();
         }
@@ -464,14 +474,14 @@ impl CallSession {
             changed = true;
         }
         if changed {
-            self.out.push(CallAction::Changed);
+            self.out.push(VoiceCallAction::Changed);
         }
-        self.out.push(CallAction::TickLink);
+        self.out.push(VoiceCallAction::TickLink);
         self.done()
     }
 
     /// Talks about another agent, or the Master for none.
-    pub fn focus(&mut self, topic: Option<String>) -> Vec<CallAction> {
+    pub fn focus(&mut self, topic: Option<String>) -> Vec<VoiceCallAction> {
         if self.session.is_some() && self.ending.is_none() {
             let mut fields = self.session_fields();
             if let Some(topic) = topic {
@@ -483,10 +493,10 @@ impl CallSession {
     }
 
     /// Muted, the provider hears nothing; the voice still speaks.
-    pub fn set_muted(&mut self, on: bool) -> Vec<CallAction> {
+    pub fn set_muted(&mut self, on: bool) -> Vec<VoiceCallAction> {
         self.muted = on;
         if self.linked {
-            self.out.push(CallAction::Mute { on });
+            self.out.push(VoiceCallAction::Mute { on });
         }
         if on {
             self.hearing = false;
@@ -495,7 +505,7 @@ impl CallSession {
     }
 
     /// The owner ends it.
-    pub fn stop(&mut self) -> Vec<CallAction> {
+    pub fn stop(&mut self) -> Vec<VoiceCallAction> {
         if self.ending.is_none() {
             if self.session.is_some() {
                 self.send("voice_stop", self.session_fields());
@@ -506,7 +516,7 @@ impl CallSession {
     }
 
     /// The app's connection dropped, which ended the call on the server.
-    pub fn dropped(&mut self) -> Vec<CallAction> {
+    pub fn dropped(&mut self) -> Vec<VoiceCallAction> {
         if self.session.is_some() {
             self.finish("connection", None);
         }
@@ -522,19 +532,19 @@ impl CallSession {
         self.hearing = false;
         self.level = 0.0;
         if std::mem::take(&mut self.linked) {
-            self.out.push(CallAction::EndLink);
+            self.out.push(VoiceCallAction::EndLink);
         }
         if let Some(text) = message.or_else(|| ending_text(reason).map(str::to_owned)) {
-            self.out.push(CallAction::Toast {
+            self.out.push(VoiceCallAction::Toast {
                 text,
                 error: reason != "limit",
             });
         }
-        self.out.push(CallAction::Ended);
+        self.out.push(VoiceCallAction::Ended);
     }
 }
 
-// MARK: Nudges
+// MARK: VoiceNudges
 
 /// A nudge waits for this much quiet on both sides; a continuation's only for its piece to end.
 pub const NUDGE_QUIET: f64 = 0.5;
@@ -566,9 +576,10 @@ pub fn is_nudge(text: &str) -> bool {
 /// What the transport's tick does with the nudges.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct NudgeTick {
+pub struct VoiceNudgeTick {
     /// Sends this nonce's nudge to the provider (`nudge_text`), and tells
     /// Vendetta: `{"kind": "nudged", "nonce": …}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub send: Option<String>,
     /// The nudges held changed.
     pub changed: bool,
@@ -577,7 +588,7 @@ pub struct NudgeTick {
 /// The provider's nudges, held until both sides are quiet and no turn waits
 /// for its answer: a nudge sent then never takes a turn's place.
 #[derive(Clone, Debug, Default)]
-pub struct Nudges {
+pub struct VoiceNudges {
     held: Vec<(String, f64, bool)>,
     playing: bool,
     quiet_since: Option<f64>,
@@ -587,7 +598,7 @@ pub struct Nudges {
     pub nudged: Vec<String>,
 }
 
-impl Nudges {
+impl VoiceNudges {
     pub fn new() -> Self {
         Self::default()
     }
@@ -658,10 +669,10 @@ impl Nudges {
         hearing: bool,
         thinking: bool,
         ready: bool,
-    ) -> NudgeTick {
+    ) -> VoiceNudgeTick {
         let before = self.held.len();
         self.held.retain(|(_, at, _)| now - at <= NUDGE_MAX_AGE);
-        let mut tick = NudgeTick {
+        let mut tick = VoiceNudgeTick {
             send: None,
             changed: self.held.len() != before,
         };
