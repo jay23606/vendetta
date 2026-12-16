@@ -85,4 +85,10 @@ mod tests {
         assert!(!holds(joined, input_digest("are u using it"), false));
         assert!(!holds(joined, input_digest("never sent"), true));
     }
+
+    #[test]
+    fn input_digest_matches_prompts_with_trailing_backslash_and_guard_space() {
+        assert_eq!(input_digest(r"foo\ "), input_digest(r"foo\"));
+        assert_eq!(input_digest("foo\\\n "), input_digest("foo\\\n"));
+    }
 }

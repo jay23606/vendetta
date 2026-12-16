@@ -124,6 +124,12 @@ def main():
             receipt = call('send_message', {'id': agent()['id'], 'text': '/compact'})
             assert receipt.get('submitted') is True, (receipt, screen())
             assert 'Select model' not in screen(), screen()
+            # A prompt ending in a backslash and one with backslash-newline go natively intact.
+            for marker in ('OPENCODE_BACKSLASH\\', 'OPENCODE_SLASHNL\\\nSECOND_LINE'):
+                receipt = call('send_message', {'id': agent()['id'], 'text': marker})
+                assert receipt.get('submitted') is True, receipt
+                wait_for(lambda m=marker.splitlines()[0]: m in screen(),
+                         lambda m=marker: f'{m!r} did not arrive:\n{screen()}')
             print('PASS a typed command is refused while a picker shows, which is dismissed from the chat, '
                   'and then goes')
         finally:

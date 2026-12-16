@@ -78,11 +78,15 @@ while True:
         elif key in "\r\n":
             if typed == "/model":
                 view = "picker"
+                typed = ""
             elif typed == "/resume":
                 view = "resume"
+                typed = ""
+            elif typed.endswith("\\"):
+                typed += "\n"
             elif typed:
                 log(prompt=typed)
-            typed = ""
+                typed = ""
         elif key == "\x7f":
             typed = typed[:-1]
         elif key != "\x1b":
@@ -197,6 +201,15 @@ with tempfile.TemporaryDirectory(prefix='vt-cu-', dir='/tmp') as temporary:
             reached('SENT AFTER THE DISMISS')
             assert not any('stray' in entry for entry in logged()), logged()
             print('PASS an unknown screen is its text with Dismiss (Esc), and the message goes after it')
+
+            # Trailing backslash and internal backslash-newline both submit intact.
+            for prompt in ('TRAILING BACKSLASH\\', 'INSIDE\\\nNEWLINE'):
+                receipt = send(prompt)
+                assert receipt.get('submitted') is True, receipt
+                wait_for(lambda p=prompt: any(
+                    entry.get('prompt', '').rstrip() == p for entry in logged()
+                ), lambda p=prompt: f'{p!r} was not submitted:\n{logged()}\n{screen()}')
+            print('PASS trailing backslash and internal backslash-newline prompts submit to codex')
             control.close()
     finally:
         subprocess.run(['tmux', '-L', SERVER, 'kill-server'], env=ENV, capture_output=True, timeout=5)

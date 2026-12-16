@@ -68,10 +68,10 @@ def main():
     def reply(request):
         requests.append(request)
         number = len(requests)
-        if number in (4, 6, 8, 11, 12, 13):
+        if number in (4, 6, 8, 11, 12, 15):
             held.set()
             assert release.wait(30), 'Running submission fixture was not released'
-            if number in (12, 13):
+            if number in (12, 15):
                 return None
         if number == 10:
             return openai_model.text('', reasoning='Owned reasoning-only response.')
@@ -313,6 +313,22 @@ def main():
             assert len(requests) == 12, 'The interrupted turn went on'
             release.set()
             print('PASS real OMP interrupt ends the running turn natively and the agent waits for a prompt')
+            for expected_num, prompt in enumerate(
+                ('OMP_BACKSLASH\\', 'OMP_SLASHNL\\\nSECOND_LINE'), 13
+            ):
+                agent = wait_for(idle, 'OMP did not become ready for backslash check')
+                receipt = call('send_message', {'id': agent['id'], 'text': prompt})
+                assert receipt['submitted'] is True, receipt
+                wait_for(lambda n=expected_num: len(requests) >= n,
+                         f'Backslash prompt {expected_num} did not reach the model')
+                user = next(m for m in reversed(requests[expected_num - 1]['messages'])
+                            if m['role'] == 'user')
+                content = user['content']
+                assert (content == prompt if isinstance(content, str) else
+                        any(block.get('type') == 'text' and block.get('text') == prompt
+                            for block in content)), f'Backslash prompt changed: {content!r}'
+                delivered(receipt)
+            print('PASS real OMP: trailing backslash and backslash-newline prompts delivered intact')
             agent = wait_for(idle, 'OMP did not become ready for shutdown verification')
             transcripts = {path: path.stat().st_size
                            for path in (directory / 'sessions').rglob('*.jsonl')}

@@ -473,6 +473,10 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             turn2('Reply with the word made of WAL and NUT joined, and nothing else.\n'
                   'This second line only makes the message span several lines in a narrow pane.',
                   'WALNUT', settled=False)
+            # A prompt ending in a backslash, and one with backslash-newline inside it, both submit.
+            turn2('Reply with the single word BACKSLASH and nothing else.\\', 'BACKSLASH', settled=False)
+            turn2('Reply with the single word SLASHNL and nothing else.\\\n(keep this line)',
+                  'SLASHNL', settled=False)
             # Sends mid-turn: agy cuts each queued row short with `...`, then runs them as one
             # prompt joined line by line; each send is taken, neither an error.
             before = len(replies2())
