@@ -396,6 +396,13 @@ final class ChatScroll: NSObject {
         #endif
         if !kept.isEmpty { snapshot.reconfigureItems(kept) }
         UIView.performWithoutAnimation {
+            if let anchor {
+                // Where the reader's row will be, before the list takes the change: it updates
+                // its cells there, never making (and measuring) cells for rows that arrived above
+                // at the offset the reader left.
+                layout.prepare()
+                restore(anchor)
+            }
             source.apply(snapshot, animatingDifferences: false)
             // Placed for the entries as they now are before any cell is: cells are made, and
             // measured, only for what shows where the reader stays (not for the rows that
