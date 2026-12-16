@@ -1,6 +1,6 @@
 // Managers and their teams: what the owner can select, and who can take a selection in.
 import { type ChatState, type TreeRow, tree } from "./chatState";
-import { type AgentState, type Topic, needsAttention } from "./models";
+import { type AgentState, type Topic } from "./models";
 import { teamMemberNames, teamMemberSpoken, teamShortened } from "./rust";
 
 /** How many chats a manager's team has, wherever they are listed. */
@@ -79,10 +79,6 @@ export interface TeamFold {
   states: AgentState[];
   /** Its team is hidden beneath it, sub-managers' teams included. */
   folded: boolean;
-  /** Hidden chats needing the owner: a question or an approval. */
-  attention: number;
-  /** The most urgent state among the hidden chats needing the owner: approval before question. */
-  urgent?: AgentState;
 }
 
 /**
@@ -105,9 +101,7 @@ export function foldTeams(rows: TreeRow[], folded: readonly string[]): { rows: T
     if (!members.length) return;
     const fold = folded.includes(lead.topic.id);
     const states = members.map((m) => m.topic.state);
-    const asking = fold ? members.filter((m) => needsAttention(m.topic.state)) : [];
-    const urgent = asking.some((m) => m.topic.state === "approval") ? "approval" : asking.length ? "question" : undefined;
-    found.set(lead.topic.id, { members: members.length, states, folded: fold, attention: asking.length, ...(urgent ? { urgent } : {}) });
+    found.set(lead.topic.id, { members: members.length, states, folded: fold });
     if (fold) hiddenBelow = lead.depth;
   });
   return { rows: shown, teams: found };

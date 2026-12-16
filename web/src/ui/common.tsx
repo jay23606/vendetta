@@ -1190,6 +1190,7 @@ export function RowMark({ state, icon, dim, children, className, plain = false, 
  */
 function RowStatusMark({
   state,
+  tone: given,
   error,
   dim,
   muted,
@@ -1198,6 +1199,7 @@ function RowStatusMark({
   children,
 }: {
   state?: AgentState;
+  tone?: string;
   error?: boolean;
   dim?: boolean;
   muted?: boolean;
@@ -1206,7 +1208,7 @@ function RowStatusMark({
   children: ReactNode;
 }) {
   const effectiveState = state ?? "exited";
-  const tone = error ? "alarm" : stateTone[effectiveState];
+  const tone = error ? "alarm" : (given ?? stateTone[effectiveState]);
   const label = error ? "Failed" : stateLabel[effectiveState];
   const showRing = !!state || !!error;
   const showHarness = !!provider;
@@ -1238,6 +1240,7 @@ function RowStatusMark({
  */
 export function ChatMark({
   state,
+  tone,
   error,
   name,
   master,
@@ -1247,6 +1250,8 @@ export function ChatMark({
   muted,
 }: {
   state?: AgentState;
+  /** Its ring's tone, as the kit's row model says (`RowLook.tone`); else the state's. */
+  tone?: string;
   error?: boolean;
   name?: string;
   master?: boolean;
@@ -1260,7 +1265,7 @@ export function ChatMark({
   const fallback = crown ?? (name ? <span className="avatar__initials">{initials(name)}</span> : undefined);
   const inner = emoji ? <span className="avatar__emoji">{emoji}</span> : avatar && "image" in avatar ? <AvatarImage id={avatar.image} fallback={fallback} /> : fallback;
   return (
-    <RowStatusMark state={state} error={error} dim={dim} muted={muted} provider={provider} className={cx(master && "is-master", avatar && "has-picture")}>
+    <RowStatusMark state={state} tone={tone} error={error} dim={dim} muted={muted} provider={provider} className={cx(master && "is-master", avatar && "has-picture")}>
       {inner}
     </RowStatusMark>
   );

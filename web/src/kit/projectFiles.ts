@@ -41,18 +41,6 @@ export const canStart = (agent: DeclaredAgent): boolean => agent.state === "paus
 /** Whether a declared agent waits for the owner's approval in its trusted file. */
 export const awaitsApproval = (file: ProjectFile, agent: DeclaredAgent): boolean => agent.state === "awaiting_approval" || file.pending.some((p) => p.kind === "agent" && p.id === agent.id);
 
-export interface DeclaredRow {
-  agent: DeclaredAgent;
-  /** How many declared managers above it it is listed beneath. */
-  depth: number;
-}
-
-/** A file's agents as a tree: each beneath its declared manager, as the kit orders them (`declared::tree`). */
-export function declaredTree(agents: readonly DeclaredAgent[]): DeclaredRow[] {
-  const order = JSON.parse(kit.declaredTree(JSON.stringify(agents.map(({ id, manager }) => ({ id, manager }))))) as [number, number][];
-  return order.map(([at, depth]) => ({ agent: agents[at], depth }));
-}
-
 /** A row of a project's Agents: one of its chats, or a declared agent no chat shows yet. */
 export type PlacedRow<R> = { kind: "chat"; row: R } | { kind: "declared"; file: ProjectFile; agent: DeclaredAgent; depth: number };
 

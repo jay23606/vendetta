@@ -33,8 +33,6 @@ export interface TeamProps {
   states?: string;
   /** Its members are hidden beneath it. */
   folded?: boolean;
-  /** How many hidden members need the owner. */
-  attention?: number;
   /** Folding is off while a search shows every match. */
   foldable?: boolean;
 }
@@ -46,7 +44,7 @@ export function siblingsOf(list: readonly chat.TreeRow[], at: number): string[] 
 
 /** A manager row's team props from its fold; none for other rows. */
 export function teamProps(fold: TeamFold | undefined, foldable: boolean): TeamProps {
-  return fold ? { team: fold.members, states: fold.states.join(","), folded: fold.folded, attention: fold.attention, foldable } : {};
+  return fold ? { team: fold.members, states: fold.states.join(","), folded: fold.folded, foldable } : {};
 }
 
 /**
@@ -76,7 +74,7 @@ function TeamRail({ manager, level = 0, start = false }: { manager: string; leve
  * A manager's thin strip directly beneath its title area: quiet neutral while expanded, with
  * per-state counts at the end of the strip while collapsed. Clicking toggles the team.
  */
-function TeamStrip({ topic, title, states = "", folded, foldable }: { topic: string; title: string; team: number; states?: string; folded: boolean; attention: number; foldable: boolean }) {
+function TeamStrip({ topic, title, states = "", folded, foldable }: { topic: string; title: string; states?: string; folded: boolean; foldable: boolean }) {
   const members = states ? (states.split(",") as AgentState[]) : [];
   const words = teamWords(members, folded);
   const counts = words.counts.map(([state, n]) => ({ state, count: n }));
@@ -124,7 +122,6 @@ export const TopicRow = memo(function TopicRow({
   team,
   states,
   folded = false,
-  attention = 0,
   foldable = true,
   onOpen,
   above = "",
@@ -193,6 +190,7 @@ export const TopicRow = memo(function TopicRow({
       {/* State ring around the avatar, bottom-right harness chip; muted dims only the picture. */}
       <ChatMark
         state={look.ring ? look.state : undefined}
+        tone={look.tone}
         name={title}
         master={topic.master}
         avatar={topic.avatar}
@@ -263,6 +261,7 @@ export const TopicRow = memo(function TopicRow({
           role="checkbox"
           aria-checked={checked}
           aria-label={`Select ${title}`}
+          aria-description={look.spoken}
           // Shift chooses a range, never the text between.
           onMouseDown={(e) => e.shiftKey && e.preventDefault()}
           onClick={(e) => onPick?.(topic.id, e)}
@@ -274,6 +273,7 @@ export const TopicRow = memo(function TopicRow({
           className="row__link"
           href={`#/topic/${encodeURIComponent(topic.id)}`}
           aria-current={selected ? "page" : undefined}
+          aria-description={look.spoken}
           onClick={
             onOpen &&
             ((event) => {
@@ -285,7 +285,7 @@ export const TopicRow = memo(function TopicRow({
           {body}
         </a>
       )}
-      {team !== undefined && <TeamStrip topic={topic.id} title={title} team={team} states={states} folded={folded} attention={attention} foldable={foldable} />}
+      {team !== undefined && <TeamStrip topic={topic.id} title={title} states={states} folded={folded} foldable={foldable} />}
       {!selecting && actions.voice("row__voice")}
       {!selecting && actions.more("row__more")}
       {actions.layers}

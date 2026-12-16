@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import declaredFixture from "../../../fixtures/kit/declared.json";
 import { setKnownHarnesses } from "./harnesses";
 import { startable } from "./models";
-import { type ProjectFile, agentLine, agentSetup, canTrust, changedRefusal, declaredTree, fileNeedsOwner, placeDeclared, fileStateLine, filesOf, parseProjectFiles, pendingLine, reasonText, scheduleLine, scheduleTarget, scheduleWhen } from "./projectFiles";
+import { type ProjectFile, agentLine, agentSetup, canTrust, changedRefusal, fileNeedsOwner, placeDeclared, fileStateLine, filesOf, parseProjectFiles, pendingLine, reasonText, scheduleLine, scheduleTarget, scheduleWhen } from "./projectFiles";
 import { parseStatus, targetProviders } from "./schedules";
 
 const harness = (id: string, name: string) => ({ id, name, capabilities: ["launch", "transcripts"], efforts: [], launchable: true, running: true });
@@ -145,11 +145,6 @@ describe("declared agents among the project's agents", () => {
   const topic = (c: Chat) => ({ id: c.id, ...(c.folder && c.declared ? { declared: { folder: c.folder, id: c.declared } } : {}) });
   const files = (fs: { folder: string; agents: Agent[] }[]) =>
     fs.map((f) => ({ project: "p", folder: f.folder, state: "trusted", trusted: true, hash: "", schedules: [], pending: [], agents: f.agents.map((a) => ({ provider: "claude", ...a, state: a.superseded ? "superseded" : "paused" })) }) as unknown as ProjectFile);
-  for (const t of declaredFixture.trees as { name: string; agents: Agent[]; rows: string[] }[]) {
-    it(t.name, () => {
-      expect(declaredTree(files([{ folder: "/", agents: t.agents }])[0].agents).map((r) => `${r.agent.id}@${r.depth}`)).toEqual(t.rows);
-    });
-  }
   for (const c of declaredFixture.cases as { name: string; rows?: Chat[]; files: { folder: string; agents: Agent[] }[]; keys?: Record<string, string>; elsewhere?: Chat[]; placed: string[] }[]) {
     it(c.name, () => {
       const rows = (c.rows ?? []).map((r) => ({ topic: topic(r), depth: r.depth ?? 0 }));

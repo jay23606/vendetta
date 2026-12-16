@@ -611,6 +611,12 @@ export function readAll(state: ChatState): string[] {
 }
 
 /** The agent's live messages past the read marker, as the engine counts them. */
+/** Every chat with unread messages and how many, in one call. */
+export function unreadCounts(state: ChatState): Record<string, number> {
+  const engine = engines.get(state);
+  return engine ? (JSON.parse(engine.unreadCounts()) as Record<string, number>) : {};
+}
+
 export function unread(state: ChatState, topic?: string): number {
   return engines.get(state)?.unread(topic) ?? 0;
 }
@@ -888,6 +894,8 @@ export function keepRows(rows: TreeRow[], keep: (topic: Topic) => boolean): Tree
  */
 export function tree(state: ChatState, filter = "", exited = true, options: { starting?: Iterable<string>; project?: string; once?: boolean; dropEmpty?: boolean } = {}): Tree {
   const starting = new Set(options.starting ?? []);
+  // Every chat's unread count in one crossing.
+  const counts = unreadCounts(state);
   const chats = Object.values(state.topics).map((t) => ({
     topic: t.id,
     title: t.title,
@@ -897,7 +905,7 @@ export function tree(state: ChatState, filter = "", exited = true, options: { st
     exited: t.state === "exited",
     starting: starting.has(t.id) || !!t.start,
     muted: !!t.muted,
-    unread: t.state === "exited" ? unread(state, t.id) : 0,
+    unread: t.state === "exited" ? (counts[t.id] ?? 0) : 0,
   }));
   const sections = options.project === undefined ? undefined : (state.list.sections ?? []).filter((section) => sectionTitle(state, section) === options.project).map((section) => section.id);
   const input = { list: state.list, chats, query: filter, exited, sections, once: !!options.once, dropEmpty: !!options.dropEmpty };
