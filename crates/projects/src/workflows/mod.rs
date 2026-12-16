@@ -7,7 +7,6 @@ pub mod cli;
 pub mod host;
 pub mod launch;
 pub mod manifest;
-pub mod page;
 pub mod resolve;
 pub mod store;
 
