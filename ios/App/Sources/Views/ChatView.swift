@@ -92,10 +92,6 @@ struct ChatView: View {
 
     private var chatMedia: [MediaItem] { feed.media }
 
-    /// At the newest message, as the chat's UIKit scroll view has it; a chat
-    /// opens there. Reading earlier messages never follows new ones.
-    private var atBottom: Bool { puller.nearEnd }
-
     private static func marked(_ row: ChatRow, _ marks: Set<String>) -> Bool {
         row.messages.contains { marks.contains($0.id) }
     }
@@ -378,9 +374,8 @@ struct ChatView: View {
             }
             .onChange(of: model.referenceTarget?.id, initial: true) { _, _ in reveal() }
             .onChange(of: rows.isEmpty, initial: true) { _, empty in puller.holdsRows = !empty }
-            .onChange(of: puller.nearTop) { _, near in
-                if near { loadOlder() }
-            }
+            // Read in a view of its own: the chat's body never redraws as the reader scrolls.
+            .background { NearTop(scroll: puller) { loadOlder() } }
             .onChange(of: model.loadingOlder(topic)) { was, loading in
                 guard was, !loading else { return }
                 // A short page still at the top asks for the next.
@@ -411,13 +406,7 @@ struct ChatView: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { shown = window + 1 }
             }
-            .overlay(alignment: .bottomTrailing) {
-                if !atBottom {
-                    JumpButton(unread: feed.unread) { puller.jumpToEnd() }
-                        .padding(16)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
+            .overlay(alignment: .bottomTrailing) { JumpOverlay(scroll: puller, unread: feed.unread) }
     }
 
     /// What a row of the chat draws from: an entry whose look is unchanged is never drawn again.
@@ -1583,6 +1572,34 @@ private struct ChatHistoryRow: View {
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 44)
+    }
+}
+
+/// The jump button, while the reader is away from the newest message: only this view
+/// redraws as they scroll to or from it, not the chat.
+private struct JumpOverlay: View {
+    let scroll: ChatScroll
+    let unread: Int
+
+    var body: some View {
+        if !scroll.nearEnd {
+            JumpButton(unread: unread) { scroll.jumpToEnd() }
+                .padding(16)
+                .transition(.scale.combined(with: .opacity))
+        }
+    }
+}
+
+/// Calls `reached` as the reader scrolls to the chat's top: only this view redraws for it.
+private struct NearTop: View {
+    let scroll: ChatScroll
+    let reached: () -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: scroll.nearTop) { _, near in
+                if near { reached() }
+            }
     }
 }
 

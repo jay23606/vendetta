@@ -41,7 +41,7 @@ final class ChatScrollTests: XCTestCase {
         }
 
         /// The list takes the entries as they now draw, and lays them out.
-        func update() {
+        func update(settling: Bool = true) {
             let items = heights.map { entry in
                 ChatItem(
                     id: entry.id, revision: revisions[entry.id] ?? 0, look: .line(texts[entry.id].map { "t \($0)" } ?? "h \(entry.height)"))
@@ -52,13 +52,13 @@ final class ChatScrollTests: XCTestCase {
                 guard let height = Double(line.dropFirst(2)) else { return AnyView(EmptyView()) }
                 return AnyView(Color.red.frame(height: height))
             }
-            settle()
+            if settling { settle() }
         }
 
         /// Measures the entries queued ahead within the look-ahead window, turn by turn.
         func measureAhead() {
             // Wait past the scroll rest delay so off-screen pre-measuring is active.
-            RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+            RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
             var turns = 0
             while scroll.premeasure() { turns += 1 }
             XCTAssertLessThan(turns, 10_000)
@@ -73,21 +73,21 @@ final class ChatScrollTests: XCTestCase {
             }
         }
 
-        func append(_ count: Int, height: CGFloat = 100) {
+        func append(_ count: Int, height: CGFloat = 100, settling: Bool = true) {
             let start = heights.count
             heights += (0..<count).map { ("n\(start + $0)", height) }
-            update()
+            update(settling: settling)
         }
 
-        func prepend(_ count: Int, height: CGFloat = 140) {
+        func prepend(_ count: Int, height: CGFloat = 140, settling: Bool = true) {
             heights = (0..<count).map { ("o\($0)-\(heights.count)", height) } + heights
-            update()
+            update(settling: settling)
         }
 
-        func resize(_ id: String, to height: CGFloat) {
+        func resize(_ id: String, to height: CGFloat, settling: Bool = true) {
             guard let index = heights.firstIndex(where: { $0.id == id }) else { return XCTFail("no \(id)") }
             heights[index].height = height
-            update()
+            update(settling: settling)
         }
 
         func remove(_ ids: Set<String>) {
@@ -110,6 +110,23 @@ final class ChatScrollTests: XCTestCase {
 
         func drag(up distance: CGFloat) { drag(to: max(offset - distance, -view.adjustedContentInset.top)) }
 
+        /// The reader flicks the chat to `offset`, a step a frame, as UIKit draws each:
+        /// it prepares cells ahead of the scroll (prefetching) between frames. Each frame
+        /// shows what `frame` checks.
+        func flick(to offset: CGFloat, step: CGFloat = 120, frame: (() -> Void)? = nil) {
+            scroll.scrollViewWillBeginDragging(view)
+            var frames = 0
+            while abs(self.offset - offset) > 0.5, frames < 1_000 {
+                frames += 1
+                view.contentOffset.y = self.offset > offset ? max(self.offset - step, offset) : min(self.offset + step, offset)
+                view.layoutIfNeeded()
+                frame?()
+                RunLoop.main.run(until: Date().addingTimeInterval(1.0 / 60))
+            }
+            scroll.scrollViewDidEndDragging(view, willDecelerate: false)
+            settle()
+        }
+
         /// Where an entry shows on screen, from the top of the list's frame.
         func screenY(_ id: String) -> CGFloat? { scroll.layout.frame(of: id).map { $0.minY - offset } }
 
@@ -128,7 +145,8 @@ final class ChatScrollTests: XCTestCase {
                 if frame.minY > y + ChatLayout.spacing + 0.5 { return false }
                 y = frame.maxY
             }
-            return y >= bottom - 0.5
+            // The spacing between two cells may fall on the bottom edge, as on the top.
+            return y >= bottom - ChatLayout.spacing - 0.5
         }
 
         /// The newest entry shows, its bottom above the bars below.
@@ -241,16 +259,40 @@ final class ChatScrollTests: XCTestCase {
         }
     }
 
-    /// A frame change, as a rotation or a split window, keeps a following chat at its end.
+    /// A frame change, as a rotation or a split window, keeps a following chat at its end:
+    /// shorter, taller, wider and back, each shown at its end in the pass that lays it out.
     func testANewFrameKeepsTheEnd() {
         let chat = Chat(rows: 80)
-        chat.view.frame = CGRect(x: 0, y: 0, width: 390, height: 500)
-        chat.settle()
-        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
-        chat.view.frame = chat.window.bounds
-        chat.settle()
-        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
-        XCTAssertTrue(chat.covered)
+        for frame in [
+            CGRect(x: 0, y: 0, width: 390, height: 500), chat.window.bounds, CGRect(x: 0, y: 0, width: 844, height: 390),
+            CGRect(x: 0, y: 0, width: 600, height: 700), chat.window.bounds,
+        ] {
+            chat.view.frame = frame
+            chat.view.layoutIfNeeded()
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(frame.size) as it lays out")
+            chat.settle()
+            XCTAssertTrue(chat.scroll.following, "\(frame.size)")
+            XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "\(frame.size)")
+            XCTAssertTrue(chat.showsNewest, "\(frame.size)")
+            XCTAssertTrue(chat.covered, "\(frame.size)")
+            XCTAssertEqual(chat.scroll.staleShown, 0, "\(frame.size)")
+        }
+        chat.append(2, height: 300)
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "still following after the frames")
+    }
+
+    /// A frame change of a scrolled-up chat leaves it scrolled up, not following.
+    func testANewFrameLeavesAScrolledUpChatThere() {
+        let chat = Chat(rows: 80)
+        chat.drag(up: 3000)
+        XCTAssertFalse(chat.scroll.following)
+        for frame in [CGRect(x: 0, y: 0, width: 390, height: 500), chat.window.bounds] {
+            chat.view.frame = frame
+            chat.settle()
+            XCTAssertFalse(chat.scroll.following, "\(frame.size)")
+            XCTAssertLessThan(chat.offset, chat.end - 1000, "\(frame.size)")
+            XCTAssertTrue(chat.covered, "\(frame.size)")
+        }
     }
 
     // MARK: Scrolled up
@@ -309,7 +351,11 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertTrue(chat.scroll.nearTop)
         let shown = chat.firstShown!, place = chat.screenY(shown)!
         for _ in 0..<3 {
-            chat.prepend(50)
+            chat.prepend(50, settling: false)
+            // As the list takes them, before another pass: cells where the reader is.
+            XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5)
+            XCTAssertTrue(chat.covered, "as the rows arrive")
+            chat.settle()
             XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5)
             XCTAssertTrue(chat.covered)
         }
@@ -317,16 +363,83 @@ final class ChatScrollTests: XCTestCase {
     }
 
     /// Scrolling up through rows whose estimated heights are wrong, they settle as they
-    /// show and what the reader reads stays where it is on screen.
+    /// show and what the reader reads stays where it is on screen. Each frame of the scroll
+    /// shows cells over all of what shows at the heights the list placed them at: rows
+    /// measured as they come in are placed again in the same pass.
     func testScrollingUpKeepsWhatShowsAsRowsAboveSettle() {
         let chat = Chat(rows: 300) { $0 % 7 == 0 ? 900 : 60 }
-        for _ in 0..<12 {
-            chat.drag(up: 600)
+        for step in 0..<12 {
+            chat.scroll.scrollViewWillBeginDragging(chat.view)
+            chat.view.contentOffset.y = max(chat.offset - 600, -chat.view.adjustedContentInset.top)
+            // One layout pass, as a frame of the scroll gets.
+            chat.view.layoutIfNeeded()
+            XCTAssertTrue(chat.covered, "step \(step), the frame it scrolls")
+            XCTAssertEqual(chat.scroll.staleShown, 0, "step \(step), the frame it scrolls")
+            chat.scroll.scrollViewDidEndDragging(chat.view, willDecelerate: false)
             let shown = chat.firstShown!, place = chat.screenY(shown)!
             chat.settle()
-            XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5)
-            XCTAssertTrue(chat.covered)
+            XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5, "step \(step)")
+            XCTAssertTrue(chat.covered, "step \(step)")
         }
+    }
+
+    /// A flick up shows, frame by frame, cells over all of what shows and none clipped.
+    func testFlickingUpNeverShowsAGapOrAClippedRow() {
+        let chat = Chat(rows: 300) { $0 % 7 == 0 ? 900 : 40 + CGFloat($0 % 5) * 35 }
+        var gaps = 0, stale = 0
+        chat.flick(to: chat.offset - 12_000, step: 80) {
+            if !chat.covered { gaps += 1 }
+            stale += chat.scroll.staleShown
+        }
+        XCTAssertEqual(gaps, 0, "frames with a gap")
+        XCTAssertEqual(stale, 0, "clipped or short cells shown")
+    }
+
+    /// A cell on screen the list placed at a height other than its content's, or never
+    /// measured, counts as stale; measured, it settles.
+    func testAMismatchedOrUnmeasuredCellOnScreenCountsAsStale() {
+        let chat = Chat(rows: 40)
+        XCTAssertEqual(chat.scroll.staleShown, 0)
+        chat.scroll.layout.seed(180, for: "m39")
+        chat.scroll.layout.invalidateLayout()
+        chat.view.layoutIfNeeded()
+        XCTAssertEqual(chat.scroll.layout.frame(of: "m39")?.height ?? 0, 180, accuracy: 0.5)
+        XCTAssertEqual(chat.scroll.staleShown, 1, "placed 60 pt shorter than it draws")
+        chat.scroll.measure(["m39"], fresh: true)
+        chat.settle()
+        XCTAssertEqual(chat.scroll.layout.frame(of: "m39")?.height ?? 0, 240, accuracy: 0.5)
+        XCTAssertEqual(chat.scroll.staleShown, 0)
+        chat.scroll.layout.unmeasure("m38")
+        XCTAssertEqual(chat.scroll.staleShown, 1, "shown at a height never measured")
+        chat.scroll.measure(["m38"])
+        XCTAssertEqual(chat.scroll.staleShown, 0)
+        // Drawn again taller, it shows at its new height from the pass that takes it,
+        // and its old height is never read as the new one's.
+        chat.resize("m38", to: 420, settling: false)
+        XCTAssertEqual(chat.scroll.layout.frame(of: "m38")?.height ?? 0, 420, accuracy: 0.5)
+        XCTAssertEqual(chat.scroll.staleShown, 0, "as it is drawn again")
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+    }
+
+    /// A row placed at a wrong height the cache held shows at its content's height from the
+    /// pass that first lays it out: its content says so and the list places it again.
+    func testARowCachedAtAWrongHeightNeverShowsClipped() {
+        let cache = RowHeightCache()
+        let chat = Chat(rows: 38, cache: cache)
+        // The cache holds a wrong height for the next row: it is placed at it, not measured.
+        let scale = scale(chat.view)
+        let item = ChatItem(id: "n38", look: .line("h \(CGFloat(200))"))
+        cache.set(
+            140,
+            for: RowHeightCache.Key(
+                id: item.id, revision: 0, lookHash: item.lookHash, widthPx: Int((chat.view.bounds.width * scale).rounded()),
+                scale: Int(scale.rounded()), dynamicTypeSize: chat.environment.dynamicTypeSize,
+                hidesToolCalls: chat.environment.hidesToolCalls))
+        chat.append(1, height: 200, settling: false)
+        XCTAssertEqual(chat.scroll.layout.frame(of: "n38")?.height ?? 0, 200, accuracy: 0.5)
+        XCTAssertEqual(chat.scroll.staleShown, 0)
+        XCTAssertTrue(chat.covered)
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
     }
 
     /// Scrolled up in a busy chat, many changes in a row (streamed responses, new rows)
@@ -663,8 +776,9 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5)
     }
 
-    /// A cell UIKit prepares off screen (prefetch) keeps its dirty mark and measures cleanly:
-    /// a short row among tall reports leaves no blank gap, and a tall row never overlaps neighbors.
+    /// Cells UIKit prepares ahead of a flick (prefetching) and shows keep their dirty marks
+    /// and measure cleanly: a short row among tall estimates leaves no blank gap, and a tall
+    /// row never overlaps its neighbors, in any frame of the flick or after.
     func testOffscreenPreparedCellIsNeverDroppedAndLeavesNoGapOrOverlap() {
         // Long bottom rows push `estimate` well above 300 pt; m2 is short (40 pt), m3 is tall (760 pt).
         let chat = Chat(rows: 100) { index in
@@ -672,10 +786,13 @@ final class ChatScrollTests: XCTestCase {
             if index == 3 { return 760 }
             return index >= 80 ? 450 : 90
         }
-        guard let dataSource = chat.view.dataSource else { return XCTFail("no data source") }
-        _ = dataSource.collectionView(chat.view, cellForItemAt: IndexPath(item: 2, section: 0))
-        _ = dataSource.collectionView(chat.view, cellForItemAt: IndexPath(item: 3, section: 0))
-        chat.settle()
+        var gaps = 0, stale = 0
+        chat.flick(to: -chat.view.adjustedContentInset.top, step: 150) {
+            if !chat.covered { gaps += 1 }
+            stale += chat.scroll.staleShown
+        }
+        XCTAssertEqual(gaps, 0, "frames of the flick with a gap")
+        XCTAssertEqual(stale, 0, "clipped or short cells in the flick")
         XCTAssertTrue(chat.scroll.layout.measured("m2"), "offscreen prepared short row was measured")
         XCTAssertTrue(chat.scroll.layout.measured("m3"), "offscreen prepared tall row was measured")
         XCTAssertEqual(chat.scroll.layout.frame(of: "m2")?.height ?? 0, 40, accuracy: 0.5)
@@ -743,16 +860,26 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(scroll.layout.frame(of: "m31")!.minY - view.contentOffset.y, place, accuracy: 1.0)
         XCTAssertEqual(scroll.staleShown, 0)
 
-        // Offscreen row prepared ahead via prefetch BEFORE its content arrives, then content arrives via update:
-        // stale cell must not be re-measured at 90; new 260 height measures cleanly and keeps m31 pinned.
-        guard let dataSource = view.dataSource else { return XCTFail("no data source") }
-        _ = dataSource.collectionView(view, cellForItemAt: IndexPath(item: 22, section: 0))
-        for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        // A row drawn in a cell BEFORE its content arrives, scrolled back off screen (its cell kept
+        // for reuse, still drawing the old content); then the content arrives: the old cell must not
+        // be measured at 90; the new 260 measures cleanly and keeps m31 where it is.
+        func drag(to offset: CGFloat) {
+            scroll.scrollViewWillBeginDragging(view)
+            view.contentOffset.y = offset
+            scroll.scrollViewDidEndDragging(view, willDecelerate: false)
+            for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        }
+        let back = view.contentOffset.y
+        drag(to: scroll.layout.frame(of: "off")!.minY - view.adjustedContentInset.top - 100)
+        XCTAssertNotNil(view.visibleCells.first { ($0 as? ChatCell)?.id == "off" }, "off drawn in a cell")
+        XCTAssertEqual(scroll.layout.frame(of: "off")?.height ?? 0, 90, accuracy: 0.5)
+        drag(to: back)
+        XCTAssertNil(view.visibleCells.first { ($0 as? ChatCell)?.id == "off" }, "off scrolled away")
         XCTAssertEqual(scroll.layout.frame(of: "off")?.height ?? 0, 90, accuracy: 0.5)
         let placeBeforeOff = scroll.layout.frame(of: "m31")!.minY - view.contentOffset.y
         arrivedOff = 260
         scroll.update(items: makeItems(offRev: 1), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         XCTAssertEqual(scroll.layout.frame(of: "off")?.height ?? 0, 260, accuracy: 0.5)
@@ -883,7 +1010,7 @@ final class ChatScrollTests: XCTestCase {
         }
 
         scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
 
@@ -912,7 +1039,7 @@ final class ChatScrollTests: XCTestCase {
         for _ in 0..<3 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         unfolded = false
         scroll.update(items: makeItems(), insets: insets, environment: EnvironmentValues(), render: render)
-        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + 0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
         while scroll.premeasure() {}
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertEqual(scroll.layout.frame(of: "responses-r-step-0")?.height ?? 0, collapsedFoldedHeight, accuracy: 0.5)

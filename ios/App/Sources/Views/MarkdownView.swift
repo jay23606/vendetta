@@ -278,11 +278,16 @@ enum Prerender {
         }
     }
 
-    /// Renders in the background and returns at once.
+    /// Renders in the background, one at a time, and returns at once: never taking every
+    /// core from the main thread as the reader scrolls.
     static func soon(_ messages: [Message]) {
         let work = texts(messages)
         guard !work.isEmpty else { return }
-        queue.async { render(work.filter { !cached($0) }) }
+        queue.async {
+            for item in work where !cached(item) {
+                if item.markdown { _ = RenderedMarkdown.of(item.text) } else { _ = Linkify.plain(item.text) }
+            }
+        }
     }
 
     /// Renders what is missing across every core, returning when done.
