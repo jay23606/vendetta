@@ -12,9 +12,9 @@ struct TopicListView: View {
     /// The messages the search found, once typing paused.
     @State private var found = MessageResults()
     @AppStorage("homeTab") private var tab = HomeTab.chats
+    @State private var chatsScroll = ListScrollBox()
+    @State private var historyLoaded = false
     @State private var newAgent: NewAgentTarget?
-    /// Simple mode: projects showing all their chats, not only the newest.
-    @State private var expandedChats: Set<String> = []
     /// Making a sandbox project: an empty repository or a clone.
     @State private var newSandboxProject = false
     @State private var editingPins = false
@@ -28,16 +28,6 @@ struct TopicListView: View {
     @State private var choosingManager = false
     /// Chats to take out of their teams, waiting for the owner to confirm ending a team.
     @State private var releasing: [String]?
-    /// Collapsed project names, one per line, remembered across launches.
-    @AppStorage("collapsedProjects") private var collapsedRaw = ""
-    /// Managers whose teams are folded, one per line, remembered across launches.
-    @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
-    /// Chats a project shows here before "See all"; 0 shows them all.
-    @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
-    /// The width a project's label has, the same for every project, measured.
-    @State private var labelRoom: CGFloat = 0
-    /// Label widths are measured at the default text size and scaled.
-    @ScaledMetric(relativeTo: .subheadline) private var labelScale: CGFloat = 1
     static let projectLimitKey = "projectLimit"
     static let projectLimits = [1, 2, 3, 5, 8, 10, 15, 20, 0]
 
@@ -62,48 +52,37 @@ struct TopicListView: View {
     }
 
     /// Chats or History, as the home screen shows them.
+    /// Chats and History kept alive once visited so switching tabs never tears down or
+    /// rebuilds either list.
     @ViewBuilder private var lists: some View {
-        Group {
-            // Simple has one home: chats by project, no History.
-            switch model.simple ? .chats : tab {
-            case .chats:
-                List {
-                    Group {
-                        if model.simple {
-                            simpleRows
-                        } else {
-                            HomeTabs(tab: $tab, command: model.listing.transcription ? { model.enterCommand() } : nil)
-                            rows
-                        }
-                    }
-                    .quietListRows()
-                }
-                .listStyle(.plain)
-                .quietListSurface()
-                // The board gives each project its colour; read it when one shown has none.
-                .task(id: "\(model.link == .online)|\(colorProjects)") { await model.readColors(for: colorProjects) }
-                // Project headers sit right on their chats, with no gap between projects.
-                .listSectionSpacing(0)
-                .environment(\.defaultMinListHeaderHeight, 0)
-                .environment(\.defaultMinListRowHeight, 0)  // The tabs row is as tall as its switch.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if selecting {
-                        SelectionBar(
-                            selected: chosen,
-                            newManager: {
-                                let members = chosen.map(\.id)
-                                newAgent = .init(project: chosen.first.map(model.listing.projectName), manager: true, members: members)
-                            },
-                            addToManager: { choosingManager = true },
-                            remove: { release(chosen.filter { $0.manager || !$0.managers.isEmpty }) },
-                            delete: { deletingChosen = chosen.map { .chat($0.id, title: $0.title) } },
-                            read: model.hasUnread(chats: chosen.map(\.id))
-                                ? { if model.markRead(chats: chosen.map(\.id)) > 0 { withAnimation(.quietMotion) { selecting = false } } } : nil)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-            case .history: HistoryList(query: query, tab: $tab)
+        let active: HomeTab = model.simple ? .chats : tab
+        ChatsTabView(
+            query: query,
+            scope: scope,
+            found: found,
+            selecting: selecting,
+            selected: selected,
+            simple: model.simple,
+            tab: $tab,
+            selectedBinding: $selected,
+            newAgent: $newAgent,
+            stopping: $stopping,
+            resuming: $resuming,
+            newSandboxProject: $newSandboxProject,
+            scrollBox: chatsScroll,
+            release: release,
+            deleteChosen: { deletingChosen = $0 },
+            addToManager: { choosingManager = true },
+            cancelSelecting: { withAnimation(.quietMotion) { selecting = false } }
+        )
+        .equatable()
+        .overlay {
+            if !model.simple && active == .history {
+                HistoryList(query: query, tab: $tab, loaded: $historyLoaded)
             }
+        }
+        .onChange(of: active, initial: true) { _, chosen in
+            chatsScroll.hidden = chosen != .chats
         }
     }
 
@@ -127,6 +106,11 @@ struct TopicListView: View {
         // Covered by a chat, as on a phone, it waits for when chats were last active.
         .onAppear { model.homeCovered = false }
         .onDisappear { model.homeCovered = true }
+        .task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            ComposerField.warm()
+        }
         .onChange(of: pops, initial: true) { _, popping in
             // Text a filter in place left behind goes as its list does.
             if popping && !query.isEmpty { query = "" }
@@ -214,26 +198,152 @@ struct TopicListView: View {
         }
     }
 
-    /// The projects the list shows, which want their colours.
+    /// The chosen chats still listed, in the order chosen.
+    private var chosen: [Topic] {
+        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
+    }
+
+    /// The managers releasing dismisses: those in no team. One in a team
+    /// leaves it instead, keeping its own.
+    private func dismissing(_ topics: [Topic]) -> [Topic] {
+        topics.filter { $0.manager && $0.managers.isEmpty }
+    }
+
+    private var releaseTitle: String {
+        let names = dismissing((releasing ?? []).compactMap { model.listing.topics[$0] }).map(\.title)
+        return names.count == 1 ? "Stop managing \(names[0])'s team?" : "Stop managing \(names.count) teams?"
+    }
+
+    private var releaseMessage: String {
+        let topics = (releasing ?? []).compactMap { model.listing.topics[$0] }
+        let managers = dismissing(topics)
+        let members = topics.count - managers.count
+        var text = managers.count == 1
+            ? "Its members keep running, each on its own. Vendetta tells \(managers[0].title)."
+            : "Their members keep running, each on its own. Vendetta tells the managers."
+        if members > 0 {
+            text += members == 1
+                ? " The chosen member leaves every team it is in, keeping any of its own."
+                : " The chosen members leave every team they are in, keeping any of their own."
+        }
+        return text
+    }
+
+    /// Takes the chosen members out of their teams; ending a manager's team asks first.
+    private func release(_ topics: [Topic]) {
+        guard !topics.isEmpty else { return }
+        if !dismissing(topics).isEmpty {
+            releasing = topics.map(\.id)
+        } else {
+            Task {
+                if await model.release(topics.map(\.id)) { withAnimation(.quietMotion) { selecting = false } }
+            }
+        }
+    }
+
+    /// Messages are searched on the chat list only.
+    private var messageSearch: MessageSearch {
+        MessageSearch(query: query, scope: tab == .chats ? scope : .titles)
+    }
+}
+
+/// The `Chats` list extracted into its own `Equatable` view so switching tabs
+/// in `TopicListView` never re-evaluates `rows` or rebuilds chat rows.
+private struct ChatsTabView: View, Equatable {
+    @Environment(AppModel.self) private var model
+    var query: String
+    var scope: SearchScope
+    var found: MessageResults
+    var selecting: Bool
+    var selected: [String]
+    var simple: Bool
+    @Binding var tab: HomeTab
+    @Binding var selectedBinding: [String]
+    @Binding var newAgent: TopicListView.NewAgentTarget?
+    @Binding var stopping: Topic?
+    @Binding var resuming: HistoryEntry?
+    @Binding var newSandboxProject: Bool
+    var scrollBox: ListScrollBox
+    var release: ([Topic]) -> Void
+    var deleteChosen: ([AgentDeletion]) -> Void
+    var addToManager: () -> Void
+    var cancelSelecting: () -> Void
+
+    @State private var expandedChats: Set<String> = []
+    @AppStorage("collapsedProjects") private var collapsedRaw = ""
+    @AppStorage(FoldedTeams.storageKey) private var foldedRaw = ""
+    @AppStorage(TopicListView.projectLimitKey) private var projectLimit = 5
+    @State private var labelRoom: CGFloat = 0
+    @ScaledMetric(relativeTo: .subheadline) private var labelScale: CGFloat = 1
+
+    static func == (lhs: ChatsTabView, rhs: ChatsTabView) -> Bool {
+        lhs.query == rhs.query && lhs.scope == rhs.scope && lhs.found == rhs.found
+            && lhs.selecting == rhs.selecting && lhs.selected == rhs.selected && lhs.simple == rhs.simple
+    }
+
+    var body: some View {
+        List {
+            Group {
+                if simple {
+                    simpleRows
+                } else {
+                    HomeTabs(tab: $tab, command: model.homeListing.transcription ? { model.enterCommand() } : nil)
+                        .background { ListScrollAttach(box: scrollBox) }
+                    rows
+                }
+            }
+            .quietListRows()
+        }
+        .listStyle(.plain)
+        .quietListSurface()
+        .task(id: "\(model.link == .online)|\(colorProjects)") { await model.readColors(for: colorProjects) }
+        .listSectionSpacing(0)
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .environment(\.defaultMinListRowHeight, 0)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if selecting {
+                SelectionBar(
+                    selected: chosen,
+                    newManager: {
+                        let members = chosen.map(\.id)
+                        newAgent = .init(project: chosen.first.map(model.listing.projectName), manager: true, members: members)
+                    },
+                    addToManager: addToManager,
+                    remove: { release(chosen.filter { $0.manager || !$0.managers.isEmpty }) },
+                    delete: { deleteChosen(chosen.map { .chat($0.id, title: $0.title) }) },
+                    read: model.hasUnread(chats: chosen.map(\.id))
+                        ? { if model.markRead(chats: chosen.map(\.id)) > 0 { cancelSelecting() } } : nil)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    private var chosen: [Topic] {
+        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
+    }
+
     private var colorProjects: [String] {
-        Array(Set(model.listing.topics.values.filter { !$0.master }.map(model.listing.projectName))).sorted()
+        Array(Set(model.homeListing.topics.values.filter { !$0.master }.map(model.homeListing.projectName))).sorted()
     }
 
     @ViewBuilder
     private var rows: some View {
         // The listing, not the state: the list redraws only when it would look different.
-        let listing = model.listing
+        let listing = model.homeListing
         let searching = ChatState.searchable(query)
         let titles = !searching || scope.findsTitles
+        let unfiltered = listing.tree(exited: true, starting: model.resumingTopics)
         // All agents (live and exited) in the server's order; status dot distinguishes them.
-        let tree = listing.tree(filter: titles ? query : "", exited: true, starting: model.resumingTopics)
+        let tree = ((searching && titles)
+            ? listing.tree(filter: query, exited: true, starting: model.resumingTopics)
+            : unfiltered)
             .withStatuses(model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups)
             // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
             .once(dropEmpty: searching && titles)
         if searching && scope.findsMessages && !found.hits.isEmpty {
             Section("Messages") {
                 ForEach(found.hits) { hit in
-                    RouteLink(route: .topic(hit.topic)) {
+                    RouteLink(route: .topic(hit.topic), button: true) {
                         SearchHitRow(hit: hit, query: found.query)
                     }
                 }
@@ -242,7 +352,7 @@ struct TopicListView: View {
         if titles {
             if let master = tree.master {
                 RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                    TopicRow(topic: master, title: "Master", icon: "crown.fill")
+                    TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
                 }
                 // Never in a team: while choosing agents it is only shown.
                 .disabled(selecting)
@@ -253,7 +363,7 @@ struct TopicListView: View {
             }
             // Each project's agents by state, exited ones counted too.
             let summaries = Dictionary(
-                ProjectSummary.list(tree: listing.tree(exited: true, starting: model.resumingTopics), history: model.history)
+                ProjectSummary.list(tree: unfiltered, history: model.history)
                     .map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
             ForEach(tree.sections) { section in
                 let folded = query.isEmpty && collapsed.contains(section.title)
@@ -342,10 +452,10 @@ struct TopicListView: View {
                             Menu { projectMenu(section.title, group: section.id) } label: { SectionMenuLabel() }
                                 .accessibilityIdentifier("project-menu-\(section.title)")
                         }
-                        // The room the row has, never what its label takes: at accessibility sizes the
-                        // header stacks and sizes to its label, which the room cuts, which looped.
+                        // The room the row has, never what its label takes: measure on the first section
+                        // only instead of attaching a geometry observer to every section header while scrolling.
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelRoom = $0 }
+                        .modifier(FirstSectionRoom(measure: section.id == tree.sections.first?.id, room: $labelRoom))
                         Hairline()
                     }
                     .padding(.top, Quiet.Metrics.sectionAbove - 8)
@@ -409,7 +519,7 @@ struct TopicListView: View {
     /// until Show more.
     @ViewBuilder
     private var simpleRows: some View {
-        let listing = model.listing
+        let listing = model.homeListing
         let filter = query.trimmingCharacters(in: .whitespaces)
         let tree = listing.tree(filter: filter, exited: true, starting: model.resumingTopics)
             .withStatuses(model.sandboxProjects[""] ?? [], jobs: model.jobs, groups: listing.groups)
@@ -417,7 +527,7 @@ struct TopicListView: View {
         let sections = SimpleHome.sections(tree, activity: listing.lastActive)
         if let master = tree.master {
             RouteLink(route: .topic(master.id), highlight: false, button: true) {
-                TopicRow(topic: master, title: "Master", icon: "crown.fill")
+                TopicRow(topic: master, title: "Master", icon: "crown.fill").equatable()
             }
             .listRowInsets(TopicRow.insets)
             .accessibilityIdentifier("topic-master")
@@ -506,61 +616,17 @@ struct TopicListView: View {
         let choice = selecting
             ? ChatListRow.Choice(selected: selected.contains(topic.id)) {
                 Haptics.select()
-                if let index = selected.firstIndex(of: topic.id) { selected.remove(at: index) } else { selected.append(topic.id) }
+                if let index = selectedBinding.firstIndex(of: topic.id) {
+                    selectedBinding.remove(at: index)
+                } else {
+                    selectedBinding.append(topic.id)
+                }
             }
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
             pinned: row?.pinned == true, siblings: siblings
         ) { stopping = $0 }
-    }
-
-    /// The chosen chats still listed, in the order chosen.
-    private var chosen: [Topic] {
-        selected.compactMap { model.listing.topics[$0] }.filter { !$0.master }
-    }
-
-    /// The managers releasing dismisses: those in no team. One in a team
-    /// leaves it instead, keeping its own.
-    private func dismissing(_ topics: [Topic]) -> [Topic] {
-        topics.filter { $0.manager && $0.managers.isEmpty }
-    }
-
-    private var releaseTitle: String {
-        let names = dismissing((releasing ?? []).compactMap { model.listing.topics[$0] }).map(\.title)
-        return names.count == 1 ? "Stop managing \(names[0])'s team?" : "Stop managing \(names.count) teams?"
-    }
-
-    private var releaseMessage: String {
-        let topics = (releasing ?? []).compactMap { model.listing.topics[$0] }
-        let managers = dismissing(topics)
-        let members = topics.count - managers.count
-        var text = managers.count == 1
-            ? "Its members keep running, each on its own. Vendetta tells \(managers[0].title)."
-            : "Their members keep running, each on its own. Vendetta tells the managers."
-        if members > 0 {
-            text += members == 1
-                ? " The chosen member leaves every team it is in, keeping any of its own."
-                : " The chosen members leave every team they are in, keeping any of their own."
-        }
-        return text
-    }
-
-    /// Takes the chosen members out of their teams; ending a manager's team asks first.
-    private func release(_ topics: [Topic]) {
-        guard !topics.isEmpty else { return }
-        if !dismissing(topics).isEmpty {
-            releasing = topics.map(\.id)
-        } else {
-            Task {
-                if await model.release(topics.map(\.id)) { withAnimation(.quietMotion) { selecting = false } }
-            }
-        }
-    }
-
-    /// Messages are searched on the chat list only.
-    private var messageSearch: MessageSearch {
-        MessageSearch(query: query, scope: tab == .chats ? scope : .titles)
     }
 
     private var collapsed: Set<String> {
@@ -702,13 +768,14 @@ struct TopicListChrome: ViewModifier {
     /// What the counts may take: the bar less its margins, the buttons at the
     /// right, and the padding of the glass behind each side on iOS 26.
     private var titleRoom: CGFloat {
-        var buttons: CGFloat = selecting ? button * 1.8 : model.simple ? button : model.listing.transcription ? button * 2 : button
-        if !selecting && model.unreadChats > 0 { buttons += button }
+        var buttons: CGFloat = selecting ? button * 1.8 : model.simple ? button : model.homeListing.transcription ? button * 2 : button
+        if !selecting && model.hasHomeUnreadChats { buttons += button }
         return width - 32 - buttons - 56
     }
 
     func body(content: Content) -> some View {
-        let listing = model.listing
+        let listing = model.homeListing
+        let filter = query.trimmingCharacters(in: .whitespaces)
         content
         // In the navigation bar's drawer, always: on iOS 26 the default puts it at the
         // bottom, under the floating dock, where the two overlapped.
@@ -747,8 +814,8 @@ struct TopicListChrome: ViewModifier {
             // as read asks there, where there is room for its question.
             if markAllConfirming && !selecting {
                 leading { MarkAllReadConfirm(confirming: $markAllConfirming) }
-            } else if HomeStatus.shows(model) {
-                leading { HomeStatus(room: titleRoom) }
+            } else {
+                leading { HomeLeadingStatus(room: titleRoom) }
             }
             if selecting {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -760,7 +827,7 @@ struct TopicListChrome: ViewModifier {
                     .accessibilityIdentifier("select-done")
                 }
             } else {
-                if model.unreadChats > 0 {
+                if model.hasHomeUnreadChats {
                     ToolbarItem(placement: .topBarTrailing) { MarkAllReadButton(confirming: $markAllConfirming) }
                 }
                 items(listing)
@@ -775,12 +842,12 @@ struct TopicListChrome: ViewModifier {
             guard !Task.isCancelled else { return }
             withAnimation(.quietMotion) { markAllConfirming = false }
         }
-        .onChange(of: model.unreadChats == 0 || selecting) { _, gone in
+        .onChange(of: !model.hasHomeUnreadChats || selecting) { _, gone in
             if gone { markAllConfirming = false }
         }
         // Agents moving animate; typing filters at once.
-        .animation(.quietMotion, value: listing.tree())
-        .animation(.quietMotion, value: model.pins)
+        .animation(.quietMotion, value: HomeLayoutKey(listing))
+        .modifier(ChatModalHost())
     }
 
     /// A bar item at the leading edge with no glass behind it, where iOS 26 has one.
@@ -790,6 +857,17 @@ struct TopicListChrome: ViewModifier {
             ToolbarItem(placement: .topBarLeading, content: content).sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: .topBarLeading, content: content)
+        }
+    }
+
+    private struct HomeLeadingStatus: View {
+        @Environment(AppModel.self) private var model
+        var room: CGFloat
+
+        var body: some View {
+            if HomeStatus.shows(model) {
+                HomeStatus(room: room)
+            }
         }
     }
 
@@ -886,7 +964,7 @@ struct MarkAllReadConfirm: View {
     @Binding var confirming: Bool
 
     var body: some View {
-        let count = model.unreadChats
+        let count = model.homeUnreadChats
         Button {
             withAnimation(.quietMotion) { confirming = false }
             model.markAllRead()
@@ -980,7 +1058,7 @@ struct ChatListRow: View {
     var stop: (Topic) -> Void
 
     var body: some View {
-        let row = TopicRow(topic: topic, title: title, depth: depth)
+        let row = TopicRow(topic: topic, title: title, depth: depth).equatable()
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
@@ -1064,10 +1142,14 @@ struct TeamIndent: ViewModifier {
 
     func body(content: Content) -> some View {
         let base = TopicRow.insets
-        content
-            .padding(.leading, TopicRow.insets(depth: depth).leading - base.leading)
-            .background { TeamRails(rails: rails, leading: base.leading, shrunk: model.rowDrag?.shown == true) }
-            .listRowInsets(base)
+        if depth == 0 && (team == nil || team?.folded == true) {
+            content.listRowInsets(base)
+        } else {
+            content
+                .padding(.leading, TopicRow.insets(depth: depth).leading - base.leading)
+                .background { TeamRails(rails: rails, leading: base.leading, shrunk: model.rowDrag?.shown == true) }
+                .listRowInsets(base)
+        }
     }
 
     /// One rail for each manager above the row, in that manager's colour,
@@ -1152,12 +1234,18 @@ struct RowDrag: Equatable {
 /// Drags a chat row among its siblings, through the server's list order: a press lifts it, a
 /// line on a sibling's top or bottom edge shows where it lands. Rows it may not land beside
 /// take no drop.
+/// Reference box for row drop height so reading it on drag never invalidates rows while scrolling.
+@MainActor
+private final class RowHeightBox {
+    var value: CGFloat = 0
+}
+
 struct RowReorder: ViewModifier {
     @Environment(AppModel.self) private var model
     var topic: String
     var siblings: (() -> [String])?
     @State private var side: RowDrag.Side?
-    @State private var height: CGFloat = 0
+    @State private var heightBox = RowHeightBox()
 
     func body(content: Content) -> some View {
         if let siblings {
@@ -1169,7 +1257,16 @@ struct RowReorder: ViewModifier {
                         Rectangle().fill(Color.accentColor).frame(height: 2).allowsHitTesting(false)
                     }
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .background {
+                    // Only observe row height while an active drag needs drop-half hit testing.
+                    if model.rowDrag != nil {
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { heightBox.value = proxy.size.height }
+                                .onChange(of: proxy.size.height) { _, new in heightBox.value = new }
+                        }
+                    }
+                }
                 .onDrag {
                     model.rowDrag = RowDrag(id: topic, siblings: siblings())
                     // The list folds and shrinks a moment later, once the system has the row's preview.
@@ -1182,7 +1279,7 @@ struct RowReorder: ViewModifier {
                         withAnimation(.quietMotion) { model?.rowDrag = nil }
                     }
                 }
-                .onDrop(of: [.plainText], delegate: RowDrop(model: model, topic: topic, height: height, side: $side))
+                .onDrop(of: [.plainText], delegate: RowDrop(model: model, topic: topic, heightBox: heightBox, side: $side))
         } else {
             content
         }
@@ -1211,10 +1308,13 @@ private final class RowDragItem: NSItemProvider, @unchecked Sendable {
 private struct RowDrop: DropDelegate {
     let model: AppModel
     let topic: String
-    let height: CGFloat
+    let heightBox: RowHeightBox
     @Binding var side: RowDrag.Side?
 
-    private func half(_ info: DropInfo) -> RowDrag.Side { info.location.y < height / 2 ? .before : .after }
+    private func half(_ info: DropInfo) -> RowDrag.Side {
+        let height = heightBox.value > 0 ? heightBox.value : 52
+        return info.location.y < height / 2 ? .before : .after
+    }
 
     func validateDrop(info: DropInfo) -> Bool { model.rowDrag?.takes(topic) == true }
 
@@ -1394,11 +1494,188 @@ extension ChatAction {
 /// as `.requests`, the content is left alone and carries out the actions
 /// `request` names, chosen from a menu drawn elsewhere. `interrupt` puts
 /// Interrupt first, where the agent's terminal shows. `stop` asks before stopping.
+@MainActor
+@Observable
+final class ChatModalPresenter {
+    enum Sheet: Identifiable {
+        case managers(String)
+        case picture(String)
+        case record(topic: String, title: String)
+        case team(String)
+
+        var id: String {
+            switch self {
+            case .managers(let topic): "managers:\(topic)"
+            case .picture(let topic): "picture:\(topic)"
+            case .record(let topic, _): "record:\(topic)"
+            case .team(let topic): "team:\(topic)"
+            }
+        }
+    }
+
+    enum Dialog: Equatable {
+        case delete(topic: String, title: String)
+        case dissolve(topic: String, title: String)
+        case restart(String)
+        case openManagers([Topic])
+
+        var isConfirmation: Bool {
+            switch self {
+            case .delete, .dissolve, .restart: true
+            case .openManagers: false
+            }
+        }
+    }
+
+    var sheet: Sheet?
+    var dialog: Dialog?
+    var rename: (topic: String, title: String)?
+}
+
+private struct ChatModalPresenterKey: EnvironmentKey {
+    static let defaultValue: ChatModalPresenter? = nil
+}
+
+extension EnvironmentValues {
+    var chatModals: ChatModalPresenter? {
+        get { self[ChatModalPresenterKey.self] }
+        set { self[ChatModalPresenterKey.self] = newValue }
+    }
+}
+
+/// Hosts one shared sheet, alert, and confirmation-dialog presenter for a whole screen
+/// of chat rows so individual rows carry zero modal state or presentation modifiers.
+struct ChatModalHost: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @State private var presenter = ChatModalPresenter()
+
+    private var confirmationTitle: String {
+        switch presenter.dialog {
+        case .delete(let topic, let title): AgentDeletion.question([.chat(topic, title: title)])
+        case .dissolve(_, let title): "Stop managing \(title)'s team?"
+        case .restart(let topic): "Restart \(model.listing.displayName(topic))?"
+        case .openManagers, nil: ""
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.chatModals, presenter)
+            .sheet(item: $presenter.sheet) { sheet in
+                switch sheet {
+                case .managers(let topic):
+                    ManagersSheet(topic: topic).environment(model)
+                case .picture(let topic):
+                    ChatPictureSheet(topic: topic).environment(model)
+                case .record(let topic, let title):
+                    QuickVoiceNote(topic: topic, title: title)
+                        .environment(model)
+                        .presentationDetents([.height(250)])
+                        .presentationDragIndicator(.visible)
+                case .team(let topic):
+                    TeamChoicesSheet(topic: topic).environment(model)
+                }
+            }
+            .confirmationDialog(
+                confirmationTitle,
+                isPresented: Binding(
+                    get: { presenter.dialog?.isConfirmation == true },
+                    set: { if !$0 && presenter.dialog?.isConfirmation == true { presenter.dialog = nil } }),
+                titleVisibility: .visible
+            ) {
+                switch presenter.dialog {
+                case .delete(let topic, let title):
+                    Button("Delete", role: .destructive) { Task { await model.delete([.chat(topic, title: title)]) } }
+                case .dissolve(let topic, _):
+                    Button("Stop Managing", role: .destructive) { Task { await model.release([topic]) } }
+                case .restart(let topic):
+                    Button("Restart", role: .destructive) { Task { await model.restart(topic: topic, force: true) } }
+                case .openManagers, nil:
+                    EmptyView()
+                }
+            } message: {
+                switch presenter.dialog {
+                case .delete(let topic, let title):
+                    Text(AgentDeletion.message([.chat(topic, title: title)]))
+                case .dissolve(_, let title):
+                    Text("Its members keep running, each on its own. Vendetta tells \(title).")
+                case .restart:
+                    Text(forceRestartPrompt())
+                case .openManagers, nil:
+                    EmptyView()
+                }
+            }
+            .confirmationDialog(
+                "Open a Manager's Chat",
+                isPresented: Binding(
+                    get: { if case .openManagers = presenter.dialog { true } else { false } },
+                    set: { if !$0, case .openManagers = presenter.dialog { presenter.dialog = nil } }),
+                titleVisibility: .visible
+            ) {
+                if case .openManagers(let managers) = presenter.dialog {
+                    ForEach(managers) { manager in
+                        Button(manager.title) { model.push(.topic(manager.id)) }
+                    }
+                }
+            }
+            .modifier(
+                RenameAlert(
+                    topic: presenter.rename?.topic ?? "",
+                    title: presenter.rename?.title ?? "",
+                    isPresented: Binding(get: { presenter.rename != nil }, set: { if !$0 { presenter.rename = nil } })))
+    }
+}
+
+private struct FirstSectionRoom: ViewModifier {
+    var measure: Bool
+    @Binding var room: CGFloat
+
+    func body(content: Content) -> some View {
+        if measure {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if abs(room - width) > 0.5 { room = width }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Structural equality key for Home `List` insert/delete/reorder animations.
+/// Excludes volatile streaming fields (title, state, activity, tools) so streaming ticks
+/// never rebuild `listing.tree()` or trigger whole-list implicit animations.
+private struct HomeLayoutKey: Equatable {
+    struct Row: Equatable {
+        var id: String
+        var group: String?
+        var managers: [String]
+        var exited: Bool
+        var master: Bool
+    }
+
+    var pins: Pins
+    var list: KitChatList
+    var unreadExited: Set<String>
+    var groupCount: Int
+    var rows: [Row]
+
+    init(_ listing: Listing) {
+        self.pins = listing.pins
+        self.list = listing.list
+        self.unreadExited = listing.unreadExited
+        self.groupCount = listing.groups.count
+        self.rows = listing.topics.values
+            .map { Row(id: $0.id, group: $0.group, managers: $0.managers, exited: $0.state == .exited, master: $0.master) }
+            .sorted { $0.id < $1.id }
+    }
+}
+
 struct ChatActions: ViewModifier {
     enum Placement { case row, menu, requests }
 
     @Environment(AppModel.self) private var model
     @Environment(AudioPlayback.self) private var playback
+    @Environment(\.chatModals) private var modals
     var topic: Topic
     var title: String
     var stop: (Topic) -> Void
@@ -1411,21 +1688,8 @@ struct ChatActions: ViewModifier {
     var under: String? = nil
     /// The owner pinned its agent: Unpin in place of Pin.
     var pinned = false
-    /// Its managers, open.
-    @State private var choosingManagers = false
-    @State private var deleting = false
-    @State private var renaming = false
-    @State private var picturing = false
-    /// Recording a voice note for this chat, without opening it.
-    @State private var recording = false
-    /// Asking before ending this manager's team.
-    @State private var dissolving = false
-    /// A manager's team model and effort, open.
-    @State private var choosingTeam = false
-    /// Now, ticking while its agent is stopping, so Stop's label counts.
+    /// Now, ticking only while its agent is stopping, so Stop's label counts.
     @State private var now = Date()
-    /// A Restart the worker refused as busy, asking to force it.
-    @State private var restartAsking: String?
 
     func body(content: Content) -> some View {
         Group {
@@ -1435,38 +1699,11 @@ struct ChatActions: ViewModifier {
             case .requests: content
             }
         }
-        .modifier(StopTicker(stoppingMs: topic.stoppingMs, now: $now))
-        .modifier(RestartConfirmation(topic: $restartAsking))
+        .modifier(ActiveStopTicker(stoppingMs: topic.stoppingMs, now: $now))
         .onChange(of: request?.wrappedValue?.id, initial: true) {
             guard let chosen = request?.wrappedValue else { return }
             request?.wrappedValue = nil
             perform(chosen.action)
-        }
-        .confirmationDialog(AgentDeletion.question([.chat(topic.id, title: title)]), isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { Task { await model.delete([.chat(topic.id, title: title)]) } }
-        } message: {
-            Text(AgentDeletion.message([.chat(topic.id, title: title)]))
-        }
-        .sheet(isPresented: $recording) {
-            QuickVoiceNote(topic: topic.id, title: title)
-                .environment(model)
-                .presentationDetents([.height(250)])
-                .presentationDragIndicator(.visible)
-        }
-        .confirmationDialog("Stop managing \(title)'s team?", isPresented: $dissolving, titleVisibility: .visible) {
-            Button("Stop Managing", role: .destructive) { Task { await model.release([topic.id]) } }
-        } message: {
-            Text("Its members keep running, each on its own. Vendetta tells \(title).")
-        }
-        .modifier(RenameAlert(topic: topic.id, title: title, isPresented: $renaming))
-        .sheet(isPresented: $picturing) {
-            ChatPictureSheet(topic: topic.id).environment(model)
-        }
-        .sheet(isPresented: $choosingTeam) {
-            TeamChoicesSheet(topic: topic.id).environment(model)
-        }
-        .sheet(isPresented: $choosingManagers) {
-            ManagersSheet(topic: topic.id).environment(model)
         }
     }
 
@@ -1486,7 +1723,7 @@ struct ChatActions: ViewModifier {
                 // A read-only chat, its worker out of reach, keeps none of these.
                 let away = model.unreachableWorker(topic) != nil
                 if !topic.master && topic.access.manages && !away {
-                    Button { deleting = true } label: { Label("Delete", systemImage: "trash") }
+                    Button { modals?.dialog = .delete(topic: topic.id, title: title) } label: { Label("Delete", systemImage: "trash") }
                         .tint(.red)
                 }
                 // Simple stops an agent only while it works; a new agent's start is never stopped.
@@ -1511,7 +1748,7 @@ struct ChatActions: ViewModifier {
                 if topic.access.drives && !topic.starting && !away {
                     Button {
                         Haptics.select()
-                        recording = true
+                        modals?.sheet = .record(topic: topic.id, title: title)
                     } label: {
                         Label("Voice Note", systemImage: "mic.fill")
                     }
@@ -1564,28 +1801,44 @@ struct ChatActions: ViewModifier {
         case .interrupt:
             guard ChatAction.enabled(.interrupt, topic: topic, interrupting: model.interrupting.contains(topic.id)) else { return }
             Task { await model.interrupt(topic: topic.id) }
-        case .voiceNote: recording = true
+        case .voiceNote: modals?.sheet = .record(topic: topic.id, title: title)
         case .read: model.markRead(chats: [topic.id])
         case .pin, .unpin: Task { await model.setPinned(topic: topic.id, action == .pin) }
         case .mute, .unmute: Task { await model.setMuted(topic: topic.id, action == .mute) }
         case .keep, .unkeep: Task { await model.setKept(topic: topic.id, action == .keep) }
         case .ephemeral, .notEphemeral: Task { await model.setEphemeral(topic: topic.id, action == .ephemeral) }
         case .terminal: model.inspect(topic: topic.id)
-        case .rename: renaming = true
-        case .picture: picturing = true
+        case .rename: modals?.rename = (topic.id, title)
+        case .picture: modals?.sheet = .picture(topic.id)
         case .removeFromManager:
             // Beneath one of its managers, that one's team; elsewhere, its only one's or every team.
             let from = under.flatMap { topic.managers.contains($0) ? $0 : nil } ?? (topic.managers.count == 1 ? topic.managers[0] : nil)
             Task { await model.release([topic.id], from: from) }
-        case .managers: choosingManagers = true
-        case .teamChoices: choosingTeam = true
-        case .stopManaging: dissolving = true
+        case .managers: modals?.sheet = .managers(topic.id)
+        case .teamChoices: modals?.sheet = .team(topic.id)
+        case .stopManaging: modals?.dialog = .dissolve(topic: topic.id, title: title)
         case .retry: Task { await model.retryStart(topic: topic.id) }
         case .start:
             if let declared = topic.declared { Task { await model.startDeclared(folder: declared.folder, id: declared.id) } }
-        case .restart: requestRestart(topic.id, asking: $restartAsking, model: model)
+        case .restart:
+            Task {
+                if await model.restart(topic: topic.id) { modals?.dialog = .restart(topic.id) }
+            }
         case .stop, .pause: stop(topic)
-        case .delete: deleting = true
+        case .delete: modals?.dialog = .delete(topic: topic.id, title: title)
+        }
+    }
+}
+
+private struct ActiveStopTicker: ViewModifier {
+    var stoppingMs: Int64?
+    @Binding var now: Date
+
+    func body(content: Content) -> some View {
+        if stoppingMs != nil {
+            content.modifier(StopTicker(stoppingMs: stoppingMs, now: $now))
+        } else {
+            content
         }
     }
 }
@@ -2150,7 +2403,10 @@ struct HeaderCount: View {
 /// cut with "…"; and at the end its unread count, a bell when muted, and its harness and host
 /// as icons. Its menu and its chat hold the rest. While a row is dragged, every row is its
 /// avatar and title alone, smaller, so more of the list fits.
-struct TopicRow: View {
+struct TopicRow: View, Equatable {
+    static func == (lhs: TopicRow, rhs: TopicRow) -> Bool {
+        lhs.topic == rhs.topic && lhs.title == rhs.title && lhs.icon == rhs.icon && lhs.depth == rhs.depth
+    }
     @Environment(AppModel.self) private var model
     var topic: Topic
     var title: String
@@ -2222,7 +2478,7 @@ struct TopicRow: View {
 
     /// Its harness, for its avatar's chip; none in Simple.
     private var provider: String {
-        model.simple ? "" : (topic.provider ?? model.history.first { $0.topic == topic.id }?.provider ?? "")
+        model.simple ? "" : (topic.provider ?? model.historyProvider(for: topic.id) ?? "")
     }
 
 
@@ -2409,10 +2665,12 @@ struct ManagerLink: View {
 /// A member's tag opens its managers' chats: one at a tap, several from a
 /// short list of their names. Inside a row that opens on a tap, the row
 /// decides (`TagTapButton`): only a tap on the tag's drawn icon and words
-/// opens a manager, since a gesture of its own takes taps beside it too.
+/// opens a manager, using window coordinates resolved lazily at tap time so
+/// scrolling never triggers geometry updates.
 struct OpensManagers: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.tagTargets) private var targets
+    @Environment(\.chatModals) private var modals
     var managers: [Topic]
     @State private var choosing = false
 
@@ -2420,27 +2678,75 @@ struct OpensManagers: ViewModifier {
         if managers.isEmpty {
             content
         } else if let targets {
+            let open = { openManagers() }
             content
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                    targets.tag = (frame, open)
-                }
-                .onDisappear { targets.tag = nil }
+                .background { TagTrackerView(targets: targets, open: open) }
                 .accessibilityIdentifier("team-tag-managers")
-                .modifier(ManagerChoice(managers: managers, choosing: $choosing))
         } else {
             content
                 .contentShape(Rectangle())
-                .onTapGesture { open() }
+                .onTapGesture { openManagers() }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(managers.count == 1 ? "Opens its manager's chat" : "Opens one of its managers' chats")
                 .accessibilityIdentifier("team-tag-managers")
-                .modifier(ManagerChoice(managers: managers, choosing: $choosing))
+                .modifier(OptionalManagerChoice(hasHost: modals != nil, managers: managers, choosing: $choosing))
         }
     }
 
-    private func open() {
+    private func openManagers() {
         Haptics.select()
-        if managers.count == 1 { model.push(.topic(managers[0].id)) } else { choosing = true }
+        if managers.count == 1 {
+            model.push(.topic(managers[0].id))
+        } else if let modals {
+            modals.dialog = .openManagers(managers)
+        } else {
+            choosing = true
+        }
+    }
+}
+
+private struct OptionalManagerChoice: ViewModifier {
+    var hasHost: Bool
+    var managers: [Topic]
+    @Binding var choosing: Bool
+
+    func body(content: Content) -> some View {
+        if hasHost {
+            content
+        } else {
+            content.modifier(ManagerChoice(managers: managers, choosing: $choosing))
+        }
+    }
+}
+
+private struct TagTrackerView: UIViewRepresentable {
+    var targets: TagTargets
+    var open: () -> Void
+
+    func makeUIView(context: Context) -> TrackerView { TrackerView() }
+
+    func updateUIView(_ uiView: TrackerView, context: Context) {
+        uiView.targets = targets
+        targets.tag = (.zero, open)
+        targets.resolveFrame = { [weak uiView] in
+            guard let uiView, uiView.window != nil else { return nil }
+            return uiView.convert(uiView.bounds, to: nil)
+        }
+    }
+
+    static func dismantleUIView(_ uiView: TrackerView, coordinator: ()) {
+        uiView.targets?.tag = nil
+        uiView.targets?.resolveFrame = nil
+    }
+
+    final class TrackerView: UIView {
+        weak var targets: TagTargets?
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     }
 }
 
@@ -2462,10 +2768,18 @@ private struct ManagerChoice: ViewModifier {
 /// row can tell a tap on the tag from one beside it.
 @MainActor final class TagTargets {
     var tag: (frame: CGRect, open: () -> Void)?
+    var resolveFrame: (() -> CGRect?)?
 
     /// Opens the manager when the tap fell on the tag; otherwise does what the row does.
     func resolve(at point: CGPoint?, otherwise action: () -> Void) {
-        if let point, let tag, tag.frame.contains(point) { tag.open() } else { action() }
+        if let point, let tag {
+            let rect = resolveFrame?() ?? tag.frame
+            if rect.contains(point) {
+                tag.open()
+                return
+            }
+        }
+        action()
     }
 }
 

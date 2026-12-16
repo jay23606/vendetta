@@ -34,4 +34,19 @@ final class TagTargetsTests: XCTestCase {
         TagTargets().resolve(at: CGPoint(x: 10, y: 10)) { opened.append("row") }
         XCTAssertEqual(opened, ["row"])
     }
+
+    func testResolveFrameResolvesManagerTapWithoutPrecomputedBounds() {
+        let targets = TagTargets()
+        let liveBounds = CGRect(x: 176, y: 300, width: 89, height: 16)
+        var current: CGRect? = liveBounds
+        var opened: [String] = []
+        targets.tag = (.zero, { opened.append("manager") })
+        targets.resolveFrame = { current }
+
+        targets.resolve(at: CGPoint(x: liveBounds.midX, y: liveBounds.midY)) { opened.append("row") }
+        targets.resolve(at: CGPoint(x: liveBounds.maxX + 2, y: liveBounds.midY)) { opened.append("row") }
+        current = nil
+        targets.resolve(at: CGPoint(x: liveBounds.midX, y: liveBounds.midY)) { opened.append("row") }
+        XCTAssertEqual(opened, ["manager", "row", "row"])
+    }
 }
