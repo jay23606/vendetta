@@ -171,8 +171,9 @@ pub enum Refusal {
     Say,
 }
 
-/// `code` refused; `paired` when this device holds a token for the server it tried.
-pub fn refusal(code: &str, paired: bool) -> Refusal {
+/// `code` refused on the server `tried`; `saved` the server this device holds a token for.
+pub fn refusal(code: &str, saved: Option<&str>, tried: &str) -> Refusal {
+    let paired = saved == Some(tried);
     match (code, paired) {
         ("pairing", true) => Refusal::SavedToken,
         ("pairing", false) | (_, false) => Refusal::Pair,
@@ -181,13 +182,16 @@ pub fn refusal(code: &str, paired: bool) -> Refusal {
 }
 
 /// What one frame heard says of the link.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Heard {
     /// The device was refused: reconnecting will not help. With its code and words.
     pub refused: Option<String>,
     pub message: String,
-    /// The server is busy: close and try again after the backoff.
+    /// The server is too busy for this connection (a busy refusal of no
+    /// request): close and try again after the backoff. One of a request
+    /// passes to the app, which asks a read again.
     pub busy: bool,
     /// The connection's first welcome or snapshot: the link is online.
     pub welcomed: bool,
@@ -205,6 +209,8 @@ pub struct HeardFrame {
     #[serde(rename = "type")]
     pub kind: String,
     pub code: Option<String>,
+    /// The request a refusal answers; none for the connection's own.
+    pub id: Option<String>,
     pub message: Option<String>,
     /// A `paired` frame's token.
     pub token: Option<String>,
@@ -261,6 +267,11 @@ impl Link {
         self.fresh = true;
     }
 
+    /// A connection starts: it is not welcomed until it says so.
+    pub fn connecting(&mut self) {
+        self.welcomed = false;
+    }
+
     /// A connection opened: its first frame, as JSON. A hello resumes from
     /// `epoch` and `seq` and names the messages held (`known`); `stream` asks
     /// for the deflate stream.
@@ -297,7 +308,7 @@ impl Link {
         match frame.kind.as_str() {
             "error" => match frame.code.as_deref() {
                 // A busy server is temporary; a refused device is not.
-                Some("busy") => heard.busy = true,
+                Some("busy") => heard.busy = frame.id.is_none(),
                 Some(code @ ("unauthorized" | "pairing")) => {
                     heard.refused = Some(code.to_owned());
                     heard.message = frame.message.clone().unwrap_or_else(|| "Refused".into());
@@ -369,6 +380,7 @@ pub fn heard_frame(frame: &Value) -> HeardFrame {
     HeardFrame {
         kind: text("type").unwrap_or_default(),
         code: text("code"),
+        id: text("id"),
         message: text("message"),
         token: text("token"),
         deflate_stream: frame
@@ -391,7 +403,8 @@ mod tests {
         servers: Vec<(String, bool, Option<String>)>,
         links: Vec<(String, Found)>,
         entered: Vec<(String, String, Option<String>, Found)>,
-        refusals: Vec<(String, bool, String)>,
+        refusals: Vec<(String, Option<String>, String, String)>,
+        heard: Vec<(Value, Heard)>,
     }
 
     fn fixture() -> Fixture {
@@ -418,12 +431,17 @@ mod tests {
                 "{code} {server}"
             );
         }
-        for (code, paired, want) in fixture.refusals {
+        for (code, saved, tried, want) in fixture.refusals {
             assert_eq!(
-                serde_json::to_value(refusal(&code, paired)).unwrap(),
+                serde_json::to_value(refusal(&code, saved.as_deref(), &tried)).unwrap(),
                 want,
-                "{code} {paired}"
+                "{code} {saved:?} {tried}"
             );
+        }
+        for (frame, want) in fixture.heard {
+            let mut link = Link::with_token("t");
+            link.connecting();
+            assert_eq!(link.heard(&heard_frame(&frame)), want, "{frame}");
         }
     }
 
@@ -461,6 +479,7 @@ mod tests {
     #[test]
     fn frames_say_refused_busy_or_welcomed_once() {
         let mut link = Link::with_token("t");
+        link.connecting();
         link.opened("", 0, &[], false);
         let refused = link.heard(&heard_frame(
             &json!({"type": "error", "code": "unauthorized", "message": "Gone"}),
@@ -485,6 +504,10 @@ mod tests {
         assert!(welcome.welcomed && welcome.stream && welcome.names_workers);
         let again = link.heard(&heard_frame(&json!({"type": "snapshot"})));
         assert!(!again.welcomed && again.names_workers);
+        // The next connection is not welcomed until it says so, opened or not.
+        link.connecting();
+        assert!(!link.welcomed());
+        link.heard(&heard_frame(&json!({"type": "welcome"})));
         // The welcome started the backoff over; with workers it waits at most 2 s.
         assert_eq!(link.retry_delay(1.0, false), 0.5);
         for _ in 0..6 {

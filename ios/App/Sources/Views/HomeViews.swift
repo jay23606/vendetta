@@ -544,6 +544,8 @@ struct NewAgentSheet: View {
     @State private var chosenPlace: String?
     @State private var pickingPlace = false
     @State private var query = ""
+    /// The projects the query finds, found as either changes.
+    @State private var search = ProjectSearch()
     @State private var provider = ""
     /// The model and effort chosen; nil leaves the provider's own.
     @State private var pick = LaunchPick()
@@ -554,7 +556,7 @@ struct NewAgentSheet: View {
     @State private var typingModel = false
     /// The model being typed is the team's, not the agent's own.
     @State private var typingTeam = false
-    @State private var typedModel = ""
+    @State private var typedModel = TypedModel()
     /// A manager's projects show past the first few once asked.
     @State private var allProjects = false
     /// Opened from a project, the sheet offers it alone until asked for others.
@@ -588,6 +590,8 @@ struct NewAgentSheet: View {
             .listSectionSpacing(.compact)
             .scrollDismissesKeyboard(.interactively)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search projects")
+            .onChange(of: query, initial: true) { search.query = query }
+            .onChange(of: launchProjects, initial: true) { search.projects = launchProjects }
             .navigationTitle(managing ? "New Manager" : "New Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -635,14 +639,14 @@ struct NewAgentSheet: View {
                 if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
             }
             .alert(typingTeam ? "Other Team Model" : "Other Model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel)
+                TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 Button("Use") {
-                    guard let typed = LaunchPick.model(typedModel) else { return }
+                    guard let typed = typedModel.model else { return }
                     if typingTeam { teamPick.model = typed } else { pick.model = typed }
                 }
-                .disabled(LaunchPick.model(typedModel) == nil)
+                .disabled(typedModel.model == nil)
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Any model \(model.harnessName(effectiveProvider)) takes: one word, as its --model flag names it.")
@@ -724,7 +728,7 @@ struct NewAgentSheet: View {
     private var placeRefuses: Bool {
         guard let session = chosenSession, !session.isChats, session.group == nil, let place = session.place(chosenPlace)
         else { return false }
-        return !ProjectPlace.starts(place)
+        return !session.view(place).starts
     }
 
     /// Where the chosen project's agent starts: its place, which opens the
@@ -868,7 +872,7 @@ struct NewAgentSheet: View {
 
     /// Asks for a model the provider does not suggest, starting from one typed before.
     private func typeModel(_ current: String?, of choices: LaunchChoices, team: Bool) {
-        typedModel = current.flatMap { choices.suggests($0) ? nil : $0 } ?? ""
+        typedModel.text = current.flatMap { choices.suggests($0) ? nil : $0 } ?? ""
         typingTeam = team
         typingModel = true
     }
@@ -891,7 +895,7 @@ struct NewAgentSheet: View {
         let live = Dictionary(grouping: state.topics.values.filter { !$0.master && $0.state != .exited }, by: state.projectName)
             .mapValues(\.count)
         let found: [ProjectSession] = {
-            let found = ProjectSession.search(launchProjects, query)
+            let found = search.found
             // From a project: that one alone, unless the owner looks further.
             if !otherProjects, query.isEmpty, let project, let named = found.first(where: { $0.name == project }) {
                 return [named]
@@ -1217,7 +1221,7 @@ struct TeamChoicesSheet: View {
     /// The provider whose model is being typed; kept past the alert's closing,
     /// which comes before its button's action.
     @State private var typingFor = ""
-    @State private var typedModel = ""
+    @State private var typedModel = TypedModel()
 
     var body: some View {
         let name = model.listing.displayName(topic)
@@ -1257,15 +1261,15 @@ struct TeamChoicesSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .alert("Other Team Model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel)
+                TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 Button("Use") {
-                    if let typed = LaunchPick.model(typedModel) {
+                    if let typed = typedModel.model {
                         change(typingFor, LaunchPick(model: typed, effort: editor.shown(typingFor).effort))
                     }
                 }
-                .disabled(LaunchPick.model(typedModel) == nil)
+                .disabled(typedModel.model == nil)
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Any model \(model.harnessName(typingFor)) takes: one word, as its --model flag names it.")
@@ -1286,7 +1290,7 @@ struct TeamChoicesSheet: View {
                     title: "Model", id: "team-model-\(name)", choices: choices, fallback: team.model,
                     model: Binding { editor.shown(name).model } set: { change(name, LaunchPick(model: $0, effort: editor.shown(name).effort)) }
                 ) {
-                    typedModel = shown.model.flatMap { choices.suggests($0) ? nil : $0 } ?? ""
+                    typedModel.text = shown.model.flatMap { choices.suggests($0) ? nil : $0 } ?? ""
                     typingFor = name
                     typingModel = true
                 }

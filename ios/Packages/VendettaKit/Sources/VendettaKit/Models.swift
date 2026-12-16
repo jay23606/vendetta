@@ -668,7 +668,11 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var approval: WireApproval?
     /// A request for a secret, on the message holding its buttons: who asks,
     /// for what, the choices, and how it ended.
-    public var secret: WireSecretCard?
+    public var secret: WireSecretCard? {
+        didSet { if secretWords.card != secret { secretWords = SecretWordsKept(secret) } }
+    }
+    /// What its card says, asked of the kit as the card changes: views read this.
+    public private(set) var secretWords = SecretWordsKept(nil)
     /// Web links in the text.
     public var links: [String]?
     /// Content keys: a history message sharing one with a live message is the same message.
@@ -811,6 +815,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         answered = wire.answered
         approval = wire.approval
         secret = wire.secret
+        if secretWords.card != secret { secretWords = SecretWordsKept(secret) }
         links = wire.links
         same = wire.same
         alert = wire.alert.map(AlertSound.init)

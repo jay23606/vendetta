@@ -754,7 +754,7 @@ struct ProjectSettingsSheet: View {
                     Section {
                         ForEach(project.places, id: \.place) { option in
                             PlaceRow(
-                                place: option, project: project.name, isDefault: option.place == project.defaultPlace,
+                                view: project.view(option), isDefault: option.place == project.defaultPlace,
                                 chosen: option.place == place
                             ) {
                                 place = option.place

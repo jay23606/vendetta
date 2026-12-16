@@ -1309,7 +1309,7 @@ final class AppModel {
             sendLiveActivities()
         case .refused(let code, let message):
             let saved = hasCredentials ? keychain.load() : nil
-            let refusal = linkRefusal(code: code, paired: saved != nil)
+            let refusal = linkRefusal(code: code, saved: saved?.server.absoluteString, tried: server?.absoluteString ?? "")
             if refusal == .savedToken, let saved {
                 // A refused code leaves this device's pairing as it was.
                 toast = Toast(text: message, isError: true)

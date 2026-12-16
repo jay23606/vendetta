@@ -24,7 +24,12 @@ struct SecretCardView: View {
     @State private var typed = ""
 
     private var open: Bool { card.decision == nil }
-    private var words: SecretCardWords { card.words }
+    /// Asked of the kit as the card changed (`Message.secretWords`); none for a message read back without them.
+    private var words: SecretCardWords { message.secretWords.words ?? Self.unread }
+    private static let unread = SecretCardWords(
+        agent: "An agent", verb: "asks for", what: "a secret", provider: "Secret", requester: "", items: [], save: nil,
+        vaults: [], decidedVault: nil, origin: nil, askLabel: nil, wordsLabel: nil, reason: nil, command: nil, changes: [],
+        alwaysTitle: "", alwaysMessage: "", outcome: nil)
     /// A button the message still holds, by its data: only those can be pressed.
     private func button(_ data: String) -> Choice? {
         message.buttons.lazy.flatMap { $0 }.first { $0.data == data }

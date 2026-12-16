@@ -365,21 +365,26 @@ final class NewAgentTests: XCTestCase {
         ]
     ]
 
+    /// `place` as a project named `project` words it (Chats when `chats`).
+    func shown(_ place: WireProjectPlace, project: String = "", chats: Bool = false) -> PlaceView {
+        ProjectSession(name: project, cwd: "", places: [place], builtIn: chats).view(place)
+    }
+
     /// Another worker of the fleet: with no checkout it clones there first;
     /// not linked now, it cannot start there and says so.
     func testAFleetWorkerIsAPlace() {
         let mac = WireProjectPlace(place: "mac", kind: .host, on: nil, os: "macos", tags: [], checkout: nil, clonable: true, refused: nil, reason: nil)
         XCTAssertEqual(ProjectPlace.title(mac.place), "mac")
-        XCTAssertEqual(ProjectPlace.detail(mac), "macOS")
-        XCTAssertEqual(ProjectPlace.status(mac), "Clones it there first")
-        XCTAssertTrue(ProjectPlace.starts(mac))
+        XCTAssertEqual(shown(mac).detail, "macOS")
+        XCTAssertEqual(shown(mac).status, "Clones it there first")
+        XCTAssertTrue(shown(mac).starts)
         let edge = WireProjectPlace(
             place: "edge", kind: .host, on: nil, os: "linux", tags: [], checkout: nil, clonable: false,
             refused: .workerUnreachable, reason: nil)
-        XCTAssertFalse(ProjectPlace.starts(edge))
-        XCTAssertEqual(ProjectPlace.status(edge), "Not reachable now")
-        XCTAssertEqual(ProjectPlace.symbol(mac), "laptopcomputer")
-        XCTAssertEqual(ProjectPlace.symbol(edge), "desktopcomputer")
+        XCTAssertFalse(shown(edge).starts)
+        XCTAssertEqual(shown(edge).status, "Not reachable now")
+        XCTAssertEqual(ProjectPlace.symbol(shown(mac)), "laptopcomputer")
+        XCTAssertEqual(ProjectPlace.symbol(shown(edge)), "desktopcomputer")
     }
 
     /// A project's sandbox reads as one, after the hosts; one not made yet as new.
@@ -390,14 +395,14 @@ final class NewAgentTests: XCTestCase {
             place: "mac/shop", kind: .sandbox, on: "mac", os: "linux", tags: [], checkout: "/src/shop", clonable: false,
             refused: nil, reason: nil)
         let host = WireProjectPlace(place: "host", kind: nil, on: nil, os: "linux", tags: [], checkout: "/h/shop", clonable: false, refused: nil, reason: nil)
-        XCTAssertEqual(ProjectPlace.name(fresh, project: "shop"), "New sandbox for shop")
-        XCTAssertEqual(ProjectPlace.chip(fresh, project: "shop"), "In a new sandbox")
-        XCTAssertEqual(ProjectPlace.detail(fresh), "On this host · Linux")
-        XCTAssertEqual(ProjectPlace.status(fresh), "Made first, with its own clone")
-        XCTAssertEqual(ProjectPlace.note(fresh, project: "shop"), "Makes a sandbox for shop on this host first")
-        XCTAssertEqual(ProjectPlace.name(made, project: "shop"), "shop")
-        XCTAssertEqual(ProjectPlace.detail(made), "Sandbox on mac · Linux")
-        XCTAssertEqual(ProjectPlace.symbol(made), "shippingbox")
+        XCTAssertEqual(shown(fresh, project: "shop").name, "New sandbox for shop")
+        XCTAssertEqual(shown(fresh, project: "shop").chip, "In a new sandbox")
+        XCTAssertEqual(shown(fresh).detail, "On this host · Linux")
+        XCTAssertEqual(shown(fresh).status, "Made first, with its own clone")
+        XCTAssertEqual(shown(fresh, project: "shop").note, "Makes a sandbox for shop on this host first")
+        XCTAssertEqual(shown(made, project: "shop").name, "shop")
+        XCTAssertEqual(shown(made).detail, "Sandbox on mac · Linux")
+        XCTAssertEqual(ProjectPlace.symbol(shown(made)), "shippingbox")
         XCTAssertEqual(ProjectPlace.groups([fresh, host, made]).hosts, [host])
         XCTAssertEqual(ProjectPlace.groups([fresh, host, made]).sandboxes, [fresh, made])
     }
@@ -418,13 +423,13 @@ final class NewAgentTests: XCTestCase {
         // Its default place has no checkout yet: its folder is its first.
         XCTAssertEqual(shop.shortPath, "~/work/shop")
         XCTAssertEqual(ProjectPlace.title("host"), "This host")
-        XCTAssertEqual(ProjectPlace.detail(shop.places[0]), "Linux · gpu, big")
-        XCTAssertEqual(ProjectPlace.detail(list[2].places[0]), "")
-        XCTAssertEqual(ProjectPlace.status(shop.places[0]), "Clones it there first")
-        XCTAssertEqual(ProjectPlace.status(shop.places[1]), "In ~/work/shop")
-        XCTAssertEqual(ProjectPlace.status(shop.places[2]), "forge.test does not answer from mac")
-        XCTAssertEqual(ProjectPlace.status(list[2].places[1]), "No checkout there, and it cannot be cloned")
-        XCTAssertEqual(shop.places.map { ProjectPlace.starts($0) }, [true, true, false])
+        XCTAssertEqual(shown(shop.places[0]).detail, "Linux · gpu, big")
+        XCTAssertEqual(shown(list[2].places[0]).detail, "")
+        XCTAssertEqual(shown(shop.places[0]).status, "Clones it there first")
+        XCTAssertEqual(shown(shop.places[1]).status, "In ~/work/shop")
+        XCTAssertEqual(shown(shop.places[2]).status, "forge.test does not answer from mac")
+        XCTAssertEqual(shown(list[2].places[1]).status, "No checkout there, and it cannot be cloned")
+        XCTAssertEqual(shop.places.map { shop.view($0).starts }, [true, true, false])
         // Only one's own record with more than one place asks where.
         XCTAssertEqual(list.map(\.offersPlaces), [false, true, true])
         XCTAssertFalse(ProjectSession(name: "soup", cwd: "/p/soup").offersPlaces)
@@ -469,8 +474,8 @@ final class NewAgentTests: XCTestCase {
         XCTAssertEqual(chats.places.map(\.place), ["desk", "vm/build", "vm"])
         XCTAssertTrue(chats.picksPlace)
         XCTAssertEqual(chats.place(nil)?.place, "desk")
-        XCTAssertTrue(chats.places.allSatisfy { ProjectPlace.starts($0, chats: true) })
-        XCTAssertEqual(ProjectPlace.status(chats.places[1], chats: true), "In a folder of its own there")
+        XCTAssertTrue(chats.places.allSatisfy { shown($0, chats: true).starts })
+        XCTAssertEqual(shown(chats.places[1], chats: true).status, "In a folder of its own there")
         XCTAssertEqual(chats.createArgs(place: nil), [:])
         XCTAssertEqual(chats.createArgs(place: "host"), [:], "this worker's own, on a direct pairing")
         XCTAssertEqual(chats.createArgs(place: "vm/build"), ["project_id": "chats", "place": "vm/build"])

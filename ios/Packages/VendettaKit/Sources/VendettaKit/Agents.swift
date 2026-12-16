@@ -139,30 +139,33 @@ public struct AgentDeletion: Equatable, Sendable, Identifiable {
 /// another person's shared project, by its group; or a sandbox project the
 /// records do not list yet, by its folder.
 public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
-    public var name: String
+    public var name: String { didSet { look() } }
     /// Its checkout on its default place, as lists and search show it; a
     /// sandbox project the records do not list yet starts in it.
-    public var cwd: String { didSet { shortPath = launchShortPath(path: cwd) } }
+    public var cwd: String { didSet { look() } }
     /// Its folder as people read it, with the home folder as ~.
-    public private(set) var shortPath: String
+    public private(set) var shortPath = ""
+    /// Each of `places` as pickers and the new chat show it, in order: asked
+    /// of the kit as the project changes, so views read only these.
+    public private(set) var placeViews: [PlaceView] = []
     /// A project another person shares: its group here, which starts an
     /// agent at their Vendetta, and who shares it.
-    public var group: String?
+    public var group: String? { didSet { look() } }
     public var sharedBy: String?
     /// Its record's id, which `create` takes as `project_id` and
     /// `project_set` as `id`; nil for one another person shares and an
     /// unlisted sandbox project.
-    public var record: String?
+    public var record: String? { didSet { look() } }
     /// The record's colour, 0 to 11.
     public var color: UInt32?
     /// Where an agent of it starts unless another place is chosen.
     public var defaultPlace: String
     /// Every place an agent of it could start on, the default first.
-    public var places: [WireProjectPlace]
+    public var places: [WireProjectPlace] { didSet { look() } }
     /// Its checkouts and worktrees, by which its chats are grouped.
     public var checkouts: [WireProjectCheckout]
     /// The built-in Chats project.
-    public var builtIn: Bool
+    public var builtIn: Bool { didSet { look() } }
     /// A shared project may have an own one's name.
     public var id: String { group ?? name }
 
@@ -178,7 +181,6 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     ) {
         self.name = name
         self.cwd = cwd
-        shortPath = launchShortPath(path: cwd)
         self.group = group
         self.sharedBy = sharedBy
         self.record = record
@@ -187,6 +189,23 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         self.places = places
         self.checkouts = checkouts
         self.builtIn = builtIn
+        look()
+    }
+
+    /// Asks the kit, in one call, for its folder and places as views show them.
+    private mutating func look() {
+        let json = (try? JSONEncoder().encode(places)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+        let view = launchSessionView(cwd: cwd, places: json, project: name, chats: isChats)
+        shortPath = view.shortPath
+        placeViews = view.places
+    }
+
+    /// `place` as views show it, one of `places`.
+    public func view(_ place: WireProjectPlace) -> PlaceView {
+        placeViews.first { $0.place == place.place }
+            ?? PlaceView(
+                place: place.place, title: place.place, name: place.place, chip: place.place, detail: "", note: "",
+                status: "", starts: false, sandbox: place.kind == .sandbox, newSandbox: false, glyph: "desktop")
     }
 
     public init(choice: WireProjectChoice) {
@@ -257,19 +276,31 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     /// then folders that do, each in the server's order. Without a query,
     /// all of them in that order: most recently used first.
     public static func search(_ projects: [ProjectSession], _ query: String) -> [ProjectSession] {
-        let names = projects.map(\.name)
-        let cwds = projects.map(\.cwd)
-        if let last = searchLock.withLock({ lastSearch }), last.query == query, last.names == names, last.cwds == cwds {
-            return last.found.map { projects[Int($0)] }
-        }
-        let found = launchSearch(names: names, cwds: cwds, query: query)
-        searchLock.withLock { lastSearch = (query, names, cwds, found) }
-        return found.map { projects[Int($0)] }
+        launchSearch(names: projects.map(\.name), cwds: projects.map(\.cwd), query: query).map { projects[Int($0)] }
     }
+}
 
-    /// The last search, as views ask it again on each redraw.
-    private static let searchLock = NSLock()
-    nonisolated(unsafe) private static var lastSearch: (query: String, names: [String], cwds: [String], found: [UInt32])?
+/// A project search: the kit finds the projects as the query or the
+/// projects change, so a view reads `found` without asking.
+public struct ProjectSearch: Equatable, Sendable {
+    public var query = "" { didSet { if query != oldValue { look() } } }
+    public var projects: [ProjectSession] = [] { didSet { if projects != oldValue { look() } } }
+    /// `projects` matching `query`, best first (`ProjectSession.search`).
+    public private(set) var found: [ProjectSession] = []
+
+    public init() {}
+
+    private mutating func look() { found = ProjectSession.search(projects, query) }
+}
+
+/// A model the owner types: the kit checks it as the text changes, so a
+/// view reads `model` without asking.
+public struct TypedModel: Equatable, Sendable {
+    public var text = "" { didSet { model = text.isEmpty ? nil : LaunchPick.model(text) } }
+    /// The model as the worker takes it; nil while it is not one.
+    public private(set) var model: String?
+
+    public init() {}
 }
 
 /// One launchable provider's choices: its suggested models and what agents a
@@ -455,18 +486,10 @@ public struct LaunchPick: Equatable, Sendable {
     }
 
     /// A typed model as the worker takes it; nil if it is not one.
-    public static func model(_ typed: String) -> String? {
-        if let last = typedLock.withLock({ lastTyped }), last.typed == typed { return last.model }
-        let model = launchTypedModel(typed: typed)
-        typedLock.withLock { lastTyped = (typed, model) }
-        return model
-    }
+    public static func model(_ typed: String) -> String? { launchTypedModel(typed: typed) }
 
     /// Why the worker would refuse `typed`; nil when it takes it.
     public static func problem(_ typed: String) -> String? { launchModelProblem(typed: typed) }
-
-    private static let typedLock = NSLock()
-    nonisolated(unsafe) private static var lastTyped: (typed: String, model: String?)?
 
     public init(_ wire: WireLaunchChoice?) {
         self.init(model: wire?.model, effort: wire?.effort)
@@ -485,8 +508,12 @@ public struct LaunchPick: Equatable, Sendable {
 
     /// What an unset choice shows: "Default", with the config's fallback when there is one.
     public static func defaultLabel(_ fallback: String?) -> String {
-        fallback == nil ? "Default" : launchDefaultLabel(fallback: fallback)
+        guard let fallback, !fallback.isEmpty else { return defaults.none }
+        return defaults.named.replacingOccurrences(of: "\u{0}", with: fallback)
     }
+
+    /// The kit's words for an unset choice, asked once: alone, and around a stand-in fallback.
+    private static let defaults = (none: launchDefaultLabel(fallback: nil), named: launchDefaultLabel(fallback: "\u{0}"))
 }
 
 /// A running agent moved to another model, effort, or both: `agents set_choice`.

@@ -31,7 +31,7 @@ struct NewChatScreen: View {
     /// The login picked (a `LaunchLogin` id); nil takes the row's preselected one.
     @State private var login: String?
     @State private var typingModel = false
-    @State private var typedModel = ""
+    @State private var typedModel = TypedModel()
     @State private var starting = false
     @State private var failure: String?
     @State private var pickingProject = false
@@ -70,7 +70,7 @@ struct NewChatScreen: View {
     }
 
     /// Whether the place refuses the start, which then waits for another.
-    private var placeRefuses: Bool { place.map { !ProjectPlace.starts($0, chats: session?.isChats == true) } ?? false }
+    private var placeRefuses: Bool { place.flatMap { place in session.map { !$0.view(place).starts } } ?? false }
 
     /// The Master the chat list heads with: the most recently active, as an
     /// earlier, exited Master's chat may still be listed.
@@ -211,11 +211,11 @@ struct NewChatScreen: View {
             if options.choices(for: provider, on: pickedLogin)?.suggests(id) != true { pick.model = nil }
         }
         .alert("Other Model", isPresented: $typingModel) {
-            TextField("Model", text: $typedModel)
+            TextField("Model", text: $typedModel.text)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-            Button("Use") { if let typed = LaunchPick.model(typedModel) { pick.model = typed } }
-                .disabled(LaunchPick.model(typedModel) == nil)
+            Button("Use") { if let typed = typedModel.model { pick.model = typed } }
+                .disabled(typedModel.model == nil)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Any model \(model.harnessName(effectiveProvider)) takes: one word, as its --model flag names it.")
@@ -390,15 +390,16 @@ struct NewChatScreen: View {
             .transition(.opacity)
         } else if let session, let place, !session.places.isEmpty {
             let refused = placeRefuses
+            let shown = session.view(place)
             HStack(spacing: 6) {
                 Button {
                     Haptics.select()
                     pickingPlace = true
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: ProjectPlace.symbol(place))
+                        Image(systemName: ProjectPlace.symbol(shown))
                             .font(.system(size: 11, weight: .semibold))
-                        Text(ProjectPlace.chip(place, project: session.name)).lineLimit(1)
+                        Text(shown.chip).lineLimit(1)
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Quiet.muted)
                     }
                     .font(.footnote.weight(.medium))
@@ -411,9 +412,9 @@ struct NewChatScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Place")
-                .accessibilityValue(ProjectPlace.title(place.place))
+                .accessibilityValue(shown.title)
                 .accessibilityIdentifier("new-chat-place")
-                Text(ProjectPlace.note(place, project: session.name, chats: session.isChats))
+                Text(shown.note)
                     .font(.footnote)
                     .foregroundStyle(refused ? Quiet.alarm : Quiet.muted)
                     .lineLimit(2)
@@ -473,7 +474,7 @@ struct NewChatScreen: View {
                             if let typed = pick.model, !current.suggests(typed) { Text(typed).tag(Optional(typed)) }
                         }
                         Button {
-                            typedModel = pick.model.flatMap { current.suggests($0) ? nil : $0 } ?? ""
+                            typedModel.text = pick.model.flatMap { current.suggests($0) ? nil : $0 } ?? ""
                             typingModel = true
                         } label: {
                             Label("Other…", systemImage: "keyboard")
@@ -623,11 +624,13 @@ struct ProjectPickerSheet: View {
     var chosen: String?
     var choose: (String) -> Void
     @State private var query = ""
+    /// The projects the query finds, found as either changes.
+    @State private var search = ProjectSearch()
 
     var body: some View {
         NavigationStack {
             List {
-                let found = ProjectSession.search(projects, query)
+                let found = search.found
                 if found.isEmpty {
                     Text("No project matches “\(query.trimmingCharacters(in: .whitespaces))”.").foregroundStyle(.secondary)
                 }
@@ -657,6 +660,8 @@ struct ProjectPickerSheet: View {
                 }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Projects")
+            .onChange(of: query, initial: true) { search.query = query }
+            .onChange(of: projects, initial: true) { search.projects = projects }
             .navigationTitle("Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -674,7 +679,7 @@ struct PlacePickerSheet: View {
     var body: some View {
         NavigationStack {
             // A sandbox not made yet is made with `vendetta sandbox`, not here.
-            let groups = ProjectPlace.groups(project.places.filter { !ProjectPlace.isNewSandbox($0) })
+            let groups = ProjectPlace.groups(project.places.filter { !project.view($0).newSandbox })
             List {
                 Section {
                     ForEach(groups.hosts, id: \.place) { row($0) }
@@ -701,8 +706,7 @@ struct PlacePickerSheet: View {
 
     private func row(_ option: WireProjectPlace) -> some View {
         PlaceRow(
-            place: option, project: project.name, isDefault: option.place == project.defaultPlace,
-            chosen: option.place == chosen, chats: project.isChats
+            view: project.view(option), isDefault: option.place == project.defaultPlace, chosen: option.place == chosen
         ) {
             choose(option.place)
             dismiss()
@@ -715,30 +719,27 @@ struct PlacePickerSheet: View {
 /// sandbox is, its system and tags, and its checkout, a clone, or, quietly,
 /// why it cannot be picked.
 struct PlaceRow: View {
-    var place: WireProjectPlace
-    /// The project's name, for a sandbox not made yet.
-    var project: String
+    /// The place as its project words it (`ProjectSession.view`).
+    var view: PlaceView
     var isDefault: Bool
     var chosen: Bool
-    /// A place for a chat in Chats, which needs no checkout.
-    var chats = false
     var pick: () -> Void
 
     var body: some View {
-        let starts = ProjectPlace.starts(place, chats: chats)
+        let starts = view.starts
         Button {
             Haptics.select()
             pick()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: ProjectPlace.symbol(place))
+                Image(systemName: ProjectPlace.symbol(view))
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(starts ? Quiet.ink2 : Quiet.faint)
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         // A long name truncates; the badge keeps its word whole.
-                        Text(ProjectPlace.name(place, project: project)).foregroundStyle(starts ? Quiet.ink : Quiet.muted)
+                        Text(view.name).foregroundStyle(starts ? Quiet.ink : Quiet.muted)
                             .lineLimit(1).truncationMode(.middle)
                         if isDefault {
                             Text("Default")
@@ -752,12 +753,11 @@ struct PlaceRow: View {
                                 .layoutPriority(1)
                         }
                     }
-                    let detail = ProjectPlace.detail(place)
-                    if !detail.isEmpty {
-                        Text(detail).font(.caption).foregroundStyle(Quiet.muted)
+                    if !view.detail.isEmpty {
+                        Text(view.detail).font(.caption).foregroundStyle(Quiet.muted)
                     }
                     // A place that cannot take it says why quietly: nothing there to fix.
-                    Text(ProjectPlace.status(place, chats: chats)).font(.caption)
+                    Text(view.status).font(.caption)
                         .foregroundStyle(Quiet.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -782,17 +782,18 @@ struct PlaceButton: View {
     var open: () -> Void
 
     var body: some View {
-        let refused = !ProjectPlace.starts(place)
+        let shown = project.view(place)
+        let refused = !shown.starts
         Button {
             Haptics.select()
             open()
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: ProjectPlace.symbol(place))
+                Image(systemName: ProjectPlace.symbol(shown))
                     .foregroundStyle(.tint).frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ProjectPlace.chip(place, project: project.name)).font(.body.weight(.medium)).foregroundStyle(Color.primary)
-                    Text(ProjectPlace.note(place, project: project.name))
+                    Text(shown.chip).font(.body.weight(.medium)).foregroundStyle(Color.primary)
+                    Text(shown.note)
                         .font(.caption)
                         .foregroundStyle(refused ? Quiet.alarm : .secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -803,7 +804,7 @@ struct PlaceButton: View {
             .contentShape(Rectangle())
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Place: \(ProjectPlace.title(place.place))")
+        .accessibilityLabel("Place: \(shown.title)")
         .accessibilityIdentifier("new-agent-place")
     }
 }

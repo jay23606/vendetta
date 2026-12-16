@@ -34,22 +34,26 @@ pub fn secret_plain(text: &str) -> String {
 use crate::agent_toasts::{self, AgentToast, ToastSubject};
 use crate::launch::{self, DeletionWords, KitLaunchPick, PlaceView};
 
-/// A place as a picker and the new chat show it, from its wire JSON.
-#[uniffi::export]
-pub fn launch_place_view(place: &str, project: &str, chats: bool) -> Option<PlaceView> {
-    let place = serde_json::from_str(place).ok()?;
-    Some(launch::place_view(&place, project, chats))
+/// A project as the new chat and its pickers show it: its folder as people
+/// read it, and each of its places, asked once as the project changes.
+#[derive(uniffi::Record)]
+pub struct KitSessionView {
+    pub short_path: String,
+    pub places: Vec<PlaceView>,
 }
 
-/// Many places at once, from their wire JSON list, for a picker.
+/// `places` is the project's wire JSON list, `chats` whether it is Chats.
 #[uniffi::export]
-pub fn launch_place_views(places: &str, project: &str, chats: bool) -> Vec<PlaceView> {
+pub fn launch_session_view(cwd: &str, places: &str, project: &str, chats: bool) -> KitSessionView {
     let places: Vec<vendetta_app_wire::ProjectPlace> =
         serde_json::from_str(places).unwrap_or_default();
-    places
-        .iter()
-        .map(|place| launch::place_view(place, project, chats))
-        .collect()
+    KitSessionView {
+        short_path: launch::short_path(cwd),
+        places: places
+            .iter()
+            .map(|place| launch::place_view(place, project, chats))
+            .collect(),
+    }
 }
 
 #[uniffi::export]
@@ -339,6 +343,11 @@ impl KitLink {
         self.0.lock().unwrap().resync();
     }
 
+    /// A connection starts: not welcomed until it says so.
+    pub fn connecting(&self) {
+        self.0.lock().unwrap().connecting();
+    }
+
     /// Whether the next hello asks for the full state.
     pub fn fresh(&self) -> bool {
         self.0.lock().unwrap().fresh()
@@ -407,8 +416,8 @@ pub fn link_trial_answer(kind: &str) -> Option<bool> {
 }
 
 #[uniffi::export]
-pub fn link_refusal(code: &str, paired: bool) -> Refusal {
-    link::refusal(code, paired)
+pub fn link_refusal(code: &str, saved: Option<String>, tried: &str) -> Refusal {
+    link::refusal(code, saved.as_deref(), tried)
 }
 
 #[uniffi::export]

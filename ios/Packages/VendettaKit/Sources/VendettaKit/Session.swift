@@ -269,6 +269,7 @@ public actor Session {
 
     /// Returns true when the server refused this device.
     func connectOnce() async throws -> Bool {
+        link.connecting()
         let socket = try await factory.connect(await target())
         self.socket = socket
         let hello = link.token() != nil
@@ -309,10 +310,11 @@ public actor Session {
             if let type, ["error", "paired", "welcome", "snapshot"].contains(type) {
                 heard = link.heard(
                     frame: HeardFrame(
-                        kind: type, code: frame["code"].string, message: frame["message"].string,
+                        kind: type, code: frame["code"].string, id: frame["id"].string, message: frame["message"].string,
                         token: frame["token"].string, deflateStream: frame["features"]["deflate_stream"].bool == true))
             }
-            // A busy server is temporary; a refused device is not.
+            // A server too busy for this connection is temporary; a refused device is not. A
+            // busy refusal of one request passes on, to be asked again.
             if heard?.busy == true { return false }
             if let heard, let code = heard.refused {
                 await set(.refused(code: code, message: heard.message))

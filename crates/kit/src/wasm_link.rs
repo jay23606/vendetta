@@ -267,6 +267,11 @@ impl KitLink {
         self.0.resync();
     }
 
+    /// A connection starts: not welcomed until it says so.
+    pub fn connecting(&mut self) {
+        self.0.connecting();
+    }
+
     pub fn fresh(&self) -> bool {
         self.0.fresh()
     }
@@ -333,8 +338,8 @@ pub fn link_trial_answer(kind: &str) -> Option<u8> {
 
 /// `saved_token`, `pair` or `say`.
 #[wasm_bindgen(js_name = linkRefusal)]
-pub fn link_refusal(code: &str, paired: bool) -> String {
-    serde_json::to_value(crate::link::refusal(code, paired))
+pub fn link_refusal(code: &str, saved: Option<String>, tried: &str) -> String {
+    serde_json::to_value(crate::link::refusal(code, saved.as_deref(), tried))
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()

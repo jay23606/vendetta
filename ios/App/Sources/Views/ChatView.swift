@@ -2413,7 +2413,7 @@ struct AgentInfoSheet: View {
     /// A model or effort change is out.
     @State private var changing = false
     @State private var typingModel = false
-    @State private var typedModel = ""
+    @State private var typedModel = TypedModel()
 
     static let rereadNanoseconds: UInt64 = 10_000_000_000
 
@@ -2460,13 +2460,13 @@ struct AgentInfoSheet: View {
             }
             .refreshable { await read(asked: true) }
             .alert("Other Model", isPresented: $typingModel) {
-                TextField("Model", text: $typedModel)
+                TextField("Model", text: $typedModel.text)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                 Button("Use") {
-                    if let typed = LaunchPick.model(typedModel) { change(LaunchPick(model: typed)) }
+                    if let typed = typedModel.model { change(LaunchPick(model: typed)) }
                 }
-                .disabled(LaunchPick.model(typedModel) == nil)
+                .disabled(typedModel.model == nil)
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Any model \(info?.providerName ?? "the agent") takes: one word, as its --model flag names it.")
@@ -2613,7 +2613,7 @@ struct AgentInfoSheet: View {
                     Button(offered.name) { change(LaunchPick(model: offered.id), choices) }
                 }
                 Button {
-                    typedModel = ""
+                    typedModel.text = ""
                     typingModel = true
                 } label: {
                     Label("Other…", systemImage: "keyboard")
@@ -2833,7 +2833,8 @@ private struct ChatDialogs: ViewModifier {
                 Text(StopWording.forceMessage)
             }
             .confirmationDialog(
-                AgentDeletion.question([.chat(topic ?? "", title: title)]), isPresented: $confirmDelete, titleVisibility: .visible
+                confirmDelete ? AgentDeletion.question([.chat(topic ?? "", title: title)]) : "", isPresented: $confirmDelete,
+                titleVisibility: .visible
             ) {
                 Button("Delete", role: .destructive) {
                     if let topic { Task { await model.delete([.chat(topic, title: title)]) } }

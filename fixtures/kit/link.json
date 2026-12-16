@@ -153,23 +153,126 @@
  "refusals": [
   [
    "pairing",
-   true,
+   "wss://a.example.ts.net/v1",
+   "wss://a.example.ts.net/v1",
    "saved_token"
   ],
   [
    "pairing",
-   false,
+   "wss://a.example.ts.net/v1",
+   "wss://b.example.ts.net/v1",
+   "pair"
+  ],
+  [
+   "pairing",
+   null,
+   "wss://a.example.ts.net/v1",
    "pair"
   ],
   [
    "unauthorized",
-   false,
+   null,
+   "wss://a.example.ts.net/v1",
    "pair"
   ],
   [
    "unauthorized",
-   true,
+   "wss://a.example.ts.net/v1",
+   "wss://a.example.ts.net/v1",
    "say"
+  ],
+  [
+   "unauthorized",
+   "wss://a.example.ts.net/v1",
+   "wss://b.example.ts.net/v1",
+   "pair"
+  ]
+ ],
+ "heard": [
+  [
+   {
+    "type": "error",
+    "code": "busy",
+    "message": "Too many connections"
+   },
+   {
+    "busy": true
+   }
+  ],
+  [
+   {
+    "type": "error",
+    "code": "busy",
+    "request": "agents",
+    "id": "r1",
+    "message": "Too many requests at once; try again shortly"
+   },
+   {}
+  ],
+  [
+   {
+    "type": "error",
+    "code": "pairing",
+    "message": "That code is not valid"
+   },
+   {
+    "refused": "pairing",
+    "message": "That code is not valid"
+   }
+  ],
+  [
+   {
+    "type": "error",
+    "code": "unauthorized"
+   },
+   {
+    "refused": "unauthorized",
+    "message": "Refused"
+   }
+  ],
+  [
+   {
+    "type": "error",
+    "code": "request",
+    "id": "r2",
+    "message": "No"
+   },
+   {}
+  ],
+  [
+   {
+    "type": "welcome",
+    "features": {
+     "deflate_stream": true
+    }
+   },
+   {
+    "welcomed": true,
+    "stream": true,
+    "names_workers": true
+   }
+  ],
+  [
+   {
+    "type": "snapshot"
+   },
+   {
+    "welcomed": true,
+    "names_workers": true
+   }
+  ],
+  [
+   {
+    "type": "paired",
+    "token": "t2"
+   },
+   {}
+  ],
+  [
+   {
+    "type": "pong"
+   },
+   {}
   ]
  ]
 }

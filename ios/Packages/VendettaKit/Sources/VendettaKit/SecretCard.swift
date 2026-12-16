@@ -3,35 +3,47 @@ import Foundation
 extension WireSecretCard {
     /// What the card says (the kit's `secret_card`): who asks for what, how
     /// long a yes lasts, how it ended, each agent's or manager's text under
-    /// one text rule (`secretIsolated`, `secretPlain`). Asked of the kit once
-    /// per card as it changes; views read the kept answer.
-    public var words: SecretCardWords { SecretWordsCache.shared.words(self) }
+    /// one text rule. A kit call: a message asks it once as its card changes
+    /// (`Message.secretWords`), and views read that.
+    public var words: SecretCardWords {
+        let json = (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return secretCardWords(card: json, harnesses: KnownHarnesses.json)
+            ?? SecretCardWords(
+                agent: "“\(secretIsolated(text: requester.name))”", verb: "", what: "a secret", provider: "Secret",
+                requester: "", items: [], save: nil, vaults: [], decidedVault: nil, origin: nil, askLabel: nil, wordsLabel: nil,
+                reason: nil, command: nil, changes: [], alwaysTitle: "", alwaysMessage: "", outcome: nil)
+    }
 }
 
-/// The words of the cards seen last: a view's body reads them without a kit call.
+/// A message's card words, asked of the kit when its card changes. Not saved:
+/// a message read back without them has none, and its card shows none.
+public struct SecretWordsKept: Codable, Equatable, Sendable {
+    public let card: WireSecretCard?
+    public let words: SecretCardWords?
+
+    init(_ card: WireSecretCard?) {
+        self.card = card
+        words = card?.words
+    }
+
+    public init(from decoder: Decoder) throws {
+        card = nil
+        words = nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encodeNil()
+    }
+
+    /// Derived from the message's card, which its own equality compares.
+    public static func == (_: Self, _: Self) -> Bool { true }
+}
+
+/// How long an open card waits, asked of the kit only when the minute it shows changes.
 final class SecretWordsCache: @unchecked Sendable {
     static let shared = SecretWordsCache()
     private let lock = NSLock()
-    private var kept: [(card: WireSecretCard, harnesses: String, words: SecretCardWords)] = []
-    private static let limit = 32
-
-    func words(_ card: WireSecretCard) -> SecretCardWords {
-        let harnesses = KnownHarnesses.json
-        if let hit = lock.withLock({ kept.first { $0.card == card && $0.harnesses == harnesses }?.words }) { return hit }
-        let json = (try? JSONEncoder().encode(card)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        let words =
-            secretCardWords(card: json, harnesses: harnesses)
-            ?? SecretCardWords(
-                agent: "“\(secretIsolated(text: card.requester.name))”", verb: "", what: "a secret", provider: "Secret",
-                requester: "", items: [], save: nil, vaults: [], decidedVault: nil, origin: nil, askLabel: nil, wordsLabel: nil, reason: nil,
-                command: nil, changes: [], alwaysTitle: "", alwaysMessage: "", outcome: nil)
-        lock.withLock {
-            kept.removeAll { $0.card.request == card.request }
-            kept.insert((card, harnesses, words), at: 0)
-            if kept.count > Self.limit { kept.removeLast() }
-        }
-        return words
-    }
 
     private var left: (expires: Int64, minute: Int64, text: String)?
 

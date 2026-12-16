@@ -1225,7 +1225,7 @@ export class AppStore {
     }
     if (state.kind === "refused") {
       const saved = this.hasCredentials ? credentials.load() : undefined;
-      const refusal = kit.linkRefusal(state.code, saved?.server === this.server);
+      const refusal = kit.linkRefusal(state.code, saved?.server, this.server ?? "");
       if (refusal === "saved_token" && saved) {
         // A refused code leaves this browser's pairing as it was.
         this.showToast(state.message, true);

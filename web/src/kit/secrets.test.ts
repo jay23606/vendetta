@@ -37,3 +37,11 @@ describe("secret cards, in the kit's words", () => {
     expect(timeLeft(1_000, 1_000)).toBe("expiring");
   });
 });
+
+describe("a card the kit cannot read", () => {
+  it("still names its agent under the text rule", () => {
+    const words = secretWords({ requester: { name: "Dep\u202Eloy" } } as unknown as Parameters<typeof secretWords>[0]);
+    expect(words.agent).toBe(`“${iso("Deploy")}”`);
+    expect(words.items).toEqual([]);
+  });
+});

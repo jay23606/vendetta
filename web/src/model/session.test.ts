@@ -606,3 +606,47 @@ describe("a page that comes back while direct (#390)", () => {
     s.stop();
   });
 });
+
+describe("busy refusals", () => {
+  it("pass a request's on to the app, the link staying up", () => {
+    const frames: Record<string, unknown>[] = [];
+    const s = new Session({
+      url: "ws://test",
+      credentials: { kind: "token", token: "t" },
+      pingInterval: 1000,
+      resume: () => ({ epoch: "", seq: 0 }),
+      onFrame: (frame) => frames.push(frame),
+      onState: () => {},
+    });
+    s.start();
+    const socket = latest();
+    socket.welcome();
+    const busy = { type: "error", code: "busy", request: "agents", id: "r1", message: "Too many requests at once; try again shortly" };
+    socket.frame(busy);
+    expect(frames.at(-1)).toEqual(busy);
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    expect(s.state.kind).toBe("online");
+  });
+
+  it("end a connection the server is too busy for, which waits its turn", () => {
+    const { s, states } = session();
+    s.start();
+    const socket = latest();
+    socket.readyState = FakeSocket.OPEN;
+    socket.onopen?.();
+    socket.frame({ type: "error", code: "busy", message: "Too many connections" });
+    expect(socket.readyState).toBe(FakeSocket.CLOSED);
+    expect(states.at(-1)?.kind).toBe("waiting");
+  });
+
+  it("a connection that never opens is tried again after the connect timeout, even after a welcome", () => {
+    const { s } = session();
+    s.start();
+    latest().welcome();
+    s.reconnect();
+    const stuck = latest();
+    expect(stuck.readyState).toBe(FakeSocket.CONNECTING);
+    vi.advanceTimersByTime(LinkHealth.connectTimeout * 1000 + 1);
+    expect(stuck.readyState).toBe(FakeSocket.CLOSED);
+  });
+});

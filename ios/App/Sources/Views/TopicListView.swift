@@ -154,7 +154,7 @@ struct TopicListView: View {
             Text(releaseMessage)
         }
         .confirmationDialog(
-            AgentDeletion.question(deletingChosen ?? []),
+            deletingChosen.map(AgentDeletion.question) ?? "",
             isPresented: Binding(get: { deletingChosen != nil }, set: { if !$0 { deletingChosen = nil } }), titleVisibility: .visible
         ) {
             if let deletions = deletingChosen {
@@ -165,7 +165,7 @@ struct TopicListView: View {
                 }
             }
         } message: {
-            Text(AgentDeletion.message(deletingChosen ?? []))
+            Text(deletingChosen.map(AgentDeletion.message) ?? "")
         }
         .sheet(isPresented: $editingPins) { PinsSheet() }
         .modifier(StopConfirmation(topic: $stopping))

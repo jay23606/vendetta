@@ -76,7 +76,7 @@ extension AppModelTests {
         XCTAssertTrue(answered)
         let now = try XCTUnwrap(model.state.find("t-approval", id: open.id))
         XCTAssertTrue(now.buttons.isEmpty)
-        XCTAssertEqual(now.secret?.words.outcome, "Allowed · once")
+        XCTAssertEqual(now.secretWords.words?.outcome, "Allowed · once")
     }
 
     /// A save's vault is picked on the device and goes with the choice
@@ -115,7 +115,7 @@ extension AppModelTests {
         XCTAssertEqual(MockSocket.presses.last?["value"].string, "246810")
         let now = try XCTUnwrap(model.state.find("t-approval", id: open.id))
         XCTAssertTrue(now.buttons.isEmpty)
-        XCTAssertEqual(now.secret?.words.outcome, "Sent")
+        XCTAssertEqual(now.secretWords.words?.outcome, "Sent")
         XCTAssertFalse(now.text.contains("246810"))
 
         // Deny on the confirmation carries no value and settles it.

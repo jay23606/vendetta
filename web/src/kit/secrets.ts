@@ -29,7 +29,29 @@ export interface SecretCardWords {
 
 /** What the card says. */
 export function secretWords(card: Wire.SecretCard): SecretCardWords {
-  return JSON.parse(kit.secretCardWords(JSON.stringify(card), knownHarnesses()) ?? "null") as SecretCardWords;
+  const words = kit.secretCardWords(JSON.stringify(card), knownHarnesses());
+  if (words !== undefined) return JSON.parse(words) as SecretCardWords;
+  // A card the kit cannot read still draws, naming its agent under the same text rule.
+  return {
+    agent: `“${isolated(card.requester?.name ?? "")}”`,
+    verb: "",
+    what: "a secret",
+    provider: "Secret",
+    requester: "",
+    items: [],
+    save: null,
+    vaults: [],
+    decided_vault: null,
+    origin: null,
+    ask_label: null,
+    words_label: null,
+    reason: null,
+    command: null,
+    changes: [],
+    always_title: "",
+    always_message: "",
+    outcome: null,
+  };
 }
 
 /** Text set in its own direction, without format characters. */

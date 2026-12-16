@@ -4,9 +4,10 @@
 //! holds none. Its cases are `fixtures/kit/secret_cards.json`.
 //!
 //! One text rule for secret cards: whatever an agent or a password manager
-//! wrote loses every Unicode format character (general category Cf), and
-//! inline it is set in its own direction between U+2068 and U+2069
-//! ([`isolated`]); a block of its own (a reason, a command) is [`plain`].
+//! wrote loses every character that changes direction or shows nothing
+//! ([`hidden`], which the server's cards use too), and inline it is set in its
+//! own direction between U+2068 and U+2069 ([`isolated`]); a block of its own
+//! (a reason, a command) is [`plain`].
 
 use serde::Serialize;
 use vendetta_app_wire::{
@@ -41,13 +42,32 @@ fn is_format(c: char) -> bool {
     )
 }
 
-/// Text without its format characters, for a block of its own whose
-/// direction is its own anyway.
-pub fn plain(text: &str) -> String {
-    text.chars().filter(|c| !is_format(*c)).collect()
+/// Characters that change direction or show nothing: Unicode's format
+/// characters, and the fillers and selectors that draw as nothing.
+pub fn hidden(c: char) -> bool {
+    is_format(c)
+        || matches!(
+            c as u32,
+            0x034F
+                | 0x115F
+                | 0x1160
+                | 0x17B4
+                | 0x17B5
+                | 0x180B..=0x180F
+                | 0x2060..=0x206F
+                | 0x3164
+                | 0xFFA0
+                | 0xE0000..=0xE0FFF
+        )
 }
 
-/// Text without its format characters, set in its own direction: it can
+/// Text without its hidden characters, for a block of its own whose
+/// direction is its own anyway.
+pub fn plain(text: &str) -> String {
+    text.chars().filter(|c| !hidden(*c)).collect()
+}
+
+/// Text without its hidden characters, set in its own direction: it can
 /// neither hide characters nor reorder the words around it.
 pub fn isolated(text: &str) -> String {
     format!("\u{2068}{}\u{2069}", plain(text))
@@ -129,7 +149,7 @@ fn what(card: &SecretCard) -> String {
         return format!("“{}”", isolated(&ask.label));
     }
     if let Some(confirm) = &card.confirm {
-        return plain(&confirm.title);
+        return isolated(&confirm.title);
     }
     if let Some(save) = &card.save {
         return isolated(&save.title);
@@ -371,6 +391,26 @@ mod tests {
         for c in ['a', ' ', '\u{200A}', '\u{2010}', '\u{FE0F}', 'ש'] {
             assert!(!is_format(c), "{c:?}");
         }
+    }
+
+    #[test]
+    fn fillers_and_selectors_that_draw_nothing_are_hidden_too() {
+        for c in [
+            '\u{34F}',
+            '\u{115F}',
+            '\u{17B4}',
+            '\u{180B}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{E0100}',
+            '\u{200D}',
+        ] {
+            assert!(hidden(c), "{c:?}");
+        }
+        for c in ['a', ' ', '\u{FE0F}', 'ש', '…'] {
+            assert!(!hidden(c), "{c:?}");
+        }
+        assert_eq!(plain("\u{3164}Deploy\u{E0100}"), "Deploy");
     }
 
     #[test]

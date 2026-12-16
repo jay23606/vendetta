@@ -363,6 +363,7 @@ export class Session {
   private connect() {
     if (this.stopped) return;
     this.set({ kind: "connecting" });
+    this.link.connecting();
     let socket: WebSocket;
     try {
       socket = new WebSocket(this.target());
@@ -459,9 +460,10 @@ export class Session {
       const welcomedBefore = this.link.welcomed();
       const heard: Heard | undefined =
         typeof type === "string" && LINK_FRAMES.has(type)
-          ? (JSON.parse(this.link.heard(JSON.stringify({ type, code: frame.code, message: frame.message, token: frame.token, features: { deflate_stream: (frame.features as { deflate_stream?: unknown } | undefined)?.deflate_stream } }))) as Heard)
+          ? (JSON.parse(this.link.heard(JSON.stringify({ type, code: frame.code, id: frame.id, message: frame.message, token: frame.token, features: { deflate_stream: (frame.features as { deflate_stream?: unknown } | undefined)?.deflate_stream } }))) as Heard)
           : undefined;
-      // A busy server is temporary: this connection ends, and the next waits its turn.
+      // A server too busy for this connection: it ends, and the next waits its turn. A busy
+      // refusal of one request passes on, to be asked again.
       if (heard?.busy) return socket.close();
       if (heard?.refused) {
         // A refused device is not.

@@ -3210,10 +3210,10 @@ extension AppModelTests {
         let chats = try XCTUnwrap(launchable(model).first(where: \.isChats))
         XCTAssertTrue(chats.picksPlace)
         let place = try XCTUnwrap(chats.place(nil))
-        XCTAssertEqual(ProjectPlace.chip(place, project: chats.name), "On desk")
-        let offered = chats.places.filter { ProjectPlace.starts($0, chats: true) }.map(\.place)
+        XCTAssertEqual(chats.view(place).chip, "On desk")
+        let offered = chats.places.filter { chats.view($0).starts }.map(\.place)
         XCTAssertEqual(offered, ["desk", "vm", "vm/build"])
-        XCTAssertEqual(ProjectPlace.chip(try XCTUnwrap(chats.place("vm/build")), project: chats.name), "On build on vm")
+        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place("vm/build"))).chip, "On build on vm")
     }
 
     /// Its projects never read, a new chat says why where its place goes, and Try Again reads them.
@@ -3229,7 +3229,7 @@ extension AppModelTests {
         XCTAssertTrue(model.projectsLoaded)
         XCTAssertNil(model.projectsError)
         let chats = try XCTUnwrap(launchable(model).first(where: \.isChats))
-        XCTAssertEqual(ProjectPlace.chip(try XCTUnwrap(chats.place(nil)), project: chats.name), "On desk")
+        XCTAssertEqual(chats.view(try XCTUnwrap(chats.place(nil))).chip, "On desk")
     }
 
     func launchable(_ model: AppModel) -> [ProjectSession] {
@@ -3448,22 +3448,22 @@ extension AppModelTests {
         let projects = launchable(model)
         let shop = try XCTUnwrap(projects.first { $0.name == "shop" })
         let gpu = try XCTUnwrap(shop.place(nil))
-        XCTAssertEqual(ProjectPlace.chip(gpu, project: "shop"), "On gpu-box")
-        XCTAssertEqual(ProjectPlace.note(gpu, project: "shop"), "Clones shop there first")
+        XCTAssertEqual(shop.view(gpu).chip, "On gpu-box")
+        XCTAssertEqual(shop.view(gpu).note, "Clones shop there first")
         let coach = try XCTUnwrap(projects.first { $0.name == "peak-coach" })
         let mini = try XCTUnwrap(coach.place(nil))
-        XCTAssertEqual(ProjectPlace.chip(mini, project: "peak-coach"), "On mac-mini")
-        XCTAssertFalse(ProjectPlace.starts(mini))
-        XCTAssertEqual(ProjectPlace.note(mini, project: "peak-coach"), "Can't start here: forge.example does not answer from mac-mini")
+        XCTAssertEqual(coach.view(mini).chip, "On mac-mini")
+        XCTAssertFalse(coach.view(mini).starts)
+        XCTAssertEqual(coach.view(mini).note, "Can't start here: forge.example does not answer from mac-mini")
         let mac = try XCTUnwrap(shop.place("mac"))
-        XCTAssertEqual(ProjectPlace.chip(mac, project: "shop"), "On mac")
-        XCTAssertEqual(ProjectPlace.note(mac, project: "shop"), "Clones shop there first")
+        XCTAssertEqual(shop.view(mac).chip, "On mac")
+        XCTAssertEqual(shop.view(mac).note, "Clones shop there first")
         let edge = try XCTUnwrap(shop.place("edge"))
-        XCTAssertFalse(ProjectPlace.starts(edge))
-        XCTAssertTrue(ProjectPlace.note(edge, project: "shop").contains("Not linked to the coordinator now"))
+        XCTAssertFalse(shop.view(edge).starts)
+        XCTAssertTrue(shop.view(edge).note.contains("Not linked to the coordinator now"))
         let groups = ProjectPlace.groups(shop.places)
         let sandbox = try XCTUnwrap(groups.sandboxes.first)
-        XCTAssertEqual(ProjectPlace.note(sandbox, project: "shop"), "Makes a sandbox for shop on this host first")
+        XCTAssertEqual(shop.view(sandbox).note, "Makes a sandbox for shop on this host first")
     }
 
     func testHomeListingAndHomeLanesFreezeWhileCoveredWithoutExtraRedraws() async throws {
