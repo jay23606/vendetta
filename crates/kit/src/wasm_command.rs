@@ -100,6 +100,34 @@ impl WebChatEngine {
             &self.chat.state.messages,
         ))
     }
+
+    /// A message's Markdown: its text, or a running turn's responses.
+    #[wasm_bindgen(js_name = commandMarkdown)]
+    pub fn command_markdown(&self, topic: Option<String>, id: &str) -> String {
+        self.chat
+            .find(topic.as_deref(), id)
+            .map(command::markdown_of)
+            .unwrap_or_default()
+    }
+
+    /// What of a message is read aloud: `spoken` (else its speakable text)
+    /// without the agent lines its Markdown shows as rows.
+    #[wasm_bindgen(js_name = commandSpoken)]
+    pub fn command_spoken(
+        &self,
+        topic: Option<String>,
+        id: &str,
+        spoken: Option<String>,
+    ) -> String {
+        // A running turn's response is `id~index`: its turn's Markdown.
+        let own = id.split('~').next().unwrap_or(id);
+        let Some(message) = self.chat.find(topic.as_deref(), own) else {
+            return spoken.unwrap_or_default();
+        };
+        let markdown = command::markdown_of(message);
+        let spoken = spoken.unwrap_or_else(|| self.chat.spoken_text(topic.as_deref(), id, true));
+        command::without_agent_lines(&markdown, &spoken, None)
+    }
 }
 
 /// One command-mode line's state. Calls that act answer with what the app

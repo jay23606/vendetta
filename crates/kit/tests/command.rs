@@ -348,3 +348,17 @@ fn words_and_the_tick() {
         Some(vec![CommandAction::StopReading])
     );
 }
+
+#[test]
+fn slash_lists_read_as_typed() {
+    let cases = common::kit("command");
+    for case in cases["slash_list"].as_array().unwrap() {
+        let list = vendetta_kit::commands::read_list(&case["reply"]);
+        assert_eq!(
+            serde_json::to_value(list).unwrap(),
+            case["list"],
+            "{}",
+            case["why"]
+        );
+    }
+}

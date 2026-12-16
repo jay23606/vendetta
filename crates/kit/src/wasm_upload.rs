@@ -53,8 +53,16 @@ impl WebUpload {
         mime: &str,
         size: f64,
         file_name: Option<String>,
+        now_ms: f64,
     ) -> WebUpload {
-        let (upload, first) = Upload::new(id, kind, mime, size as i64, file_name.as_deref());
+        let (upload, first) = Upload::new(
+            id,
+            kind,
+            mime,
+            size as i64,
+            file_name.as_deref(),
+            now_ms as i64,
+        );
         WebUpload {
             upload,
             first: json(&first),
@@ -69,8 +77,9 @@ impl WebUpload {
         self.upload.received as f64
     }
 
-    pub fn status(&mut self, frame: Option<String>) -> String {
-        json(&self.upload.status(frame.as_deref()))
+    /// Vendetta's answer, none when none came; `now_ms` the app's clock.
+    pub fn status(&mut self, frame: Option<String>, now_ms: f64) -> String {
+        json(&self.upload.status(frame.as_deref(), now_ms as i64))
     }
 
     pub fn piece(&mut self, offset: f64, length: f64, data: &str) -> String {

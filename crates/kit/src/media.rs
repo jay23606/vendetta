@@ -190,6 +190,19 @@ impl Grants {
         }
     }
 
+    /// The blobs whose copy this server, in this lifetime, said was removed.
+    pub fn gone(&mut self, endpoint: &str, epoch: &str) -> Vec<String> {
+        self.scoped(endpoint, epoch);
+        let mut gone: Vec<String> = self
+            .grants
+            .iter()
+            .filter(|(_, grant)| matches!(grant, StreamGrant::Gone { .. }))
+            .map(|(blob, _)| blob.clone())
+            .collect();
+        gone.sort_unstable();
+        gone
+    }
+
     /// Unpaired: nothing granted before is kept.
     pub fn clear(&mut self) {
         self.grants.clear();

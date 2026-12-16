@@ -140,18 +140,17 @@ fn read_command(value: &serde_json::Value) -> Option<SlashCommand> {
     })
 }
 
-/// The `commands` reply; anything that is not an object is not one. An
-/// unreadable entry leaves out only itself; each name once, the first kept.
+/// The `commands` reply; anything that is not an object, or whose
+/// `commands` is not a list, is not one. An unreadable entry leaves out only
+/// itself; each name once, the first kept.
 pub fn read_list(value: &serde_json::Value) -> Option<SlashCommandList> {
     let object = value.as_object()?;
+    let listed = match object.get("commands") {
+        None => &[][..],
+        Some(listed) => listed.as_array()?.as_slice(),
+    };
     let mut commands: Vec<SlashCommand> = Vec::new();
-    for command in object
-        .get("commands")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(read_command)
-    {
+    for command in listed.iter().filter_map(read_command) {
         if !commands.iter().any(|known| known.name == command.name) {
             commands.push(command);
         }

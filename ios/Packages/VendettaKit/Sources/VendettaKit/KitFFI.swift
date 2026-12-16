@@ -1855,6 +1855,11 @@ public protocol KitMediaGrantsProtocol: AnyObject, Sendable {
     
     func dropUrl(blob: String) 
     
+    /**
+     * The blobs gone in the current scope, for views to look up.
+     */
+    func gone(endpoint: String, epoch: String)  -> [String]
+    
     func held(endpoint: String, epoch: String, blob: String, nowMs: Int64)  -> StreamGrant?
     
     func need(endpoint: String, epoch: String, blob: String, renew: Bool, nowMs: Int64)  -> KitMediaNeed
@@ -1935,6 +1940,18 @@ open func dropUrl(blob: String)  {try! rustCall() {
         FfiConverterString.lower(blob),$0
     )
 }
+}
+    
+    /**
+     * The blobs gone in the current scope, for views to look up.
+     */
+open func gone(endpoint: String, epoch: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_kitmediagrants_gone(self.uniffiClonePointer(),
+        FfiConverterString.lower(endpoint),
+        FfiConverterString.lower(epoch),$0
+    )
+})
 }
     
 open func held(endpoint: String, epoch: String, blob: String, nowMs: Int64) -> StreamGrant?  {
@@ -2046,7 +2063,10 @@ public protocol KitUploadProtocol: AnyObject, Sendable {
     
     func resume()  -> UploadStep
     
-    func status(frame: String?)  -> UploadStep
+    /**
+     * Vendetta's answer, none when none came; `now_ms` the app's clock.
+     */
+    func status(frame: String?, nowMs: Int64)  -> UploadStep
     
 }
 /**
@@ -2091,7 +2111,7 @@ open class KitUpload: KitUploadProtocol, @unchecked Sendable {
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
         return try! rustCall { uniffi_vendetta_kit_fn_clone_kitupload(self.pointer, $0) }
     }
-public convenience init(id: String, kind: String, mime: String, size: Int64, fileName: String?) {
+public convenience init(id: String, kind: String, mime: String, size: Int64, fileName: String?, nowMs: Int64) {
     let pointer =
         try! rustCall() {
     uniffi_vendetta_kit_fn_constructor_kitupload_new(
@@ -2099,7 +2119,8 @@ public convenience init(id: String, kind: String, mime: String, size: Int64, fil
         FfiConverterString.lower(kind),
         FfiConverterString.lower(mime),
         FfiConverterInt64.lower(size),
-        FfiConverterOptionString.lower(fileName),$0
+        FfiConverterOptionString.lower(fileName),
+        FfiConverterInt64.lower(nowMs),$0
     )
 }
     self.init(unsafeFromRawPointer: pointer)
@@ -2153,10 +2174,14 @@ open func resume() -> UploadStep  {
 })
 }
     
-open func status(frame: String?) -> UploadStep  {
+    /**
+     * Vendetta's answer, none when none came; `now_ms` the app's clock.
+     */
+open func status(frame: String?, nowMs: Int64) -> UploadStep  {
     return try!  FfiConverterTypeUploadStep_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_kitupload_status(self.uniffiClonePointer(),
-        FfiConverterOptionString.lower(frame),$0
+        FfiConverterOptionString.lower(frame),
+        FfiConverterInt64.lower(nowMs),$0
     )
 })
 }
@@ -14790,6 +14815,13 @@ public func photoEditUndoLimit() -> UInt32  {
     )
 })
 }
+public func photoEditWidthName(width: Double) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_photo_edit_width_name(
+        FfiConverterDouble.lower(width),$0
+    )
+})
+}
 public func photoEditWidths() -> [Double]  {
     return try!  FfiConverterSequenceDouble.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_photo_edit_widths($0
@@ -15995,6 +16027,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_photo_edit_undo_limit() != 11201) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_photo_edit_width_name() != 26695) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_photo_edit_widths() != 35389) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16439,6 +16474,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitmediagrants_drop_url() != 26263) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_method_kitmediagrants_gone() != 25778) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_method_kitmediagrants_held() != 56001) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -16460,7 +16498,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_kitupload_resume() != 32950) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_kitupload_status() != 34196) {
+    if (uniffi_vendetta_kit_checksum_method_kitupload_status() != 14984) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_constructor_chatengine_new() != 48079) {
@@ -16478,7 +16516,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_constructor_kitmediagrants_new() != 18970) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_constructor_kitupload_new() != 4288) {
+    if (uniffi_vendetta_kit_checksum_constructor_kitupload_new() != 2964) {
         return InitializationResult.apiChecksumMismatch
     }
 

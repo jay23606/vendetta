@@ -307,6 +307,12 @@ pub fn photo_edit_color_name(hex: &str) -> String {
     crate::photo_edit::color_name(hex)
 }
 
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditWidthName))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn photo_edit_width_name(width: f64) -> String {
+    crate::photo_edit::width_name(width).to_owned()
+}
+
 #[cfg_attr(feature = "wasm", wasm_bindgen(js_name = photoEditUndoLimit))]
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn photo_edit_undo_limit() -> u32 {

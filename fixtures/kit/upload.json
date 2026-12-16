@@ -43,6 +43,28 @@
     ]},
     {"name": "a status for another size", "size": 10, "turns": [
       [{"received": 0, "size": 11, "chunk": 4}, {"kind": "failed", "message": "Vendetta didn't take the file."}]
+    ]},
+    {"name": "three drops at one offset: each resume asks again, none a stall", "size": 10, "turns": [
+      [{"received": 0, "size": 10, "chunk": 4}, {"kind": "read", "offset": 0, "length": 4}, 0],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 1000],
+      [null, {"kind": "reconnect"}, 2000],
+      ["resume", {"kind": "send", "type": "upload_start"}],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 3000],
+      [null, {"kind": "reconnect"}, 4000],
+      ["resume", {"kind": "send", "type": "upload_start"}],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 5000],
+      [null, {"kind": "reconnect"}, 6000],
+      ["resume", {"kind": "send", "type": "upload_start"}],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 7000],
+      [{"received": 8, "size": 10, "chunk": 4}, {"kind": "read", "offset": 8, "length": 2}, 8000]
+    ]},
+    {"name": "online but silent: no more held for RECONNECT_MS fails it to send again", "size": 10, "turns": [
+      [{"received": 0, "size": 10, "chunk": 4}, {"kind": "read", "offset": 0, "length": 4}, 0],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 1000],
+      [null, {"kind": "reconnect"}, 60000],
+      ["resume", {"kind": "send", "type": "upload_start"}],
+      [{"received": 4, "size": 10, "chunk": 4}, {"kind": "read", "offset": 4, "length": 4}, 61000],
+      [null, {"kind": "failed", "message": "The connection dropped while it uploaded. Send it again to go on from there."}, 121000]
     ]}
   ]
 }

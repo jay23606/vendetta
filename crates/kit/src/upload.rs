@@ -99,8 +99,13 @@ pub struct Upload {
     restarted: bool,
     /// The answer is to the piece that ends the file: a refusal is Vendetta's check.
     last: bool,
+    /// Answers to pieces that brought no more bytes, in a row.
     stalled: u32,
     held: i64,
+    /// The answer awaited is to a piece, not to `upload_start`.
+    chunked: bool,
+    /// When Vendetta last held more than before (ms, the app's clock).
+    progress_ms: i64,
 }
 
 impl Upload {
@@ -111,6 +116,7 @@ impl Upload {
         mime: &str,
         size: i64,
         file_name: Option<&str>,
+        now_ms: i64,
     ) -> (Upload, UploadStep) {
         let mut start =
             json!({"type": "upload_start", "upload": id, "kind": kind, "mime": mime, "size": size});
@@ -126,6 +132,8 @@ impl Upload {
             last: false,
             stalled: 0,
             held: -1,
+            chunked: false,
+            progress_ms: now_ms,
         };
         let step = upload.ask();
         (upload, step)
@@ -144,12 +152,15 @@ impl Upload {
     }
 
     /// Vendetta's answer to what was sent, as the `upload_status` frame's
-    /// JSON; none when none came: offline, dropped, or too slow.
-    pub fn status(&mut self, frame: Option<&str>) -> UploadStep {
-        let Some(frame) = frame else {
-            return UploadStep::Reconnect;
-        };
-        let Ok(status) = serde_json::from_str::<Status>(frame) else {
+    /// JSON; none when none came: offline, dropped, or too slow. `now_ms` is
+    /// the app's clock: `RECONNECT_MS` without Vendetta holding more fails it
+    /// with `DROPPED`, to send again.
+    pub fn status(&mut self, frame: Option<&str>, now_ms: i64) -> UploadStep {
+        let chunked = std::mem::take(&mut self.chunked);
+        let Some(status) = frame.and_then(|f| serde_json::from_str::<Status>(f).ok()) else {
+            if now_ms - self.progress_ms >= i64::from(RECONNECT_MS) {
+                return Self::fail(DROPPED);
+            }
             return UploadStep::Reconnect;
         };
         if let Some(message) = status.message {
@@ -162,6 +173,9 @@ impl Upload {
             self.received = 0;
             return self.ask();
         }
+        if status.received > self.held.max(self.received) {
+            self.progress_ms = now_ms;
+        }
         self.received = status.received.min(self.size);
         if status.complete {
             return UploadStep::Done;
@@ -169,7 +183,7 @@ impl Upload {
         if status.received >= self.size || status.size != self.size {
             return Self::fail(NOT_TAKEN);
         }
-        self.stalled = if status.received == self.held {
+        self.stalled = if chunked && status.received == self.held {
             self.stalled + 1
         } else {
             0
@@ -193,6 +207,7 @@ impl Upload {
     /// The piece `Read` asked for, as base64: it goes.
     pub fn piece(&mut self, offset: i64, length: i64, data: &str) -> UploadStep {
         self.last = offset + length == self.size;
+        self.chunked = true;
         UploadStep::Send {
             frame:
                 json!({"type": "upload_chunk", "upload": self.id, "offset": offset, "data": data})
@@ -203,6 +218,9 @@ impl Upload {
     /// A connection is back: what Vendetta holds may differ, so it asks first.
     pub fn resume(&mut self) -> UploadStep {
         self.last = false;
+        self.chunked = false;
+        self.stalled = 0;
+        self.held = -1;
         self.ask()
     }
 }

@@ -114,7 +114,7 @@ fn grants_last_one_server_lifetime() {
     grants.settle(&scope, "b", &gone);
     assert_eq!(
         grants.need("wss://other", "e2", "b", true, 0),
-        Need::Have(gone)
+        Need::Have(gone.clone())
     );
     grants.settle(
         &scope,
@@ -127,4 +127,10 @@ fn grants_last_one_server_lifetime() {
     grants.settle(&scope, "d", &url);
     grants.drop_url("d");
     assert_eq!(grants.held("wss://other", "e2", "d", 0), None);
+    // Gone in this lifetime only: a late answer from the old one marks nothing,
+    // and a restart forgets it.
+    assert_eq!(grants.gone("wss://other", "e2"), vec!["b".to_owned()]);
+    grants.settle("wss://h\ne1", "x", &gone);
+    assert_eq!(grants.gone("wss://other", "e2"), vec!["b".to_owned()]);
+    assert!(grants.gone("wss://other", "e3").is_empty());
 }

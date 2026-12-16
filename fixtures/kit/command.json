@@ -851,5 +851,15 @@
     "allowing": "Allowing Bash for Lone. Say cancel to stop."
    }
   ]
- }
+ },
+  "slash_list": [
+    {"why": "trimmed, the slash dropped", "reply": {"commands": [{"name": " /rename ", "description": " Rename it "}]}, "list": {"live": false, "commands": [{"name": "rename", "description": "Rename it", "source": "builtin"}]}},
+    {"why": "a name with a space is dropped", "reply": {"commands": [{"name": "two words"}, {"name": "ok"}]}, "list": {"live": false, "commands": [{"name": "ok", "description": "", "source": "builtin"}]}},
+    {"why": "duplicates keep the first", "reply": {"live": true, "commands": [{"name": "a", "description": "first"}, {"name": "/a", "description": "second"}]}, "list": {"live": true, "commands": [{"name": "a", "description": "first", "source": "builtin"}]}},
+    {"why": "sources lowercased, empty or missing is builtin, a hint kept", "reply": {"commands": [{"name": "s", "source": "Skill", "hint": " <topic> "}, {"name": "e", "source": " "}, {"name": "m"}]}, "list": {"live": false, "commands": [{"name": "s", "description": "", "hint": "<topic>", "source": "skill"}, {"name": "e", "description": "", "source": "builtin"}, {"name": "m", "description": "", "source": "builtin"}]}},
+    {"why": "an unreadable entry leaves out only itself", "reply": {"commands": [7, {"name": 3}, {"name": "ok"}]}, "list": {"live": false, "commands": [{"name": "ok", "description": "", "source": "builtin"}]}},
+    {"why": "no commands is an empty list", "reply": {"live": false}, "list": {"live": false, "commands": []}},
+    {"why": "commands that are not a list are no list", "reply": {"commands": "x"}, "list": null},
+    {"why": "a reply that is not an object is no list", "reply": [1, 2], "list": null}
+  ]
 }

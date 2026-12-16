@@ -629,6 +629,11 @@ void uniffi_vendetta_kit_fn_method_kitmediagrants_clear(void*_Nonnull ptr, RustC
 void uniffi_vendetta_kit_fn_method_kitmediagrants_drop_url(void*_Nonnull ptr, RustBuffer blob, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITMEDIAGRANTS_GONE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITMEDIAGRANTS_GONE
+RustBuffer uniffi_vendetta_kit_fn_method_kitmediagrants_gone(void*_Nonnull ptr, RustBuffer endpoint, RustBuffer epoch, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITMEDIAGRANTS_HELD
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITMEDIAGRANTS_HELD
 RustBuffer uniffi_vendetta_kit_fn_method_kitmediagrants_held(void*_Nonnull ptr, RustBuffer endpoint, RustBuffer epoch, RustBuffer blob, int64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -656,7 +661,7 @@ void uniffi_vendetta_kit_fn_free_kitupload(void*_Nonnull ptr, RustCallStatus *_N
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_CONSTRUCTOR_KITUPLOAD_NEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_CONSTRUCTOR_KITUPLOAD_NEW
-void*_Nonnull uniffi_vendetta_kit_fn_constructor_kitupload_new(RustBuffer id, RustBuffer kind, RustBuffer mime, int64_t size, RustBuffer file_name, RustCallStatus *_Nonnull out_status
+void*_Nonnull uniffi_vendetta_kit_fn_constructor_kitupload_new(RustBuffer id, RustBuffer kind, RustBuffer mime, int64_t size, RustBuffer file_name, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITUPLOAD_FIRST
@@ -681,7 +686,7 @@ RustBuffer uniffi_vendetta_kit_fn_method_kitupload_resume(void*_Nonnull ptr, Rus
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITUPLOAD_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_KITUPLOAD_STATUS
-RustBuffer uniffi_vendetta_kit_fn_method_kitupload_status(void*_Nonnull ptr, RustBuffer frame, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_method_kitupload_status(void*_Nonnull ptr, RustBuffer frame, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_AGENT_NEEDS_ATTENTION
@@ -1151,6 +1156,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_photo_edit_rotated(RustBuffer shapes, Rus
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PHOTO_EDIT_UNDO_LIMIT
 uint32_t uniffi_vendetta_kit_fn_func_photo_edit_undo_limit(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PHOTO_EDIT_WIDTH_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PHOTO_EDIT_WIDTH_NAME
+RustBuffer uniffi_vendetta_kit_fn_func_photo_edit_width_name(double width, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PHOTO_EDIT_WIDTHS
@@ -2428,6 +2438,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_photo_edit_undo_limit(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PHOTO_EDIT_WIDTH_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PHOTO_EDIT_WIDTH_NAME
+uint16_t uniffi_vendetta_kit_checksum_func_photo_edit_width_name(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PHOTO_EDIT_WIDTHS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PHOTO_EDIT_WIDTHS
 uint16_t uniffi_vendetta_kit_checksum_func_photo_edit_widths(void
@@ -3313,6 +3329,12 @@ uint16_t uniffi_vendetta_kit_checksum_method_kitmediagrants_clear(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITMEDIAGRANTS_DROP_URL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITMEDIAGRANTS_DROP_URL
 uint16_t uniffi_vendetta_kit_checksum_method_kitmediagrants_drop_url(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITMEDIAGRANTS_GONE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_METHOD_KITMEDIAGRANTS_GONE
+uint16_t uniffi_vendetta_kit_checksum_method_kitmediagrants_gone(void
     
 );
 #endif

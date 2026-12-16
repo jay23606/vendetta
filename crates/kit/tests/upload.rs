@@ -46,16 +46,18 @@ fn matches(step: &UploadStep, want: &Value) -> bool {
 fn an_upload_goes_from_what_vendetta_holds() {
     for course in common::kit("upload")["courses"].as_array().unwrap() {
         let size = course["size"].as_i64().unwrap();
-        let (mut upload, first) = Upload::new("u", "video", "video/mp4", size, Some("a.mp4"));
+        let (mut upload, first) = Upload::new("u", "video", "video/mp4", size, Some("a.mp4"), 0);
         let UploadStep::Send { frame } = &first else {
             panic!()
         };
         assert!(frame.contains("\"file_name\":\"a.mp4\""));
         for turn in course["turns"].as_array().unwrap() {
+            // The app's clock at the answer, in ms.
+            let now = turn.get(2).and_then(Value::as_i64).unwrap_or(0);
             let step = match &turn[0] {
                 Value::String(resume) if resume == "resume" => upload.resume(),
-                Value::Null => upload.status(None),
-                status => upload.status(Some(&status.to_string())),
+                Value::Null => upload.status(None, now),
+                status => upload.status(Some(&status.to_string()), now),
             };
             assert!(
                 matches(&step, &turn[1]),

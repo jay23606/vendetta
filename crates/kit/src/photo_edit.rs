@@ -52,6 +52,17 @@ pub fn color_name(hex: &str) -> String {
         .map_or_else(|| hex.to_owned(), |at| COLOR_NAMES[at].to_owned())
 }
 
+/// A line width's name: the thinnest offered, the thickest, or between.
+pub fn width_name(width: f64) -> &'static str {
+    if width == WIDTHS[0] {
+        "Thin"
+    } else if width == WIDTHS[WIDTHS.len() - 1] {
+        "Thick"
+    } else {
+        "Medium"
+    }
+}
+
 /// How many edits Undo goes back through.
 pub const UNDO_LIMIT: usize = 30;
 
@@ -245,5 +256,7 @@ mod tests {
         assert_eq!(color_name("#FF3B30"), "Red");
         assert_eq!(color_name("#000000"), "Black");
         assert_eq!(color_name("#123456"), "#123456");
+        let names: Vec<&str> = WIDTHS.iter().map(|w| width_name(*w)).collect();
+        assert_eq!(names, ["Thin", "Medium", "Thick"]);
     }
 }

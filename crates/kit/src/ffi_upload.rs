@@ -56,8 +56,9 @@ impl KitUpload {
         mime: String,
         size: i64,
         file_name: Option<String>,
+        now_ms: i64,
     ) -> Arc<KitUpload> {
-        let (upload, first) = Upload::new(&id, &kind, &mime, size, file_name.as_deref());
+        let (upload, first) = Upload::new(&id, &kind, &mime, size, file_name.as_deref(), now_ms);
         Arc::new(KitUpload {
             upload: Mutex::new(upload),
             first,
@@ -74,8 +75,9 @@ impl KitUpload {
         self.with(|u| u.received)
     }
 
-    pub fn status(&self, frame: Option<String>) -> UploadStep {
-        self.with(|u| u.status(frame.as_deref()))
+    /// Vendetta's answer, none when none came; `now_ms` the app's clock.
+    pub fn status(&self, frame: Option<String>, now_ms: i64) -> UploadStep {
+        self.with(|u| u.status(frame.as_deref(), now_ms))
     }
 
     pub fn piece(&self, offset: i64, length: i64, data: String) -> UploadStep {

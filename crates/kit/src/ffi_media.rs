@@ -148,6 +148,11 @@ impl KitMediaGrants {
         self.with(|g| g.drop_url(&blob));
     }
 
+    /// The blobs gone in the current scope, for views to look up.
+    pub fn gone(&self, endpoint: String, epoch: String) -> Vec<String> {
+        self.with(|g| g.gone(&endpoint, &epoch))
+    }
+
     pub fn clear(&self) {
         self.with(media::Grants::clear);
     }
