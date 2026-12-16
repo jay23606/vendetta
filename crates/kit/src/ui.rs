@@ -3,6 +3,10 @@
 //! leaves visible. The worker and messaging diff with it; the apps apply
 //! and filter with it.
 
+pub mod figures;
+pub mod layout;
+pub mod read;
+
 use crate::fold::Matcher;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

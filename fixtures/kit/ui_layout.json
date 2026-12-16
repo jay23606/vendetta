@@ -1,0 +1,36 @@
+[
+  {"why": "children that exist, draw, show at this width, and pass; back buttons never; groups that draw nothing",
+   "wide": false, "filter": {"facets": {"project": ["web"]}, "query": ""},
+   "page": {"rev": 1, "title": "T", "root": "top", "nodes": {
+     "top": {"kind": "stack", "children": ["head", "back", "wide_only", "narrow_only", "odd", "bad_on", "grid", "sec", "titled", "missing", "lanes"]},
+     "head": {"kind": "header", "title": "Agents", "trailing": ["back", "add"]},
+     "back": {"kind": "button", "label": "Back", "back": true, "on": {"page": "home"}},
+     "add": {"kind": "button", "label": "Add", "on": {"navigate": {"new_agent": {}}}},
+     "wide_only": {"kind": "text", "text": "w", "show": "wide"},
+     "narrow_only": {"kind": "text", "text": "n", "show": "narrow"},
+     "odd": {"kind": "hologram", "required": true},
+     "bad_on": {"kind": "button", "label": "Chat", "on": {"navigate": {"chat": {}}}},
+     "grid": {"kind": "grid", "children": ["api"]},
+     "api": {"kind": "row", "title": "api", "facets": {"project": ["api"]}},
+     "sec": {"kind": "section", "title": "S", "children": ["grid"]},
+     "titled": {"kind": "section", "title": "T", "subtitle": "kept", "children": ["grid"]},
+     "lanes": {"kind": "lanes", "children": ["lane"]},
+     "lane": {"kind": "lane", "count": "visible", "children": ["web", "api"], "footer": ["add"]},
+     "web": {"kind": "row", "title": "web", "facets": {"project": ["web"]}},
+     "bar": {"kind": "filter_bar", "facets": []}
+   }},
+   "out": {
+     "hidden": ["api"], "counts": {"lane": 1}, "trees": {},
+     "shown": {
+       "top": {"children": ["head", "narrow_only", "grid", "sec", "titled", "lanes"]},
+       "head": {"trailing": ["add"]},
+       "sec": {"children": ["grid"]},
+       "titled": {"children": ["grid"]},
+       "lanes": {"children": ["lane"]},
+       "lane": {"children": ["web"], "footer": ["add"]}
+     },
+     "blank": ["grid", "sec"],
+     "header": "head", "lanes": "lanes",
+     "needs_update": true
+   }}
+]

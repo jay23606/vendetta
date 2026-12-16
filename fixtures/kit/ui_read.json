@@ -1,0 +1,132 @@
+[
+  {"read": "on", "why": "a page", "in": {"page": "projects"}, "out": {"page": "projects"}},
+  {"read": "on", "why": "an action", "in": {"action": "stop"}, "out": {"action": "stop"}},
+  {"read": "on", "why": "a filter keeps only text values", "in": {"filter": {"project": ["web", 3]}}, "out": {"filter": {"project": ["web"]}}},
+  {"read": "on", "why": "https with a host", "in": {"url": "https://example.com/a?b=1"}, "out": {"url": "https://example.com/a?b=1"}},
+  {"read": "on", "why": "http is never opened", "in": {"url": "http://example.com"}, "out": null},
+  {"read": "on", "why": "no host", "in": {"url": "https:///path"}, "out": null},
+  {"read": "on", "why": "a space", "in": {"url": "https://example.com/a b"}, "out": null},
+  {"read": "on", "why": "copy text", "in": {"copy": "vendetta agent"}, "out": {"copy": "vendetta agent"}},
+  {"read": "on", "why": "empty copy", "in": {"copy": ""}, "out": null},
+  {"read": "on", "why": "a navigate keeps text fields only", "in": {"navigate": {"new_agent": {"project": "web", "n": 3}}}, "out": {"navigate": {"new_agent": {"project": "web"}}}},
+  {"read": "on", "why": "an unknown route", "in": {"navigate": {"elsewhere": {}}}, "out": null},
+  {"read": "on", "why": "two routes", "in": {"navigate": {"home": {}, "tasks": {}}}, "out": null},
+  {"read": "on", "why": "a forward without its draft (iOS)", "in": {"navigate": {"forward": {}}}, "out": null},
+  {"read": "on", "why": "a forward", "in": {"navigate": {"forward": {"draft": "look"}}}, "out": {"navigate": {"forward": {"draft": "look"}}}},
+  {"read": "on", "why": "a chat without its topic (iOS)", "in": {"navigate": {"chat": {}}}, "out": null},
+  {"read": "on", "why": "a terminal without its topic (iOS)", "in": {"navigate": {"terminal": {"topic": ""}}}, "out": null},
+  {"read": "on", "why": "a chat", "in": {"navigate": {"chat": {"topic": "t1"}}}, "out": {"navigate": {"chat": {"topic": "t1"}}}},
+  {"read": "on", "why": "a plugin page without its page (iOS)", "in": {"navigate": {"plugin_page": {"plugin": "resources"}}}, "out": null},
+  {"read": "on", "why": "a page view's fields as text", "in": {"navigate": {"page_view": {"page": "gym-log", "preview": true, "extra": "x"}}}, "out": {"navigate": {"page_view": {"page": "gym-log", "preview": "true"}}}},
+  {"read": "on", "why": "a page view without a page's name", "in": {"navigate": {"page_view": {"page": "../x"}}}, "out": null},
+  {"read": "on", "why": "not an object", "in": "page", "out": null},
+
+  {"read": "status", "why": "trimmed and cut to twelve (iOS)", "in": {"text": "  1234567890abcdef ", "tone": "alarm"}, "out": {"text": "1234567890ab", "tone": "alarm", "dot": true}},
+  {"read": "status", "why": "blank", "in": {"text": "  "}, "out": null},
+  {"read": "status", "why": "no tone, no dot", "in": {"text": "8%"}, "out": {"text": "8%", "dot": false}},
+
+  {"read": "contributions", "why": "by order, then id; unreadable left out", "in": [
+    {"plugin": "b", "id": "z", "slot": "nav", "label": "Z", "on": {"page": "z"}, "order": 2},
+    {"plugin": "a", "id": "y", "slot": "nav", "label": "Y", "on": {"page": "y"}, "badge": -3, "key": "Y", "letter": "y", "home": true,
+     "icon": {"symbol": "grid", "image": "https://evil/x.png"}, "status": {"text": "88%", "tone": "ask"}},
+    {"plugin": "a", "id": "x", "slot": "chat_menu", "label": "X", "on": {"navigate": {"nowhere": {}}}},
+    {"plugin": "a", "id": "w", "slot": "chat_menu", "label": "W", "on": {"action": "go"}, "when": {"live": false}, "inline": true, "badge": 4}
+  ], "out": [
+    {"plugin": "a", "id": "w", "slot": "chat_menu", "label": "W", "icon": {}, "badge": 4, "home": false, "inline": true, "order": 0.0, "live": false, "on": {"action": "go"}},
+    {"plugin": "a", "id": "y", "slot": "nav", "label": "Y", "icon": {"symbol": "grid"}, "badge": 0, "status": {"text": "88%", "tone": "ask", "dot": true}, "letter": "y", "home": true, "inline": false, "order": 0.0, "on": {"page": "y"}},
+    {"plugin": "b", "id": "z", "slot": "nav", "label": "Z", "icon": {}, "badge": 0, "home": false, "inline": false, "order": 2.0, "on": {"page": "z"}}
+  ]},
+
+  {"read": "ask", "why": "an ask without text or a choice still asks (iOS)", "in": {}, "out": {"title": "", "text": "", "cancel": "Cancel", "choices": [], "fields": [], "unknown": false, "message": ""}},
+  {"read": "ask", "why": "not an object", "in": "sure?", "out": null},
+  {"read": "ask", "why": "choices keep their places; one it can't follow goes", "in": {
+    "title": "Stop", "text": "Stop it?", "note": "It can resume.", "cancel": "Keep",
+    "choices": [{"label": "Stop", "style": "destructive", "on": {"action": "stop"}}, {"label": "Away", "on": {"navigate": {"nowhere": {}}}}, {"label": "Later"}]
+  }, "out": {"title": "Stop", "text": "Stop it?", "note": "It can resume.", "cancel": "Keep",
+    "choices": [{"index": 0, "label": "Stop", "style": "destructive", "destructive": true, "on": {"action": "stop"}}, {"index": 2, "label": "Later", "destructive": false}],
+    "fields": [], "unknown": false, "message": "Stop it?\n\nIt can resume."}},
+  {"read": "ask", "why": "field ids are lowercase words of at most 32 (iOS); four at most", "in": {
+    "text": "Name it", "choices": [{"label": "Save", "on": {"action": "save"}}],
+    "fields": [
+      {"id": "name", "label": "Name", "placeholder": "", "value": "ana"},
+      {"id": "field1", "label": "Digits"},
+      {"id": "with-dash", "label": "Dash"},
+      {"id": "notes", "label": "Notes", "kind": "multiline", "value": "a\nb"},
+      {"id": "on", "label": "On", "kind": "toggle", "value": true},
+      {"id": "nolabel", "label": ""},
+      {"id": "fifth_one", "label": "Fifth"},
+      {"id": "sixth", "label": "Sixth"}
+    ]
+  }, "out": {"title": "", "text": "Name it", "cancel": "Cancel",
+    "choices": [{"index": 0, "label": "Save", "destructive": false, "on": {"action": "save"}}],
+    "fields": [
+      {"id": "name", "label": "Name", "toggle": false, "value": false, "multiline": false, "text": "ana", "max": 2000},
+      {"id": "notes", "label": "Notes", "toggle": false, "value": false, "multiline": true, "text": "a\nb", "max": 16384},
+      {"id": "on", "label": "On", "toggle": true, "value": true, "multiline": false, "text": "", "max": 2000},
+      {"id": "fifth_one", "label": "Fifth", "toggle": false, "value": false, "multiline": false, "text": "", "max": 2000}
+    ], "unknown": false, "message": "Name it"}},
+  {"read": "ask", "why": "an unknown field kind offers only Cancel", "in": {
+    "text": "Pick", "choices": [{"label": "Go", "on": {"action": "go"}}], "fields": [{"id": "when", "label": "When", "kind": "date"}]
+  }, "out": {"title": "", "text": "Pick", "cancel": "Cancel", "choices": [], "fields": [], "unknown": true, "message": "Pick\n\nUpdate the app to answer this."}},
+
+  {"read": "ask_context", "why": "one line joined and trimmed, multiline kept, switches", "in": {
+    "ask": {"text": "x", "fields": [{"id": "name", "label": "Name", "value": "start"}, {"id": "notes", "label": "Notes", "kind": "multiline"}, {"id": "on", "label": "On", "kind": "toggle"}, {"id": "keep", "label": "Keep", "value": "kept"}]},
+    "typed": {"name": "  ana\nmaria ", "notes": "a\r\nb\rc"}, "switches": {"on": true}
+  }, "out": {"fields": {"name": "ana maria", "notes": "a\nb\nc", "on": "true", "keep": "kept"}}},
+  {"read": "ask_context", "why": "no fields, no context", "in": {"ask": {"text": "x"}, "typed": {}, "switches": {}}, "out": null},
+
+  {"read": "node_actions", "why": "places kept; icon symbol, pressed, aria, ask", "in": {"actions": [
+    {"label": "Share", "icon": {"symbol": "person"}, "pressed": true, "aria": "Share gate", "on": {"action": "share"}, "ask": {"text": "Share?", "choices": [{"label": "Yes", "on": {"action": "share"}}]}},
+    {"label": "", "on": {"action": "x"}},
+    {"label": "Chat", "on": {"navigate": {"chat": {}}}},
+    {"label": "Open", "icon": "grid", "on": {"page": "p"}}
+  ]}, "out": [
+    {"item": 0, "label": "Share", "on": {"action": "share"}, "icon": {"symbol": "person"}, "pressed": true, "aria": "Share gate",
+     "ask": {"title": "", "text": "Share?", "cancel": "Cancel", "choices": [{"index": 0, "label": "Yes", "destructive": false, "on": {"action": "share"}}], "fields": [], "unknown": false, "message": "Share?"}},
+    {"item": 3, "label": "Open", "on": {"page": "p"}, "icon": {}, "pressed": false}
+  ]},
+
+  {"read": "toggle_row", "why": "its switch, source, and actions", "in": {
+    "kind": "toggle_row", "title": "Dictation", "detail": "", "status": "On", "tone": "ok", "value": true, "on": {"action": "flip"},
+    "busy": true, "confirm_off": "Turn off dictation?", "source": "coordinator", "actions": [{"label": "Test", "on": {"action": "test"}}]
+  }, "out": {"title": "Dictation", "status": "On", "tone": "ok", "value": true, "on": {"action": "flip"}, "locked": false, "busy": true,
+    "confirm_off": "Turn off dictation?", "source": "From coordinator", "actions": [{"item": 0, "label": "Test", "on": {"action": "test"}, "icon": {}, "pressed": false}]}},
+  {"read": "toggle_row", "why": "no on, no switch; the default source says nothing", "in": {"title": "X", "source": "default", "locked": true}, "out": {"title": "X", "value": false, "locked": true, "busy": false, "actions": []}},
+
+  {"read": "segments", "why": "the selected one, and those it can follow; short kept (iOS)", "in": {"options": [
+    {"label": "Changes", "short": "Changes", "count": 3.7, "selected": true},
+    {"label": "Commits", "short": "Log", "on": {"page": "log"}},
+    {"label": "Nowhere"},
+    {"label": "Bad", "count": -1, "on": {"page": "bad"}}
+  ]}, "out": [
+    {"item": 0, "label": "Changes", "short": "Changes", "count": 3, "selected": true, "title": "Changes 3", "narrow_title": "Changes 3"},
+    {"item": 1, "label": "Commits", "short": "Log", "selected": false, "on": {"page": "log"}, "title": "Commits", "narrow_title": "Log"},
+    {"item": 3, "label": "Bad", "selected": false, "on": {"page": "bad"}, "title": "Bad", "narrow_title": "Bad"}
+  ]},
+
+  {"read": "pick_options", "why": "labels needed; spans are objects", "in": {"options": [
+    {"label": "main", "selected": true, "spans": [{"text": "3 ahead"}, "x"]},
+    {"label": "", "on": {"page": "x"}},
+    {"label": "dev", "on": {"page": "dev"}}
+  ]}, "out": [
+    {"item": 0, "label": "main", "spans": [{"text": "3 ahead"}], "selected": true},
+    {"item": 2, "label": "dev", "spans": [], "selected": false, "on": {"page": "dev"}}
+  ]},
+
+  {"read": "meter", "why": "clamped; the percent when it has no figure", "in": {"title": "Swap", "value": 1.7, "style": "compact", "text": ""}, "out": {"title": "Swap", "value": 1.0, "compact": true, "spoken": "Swap, 100%"}},
+  {"read": "meter", "why": "its figure", "in": {"title": "Disk", "value": 0.3, "text": "27 GiB free", "caption": "of 928 GiB", "tone": "ask"}, "out": {"title": "Disk", "value": 0.3, "text": "27 GiB free", "caption": "of 928 GiB", "tone": "ask", "compact": false, "spoken": "Disk, 27 GiB free"}},
+
+  {"read": "sparkline", "why": "negatives kept and clamped (iOS); gaps split runs", "in": {"points": [2, -1, null, 4, "x"], "style": "bars"}, "out": {
+    "points": [2.0, -1.0, null, 4.0, null], "scale": 4.0, "heights": [0.5, 0.0, null, 1.0, null], "runs": [[0, 1], [3]], "bars": true}},
+  {"read": "sparkline", "why": "all zero stays on the floor; max wins", "in": {"points": [0, 0], "max": 10, "title": "CPU"}, "out": {
+    "title": "CPU", "points": [0.0, 0.0], "scale": 10.0, "heights": [0.0, 0.0], "runs": [[0, 1]], "bars": false}},
+
+  {"read": "table", "why": "narrow hides narrow:false; rows fill; only muted dims (iOS)", "in": {"narrow": true, "node": {
+    "title": "Agents", "columns": [{"label": "Agent"}, {"label": "Project", "narrow": false}, {"label": "CPU", "align": "end"}],
+    "rows": [{"cells": ["a", {"text": "web", "faint": true}, {"text": "13%", "mono": true, "tone": "ask"}], "tone": "alarm"}, {"cells": ["b"], "tone": "muted"}],
+    "empty": ""
+  }}, "out": {"title": "Agents", "columns": [{"label": "Agent", "end": false}, {"label": "CPU", "end": true}], "rows": [
+    {"cells": [{"text": "a", "mono": false, "faint": false}, {"text": "13%", "tone": "ask", "mono": true, "faint": false}], "muted": false},
+    {"cells": [{"text": "b", "mono": false, "faint": false}, {"text": "", "mono": false, "faint": false}], "muted": true}
+  ]}}
+]
