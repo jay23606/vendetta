@@ -68,6 +68,7 @@ mod text;
 pub mod tree;
 pub mod ui;
 pub mod upload;
+pub mod voice;
 pub mod waiting;
 pub mod words;
 

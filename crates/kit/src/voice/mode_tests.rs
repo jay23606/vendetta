@@ -1,0 +1,383 @@
+//! Voice mode against the chat engine, with frames as the router sends them.
+use super::*;
+use serde_json::{Value, json};
+
+const TOPIC: &str = "t-master";
+
+/// The chat, voice mode in it, and the app as a test plays it: it does what
+/// each call returns at once, the microphone starting and the tone playing
+/// as soon as asked.
+struct Line {
+    chat: Chat,
+    voice: VoiceMode,
+    seq: u64,
+    next: u64,
+    ts: i64,
+    listening: bool,
+    speaking: Option<String>,
+    spoken_text: Option<String>,
+    sent: Vec<String>,
+    monitoring: bool,
+    /// What `Intercept` answers.
+    handles: bool,
+    /// The words the device heard this turn; none where it recognizes none.
+    words: Option<String>,
+    log: Vec<String>,
+}
+
+impl Line {
+    fn new(options: VoiceOptions) -> Line {
+        let mut line = Line {
+            chat: Chat::new(),
+            voice: VoiceMode::new(Some(TOPIC.into()), options),
+            seq: 1,
+            next: 1000,
+            ts: 1_700_000_000_000,
+            listening: false,
+            speaking: None,
+            spoken_text: None,
+            sent: Vec::new(),
+            monitoring: false,
+            handles: false,
+            words: None,
+            log: Vec::new(),
+        };
+        line.frame(
+            json!({"type": "snapshot", "epoch": "a", "groups": [], "messages": [], "queues": [],
+            "root_read": "0", "list": {"sections": []}, "topics": [topic("idle")]}),
+        );
+        let actions = line.voice.start(&line.chat, line.ts as f64);
+        line.run(actions);
+        line
+    }
+
+    fn frame(&mut self, mut frame: Value) {
+        self.seq += 1;
+        frame["seq"] = self.seq.into();
+        self.chat.apply(&frame);
+        self.chat.take_changes();
+        let actions = self.voice.update(&self.chat);
+        self.run(actions);
+    }
+
+    fn run(&mut self, actions: Vec<VoiceAction>) {
+        for action in actions {
+            self.log.push(format!("{action:?}"));
+            let more = match action {
+                VoiceAction::StartMic { attempt } => {
+                    self.listening = true;
+                    let recognizes = self.words.is_some();
+                    self.voice.mic_started(attempt, true, recognizes)
+                }
+                VoiceAction::CancelMic | VoiceAction::CloseMic => {
+                    self.listening = false;
+                    vec![]
+                }
+                VoiceAction::FinishMic { .. } => {
+                    let note = std::mem::take(&mut self.listening);
+                    let words = self.words.clone();
+                    self.voice.finished(&self.chat, note, words)
+                }
+                VoiceAction::Monitor { on } => {
+                    self.monitoring = on;
+                    vec![]
+                }
+                VoiceAction::StopSpeaker => {
+                    self.speaking = None;
+                    vec![]
+                }
+                VoiceAction::Speak { id, text, .. } => {
+                    self.speaking = Some(id);
+                    self.spoken_text = Some(text);
+                    vec![]
+                }
+                VoiceAction::Tone { attempt } => self.voice.tone_done(attempt),
+                VoiceAction::Transcribe => self.voice.transcribed(Some("stop".into())),
+                VoiceAction::Intercept { .. } => {
+                    let handled = self.handles;
+                    self.voice.intercepted(&self.chat, handled)
+                }
+                VoiceAction::SendVoice | VoiceAction::SendText { .. } => {
+                    let client = format!("c{}", self.sent.len() + 1);
+                    self.sent.push(client.clone());
+                    self.chat.add_outgoing(
+                        &client,
+                        &json!({"topic": TOPIC, "kind": "voice", "ts": self.ts}),
+                    );
+                    self.chat.take_changes();
+                    let ts = self.ts as f64;
+                    self.voice.posted(&self.chat, Some(client), ts)
+                }
+                VoiceAction::ListenMuted => self.voice.listen_muted(),
+                _ => vec![],
+            };
+            self.run(more);
+        }
+    }
+
+    /// The owner speaks, then pauses.
+    fn say(&mut self, seconds: f64) {
+        let actions = self.voice.heard();
+        self.run(actions);
+        let actions = self.voice.input_ended(seconds);
+        self.run(actions);
+    }
+
+    /// The last word of the reading was heard.
+    fn heard_all(&mut self) {
+        self.speaking = None;
+        let actions = self.voice.spoke(&self.chat);
+        self.run(actions);
+    }
+
+    fn stamp(&mut self) -> (String, i64) {
+        self.next += 1;
+        self.ts += 1000;
+        (self.next.to_string(), self.ts)
+    }
+
+    fn agent(&mut self, state: &str) {
+        self.frame(json!({"type": "topic", "topic": topic(state)}));
+    }
+
+    /// The server's copy of the last note, accepted.
+    fn echo(&mut self) {
+        let (id, ts) = self.stamp();
+        let client = self.sent.last().unwrap().clone();
+        self.frame(json!({"type": "message", "message": {"id": id, "topic": TOPIC, "from": "owner", "ts": ts,
+            "kind": "voice", "format": "plain", "text": "", "client_id": client, "delivery": "accepted"}}));
+    }
+
+    fn reply(&mut self, text: &str) -> String {
+        let (id, ts) = self.stamp();
+        self.frame(json!({"type": "message", "message": {"id": id, "topic": TOPIC, "from": "agent", "ts": ts,
+            "kind": "text", "format": "markdown", "text": text}}));
+        id
+    }
+
+    fn phase(&self) -> VoicePhase {
+        self.voice.phase()
+    }
+
+    fn read(&self) -> Vec<String> {
+        self.voice.view().read
+    }
+}
+
+fn topic(state: &str) -> Value {
+    json!({"id": TOPIC, "title": "Master", "state": state, "created_ms": 1, "master": true, "read": "0",
+        "ephemeral": false, "group": "g1", "kept": false, "manager": false, "muted": false, "reload_pending": false})
+}
+
+#[test]
+fn reads_a_reply_after_the_agent_ran_and_listens_again() {
+    let mut line = Line::new(VoiceOptions::default());
+    assert!(line.listening);
+    line.say(3.0);
+    assert_eq!(line.sent.len(), 1);
+    assert_eq!(line.phase(), VoicePhase::Waiting);
+    line.echo();
+    line.agent("running");
+    let id = line.reply("Two agents need you.");
+    assert_eq!(line.read(), vec![id.clone()]);
+    assert_eq!(line.speaking.as_deref(), Some(id.as_str()));
+    assert!(!line.listening, "the microphone stops while it reads");
+    line.agent("idle");
+    line.heard_all();
+    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert!(line.listening);
+}
+
+#[test]
+fn a_reply_after_the_agent_went_quiet_is_read_before_the_owner_speaks() {
+    let mut line = Line::new(VoiceOptions::default());
+    line.say(3.0);
+    line.echo();
+    line.agent("running");
+    line.agent("idle");
+    assert_eq!(line.phase(), VoicePhase::Listening);
+    let id = line.reply("Done.");
+    assert_eq!(line.read(), vec![id]);
+    assert!(!line.listening);
+}
+
+#[test]
+fn a_manager_whose_team_works_has_ended_its_turn() {
+    let mut line = Line::new(VoiceOptions::default());
+    line.say(3.0);
+    line.echo();
+    line.agent("running");
+    line.agent("team_working");
+    assert_eq!(line.phase(), VoicePhase::Listening);
+}
+
+#[test]
+fn an_edited_reply_is_read_once() {
+    let mut line = Line::new(VoiceOptions::default());
+    line.say(3.0);
+    line.echo();
+    let id = line.reply("Deploy waits.");
+    line.frame(
+        json!({"type": "edit", "message": {"id": id, "topic": TOPIC, "from": "agent", "ts": line.ts,
+        "kind": "text", "format": "markdown", "text": "Deploy waits on approval.", "rev": 2}}),
+    );
+    line.heard_all();
+    assert_eq!(line.read(), vec![id]);
+}
+
+#[test]
+fn a_refused_note_is_said_and_the_line_listens_again() {
+    let mut line = Line::new(VoiceOptions::default());
+    line.say(3.0);
+    line.echo();
+    let id = line.next.to_string();
+    line.frame(json!({"type": "outcome", "topic": TOPIC, "id": id, "outcome": "rejected", "reason": "Transcribing failed."}));
+    assert_eq!(line.spoken_text.as_deref(), Some(REFUSED_NOTICE));
+    line.heard_all();
+    assert!(line.listening);
+}
+
+#[test]
+fn approval_and_questions_take_the_screen() {
+    let mut line = Line::new(VoiceOptions::default());
+    line.say(3.0);
+    line.echo();
+    line.agent("approval");
+    assert_eq!(line.phase(), VoicePhase::NeedsScreen);
+    assert_eq!(line.spoken_text.as_deref(), Some(APPROVAL_NOTICE));
+    line.agent("running");
+    assert_eq!(line.phase(), VoicePhase::Waiting);
+}
+
+#[test]
+fn a_short_word_handled_here_is_never_sent() {
+    let mut line = Line::new(VoiceOptions {
+        intercept: true,
+        ..Default::default()
+    });
+    line.words = Some("mute".into());
+    line.handles = true;
+    line.say(1.0);
+    assert!(line.sent.is_empty());
+    assert_eq!(line.phase(), VoicePhase::Listening);
+    // Longer than a word: it goes.
+    line.say(8.0);
+    assert_eq!(line.sent.len(), 1);
+}
+
+#[test]
+fn where_the_device_hears_no_words_vendetta_transcribes_and_it_goes_as_text() {
+    let mut line = Line::new(VoiceOptions {
+        intercept: true,
+        transcribe: true,
+        ..Default::default()
+    });
+    line.say(1.0);
+    assert!(line.log.iter().any(|a| a == "Transcribe"));
+    assert!(line.log.iter().any(|a| a.starts_with("SendText")));
+}
+
+#[test]
+fn muted_the_line_reads_nothing_and_reads_what_waited_on_unmute() {
+    let mut line = Line::new(VoiceOptions {
+        continuous: true,
+        ..Default::default()
+    });
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    assert!(!line.listening);
+    let id = line.reply("Build is green.");
+    assert_eq!(line.voice.view().waiting, 1);
+    assert!(line.read().is_empty());
+    let actions = line.voice.set_muted(&line.chat, false);
+    line.run(actions);
+    assert_eq!(line.read(), vec![id]);
+}
+
+#[test]
+fn muted_the_device_still_hears_unmute() {
+    let mut line = Line::new(VoiceOptions {
+        listen_muted: true,
+        ..Default::default()
+    });
+    line.words = Some("unmute".into());
+    let actions = line.voice.set_muted(&line.chat, true);
+    line.run(actions);
+    assert!(line.listening);
+    let actions = line.voice.input_ended(1.0);
+    line.run(actions);
+    assert!(
+        line.log
+            .iter()
+            .any(|a| a.contains("HeardWhileMuted") && a.contains("unmute"))
+    );
+    assert!(line.listening, "it listens on while muted");
+    assert!(line.sent.is_empty());
+}
+
+#[test]
+fn an_open_line_reads_what_nobody_asked_for_after_a_tone() {
+    let mut line = Line::new(VoiceOptions {
+        continuous: true,
+        earcon: true,
+        barge_in: true,
+        ..Default::default()
+    });
+    let id = line.reply("Deploy finished.");
+    assert_eq!(line.read(), vec![id]);
+    assert!(line.log.iter().any(|a| a.starts_with("Tone")));
+    assert!(line.monitoring);
+    // The owner speaks over it: it stops and their turn goes on.
+    let actions = line.voice.barged_in();
+    line.run(actions);
+    assert_eq!(line.phase(), VoicePhase::Listening);
+    assert!(line.speaking.is_none());
+}
+
+#[test]
+fn an_agent_that_needs_the_owner_cuts_in_and_the_reply_is_read_again() {
+    let mut line = Line::new(VoiceOptions {
+        continuous: true,
+        ..Default::default()
+    });
+    let id = line.reply("A long reply.");
+    let actions = line
+        .voice
+        .announce(&line.chat, "need".into(), "Deploy needs you.".into());
+    line.run(actions);
+    assert_eq!(line.speaking.as_deref(), Some("need"));
+    line.heard_all();
+    assert_eq!(line.read(), vec![id.clone(), "need".into(), id]);
+}
+
+#[test]
+fn a_reply_the_owner_talks_over_stays_on_screen() {
+    let mut line = Line::new(VoiceOptions::default());
+    line.say(3.0);
+    line.echo();
+    line.agent("running");
+    line.agent("idle");
+    let actions = line.voice.heard();
+    line.run(actions);
+    line.reply("Done.");
+    assert!(line.read().is_empty());
+    assert_eq!(line.voice.view().waiting, 0);
+}
+
+#[test]
+fn a_microphone_that_will_not_start_pauses_and_says_so() {
+    let mut voice = VoiceMode::new(Some(TOPIC.into()), VoiceOptions::default());
+    let chat = Chat::new();
+    let actions = voice.start(&chat, 0.0);
+    let VoiceAction::StartMic { attempt } = actions
+        .iter()
+        .find(|a| matches!(a, VoiceAction::StartMic { .. }))
+        .unwrap()
+        .clone()
+    else {
+        unreachable!()
+    };
+    let actions = voice.mic_started(attempt, false, false);
+    assert!(actions.contains(&VoiceAction::MicFailed));
+    assert_eq!(voice.phase(), VoicePhase::Paused);
+}

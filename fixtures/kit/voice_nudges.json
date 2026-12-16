@@ -1,0 +1,743 @@
+{
+ "note": "The elevenlabs-websocket transport's nudges: at each tick, the nonce sent or none. Times in seconds.",
+ "cases": [
+  {
+   "name": "sends once both sides were quiet for half a second",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.3,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    },
+    {
+     "at": 0.6,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    }
+   ]
+  },
+  {
+   "name": "ignores unknown events, a malformed nonce and a repeated one",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "other"
+     }
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "XYZ"
+     }
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    },
+    {
+     "at": 1.0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1,
+     "held": 0
+    }
+   ]
+  },
+  {
+   "name": "holds while the voice plays or the owner speaks",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": true,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.6,
+     "tick": {
+      "playing": false,
+      "hearing": true,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.7,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1.1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1.2,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "holds while a turn is thinking",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": true,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": true,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1.1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1.6,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "holds until the owner's turn starts being answered",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "owner": "What's up?"
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1.5,
+     "playing": true
+    },
+    {
+     "at": 1.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 2,
+     "playing": false
+    },
+    {
+     "at": 2,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 2.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "holds after the owner's turn for at most the answer wait",
+   "steps": [
+    {
+     "at": 0,
+     "owner": "Hello"
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 5.9,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 6,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "a continuation goes as soon as the piece before it ends",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "continue": true
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "a held nonce marked again becomes a continuation",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": true,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.1,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "continue": true
+     }
+    },
+    {
+     "at": 0.2,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "stops waiting for an answer the provider says will not come",
+   "steps": [
+    {
+     "at": 0,
+     "owner": "Hi"
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1,
+     "event": {
+      "kind": "unanswered"
+     }
+    },
+    {
+     "at": 1.1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "a nudge's own transcript is not a turn",
+   "steps": [
+    {
+     "at": 0,
+     "owner": "⟦vt fedcba9876543210fedcba9876543210⟧",
+     "forwarded": false
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "name": "the next nudge waits for the last one's answer",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "fedcba9876543210fedcba9876543210"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    },
+    {
+     "at": 1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 1.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 2,
+     "playing": true
+    },
+    {
+     "at": 2,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 3,
+     "playing": false
+    },
+    {
+     "at": 3,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 3.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "fedcba9876543210fedcba9876543210"
+    }
+   ]
+  },
+  {
+   "name": "the next nudge goes after a while when an answer never plays",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "fedcba9876543210fedcba9876543210"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 0.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    },
+    {
+     "at": 6,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 6.5,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "fedcba9876543210fedcba9876543210"
+    }
+   ]
+  },
+  {
+   "name": "a nudge older than 30 s goes",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": true,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 30.5,
+     "tick": {
+      "playing": true,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": null
+    },
+    {
+     "at": 30.5,
+     "held": 0
+    }
+   ]
+  },
+  {
+   "name": "nothing goes before the transport is ready",
+   "steps": [
+    {
+     "at": 0,
+     "event": {
+      "kind": "nudge",
+      "nonce": "0123456789abcdef0123456789abcdef"
+     }
+    },
+    {
+     "at": 0,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": false
+     },
+     "send": null
+    },
+    {
+     "at": 1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": false
+     },
+     "send": null
+    },
+    {
+     "at": 1.1,
+     "tick": {
+      "playing": false,
+      "hearing": false,
+      "thinking": false,
+      "ready": true
+     },
+     "send": "0123456789abcdef0123456789abcdef"
+    }
+   ]
+  }
+ ]
+}
