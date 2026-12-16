@@ -619,6 +619,7 @@ impl Server {
                     let Ok(writer) = far.try_clone() else { return };
                     let peer = Peer {
                         pid: std::process::id(),
+                        start: vendetta_protocol::process::process_start(std::process::id()),
                         relayed: None,
                         supervision,
                         reporter: true,
@@ -1099,6 +1100,7 @@ fn serve_as(
     let reader = BufReader::new(stream);
     let peer = Peer {
         pid: peer_pid,
+        start: vendetta_protocol::process::process_start(peer_pid),
         relayed: None,
         supervision: supervision.clone(),
         #[cfg(test)]
@@ -1113,6 +1115,10 @@ fn serve_as(
 #[derive(Clone)]
 struct Peer {
     pid: u32,
+    /// The peer process's start, read once as it connected: whether it is a
+    /// supervised plugin is looked up by both on every privileged call, so a
+    /// recycled pid is never trusted, with no `/proc` read per call.
+    start: String,
     relayed: Option<vendetta_plugins::Supervised>,
     supervision: Supervision,
     /// The sandbox's reporter, in this worker's process: only a test runs one here.
@@ -1124,7 +1130,7 @@ impl Peer {
     fn supervised(&self) -> Option<vendetta_plugins::Supervised> {
         match &self.relayed {
             Some(relayed) => Some(relayed.clone()),
-            None => self.supervision.supervised(self.pid),
+            None => self.supervision.supervised_as(self.pid, &self.start),
         }
     }
 
@@ -1136,7 +1142,7 @@ impl Peer {
     fn harness_plugin(&self) -> Option<(String, String)> {
         match self.relayed {
             Some(_) => None,
-            None => self.supervision.harness_plugin(self.pid),
+            None => self.supervision.harness_plugin_as(self.pid, &self.start),
         }
     }
 
@@ -1251,6 +1257,7 @@ fn serve_connection(
         };
         let relayed = Peer {
             pid: std::process::id(),
+            start: String::new(),
             relayed: Some((name.clone(), manifest)),
             supervision: supervision.clone(),
             #[cfg(test)]
@@ -1320,6 +1327,12 @@ fn serve_connection(
     };
     let mut subscription: Option<(u64, JoinHandle<()>, Arc<Written>)> = None;
     let connection = CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+    // Who asks, for the load log: its plugin's name, else its program's.
+    let caller = super::load::name(&peer.plugin().unwrap_or_else(|| {
+        std::fs::read_to_string(format!("/proc/{}/comm", peer.pid))
+            .map(|comm| comm.trim().to_owned())
+            .unwrap_or_default()
+    }));
     let mut proxy_reported = false;
     let mut git_reported = false;
     let mut shares_reported = false;
@@ -1358,6 +1371,10 @@ fn serve_connection(
             } else {
                 (method, params, None)
             };
+            super::load::count(super::load::Count::Served(
+                super::load::name(&method),
+                caller,
+            ));
             // A state-changing command under a request ID asked before is
             // answered with its first result, and runs nothing.
             let mut params = params;
