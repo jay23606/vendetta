@@ -97,6 +97,10 @@ if [ "$mode" = "start" ]; then
         [ -f "$asc_key_file" ] && [ -f "$asc_key_json" ] || { echo "FAIL [testflight]: asc_key_file or asc_key_json missing"; echo "tf-done 1"; exit 1; }
     fi
     echo "start $(date +%T) $commit (diff from $last)"
+    for c in "$last" "$commit"; do
+        git -C "$repo" rev-parse -q --verify "$c^{commit}" >/dev/null \
+            || { echo "FAIL [testflight]: $c is not a commit in $repo"; echo "tf-done 1"; exit 1; }
+    done
     if git -C "$repo" diff --quiet "$last" "$commit" -- ios/; then
         echo "no ios/ change: skipped"
         echo "tf-done 0"
@@ -185,9 +189,17 @@ SIGNING_DIR="$signing_dir" bash "$scripts_dir/ios/scripts/sign-ipa.sh" "$ipa" "$
     > "$stage_dir/sign-$build_num.log" 2>&1 || { tail -5 "$stage_dir/sign-$build_num.log"; echo "FAIL [testflight]: signing failed"; finish 1; }
 echo "$(date +%T) signed"
 
-with_asc timeout 1800 python3 -I "$scripts_dir/ios/scripts/testflight-upload.py" "$stage_dir/appstore-$build_num.ipa" \
-    > "$stage_dir/upload-$build_num.log" 2>&1 || { tail -5 "$stage_dir/upload-$build_num.log"; echo "FAIL [testflight]: upload failed"; finish 1; }
-echo "$(date +%T) uploaded"
+up=0
+with_asc timeout 4200 python3 -I "$scripts_dir/ios/scripts/testflight-upload.py" "$stage_dir/appstore-$build_num.ipa" \
+    > "$stage_dir/upload-$build_num.log" 2>&1 || up=$?
+if [ "$up" = 3 ]; then
+    tail -2 "$stage_dir/upload-$build_num.log"
+    echo "$(date +%T) uploaded; Apple is still processing build $build_num"
+elif [ "$up" != 0 ]; then
+    tail -5 "$stage_dir/upload-$build_num.log"; echo "FAIL [testflight]: upload failed"; finish 1
+else
+    echo "$(date +%T) uploaded"
+fi
 
 s="PROCESSING"
 for _ in $(seq 1 120); do
@@ -201,4 +213,6 @@ print(d[0]["attributes"]["processingState"] if d else "absent")
     sleep 15
 done
 echo "$(date +%T) build $build_num: $s"
-[ "$s" = "VALID" ] && finish 0 || finish 1
+[ "$s" = "VALID" ] && finish 0
+[ "$s" = "PROCESSING" ] && echo "FAIL [testflight]: build $build_num still processing"
+finish 1
