@@ -122,12 +122,10 @@ extension AppModel {
     }
 
     /// What `canvas_color` names for a project as a list shows it: its own
-    /// name, or for one another person shares (`group` its group here) its
-    /// name and their person, nil until the share says who.
+    /// name, or nil for one another person shares.
     func colorTarget(_ project: String, group: String?) -> (project: String, person: String?)? {
-        guard let group = group.flatMap({ listing.groups[$0] }), group.sharedBy != nil else { return (project, nil) }
-        guard let share = shares?.received(group: group.id) else { return nil }
-        return (share.project, share.person)
+        guard group.flatMap({ listing.groups[$0] })?.sharedBy == nil else { return nil }
+        return (project, nil)
     }
 
     /// A manager's own colour, the same on every device: from its chat id,

@@ -23,14 +23,7 @@ pub const ROLES: [(&str, &str); 6] = [
     ("draws_pictures", "draws your conversations' pictures"),
 ];
 /// The apps' slots it may add to (docs/dev/plugin-ui.md, "Slots").
-const SLOTS: [&str; 6] = [
-    "nav",
-    "chat_menu",
-    "settings",
-    "connections",
-    "new_project",
-    "people",
-];
+const SLOTS: [&str; 5] = ["nav", "chat_menu", "connections", "new_project", "people"];
 /// Table keys the core reads: a manifest's `config` never sets them.
 use vendetta_protocol::shared_keys::PLUGIN_CORE_KEYS as RESERVED;
 

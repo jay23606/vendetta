@@ -1,17 +1,17 @@
 //! Plugins installed where they are enabled (docs/plugins.md, "Installing
 //! where enabled"): a plugin this worker's config turns on (`enabled = true`,
 //! its own or shared) and it lacks is fetched at its `source` and `commit` and
-//! read, building nothing. It installs once the owner's confirmation covers
-//! it: the coordinator's `installs` (one confirmation for every worker), or
-//! Install on this worker's Plugins page. Until then it waits there ("Waiting
-//! for you"). One it can't install says why until the config changes or the
-//! owner presses Retry. Turning one off never removes it.
+//! read, building nothing. It installs once the owner's confirmation in the
+//! coordinator's `installs` covers it (one confirmation for every worker);
+//! until then it waits, and `vendetta plugin install` installs it here. One
+//! it can't install says why until the config changes. Turning one off never
+//! removes it.
 
 use super::{Reviewed, first_party, index, source::Source};
 use anyhow::{Context, Result, ensure};
 use std::{path::PathBuf, sync::Mutex};
 use vendetta_protocol::rpc::coordinator::{
-    FleetInstall, FleetInstalls, InstallState, InstalledPlugin, PluginsState, WantedPlugin,
+    FleetInstalls, InstallState, InstalledPlugin, PluginsState, WantedPlugin,
 };
 
 /// Built with Vendetta, at the core's commit.
@@ -50,8 +50,6 @@ struct Tracked {
     /// What it would install, once read.
     commit: String,
     asks: Vec<String>,
-    /// The owner pressed Install on this worker's page.
-    confirmed_here: bool,
 }
 
 vendetta_instance::instance_local! {
@@ -357,9 +355,21 @@ fn seen() -> Seen {
     Seen { modified, listed }
 }
 
+/// Runs [`tick`] every couple of seconds.
+pub fn start() {
+    let _ = vendetta_instance::Builder::new()
+        .name("plugin installs".into())
+        .spawn(|| {
+            loop {
+                tick();
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        });
+}
+
 /// The worker's periodic pass: [`reconcile`], unless nothing it reads
 /// changed since the last (what else changes it calls `reconcile` itself).
-pub fn tick() {
+fn tick() {
     let now = seen();
     let mut last = SEEN.lock().unwrap();
     if last.as_ref() == Some(&now) {
@@ -411,14 +421,13 @@ pub fn reconcile() {
                     phase: Phase::Reading,
                     commit: String::new(),
                     asks: Vec::new(),
-                    confirmed_here: false,
                 });
                 to_read.push(want.clone());
             }
         }
         for tracked in tracked.iter_mut() {
             if matches!(tracked.phase, Phase::Ready(_))
-                && (tracked.confirmed_here || covered(fleet.as_ref(), tracked))
+                && covered(fleet.as_ref(), tracked)
                 && let Phase::Ready(prepared) =
                     std::mem::replace(&mut tracked.phase, Phase::Installing)
             {
@@ -559,103 +568,11 @@ pub fn reconcile_soon() {
         .spawn(reconcile);
 }
 
-/// The fleet's installs that the Plugins page shows: those waiting for the
-/// owner, or confirmed and not yet everywhere.
-pub fn fleet() -> Vec<FleetInstall> {
-    fleet_copy()
-        .as_ref()
-        .map(|fleet| {
-            fleet
-                .entries
-                .iter()
-                .filter(|entry| entry.workers.iter().any(|worker| !worker.state.settled()))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// Leaving the coordinator: its copy goes, file and all.
 pub fn forget() {
     let _ = std::fs::remove_file(fleet_path());
     *FLEET.lock().unwrap() = Some(None);
     reconcile();
-}
-
-/// One plugin this worker waits to install, as the Plugins page shows it.
-pub struct WantView {
-    pub name: String,
-    pub source: String,
-    pub commit: String,
-    pub asks: Vec<String>,
-    /// `reading`, `ready`, `installing`, or `failed`.
-    pub state: &'static str,
-    pub error: Option<String>,
-}
-
-pub fn views() -> Vec<WantView> {
-    TRACKED
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|tracked| {
-            let (state, error) = match &tracked.phase {
-                Phase::Reading => ("reading", None),
-                Phase::Ready(_) => ("ready", None),
-                Phase::Installing => ("installing", None),
-                Phase::Failed(reason) => ("failed", Some(reason.clone())),
-            };
-            WantView {
-                name: tracked.want.name.clone(),
-                source: tracked.want.source.clone(),
-                commit: tracked.commit.clone(),
-                asks: tracked.asks.clone(),
-                state,
-                error,
-            }
-        })
-        .collect()
-}
-
-/// The owner pressed Install on this worker's page, for `commit` as shown.
-pub fn confirm_here(name: &str, commit: &str) -> Result<()> {
-    {
-        let mut tracked = TRACKED.lock().unwrap();
-        let entry = tracked
-            .iter_mut()
-            .find(|tracked| tracked.want.name == name)
-            .with_context(|| format!("{name} no longer waits: look again"))?;
-        ensure!(
-            matches!(entry.phase, Phase::Ready(_)),
-            "{name} is not ready to install"
-        );
-        ensure!(
-            entry.commit == commit,
-            "It changed since you saw it: look again"
-        );
-        entry.confirmed_here = true;
-    }
-    reconcile();
-    Ok(())
-}
-
-/// The owner pressed Retry on one that failed: it is read again.
-pub fn retry(name: &str) -> Result<()> {
-    let want = {
-        let mut tracked = TRACKED.lock().unwrap();
-        let entry = tracked
-            .iter_mut()
-            .find(|tracked| tracked.want.name == name)
-            .with_context(|| format!("{name} no longer waits: look again"))?;
-        ensure!(
-            matches!(entry.phase, Phase::Failed(_)),
-            "{name} has not failed"
-        );
-        entry.phase = Phase::Reading;
-        entry.want.clone()
-    };
-    start_read(want);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -811,6 +728,7 @@ mod tests {
 
     #[test]
     fn only_a_confirmed_entry_of_the_same_commit_and_asks_covers_one() {
+        use vendetta_protocol::rpc::coordinator::FleetInstall;
         let tracked = Tracked {
             want: Want {
                 name: "notes".into(),
@@ -820,7 +738,6 @@ mod tests {
             phase: Phase::Reading,
             commit: "c1".into(),
             asks: vec!["Runs `./notes` as you".into()],
-            confirmed_here: false,
         };
         let entry = |confirmed: bool, commit: &str, asks: &[&str]| FleetInstall {
             id: 1,

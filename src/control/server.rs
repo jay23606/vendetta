@@ -1491,41 +1491,6 @@ fn serve_connection(
                 "ui_page" => (|| -> Result<Value> {
                     let args: vendetta_protocol::rpc::ui::UiPage = serde_json::from_value(params)?;
                     let (plugin, page) = (args.plugin.as_str(), args.page.as_str());
-                    // The Secrets page: whom `secret_audit` serves alone.
-                    if plugin == vendetta_plugins::ui::WORKER
-                        && page == vendetta_secrets::page::PAGE
-                    {
-                        let who = secrets_caller(&mut control, &peer, reporter)
-                            .map_err(|why| anyhow::anyhow!("owner_only: {why}"))?;
-                        vendetta_secrets::page::may_read(vendetta_people::secrets::worker(), &who)?;
-                    }
-                    // The MCP gateway's: the owner's, built now.
-                    if plugin == vendetta_plugins::ui::WORKER && crate::tools::page::ours(page) {
-                        vendetta_people::people::admin::require_admin("ui_page")?;
-                        control.require_owner("ui_page")?;
-                        crate::tools::page::opened(page);
-                        if crate::worker::own_ui::republish()? {
-                            hub.lock().unwrap().publish(&Event::Ui {
-                                plugin: vendetta_plugins::ui::WORKER.to_owned(),
-                            });
-                        }
-                    }
-                    // Plugins: the owner's, its index read again once old.
-                    if plugin == vendetta_plugins::ui::WORKER
-                        && page == crate::plugins::install::page::PAGE
-                    {
-                        vendetta_people::people::admin::require_admin("ui_page")?;
-                        control.require_owner("ui_page")?;
-                        crate::plugins::install::page::opened();
-                    }
-                    // Workflows: the owner's, its index read again once old.
-                    if plugin == vendetta_plugins::ui::WORKER
-                        && page == vendetta_projects::workflows::page::PAGE
-                    {
-                        vendetta_people::people::admin::require_admin("ui_page")?;
-                        control.require_owner("ui_page")?;
-                        vendetta_projects::workflows::page::opened();
-                    }
                     // A page built again on each whole read: ask, and wait for
                     // the plugin to set it once more.
                     if args.since.is_none()
@@ -1551,106 +1516,6 @@ fn serve_connection(
                     let asked: vendetta_protocol::rpc::ui::UiCall = serde_json::from_value(params)?;
                     let params = serde_json::to_value(&asked)?;
                     let caller = control.call("caller_identity", json!({}))?;
-                    // The worker's own nodes: it answers them itself.
-                    if asked.plugin == vendetta_plugins::ui::WORKER {
-                        // The MCP gateway's pages are the owner's alone: refused
-                        // before anything of the page is looked up.
-                        if asked.page.as_deref().is_some_and(crate::tools::page::ours) {
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner("ui_call")?;
-                        }
-                        let (page, action, args) = vendetta_plugins::ui::worker_action(&params)?;
-                        // The coordinator's own app changes the shared layer: a
-                        // flip goes back for its coordinator to apply, never here.
-                        if peer.plugin().as_deref()
-                            == Some(vendetta_base::settings::edit::COORDINATOR_APP)
-                            && let Some(answer) = vendetta_base::settings::edit::for_coordinator(
-                                &page, &action, &args,
-                            )
-                        {
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner_decision("ui_call")?;
-                            return Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Passed(
-                                answer?,
-                            ))?);
-                        }
-                        let answer = if page == vendetta_secrets::page::PAGE
-                            && [
-                                vendetta_base::settings::edit::OVERRIDE_HERE,
-                                vendetta_base::settings::edit::RESET_TO_SHARED,
-                            ]
-                            .contains(&action.as_str())
-                        {
-                            // Override here and Reset to shared on a chat
-                            // plugin's `secret_approvals`: the owner's.
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner_decision("ui_call")?;
-                            let done = vendetta_base::settings::edit::act(
-                                &action,
-                                &args,
-                                &vendetta_people::secrets::config_path(),
-                            )
-                            .unwrap_or_else(|| anyhow::bail!("ui_unknown: no action {action}"))?;
-                            vendetta_secrets::page::refresh(vendetta_people::secrets::worker());
-                            done
-                        } else if page == vendetta_secrets::page::PAGE {
-                            // As the caller the secret_* methods find, never the worker.
-                            let who = secrets_caller(&mut control, &peer, reporter)
-                                .map_err(|why| anyhow::anyhow!("owner_only: {why}"))?;
-                            let secrets = vendetta_people::secrets::worker();
-                            let status = vendetta_secrets::page::cached_status();
-                            let answer = vendetta_secrets::page::act(
-                                secrets,
-                                &who,
-                                &action,
-                                &args,
-                                status.as_ref(),
-                            )?;
-                            vendetta_secrets::page::refresh(secrets);
-                            answer
-                        } else if crate::tools::page::ours(&page) {
-                            let fields = asked
-                                .context
-                                .as_ref()
-                                .and_then(|context| context.get("fields"))
-                                .cloned()
-                                .unwrap_or_default();
-                            crate::tools::page::act(&mut control, &action, &args, &fields)?
-                        } else if page == crate::plugins::install::page::PAGE {
-                            // What runs as the owner: their terminal, or a plugin
-                            // relaying their decisions (the apps, Telegram, Discord).
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner_decision("ui_call")?;
-                            let fields = &params["context"]["fields"];
-                            crate::plugins::install::page::act(&action, &args, fields)?
-                        } else if page == vendetta_projects::workflows::page::PAGE {
-                            // The owner's, as the workflow_* methods are.
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner_decision("ui_call")?;
-                            let fields = &params["context"]["fields"];
-                            vendetta_projects::workflows::page::act(&action, &args, fields)?
-                        } else if page == vendetta_people::claude_login::PAGE {
-                            // Override here and Reset to shared on `[claude] login`.
-                            vendetta_people::people::admin::require_admin("ui_call")?;
-                            control.require_owner_decision("ui_call")?;
-                            vendetta_base::settings::edit::act(
-                                &action,
-                                &args,
-                                &vendetta_people::secrets::config_path(),
-                            )
-                            .unwrap_or_else(|| anyhow::bail!("ui_unknown: no action {action}"))?
-                        } else {
-                            anyhow::bail!("ui_unknown: no page {page}");
-                        };
-                        if crate::worker::own_ui::republish()? {
-                            hub.lock().unwrap().publish(&Event::Ui {
-                                plugin: vendetta_plugins::ui::WORKER.to_owned(),
-                            });
-                        }
-                        return Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Passed(
-                            answer,
-                        ))?);
-                    }
                     let (call, plugin, answer, time) =
                         vendetta_plugins::ui::begin(&params, caller)?;
                     hub.lock().unwrap().publish(&Event::UiCall { call, plugin });
@@ -2098,14 +1963,6 @@ fn serve_connection(
                     let _: vendetta_protocol::rpc::ui::ToolsStatus =
                         serde_json::from_value(params)?;
                     Ok(serde_json::to_value(crate::tools::status())?)
-                })(),
-                // Another worker's picker asks whether this one offers its gateway.
-                "tools_offered" => (|| -> Result<Value> {
-                    let _: vendetta_protocol::rpc::ui::ToolsOffered =
-                        serde_json::from_value(params)?;
-                    Ok(serde_json::to_value(vendetta_protocol::rpc::ui::Offered {
-                        offered: crate::tools::offered(),
-                    })?)
                 })(),
                 "share_items_report" => (|| -> Result<Value> {
                     tools_role(&peer, "share_items_report")?;

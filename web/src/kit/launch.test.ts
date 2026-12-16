@@ -1,5 +1,6 @@
 import { describe, expect, it, test } from "vitest";
-import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
+import type { Topic } from "./models";
+import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
 
 const harness = (id: string, efforts: string[], capabilities: string[] = []) => ({ id, name: id, capabilities: ["launch", ...capabilities], efforts, launchable: true, running: true });
 const harnesses = [
@@ -224,44 +225,32 @@ describe("finding a project", () => {
 });
 
 describe("launchProjects", () => {
-  const sandbox = (name: string, state = "running", repo = `/home/nora/projects/${name}`) => ({ name, state, repo, origin: "new", image_current: true, memory: "4g", agents: 0 }) as Parameters<typeof launchProjects>[1][number];
   it("offers Chats first and once, starting there with no project and no folder", () => {
     // The server lists Chats too, at the folder its newest agent ran in.
     const listed = [{ name: "pinebox", cwd: "/home/nora/projects/pinebox" }, { name: "Chats", cwd: "/home/nora/.local/share/vendetta/master" }];
-    const offered = launchProjects(listed, [sandbox("Chats"), sandbox("pinebox")]);
+    const offered = launchProjects(listed);
     expect(offered.map((p) => p.name)).toEqual(["Chats", "pinebox"]);
     expect(offered[0]).toEqual(CHATS_PROJECT);
     expect(launchWhere(offered[0])).toEqual({});
     expect(launchWhere(offered[1])).toEqual({ project: "pinebox", cwd: "/home/nora/projects/pinebox" });
     expect(launchWhere({ name: "qa-hello", cwd: "", group: "g7", by: "Test" })).toEqual({ project: "qa-hello", cwd: "", group: "g7" });
   });
-  it("adds the person's sandbox projects the server does not list yet, after its own", () => {
-    const listed = [{ name: "shop", cwd: "/home/nora/projects/shop" }];
-    expect(launchProjects(listed, [sandbox("shop"), sandbox("groceries"), sandbox("garden", "stopped")]).map((p) => p.name)).toEqual(["Chats", "shop", "groceries", "garden"]);
-    expect(launchProjects([], [sandbox("groceries")])).toEqual([CHATS_PROJECT, { name: "groceries", cwd: "/home/nora/projects/groceries" }]);
-  });
   it("offers a project another person shares, named by its group, while their Vendetta is linked", () => {
-    const received = [
-      { id: "s1", project: "qa-hello", group: "g7", by: "Test", person: "test", state: "linked" as const },
-      { id: "s2", project: "trip", group: "g8", by: "Boris", person: "boris", state: "unreachable" as const },
-      { id: "s3", project: "nogroup", by: "Ana", person: "ana", state: "linked" as const },
-    ];
-    const offered = launchProjects([{ name: "qa-hello", cwd: "/home/qa1/projects/qa-hello" }], [], received);
+    const groups = {
+      g7: { id: "g7", name: "qa-hello", sharedBy: "Test" },
+      g8: { id: "g8", name: "trip", sharedBy: "Boris" },
+      g9: { id: "g9", name: "mine" },
+    };
+    const topic = (id: string, group: string, state: "linked" | "unreachable") => ({ id, title: id, state: "idle", group, shared: { by: "x", state } }) as unknown as Topic;
+    const shared = sharedProjects(groups, { a: topic("a", "g7", "linked"), b: topic("b", "g8", "unreachable") });
+    expect(shared).toEqual([{ id: "g7", name: "qa-hello", sharedBy: "Test" }]);
+    const offered = launchProjects([{ name: "qa-hello", cwd: "/home/qa1/projects/qa-hello" }], shared);
     expect(offered).toEqual([
       CHATS_PROJECT,
       { name: "qa-hello", cwd: "/home/qa1/projects/qa-hello" },
       { name: "qa-hello", cwd: "", group: "g7", by: "Test" },
     ]);
     expect(offered.map(launchKey)).toEqual(["Chats", "qa-hello", "g7"]);
-  });
-  it("leaves out one still being made", () => {
-    expect(launchProjects([], [sandbox("soup", "absent")])).toEqual([CHATS_PROJECT]);
-    // Unless its create job is done: the list is a moment behind.
-    const done = { id: "j", kind: "project_create", target: "soup", steps: [], state: "done", started_ms: 1 } as unknown as NonNullable<Parameters<typeof launchProjects>[3]>[number];
-    expect(launchProjects([], [sandbox("soup", "absent")], [], [done]).map((p) => p.name)).toEqual(["Chats", "soup"]);
-    // Beside a project another person shares: both are offered, each by its own key.
-    const share = { id: "r1", project: "recipes", group: "g-ana-recipes", by: "Ana", state: "linked" } as NonNullable<Parameters<typeof launchProjects>[2]>[number];
-    expect(launchProjects([], [sandbox("soup", "absent")], [share], [done]).map(launchKey)).toEqual(["Chats", "soup", "g-ana-recipes"]);
   });
 });
 

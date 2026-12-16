@@ -54,7 +54,7 @@ async function noSidewaysScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 }
 
-test("on a fresh Vendetta, New agent starts in Chats or offers to make a project, then starts an agent in it", async ({ page }) => {
+test("on a fresh Vendetta, New agent starts in Chats", async ({ page }) => {
   const creates = sent(page, "agents");
   await open(page, "empty");
   await expect(page.getByText("No agents yet")).toBeVisible();
@@ -65,50 +65,16 @@ test("on a fresh Vendetta, New agent starts in Chats or offers to make a project
   const box = (await screen.boundingBox())!;
   expect(box).toMatchObject({ x: 0, width: 390 });
   expect(Math.round(box.y + box.height)).toBe(844);
-  // Chats, the one project there is, and New project in its menu.
   const project = screen.getByRole("button", { name: /^Project: / });
   await expect(project).toHaveAccessibleName("Project: Chats");
   await project.tap();
   await expect(screen.getByRole("option")).toHaveCount(1);
   await expect(screen.getByRole("option")).toContainText("Chats");
+  await screen.getByRole("option").first().tap();
   await noSidewaysScroll(page);
-  await screen.getByRole("button", { name: "New project…" }).tap();
-  const made = await expectSheet(page);
-  await expect(made.getByRole("heading", { name: "New project" })).toBeVisible();
-  // Safari zooms into a field under 16px when it takes the caret.
-  const name = made.getByRole("textbox", { name: "Project name" });
-  expect(parseFloat(await name.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
-  await name.tap();
-  // Typed as a person types it: the sheet says what it becomes, and only nothing usable is an error.
-  await name.fill("!!!");
-  await expect(made.getByText("Use some letters or digits.")).toBeVisible();
-  await expect(made.getByRole("button", { name: "Create" })).toBeDisabled();
-  await name.fill("Test626 Groceries");
-  await expect(made.getByText("Makes ~/projects/test626-groceries")).toBeVisible();
-  await made.getByRole("button", { name: "Create" }).tap();
-  await expect(made.getByText("Ready")).toBeVisible();
-  await expect(made.getByRole("button", { name: "Done" })).toBeVisible({ timeout: 10_000 });
-  await made.getByRole("button", { name: "Done" }).tap();
-  // Back on the new chat, the new project is where it starts.
-  await expect(project).toHaveAccessibleName("Project: test626-groceries");
   await screen.getByRole("textbox", { name: "First message" }).fill("Plan the shopping");
-  await screen.getByRole("button", { name: "Start in test626-groceries" }).tap();
-  await expect.poll(() => creates.find((f) => f.action === "create")?.args).toMatchObject({ project: "test626-groceries", cwd: "/home/georgi/projects/test626-groceries" });
-});
-
-test("New sandbox project from the menu opens as a sheet a phone can fill in", async ({ page }) => {
-  await open(page, "empty");
-  await page.getByRole("button", { name: "More" }).tap();
-  await page.getByRole("menuitem", { name: "New project" }).tap();
-  const sheet = await expectSheet(page);
-  await expect(sheet.getByRole("heading", { name: "New project" })).toBeVisible();
-  for (const button of await sheet.locator(".dialog__foot .btn, .dialog__head .btn").all()) {
-    const box = (await button.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
-  }
-  await noSidewaysScroll(page);
-  await sheet.getByRole("button", { name: "Cancel" }).tap();
-  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await screen.getByRole("button", { name: "Start in Chats" }).tap();
+  await expect.poll(() => creates.find((f) => f.action === "create")?.args).toMatchObject({ prompt: "Plan the shopping" });
 });
 
 test("New agent on a phone with projects: the whole page, its project search in a size Safari keeps", async ({ page }) => {

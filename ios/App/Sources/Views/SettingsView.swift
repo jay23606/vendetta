@@ -18,16 +18,6 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            // First: Simple until switched, on this device.
-            Toggle(isOn: Binding(get: { !model.simple }, set: { model.simple = !$0 })) {
-                SettingsLabel("Advanced", symbol: "slider.horizontal.3", color: .gray)
-            }
-            .accessibilityIdentifier("advanced-mode")
-            .quietSettingsRow()
-            note(
-                model.simple
-                    ? "Simple shows your chats by project and what you need to talk to them. Advanced adds models, managers, history, the overview, tasks, and schedules."
-                    : "Advanced: models, managers, history, the overview, tasks, and schedules. Turn it off for Simple, your chats by project and nothing more.")
             HStack(spacing: Quiet.Metrics.markGap) {
                 RowMark(state: nil, symbol: "server.rack", size: 48)
                 VStack(alignment: .leading, spacing: 3) {
@@ -51,71 +41,6 @@ struct SettingsView: View {
             }
             .quietSettingsRow()
 
-            SectionLabel(title: "Connections").quietSettingsRow(separator: false)
-            NavigationLink(value: Route.connections) {
-                SettingsLabel("Connections", symbol: "link", color: .blue)
-            }
-            .accessibilityIdentifier("settings-connections")
-            .quietSettingsRow()
-            note("Accounts and services you connect to Vendetta, and those the admin gives you.")
-
-            // The `settings` slot after the app's own entries, by order: each a
-            // row opening its page, such as the worker's Secrets.
-            // The admin's Secrets live on Sharing.
-            let slot = model.uiSlot("settings").filter { !(model.listing.admin && $0.isSecrets) }
-            if !slot.isEmpty {
-                Color.clear.frame(height: Quiet.Metrics.sectionAbove).quietSettingsRow(separator: false)
-                ForEach(slot) { entry in
-                    SettingsSlotRow(entry: entry).quietSettingsRow()
-                }
-            }
-
-            Color.clear.frame(height: Quiet.Metrics.sectionAbove).quietSettingsRow(separator: false)
-            NavigationLink(value: Route.homePins) {
-                HStack(spacing: 8) {
-                    SettingsLabel("Home Screen", symbol: "apps.iphone", color: .gray)
-                    Spacer(minLength: 0)
-                    if !model.homePins.isEmpty {
-                        Text("\(model.homePins.count)").font(Quiet.Fonts.figure).foregroundStyle(Quiet.muted)
-                    }
-                }
-            }
-            .accessibilityIdentifier("settings-home-pins")
-            .quietSettingsRow()
-            note("Pages and apps you put on the Home Screen, which the Vendetta widget opens.")
-
-            // The coordinator's workers, and the admin's hosts its workers make as VMs.
-            let hosts = model.listing.admin && !model.simple
-            if hosts || !model.workers.isEmpty {
-                SectionLabel(title: "Fleet").quietSettingsRow(separator: false)
-            }
-            if !model.workers.isEmpty {
-                NavigationLink(value: Route.workers) {
-                    HStack(spacing: 8) {
-                        SettingsLabel("Workers", symbol: "desktopcomputer", color: .teal)
-                        Spacer(minLength: 0)
-                        Text("\(model.workers.count)").font(Quiet.Fonts.figure).foregroundStyle(Quiet.muted)
-                    }
-                }
-                .accessibilityIdentifier("settings-workers")
-                .quietSettingsRow()
-                note(model.listing.admin ? "The computers your agents run on, and the icon each one's chats show." : "The computers your agents run on.")
-            }
-            if hosts {
-                NavigationLink(value: Route.hosts) {
-                    HStack(spacing: 8) {
-                        SettingsLabel("Hosts", symbol: "server.rack", color: .indigo)
-                        Spacer(minLength: 0)
-                        if model.madeHostCount > 0 {
-                            Text("\(model.madeHostCount)").font(Quiet.Fonts.figure).foregroundStyle(Quiet.muted)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("settings-hosts")
-                .quietSettingsRow()
-                note("Computers the fleet's workers make as VMs, each with its own worker.")
-            }
-
             SectionLabel(title: "Look").quietSettingsRow(separator: false)
             Picker(selection: $appearance) {
                 ForEach(Appearance.allCases) { Text($0.title).tag($0) }
@@ -132,7 +57,7 @@ struct SettingsView: View {
             .quietSettingsRow()
             note("Color: buttons, links, your message bubbles, and highlights. With Match Project Colors, a chat takes its team's color, or its project's, and a project's screens take the project's.")
 
-            if !model.simple { chatSettings }
+            chatSettings
 
             SectionLabel(title: "Notifications").quietSettingsRow(separator: false)
             Group {
@@ -217,7 +142,7 @@ struct SettingsView: View {
         }
     }
 
-    /// How chats show on this device; Advanced alone.
+    /// How chats show on this device.
     @ViewBuilder
     private var chatSettings: some View {
         SectionLabel(title: "Chats").quietSettingsRow(separator: false)
@@ -308,57 +233,6 @@ struct SettingsView: View {
         case .waiting: Label("Reconnecting…", systemImage: "wifi.exclamationmark").foregroundStyle(Quiet.ask)
         case .refused(_, let message): Label(message, systemImage: "lock.slash").foregroundStyle(Quiet.alarm)
         case .idle: Label("Idle", systemImage: "pause.circle").foregroundStyle(Quiet.muted)
-        }
-    }
-}
-
-/// A `settings` contribution: a row that opens its page, or runs what it names,
-/// with its badge, such as a change waiting for the owner.
-extension UiContribution {
-    /// The worker's own Secrets page.
-    var isSecrets: Bool { plugin == "vendetta" && name == "secrets" }
-}
-
-struct SettingsSlotRow: View {
-    @Environment(AppModel.self) private var model
-    var entry: UiContribution
-
-    var body: some View {
-        Group {
-            if case .page(let page) = entry.on {
-                NavigationLink(value: Route.plugin(plugin: entry.plugin, page: page)) { label }
-            } else {
-                Button { model.run(entry) } label: { label.contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-            }
-        }
-        .accessibilityIdentifier("settings-ui-\(entry.plugin)-\(entry.name)")
-    }
-
-    private var label: some View {
-        HStack(spacing: 8) {
-            SettingsLabel(entry.label, symbol: UiSymbol.system(entry.symbol), color: .gray)
-            // Vendetta's own settings stand as its own; any other plugin's say whose.
-            if entry.plugin != "vendetta" {
-                Text(verbatim: "from \(SecretWords.isolated(entry.plugin))")
-                    .font(Quiet.Fonts.meta)
-                    .foregroundStyle(Quiet.muted)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("settings-ui-from-\(entry.plugin)")
-            }
-            Spacer(minLength: 0)
-            if entry.badge > 0 {
-                // Something there waits for the owner: a count in the asking tone.
-                Text(entry.badge > 99 ? "99+" : "\(entry.badge)")
-                    .font(Quiet.Fonts.count)
-                    .monospacedDigit()
-                    .foregroundStyle(Quiet.ask)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: Quiet.Metrics.chipRadius, style: .continuous))
-                    .fixedSize()
-                    .accessibilityLabel("\(entry.badge) waiting")
-            }
         }
     }
 }

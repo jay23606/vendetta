@@ -14,7 +14,6 @@ the Claude proxy's (`plugins/claude-proxy/AGENTS.md`).
 - `claude-shared` service (`plugins/harness-claude/src/shared.rs`): sessions' reloads and own
   names in a sandbox; the hand-off to every sandbox on a host.
 - Fleet chaining on the worker: `src/tools/fleet.rs`; on the coordinator: `coordinator::tools`.
-- Pages: `src/tools/page.rs` (`docs/dev/plugin-ui-tools.md`).
 
 ## Behavior to preserve
 

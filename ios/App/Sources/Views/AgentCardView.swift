@@ -158,7 +158,7 @@ struct DashboardCardView: View {
         }
         if let chat {
             Divider()
-            if !chat.master && !model.simple && chat.access.manages && !away {
+            if !chat.master && chat.access.manages && !away {
                 Button { Task { await model.setPinned(topic: chat.id, !pinned) } } label: {
                     Label(pinned ? ChatAction.unpin.title : ChatAction.pin.title, systemImage: pinned ? ChatAction.unpin.symbol : ChatAction.pin.symbol)
                 }
@@ -177,7 +177,7 @@ struct DashboardCardView: View {
         if ended, let entry = model.endedEntry(agent) {
             Button { actions.resume(entry) } label: { Label("Resume", systemImage: "arrow.clockwise") }
         } else if let chat, chat.state != .exited {
-            if let declared = chat.declared, declared.startable, !model.simple, !away {
+            if let declared = chat.declared, declared.startable, !away {
                 Button { Task { await model.startDeclared(folder: declared.folder, id: declared.id) } } label: {
                     Label(ChatAction.start.title, systemImage: ChatAction.start.symbol)
                 }

@@ -7,8 +7,7 @@ use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 pub use vendetta_app_wire::{
-    AgentLogin, DeniedLogin, FixStep, LaunchLogin, LoginSource, OVERRIDE_HERE, PlacementVerdict,
-    RESET_TO_SHARED, SettingSource,
+    AgentLogin, DeniedLogin, FixStep, LaunchLogin, LoginSource, PlacementVerdict,
 };
 
 /// This group's typed methods, as `crate::schema::typed::<T>()`.
@@ -39,7 +38,6 @@ pub(crate) fn schemas() -> Vec<Typed> {
         typed::<PictureReport>(),
         typed::<PictureRead>(),
         typed::<ToolsCaller>(),
-        typed::<ToolsOffered>(),
         typed::<ToolsReport>(),
         typed::<ToolsStatus>(),
         typed::<ToolsTargets>(),
@@ -106,7 +104,7 @@ request!(UiSetContributions = "ui_set_contributions" => Done);
 pub struct Contribution {
     /// A lowercase word, unique among the plugin's.
     pub id: String,
-    /// The slot it goes in, such as `nav`, `settings`, `people`, `connections`, or `new_project`.
+    /// The slot it goes in, such as `nav`, `chat_menu`, `connections`, or `new_project`.
     pub slot: String,
     /// At most 64 characters, one line.
     pub label: String,
@@ -128,14 +126,8 @@ pub struct Contribution {
     /// A nav contribution the apps open first.
     #[serde(default, skip_serializing_if = "off")]
     pub home: bool,
-    /// `simple`, `advanced`: the modes it shows in; every mode without.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modes: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i64>,
-    /// A people contribution drawn inline.
-    #[serde(default, skip_serializing_if = "off")]
-    pub inline: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<When>,
     /// What a click does: one of `page`, `navigate`, `action` (with `args`),
@@ -839,18 +831,6 @@ pub struct GitTarget {
 
 // Shared tools (docs/protocol.md, "Tools").
 
-/// Whether this worker's tools plugin runs and offers its gateway.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ToolsOffered {}
-
-request!(ToolsOffered = "tools_offered" => Offered);
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Offered {
-    pub offered: bool,
-}
-
 /// Each target's state and the sessions using each server; kept until the
 /// next or until its connection ends. The plugin that shares tools only.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -931,10 +911,6 @@ request!(ToolsCaller = "tools_caller" => Done);
 #[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ToolsTargetList {
     pub targets: Vec<ProxyTarget>,
-    /// Whether one of the MCP gateway's pages was opened in the last 10 minutes.
-    pub browse: bool,
-    /// While `browse`: the other gateways it shows.
-    pub providers: Vec<String>,
 }
 
 /// The admin's skills and MCP servers, names and states, whole. The plugin

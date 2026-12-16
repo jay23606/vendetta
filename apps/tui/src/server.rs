@@ -98,7 +98,7 @@ pub(crate) fn shared(tmux_socket: &Path) -> Result<Arc<Server>> {
 /// A scripted worker for the chooser's tests: [`fake::Worker::serve`] makes
 /// every connection to the worker of a tmux socket reach it over a socket
 /// pair, speaking the real wire. It answers methods from its script, records
-/// each call, and sends events to the connections subscribed to their topics.
+/// each call, and takes subscriptions without sending events.
 #[cfg(test)]
 pub(crate) mod fake {
     use super::Server;
@@ -111,7 +111,7 @@ pub(crate) mod fake {
         path::{Path, PathBuf},
         sync::{Arc, Mutex, Weak},
     };
-    use vendetta_protocol::{Event, Frame, PROTOCOL, Topic, read_frame, write_frame};
+    use vendetta_protocol::{Frame, PROTOCOL, read_frame, write_frame};
 
     type Writer = Arc<Mutex<UnixStream>>;
     type Reply = Box<dyn FnMut(&Value) -> Result<Value, String> + Send>;
@@ -132,9 +132,7 @@ pub(crate) mod fake {
         tmux_socket: PathBuf,
         replies: Mutex<HashMap<String, Reply>>,
         calls: Mutex<Vec<(String, Value)>>,
-        watchers: Mutex<Vec<(Vec<Topic>, Writer)>>,
         shared: Mutex<Option<Arc<Server>>>,
-        seq: Mutex<u64>,
     }
 
     impl Worker {
@@ -184,23 +182,6 @@ pub(crate) mod fake {
                 .collect()
         }
 
-        /// Send `event` to every connection subscribed to `topic`.
-        pub(crate) fn emit(&self, topic: Topic, event: Event) {
-            let seq = {
-                let mut seq = self.seq.lock().unwrap();
-                *seq += 1;
-                *seq
-            };
-            let frame = Frame::Event { seq, event };
-            self.watchers
-                .lock()
-                .unwrap()
-                .retain_mut(|(topics, stream)| {
-                    !topics.contains(&topic)
-                        || write_frame(&mut *stream.lock().unwrap(), &frame).is_ok()
-                });
-        }
-
         pub(super) fn shared(self: &Arc<Self>) -> Result<Arc<Server>> {
             let mut shared = self.shared.lock().unwrap();
             if let Some(server) = shared.as_ref().filter(|server| !server.closed()) {
@@ -225,7 +206,7 @@ pub(crate) mod fake {
                     let Some(worker) = worker.upgrade() else {
                         return;
                     };
-                    let result = worker.handle(&method, &params, &writer);
+                    let result = worker.handle(&method, &params);
                     let frame = Frame::response(id, result.map_err(anyhow::Error::msg), "");
                     if write_frame(&mut *writer.lock().unwrap(), &frame).is_err() {
                         return;
@@ -235,17 +216,12 @@ pub(crate) mod fake {
             client
         }
 
-        fn handle(&self, method: &str, params: &Value, stream: &Writer) -> Result<Value, String> {
+        fn handle(&self, method: &str, params: &Value) -> Result<Value, String> {
             match method {
                 "hello" => {
                     return Ok(json!({"protocol": PROTOCOL, "tmux_socket": self.tmux_socket}));
                 }
-                "subscribe" => {
-                    let topics: Vec<Topic> = serde_json::from_value(params["topics"].clone())
-                        .map_err(|error| error.to_string())?;
-                    self.watchers.lock().unwrap().push((topics, stream.clone()));
-                    return Ok(json!({}));
-                }
+                "subscribe" => return Ok(json!({})),
                 _ => {}
             }
             self.calls

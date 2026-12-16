@@ -8,6 +8,27 @@ import UIKit
 extension AppModel {
     // MARK: Agents
 
+    /// Whether a project runs in a sandbox, as its group says.
+    func isSandboxProject(_ name: String) -> Bool {
+        listing.groups.values.contains { $0.name == name && $0.sandbox != nil }
+    }
+
+    /// Whether to speak of panes and Agents windows for a project: only for
+    /// the admin's own projects on this host. A sandbox project, or a
+    /// person with only the apps, gets plain words.
+    func speaksTerminal(_ project: String?) -> Bool {
+        guard state.admin else { return false }
+        return project.map { !isSandboxProject($0) } ?? true
+    }
+
+    /// What resuming a conversation does, in words for whoever reads it.
+    func resumeWording(_ project: String?) -> String {
+        if speaksTerminal(project) {
+            return "Restores the conversation in a new pane of \(project ?? "its project")'s Agents window."
+        }
+        return "Resumes the conversation in \(project ?? "its project")."
+    }
+
     /// A harness's name as the kit words it. Reading `harnesses` here redraws
     /// a view that asks once the list changes.
     func harnessName(_ id: String) -> String {

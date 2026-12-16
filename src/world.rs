@@ -278,20 +278,6 @@ impl World {
         client
     }
 
-    /// A connection to the worker's control socket as a plugin it
-    /// supervises that relays the owner's decisions, as the apps do: this
-    /// test process, trusted as one.
-    pub(crate) fn plugin(&self) -> vendetta_protocol::Client {
-        let pid = std::process::id();
-        let start = vendetta_protocol::process::process_start(pid);
-        let manifest = vendetta_plugins::Manifest {
-            approves_secrets: true,
-            ..Default::default()
-        };
-        self.supervision.trust("world", manifest, pid, start);
-        self.events(&[])
-    }
-
     /// A fixture agent the owner started in tmux session `session`'s new
     /// window `name`, in `cwd`, with conversation `conversation`.
     pub(crate) fn start(&self, session: &str, name: &str, cwd: &Path, conversation: &str) -> Agent {

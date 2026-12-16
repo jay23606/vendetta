@@ -34,7 +34,6 @@ struct PageCard: View {
                     if let topic {
                         PinMenuButton(page: page, pin: pin, topic: topic)
                     }
-                    if let name = page.page { HomeScreenButton(page: name) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.subheadline.weight(.semibold))
@@ -172,7 +171,6 @@ struct PageViewer: View {
                                 Label("Open Chat", systemImage: "bubble.left.and.bubble.right")
                             }
                             .accessibilityIdentifier("pin-open-chat")
-                            if let name = page.page { HomeScreenButton(page: name) }
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
@@ -201,17 +199,6 @@ struct PageViewer: View {
                             .accessibilityLabel("Pin to Chat")
                             .accessibilityIdentifier("page-pin")
                         }
-                    }
-                }
-                if let name = page.page, !pinned {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            HomeScreenButton(page: name)
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel("Page actions")
-                        .accessibilityIdentifier("page-viewer-menu")
                     }
                 }
                 // Save as app: the ask goes to the chat's composer, which shows next.

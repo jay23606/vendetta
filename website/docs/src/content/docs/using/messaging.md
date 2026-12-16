@@ -354,10 +354,8 @@ title = "^backend-.*"                # regex matched against the agent's title
   Resolution is strictly 1:1: ambiguous matches (more than one matching agent or
   resumable conversation) are refused rather than picking arbitrarily. `auto_resume`
   defaults to `true`.
-- **Managing bindings in the apps.** You can also add, inspect, and remove bindings or
-  edit per-group whitelists from **Settings → Telegram group** or from a chat's actions
-  menu (**Telegram group**). App-created bindings are kept in that worker's local state;
-  put bindings in `config.toml` on every eligible worker if the lease moves between hosts.
+- **Bindings live in config.** Put the same `groups` in `config.toml` on every worker
+  that may hold the lease.
 - **Media both ways.** Addressed messages (or replies to a photo, video, audio, or
   document while mentioning `@bot`) can include photos, image documents, documents
   (PDF, DOCX, XLSX, etc.), videos, audio, voice notes, and multi-item albums

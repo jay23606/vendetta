@@ -36,7 +36,6 @@ struct NewChatScreen: View {
     @State private var failure: String?
     @State private var pickingProject = false
     @State private var pickingPlace = false
-    @State private var makingProject = false
     @State private var readingProjects = false
     /// How far the first message's videos and large files have uploaded, while they do.
     @State private var uploading: Double?
@@ -47,9 +46,7 @@ struct NewChatScreen: View {
     private var managing: Bool { kind == .manager }
 
     private var launchProjects: [ProjectSession] {
-        ProjectSession.launchable(
-            model.projects, sandboxes: model.sandboxProjects[""] ?? [],
-            received: managing ? [] : (model.shares?.received ?? []), jobs: model.jobs)
+        ProjectSession.launchable(model.projects)
     }
 
     /// The chosen project, else the one it opened from, else Chats.
@@ -171,7 +168,7 @@ struct NewChatScreen: View {
                     .accessibilityIdentifier("new-chat-error")
             }
         } middle: {
-            if !model.simple { choices.padding(.bottom, 4) }
+            choices.padding(.bottom, 4)
         } actions: { canSend in
             HStack(spacing: 6) {
                 SendArrow(
@@ -224,12 +221,9 @@ struct NewChatScreen: View {
             Text("Any model \(model.harnessName(effectiveProvider)) takes: one word, as its --model flag names it.")
         }
         .sheet(isPresented: $pickingProject) {
-            ProjectPickerSheet(projects: launchProjects, chosen: session?.name) { chosen = $0 } newProject: {
-                makingProject = true
-            }
+            ProjectPickerSheet(projects: launchProjects, chosen: session?.name) { chosen = $0 }
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $makingProject, onDismiss: refreshProjects) { NewSandboxProjectSheet() }
         .sheet(isPresented: $pickingPlace) {
             if let session, let place {
                 PlacePickerSheet(project: session, chosen: place.place) { picked in
@@ -262,15 +256,7 @@ struct NewChatScreen: View {
         .task {
             chosen = project
             if model.launchOptions == nil { await model.refreshLaunchOptions() }
-            refreshProjects()
-        }
-    }
-
-    private func refreshProjects() {
-        Task {
-            async let sandboxes: Void = model.refreshSandboxProjects()
             await model.refreshProjects()
-            await sandboxes
         }
     }
 
@@ -340,8 +326,6 @@ struct NewChatScreen: View {
                             }
                         }
                     }
-                    Divider()
-                    Button { makingProject = true } label: { Label("New Project…", systemImage: "plus") }
                 } label: {
                     label
                 }
@@ -638,7 +622,6 @@ struct ProjectPickerSheet: View {
     var projects: [ProjectSession]
     var chosen: String?
     var choose: (String) -> Void
-    var newProject: () -> Void
     @State private var query = ""
 
     var body: some View {
@@ -672,12 +655,6 @@ struct ProjectPickerSheet: View {
                     .accessibilityAddTraits(project.name == chosen ? .isSelected : [])
                     .accessibilityIdentifier("new-chat-project-\(project.id)")
                 }
-                Button {
-                    dismiss()
-                    newProject()
-                } label: {
-                    Label("New Project…", systemImage: "plus").font(.subheadline.weight(.medium))
-                }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Projects")
             .navigationTitle("Project")
@@ -696,7 +673,8 @@ struct PlacePickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            let groups = ProjectPlace.groups(project.places)
+            // A sandbox not made yet is made with `vendetta sandbox`, not here.
+            let groups = ProjectPlace.groups(project.places.filter { !ProjectPlace.isNewSandbox($0) })
             List {
                 Section {
                     ForEach(groups.hosts, id: \.place) { row($0) }

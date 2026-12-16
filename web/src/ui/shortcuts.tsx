@@ -52,8 +52,8 @@ export function runAction(id: BindingId): boolean {
 /** The plugins' screens in the sidebar now, the home page aside: Overview is its own action. */
 export function navEntries(): NavEntry[] {
   const list = store.uiContributions();
-  const home = homeOf(list, store.simple);
-  return slotted(list, "nav", store.simple)
+  const home = homeOf(list);
+  return slotted(list, "nav")
     .filter((c) => c !== home)
     .map((c) => ({ id: navId(c.plugin, c.id), title: c.label, ...(c.letter ? { letter: c.letter } : {}) }));
 }
@@ -462,8 +462,6 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
   const state = useApp((s) => s.state);
   const starting = useApp((s) => s.resuming);
   const history = useApp((s) => s.history);
-  const simple = useApp((s) => s.simple);
-  const sandboxes = useApp((s) => s.sandboxes[""]);
   const endpoints = useApp((s) => s.endpoints);
   const visits = useApp((s) => s.visits);
   const route = useApp((s) => s.route);
@@ -498,7 +496,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
   const all = useMemo(() => {
     void starting;
     const view = store.view;
-    const tree = chat.withSandboxes(chat.tree(view, "", true), view, sandboxes ?? []);
+    const tree = chat.tree(view, "", true);
     const seen = new Set<string>();
     const out: Choice[] = [];
     for (const topic of [...(tree.master ? [tree.master] : []), ...tree.sections.flatMap((s) => s.rows.map((r) => r.topic))]) {
@@ -516,7 +514,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
       out.push({ kind: "project", key: `project:${section.id}`, title: section.title, agents: ids.size, activity, exited: false });
     }
     return out;
-  }, [state, starting, sandboxes]);
+  }, [state, starting]);
   const providers = useMemo(() => new Map((history ?? []).map((e) => [e.topic, e.provider] as const)), [history]);
   const searching = searchable(query);
   const titles = !searching || findsTitles(scope);
@@ -609,7 +607,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
           }}
         />
       </span>
-      {query && !simple && <Segmented
+      {query && <Segmented
           size="sm"
           label="Search in"
           value={scope}
@@ -653,7 +651,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
               const entry = o.entry;
               return (
                 <div key={o.key} {...common} className={cx("switcher__option", "is-exited", "is-resume", entry.muted && "is-muted", i === active && "is-active")}>
-                  <ChatMark state="exited" name={entry.title} avatar={entry.avatar} provider={!simple ? entry.provider : undefined} muted={entry.muted} dim />
+                  <ChatMark state="exited" name={entry.title} avatar={entry.avatar} provider={entry.provider} muted={entry.muted} dim />
                   <span className="switcher__text">
                     <span className="switcher__title">{entry.title}</span>
                     <span className="switcher__where small muted">
@@ -691,7 +689,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                   name={c.title}
                   master={c.topic.master}
                   avatar={c.topic.avatar}
-                  provider={!simple ? provider : undefined}
+                  provider={provider}
                   muted={c.topic.muted}
                   dim={!!awayOn || sandboxDown(c.topic.sandbox) || (!!c.topic.shared && c.topic.shared.state !== "linked")}
                 />
@@ -699,7 +697,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                   <span className="switcher__title">{c.title}</span>
                   <span className="switcher__where small muted">
                     {c.topic.master ? "Master" : c.project ?? "Other"}
-                    {provider && !simple && <span className="visually-hidden">, {providerName(provider)}</span>}
+                    {provider && <span className="visually-hidden">, {providerName(provider)}</span>}
                     <TeamTags topic={c.topic.id} className="line-tag" />
                   </span>
                 </span>
@@ -745,9 +743,8 @@ function entriesOf(group: Group, navs: readonly NavEntry[]): { id: BindingId; la
 
 function useNavs(): NavEntry[] {
   const contributions = useApp((s) => s.uiContributions());
-  const simple = useApp((s) => s.simple);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => navEntries(), [contributions, simple]);
+  return useMemo(() => navEntries(), [contributions]);
 }
 
 function useKeys(): Map<BindingId, string[]> {

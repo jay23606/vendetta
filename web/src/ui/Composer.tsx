@@ -690,9 +690,7 @@ export function Composer({
 
   const canSend = !!text.trim() || attachments.length > 0;
   // One message for after this turn, never a mode: only while the turn runs, and only text.
-  // Simple mode has no queue: Send sends, which agents take mid-turn too.
-  const simple = useApp((s) => s.simple);
-  const queues = ((running && !simple) || queuing) && !!topic && !attachments.length && !!text.trim() && !noting;
+  const queues = (running || queuing) && !!topic && !attachments.length && !!text.trim() && !noting;
   const interrupting = useApp((s) => !!topic && s.interrupting.has(topic));
   const stops = running && !!topic && !recording && !canSend;
 
@@ -765,7 +763,7 @@ export function Composer({
         />
       )}
       {/* Voice mode, a chip above the field, leaving the field its width; while a turn runs it is on the working line. */}
-      {!running && !queuing && !simple && !recording && talkOn && (
+      {!running && !queuing && !recording && talkOn && (
         <div className="modes composer__modes">
           <button type="button" className="q-chip composer__voice" onClick={() => store.startVoiceMode(topic)} title="Talk with the agent and hear its replies">
             <AudioLines size={13} aria-hidden />
@@ -851,7 +849,7 @@ export function Composer({
                 }
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if ((event.ctrlKey || event.metaKey) && topic && !simple && !noting) enqueue();
+                  if ((event.ctrlKey || event.metaKey) && topic && !noting) enqueue();
                   else send();
                 }
                 if (event.key === "Escape" && expanded) {
@@ -926,7 +924,7 @@ export function Composer({
             onClick={send}
             disabled={noting && (!!noteHeld || writingNote)}
             aria-label={noting ? "Send note" : "Send"}
-            title={noting ? (noteHeld ?? "Send to the people of this chat (Enter)") : topic && !simple && !attachments.length ? `Send (Enter). Queue for after the turn with ${mod}+Enter` : "Send (Enter)"}
+            title={noting ? (noteHeld ?? "Send to the people of this chat (Enter)") : topic && !attachments.length ? `Send (Enter). Queue for after the turn with ${mod}+Enter` : "Send (Enter)"}
           >
             <ArrowUp size={18} />
           </button>

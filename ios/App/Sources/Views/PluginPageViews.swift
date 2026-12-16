@@ -435,7 +435,6 @@ struct UiNodeView: View {
         case "filter_bar": UiFilterBar(node: node, scope: scope)
         case "empty": UiEmpty(node: node)
         case "agent": UiAgent(key: key, node: node, scope: scope)
-        case "provider": UiProviderView(key: key, node: node, scope: scope)
         case "toggle_row": UiToggleRowView(key: key, node: node, scope: scope)
         case "segmented": UiSegmented(node: node, scope: scope)
         case "picker": UiPicker(node: node, scope: scope)

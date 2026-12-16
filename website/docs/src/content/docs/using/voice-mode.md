@@ -59,7 +59,7 @@ The admin can have a small model rewrite each reply for the ear before it is rea
 
 ## Voice mode
 
-Voice mode needs [transcription](/using/voice/#transcription) set up on the host, or [voice calls](#voice-calls) for the admin; without either, its buttons are not shown. It is an Advanced feature: [Simple](/using/simple-advanced/) keeps voice notes and hides voice mode.
+Voice mode needs [transcription](/using/voice/#transcription) set up on the host, or [voice calls](#voice-calls) for the admin; without either, its buttons are not shown.
 
 ### Start it
 

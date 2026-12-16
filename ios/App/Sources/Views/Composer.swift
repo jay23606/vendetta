@@ -57,7 +57,7 @@ struct Composer: View {
     private var buttons: ComposerButtons {
         ComposerButtons(
             recording: recorder.active, running: running && topic != nil, drafted: drafted, canSend: canSend,
-            attached: !attachments.isEmpty, simple: model.simple, note: note != nil, queues: queues,
+            attached: !attachments.isEmpty, note: note != nil, queues: queues,
             transcription: model.listing.transcription)
     }
 
@@ -1229,8 +1229,7 @@ struct ComposerModes: View {
 
     @ViewBuilder
     private var buttons: some View {
-        // Simple mode keeps voice notes, not Voice mode.
-        if model.voiceModeOn && !model.simple {
+        if model.voiceModeOn {
             Button {
                 Haptics.select()
                 model.startVoiceMode(topic: topic)
@@ -1763,13 +1762,13 @@ struct ComposerButtons: OptionSet {
     init(rawValue: Int) { self.rawValue = rawValue }
 
     /// While the turn runs and nothing is typed or attached: Stop, beside the voice button.
-    /// Once text is typed: Queue beside Send, never in Simple mode; with attachments, Send alone.
+    /// Once text is typed: Queue beside Send; with attachments, Send alone.
     /// Where Vendetta transcribes nothing, Send stands in for the voice button.
-    init(recording: Bool, running: Bool, drafted: Bool, canSend: Bool, attached: Bool, simple: Bool,
+    init(recording: Bool, running: Bool, drafted: Bool, canSend: Bool, attached: Bool,
          note: Bool, queues: Bool, transcription: Bool) {
         var shown: ComposerButtons = []
         if !recording, running, !drafted { shown.insert(.stop) }
-        if !recording, running, canSend, !attached, !simple, !note { shown.insert(.queue) }
+        if !recording, running, canSend, !attached, !note { shown.insert(.queue) }
         if !recording && (drafted || queues || (!transcription && !running)) {
             shown.insert(.send)
         } else if transcription || recording {

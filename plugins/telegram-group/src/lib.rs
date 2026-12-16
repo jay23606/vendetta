@@ -9,7 +9,6 @@ mod resolve;
 mod runtime;
 mod state;
 mod telegram_io;
-mod ui;
 
 pub const PLUGIN: &str = "telegram-group";
 

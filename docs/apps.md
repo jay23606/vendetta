@@ -10,10 +10,9 @@
 
 The iPhone app and the web client show the Master and each project's agents as chats:
 live state, replies as they stream, questions and approvals as cards, voice notes,
-photos, videos, audio files, documents, and pages. Advanced mode adds the
+photos, videos, audio files, documents, and pages, along with the
 [overview](overview.md#in-the-apps), history, [schedules](scheduling.md),
-[tasks](tasks.md), [changes](changes.md), managers, and models
-([Simple and Advanced](https://docs.vendetta.sh/using/simple-advanced/)). Both talk to the
+[tasks](tasks.md), [changes](changes.md), managers, and models. Both talk to the
 app plugin over one private WebSocket; pairing a device is in
 [Connect](https://docs.vendetta.sh/start/connect/).
 

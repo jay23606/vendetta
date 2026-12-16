@@ -69,7 +69,7 @@ struct HomeStatus: View {
     static func counts(_ model: AppModel) -> Counts {
         counts(
             lanes: model.homeLanes, states: model.homeListing.topics.values.map(\.state),
-            due: model.homeListing.personalHub && !model.simple ? due(model.tasks) : 0)
+            due: model.homeListing.personalHub ? due(model.tasks) : 0)
     }
 
     /// From the Overview's lanes when the server sends them, so the bar agrees
@@ -203,24 +203,17 @@ enum HomePlaces {
             DockItem(id: "compose", symbol: "square.and.pencil", label: "New Agent", identifier: "new-agent"),
             DockItem(id: "chats", symbol: "bubble.left.and.bubble.right", label: "Chats"),
         ]
-        // The admin's Sharing (people and passwords), beside the chats.
-        if model.listing.admin {
-            items.append(DockItem(id: "people", symbol: "person.2", label: "Sharing", identifier: "dock-people"))
-        }
-        // The plugins' entries, such as the dashboard's Overview, in the modes they name.
+        // The plugins' entries, such as the dashboard's Overview.
         for entry in model.uiSlot("nav") {
             items.append(
                 DockItem(
                     id: "ui:\(entry.id)", symbol: UiSymbol.system(entry.symbol), label: entry.label, identifier: entry.name,
                     badge: entry.status == nil ? entry.badge : 0, status: entry.status))
         }
-        // Simple: the chats and Settings; tasks and schedules are Advanced's.
-        if !model.simple {
-            if model.listing.personalHub {
-                items.append(DockItem(id: "tasks", symbol: "checkmark.circle", label: "Tasks", identifier: "tasks"))
-            }
-            items.append(DockItem(id: "schedules", symbol: "clock", label: "Schedules"))
+        if model.listing.personalHub {
+            items.append(DockItem(id: "tasks", symbol: "checkmark.circle", label: "Tasks", identifier: "tasks"))
         }
+        items.append(DockItem(id: "schedules", symbol: "clock", label: "Schedules"))
         items.append(DockItem(id: "settings", symbol: "gearshape", label: "Settings", identifier: "dock-settings"))
         return items
     }
@@ -237,7 +230,6 @@ enum HomePlaces {
             model.show(.tasks)
         case "schedules": model.show(.schedules)
         case "settings": model.push(.settings)
-        case "people": model.push(.people)
         default: break
         }
     }
@@ -528,20 +520,6 @@ struct HistoryRow: View {
 /// or a manager: an agent with a team of others and the owner's request.
 /// What it runs with comes first, then the projects, most recently used
 /// first and searched from the bar that always shows.
-/// The New Agent sheet's project search, left out once Simple mode has its project.
-private struct ProjectSearch: ViewModifier {
-    var enabled: Bool
-    @Binding var query: String
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search projects")
-        } else {
-            content
-        }
-    }
-}
-
 struct NewAgentSheet: View {
     enum Kind: String, CaseIterable, Identifiable {
         case agent = "Agent", manager = "Manager"
@@ -583,11 +561,6 @@ struct NewAgentSheet: View {
     @State private var otherProjects: Bool
     private let here: Bool
     @State private var starting: String?
-    /// The sandbox project sheet, opened from an empty list.
-    @State private var makingProject = false
-    /// A new agent's first message, sent once it takes input.
-    @State private var message = ""
-    @FocusState private var writing: Bool
 
     /// The projects a manager's list shows before "Show all".
     static let managerProjects = 5
@@ -606,57 +579,22 @@ struct NewAgentSheet: View {
         _team = State(initialValue: members)
     }
 
-    /// Simple mode: a project and a first message, nothing about models or managers.
-    private var simple: Bool { model.simple && kind == .agent }
-
     var body: some View {
         let managing = kind == .manager
         NavigationStack {
             List {
-                if simple, let session = launchProjects.first(where: { $0.name == chosen }) {
-                    // Simple, in two steps: the project, then what to say to the agent there.
-                    Section {
-                        HStack(spacing: 12) {
-                            Image(systemName: "folder.fill").foregroundStyle(.tint).frame(width: 28)
-                            Text(session.name).font(.body.weight(.medium)).lineLimit(2)
-                            Spacer(minLength: 4)
-                            Button("Change") {
-                                Haptics.select()
-                                withAnimation(.snappy) { chosen = nil }
-                            }
-                            .disabled(starting != nil)
-                            .accessibilityIdentifier("new-agent-change-project")
-                        }
-                    } header: {
-                        Text("Project")
-                    }
-                    placeSection
-                    Section {
-                        TextField("What should it do?", text: $message, axis: .vertical)
-                            .lineLimit(3...8)
-                            .focused($writing)
-                            .accessibilityIdentifier("new-agent-message")
-                    } header: {
-                        Text("First message")
-                    } footer: {
-                        Text("Optional. It gets your message once it is ready.")
-                    }
-                } else if simple {
-                    projectSection
-                } else {
-                    advanced(managing: managing)
-                }
+                advanced(managing: managing)
             }
             .listSectionSpacing(.compact)
             .scrollDismissesKeyboard(.interactively)
-            .modifier(ProjectSearch(enabled: !(simple && chosen != nil), query: $query))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search projects")
             .navigationTitle(managing ? "New Manager" : "New Agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                // A manager always waits for Start; an agent does when its project was named, in Simple
-                // mode, or once a project that asks where is chosen.
-                if managing || project != nil || simple || chosenSession?.offersPlaces == true {
+                // A manager always waits for Start; an agent does when its project was named,
+                // or once a project that asks where is chosen.
+                if managing || project != nil || chosenSession?.offersPlaces == true {
                     ToolbarItem(placement: .confirmationAction) {
                         let session = launchProjects.first { $0.name == chosen }
                         Button {
@@ -713,9 +651,7 @@ struct NewAgentSheet: View {
                 // A manager starts where the first of its team runs, unless a project was named.
                 chosen = project ?? team.first.flatMap { model.listing.topics[$0] }.map(model.listing.projectName)
                 if inSandbox { provider = model.sandboxProvider(provider) ?? "" }
-                async let sandboxes: Void = model.refreshSandboxProjects()
                 await model.refreshProjects()
-                await sandboxes
             }
             // Another project starts on its own default.
             .onChange(of: chosen) { chosenPlace = nil }
@@ -727,19 +663,10 @@ struct NewAgentSheet: View {
                     .presentationDetents([.medium, .large])
                 }
             }
-            .sheet(isPresented: $makingProject, onDismiss: {
-                Task {
-                    async let sandboxes: Void = model.refreshSandboxProjects()
-                    await model.refreshProjects()
-                    await sandboxes
-                }
-            }) {
-                NewSandboxProjectSheet()
-            }
         }
     }
 
-    /// Advanced mode's sections: type, provider, model and effort, and a manager's request and team.
+    /// The sheet's sections: type, provider, model and effort, and a manager's request and team.
     @ViewBuilder
     private func advanced(managing: Bool) -> some View {
         Section {
@@ -787,13 +714,8 @@ struct NewAgentSheet: View {
         }
     }
 
-    /// Chats, the server's projects, then this person's own sandbox projects
-    /// it does not list yet, so one just made can be picked.
-    private var launchProjects: [ProjectSession] {
-        ProjectSession.launchable(
-            model.projects, sandboxes: model.sandboxProjects[""] ?? [],
-            received: kind == .manager ? [] : (model.shares?.received ?? []), jobs: model.jobs)
-    }
+    /// Chats, then the server's projects.
+    private var launchProjects: [ProjectSession] { ProjectSession.launchable(model.projects) }
 
     /// The project chosen, before Start.
     private var chosenSession: ProjectSession? { launchProjects.first { $0.name == chosen } }
@@ -829,9 +751,9 @@ struct NewAgentSheet: View {
     }
 
     /// The chosen harness's Login row on the chosen place; none in a sandbox
-    /// project, whose logins its Sharing decides, or in Simple mode.
+    /// project, whose logins its Sharing decides.
     private var loginRow: LoginRow? {
-        guard !simple, !inSandbox, chosenSession.map { inSandbox($0) } != true, let options = model.launchOptions else { return nil }
+        guard !inSandbox, chosenSession.map { inSandbox($0) } != true, let options = model.launchOptions else { return nil }
         let row = options.loginRow(provider, place: placeName)
         return row.logins.isEmpty ? nil : row
     }
@@ -857,8 +779,7 @@ struct NewAgentSheet: View {
 
     /// A project in a sandbox, while a harness sandboxes do not run is picked.
     private func sandboxRefuses(_ session: ProjectSession) -> Bool {
-        // Simple mode names no provider: a sandbox's agent is one it runs.
-        !simple && inSandbox(session) && !model.harnesses.has(effectiveProvider, "sandboxes")
+        inSandbox(session) && !model.harnesses.has(effectiveProvider, "sandboxes")
     }
 
     /// The provider a launch in `session` names: in a sandbox, one it runs.
@@ -963,9 +884,9 @@ struct NewAgentSheet: View {
     @ViewBuilder
     private var projectSection: some View {
         let managing = kind == .manager
-        // A project is chosen for a manager, for an agent whose project was named, in Simple mode,
+        // A project is chosen for a manager, for an agent whose project was named,
         // and once one that asks where is chosen.
-        let picking = managing || project != nil || simple || chosenSession?.offersPlaces == true
+        let picking = managing || project != nil || chosenSession?.offersPlaces == true
         let state = model.listing
         let live = Dictionary(grouping: state.topics.values.filter { !$0.master && $0.state != .exited }, by: state.projectName)
             .mapValues(\.count)
@@ -1006,15 +927,9 @@ struct NewAgentSheet: View {
             }
             ForEach(shown) { session in
                 Button {
-                    if managing || simple || session.offersPlaces {
+                    if managing || session.offersPlaces {
                         Haptics.select()
-                        if simple {
-                            withAnimation(.snappy) { chosen = session.name }
-                            query = ""
-                            writing = true
-                        } else {
-                            chosen = session.name
-                        }
+                        chosen = session.name
                     } else {
                         start(session)
                     }
@@ -1025,8 +940,7 @@ struct NewAgentSheet: View {
                             Text(session.name).font(.body.weight(.medium)).foregroundStyle(Color.primary).lineLimit(1)
                             if let by = session.sharedBy {
                                 Text("Shared by \(by)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            } else if !simple || launchProjects.filter({ $0.name == session.name }).count > 1 {
-                                // Simple shows a folder only to tell two projects of one name apart.
+                            } else {
                                 Text(session.shortPath)
                                     .font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             }
@@ -1043,9 +957,9 @@ struct NewAgentSheet: View {
                         if sandboxRefuses(session) {
                             // Its sandbox runs only the harnesses with `sandboxes`.
                             Text(model.sandboxOnly).font(.caption).foregroundStyle(.secondary)
-                        } else if starting == session.id && !managing && !simple {
+                        } else if starting == session.id && !managing {
                             ProgressView()
-                        } else if here && !managing && !simple && session.name == project && !session.offersPlaces {
+                        } else if here && !managing && session.name == project && !session.offersPlaces {
                             Text("Start").font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
                         } else if picking && chosen == session.name {
                             Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
@@ -1056,7 +970,7 @@ struct NewAgentSheet: View {
                 .disabled(starting != nil || sandboxRefuses(session))
                 .accessibilityAddTraits(picking && chosen == session.name ? .isSelected : [])
                 .accessibilityHint(
-                    managing || simple || session.offersPlaces ? "Chooses this project" : "Starts an agent in this project")
+                    managing || session.offersPlaces ? "Chooses this project" : "Starts an agent in this project")
                 .accessibilityIdentifier("new-agent-project-\(session.id)")
             }
             if !otherProjects && query.isEmpty {
@@ -1079,15 +993,9 @@ struct NewAgentSheet: View {
                 }
                 .accessibilityIdentifier("new-agent-all-projects")
             }
-            // A new project is always the list's last row (a manager picks among existing ones).
-            if !managing {
-                newProjectButton
-            }
         } header: {
             let named = launchProjects.first { $0.name == chosen }?.name
-            if simple {
-                Text("Choose a project")
-            } else if managing {
+            if managing {
                 Text("Project · \(named ?? "choose one")")
             } else if !otherProjects && query.isEmpty {
                 Text("Project")
@@ -1097,15 +1005,6 @@ struct NewAgentSheet: View {
                 Text(query.isEmpty ? "Project · tap to start" : "Project")
             }
         }
-    }
-
-    private var newProjectButton: some View {
-        Button {
-            makingProject = true
-        } label: {
-            Label("New Project…", systemImage: "plus").font(.subheadline.weight(.medium))
-        }
-        .accessibilityIdentifier("new-agent-new-project")
     }
 
     private func member(_ id: String) -> some View {
@@ -1145,12 +1044,10 @@ struct NewAgentSheet: View {
     /// Vendetta answers at once with the new chat, which opens and shows the start.
     private func start(_ session: ProjectSession) {
         starting = session.id
-        let first = message.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             let started = await model.startAgent(
                 in: session, place: session.name == chosen ? chosenPlace : nil, provider: provider(for: session), pick: pick,
-                login: pickedLogin?.wire,
-                prompt: simple ? first : "")
+                login: pickedLogin?.wire)
             guard starting == session.id else { return }
             starting = nil
             if started {

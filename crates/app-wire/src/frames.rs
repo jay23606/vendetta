@@ -554,7 +554,7 @@ pub struct TimerResult {
 pub struct PageRequest {
     #[serde(default)]
     pub request: Option<String>,
-    /// `pin`, `unpin`, `home_pin`, `home_unpin`, `open`, `load`, `save`, `watch`, or `unwatch`.
+    /// `pin`, `unpin`, `open`, `load`, `save`, `watch`, or `unwatch`.
     #[serde(default)]
     pub action: Option<String>,
     #[serde(default)]
@@ -700,8 +700,7 @@ pub struct UiActionResult {
 
 // Requests by action.
 
-/// `schedule`, `task`, `agents`, `people`, `sharing`, `projects`, `shares`,
-/// and `jobs`: an action on the worker.
+/// `schedule`, `task`, `agents`, and `projects`: an action on the worker.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct ActionRequest {
     /// The device's own ID for the request, 1 to 64 bytes.

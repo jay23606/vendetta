@@ -311,23 +311,10 @@ final class NewAgentTests: XCTestCase {
 
     // MARK: A fresh Vendetta
 
-    func sandboxProject(_ name: String, _ state: WireSandboxProjectState = .running, repo: String? = nil) -> WireSandboxProject {
-        WireSandboxProject(
-            name: name, state: state, repo: repo ?? "/home/nora/projects/\(name)", origin: .new, image_current: true,
-            memory: "4g", agents: 0, unfetched: nil, shares: nil, error: nil, host: nil)
-    }
-
-    func testChatsComesFirstThenTheServersProjectsThenThePersonsOwnSandboxProjects() {
+    func testChatsComesFirstThenTheServersProjects() {
         let listed = [ProjectSession(name: "shop", cwd: "/home/nora/projects/shop")]
-        XCTAssertEqual(
-            ProjectSession.launchable(listed, sandboxes: [sandboxProject("shop"), sandboxProject("groceries"), sandboxProject("garden", .stopped)])
-                .map(\.name),
-            [Kit.constants.chats, "shop", "groceries", "garden"])
-        // No tmux at all: the server lists none, and a sandbox project is still offered.
-        XCTAssertEqual(
-            ProjectSession.launchable([], sandboxes: [sandboxProject("groceries")]),
-            [.chats, ProjectSession(name: "groceries", cwd: "/home/nora/projects/groceries")])
-        XCTAssertEqual(ProjectSession.launchable([], sandboxes: []), [.chats])
+        XCTAssertEqual(ProjectSession.launchable(listed).map(\.name), [Kit.constants.chats, "shop"])
+        XCTAssertEqual(ProjectSession.launchable([]), [.chats])
     }
 
     /// Chats names no project nor folder, even where the server lists it with
@@ -337,31 +324,12 @@ final class NewAgentTests: XCTestCase {
             ProjectSession(name: Kit.constants.chats, cwd: "/home/nora/.local/share/vendetta/chats"),
             ProjectSession(name: "shop", cwd: "/home/nora/projects/shop"),
         ]
-        let offered = ProjectSession.launchable(listed, sandboxes: [])
+        let offered = ProjectSession.launchable(listed)
         XCTAssertEqual(offered.map(\.name), [Kit.constants.chats, "shop"])
         XCTAssertEqual(offered.first?.createArgs(place: nil), [:])
         XCTAssertTrue(offered.first?.isChats ?? false)
         // Another person's shared project of that name is theirs, not one's own Chats.
         XCTAssertFalse(ProjectSession(name: Kit.constants.chats, cwd: "", group: "g1", sharedBy: "Ana").isChats)
-    }
-
-    func testASandboxProjectStillBeingMadeIsNotOffered() {
-        XCTAssertEqual(ProjectSession.launchable([], sandboxes: [sandboxProject("soup", .absent)]), [.chats])
-        XCTAssertEqual(ProjectSession.launchable([], sandboxes: [sandboxProject("soup", repo: "")]), [.chats])
-    }
-
-    /// Its create job done, a project the list still reads absent is offered.
-    func testASandboxProjectWhoseCreateIsDoneIsOffered() {
-        let done = WireJob(
-            id: "j1", kind: .projectCreate, person: nil, target: "soup", step: "ready", steps: ["ready"], labels: nil, step_label: nil, state: .done,
-            error: nil, started_ms: 1, ended_ms: 2, title: nil, connect: nil)
-        XCTAssertEqual(
-            ProjectSession.launchable([], sandboxes: [sandboxProject("soup", .absent)], jobs: Jobs([done])).map(\.name), [Kit.constants.chats, "soup"])
-        // Beside a project another person shares: both are offered.
-        let share = WireReceivedShare(id: "r1", project: "recipes", group: "g-ana-recipes", by: "Ana", person: "ana", state: .linked)
-        XCTAssertEqual(
-            ProjectSession.launchable([], sandboxes: [sandboxProject("soup", .absent)], received: [share], jobs: Jobs([done])).map(\.id),
-            [Kit.constants.chats, "soup", "g-ana-recipes"])
     }
 
     /// An answer that cannot be read lists none.
@@ -440,7 +408,7 @@ final class NewAgentTests: XCTestCase {
         let list = ProjectSession.list(Self.records)
         XCTAssertTrue(list[0].isChats)
         XCTAssertEqual(list[0].cwd, "", "Chats names no folder: each chat gets its own")
-        XCTAssertEqual(ProjectSession.launchable(list, sandboxes: []).first, list[0])
+        XCTAssertEqual(ProjectSession.launchable(list).first, list[0])
         let shop = list[1]
         XCTAssertEqual(shop.record, "git:https://forge.test/me/shop")
         XCTAssertEqual(shop.color, 4)
@@ -535,19 +503,6 @@ final class NewAgentTests: XCTestCase {
         XCTAssertNil(line(nil, nil))
         XCTAssertNil(line("", ""))
         XCTAssertNil(CheckoutLine(nil))
-    }
-
-    func testAProjectSharedBeforeAnyAgentRanIsOfferedByItsGroupWhileLinked() {
-        let received = [
-            WireReceivedShare(id: "s1", project: "qa-hello", group: "g7", by: "Test", person: "test", state: .linked),
-            WireReceivedShare(id: "s2", project: "trip", group: "g8", by: "Boris", person: "boris", state: .unreachable),
-            WireReceivedShare(id: "s3", project: "nogroup", group: nil, by: "Ana", person: "ana", state: .linked),
-        ]
-        let own = ProjectSession(name: "qa-hello", cwd: "/home/qa1/projects/qa-hello")
-        let offered = ProjectSession.launchable([own], sandboxes: [], received: received)
-        XCTAssertEqual(offered, [.chats, own, ProjectSession(name: "qa-hello", cwd: "", group: "g7", sharedBy: "Test")])
-        // An own project and a shared one of the same name are each their own row.
-        XCTAssertEqual(offered.map(\.id), [Kit.constants.chats, "qa-hello", "g7"])
     }
 
     func testAManagersTeamDefaultsAreItsProjectsWorkflows() throws {

@@ -1,7 +1,7 @@
 //! The iOS kit's bindings, through UniFFI (`KitFFI.swift` is generated from
 //! them), where a core function or type cannot be exported as it is. Offsets
 //! into text count UTF-8 bytes.
-use crate::exports::{cue_edit, name_of, strs, wire_name};
+use crate::exports::{cue_edit, name_of, wire_name};
 use crate::subtitles::KitCue;
 use crate::tree::KitTreeRow;
 use crate::{commands, fold, markdown, mentions};
@@ -11,10 +11,7 @@ use crate::{commands, fold, markdown, mentions};
 pub struct KitConstants {
     pub changed_message: String,
     pub trust_note: String,
-    pub share_summary: String,
-    pub only_sandboxes: String,
     pub no_reply: String,
-    pub update_note: String,
     pub voice_seconds: i64,
     pub chats: String,
 }
@@ -25,10 +22,7 @@ pub fn kit_constants() -> KitConstants {
     KitConstants {
         changed_message: CHANGED_MESSAGE.into(),
         trust_note: TRUST_NOTE.into(),
-        share_summary: SHARE_SUMMARY.into(),
-        only_sandboxes: ONLY_SANDBOXES.into(),
         no_reply: NO_REPLY.into(),
-        update_note: UPDATE_NOTE.into(),
         voice_seconds: VOICE_SECONDS,
         chats: CHATS.into(),
     }
@@ -296,108 +290,6 @@ pub fn video_frame_attempts(time: f64, fps: f64, tries: u32) -> Vec<f64> {
     marks::frames::attempts(time, fps, tries)
 }
 
-// MARK: Names, sharing, and providers.
-
-use crate::providers;
-
-/// A connect flow: `kind` is `device_code`, `open_url`, `secret`, or `unknown`.
-#[derive(uniffi::Record)]
-pub struct KitFlow {
-    pub kind: String,
-    pub code: Option<String>,
-    pub url: Option<String>,
-    pub expires_ms: Option<i64>,
-    pub label: Option<String>,
-    pub placeholder: Option<String>,
-    pub help_url: Option<String>,
-}
-
-#[uniffi::export]
-pub fn provider_flow(flow: KitFlow) -> KitFlow {
-    let read = providers::flow(&providers::FlowIn {
-        kind: &flow.kind,
-        code: flow.code.as_deref(),
-        url: flow.url.as_deref(),
-        expires_ms: flow.expires_ms,
-        label: flow.label.as_deref(),
-        placeholder: flow.placeholder.as_deref(),
-        help_url: flow.help_url.as_deref(),
-    });
-    let empty = |kind: &str| KitFlow {
-        kind: kind.to_owned(),
-        code: None,
-        url: None,
-        expires_ms: None,
-        label: None,
-        placeholder: None,
-        help_url: None,
-    };
-    match read {
-        providers::Flow::DeviceCode {
-            code,
-            url,
-            expires_ms,
-        } => KitFlow {
-            code: Some(code),
-            url: Some(url),
-            expires_ms,
-            ..empty("device_code")
-        },
-        providers::Flow::OpenUrl { url, expires_ms } => KitFlow {
-            url: Some(url),
-            expires_ms,
-            ..empty("open_url")
-        },
-        providers::Flow::Secret {
-            label,
-            placeholder,
-            help_url,
-        } => KitFlow {
-            label: Some(label),
-            placeholder,
-            help_url,
-            ..empty("secret")
-        },
-        providers::Flow::Unknown => empty("unknown"),
-    }
-}
-
-#[derive(uniffi::Record)]
-pub struct KitEntryGroup {
-    pub title: Option<String>,
-    pub rows: Vec<u32>,
-}
-
-/// Rows as their titles, subtitles, and details in parallel.
-#[uniffi::export]
-pub fn provider_entry_groups(
-    titles: Vec<String>,
-    subtitles: Vec<Option<String>>,
-    details: Vec<Option<String>>,
-    query: String,
-) -> Vec<KitEntryGroup> {
-    let rows: Vec<providers::EntryIn> = titles
-        .iter()
-        .zip(&subtitles)
-        .zip(&details)
-        .map(|((title, subtitle), detail)| providers::EntryIn {
-            title,
-            subtitle: subtitle.as_deref(),
-            detail: detail.as_deref(),
-            status: "",
-            actions: &[],
-            everyone: false,
-        })
-        .collect();
-    providers::entry_groups(&rows, &query)
-        .into_iter()
-        .map(|(title, rows)| KitEntryGroup {
-            title,
-            rows: rows.into_iter().map(|i| i as u32).collect(),
-        })
-        .collect()
-}
-
 /// The sound an agent's alert makes when it arrives live at `now_ms`, as
 /// the wire names it: within a minute of when it was due, never as history.
 #[uniffi::export]
@@ -424,51 +316,6 @@ pub fn origin_label(kind: String, name: Option<String>) -> crate::models::KitOri
 #[uniffi::export]
 pub fn sharing_peer_state_label(state: String) -> String {
     crate::sharing::peer_state_label(&state).to_owned()
-}
-
-/// A job step as the app lists it: its words, and `done`, `running`, `failed`, or `waiting`.
-#[derive(uniffi::Record)]
-pub struct KitJobStep {
-    pub title: String,
-    pub status: String,
-}
-
-#[uniffi::export]
-pub fn sharing_job_steps(
-    steps: Vec<String>,
-    labels: Vec<String>,
-    step: Option<String>,
-    state: String,
-) -> Vec<KitJobStep> {
-    let (steps, labels) = (strs(&steps), strs(&labels));
-    crate::sharing::job_steps(&steps, step.as_deref(), &state)
-        .into_iter()
-        .enumerate()
-        .map(|(index, status)| KitJobStep {
-            title: crate::sharing::step_label(&steps, &labels, index).to_owned(),
-            status: status.name().to_owned(),
-        })
-        .collect()
-}
-
-#[uniffi::export]
-pub fn sharing_name_taken(typed: String, taken: Vec<String>) -> bool {
-    crate::sharing::person_name_taken(&typed, &strs(&taken))
-}
-
-#[uniffi::export]
-pub fn sandbox_shown_state(state: String, change: Option<String>) -> String {
-    crate::sharing::sandbox_shown_state(&state, change.as_deref()).to_owned()
-}
-
-#[uniffi::export]
-pub fn sandbox_origin_label(origin: String) -> String {
-    crate::sharing::sandbox_origin_label(&origin).to_owned()
-}
-
-#[uniffi::export]
-pub fn sharing_plain_job_failure(kind: String, error: Option<String>) -> String {
-    crate::sharing::plain_job_failure(&kind, error.as_deref().unwrap_or("")).to_owned()
 }
 
 #[uniffi::export]
@@ -786,36 +633,6 @@ pub fn tree_live_and_ended(rows: Vec<KitTreeRow>, alive: Vec<bool>) -> KitLiveAn
     KitLiveAndEnded { live, ended }
 }
 
-/// Simple mode's chats of a section: each once, newest first, and which
-/// show before "Show N more".
-#[derive(uniffi::Record)]
-pub struct KitSimpleChats {
-    pub chats: Vec<u32>,
-    pub shown: Vec<bool>,
-}
-
-/// `activity` and `states` by the rows' topic indexes.
-#[uniffi::export]
-pub fn tree_simple(
-    rows: Vec<KitTreeRow>,
-    activity: Vec<i64>,
-    states: Vec<String>,
-    expanded: bool,
-) -> KitSimpleChats {
-    let topics: Vec<crate::tree::TreeTopic> = activity
-        .iter()
-        .zip(&states)
-        .map(|(activity, state)| topic("", crate::models::AgentState::parse(state), *activity))
-        .collect();
-    let chats = crate::tree::simple_chats(&rows, &topics);
-    let shown_states: Vec<crate::models::AgentState> =
-        chats.iter().map(|c| topics[*c].state).collect();
-    KitSimpleChats {
-        shown: crate::tree::simple_shown(&shown_states, expanded, crate::tree::SIMPLE_LIMIT),
-        chats: chats.into_iter().map(|c| c as u32).collect(),
-    }
-}
-
 /// What a page's viewer reads of one agent message after the sent one.
 #[derive(uniffi::Record)]
 pub struct KitReplyFacts {
@@ -861,16 +678,6 @@ pub fn page_reply(replies: Vec<KitReplyFacts>) -> KitPageReply {
         index,
         line,
     }
-}
-
-/// Which of Simple's chats, in their order, show before "Show N more".
-#[uniffi::export]
-pub fn tree_simple_shown(states: Vec<String>, expanded: bool, limit: u32) -> Vec<bool> {
-    let states: Vec<crate::models::AgentState> = states
-        .iter()
-        .map(|s| crate::models::AgentState::parse(s))
-        .collect();
-    crate::tree::simple_shown(&states, expanded, limit as usize)
 }
 
 // MARK: Photo references and edits

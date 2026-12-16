@@ -35,7 +35,7 @@ final class SecretWordsTests: XCTestCase {
         XCTAssertEqual(SecretWords.item(try XCTUnwrap(read.items?.first)), "\(iso("password")) · \(iso("Agents")) · \(iso("Proton Pass"))")
         let always = SecretWords.always(read)
         XCTAssertEqual(always.title, "Always allow \(iso("GitHub PAT"))?")
-        XCTAssertEqual(always.message, "Every agent of \(iso("vendetta")) reads it without asking until you remove it in Settings → Secrets.")
+        XCTAssertEqual(always.message, "Every agent of \(iso("vendetta")) reads it without asking until you revoke it with vendetta secret.")
     }
 
     func testSeveralItemsAreCountedAndOneItemsFieldsNamedOnce() throws {
@@ -163,10 +163,8 @@ final class SecretWordsTests: XCTestCase {
 extension AppModelTests {
     func secretsModel() async -> AppModel {
         MockSecrets.testing = true
-        MockSecrets.shared.reset()
         addTeardownBlock { @MainActor in
             MockSecrets.testing = false
-            MockSecrets.shared.reset()
             MockSocket.secretDecisions = ["r-stripe": ["state": "expired"], "r-ssh": ["state": "denied"], "r-npm": ["state": "allowed", "scope": "session"]]
             MockSocket.uiSent = [:]
             MockSocket.uiOwner = nil
@@ -246,69 +244,5 @@ extension AppModelTests {
         let denied = await wait { model.state.find("t-approval", id: confirm.id)?.secret?.decision?.state == .denied }
         XCTAssertTrue(denied)
         XCTAssertNil(MockSocket.presses.last?["value"].string)
-    }
-
-    /// Settings lists the worker's Secrets with its badge; its page opens,
-    /// and YOLO and Revoke change it through the page's actions.
-    func testSettingsDrawsTheSecretsPage() async throws {
-        let model = await secretsModel()
-        let key = AppModel.uiKey("vendetta", "secrets")
-        _ = await wait { !model.uiSlot("settings").isEmpty }
-        let entry = try XCTUnwrap(model.uiSlot("settings").first)
-        XCTAssertEqual(entry.label, "Secrets")
-        XCTAssertEqual(entry.badge, 1)
-        XCTAssertEqual(entry.on, .page("secrets"))
-        model.openUiPage("vendetta", "secrets")
-        defer { model.closeUiPage("vendetta", "secrets") }
-        _ = await wait { model.uiPages[key]?.data != nil }
-        let page = try XCTUnwrap(model.uiPages[key]?.data)
-        XCTAssertEqual(page.nodes["top"]?["children"].array?.compactMap(\.string), [
-            "head", "confirm", "providers", "credentials", "vaults", "saves", "free", "grants", "approvals", "activity",
-        ])
-        XCTAssertEqual(page.nodes["yolo"]?["value"], false)
-        let flipped = await model.uiAction("vendetta", node: "yolo", page: "secrets")
-        XCTAssertTrue(flipped)
-        let on = await wait { model.uiPages[key]?.data?.nodes["yolo"]?["value"] == true }
-        XCTAssertTrue(on)
-        let revoke = await model.uiAction("vendetta", node: "grant:g-release", page: "secrets", item: 0, choice: 0)
-        XCTAssertTrue(revoke)
-        let revoked = await wait { model.uiPages[key]?.data?.nodes["grant:g-release"] == nil }
-        XCTAssertTrue(revoked)
-        let confirm = await model.uiAction("vendetta", node: "confirm:button", page: "secrets", choice: 0)
-        XCTAssertTrue(confirm)
-        let confirmed = await wait { model.uiSlot("settings").first?.badge == 0 }
-        XCTAssertTrue(confirmed)
-    }
-
-    /// Shared settings: each row says where its value comes from; Override here
-    /// makes the coordinator's value this worker's, Reset to shared undoes it.
-    func testSettingsRowsSayWhereTheirValueComesFrom() async throws {
-        let model = await secretsModel()
-        let key = AppModel.uiKey("vendetta", "secrets")
-        model.openUiPage("vendetta", "secrets")
-        defer { model.closeUiPage("vendetta", "secrets") }
-        _ = await wait { model.uiPages[key]?.data != nil }
-        func row(_ node: String) -> UiToggleRow? { model.uiPages[key]?.data?.nodes[node].map(UiToggleRow.init) }
-        XCTAssertNil(row("yolo")?.sourceLabel, "YOLO is this host's own")
-        XCTAssertEqual(row("yolo")?.actions, [])
-        XCTAssertEqual(row("approval:discord")?.sourceLabel, "From coordinator")
-        XCTAssertEqual(row("approval:discord")?.actions.map(\.label), ["Override here"])
-        XCTAssertEqual(row("approval:telegram")?.sourceLabel, "Set here")
-        XCTAssertEqual(row("approval:telegram")?.actions.map(\.label), ["Reset to shared"])
-        XCTAssertEqual(row("approval:telegram")?.value, true)
-
-        let overridden = await model.uiAction("vendetta", node: "approval:discord", page: "secrets", item: 0)
-        XCTAssertTrue(overridden)
-        let here = await wait { row("approval:discord")?.sourceLabel == "Set here" }
-        XCTAssertTrue(here)
-        XCTAssertEqual(row("approval:discord")?.actions.map(\.label), ["Reset to shared"])
-        let reset = await model.uiAction("vendetta", node: "approval:telegram", page: "secrets", item: 0)
-        XCTAssertTrue(reset)
-        // The shared value applies again: Telegram's own "on" gives way to the coordinator's "off".
-        let shared = await wait {
-            row("approval:telegram")?.sourceLabel == "From coordinator" && row("approval:telegram")?.value == false
-        }
-        XCTAssertTrue(shared)
-        XCTAssertEqual(MockSecrets.shared.calls.suffix(2), ["override_here", "reset_to_shared"])
     }
 }

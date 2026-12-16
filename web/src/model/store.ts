@@ -26,7 +26,7 @@ import { type TaskList } from "../kit/tasks";
 import { type CommandList } from "../kit/commands";
 import { type AlertSound, soundFor } from "../kit/alerts";
 import * as webPush from "./push";
-import { type HomePin, type OpenedPage, linkedPageName, linkedPinName, parseHomePins } from "../kit/pages";
+import { type OpenedPage, linkedPageName } from "../kit/pages";
 import { type Ref, type Reference, anchored, linkedReference, parseReference, refTopic, replyAnchor, withoutReferenceLink } from "../kit/references";
 import { AlertPlayer } from "./alerts";
 import { closeMedia } from "./viewer";
@@ -36,7 +36,7 @@ import { MarkStore } from "./marks";
 import type { VoiceNote } from "./recorder";
 import { type Credentials, type LinkState, type NetworkPath, type SendDelivery, Session, pathReconnects } from "./session";
 import { carryOver, type CarryTopic, Endpoints, type WorkerAddress } from "../kit/connect";
-import { workerIcon, workerIconValid } from "../kit/workers";
+import { workerIcon } from "../kit/workers";
 import { Speaker, VoiceMode } from "./speech";
 import { type TransportModule, VoiceCall } from "./voice/call";
 import { elevenLabs } from "./voice/elevenlabs";
@@ -49,15 +49,11 @@ import { BlobCache, base64ToBlob, blobToBase64, credentials, draftAttachments, d
 import { Subtitles } from "./subtitles";
 import { UploadFailed, UploadStopped, VideoUploads, uploads as uploaded } from "./upload";
 import { type KeptVoice, boundKept } from "../kit/voice";
-import { repeatsEnded, type Job, type SandboxHost, type SandboxProject } from "../kit/sharing";
 import { BUSY_RETRY_MS, isRead } from "../kit/retry";
 import { AgentsSlice } from "./slices/agents";
 import { PagesSlice } from "./slices/pages";
 import { SchedulesSlice } from "./slices/schedules";
 import { SharingSlice } from "./slices/sharing";
-import { HostsSlice } from "./slices/hosts";
-import type { SandboxRuntimes, WorkerHosts } from "../kit/hosts";
-import type { Overview } from "../kit/people";
 import { type UiHeld, UiSlice } from "./slices/ui";
 import { draftAfter } from "../kit/forward";
 import { type UiContribution, pageLink } from "../kit/ui";
@@ -76,11 +72,7 @@ export type Route =
   | { kind: "schedule"; id: string; project?: string }
   | { kind: "plugin"; plugin: string; page: string }
   | { kind: "history" }
-  | { kind: "settings"; section?: "connections" | "shortcuts" }
-  | { kind: "people"; person?: string; project?: string; owner?: string }
-  /** Hosts made as VMs; one by its worker's name (`""`: the one the app is relayed through) and its name. */
-  | { kind: "hosts"; worker?: string; host?: string }
-  | { kind: "items"; plugin: string; page: string }
+  | { kind: "settings"; section?: "shortcuts" }
   /** A pages-folder page by name in the viewer with its chat; `preview`: sending and saving off, no chat. */
   | { kind: "page_view"; page: string; preview?: boolean; topic?: string }
   | { kind: "command" };
@@ -111,27 +103,18 @@ export function routePath(route: Route): string {
       return route.project ? `schedules/${encodeURIComponent(route.project)}/${encodeURIComponent(route.id)}` : `schedule/${encodeURIComponent(route.id)}`;
     case "settings":
       return route.section ?? "settings";
-    case "hosts":
-      // `hosts`, `hosts/_/NAME` (the relayed-through worker's), `hosts/WORKER/NAME`.
-      return route.host ? `hosts/${route.worker ? encodeURIComponent(route.worker) : "_"}/${encodeURIComponent(route.host)}` : "hosts";
-    case "items":
-      return `items/${encodeURIComponent(route.plugin)}/${encodeURIComponent(route.page)}`;
     case "plugin":
       return `p/${encodeURIComponent(route.plugin)}/${encodeURIComponent(route.page)}`;
     case "page_view":
       // `view/PAGE`, with its chat when messaging named one: `view/PAGE/TOPIC`.
       return `${route.preview ? "preview" : "view"}/${encodeURIComponent(route.page)}${route.topic ? `/${encodeURIComponent(route.topic)}` : ""}`;
-    case "people":
-      // `people/NAME`, `people/OWNER/PROJECT` (a person's project), `project/PROJECT/sharing` (mine).
-      if (route.project) return route.owner ? `people/${encodeURIComponent(route.owner)}/${encodeURIComponent(route.project)}` : `project/${encodeURIComponent(route.project)}/sharing`;
-      return route.person ? `people/${encodeURIComponent(route.person)}` : "people";
     default:
       return route.kind;
   }
 }
 
 /** Routes an app link names: `vendetta://<route>` as iOS takes them, the voice links, and items. */
-const LINK_ROUTES = new Set(["topic", "root", "project", "tasks", "task", "schedules", "schedule", "settings", "people", "hosts", "connections", "items", "overview", "voice", "shortcuts"]);
+const LINK_ROUTES = new Set(["topic", "root", "project", "tasks", "task", "schedules", "schedule", "settings", "overview", "voice", "shortcuts"]);
 
 /** This client's own address for a `vendetta://` link to one of its screens; nothing for any other link. */
 export function appLink(href: string): string | undefined {
@@ -152,7 +135,6 @@ export function parseRoute(hash: string): Route {
     case "root":
       return { kind: "topic" };
     case "project":
-      if (rest[0] && rest[1] === "sharing") return { kind: "people", project: decodeURIComponent(rest[0]) };
       return rest[0] ? { kind: "project", project: decodeURIComponent(rest[0]) } : { kind: "home" };
     case "schedules": {
       // `schedules/<project>[/<id>]`: one project's schedules, and one of them open.
@@ -176,23 +158,10 @@ export function parseRoute(hash: string): Route {
       return { kind: "history" };
     case "command":
       return { kind: "command" };
-    case "people": {
-      const [person, project] = rest.map(decodeURIComponent);
-      if (person && project) return { kind: "people", project, owner: person };
-      return person ? { kind: "people", person } : { kind: "people" };
-    }
     case "settings":
       return { kind: "settings" };
-    case "hosts": {
-      const [worker, host] = rest.map(decodeURIComponent);
-      return host ? { kind: "hosts", worker: worker === "_" ? "" : worker, host } : { kind: "hosts" };
-    }
-    case "connections":
     case "shortcuts":
-      return { kind: "settings", section: head };
-    case "items":
-      // A connection's rows, from its page on Connections: `items/<plugin>/<page>`.
-      return rest[0] && rest[1] ? { kind: "items", plugin: decodeURIComponent(rest[0]), page: decodeURIComponent(rest[1]) } : { kind: "settings", section: "connections" };
+      return { kind: "settings", section: "shortcuts" };
     case "schedule":
       return tail ? { kind: "schedule", id: tail } : { kind: "schedules" };
     default:
@@ -506,12 +475,6 @@ export class AppStore {
   foldResponses: boolean = readLocal("foldResponses", false);
   /** The agent's thinking shows in chats, styled apart; this device's choice. */
   showThinking: boolean = readLocal("showThinking", true);
-  /**
-   * Simple mode, this device's own and the default: chats by project, a project and a
-   * first message for a new agent, and none of models, managers, history, the overview,
-   * tasks, or schedules. Advanced shows everything.
-   */
-  simple: boolean = readLocal("simple", true);
   /** The tool calls agents made show in chats, between their responses; this device's choice. */
   showToolCalls: boolean = readLocal("showToolCalls", true);
   /** The Progress item the composer replies to, in its chat; one reference at a time, so a replied-to message clears it. */
@@ -532,39 +495,15 @@ export class AppStore {
   linkedPage?: OpenedPage;
   /** A page the address names, opened once connected, even after pairing. */
   pageLink = linkedPageName(location.search);
-  /** The owner's Home Screen pins, as the server last listed them; kept for the next load, since a reconnect replays only what changed. */
-  homePins: HomePin[] = parseHomePins(readLocal<unknown>("homePins", []));
-  /** The Home Screen pin a `?pin=<name>` address shows full screen, without the app around it. */
-  pinView = linkedPinName(location.search);
   /** A chat or reply the address names with `?conversation=…&reply=…`, opened once paired. */
   private referenceLink = linkedReference(location.search);
   /** The reply a reference asked the open chat to show; the chat takes it once. */
   focus?: Focus;
   openingLink = false;
   appearance: "system" | "light" | "dark" = readLocal("appearance", "system");
-  /** People and what is shared, as the People screens last read them. */
-  overview?: Overview;
-  overviewError?: string;
-  overviewAsked?: number;
-  /** Sandbox projects by person (`""` for this one's own), as last listed. */
-  sandboxes: Readonly<Record<string, SandboxProject[]>> = {};
-  /** The hosts a new sandbox project can run on, by person as `sandboxes` ("" for one's own); none for a person. */
-  sandboxHosts: Readonly<Record<string, SandboxHost[]>> = {};
-  sandboxesError?: string;
-  /** What a new sandbox project can run on here, as last read. */
-  runtimes?: SandboxRuntimes;
   /** The coordinator's workers with their OS and icon, as its last `workers` named them, kept between
    *  runs so icons draw before the first snapshot; none without one. */
   workerList: readonly WorkerAddress[] = readLocal<WorkerAddress[]>("workerList", []);
-  /** Each worker's options and made hosts, the relayed-through one first. */
-  hostWorkers: readonly WorkerHosts[] = [];
-  hostsLoading = false;
-  /** Jobs on other workers, by id, as `jobs list {at}` last read them. */
-  remoteJobs: Readonly<Record<string, Job>> = {};
-  /** The ids of other workers' jobs being polled now. */
-  followedJobs = new Set<string>();
-  /** Sharing and people requests waiting on Vendetta, by a key naming what they act on. */
-  sharingBusy: ReadonlySet<string> = new Set();
   /** Plugin actions waiting on their plugin, by `uiBusyKey`. */
   uiBusy: ReadonlySet<string> = new Set();
 
@@ -638,12 +577,6 @@ export class AppStore {
   /** Bumped when the commands are dropped, so a list asked for before is not kept. */
   commandsGeneration = 0;
 
-  /** Shares events taken, so a list reply older than one is dropped. */
-  sharesEvents = 0;
-  /** Shares this person is leaving, whose going is theirs and needs no toast. */
-  leaving = new Set<string>();
-  /** Share ends this app said, for 15 s, so Vendetta's own toast for one is dropped. */
-  ended: { by: string; at: number }[] = [];
   /** When the projects' colours were last read. */
   colorsAt = 0;
 
@@ -937,17 +870,6 @@ export class AppStore {
   listedWorkerIconOf(id: string): string | undefined {
     const listed = this.workerList.find((worker) => worker.id === id);
     return listed ? workerIcon(listed) : undefined;
-  }
-
-  /** Gives worker `id` the owner's icon, a built-in one or one emoji, or its OS's default with null:
-   *  undefined once the coordinator took it, else what to show. */
-  async setWorkerIcon(id: string, icon: string | null): Promise<string | undefined> {
-    if (icon !== null && !workerIconValid(icon)) return "Pick one of the icons or a single emoji.";
-    const outcome = await this.call("workers", "set_icon", { id, icon });
-    if (outcome.kind === "done") return undefined;
-    if (outcome.kind === "failed" && outcome.reason === "coordinator_unreachable") return "The coordinator can't be reached, so icons can't change until it's back.";
-    if (outcome.kind === "failed" && outcome.reason === "admin_only") return "Only the admin's devices can change a worker's icon.";
-    return outcome.message;
   }
 
   /** The chats of the endpoint switched away from, until the new one's snapshot is in. */
@@ -1286,12 +1208,6 @@ export class AppStore {
       if (this.state.personalHub || this.tasks) this.refreshTasks();
       // The server's config may have changed: launch options read before are read again.
       if (this.launchOptions) void this.refreshLaunchOptions();
-      void this.refreshPeople();
-      void this.refreshShares();
-      void this.refreshJobs();
-      // Home lists every sandbox project, those without agents too.
-      void this.refreshSandboxes();
-      void this.refreshOverview();
       this.colorsAt = 0;
       this.readColors();
       this.reopenUiPages();
@@ -1370,8 +1286,6 @@ export class AppStore {
     const events = frame.type === "events" && Array.isArray(frame.events) ? (frame.events as Record<string, unknown>[]) : [frame];
     for (const event of events) this.observeInspection(event);
     const stateBefore = this.state;
-    const sharesBefore = this.state.shares;
-    const jobsBefore = this.state.jobs;
     const topicsBefore = this.state.topics;
     const [next, effects] = chat.apply(this.state, frame, text);
     this.state = next;
@@ -1387,8 +1301,6 @@ export class AppStore {
     // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
     if (this.unfetched.size && frame.type === "welcome") this.fetchAgain();
     if (this.history && historyMoved(topicsBefore, this.state.topics)) this.historySoon();
-    // Sandbox projects are reread as a job to make, remove, or recreate one starts and ends, so home shows it building, then ready.
-    for (const instance of chat.changedProjectJobs(jobsBefore, this.state.jobs)) void this.refreshSandboxes(instance);
     this.applySuppression();
     // Each connection names this browser's subscription again, as the iPhone app sends its token.
     if (frame.type === "welcome" || frame.type === "snapshot") void this.syncPush();
@@ -1398,8 +1310,6 @@ export class AppStore {
         this.pageStateHeard(event);
         continue;
       }
-      // A snapshot without `home` has none; a `home` event replaces the whole list.
-      if (event.type === "snapshot" || event.type === "home") this.homeHeard(parseHomePins(event.type === "home" ? event.pins : event.home));
       if (event.type === "ui_action_result" && typeof event.request === "string") {
         this.settle(event.request, event.ok === true ? { kind: "done", value: event } : { kind: "failed", message: typeof event.message === "string" ? event.message : "The plugin refused" });
         continue;
@@ -1477,14 +1387,6 @@ export class AppStore {
           if (effect.code !== "unauthorized" && effect.code !== "pairing") this.showToast(effect.message, true);
           break;
         case "toast":
-          // A share's end this app already said is not said twice.
-          if (repeatsEnded(effect.text, this.endedRecently())) break;
-          // Vendetta may say it before its shares list arrives: held a moment, so this app's own goes alone.
-          if (/ stopped sharing /.test(effect.text)) {
-            const text = effect.text;
-            setTimeout(() => !repeatsEnded(text, this.endedRecently()) && this.showToast(text), 1500);
-            break;
-          }
           if (effect.warning) this.showWarning(effect.text);
           else this.showToast(effect.text);
           break;
@@ -1535,17 +1437,9 @@ export class AppStore {
             this.showToast(effect.message, true);
           }
           break;
-        case "sandboxes":
-          // Each list shown is read again: a recreated sandbox reads running once it does.
-          for (const instance of Object.keys(this.sandboxes)) void this.refreshSandboxes(instance || undefined);
-          break;
         case "projects":
           // Only once read: a screen that offers projects reads them when it opens.
           if (this.projects) void this.refreshProjects();
-          break;
-        case "peopleOverview":
-          // The app plugin pushes it whenever what People shows changed.
-          this.takeOverview(effect.value);
           break;
         case "narrationPart":
           this.requests.get(effect.request)?.part?.(effect);
@@ -1564,10 +1458,6 @@ export class AppStore {
         default:
           break;
       }
-    }
-    if (this.state.shares !== sharesBefore) {
-      this.sharesEvents += 1;
-      this.sharesChanged(sharesBefore);
     }
     this.settleStarting();
     // A resumed conversation without a chat shows live only in history.
@@ -2197,12 +2087,6 @@ export class AppStore {
     this.changed();
   }
 
-  setSimple(value: boolean) {
-    this.simple = value;
-    writeLocal("simple", value);
-    this.changed();
-  }
-
   setShowThinking(value: boolean) {
     this.showThinking = value;
     writeLocal("showThinking", value);
@@ -2479,8 +2363,6 @@ export class AppStore {
   }
 
   private updateBadge() {
-    // A pin full screen is titled and installed as its page.
-    if (this.pinView) return;
     const count = chat.totalUnread(this.state);
     document.title = count ? `(${count}) Vendetta` : "Vendetta";
     const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
@@ -2973,8 +2855,8 @@ export class AppStore {
 }
 
 // Each domain's actions live in a slice file; the store is one object with all of them.
-export interface AppStore extends AgentsSlice, PagesSlice, SchedulesSlice, SharingSlice, HostsSlice, UiSlice {}
-for (const slice of [AgentsSlice, PagesSlice, SchedulesSlice, SharingSlice, HostsSlice, UiSlice]) {
+export interface AppStore extends AgentsSlice, PagesSlice, SchedulesSlice, SharingSlice, UiSlice {}
+for (const slice of [AgentsSlice, PagesSlice, SchedulesSlice, SharingSlice, UiSlice]) {
   for (const name of Object.getOwnPropertyNames(slice.prototype)) {
     if (name !== "constructor") Object.defineProperty(AppStore.prototype, name, Object.getOwnPropertyDescriptor(slice.prototype, name)!);
   }

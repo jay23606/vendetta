@@ -195,7 +195,6 @@ function RejectedMark({ message }: { message: Message }) {
   const button = useRef<HTMLButtonElement>(null);
   const id = useId();
   const voice = message.kind === "voice";
-  const simple = useApp((s) => s.simple);
   useEffect(() => {
     if (!open) return;
     // Escape closes it alone, before the chat's own Escape; a press elsewhere closes it too.
@@ -216,15 +215,6 @@ function RejectedMark({ message }: { message: Message }) {
       document.removeEventListener("pointerdown", press, true);
     };
   }, [open]);
-  // Simple says why at once, in the worker's words.
-  if (simple && !voice) {
-    return (
-      <span className="failed-mark is-refused refused__inline" role="status" aria-label={`Not sent: ${message.reason?.trim() || REFUSED}`}>
-        <CircleX size={13} aria-hidden />
-        <span>Not sent: {message.reason?.trim() || REFUSED}</span>
-      </span>
-    );
-  }
   return (
     <span className="refused" ref={ref}>
       <button
@@ -610,7 +600,7 @@ export const MessageRow = memo(function MessageRow({
   const imagesOnly = (message.kind === "image" || message.kind === "video" || message.kind === "album") && !message.text && message.blobs.every(isVisual);
   const canListen = !!message.mayBeSpoken;
   // Read aloud as the chat shows it: without its tool lines while the chat hides them.
-  const listen = () => store.speaker.speak(message, chat.spokenText(store.state, message, store.showToolCalls && !store.simple));
+  const listen = () => store.speaker.speak(message, chat.spokenText(store.state, message, store.showToolCalls));
   const markable = message.blobs.find((b) => markableItems(message.topic, b.id))?.id;
   const toggle = preview ? undefined : () => store.toggleCollapsed(message.id);
   const onLink: LinkHandler = (href) => {

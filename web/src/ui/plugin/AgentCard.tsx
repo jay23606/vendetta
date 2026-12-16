@@ -210,7 +210,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
   const messages = useApp((s) => (agent.topic ? s.state.messages[agent.topic] : undefined));
   const team = useApp((s) => {
     const t = agent.topic ? s.state.topics[agent.topic] : undefined;
-    if (!t || s.simple) return undefined;
+    if (!t) return undefined;
     if (isManager(t)) return teamBadge(true, teamSize(s.state, t.id));
     const first = managersOf(s.state, t.id)[0];
     return first ? teamBadge(false, 0, chat.displayName(s.state, first)) : undefined;

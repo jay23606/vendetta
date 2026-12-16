@@ -104,12 +104,6 @@ fn navs(listed: &Value) -> Vec<Nav> {
         .into_iter()
         .flatten()
         .filter(|entry| entry["slot"] == "nav")
-        // The chooser shows what the apps' Advanced mode does.
-        .filter(|entry| {
-            entry["modes"]
-                .as_array()
-                .is_none_or(|modes| modes.iter().any(|mode| mode == "advanced"))
-        })
         .filter(|entry| plugin_page::on(&entry["on"]).is_some())
         .map(|entry| Nav {
             plugin: text(&entry["plugin"]).to_owned(),
@@ -123,109 +117,8 @@ fn navs(listed: &Value) -> Vec<Nav> {
         .collect()
 }
 
-/// The chooser's own Settings page, by this plugin name: the `settings`
-/// contributions, each a row opening its page.
-const SETTINGS: &str = "";
-
-/// The `settings` contributions with a page, by `order`, as the Settings tab.
-fn settings(listed: &Value) -> Vec<Nav> {
-    let mut entries: Vec<(i64, Nav)> = list(&listed["contributions"])
-        .iter()
-        .filter(|entry| entry["slot"] == "settings")
-        .filter(|entry| {
-            entry["modes"]
-                .as_array()
-                .is_none_or(|modes| modes.iter().any(|mode| mode == "advanced"))
-        })
-        .filter(|entry| entry["on"]["page"].is_string())
-        .map(|entry| {
-            (
-                entry["order"].as_i64().unwrap_or_default(),
-                Nav {
-                    plugin: text(&entry["plugin"]).to_owned(),
-                    id: text(&entry["id"]).to_owned(),
-                    label: text(&entry["label"]).to_owned(),
-                    badge: entry["badge"].as_u64(),
-                    status: None,
-                    home: false,
-                    on: entry["on"].clone(),
-                },
-            )
-        })
-        .collect();
-    entries.sort_by(|(a, x), (b, y)| a.cmp(b).then_with(|| x.id.cmp(&y.id)));
-    entries.into_iter().map(|(_, nav)| nav).collect()
-}
-
-/// The Settings tab: after the plugins' pages, its badge what waits there.
-fn settings_nav(entries: &[Nav]) -> Nav {
-    Nav {
-        plugin: SETTINGS.into(),
-        id: "settings".into(),
-        label: "Settings".into(),
-        badge: Some(entries.iter().filter_map(|entry| entry.badge).sum()),
-        status: None,
-        home: false,
-        on: json!({"page": "settings"}),
-    }
-}
-
-/// The Settings page: the open secret requests, when any wait, then a row
-/// per contribution, its badge beside it.
-fn settings_page(entries: &[Nav], requests: usize) -> Page {
-    let mut nodes = serde_json::Map::new();
-    nodes.insert(
-        "top".into(),
-        json!({"kind": "stack", "children": ["head", "entries"]}),
-    );
-    nodes.insert(
-        "head".into(),
-        json!({"kind": "header", "title": "Settings"}),
-    );
-    let keys: Vec<String> = (0..entries.len())
-        .map(|at| format!("settings:{at}"))
-        .collect();
-    let mut children = keys.clone();
-    if requests > 0 {
-        children.insert(0, "requests".into());
-        nodes.insert(
-            "requests".into(),
-            json!({"kind": "row", "label": "Secret requests", "spans": [
-                {"text": "Secret requests"}, {"text": requests.to_string(), "tone": "ask"}],
-                "on": {"page": "requests"}}),
-        );
-    }
-    nodes.insert(
-        "entries".into(),
-        json!({"kind": "list", "children": children, "empty": "No plugin offers settings"}),
-    );
-    for (key, entry) in keys.iter().zip(entries) {
-        // The label leads, as a document's row puts its first part; the
-        // badge follows it.
-        let mut spans = vec![json!({"text": entry.label})];
-        // Another plugin's entry says whose it is: only the worker's own
-        // pages change Vendetta's settings.
-        if entry.plugin != "vendetta" {
-            spans.push(json!({"text": format!("from {}", entry.plugin), "faint": true}));
-        }
-        spans.extend(
-            entry
-                .badge
-                .filter(|badge| *badge > 0)
-                .map(|badge| json!({"text": badge.to_string(), "tone": "ask"})),
-        );
-        nodes.insert(
-            key.clone(),
-            json!({"kind": "row", "label": entry.label, "spans": spans, "on": entry.on}),
-        );
-    }
-    Page {
-        rev: 0,
-        title: "Settings".into(),
-        root: "top".into(),
-        nodes: serde_json::from_value(Value::Object(nodes)).unwrap_or_default(),
-    }
-}
+/// The chooser's own pages (the secret requests), by this plugin name.
+const LOCAL: &str = "";
 
 /// A plugin call on its way: whose, the switch it flips, and its answer.
 type Call = (
@@ -238,7 +131,7 @@ type Call = (
 fn requests_nav(count: usize) -> Nav {
     let plural = if count == 1 { "" } else { "s" };
     Nav {
-        plugin: SETTINGS.into(),
+        plugin: LOCAL.into(),
         id: "requests".into(),
         label: format!("{count} secret request{plural}"),
         badge: None,
@@ -331,11 +224,6 @@ fn chat_items(listed: &Value) -> Vec<ChatItem> {
         .into_iter()
         .flatten()
         .filter(|entry| entry["slot"] == "chat_menu")
-        .filter(|entry| {
-            entry["modes"]
-                .as_array()
-                .is_none_or(|modes| modes.iter().any(|mode| mode == "advanced"))
-        })
         .filter(|entry| plugin_page::on(&entry["on"]).is_some())
         .map(|entry| ChatItem {
             plugin: text(&entry["plugin"]).to_owned(),
@@ -614,8 +502,6 @@ pub(crate) struct Screen {
     /// The plugin calls waiting: whose, the switch they flip, and their
     /// answer.
     calls: Vec<Call>,
-    /// The `settings` contributions, the Settings tab's rows.
-    settings: Vec<Nav>,
     /// The plugins' `nav` entries, before the chooser's own tabs.
     plugin_navs: Vec<Nav>,
     asking: Option<Asking>,
@@ -729,7 +615,6 @@ impl Screen {
             answering: None,
             answered: HashMap::new(),
             calls: Vec::new(),
-            settings: Vec::new(),
             plugin_navs: Vec::new(),
             asking: None,
             edit_wanted: false,
@@ -776,7 +661,6 @@ impl Screen {
             if let Some(listed) = read.contributions {
                 self.plugin_navs = navs(&listed);
                 self.contributions = list(&listed["contributions"]).to_vec();
-                self.settings = settings(&listed);
                 self.renav();
                 self.chat_items = chat_items(&listed);
                 if self.shown.is_none() || self.gone {
@@ -1008,7 +892,7 @@ impl Screen {
             .or_else(|| {
                 self.navs
                     .iter()
-                    .find(|nav| nav.on["page"].is_string() && nav.plugin != SETTINGS)
+                    .find(|nav| nav.on["page"].is_string() && nav.plugin != LOCAL)
             })
             .cloned();
         match home {
@@ -1035,28 +919,29 @@ impl Screen {
         self.gone = false;
         self.answers = None;
         self.answered.clear();
-        if shown.plugin == SETTINGS {
+        if shown.plugin == LOCAL {
             *self.wanted.lock().unwrap() = None;
-            self.view = Some(View::new(self.local_page(&shown.page), Filter::default()));
+            self.view = Some(View::new(self.local_page(), Filter::default()));
             return;
         }
         *self.wanted.lock().unwrap() = Some(shown);
         let _ = self.refresh.try_send(());
     }
 
-    /// The tabs: the plugins' pages, then Settings, then the notice of open
-    /// secret requests; a page of the chooser's own shown is built again.
+    /// The tabs: the plugins' pages, then the notice of open secret
+    /// requests; a page of the chooser's own shown is built again.
     fn renav(&mut self) {
         self.navs = self.plugin_navs.clone();
-        if !self.settings.is_empty() {
-            self.navs.push(settings_nav(&self.settings));
-        }
         let asking = self.requests_open();
         if asking > 0 {
             self.navs.push(requests_nav(asking));
         }
-        if let Some(shown) = self.shown.clone().filter(|shown| shown.plugin == SETTINGS) {
-            let page = self.local_page(&shown.page);
+        if self
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.plugin == LOCAL)
+        {
+            let page = self.local_page();
             if let Some(view) = &mut self.view {
                 view.set_page(page);
             }
@@ -1071,41 +956,28 @@ impl Screen {
             .count()
     }
 
-    /// A page of the chooser's own: Settings, or the secret requests.
-    fn local_page(&self, page: &str) -> Page {
-        match page {
-            "requests" => {
-                let open: Vec<SecretRequest> = self
-                    .secrets
-                    .iter()
-                    .filter(|request| !self.decided.contains_key(&request.id))
-                    .cloned()
-                    .collect();
-                requests_page(&open)
-            }
-            _ => settings_page(&self.settings, self.requests_open()),
-        }
+    /// A page of the chooser's own: the secret requests.
+    fn local_page(&self) -> Page {
+        let open: Vec<SecretRequest> = self
+            .secrets
+            .iter()
+            .filter(|request| !self.decided.contains_key(&request.id))
+            .cloned()
+            .collect();
+        requests_page(&open)
     }
 
     /// Whether the chooser's list of secret requests shows.
     fn shows_requests(&self) -> bool {
         self.shown
             .as_ref()
-            .is_some_and(|shown| shown.plugin == SETTINGS && shown.page == "requests")
+            .is_some_and(|shown| shown.plugin == LOCAL && shown.page == "requests")
     }
 
     /// The plugin whose page is shown.
     #[cfg(test)]
     pub(crate) fn shown_plugin(&self) -> Option<&str> {
         self.shown.as_ref().map(|shown| shown.plugin.as_str())
-    }
-
-    /// Whether a page of the chooser's own shows.
-    #[cfg(test)]
-    fn shows_settings(&self) -> bool {
-        self.shown
-            .as_ref()
-            .is_some_and(|shown| shown.plugin == SETTINGS)
     }
 
     fn filter_key(shown: &Shown) -> String {
@@ -2094,21 +1966,6 @@ impl Screen {
     /// filter.
     fn follow(&mut self, plugin: &str, on: On, node: &str, item: Option<usize>) -> Outcome {
         match on {
-            On::Page(page) if plugin == SETTINGS && page == "requests" => {
-                self.open_page(SETTINGS, "requests");
-                Outcome::Stay
-            }
-            On::Page(page) if plugin == SETTINGS => {
-                let entry = node
-                    .strip_prefix("settings:")
-                    .and_then(|at| at.parse::<usize>().ok())
-                    .and_then(|at| self.settings.get(at))
-                    .cloned();
-                if let Some(entry) = entry {
-                    self.open_page(&entry.plugin, &page);
-                }
-                Outcome::Stay
-            }
             On::Page(page) => {
                 self.open_page(plugin, &page);
                 Outcome::Stay
@@ -2171,19 +2028,13 @@ impl Screen {
                     self.open_page_view(node, page, preview);
                     Outcome::Stay
                 }
-                Route::Settings if !self.settings.is_empty() => {
-                    self.open_page(SETTINGS, "settings");
-                    Outcome::Stay
-                }
                 Route::PluginPage { plugin, page } => {
                     self.open_page(&plugin, &page);
                     Outcome::Stay
                 }
                 Route::Settings => {
-                    self.status = Some((
-                        "No plugin offers settings here; the rest is config.toml.".into(),
-                        false,
-                    ));
+                    self.status =
+                        Some(("The chooser's settings are in config.toml.".into(), false));
                     Outcome::Stay
                 }
             },
@@ -2225,12 +2076,6 @@ impl Screen {
         self.open_page(plugin, page);
     }
 
-    /// The Settings tab, as the kit's `settings` key opens it: its rows fill
-    /// in once the plugins are read.
-    pub(crate) fn open_settings(&mut self) {
-        self.open_page(SETTINGS, "settings");
-    }
-
     /// Back to the page this one was opened from; whether there was one.
     fn go_back(&mut self) -> bool {
         let Some((shown, view)) = self.back.pop() else {
@@ -2242,9 +2087,9 @@ impl Screen {
         self.answers = None;
         self.answered.clear();
         self.composer = None;
-        if shown.plugin == SETTINGS {
+        if shown.plugin == LOCAL {
             *self.wanted.lock().unwrap() = None;
-            let page = self.local_page(&shown.page);
+            let page = self.local_page();
             if let Some(view) = &mut self.view {
                 view.set_page(page);
             }
@@ -3379,7 +3224,7 @@ impl Screen {
             };
             let style = if current {
                 Style::default().fg(BLUE).bold().underlined()
-            } else if nav.plugin == SETTINGS && nav.id == "requests" {
+            } else if nav.plugin == LOCAL && nav.id == "requests" {
                 // A notice: something waits for the owner.
                 Style::default().fg(dialog::YELLOW).bold()
             } else {

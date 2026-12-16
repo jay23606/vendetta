@@ -2,7 +2,7 @@
 import { Check } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentState, type Topic, sandboxDown, simpleSandbox, topicPlace, unreachableWorker, simpleState } from "../kit/models";
+import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker } from "../kit/models";
 import { type TeamFold, count } from "../kit/teams";
 import { store, useApp } from "../model/store";
 import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, teamStateCounts, useManagerColor } from "./common";
@@ -112,7 +112,7 @@ export function droppedOrder(siblings: readonly string[], dragged: string, targe
 }
 
 export const TopicRow = memo(function TopicRow({
-  topic: given,
+  topic,
   title,
   selected,
   onConfirm,
@@ -144,9 +144,6 @@ export const TopicRow = memo(function TopicRow({
   /** Chooses the row while the list selects agents; without it, the row is never chosen. */
   onPick?: (topic: string, event: React.MouseEvent) => void;
 }) {
-  // Simple never tells a ready agent from one that is not running.
-  const simpleMode = useApp((s) => s.simple);
-  const topic = useMemo(() => (simpleMode ? { ...given, state: simpleState(given.state), sandbox: simpleSandbox(given.sandbox) } : given), [simpleMode, given]);
   // Another worker's, out of reach: its last state is no longer known, and it is read-only.
   const awayOn = useApp((s) => unreachableWorker(topic, s.endpoints));
   const away = !!awayOn;
@@ -160,11 +157,9 @@ export const TopicRow = memo(function TopicRow({
   const under = depth > 0 ? above.split("\n").filter(Boolean).at(-1) : undefined;
   const actions = useChatActions(topic, title, onConfirm, { under });
   const swipe = useSwipeActions(selecting ? {} : actions.swipes);
-  // Simple mode: no teams or harness icons.
-  const simple = useApp((s) => s.simple);
   const [dragOver, setDragOver] = useState<DropSide>();
   const dragged = useApp((s) => s.dragging === topic.id);
-  const canDrag = !selecting && !simple && !topic.master && !!siblings && siblings.length > 1;
+  const canDrag = !selecting && !topic.master && !!siblings && siblings.length > 1;
   // A drop lands only among the dragged row's own siblings: a manager never among its members.
   const takes = () => !!store.dragging && store.dragging !== topic.id && !!siblings?.includes(store.dragging);
   // One line, as iOS keeps it: the picture, the title, and at the end its counts and where it runs.
@@ -181,7 +176,7 @@ export const TopicRow = memo(function TopicRow({
         name={title}
         master={topic.master}
         avatar={topic.avatar}
-        provider={!simple ? provider : undefined}
+        provider={provider}
         muted={topic.muted}
         dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")}
       />

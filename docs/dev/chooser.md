@@ -1,6 +1,6 @@
 # Chooser
 
-`vendetta tui` (`apps/tui`, binary `vendetta-tui`) and the core's side in `src/chooser/`. Start, jump dialog, Place: [chooser-start.md](chooser-start.md); Chats: [chooser-chats.md](chooser-chats.md); preview's chat, menus, profiles, People: [chooser-views.md](chooser-views.md); secrets and Settings: [chooser-secrets.md](chooser-secrets.md).
+`vendetta tui` (`apps/tui`, binary `vendetta-tui`) and the core's side in `src/chooser/`. Start, jump dialog, Place: [chooser-start.md](chooser-start.md); Chats: [chooser-chats.md](chooser-chats.md); preview's chat, menus, profiles: [chooser-views.md](chooser-views.md); secrets and page controls: [chooser-secrets.md](chooser-secrets.md).
 
 ## Files
 

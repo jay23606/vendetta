@@ -218,7 +218,6 @@ fn unconfirmed() -> Setup {
             slow: slow.clone(),
         }),
         read,
-        Box::new(|| std::path::PathBuf::from("/nonexistent/config.toml")),
     );
     let notices = Arc::new(Mutex::new(Vec::new()));
     let told = notices.clone();

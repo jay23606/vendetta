@@ -22,31 +22,20 @@ final class RequestRetryTests: XCTestCase {
 
     func testReadsAreAskedAgainAndChangesNeverAre() {
         for (kind, action) in [
-            ("people", "list"), ("shares", "list"), ("jobs", "list"), ("projects", "list"), ("agents", "options"),
-            ("agents", "history"), ("agents", "projects"), ("schedule", "list"),
+            ("agents", "options"), ("agents", "history"), ("agents", "projects"), ("schedule", "list"),
         ] {
             XCTAssertTrue(RequestRetry.isRead(kind: kind, action: action), "\(kind) \(action)")
         }
         for (kind, action) in [
-            ("agents", "create"), ("agents", "delete"), ("projects", "create"), ("people", "add"), ("shares", "share"),
+            ("agents", "create"), ("agents", "delete"),
             ("schedule", "run"), ("task", "mutate"), ("page", "save"), ("narrate", ""),
         ] {
             XCTAssertFalse(RequestRetry.isRead(kind: kind, action: action), "\(kind) \(action)")
         }
-        XCTAssertTrue(RequestRetry.isRead(SharingRequest.jobs.fields))
-        XCTAssertFalse(RequestRetry.isRead(SharingRequest.addPerson(name: "mira", displayName: nil).fields))
     }
 
     func testThePausesAddUpToAboutTenSeconds() {
         XCTAssertEqual(RequestRetry.busyPauses.reduce(0, +), 10)
         XCTAssertEqual(RequestRetry.busyPauses, RequestRetry.busyPauses.sorted())
-    }
-}
-
-/// A sandbox changing state reads the sandbox projects again.
-final class SandboxesEventTests: XCTestCase {
-    func testASandboxesEventAsksForTheProjectsAgain() {
-        var state = ChatState()
-        XCTAssertEqual(state.apply(["type": "sandboxes", "seq": 1]), [.sandboxesChanged])
     }
 }

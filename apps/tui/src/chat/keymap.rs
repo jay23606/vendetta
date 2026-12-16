@@ -17,8 +17,6 @@ pub(crate) enum ChatAction {
     Tasks,
     Calendar,
     Schedules,
-    Sharing,
-    Settings,
     Master,
     Chats,
     History,
@@ -120,8 +118,6 @@ const KIT: &[(ActionId, ChatAction)] = &[
     (ActionId::Tasks, Tasks),
     (ActionId::Calendar, Calendar),
     (ActionId::Schedules, Schedules),
-    (ActionId::Sharing, Sharing),
-    (ActionId::Settings, Settings),
     (ActionId::Master, Master),
     (ActionId::Chats, Chats),
     (ActionId::History, History),
@@ -767,10 +763,11 @@ mod tests {
     #[test]
     fn defaults_follow_the_kits_table() {
         let keys = ChatKeys::default();
-        // Every kit action but voice's command has its keys.
+        // Every kit action has its keys but voice's command and the screens
+        // a terminal has none of.
         for action in kit::ACTIONS
             .iter()
-            .filter(|a| ![ActionId::Command, ActionId::ListPages].contains(&a.id))
+            .filter(|a| !["command", "listPages", "sharing", "settings"].contains(&a.name))
         {
             let (_, chat) = KIT.iter().find(|(id, _)| *id == action.id).unwrap();
             assert!(

@@ -576,8 +576,7 @@ impl Chat {
                 }
                 vec![]
             }
-            "tasks" | "jobs" | "shares" | "people" | "people_overview" | "sandboxes"
-            | "projects" | "workers" => {
+            "tasks" | "projects" | "workers" => {
                 // Pushed whole, so a replayed one only repeats what is held.
                 if self.newer(frame) { pass } else { vec![] }
             }
@@ -592,14 +591,8 @@ impl Chat {
             | "schedule_result"
             | "task_result"
             | "agents_result"
-            | "people_result"
-            | "sharing_result"
             | "projects_result"
-            | "hosts_result"
-            | "shares_result"
             | "notes_result"
-            | "jobs_result"
-            | "workers_result"
             | "media_result"
             | "transcribe_result"
             | "push_registered"

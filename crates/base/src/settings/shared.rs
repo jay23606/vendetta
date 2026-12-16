@@ -265,16 +265,6 @@ impl Source {
             Self::Here => "this worker",
         }
     }
-
-    /// As a settings row carries it.
-    pub fn wire(self) -> vendetta_protocol::rpc::ui::SettingSource {
-        use vendetta_protocol::rpc::ui::SettingSource;
-        match self {
-            Self::Default => SettingSource::Default,
-            Self::Coordinator | Self::Enforced => SettingSource::Coordinator,
-            Self::Here => SettingSource::Here,
-        }
-    }
 }
 
 /// A worker's two written layers: its own config.toml, and the shared layer

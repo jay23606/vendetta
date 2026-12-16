@@ -1,6 +1,6 @@
 // The sidebar's screen navigation: full labeled list with counts and shortcut badges,
 // or collapsed to a compact single-row icon strip, remembered per device.
-import { CalendarDays, ChevronDown, ChevronUp, Clock, ListChecks, UsersRound } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronUp, Clock, ListChecks } from "lucide-react";
 import { useState } from "react";
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
@@ -40,7 +40,7 @@ function NavItem({ label, icon, count, status, current, collapsed, onClick, acti
   );
 }
 
-export function SidebarNav({ simple, personalHub, people, openTasks, schedules, narrow }: { simple: boolean; personalHub: boolean; people: boolean; openTasks: number; schedules: number; narrow: boolean }) {
+export function SidebarNav({ personalHub, openTasks, schedules, narrow }: { personalHub: boolean; openTasks: number; schedules: number; narrow: boolean }) {
   const route = useApp((s) => s.route);
   const nav = useSlot("nav");
   const home = useHome();
@@ -52,7 +52,6 @@ export function SidebarNav({ simple, personalHub, people, openTasks, schedules, 
       return next;
     });
   };
-  if (simple && nav.length === 0 && !people) return null;
   return (
     <div className={cx("sidebar__nav", collapsed && "is-collapsed")}>
       {!collapsed && (
@@ -64,8 +63,7 @@ export function SidebarNav({ simple, personalHub, people, openTasks, schedules, 
       {nav.map((c) => (
         <NavItem key={`${c.plugin}/${c.id}`} label={c.label} action={c === home ? "overview" : navId(c.plugin, c.id)} icon={navIcon(c, 15)} count={c.badge} status={c.status} current={navCurrent(c, route, home, narrow)} collapsed={collapsed} onClick={() => runContribution(c)} />
       ))}
-      {people && <NavItem label="Sharing" action="sharing" icon={<UsersRound size={15} />} current={route.kind === "people"} collapsed={collapsed} onClick={() => store.show({ kind: "people" })} />}
-      {!simple && personalHub && (
+      {personalHub && (
         <NavItem
           label="Tasks"
           action="tasks"
@@ -79,7 +77,7 @@ export function SidebarNav({ simple, personalHub, people, openTasks, schedules, 
           }}
         />
       )}
-      {!simple && personalHub && (
+      {personalHub && (
         <NavItem
           label="Calendar"
           action="calendar"
@@ -91,7 +89,7 @@ export function SidebarNav({ simple, personalHub, people, openTasks, schedules, 
           }}
         />
       )}
-      {!simple && <NavItem label="Schedules" action="schedules" icon={<Clock size={15} />} count={schedules} current={(route.kind === "schedules" || route.kind === "schedule") && !route.project} collapsed={collapsed} onClick={() => store.show({ kind: "schedules" })} />}
+      <NavItem label="Schedules" action="schedules" icon={<Clock size={15} />} count={schedules} current={(route.kind === "schedules" || route.kind === "schedule") && !route.project} collapsed={collapsed} onClick={() => store.show({ kind: "schedules" })} />
       {collapsed && (
         <button type="button" className="sidebar__nav-toggle" aria-expanded={false} aria-label="Expand navigation" title="Expand navigation" onClick={toggle}>
           <ChevronDown size={14} aria-hidden />

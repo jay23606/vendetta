@@ -14,7 +14,6 @@ use crate::{
         format_group_prompt, get_updates_long_poll, send_audio, send_chunk, send_document,
         send_media_group, send_photo, send_video,
     },
-    ui::{UiContext, UiManager},
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -69,7 +68,7 @@ const MAX_PENDING_ALBUMS: usize = 128;
 const MAX_COMBINED_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_COMBINED_DOCUMENT_BYTES: usize = 40 * 1024 * 1024;
 
-/// Control-socket client abstraction so `run_loop` and `ui` can run against
+/// Control-socket client abstraction so `run_loop` can run against
 /// either the real `vendetta_protocol::Client` or an in-memory worker fake.
 pub(crate) trait WorkerClient: Send + 'static {
     fn subscribe(&self, topics: &[Topic]) -> Result<()>;
@@ -221,12 +220,6 @@ struct PendingAlbum {
     members: Vec<AlbumMember>,
 }
 
-enum PollEvent {
-    Updates(Vec<Value>),
-    Healthy,
-    Error(String),
-}
-
 enum ActionJob {
     DeliverPrompt {
         chat_id: i64,
@@ -321,7 +314,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
         Topic::Agents,
         Topic::Transcripts,
         Topic::History,
-        Topic::UiCalls,
         Topic::ServiceCalls,
         Topic::Resync,
     ])?;
@@ -330,19 +322,17 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
 
     let heartbeat = Heartbeat::new("telegram-group", HEARTBEAT_LIMIT);
     let mut tracker = BotMessageTracker::default();
-    let mut ui = UiManager::new();
 
     let mut agents = fetch_agents(&feed)?;
-    let mut history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
+    let mut history = fetch_history(&feed, &settings, &heartbeat)?;
     let (mut active_turns, mut cursors) =
         restore_persisted_turns(&state, config.finishing_turn_grace);
     let mut attention: HashMap<String, AttentionState> = HashMap::new();
     let mut in_flight_keys: HashSet<String> = HashSet::new();
     let mut outbound_queue: VecDeque<PendingSend> = VecDeque::new();
     let mut pending_albums: HashMap<AlbumKey, PendingAlbum> = HashMap::new();
-    let mut bot_error: Option<String> = None;
 
-    let mut resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
+    let mut resolved = resolve_current(&settings, &agents, &history);
 
     // Baseline existing bound conversations at startup so historical messages are never replayed,
     // while keeping persisted pre-turn cursors for turns that were active across a restart.
@@ -377,19 +367,8 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
         );
     }
     sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
-    ui.sync_pages(
-        &feed,
-        &UiContext {
-            bot: Some(&identity),
-            bot_error: bot_error.as_deref(),
-            settings: &settings,
-            ui_bindings: &state.data.ui_bindings,
-            agents: &agents,
-            history: &history,
-        },
-    )?;
 
-    let (poll_tx, poll_rx) = mpsc::channel::<PollEvent>();
+    let (poll_tx, poll_rx) = mpsc::channel::<Vec<Value>>();
     let poll_bot = bot.clone_client()?;
     let initial_offset = state.data.last_update_id.map(|id| id.saturating_add(1));
     let poll_stop = stop.clone();
@@ -439,120 +418,103 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             heartbeat.beat();
             ensure!(!feed.closed(), "Control connection closed");
 
-            // 1. Process inbound Telegram updates and poll health from the poller thread.
-            while let Ok(poll_event) = poll_rx.try_recv() {
-                match poll_event {
-                    PollEvent::Healthy => {
-                        bot_error = None;
-                    }
-                    PollEvent::Error(err) => {
-                        bot_error = Some(err);
-                    }
-                    PollEvent::Updates(updates) => {
-                        bot_error = None;
-                        for update in updates {
-                            let decoded = decode_update(
-                                &update,
-                                &identity,
-                                |chat_id| find_binding(&settings, &state.data.ui_bindings, chat_id),
-                                &settings.allowed_user_ids,
-                                &tracker,
+            // 1. Process inbound Telegram updates from the poller thread.
+            while let Ok(updates) = poll_rx.try_recv() {
+                for update in updates {
+                    let decoded = decode_update(
+                        &update,
+                        &identity,
+                        |chat_id| find_binding(&settings, chat_id),
+                        &settings.allowed_user_ids,
+                        &tracker,
+                    );
+                    let decoded = match decoded {
+                        Ok(decoded) => decoded,
+                        Err(err) => {
+                            eprintln!("vendetta-telegram-group: ignore malformed update: {err:#}");
+                            continue;
+                        }
+                    };
+                    state.set_last_update_id(decoded.update_id)?;
+                    let Some(inbound) = decoded.inbound else {
+                        continue;
+                    };
+                    let Some((binding, status)) =
+                        find_binding_with_status(&settings, &resolved, inbound.chat_id)
+                    else {
+                        continue;
+                    };
+                    match inbound.action {
+                        InboundAction::Help => {
+                            let uname = identity.username.as_deref().unwrap_or("bot");
+                            let text = format!(
+                                "Mention @{uname} or reply to one of my messages to prompt the bound agent.\nCommands: /status, /help"
                             );
-                            let decoded = match decoded {
-                                Ok(decoded) => decoded,
-                                Err(err) => {
-                                    eprintln!(
-                                        "vendetta-telegram-group: ignore malformed update: {err:#}"
-                                    );
-                                    continue;
-                                }
-                            };
-                            state.set_last_update_id(decoded.update_id)?;
-                            let Some(inbound) = decoded.inbound else {
-                                continue;
-                            };
-                            let Some((binding, status)) = find_binding_with_status(
-                                &settings,
-                                &state.data.ui_bindings,
-                                &resolved,
+                            enqueue_plain(
+                                &mut outbound_queue,
                                 inbound.chat_id,
-                            ) else {
-                                continue;
-                            };
-                            match inbound.action {
-                                InboundAction::Help => {
-                                    let uname = identity.username.as_deref().unwrap_or("bot");
-                                    let text = format!(
-                                        "Mention @{uname} or reply to one of my messages to prompt the bound agent.\nCommands: /status, /help"
-                                    );
-                                    enqueue_plain(
-                                        &mut outbound_queue,
-                                        inbound.chat_id,
-                                        inbound.thread_id,
-                                        Some(inbound.message_id),
-                                        &text,
-                                    );
-                                }
-                                InboundAction::Status => {
-                                    let msg = format_status_message(status, inbound.chat_id);
-                                    enqueue_plain(
-                                        &mut outbound_queue,
-                                        inbound.chat_id,
-                                        inbound.thread_id,
-                                        Some(inbound.message_id),
-                                        &msg,
-                                    );
-                                }
-                                InboundAction::Prompt { text, media } => {
-                                    submit_group_prompt(
-                                        &bot,
-                                        binding,
-                                        status,
-                                        &resolved,
-                                        &cursors,
-                                        &mut in_flight_keys,
-                                        &mut active_turns,
-                                        &mut outbound_queue,
-                                        &action_tx,
-                                        inbound.chat_id,
-                                        inbound.thread_id,
-                                        inbound.message_id,
-                                        text,
-                                        media,
-                                    );
-                                }
-                                InboundAction::AlbumMember(member) => {
-                                    let key = (
-                                        inbound.chat_id,
-                                        inbound.thread_id,
-                                        inbound.user_id,
-                                        member.media_group_id.clone(),
-                                    );
-                                    let now = Instant::now();
-                                    if !pending_albums.contains_key(&key)
-                                        && pending_albums.len() >= MAX_PENDING_ALBUMS
-                                        && let Some(oldest) = pending_albums
-                                            .iter()
-                                            .min_by_key(|(_, a)| a.first)
-                                            .map(|(k, _)| k.clone())
-                                    {
-                                        pending_albums.remove(&oldest);
-                                    }
-                                    let entry =
-                                        pending_albums.entry(key).or_insert_with(|| PendingAlbum {
-                                            first: now,
-                                            last: now,
-                                            first_message_id: inbound.message_id,
-                                            addressed_message_id: None,
-                                            members: Vec::new(),
-                                        });
-                                    entry.last = now;
-                                    if member.addressed && entry.addressed_message_id.is_none() {
-                                        entry.addressed_message_id = Some(inbound.message_id);
-                                    }
-                                    entry.members.push(*member);
-                                }
+                                inbound.thread_id,
+                                Some(inbound.message_id),
+                                &text,
+                            );
+                        }
+                        InboundAction::Status => {
+                            let msg = format_status_message(status, inbound.chat_id);
+                            enqueue_plain(
+                                &mut outbound_queue,
+                                inbound.chat_id,
+                                inbound.thread_id,
+                                Some(inbound.message_id),
+                                &msg,
+                            );
+                        }
+                        InboundAction::Prompt { text, media } => {
+                            submit_group_prompt(
+                                &bot,
+                                binding,
+                                status,
+                                &resolved,
+                                &cursors,
+                                &mut in_flight_keys,
+                                &mut active_turns,
+                                &mut outbound_queue,
+                                &action_tx,
+                                inbound.chat_id,
+                                inbound.thread_id,
+                                inbound.message_id,
+                                text,
+                                media,
+                            );
+                        }
+                        InboundAction::AlbumMember(member) => {
+                            let key = (
+                                inbound.chat_id,
+                                inbound.thread_id,
+                                inbound.user_id,
+                                member.media_group_id.clone(),
+                            );
+                            let now = Instant::now();
+                            if !pending_albums.contains_key(&key)
+                                && pending_albums.len() >= MAX_PENDING_ALBUMS
+                                && let Some(oldest) = pending_albums
+                                    .iter()
+                                    .min_by_key(|(_, a)| a.first)
+                                    .map(|(k, _)| k.clone())
+                            {
+                                pending_albums.remove(&oldest);
                             }
+                            let entry = pending_albums.entry(key).or_insert_with(|| PendingAlbum {
+                                first: now,
+                                last: now,
+                                first_message_id: inbound.message_id,
+                                addressed_message_id: None,
+                                members: Vec::new(),
+                            });
+                            entry.last = now;
+                            if member.addressed && entry.addressed_message_id.is_none() {
+                                entry.addressed_message_id = Some(inbound.message_id);
+                            }
+                            entry.members.push(*member);
                         }
                     }
                 }
@@ -562,7 +524,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             flush_pending_albums(
                 &bot,
                 &settings,
-                &state.data.ui_bindings,
                 &resolved,
                 &cursors,
                 &mut pending_albums,
@@ -596,12 +557,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         // (and newly resumed agents appear immediately for `deliver_for_conversation`).
                         if let Ok(fresh_agents) = fetch_agents(&feed) {
                             agents = fresh_agents;
-                            resolved = resolve_current(
-                                &settings,
-                                &state.data.ui_bindings,
-                                &agents,
-                                &history,
-                            );
+                            resolved = resolve_current(&settings, &agents, &history);
                         }
                         let live_agent = agents
                             .iter()
@@ -721,8 +677,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             let mut refresh_history = false;
             let mut resync = false;
             let mut transcript_processes: HashSet<String> = HashSet::new();
-            let mut ui_calls: Vec<u64> = Vec::new();
-            let mut ui_wanted: Vec<String> = Vec::new();
             let mut service_calls: Vec<u64> = Vec::new();
 
             for event in events {
@@ -731,12 +685,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                     Event::History => refresh_history = true,
                     Event::Transcript { process_key } => {
                         transcript_processes.insert(process_key);
-                    }
-                    Event::UiCall { call, plugin } if plugin == PLUGIN => {
-                        ui_calls.push(call);
-                    }
-                    Event::UiWanted { plugin, page } if plugin == PLUGIN => {
-                        ui_wanted.push(page);
                     }
                     Event::ServiceCall { call, service } if service == PLUGIN => {
                         service_calls.push(call);
@@ -755,34 +703,11 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 agents = fetch_agents(&feed)?;
             }
             if refresh_history {
-                history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
+                history = fetch_history(&feed, &settings, &heartbeat)?;
             }
 
-            let mut bindings_changed = false;
-            for call in ui_calls {
-                heartbeat.beat();
-                if ui.handle_call(&feed, call, &settings, &mut state, &agents, &history)? {
-                    bindings_changed = true;
-                }
-            }
-            if bindings_changed {
-                history = fetch_history(&feed, &settings, &state.data.ui_bindings, &heartbeat)?;
-            }
-
-            for page in ui_wanted {
-                heartbeat.beat();
-                ui.handle_wanted(
-                    &feed,
-                    &page,
-                    &settings,
-                    &state.data.ui_bindings,
-                    &agents,
-                    &history,
-                )?;
-            }
-
-            if refresh_agents || refresh_history || bindings_changed {
-                resolved = resolve_current(&settings, &state.data.ui_bindings, &agents, &history);
+            if refresh_agents || refresh_history {
+                resolved = resolve_current(&settings, &agents, &history);
             }
 
             for call in service_calls {
@@ -792,7 +717,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                     &bot,
                     &mut tracker,
                     &settings,
-                    &state.data.ui_bindings,
                     &resolved,
                     call,
                     &heartbeat,
@@ -814,7 +738,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             if refresh_agents {
                 check_attention_transitions(
                     &settings,
-                    &state.data.ui_bindings,
                     &resolved,
                     &active_turns,
                     &mut outbound_queue,
@@ -868,19 +791,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 config.retry_max,
             );
             sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue)?;
-
-            heartbeat.beat();
-            ui.sync_pages(
-                &feed,
-                &UiContext {
-                    bot: Some(&identity),
-                    bot_error: bot_error.as_deref(),
-                    settings: &settings,
-                    ui_bindings: &state.data.ui_bindings,
-                    agents: &agents,
-                    history: &history,
-                },
-            )?;
         }
         Ok(())
     })();
@@ -914,26 +824,17 @@ fn poll_updates_loop(
     mut next_offset: Option<i64>,
     timeout_secs: u64,
     error_backoff: Duration,
-    tx: mpsc::Sender<PollEvent>,
+    tx: mpsc::Sender<Vec<Value>>,
     stop: Arc<AtomicBool>,
 ) {
-    let mut had_error = false;
     while !stop.load(Ordering::Relaxed) && !terminating() {
         match get_updates_long_poll(&bot, next_offset, timeout_secs) {
             Ok(updates) => {
                 if let Some(max_id) = updates.iter().filter_map(|u| u["update_id"].as_i64()).max() {
                     next_offset = Some(max_id.saturating_add(1));
                 }
-                if !updates.is_empty() {
-                    had_error = false;
-                    if tx.send(PollEvent::Updates(updates)).is_err() {
-                        break;
-                    }
-                } else if had_error {
-                    had_error = false;
-                    if tx.send(PollEvent::Healthy).is_err() {
-                        break;
-                    }
+                if !updates.is_empty() && tx.send(updates).is_err() {
+                    break;
                 }
             }
             Err(err) => {
@@ -941,8 +842,6 @@ fn poll_updates_loop(
                     break;
                 }
                 eprintln!("vendetta-telegram-group: getUpdates error: {err:#}");
-                had_error = true;
-                let _ = tx.send(PollEvent::Error(format!("{err:#}")));
                 if vendetta_telegram_bot::api::wait_until(Instant::now() + error_backoff, &stop)
                     .is_err()
                 {
@@ -1489,7 +1388,6 @@ fn submit_group_prompt(
 fn flush_pending_albums(
     bot: &BotClient,
     settings: &Settings,
-    ui_bindings: &[GroupBinding],
     resolved: &ResolvedBindings,
     cursors: &HashMap<String, String>,
     pending_albums: &mut HashMap<AlbumKey, PendingAlbum>,
@@ -1519,9 +1417,7 @@ fn flush_pending_albums(
             continue;
         };
         let (chat_id, thread_id, _, _) = key;
-        let Some((binding, status)) =
-            find_binding_with_status(settings, ui_bindings, resolved, chat_id)
-        else {
+        let Some((binding, status)) = find_binding_with_status(settings, resolved, chat_id) else {
             continue;
         };
         if album.members.len() > 10 {
@@ -1609,40 +1505,31 @@ fn flush_pending_albums(
     }
 }
 
-fn all_bindings<'a>(
-    settings: &'a Settings,
-    ui_bindings: &'a [GroupBinding],
-) -> Vec<&'a GroupBinding> {
-    settings.groups.iter().chain(ui_bindings.iter()).collect()
+fn all_bindings(settings: &Settings) -> Vec<&GroupBinding> {
+    settings.groups.iter().collect()
 }
 
 fn resolve_current(
     settings: &Settings,
-    ui_bindings: &[GroupBinding],
     agents: &[AgentInfo],
     history: &[HistoryListing],
 ) -> ResolvedBindings {
-    let bindings = all_bindings(settings, ui_bindings);
+    let bindings = all_bindings(settings);
     resolve_all_bindings(&bindings, agents, history)
 }
 
-fn find_binding<'a>(
-    settings: &'a Settings,
-    ui_bindings: &'a [GroupBinding],
-    chat_id: i64,
-) -> Option<&'a GroupBinding> {
-    all_bindings(settings, ui_bindings)
+fn find_binding(settings: &Settings, chat_id: i64) -> Option<&GroupBinding> {
+    all_bindings(settings)
         .into_iter()
         .find(|b| b.chat_id == chat_id)
 }
 
 fn find_binding_with_status<'a>(
     settings: &'a Settings,
-    ui_bindings: &'a [GroupBinding],
     resolved: &'a ResolvedBindings,
     chat_id: i64,
 ) -> Option<(&'a GroupBinding, &'a BindingStatus)> {
-    all_bindings(settings, ui_bindings)
+    all_bindings(settings)
         .into_iter()
         .zip(resolved.per_binding.iter())
         .find(|(b, _)| b.chat_id == chat_id)
@@ -1655,7 +1542,6 @@ fn fetch_agents(client: &dyn WorkerClient) -> Result<Vec<AgentInfo>> {
 fn fetch_history(
     client: &dyn WorkerClient,
     settings: &Settings,
-    ui_bindings: &[GroupBinding],
     heartbeat: &Heartbeat,
 ) -> Result<Vec<HistoryListing>> {
     heartbeat.beat();
@@ -1671,7 +1557,7 @@ fn fetch_history(
     .entries;
 
     let mut seen: HashSet<String> = entries.iter().map(|e| e.conversation_key.clone()).collect();
-    let missing_keys: Vec<String> = all_bindings(settings, ui_bindings)
+    let missing_keys: Vec<String> = all_bindings(settings)
         .into_iter()
         .filter(|b| b.auto_resume)
         .filter_map(|b| b.id.as_deref())
@@ -1761,7 +1647,6 @@ fn sync_baselines(
 
 fn check_attention_transitions(
     settings: &Settings,
-    ui_bindings: &[GroupBinding],
     resolved: &ResolvedBindings,
     active_turns: &HashMap<String, GroupTurn>,
     outbound_queue: &mut VecDeque<PendingSend>,
@@ -1769,7 +1654,7 @@ fn check_attention_transitions(
 ) {
     let mut updated: HashMap<String, AttentionState> = HashMap::new();
 
-    for (binding, status) in all_bindings(settings, ui_bindings)
+    for (binding, status) in all_bindings(settings)
         .into_iter()
         .zip(resolved.per_binding.iter())
     {
@@ -3007,7 +2892,6 @@ fn execute_post_service(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
     settings: &Settings,
-    ui_bindings: &[GroupBinding],
     resolved: &ResolvedBindings,
     taken: &ServiceCall,
     heartbeat: &Heartbeat,
@@ -3023,13 +2907,12 @@ fn execute_post_service(
     );
     let args: PostArgs =
         serde_json::from_value(taken.args.clone()).context("invalid arguments for post")?;
-    let Some((_, status)) = find_binding_with_status(settings, ui_bindings, resolved, args.chat)
-    else {
+    let Some((_, status)) = find_binding_with_status(settings, resolved, args.chat) else {
         anyhow::bail!("chat {} is not a bound Telegram group", args.chat);
     };
     match status {
-        BindingStatus::Conflicted(_) => {
-            anyhow::bail!("group binding for chat {} is conflicted", args.chat);
+        BindingStatus::Conflicted(why) => {
+            anyhow::bail!("group binding for chat {} is conflicted: {why}", args.chat);
         }
         BindingStatus::Invalid(err) => {
             anyhow::bail!("group binding for chat {} is invalid: {err}", args.chat);
@@ -3058,7 +2941,6 @@ fn handle_service_call(
     bot: &BotClient,
     tracker: &mut BotMessageTracker,
     settings: &Settings,
-    ui_bindings: &[GroupBinding],
     resolved: &ResolvedBindings,
     call: u64,
     heartbeat: &Heartbeat,
@@ -3069,15 +2951,7 @@ fn handle_service_call(
     else {
         return;
     };
-    let reply = match execute_post_service(
-        bot,
-        tracker,
-        settings,
-        ui_bindings,
-        resolved,
-        &taken,
-        heartbeat,
-    ) {
+    let reply = match execute_post_service(bot, tracker, settings, resolved, &taken, heartbeat) {
         Ok(result) => json!({ "call": call, "result": result }),
         Err(err) => {
             eprintln!(
@@ -3114,13 +2988,16 @@ fn format_status_message(status: &BindingStatus, chat_id: i64) -> String {
         BindingStatus::Ambiguous(n) => {
             format!("Binding is ambiguous ({n} matching agents); narrow the title or id.")
         }
-        BindingStatus::Conflicted(_) => {
-            "Group binding conflicts with another binding; resolve the conflict in Vendetta."
+        BindingStatus::Conflicted(why) => {
+            eprintln!(
+                "vendetta-telegram-group: conflicting group binding for chat {chat_id}: {why}"
+            );
+            "Group binding conflicts with another binding; fix the groups in config.toml."
                 .to_owned()
         }
         BindingStatus::Invalid(err) => {
             eprintln!("vendetta-telegram-group: invalid group binding for chat {chat_id}: {err}");
-            "Invalid group binding configuration; check Vendetta settings.".to_owned()
+            "Invalid group binding; fix the groups in config.toml.".to_owned()
         }
     }
 }
@@ -3305,8 +3182,7 @@ mod tests {
         prompts: Vec<Value>,
         fail_prompt_uncertain: bool,
         reject_prompt_reason: Option<String>,
-        contributions_published: bool,
-        settings_pages: Vec<Value>,
+        list_agents_calls: usize,
         feed_writer: Option<Arc<Mutex<std::os::unix::net::UnixStream>>>,
         registered_services: Option<Value>,
         pending_service_calls: HashMap<u64, Value>,
@@ -3354,18 +3230,9 @@ mod tests {
                                 state.lock().service_replies.push(params);
                                 Ok(json!({}))
                             }
-                            "ui_set_page" => {
-                                if params["page"] == "settings" {
-                                    state.lock().settings_pages.push(params);
-                                }
-                                Ok(json!({}))
-                            }
-                            "ui_set_contributions" => {
-                                state.lock().contributions_published = true;
-                                Ok(json!({}))
-                            }
                             "list_agents" => {
                                 let mut guard = state.lock();
+                                guard.list_agents_calls += 1;
                                 if guard.resume_calls > 0
                                     && let Some(next) = guard.scripted_agent_polls.pop_front()
                                 {
@@ -3555,12 +3422,13 @@ mod tests {
             )
         });
 
-        // Wait for startup baseline and initial UI publish, then confirm no historical message replayed.
+        // Wait for startup, then confirm no historical message replayed.
         let baseline_deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < baseline_deadline && !ctrl_state.lock().contributions_published {
+        while Instant::now() < baseline_deadline && ctrl_state.lock().registered_services.is_none()
+        {
             thread::sleep(Duration::from_millis(10));
         }
-        assert!(ctrl_state.lock().contributions_published);
+        assert!(ctrl_state.lock().registered_services.is_some());
         assert!(bot_state.lock().sent_messages.is_empty());
 
         // Inject /status and a @grp_bot prompt update.
@@ -3803,10 +3671,10 @@ mod tests {
             });
 
             let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline && !ctrl_state.lock().contributions_published {
+            while Instant::now() < deadline && ctrl_state.lock().registered_services.is_none() {
                 thread::sleep(Duration::from_millis(10));
             }
-            assert!(ctrl_state.lock().contributions_published);
+            assert!(ctrl_state.lock().registered_services.is_some());
 
             Self {
                 _tmp: tmp,
@@ -4290,7 +4158,7 @@ mod tests {
     }
 
     #[test]
-    fn approval_notice_and_bot_error_propagation_in_settings_ui() {
+    fn approval_notice_reaches_the_group_after_a_poll_error() {
         let harness = TestHarness::start(
             MockControlState {
                 agents: vec![sample_agent("input", false)],
@@ -4306,53 +4174,6 @@ mod tests {
                 "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
             }),
         );
-
-        // Wait until Settings page publishes a `bot-error` notice from poll_updates_loop.
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && !harness
-                .ctrl_state
-                .lock()
-                .settings_pages
-                .iter()
-                .any(|p| p["nodes"].get("bot-error").is_some())
-        {
-            thread::sleep(Duration::from_millis(20));
-        }
-        assert!(
-            harness
-                .ctrl_state
-                .lock()
-                .settings_pages
-                .iter()
-                .any(|p| p["nodes"].get("bot-error").is_some())
-        );
-
-        // After POLL_ERROR_BACKOFF (2s), next getUpdates succeeds and clears `bot-error`.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline
-            && !harness
-                .ctrl_state
-                .lock()
-                .settings_pages
-                .last()
-                .is_some_and(|p| {
-                    p["nodes"].get("bot-error").is_none()
-                        && p["nodes"]["head"]["subtitle"]
-                            .as_str()
-                            .is_some_and(|s| s.contains("Bot @grp_bot"))
-                })
-        {
-            thread::sleep(Duration::from_millis(25));
-        }
-        let last_page = harness
-            .ctrl_state
-            .lock()
-            .settings_pages
-            .last()
-            .unwrap()
-            .clone();
-        assert!(last_page["nodes"].get("bot-error").is_none());
 
         // Transition agent to State::Approval and verify approval notice is sent.
         harness.ctrl_state.lock().agents = vec![sample_agent("approval", false)];
@@ -4636,22 +4457,22 @@ mod tests {
         }
 
         // Agent runs the group turn (`Running`), then finishes (`Input`) with NO text reply.
-        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_running = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
         harness.emit_event(1, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_running
         {
             thread::sleep(Duration::from_millis(15));
         }
 
-        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
         harness.emit_event(2, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_idle
         {
             thread::sleep(Duration::from_millis(15));
         }
@@ -5000,7 +4821,7 @@ mod tests {
         let mut agent: AgentInfo = serde_json::from_value(sample_agent("idle", false)).unwrap();
         agent.title = "worker".into();
         let agents = vec![agent];
-        let resolved = resolve_current(&settings, &[], &agents, &[]);
+        let resolved = resolve_current(&settings, &agents, &[]);
         let cursors = HashMap::new();
         let mut pending_albums = HashMap::new();
         let now = Instant::now();
@@ -5086,7 +4907,6 @@ mod tests {
         flush_pending_albums(
             &bot,
             &settings,
-            &[],
             &resolved,
             &cursors,
             &mut pending_albums,
@@ -5441,12 +5261,12 @@ mod tests {
         );
 
         // 1. Another agent prompts the bound agent directly and the agent replies.
-        let pages_before_direct = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_direct = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
         harness.emit_event(1, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_direct
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_direct
         {
             thread::sleep(Duration::from_millis(15));
         }
@@ -5498,22 +5318,22 @@ mod tests {
         }
 
         // Agent runs, then transitions to `input` BEFORE its transcript flushes the reply.
-        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_running = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
         harness.emit_event(4, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_running
         {
             thread::sleep(Duration::from_millis(15));
         }
 
-        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
         harness.emit_event(5, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_idle
         {
             thread::sleep(Duration::from_millis(15));
         }
@@ -5760,34 +5580,34 @@ mod tests {
         }
 
         // Group turn runs (`Running`), then finishes (`Input`) with no reply yet (enters FINISHING_TURN_GRACE).
-        let pages_before_running = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_running = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
         harness.emit_event(1, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_running
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_running
         {
             thread::sleep(Duration::from_millis(15));
         }
 
-        let pages_before_idle = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
         harness.emit_event(2, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_idle
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_idle
         {
             thread::sleep(Duration::from_millis(15));
         }
 
         // Within FINISHING_TURN_GRACE, a new busy turn (owner's private prompt) starts.
         // The group turn must retire at once rather than staying alive for the new turn's reply.
-        let pages_before_owner_running = harness.ctrl_state.lock().settings_pages.len();
+        let polls_before_owner_running = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
         harness.emit_event(3, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
-            && harness.ctrl_state.lock().settings_pages.len() == pages_before_owner_running
+            && harness.ctrl_state.lock().list_agents_calls == polls_before_owner_running
         {
             thread::sleep(Duration::from_millis(15));
         }

@@ -1,7 +1,6 @@
 // Colour that means something in the lists: each project's colour, and
 // each manager's own, the same on every device (COLOR-DECISIONS.md).
 import * as kit from "./rust";
-import { type ReceivedShare, groupTitle } from "./sharing";
 import type * as Wire from "./wire";
 
 export type ProjectColor = Wire.ProjectColor;
@@ -144,20 +143,10 @@ export function managerColor(chat: string, project?: number): number {
   return managerIndex(fnv1a32(chat), project);
 }
 
-/**
- * Each project's colour, by the name the lists give it: every colour the server keeps, a shared
- * project's under its name and sharer as `received` names them.
- */
-export function colorsByProject(colors: readonly ProjectColor[] = [], received: readonly ReceivedShare[] = []): Map<string, number> {
+/** Each of one's own projects' colours, by the name the lists give it; a shared project's is its sharer's. */
+export function colorsByProject(colors: readonly ProjectColor[] = []): Map<string, number> {
   const shown = new Map<string, number>();
-  for (const kept of colors) {
-    if (!kept.person) {
-      shown.set(kept.project, kept.color);
-      continue;
-    }
-    const share = received.find((r) => r.person === kept.person && r.project === kept.project);
-    if (share) shown.set(groupTitle({ name: kept.project, sharedBy: share.by }), kept.color);
-  }
+  for (const kept of colors) if (!kept.person) shown.set(kept.project, kept.color);
   return shown;
 }
 

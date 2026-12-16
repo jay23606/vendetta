@@ -1108,18 +1108,15 @@ fn roles_are_granted_by_a_plugins_manifest_not_its_name() {
 const SECRETS_CLIENT: &str = "VENDETTA_TEST_SECRETS_CLIENT";
 
 #[test]
-fn a_refused_read_of_the_secrets_page_is_answered_and_the_connection_serves_on() {
+fn a_refused_secret_audit_is_answered_and_the_connection_serves_on() {
     vendetta_layers_testing::serve();
     if let Some(path) = vendetta_instance::var_os(SECRETS_CLIENT) {
         let client = Client::connect(Path::new(&path), "test").unwrap();
-        let error = client
-            .call("ui_page", json!({"plugin": "vendetta", "page": "secrets"}))
-            .unwrap_err();
+        let error = client.call("secret_audit", json!({})).unwrap_err();
         assert!(
             !vendetta_protocol::uncertain(&error),
             "answered, not dropped: {error:#}"
         );
-        assert!(format!("{error:#}").contains("owner_only"), "{error:#}");
         // The same connection keeps serving.
         client.call("ui_contributions", json!({})).unwrap();
         return;
@@ -1133,7 +1130,7 @@ fn a_refused_read_of_the_secrets_page_is_answered_and_the_connection_serves_on()
     command
         .args([
             "--exact",
-            "control::server::tests::a_refused_read_of_the_secrets_page_is_answered_and_the_connection_serves_on",
+            "control::server::tests::a_refused_secret_audit_is_answered_and_the_connection_serves_on",
             "--test-threads=1",
         ])
         .env(SECRETS_CLIENT, server.path())

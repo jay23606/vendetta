@@ -445,12 +445,12 @@ test("voice links start voice mode with Master or a chat", async () => {
 
 test("vendetta:// links in a reply open this app's screens, as on iOS", async () => {
   const { user } = await openApp("#/topic/t4");
-  await mock(`/say?topic=t4&text=${encodeURIComponent("Talk at vendetta://voice/t4 or see [your people](vendetta://people).")}`);
+  await mock(`/say?topic=t4&text=${encodeURIComponent("Talk at vendetta://voice/t4 or see [your tasks](vendetta://tasks).")}`);
   const reply = () => messages(".message", "Talk at")[0];
   await waitFor(() => expect(within(reply()).getByRole("link", { name: "vendetta://voice/t4" })).toHaveAttribute("href", "#/voice/t4"));
-  await user.click(within(reply()).getByRole("link", { name: "your people" }));
-  await waitFor(() => expect(location.hash).toBe("#/people"));
-  expect(await screen.findByRole("heading", { name: "Sharing" })).toBeInTheDocument();
+  await user.click(within(reply()).getByRole("link", { name: "your tasks" }));
+  await waitFor(() => expect(location.hash).toBe("#/tasks"));
+  expect(await screen.findByRole("heading", { name: "Tasks" })).toBeInTheDocument();
 });
 
 test("names its version and build in settings", async () => {

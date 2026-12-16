@@ -646,7 +646,6 @@ pub fn run(
             let size = terminal.size()?;
             let preview_shown = app.schedule_manager.is_none()
                 && app.tasks_screen.is_none()
-                && app.people_screen.is_none()
                 && app.overview.is_none()
                 && !app.chats_shown
                 && app.preview_visible(size.width, size.height)
@@ -819,10 +818,6 @@ pub fn run(
                     Keyed::Stay => {}
                     Keyed::Close => app.close_keyed_screen(),
                     Keyed::Quit => leave!(None, abort),
-                    Keyed::Page { plugin, page } => {
-                        app.close_keyed_screen();
-                        app.open_plugin_page(&plugin, &page, &terminals);
-                    }
                 }
                 continue;
             }

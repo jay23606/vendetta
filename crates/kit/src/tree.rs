@@ -1,7 +1,6 @@
 //! What the apps still read of their rows besides the server's list: a
-//! project's search, its live and ended teams, and Simple mode's flat lists.
+//! project's search, and its live and ended teams.
 use crate::models::AgentState;
-use std::collections::HashSet;
 
 /// What these read of a chat.
 #[derive(Clone, Debug)]
@@ -122,57 +121,4 @@ pub fn live_and_ended(
         if alive { &mut live } else { &mut ended }.extend_from_slice(block);
     }
     (live, ended)
-}
-
-/// What Simple mode shows of a state: working, its team working, needing
-/// the person, at its usage limit, or idle.
-pub fn simple_state(state: AgentState) -> AgentState {
-    match state {
-        AgentState::Running | AgentState::Starting => AgentState::Running,
-        AgentState::Question
-        | AgentState::Approval
-        | AgentState::TeamWorking
-        | AgentState::Limited => state,
-        _ => AgentState::Idle,
-    }
-}
-
-/// Chats a project shows in Simple mode before "Show N more", besides those
-/// working or needing the person.
-pub const SIMPLE_LIMIT: usize = 6;
-
-/// A section's chats in Simple mode: flat, each once, newest activity first.
-pub fn simple_chats(rows: &[KitTreeRow], topics: &[TreeTopic]) -> Vec<usize> {
-    let mut seen = HashSet::new();
-    let mut chats: Vec<usize> = rows
-        .iter()
-        .map(KitTreeRow::index)
-        .filter(|t| seen.insert(*t))
-        .collect();
-    chats.sort_by(|a, b| topics[*b].activity.cmp(&topics[*a].activity));
-    chats
-}
-
-/// Which of Simple's chats show: every one working or needing the person,
-/// then the newest others up to `limit`, until asked for more.
-pub fn simple_shown(states: &[AgentState], expanded: bool, limit: usize) -> Vec<bool> {
-    if expanded {
-        return vec![true; states.len()];
-    }
-    let kept = states
-        .iter()
-        .filter(|s| simple_state(**s) != AgentState::Idle)
-        .count();
-    let mut room = limit.saturating_sub(kept);
-    states
-        .iter()
-        .map(|state| {
-            if simple_state(*state) != AgentState::Idle {
-                return true;
-            }
-            let fits = room > 0;
-            room = room.saturating_sub(1);
-            fits
-        })
-        .collect()
 }

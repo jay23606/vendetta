@@ -201,18 +201,16 @@ impl Vault {
 
     /// Plugin `plugin` declaring `secrets-SCHEME` and answering its calls.
     pub(crate) fn serve_as(scheme: &str, plugin: &str) -> Self {
-        Self::declare(scheme, plugin, true)
+        Self::declare(scheme, plugin)
     }
 
     /// `fake-secrets` serving `secrets-test` to `worker`, whose loop runs:
-    /// its service calls come here, none to its plugins, and its loop keeps
-    /// its own Secrets page.
+    /// its service calls come here, none to its plugins.
     pub(crate) fn serve_in(worker: &super::worker::Worker) -> Self {
-        worker.run(|| Self::declare(SCHEME, PLUGIN, false))
+        worker.run(|| Self::declare(SCHEME, PLUGIN))
     }
 
-    fn declare(scheme: &str, plugin: &str, page: bool) -> Self {
-        static PAGE: std::sync::Once = std::sync::Once::new();
+    fn declare(scheme: &str, plugin: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let connection = CONNECTION - NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let service = format!("secrets-{scheme}");
@@ -230,14 +228,6 @@ impl Vault {
             (connection, scheme.to_owned(), held.clone()),
         );
         vendetta_plugins::services::set(connection, plugin, &[declared]).unwrap();
-        // The Secrets page kept current, as the worker's start keeps it.
-        if page {
-            PAGE.call_once(|| {
-                vendetta_secrets::page::start(vendetta_people::secrets::worker(), Vec::new, || {
-                    let _ = crate::worker::own_ui::republish();
-                })
-            });
-        }
         vendetta_plugins::services::install(Box::new(|event| {
             if let Event::ServiceCall { call, service } = event {
                 let (call, service) = (*call, service.clone());
@@ -556,7 +546,6 @@ fn respond(
 
 /// Who asks the worker's secrets.
 pub(crate) enum Asker<'a> {
-    Owner,
     Agent(&'a Agent),
     /// A supervised plugin, and whether it holds `approves_secrets`.
     Plugin(&'a str, bool),
@@ -569,7 +558,6 @@ impl World {
     fn who(&self, asker: Asker) -> anyhow::Result<vendetta_secrets::Who> {
         Ok(match asker {
             Asker::Script => anyhow::bail!("owner_only: neither the owner's terminal nor an agent"),
-            Asker::Owner => vendetta_secrets::Who::Owner,
             Asker::Agent(agent) => {
                 let mut agents = self.agents.borrow_mut();
                 let listed = agents
@@ -610,34 +598,6 @@ impl World {
         )
     }
 
-    /// The Secrets page as `asker` reads it through `ui_page`.
-    pub(crate) fn secrets_page(&self, asker: Asker) -> anyhow::Result<Value> {
-        let who = self.who(asker)?;
-        let secrets = vendetta_people::secrets::worker();
-        vendetta_secrets::page::may_read(secrets, &who)?;
-        wait("the Secrets page is published", || {
-            vendetta_secrets::page::published().is_some()
-                && crate::worker::own_ui::republish().is_ok()
-        });
-        Ok(serde_json::to_value(vendetta_plugins::ui::read_page(
-            vendetta_plugins::ui::WORKER,
-            vendetta_secrets::page::PAGE,
-            None,
-        )?)?)
-    }
-
-    /// `asker` presses a node of the Secrets page through `ui_call`.
-    pub(crate) fn press_secrets(&self, asker: Asker, press: &Value) -> anyhow::Result<Value> {
-        let who = self.who(asker)?;
-        let secrets = vendetta_people::secrets::worker();
-        let (_, action, args) = vendetta_plugins::ui::worker_action(press)?;
-        let status = vendetta_secrets::page::cached_status();
-        let answer = vendetta_secrets::page::act(secrets, &who, &action, &args, status.as_ref())?;
-        vendetta_secrets::page::refresh(secrets);
-        crate::worker::own_ui::republish()?;
-        Ok(answer)
-    }
-
     /// The owner confirms what waits for them, once the stand-in is among it.
     pub(crate) fn trust(&self) {
         let mut pending = Value::Null;
@@ -661,50 +621,6 @@ impl World {
             .unwrap();
         }
     }
-}
-
-/// The Secrets settings page (once `tests/secrets_page.py`): no agent or
-/// plugin reads it or presses its YOLO switch, whatever a plugin's table
-/// claims, and the owner's press works.
-#[test]
-fn no_agent_or_plugin_reads_the_secrets_page_or_presses_yolo() {
-    let world = World::new();
-    let _vault = Vault::serve();
-    world.trust();
-    let agent = world.spawn(&world.project("alpha"), "a1");
-    let shown = world.secrets_page(Asker::Owner).unwrap();
-    let node = shown["nodes"]["yolo"].clone();
-    assert!(!node.is_null(), "{shown}");
-    let mut press = json!({"plugin": "vendetta", "page": "secrets", "node": "yolo"});
-    // A node with an ask is pressed through one of its choices, as the apps do.
-    if node["ask"]["choices"]
-        .as_array()
-        .is_some_and(|choices| !choices.is_empty())
-    {
-        press["choice"] = json!(0);
-    }
-    for (who, asker) in [
-        ("the agent", Asker::Agent(&agent)),
-        ("a plugin", Asker::Plugin("plain", false)),
-    ] {
-        world
-            .secrets_page(asker)
-            .expect_err(&format!("{who} read the page"));
-    }
-    for (who, asker) in [
-        ("the agent", Asker::Agent(&agent)),
-        ("a plugin", Asker::Plugin("plain", false)),
-    ] {
-        world
-            .press_secrets(asker, &press)
-            .expect_err(&format!("{who} pressed YOLO"));
-    }
-    let yolo =
-        || world.secret(None, "secret_policy", json!({})).unwrap()["effective"]["yolo"].clone();
-    assert_eq!(yolo(), false, "YOLO went on");
-    // The owner's press turns it on, so the refusals above meant something.
-    world.press_secrets(Asker::Owner, &press).unwrap();
-    wait("the owner's press turned YOLO on", || yolo() == true);
 }
 
 /// A value as it might leak: itself, as a JSON string holds it, and its

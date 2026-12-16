@@ -81,7 +81,6 @@ pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> V
             .shared
             .as_ref()
             .map(|shared| shared.state == vendetta_app_wire::PeerState::Linked),
-        working,
         starting: topic.start.is_some(),
         unreachable: about.unreachable,
         ..chat_menu::Options::default()
@@ -130,11 +129,6 @@ pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> V
     let plugins = contributions
         .iter()
         .filter(|entry| entry["slot"] == "chat_menu")
-        .filter(|entry| {
-            entry["modes"]
-                .as_array()
-                .is_none_or(|modes| modes.iter().any(|mode| mode == "advanced"))
-        })
         .filter(|entry| {
             entry["when"]["live"]
                 .as_bool()

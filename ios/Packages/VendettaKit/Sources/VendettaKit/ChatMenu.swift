@@ -56,7 +56,7 @@ public enum ChatAction: String, CaseIterable, Sendable {
     /// what stays the sharer's (rename, keep, picture, teams, stop, delete);
     /// while the sharer cannot be reached, nothing that sends.
     public static func menu(
-        for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true, simple: Bool = false,
+        for topic: Topic, interrupt: Bool, open: Bool = false, voice: Bool = true,
         unread: Bool = false, unreachable: Bool = false, pinned: Bool = false
     ) -> [[ChatAction]] {
         var sections = fullMenu(for: topic, interrupt: interrupt, open: open, voice: voice, unread: unread, pinned: pinned)
@@ -67,21 +67,8 @@ public enum ChatAction: String, CaseIterable, Sendable {
         if unreachable {
             sections = sections.map { $0.filter { unreachableKept.contains($0) } }.filter { !$0.isEmpty }
         }
-        guard simple else { return sections }
-        // Simple stops an agent only while it works, as the composer's Stop.
-        let working = topic.state == .running || topic.state == .starting
-        return sections.map { $0.filter { !simpleHidden.contains($0) && (working || $0 != .stop) } }
-            .filter { !$0.isEmpty }
+        return sections
     }
-
-    /// What Simple mode leaves to Advanced: pins and keeping, an agent's
-    /// terminal, its picture, interrupting from a menu (Stop sits in the
-    /// composer), anything about teams, and Restart (a chat whose agent runs
-    /// an older build offers it beside that line).
-    public static let simpleHidden: Set<ChatAction> = [
-        .interrupt, .pin, .unpin, .keep, .unkeep, .terminal, .picture,
-        .removeFromManager, .managers, .teamChoices, .stopManaging, .start, .restart,
-    ]
 
     /// What a chat offers none of while its agent starts (`Topic.starting`).
     public static let startingHidden: Set<ChatAction> = [.interrupt, .voiceNote, .restart, .stop, .pause]

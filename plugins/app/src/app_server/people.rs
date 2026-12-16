@@ -1,0 +1,184 @@
+//! This person as the worker knows them: the admin flag, from the worker's
+//! `people`; each project another person shares with them, as a group here,
+//! from its `shares`; and the owner's project pins (`projects` `pin`).
+
+use super::{CALL_TIMEOUT, Shared, client, resubscribe, spawn_request};
+use crate::app_wire as wire;
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::sync::{Arc, atomic::Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How often the admin flag and shares are read again without an event.
+#[cfg_attr(test, allow(dead_code))]
+const RECHECK: Duration = Duration::from_secs(60);
+
+/// `projects` `pin`: the owner's pin of a project, by its name. A refusal
+/// is the request's answer, as the worker's would be.
+pub(super) fn request(
+    shared: &Arc<Shared>,
+    connection: u64,
+    request: String,
+    frame: wire::ActionRequest,
+) -> Result<()> {
+    let action = frame.action.unwrap_or_default();
+    let planned = pin_args(&action, &frame.args);
+    spawn_request(
+        shared,
+        connection,
+        "projects",
+        request,
+        action,
+        move |worker| {
+            let value = client(worker)?.call_timeout("set_pin", planned?, CALL_TIMEOUT)?;
+            Ok(super::pinned(
+                worker,
+                serde_json::from_value(value).context("Unreadable pins from the worker")?,
+            ))
+        },
+    )
+}
+
+/// `set_pin`'s arguments for a `projects` action.
+fn pin_args(action: &str, args: &Value) -> Result<Value> {
+    if action != "pin" {
+        bail!("Unsupported projects action");
+    }
+    let project = args["project"]
+        .as_str()
+        .filter(|project| !project.is_empty())
+        .context("Missing project")?;
+    Ok(json!({"project": project,
+              "pinned": args["pinned"].as_bool().context("Missing pinned")?,
+              "before": args["before"].as_str().filter(|before| !before.is_empty())}))
+}
+
+/// Each project another person shares with this one, as a group here, agents
+/// or not, so the person can see it and start one there.
+fn received(shared: &Shared, shares: &Value) {
+    let mut hub = shared.hub.lock();
+    let mut current = HashSet::new();
+    for share in shares["received"].as_array().into_iter().flatten() {
+        let (Some(person), Some(project)) = (share["person"].as_str(), share["project"].as_str())
+        else {
+            continue;
+        };
+        let key = crate::shared_project(person, project);
+        if let Err(error) = hub.received_group(&key, share["by"].as_str().unwrap_or(person)) {
+            eprintln!("app: no group for a received project: {error:#}");
+        }
+        current.insert(key);
+    }
+    hub.keep_received(&current);
+    drop(hub);
+    shared.hub.changed.notify_all();
+}
+
+/// Keeps the admin flag and the received projects' groups current, and on a
+/// `projects` change renames the groups of renamed records and tells devices
+/// to read `agents projects` again.
+#[cfg_attr(test, allow(dead_code))]
+pub(super) fn watch(shared: Arc<Shared>) -> Result<()> {
+    use vendetta_protocol::{Event, Topic};
+    thread::Builder::new()
+        .name("app-people".into())
+        .spawn(move || {
+            let mut events: Option<vendetta_protocol::Client> = None;
+            let mut checked: Option<Instant> = None;
+            // `people` not yet read on this connection: tried every second until it is.
+            let mut people_due = true;
+            while !shared.stop.load(Ordering::Acquire) {
+                let Some(fresh) = resubscribe(
+                    &shared,
+                    &mut events,
+                    &[Topic::People, Topic::Shares, Topic::Projects],
+                ) else {
+                    continue;
+                };
+                if fresh {
+                    checked = None;
+                    people_due = true;
+                }
+                let client = events.as_ref().expect("connected");
+                let mut changed: Vec<Event> = match client.next_event(Duration::from_secs(1)) {
+                    Ok(Some(event)) => vec![event],
+                    Ok(None) if people_due => vec![Event::People],
+                    Ok(None) if checked.is_some_and(|at| at.elapsed() < RECHECK) => continue,
+                    Ok(None) => vec![Event::People, Event::Shares],
+                    Err(_) => {
+                        events = None;
+                        continue;
+                    }
+                };
+                changed.extend(client.drain_events().unwrap_or_default());
+                if people_due && !changed.contains(&Event::People) {
+                    changed.push(Event::People);
+                }
+                if checked.is_none() {
+                    changed.push(Event::Shares);
+                }
+                checked = Some(Instant::now());
+                if changed.contains(&Event::People)
+                    && let Ok(value) = client.call_timeout("people", json!({}), CALL_TIMEOUT)
+                {
+                    people_due = false;
+                    let admin = value["me"]["admin"].as_bool().unwrap_or(false);
+                    shared.admin.store(admin, Ordering::Release);
+                }
+                if changed.contains(&Event::Shares)
+                    && let Ok(value) = client.call_timeout("shares", json!({}), CALL_TIMEOUT)
+                {
+                    received(&shared, &value);
+                }
+                if changed.contains(&Event::Projects)
+                    && let Ok(value) = client.call_timeout("list_projects", json!({}), CALL_TIMEOUT)
+                {
+                    let listed = super::projections::projects(&value);
+                    let mut hub = shared.hub.lock();
+                    let _ = hub.set_projects(&listed);
+                    // Nobody to tell; a device asks for the list when it connects.
+                    if shared.active.load(Ordering::Acquire) > 0 {
+                        hub.emit(json!({"type": "projects"}));
+                    }
+                    drop(hub);
+                    shared.hub.changed.notify_all();
+                }
+            }
+        })?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_project_pin_goes_to_the_worker() {
+        assert_eq!(
+            pin_args(
+                "pin",
+                &json!({"project": "web", "pinned": true, "before": "ios", "other": 1})
+            )
+            .unwrap(),
+            json!({"project": "web", "pinned": true, "before": "ios"})
+        );
+        assert_eq!(
+            pin_args(
+                "pin",
+                &json!({"project": "web", "pinned": false, "before": ""})
+            )
+            .unwrap(),
+            json!({"project": "web", "pinned": false, "before": null})
+        );
+        assert!(pin_args("pin", &json!({"pinned": true})).is_err());
+        assert!(pin_args("pin", &json!({"project": "web"})).is_err());
+        for action in ["list", "create", "remove", "runtimes"] {
+            assert!(
+                pin_args(action, &json!({"project": "web"})).is_err(),
+                "{action}"
+            );
+        }
+    }
+}

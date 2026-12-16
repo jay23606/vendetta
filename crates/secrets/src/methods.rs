@@ -338,21 +338,6 @@ pub fn fill_args(params: Value) -> Result<SecretFillArgs> {
     args(params)
 }
 
-/// The caller check alone of a method the owner and approving plugins call,
-/// for the worker's Secrets page: reading it takes `secret_audit`'s, each
-/// action the check of the method it is.
-pub(crate) fn check(secrets: &Secrets, method: &str, who: &Who) -> Result<()> {
-    let role = match method {
-        wire::SECRET_REQUESTS | wire::SECRET_DECIDE | wire::SECRET_GRANTS | wire::SECRET_REVOKE => {
-            Role::Cards
-        }
-        wire::SECRET_AUDIT | wire::SECRET_POLICY => Role::Approver,
-        wire::SECRET_POLICY_SET | wire::SECRET_POLICY_CONFIRM => Role::Apps,
-        _ => bail!("{method} takes no owner check"),
-    };
-    owner_or(secrets, method, who, role)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

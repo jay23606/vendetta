@@ -29,7 +29,6 @@ toml.workspace = true
 vendetta-agents = { path = "../agents" }
 vendetta-base = { path = "../base" }
 vendetta-harness = { path = "../harness" }
-vendetta-kit = { path = "../kit" }
 vendetta-link = { path = "../link" }
 vendetta-media = { path = "../media" }
 vendetta-plugins = { path = "../plugins" }

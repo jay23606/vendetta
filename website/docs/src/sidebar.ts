@@ -53,7 +53,6 @@ export const groups: Group[] = [
       ["voice-mode", "Voice mode and Listen"],
       ["marks", "Marks on photos, video, audio"],
       ["progress", "Following an agent's progress"],
-      ["simple-advanced", "Simple and Advanced"],
       ["search-keyboard", "Search and keyboard"],
       ["scheduling", "Schedules"],
       ["webhooks", "Webhooks"],

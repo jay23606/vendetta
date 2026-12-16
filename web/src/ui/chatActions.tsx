@@ -233,7 +233,6 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   const ephemeraling = useApp((s) => s.ephemeraling.has(topic.id));
   const starting = useApp((s) => !!topic.declared && s.fileBusy.has(`${topic.declared.folder} agent:${topic.declared.id}`));
   const menu = useMenu();
-  const simple = useApp((s) => s.simple);
   const openHere = useApp((s) => s.route.kind === "topic" && s.route.topic === topic.id);
   const readKeys = useHint("markRead");
   /** Recording a voice note for this chat, without opening it. */
@@ -308,15 +307,13 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
         return { label: "Delete agent and chat", icon: <Trash2 size={15} />, danger: true, disabled: deleting, onSelect: () => onConfirm(deleteConfirmation([chatTarget(topic.id)])) };
     }
   };
-  // Simple offers Stop only while the agent works, as the composer does.
-  const working = topic.state === "running" || topic.state === "starting";
   const away = useApp((s) => !!unreachableWorker(topic, s.endpoints));
   // A finger's swipe on its row, as the iOS chat list: Read to the right; Delete, Stop, and Voice Note to the left.
   const swipes: { leading: SwipeAction[]; trailing: SwipeAction[] } = {
     leading: unreadCount > 0 ? [{ label: "Read", icon: <MailOpen size={18} />, onSelect: () => store.markRead(topic.id) }] : [],
     trailing: [
       ...(!topic.master && !topic.shared && !away ? [{ label: "Delete", icon: <Trash2 size={18} />, tone: "danger" as const, onSelect: () => !deleting && onConfirm(deleteConfirmation([chatTarget(topic.id)])) }] : []),
-      ...(topic.state !== "exited" && !topic.shared && !topic.start && !away && (!simple || working) ? [
+      ...(topic.state !== "exited" && !topic.shared && !topic.start && !away ? [
             control.phase === "stop"
               ? { label: topic.declared ? "Pause" : "Stop", icon: <StopCircle size={18} />, onSelect: () => !stopping && onConfirm(stopConfirmation(topic)) }
               : control.phase === "stopping"
@@ -327,8 +324,8 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ],
   };
   const pluginItems = useChatMenuItems(topic.id, topic.state !== "exited");
-  const leads = useApp((s) => (s.simple ? "" : memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n")));
-  const actions = chatMenu({ window: !!open, interrupt, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), master: topic.master, live: topic.state !== "exited", member: managerList.length > 0, manager: topic.manager, voice: voiceOn, declared: !!topic.declared, startable: startable(topic.declared), shared: topic.shared, simple, working, starting: !!topic.start, unreachable: away })
+  const leads = useApp((s) => memberTags(s.state, topic.id, under).map((t) => `${t.id}\t${t.name}`).join("\n"));
+  const actions = chatMenu({ window: !!open, interrupt, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), master: topic.master, live: topic.state !== "exited", member: managerList.length > 0, manager: topic.manager, voice: voiceOn, declared: !!topic.declared, startable: startable(topic.declared), shared: topic.shared, starting: !!topic.start, unreachable: away })
     .map((action) => (action === RULE ? separator : item(action)));
   // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
   const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);

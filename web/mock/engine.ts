@@ -7,7 +7,6 @@ import { silent } from "./link";
 import { custom } from "./custom";
 import { type J, now, sockets } from "./base";
 import { checkoutOf, withProjectId } from "./projects";
-import { homeField } from "./home";
 import { pinnedField } from "./pins";
 import { listAfter, listField } from "./list";
 import { add, addLive, conversationHash, deletesAt, ephemeral, features, groups, HARNESSES, kept, keyOf, sandboxOf, managersAbove, messages, progress, queues, sharing, shownState, stoppedMs, activeMs, topics } from "./world";
@@ -173,7 +172,6 @@ export function snapshot(known: Set<string> = new Set()): J {
     device: custom.device ?? "mock-web",
     features,
     harnesses: HARNESSES,
-    ...homeField(),
     ...pinnedField(),
     ...listField(),
   };

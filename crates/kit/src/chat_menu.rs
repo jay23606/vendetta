@@ -33,10 +33,6 @@ pub struct Options {
     pub startable: bool,
     /// Another person shares it, and whether their Vendetta is linked.
     pub shared: Option<bool>,
-    /// Simple mode.
-    pub simple: bool,
-    /// The agent works on a turn: in Simple, only then can it be stopped.
-    pub working: bool,
     /// A new agent starts: it takes nothing yet and cannot be stopped.
     pub starting: bool,
     /// Its worker is out of reach: the chat is read-only, and nothing changes it.
@@ -54,9 +50,6 @@ fn shared_need(action: &str) -> Option<&'static str> {
     }
 }
 
-const SIMPLE: &[&str] = &[
-    "open", "voice", "mute", "read", "rename", "start", "stop", "delete",
-];
 const STARTING_HIDDEN: &[&str] = &["interrupt", "voice", "restart", "stop"];
 /// What a read-only chat's menu keeps (docs/app-protocol.md, "Workers"):
 /// reading it, and the owner's own mute and read marker.
@@ -92,11 +85,6 @@ pub fn actions(options: &Options) -> Vec<&'static str> {
                     Some(need) => sharing::allows(Some(linked), need),
                     None => false,
                 }
-        });
-    }
-    if options.simple {
-        actions.retain(|action| {
-            *action == RULE || (SIMPLE.contains(action) && (*action != "stop" || options.working))
         });
     }
     if options.starting {
@@ -197,7 +185,7 @@ mod tests {
         let fixture: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let cases = fixture["cases"].as_array().unwrap();
-        assert!(cases.len() > 300);
+        assert!(cases.len() > 200);
         let mut wrong = Vec::new();
         for case in cases {
             let o = &case["options"];
@@ -214,8 +202,6 @@ mod tests {
                 declared: flag("declared"),
                 startable: flag("startable"),
                 shared: o["shared"].as_str().map(|state| state == "linked"),
-                simple: flag("simple"),
-                working: flag("working"),
                 starting: flag("starting"),
                 unreachable: flag("unreachable"),
             };
@@ -310,18 +296,13 @@ mod tests {
     }
 
     #[test]
-    fn shared_simple_starting_and_unreachable_keep_less() {
+    fn shared_starting_and_unreachable_keep_less() {
         let shared = actions(&Options {
             shared: Some(false),
             interrupt: true,
             ..live()
         });
         assert_eq!(shared, ["mute", RULE, "usage", "terminal"]);
-        let simple = actions(&Options {
-            simple: true,
-            ..live()
-        });
-        assert_eq!(simple, ["voice", "mute", RULE, "rename", RULE, "delete"]);
         let starting = actions(&Options {
             starting: true,
             interrupt: true,
@@ -338,7 +319,7 @@ mod tests {
         });
         assert_eq!(away, ["mute", "read", RULE, "usage"]);
         // Never two rules together, nor one at either end.
-        for list in [&shared, &simple, &starting, &away] {
+        for list in [&shared, &starting, &away] {
             assert_ne!(list.first(), Some(&RULE));
             assert_ne!(list.last(), Some(&RULE));
             assert!(!list.windows(2).any(|w| w == [RULE, RULE]));

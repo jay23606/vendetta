@@ -44,13 +44,13 @@ extension AppModel {
     /// The contributions as the newest `ui` frame listed them.
     var uiContributions: [UiContribution] { uiSlots }
 
-    /// A slot's contributions in this mode.
+    /// A slot's contributions.
     func uiSlot(_ slot: String) -> [UiContribution] {
-        UiContribution.slotted(uiContributions, slot: slot, simple: simple)
+        UiContribution.slotted(uiContributions, slot: slot)
     }
 
     /// The `nav` contribution whose page the wide layout shows when nothing is open.
-    var uiHome: UiContribution? { UiContribution.home(uiContributions, simple: simple) }
+    var uiHome: UiContribution? { UiContribution.home(uiContributions) }
 
     /// A `ui`, `ui_page`, `ui_patch`, or `ui_action_result` frame; true when it was one.
     /// A patch that does not follow on from the page held means one was
@@ -278,21 +278,8 @@ extension AppModel {
         return await request(frame, timeout: timeout)
     }
 
-    /// A `new_project` source's projects, `query` as typed, after `cursor`;
-    /// its plugin has 30 s to list them.
-    func sourceItems(_ source: UiContribution, query: String, cursor: String? = nil) async -> Result<UiSourceItems, SourceItemsError> {
-        switch await uiCall(source.plugin, node: source.name, context: UiSourceItems.context(query: query, cursor: cursor), timeout: 35) {
-        case .done(let reply): return .success(UiSourceItems(reply))
-        case .failed(let message), .uncertain(let message): return .failure(SourceItemsError(message: message))
-        }
-    }
-
     /// A page's node's action with a call on its way, by plugin, page, and key.
     static func busyKey(_ plugin: String, _ page: String, _ node: String) -> String { "\(plugin)/\(page)/\(node)" }
-}
-
-struct SourceItemsError: Error, Equatable {
-    var message: String
 }
 
 /// The owner's marks drafted on one page, and the words to send them with.

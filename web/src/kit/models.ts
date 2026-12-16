@@ -48,40 +48,6 @@ export function takesInput(state: AgentState): boolean {
   return idleLike(state) || state === "running" || state === "limited" || state === "exited";
 }
 
-/**
- * A chat's state as Simple mode shows it: working, a question, an approval,
- * its team at work, its usage limit, or else ready. Whether its agent still runs is never shown: an exited
- * conversation resumes with the next message.
- */
-export function simpleState(state: AgentState): AgentState {
-  if (state === "running" || state === "starting") return "running";
-  if (state === "question" || state === "approval" || state === "team_working" || state === "limited") return state;
-  return "idle";
-}
-
-/** A chat's sandbox as Simple shows it: a stopped one, which the next message starts, looks running. */
-export function simpleSandbox(sandbox: AgentSandbox | undefined): AgentSandbox | undefined {
-  return sandbox?.state === "stopped" ? { ...sandbox, state: "running" } : sandbox;
-}
-
-/** How long after a message to a conversation that is not running Simple says it starts. */
-export const SIMPLE_RESUME_MS = 120_000;
-
-/**
- * What Simple's working line says, or nothing: "Working" while the agent
- * works, "Starting…" while it starts, and while a message the owner just
- * sent to a conversation that is not running resumes it (until the agent
- * says anything, the message is refused, or two minutes pass).
- */
-export function simpleWorking(state: AgentState, messages: readonly Message[], now: number): "Working" | "Starting…" | undefined {
-  if (state === "running") return "Working";
-  if (state === "starting") return "Starting…";
-  if (state !== "exited") return undefined;
-  const last = messages.at(-1);
-  const resuming = last?.from === "owner" && last.delivery !== "rejected" && last.delivery !== "failed" && now - last.ts < SIMPLE_RESUME_MS;
-  return resuming ? "Starting…" : undefined;
-}
-
 /** Approval and questions need the owner; they sort and badge first. */
 export function needsAttention(state: AgentState): boolean {
   return agentNeedsAttention(state);

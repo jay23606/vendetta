@@ -28,12 +28,11 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 
 | Slot | Where it shows | Context sent with a click |
 | --- | --- | --- |
-| `nav` | The sidebar on the web, the tab bar or sidebar on iOS, tabs in the chooser's Advanced mode | none |
+| `nav` | The sidebar on the web, the tab bar or sidebar on iOS, tabs in the chooser | none |
 | `chat_menu` | A chat's actions menu | `{topic}`; the app plugin adds `conversation_key` |
-| `connections` | Settings → Connections | `{secret}` from a secret flow |
-| `new_project` | New project, one source per contribution | `{query?, cursor?}` |
-| `people` | The admin's People screen | none |
-| `settings` | A row in the app's Settings, with a `badge` for what waits there; the chooser lists them on the overview's Settings tab | none |
+| `connections` | CLI only (`vendetta providers`) | `{secret}` from a secret flow |
+| `new_project` | CLI only (`vendetta providers`) | `{query?, cursor?}` |
+| `people` | CLI only | none |
 
 ## Contributions
 
@@ -52,9 +51,7 @@ A :term[slot] is a place that takes contributions. An app skips a contribution f
 | `status` | `nav` only. `{text, tone?}`, at most 12 characters, drawn where the count goes; `ask` or `alarm` adds a dot. Drawn instead of `badge`. |
 | `key` | `nav` only. The letter the page's keyboard shortcut asks for; the worker gives another of the label's when that one is taken. |
 | `home` | `nav` only. The desktop's main area shows this page when no chat is open. The first such contribution wins. |
-| `modes` | `simple`, `advanced`; both when absent. |
 | `order` | Sorts within a slot, then by id. |
-| `inline` | `people` only: `true` draws its page on the People screen itself. |
 | `when` | `chat_menu` only: `{live: bool}` narrows which chats show it. |
 | `on` | What a click does. |
 
@@ -181,7 +178,7 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 
 | | Web client | iPhone app | Chooser |
 | --- | --- | --- | --- |
-| `nav` | Sidebar entry with its badge | Home dock with its badge | A tab, in Advanced mode |
+| `nav` | Sidebar entry with its badge | Home dock with its badge | A tab |
 | `home` page | The main area when no chat is open | The detail area when wide and nothing is open | The page shown first |
 | `chat_menu` | A chat's actions menu | A chat's row and header menus | An agent card's actions |
 | `lanes` | Columns when wide; tabs when narrow | Columns from 900 points; else pages a swipe apart under tabs | Columns from 100 columns; else one lane under tabs |
@@ -191,7 +188,6 @@ A node with `facets` passes when, for each facet with picks, its values meet the
 | `picker` | A button that opens a list of rows | The platform's menu or sheet | A line that <kbd>Enter</kbd> opens into rows |
 | `back` buttons | Drawn | Left out by an app with a back button of its own | Left out: <kbd>Esc</kbd> goes back |
 | `usage` | Drawn | Not drawn yet | Skipped |
-| `connections`, `new_project`, `people` | Drawn | Drawn | Skipped |
 | `settings` and `url` routes | Opened | Opened | The chooser says where to go |
 
 An app skips a node of a kind or route it doesn't know, with its subtree. New kinds and fields are additions within version 1 of the layer.

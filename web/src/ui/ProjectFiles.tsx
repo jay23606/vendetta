@@ -287,7 +287,6 @@ function rowState(agent: DeclaredAgent, topic?: Topic): AgentState {
 
 export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFile; agent: DeclaredAgent; depth: number; onConfirm: (c: Confirmation) => void }) {
   const topic = useApp((s) => Object.values(s.state.topics).find((t) => t.declared?.folder === file.folder && t.declared.id === agent.id));
-  const simple = useApp((s) => s.simple);
   const awayOn = useApp((s) => unreachableWorker(topic, s.endpoints));
   const place = !awayOn && topic ? topicPlace(topic) : undefined;
   const busy = useApp((s) => s.fileBusy.has(`${file.folder} agent:${agent.id}`));
@@ -303,7 +302,7 @@ export function DeclaredRow({ file, agent, depth, onConfirm }: { file: ProjectFi
         error={agent.state === "failed"}
         name={name}
         avatar={topic?.avatar}
-        provider={!simple ? topic?.provider : undefined}
+        provider={topic?.provider}
         muted={topic?.muted}
         dim={!topic || topic.state === "exited" || !!awayOn || sandboxDown(topic?.sandbox)}
       />

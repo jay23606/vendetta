@@ -15,7 +15,6 @@ import { deleteConfirmation, withManagerItems } from "./chatActions";
 export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: HistoryEntry; onResume: (e: HistoryEntry) => void; onConfirm: (c: Confirmation) => void; query: string }) {
   const topicObj = useApp((s) => (entry.topic ? s.state.topics[entry.topic] : undefined));
   const live = !!topicObj;
-  const simple = useApp((s) => s.simple);
   const awayOn = useApp((s) => unreachableWorker(topicObj, s.endpoints));
   const place = useMemo(() => (awayOn || !topicObj ? undefined : topicPlace(topicObj)), [awayOn, topicObj]);
   // Its chat's picture, newer than the history read; without a chat, the one history gives.
@@ -35,7 +34,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
   const remove = () => onConfirm(deleteConfirmation([{ ...(chat ? { topic: chat } : { conversationKey: entry.conversationKey }), title: entry.title }]));
   const ephemeraling = useApp((s) => s.ephemeraling.has(chat ?? entry.conversationKey));
   const keep = () => void store.keepAgent(chat ? { topic: chat } : { conversationKey: entry.conversationKey, title: entry.title }, !entry.kept);
-  const leads = useApp((s) => (live && entry.topic && !s.simple ? memberTags(s.state, entry.topic).map((t) => `${t.id}\t${t.name}`).join("\n") : ""));
+  const leads = useApp((s) => (live && entry.topic ? memberTags(s.state, entry.topic).map((t) => `${t.id}\t${t.name}`).join("\n") : ""));
   const items: MenuItem[] = withManagerItems([
     ...(entry.exited ? [{ label: "Resume", icon: <Play size={15} />, disabled: !!deleting, onSelect: open }] : live ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: open }] : []),
     // Without a key there is no conversation to keep.
@@ -80,7 +79,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
           state={entry.state}
           name={entry.title}
           avatar={avatar}
-          provider={!simple ? entry.provider : undefined}
+          provider={entry.provider}
           muted={entry.muted}
           dim={entry.exited || !!awayOn || sandboxDown(topicObj?.sandbox ?? entry.sandbox)}
         />

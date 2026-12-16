@@ -72,13 +72,6 @@ test("attaches photos by dropping or pasting files", async ({ page }) => {
   await expect(page.locator(".message--owner .images .tile")).toHaveCount(2);
 });
 
-test("#/connections opens Settings at Connections", async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 500 });
-  await open(page, "#/connections");
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeAttached();
-  await expect(page.getByRole("region", { name: "Connections" })).toBeInViewport();
-});
-
 test("a page's reply from full size sends it, keeps the page open, and leaves the draft", async ({ page }) => {
   await open(page, "#/topic/t2");
   await page.getByLabel("Message", { exact: true }).fill("old draft");
