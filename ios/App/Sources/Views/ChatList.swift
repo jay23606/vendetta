@@ -306,8 +306,6 @@ final class ChatScroll: NSObject {
 
     private func configure(_ cell: ChatCell, _ id: String) {
         guard let item = entries[id] else { return }
-        let content = render(item)
-        let environment = environment
         let currentKey = key(id)
         cell.id = id
         cells[id] = Weak(cell: cell)
@@ -323,8 +321,11 @@ final class ChatScroll: NSObject {
             relayout()
         }
         cell.resized = { [weak self] size in self?.resized(id, to: size) }
-        // A row under the status bar is as tall as anywhere: the list keeps clear of the bars itself.
-        cell.show(AnyView(content.environment(\.self, environment).id(id).ignoresSafeArea()))
+        if let row = takeBuilt(id, currentKey) {
+            cell.show(built: row)
+        } else {
+            cell.show(content(item))
+        }
     }
 
     /// The chat's entries as it now draws them, the safe area around them, and its environment.
@@ -349,6 +350,8 @@ final class ChatScroll: NSObject {
                 view.verticalScrollIndicatorInsets = inset
             }
         }
+        // Drawn ahead in another environment: drawn again as they show.
+        if redraw { built.removeAll() }
         guard redraw || new != items else { return }
         var changed: [String] = []
         if redraw {
@@ -379,6 +382,7 @@ final class ChatScroll: NSObject {
         cells = cells.filter { entries[$0.key] != nil && $0.value.cell?.id == $0.key }
         cellKeys = cellKeys.filter { cells[$0.key] != nil }
         dirty = dirty.filter { entries[$0] != nil }
+        built = built.filter { entries[$0.key] != nil }
         #if DEBUG
             drawnHeights = drawnHeights.filter { entries[$0.key] != nil }
         #endif
@@ -511,15 +515,21 @@ final class ChatScroll: NSObject {
         return changed
     }
 
-    /// An entry's height as `cache` holds it, else drawn off screen as its cell draws it.
+    /// An entry's content as its cell shows it.
+    private func content(_ item: ChatItem) -> AnyView {
+        // A row under the status bar is as tall as anywhere: the list keeps clear of the bars itself.
+        AnyView(render(item).environment(\.self, environment).id(item.id).ignoresSafeArea())
+    }
+
+    /// An entry's height as `cache` holds it, else drawn off screen as its cell draws it:
+    /// kept, for its cell to show as it is once it scrolls in (`built`).
     private func offscreenHeight(_ item: ChatItem, _ key: RowHeightCache.Key) -> CGFloat {
         if let height = cache.height(key) { return height }
         guard let view else { return layout.height(of: item.id) }
-        measurer.rootView = AnyView(
-            render(item).environment(\.self, environment).id(item.id).ignoresSafeArea()
-                .fixedSize(horizontal: false, vertical: true))
-        // The next entry replaces it; once measuring ahead is done the measurer lets it go.
-        let size = measurer.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
+        let built = ChatCell.build(content(item))
+        let size = built.host.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
+        keep(built, for: item.id, key)
+
         let scale = scale
         let height = (size.height * scale).rounded() / scale
         cache.set(height, for: key)
@@ -536,15 +546,22 @@ final class ChatScroll: NSObject {
     /// Entries UIKit says are about to show, measured first.
     @ObservationIgnored private var ahead: [String] = []
     @ObservationIgnored private var ticker: CADisplayLink?
-    /// Draws entries off screen, one at a time, to measure them.
-    @ObservationIgnored private lazy var measurer: UIHostingController<AnyView> = {
-        let measurer = UIHostingController(rootView: AnyView(EmptyView()))
-        measurer.sizingOptions = []
-        #if !(targetEnvironment(simulator) && arch(x86_64))
-            measurer.safeAreaRegions = []
-        #endif
-        return measurer
-    }()
+    /// Entries drawn off screen to measure them, kept as drawn, by entry, the newest last:
+    /// a cell shows one as it is, never drawing that entry again as it scrolls in.
+    @ObservationIgnored private var built: [String: (key: RowHeightCache.Key, row: ChatCell.Built)] = [:]
+    /// How many entries drawn ahead are kept: the first drawn, nearest what shows.
+    static let builtLimit = 30
+
+    private func keep(_ row: ChatCell.Built, for id: String, _ key: RowHeightCache.Key) {
+        guard built[id] != nil || built.count < Self.builtLimit else { return }
+        built[id] = (key, row)
+    }
+
+    /// The entry drawn ahead as it draws now, taken out for its cell.
+    private func takeBuilt(_ id: String, _ key: RowHeightCache.Key?) -> ChatCell.Built? {
+        guard let kept = built.removeValue(forKey: id) else { return nil }
+        return kept.key == key ? kept.row : nil
+    }
     /// The longest a frame's turn at measuring ahead takes past its first entry.
     static let premeasureBudget: CFTimeInterval = 0.002
     /// How far above and below what shows entries are measured ahead, in screens; above,
@@ -637,7 +654,6 @@ final class ChatScroll: NSObject {
         while true {
             guard let id = nextToMeasure() else {
                 premeasurePending = false
-                measurer.rootView = AnyView(EmptyView())
                 break
             }
             guard let item = entries[id], let key = key(id) else { break }
@@ -1050,29 +1066,72 @@ final class ChatCell: UICollectionViewCell {
         resized = nil
     }
 
-    func show(_ content: AnyView) {
-        // At its own height at the cell's width, which it reports as it lays out: the
-        // height of the entry the cell now shows, or a new one as it changes by itself.
-        let content = AnyView(
-            content.fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in self?.resized?(size) })
-        if let host {
-            host.rootView = content
-            return
-        }
-        let host = UIHostingController(rootView: content)
-        // As tall wherever it is on screen, as measured off screen (`ChatScroll.premeasure`).
+    /// Where a row's content reports the size it laid out at: the cell showing it.
+    final class Sizes {
+        var resized: ((CGSize) -> Void)?
+    }
+
+    /// A row's content drawn in a host of its own, as a cell shows it or ahead of it
+    /// (`ChatScroll.premeasure`), which a cell then shows as it is (`show(built:)`).
+    struct Built {
+        let host: UIHostingController<AnyView>
+        let sizes: Sizes
+    }
+
+    private var sizes = Sizes()
+
+    /// A row's content in a host as cells show it: at its own height at the list's width,
+    /// which it reports as it lays out, the height of the entry it shows, or a new one
+    /// as it changes by itself.
+    static func build(_ content: AnyView) -> Built {
+        let sizes = Sizes()
+        let host = UIHostingController(rootView: hosted(content, sizes))
+        // As tall wherever it is on screen, as measured off screen.
         #if !(targetEnvironment(simulator) && arch(x86_64))
             host.safeAreaRegions = []
         #endif
+        host.view.backgroundColor = .clear
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        return Built(host: host, sizes: sizes)
+    }
+
+    private static func hosted(_ content: AnyView, _ sizes: Sizes) -> AnyView {
+        AnyView(
+            content.fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak sizes] size in sizes?.resized?(size) })
+    }
+
+    func show(_ content: AnyView) {
+        if let host {
+            host.rootView = Self.hosted(content, sizes)
+            return
+        }
+        install(Self.build(content))
+    }
+
+    /// Shows a row drawn ahead: its content, laid out already, in place of what the cell drew.
+    func show(built: Built) {
+        let resized = self.resized
+        if let host {
+            if host.parent != nil {
+                host.willMove(toParent: nil)
+                host.removeFromParent()
+            }
+            host.view.removeFromSuperview()
+            self.host = nil
+        }
+        install(built)
+        self.resized = resized
+    }
+
+    private func install(_ built: Built) {
         // Content taller than the cell, for the moment until it is measured, never draws over its neighbors.
         clipsToBounds = true
         contentView.clipsToBounds = true
-        host.view.backgroundColor = .clear
-        host.view.frame = contentView.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        contentView.addSubview(host.view)
-        self.host = host
+        built.host.view.frame = contentView.bounds
+        contentView.addSubview(built.host.view)
+        host = built.host
+        sizes = built.sizes
         adopt()
     }
 
@@ -1114,7 +1173,10 @@ final class ChatCell: UICollectionViewCell {
 
     /// Its SwiftUI content laid out at another size: the cell shows another entry,
     /// or its content changed size by itself, as a card it holds opening.
-    var resized: ((CGSize) -> Void)?
+    var resized: ((CGSize) -> Void)? {
+        get { sizes.resized }
+        set { sizes.resized = newValue }
+    }
 }
 
 /// A chat's entries one under another, full width, each as tall as it last measured
