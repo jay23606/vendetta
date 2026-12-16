@@ -161,6 +161,13 @@ free. Its fast path touches one thread-local counter per allocation and one bit 
 per free; all else waits for a sample. Alloc+free of small blocks, one thread: glibc 3.8 ns,
 sampled 6.3 → 5.1 ns (8 threads: 0.64 ns, 1.14 → 0.92 ns).
 
+- History listings read the clock once per listing (it was once per journal, 6% of a busy
+  connection's time), filter entries before copying them, and match a conversation key
+  without building one per entry (`Entry::is_conversation`); a reused scan's panes and the
+  deletion listing are shared (`Arc`), not copied per call. Bench, `--readers 30` beside the
+  app: `list_history` 15.9 → 8.6 ms; control connections 6.3 → 4.0% of a core with agents
+  running, 3.1 → 1.6% idle; the worker 10.6 → 8.2%.
+
 ## Read through the coordinator only what another worker changed
 
 A linked worker's listing holds every other worker's entries, read through the coordinator.
@@ -190,6 +197,15 @@ text.
   API socket.
 - Coordinator relays ran as 11 helper processes (~115 MB RSS); they now run in the worker.
 - Harness plugins start only when their program is on `PATH`.
+- Each harness or terminal call connected to its plugin anew: a connect, a peer check, a
+  `/proc` read and a thread in the plugin. Calls now take a kept connection
+  (`vendetta_protocol::idle`, at most 4 kept 20 s), and every control connection's terminals of
+  one tmux server share one inventory (`crates/terminal/src/client.rs`, `shared_inventory`),
+  rediscovered once a second without a new hello while a kept connection stands. Bench
+  (`--readers 30`, owner's flags): connects 204 → 0 a minute idle; `idle_agent_status` 4 → 0
+  connects and 7.6 → 4.6 ms; the harness plugin 1.45 → 0.93% of a core with agents running.
+- A control peer's start time is read once as it connects; every privileged check read
+  `/proc/PID/stat` again to look the peer up among supervised plugins.
 
 ## Measuring
 
@@ -200,7 +216,8 @@ text.
   or more for CPU windows. `--strace THREAD` counts a thread's syscalls; `--perf THREAD`
   samples it (itest build). Compare a base build with a change in the same load, interleaved.
 - The worker logs `Load over N s: …` once a minute while any count moved: list order
-  recomputes and reads, and calls asked of and answered for the fleet, per method and a second.
+  recomputes and reads, calls asked of and answered for the fleet, per method and a second,
+  and the 12 busiest control methods served, by the plugin or program that asked.
 - Per thread on a live process: read `/proc/PID/task/TID/stat` ticks over 20–30 s for CPU, and
   `sudo strace -c -p TID` for syscall counts. Attribute calls to a method by the last request
   read on that connection's thread.
