@@ -44,7 +44,8 @@ export function withoutPageLink(href: string): string {
 export function pageLinkTarget(href: string): { name: string; web: boolean; origin?: string } | undefined {
   const name = kit.pageLinkName(href);
   if (!name) return undefined;
-  const url = new URL(href.trim());
+  const url = URL.parse(href.trim());
+  if (!url) return undefined;
   return url.protocol === "file:" ? { name, web: false } : { name, web: true, origin: url.origin };
 }
 

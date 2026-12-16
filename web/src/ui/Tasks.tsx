@@ -28,6 +28,7 @@ import {
   snoozeDate,
   statusLabel,
   taskSections,
+  nextBoundary,
 } from "../kit/tasks";
 import { addDays, dayString, formatDay, formatMoment, formatTime, localZone, sameDay, startOfDay, startOfWeek, validZone, zonedInstant, zonedParts } from "../kit/time";
 import { readLocal, writeLocal } from "../model/storage";
@@ -528,10 +529,20 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     if (await store.changeTask(changeStatus(task, "open"))) setFinished((f) => f.filter((t) => t.id !== task.id));
     busy(task.id, false);
   };
-  const sections = useMemo((): TaskSection[] => {
-    if (!tasks?.available) return [];
-    return taskSections(tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id)), project === undefined);
-  }, [tasks, finished, project]);
+  // Read again when a deadline passes or a snooze ends.
+  const [tick, setTick] = useState(0);
+  const { sections, boundary } = useMemo(() => {
+    if (!tasks?.available) return { sections: [] as TaskSection[], boundary: undefined };
+    const open = tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id));
+    const now = new Date();
+    return { sections: taskSections(open, project === undefined, now), boundary: nextBoundary(open, now) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, finished, project, tick]);
+  useEffect(() => {
+    if (!boundary) return;
+    const timer = setTimeout(() => setTick((t) => t + 1), Math.min(2 ** 31 - 1, Math.max(0, boundary.getTime() - Date.now()) + 500));
+    return () => clearTimeout(timer);
+  }, [boundary]);
 
   return (
     <main className="screen screen--tasks" aria-label="Tasks">

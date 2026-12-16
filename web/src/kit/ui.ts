@@ -83,9 +83,6 @@ export interface UiFilter {
 
 export const NO_UI_FILTER: UiFilter = { facets: {}, query: "" };
 
-/** The app pages a `navigate` names. */
-export const UI_ROUTES: ReadonlySet<string> = new Set(["chat", "terminal", "new_agent", "forward", "schedules", "schedule", "tasks", "task", "project", "settings", "home", "page_view", "plugin_page"]);
-
 /** Whether a plugin page opens the pages-folder page `name` in the viewer, from a node or one of its actions: an app's instance. */
 export function opensPageView(page: UiPage, name: string): boolean {
   const opens = (on: unknown) => {
@@ -110,13 +107,6 @@ export interface PreviewNode {
   aspect: number;
 }
 
-/** A `page_preview` node's page and box, through the shared kit; nothing for any other node. */
-export function previewOf(node: unknown): PreviewNode | undefined {
-  if (!node || typeof node !== "object") return undefined;
-  const parsed = JSON.parse(kit.uiPagePreview(JSON.stringify(node))) as PreviewNode | null;
-  return parsed ?? undefined;
-}
-
 /** The icons a contribution or button names, besides the providers' symbols; any other is drawn as `box`. */
 export const UI_SYMBOLS = ["code", "git", "cloud", "key", "mic", "sparkles", "server", "person", "crown", "box", "grid", "plus", "team", "list", "bell", "check", "image", "table", "form", "chart", "cards", "calendar", "columns", "utensils", "calculator", "pin", "undo"] as const;
 export type UiSymbol = (typeof UI_SYMBOLS)[number];
@@ -127,12 +117,6 @@ export function uiSymbol(symbol: unknown): UiSymbol {
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
-
-/** A click's `on` this client can follow, read by the kit; nothing for an unknown kind or route, or a route missing what it needs. */
-export function knownOn(value: unknown): UiOn | undefined {
-  if (value === undefined || value === null) return undefined;
-  return (JSON.parse(kit.uiOn(JSON.stringify(value))) as UiOn | null) ?? undefined;
-}
 
 /** The contributions of a `ui` frame this client can draw, read by the kit. */
 export function parseContributions(value: unknown): UiContribution[] {
@@ -272,7 +256,6 @@ export function layoutOf(page: UiPage, filter: UiFilter, narrow: boolean): PageL
   };
 }
 
-export const visible = (page: UiPage, filter: UiFilter): Visible => layoutOf(page, filter, false);
 
 /** Whether a filter narrows anything. */
 export const narrows = (f: UiFilter) => Object.values(f.facets).some((v) => v.length > 0) || !!f.query.trim();
@@ -372,12 +355,6 @@ export interface UiAsk {
   message: string;
 }
 
-/** A node's or action's `ask`, read by the kit; nothing without one. */
-export function askOf(value: unknown): UiAsk | undefined {
-  if (value === undefined || value === null) return undefined;
-  return (JSON.parse(kit.uiAsk(JSON.stringify(value))) as UiAsk | null) ?? undefined;
-}
-
 /** What a choice sends of an ask's fields, by the kit: each one's text, one line trimmed, a multiline one's with its newlines, a switch's "true" or "false"; nothing without fields. */
 export function askFields(ask: UiAsk, typed: Record<string, string>, switches: Record<string, boolean>): Record<string, string> | undefined {
   const sent = JSON.parse(kit.uiAskContext(JSON.stringify(ask.fields), JSON.stringify(typed), JSON.stringify(switches))) as { fields: Record<string, string> } | null;
@@ -389,7 +366,7 @@ export interface NodeAction {
   item: number;
   label: string;
   on: UiOn;
-  icon: UiIcon;
+  icon?: UiIcon;
   pressed: boolean;
   /** Its accessible name, when its label alone does not say it. */
   aria?: string;
@@ -480,17 +457,8 @@ export function readOf(node: UiNode | undefined): NodeRead {
   return reads.get(node) ?? UNDRAWN;
 }
 
-/** A node's kind and its click are drawable here. */
-export const drawable = (node: UiNode | undefined): node is UiNode => readOf(node).drawable;
-
-/** Whether the page needs a newer app: a node reached from the root that this client skips and is marked `required`. */
-export const needsUpdate = (page: UiPage): boolean => layoutOf(page, NO_UI_FILTER, true).needsUpdate;
-
 /** The keys a layout draws, in order, that exist. */
 export const childrenOf = (page: UiPage, node: UiNode | undefined, field: "children" | "footer" | "trailing" = "children"): string[] => strings(node?.[field]).filter((k) => !!page.nodes[k]);
-
-/** Whether a node shows at this width. */
-export const showsAt = (node: UiNode, narrow: boolean) => node.show === undefined || node.show === (narrow ? "narrow" : "wide");
 
 /** A `segmented` node's options this client can draw. */
 export const segmentOptions = (node: UiNode): SegmentOption[] => readOf(node).segments ?? [];
@@ -531,6 +499,8 @@ export interface DiffLine {
   text: string;
   old?: number;
   new?: number;
+  /** Its label in its node's `mark` (`line N` when the plugin gives none); none when the node takes no marks. */
+  label?: string;
 }
 
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
@@ -554,7 +524,7 @@ export interface HunkRead {
  */
 export function readHunks(nodes: readonly UiNode[], held?: { nodes: readonly UiNode[]; reads: HunkRead[] }): HunkRead[] {
   if (held && held.nodes.length === nodes.length && held.nodes.every((n, i) => n === nodes[i])) return held.reads;
-  const read = JSON.parse(kit.uiHunks(JSON.stringify(nodes.map((n) => ({ old_start: n.old_start, new_start: n.new_start, lines: n.lines }))))) as { lines: DiffLine[]; split: [number | null, number | null][] }[];
+  const read = JSON.parse(kit.uiHunks(JSON.stringify(nodes.map((n) => ({ old_start: n.old_start, new_start: n.new_start, lines: n.lines, mark: n.mark }))))) as { lines: DiffLine[]; split: [number | null, number | null][] }[];
   let same = !!held;
   return read.map((hunk, i) => {
     same = same && held!.nodes[i] === nodes[i];

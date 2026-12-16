@@ -827,7 +827,7 @@ const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markab
       </span>
     );
     if (!markable || !mark) return <span className="ui-line__nums">{numbers}</span>;
-    const label = mark.labels[line.index] || `line ${line.index + 1}`;
+    const label = line.label ?? `line ${line.index + 1}`;
     return (
       <button
         type="button"

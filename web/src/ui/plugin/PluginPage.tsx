@@ -910,7 +910,7 @@ function ToggleRow({ k, node }: { k: string; node: UiNode }) {
             size="sm"
             variant="ghost"
             className={cx("entry__everyone", pressed && "is-on")}
-            icon={a.icon.symbol ? <UiIcon icon={a.icon} size={14} /> : undefined}
+            icon={a.icon ? <UiIcon icon={a.icon} size={14} /> : undefined}
             pressed={pressed}
             label={a.aria}
             disabled={busy}

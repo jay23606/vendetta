@@ -3,7 +3,6 @@ import {
   type UiPage,
   opensPageView,
   pageViewOf,
-  previewOf,
   saveAsAppDraft,
   keptTrees,
   pathNode,
@@ -12,20 +11,20 @@ import {
   treeWords,
   withTrees,
   applyPatch,
+  NO_UI_FILTER,
+  layoutOf,
+  readOf,
   chatOf,
-  drawable,
   filtered,
   follows,
   homeOf,
   isLazy,
   keptPageMarks,
   keptUiFilter,
-  knownOn,
   markOf,
   markPlace,
   markWhere,
   narrows,
-  needsUpdate,
   nodeActions,
   pageLink,
   pageMarksOf,
@@ -40,7 +39,6 @@ import {
   markNote,
   treeEntries,
   treeRows,
-  visible,
 } from "./ui";
 
 const page = (nodes: UiPage["nodes"], root = "top"): UiPage => ({ rev: 1, title: "T", root, nodes });
@@ -75,10 +73,10 @@ describe("plugin UI", () => {
   });
 
   it("follows only known clicks and routes", () => {
-    expect(knownOn({ navigate: { chat: { topic: "t1" } } })).toEqual({ navigate: { chat: { topic: "t1" } } });
-    expect(knownOn({ navigate: { hologram: {} } })).toBeUndefined();
-    expect(knownOn({ filter: { team: ["k", 3] } })).toEqual({ filter: { team: ["k"] } });
-    expect(knownOn({ dance: true })).toBeUndefined();
+    expect(readOf({ kind: "button", on: { navigate: { chat: { topic: "t1" } } } }).on).toEqual({ navigate: { chat: { topic: "t1" } } });
+    expect(readOf({ kind: "button", on: { navigate: { hologram: {} } } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { filter: { team: ["k", 3] } } }).on).toEqual({ filter: { team: ["k"] } });
+    expect(readOf({ kind: "button", on: { dance: true } }).on).toBeUndefined();
   });
 
   it("applies patches through the kit, keeping untouched nodes, and tells a gap", () => {
@@ -99,9 +97,9 @@ describe("plugin UI", () => {
       one: { kind: "agent", facets: { project: ["web"] }, search: ["Fix the login"] },
       two: { kind: "agent", facets: { project: ["api"] }, search: ["Write the docs"] },
     });
-    const all = visible(held, { facets: {}, query: "" });
+    const all = layoutOf(held, { facets: {}, query: "" }, false);
     expect(all.counts.lane).toBe(2);
-    const narrowed = visible(held, { facets: { project: ["web"] }, query: "login" });
+    const narrowed = layoutOf(held, { facets: { project: ["web"] }, query: "login" }, false);
     expect([...narrowed.hidden]).toEqual(["two"]);
     expect(narrowed.counts.lane).toBe(1);
   });
@@ -115,31 +113,31 @@ describe("plugin UI", () => {
 
   it("asks for an update only for a required node it cannot draw", () => {
     const nodes = { top: { kind: "stack", children: ["new"] }, new: { kind: "hologram", children: ["x"] }, x: { kind: "text", required: true } };
-    expect(needsUpdate(page(nodes))).toBe(false);
-    expect(needsUpdate(page({ ...nodes, new: { kind: "hologram", required: true } }))).toBe(true);
-    expect(needsUpdate(page({ ...nodes, new: { kind: "button", required: true, on: { navigate: { hologram: {} } } } }))).toBe(true);
+    expect(layoutOf(page(nodes), NO_UI_FILTER, true).needsUpdate).toBe(false);
+    expect(layoutOf(page({ ...nodes, new: { kind: "hologram", required: true } }), NO_UI_FILTER, true).needsUpdate).toBe(true);
+    expect(layoutOf(page({ ...nodes, new: { kind: "button", required: true, on: { navigate: { hologram: {} } } } }), NO_UI_FILTER, true).needsUpdate).toBe(true);
   });
 
   it("copies text of 1 byte to 4 KiB, and knows forward", () => {
-    expect(knownOn({ copy: "https://git.example/me/app/issues/12" })).toEqual({ copy: "https://git.example/me/app/issues/12" });
-    expect(knownOn({ copy: "two\nlines" })).toEqual({ copy: "two\nlines" });
-    expect(knownOn({ copy: "" })).toBeUndefined();
-    expect(knownOn({ copy: 1 })).toBeUndefined();
-    expect(knownOn({ copy: "x".repeat(COPY_MAX) })).toEqual({ copy: "x".repeat(COPY_MAX) });
-    expect(knownOn({ copy: "é".repeat(COPY_MAX / 2 + 1) })).toBeUndefined();
-    expect(knownOn({ navigate: { forward: { draft: "Issue #1 in me/app: Fix\n" } } })).toEqual({ navigate: { forward: { draft: "Issue #1 in me/app: Fix\n" } } });
-    expect(drawable({ kind: "button", on: { copy: "x" } })).toBe(true);
+    expect(readOf({ kind: "button", on: { copy: "https://git.example/me/app/issues/12" } }).on).toEqual({ copy: "https://git.example/me/app/issues/12" });
+    expect(readOf({ kind: "button", on: { copy: "two\nlines" } }).on).toEqual({ copy: "two\nlines" });
+    expect(readOf({ kind: "button", on: { copy: "" } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { copy: 1 } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { copy: "x".repeat(COPY_MAX) } }).on).toEqual({ copy: "x".repeat(COPY_MAX) });
+    expect(readOf({ kind: "button", on: { copy: "é".repeat(COPY_MAX / 2 + 1) } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { navigate: { forward: { draft: "Issue #1 in me/app: Fix\n" } } } }).on).toEqual({ navigate: { forward: { draft: "Issue #1 in me/app: Fix\n" } } });
+    expect(readOf({ kind: "button", on: { copy: "x" } }).drawable).toBe(true);
   });
 
   it("opens only https links of at most 2,000 characters", () => {
-    expect(knownOn({ url: "https://git.example/u/r/commit/3f2a" })).toEqual({ url: "https://git.example/u/r/commit/3f2a" });
-    expect(knownOn({ url: "http://git.example/" })).toBeUndefined();
-    expect(knownOn({ url: "javascript:alert(1)" })).toBeUndefined();
-    expect(knownOn({ url: "not a link" })).toBeUndefined();
-    expect(knownOn({ url: `https://a.example/${"x".repeat(URL_MAX)}` })).toBeUndefined();
-    expect(drawable({ kind: "button", on: { url: "ftp://a.example" } })).toBe(false);
-    expect(drawable({ kind: "diff_hunk", lines: [] })).toBe(true);
-    expect(drawable({ kind: "thread", items: [] })).toBe(true);
+    expect(readOf({ kind: "button", on: { url: "https://git.example/u/r/commit/3f2a" } }).on).toEqual({ url: "https://git.example/u/r/commit/3f2a" });
+    expect(readOf({ kind: "button", on: { url: "http://git.example/" } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { url: "javascript:alert(1)" } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { url: "not a link" } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { url: `https://a.example/${"x".repeat(URL_MAX)}` } }).on).toBeUndefined();
+    expect(readOf({ kind: "button", on: { url: "ftp://a.example" } }).drawable).toBe(false);
+    expect(readOf({ kind: "diff_hunk", lines: [] }).drawable).toBe(true);
+    expect(readOf({ kind: "thread", items: [] }).drawable).toBe(true);
   });
 
   it("numbers a hunk's lines from its starts, and a headerless part on from the one before", () => {
@@ -236,7 +234,7 @@ describe("plugin UI", () => {
   });
 
   it("draws a segmented node's selected option and the views it can open", () => {
-    expect(drawable({ kind: "segmented" })).toBe(true);
+    expect(readOf({ kind: "segmented" }).drawable).toBe(true);
     const options = segmentOptions({
       kind: "segmented",
       options: [
@@ -255,7 +253,7 @@ describe("plugin UI", () => {
   });
 
   it("draws a picker's selected option and the others it can open, each with its spans", () => {
-    expect(drawable({ kind: "picker" })).toBe(true);
+    expect(readOf({ kind: "picker" }).drawable).toBe(true);
     const spans = [{ text: "3 commits", faint: true }, { text: "+38 −12", mono: true }, { time: 5, style: "age" }];
     const options = pickerOptions({
       kind: "picker",
@@ -297,8 +295,8 @@ describe("plugin UI", () => {
     expect(isLazy(file)).toBe(true);
     expect(isLazy({ kind: "diff_file" })).toBe(false);
     expect(nodeActions(file)).toEqual([
-      { label: "Load diff", on: { action: "load" }, item: 0, icon: {}, pressed: false },
-      { label: "Open", on: { page: "file-1" }, item: 2, icon: {}, pressed: false },
+      { label: "Load diff", on: { action: "load" }, item: 0, pressed: false },
+      { label: "Open", on: { page: "file-1" }, item: 2, pressed: false },
     ]);
     expect(nodeActions(undefined)).toEqual([]);
   });
@@ -352,7 +350,7 @@ describe("team trees", () => {
 
   it("lists a card's members the page holds, and the kit counts its whole tree", () => {
     expect(teamOf(page, page.nodes["agent:lead"])).toEqual(["team:lead:sub", "team:lead:docs"]);
-    const tree = visible(page, { facets: {}, query: "" }).trees?.["agent:lead"];
+    const tree = layoutOf(page, { facets: {}, query: "" }, false).trees?.["agent:lead"];
     expect(tree).toEqual({ members: 4, working: 2, shown: true });
     expect(treeWords(tree!)).toBe("4 members · 2 working");
     expect(treeWords({ members: 1, working: 0, shown: true })).toBe("1 member");
@@ -380,18 +378,18 @@ describe("team trees", () => {
 
 describe("page_preview", () => {
   it("names a page and its box, a phone's by default, and is drawn", () => {
-    expect(previewOf({ kind: "page_preview", page: "preview-vendetta-gym-log", aspect: 4 / 3 })).toEqual({ page: "preview-vendetta-gym-log", aspect: 4 / 3 });
-    expect(previewOf({ kind: "page_preview", page: "p" })?.aspect).toBeCloseTo(390 / 844);
-    expect(previewOf({ kind: "page_preview", page: "../x" })).toBeUndefined();
-    expect(previewOf({ kind: "row", page: "p" })).toBeUndefined();
-    expect(previewOf(undefined)).toBeUndefined();
-    expect(drawable({ kind: "page_preview", page: "p" })).toBe(true);
+    expect(readOf({ kind: "page_preview", page: "preview-vendetta-gym-log", aspect: 4 / 3 }).preview).toEqual({ page: "preview-vendetta-gym-log", aspect: 4 / 3 });
+    expect(readOf({ kind: "page_preview", page: "p" }).preview?.aspect).toBeCloseTo(390 / 844);
+    expect(readOf({ kind: "page_preview", page: "../x" }).preview).toBeUndefined();
+    expect(readOf({ kind: "row", page: "p" }).preview).toBeUndefined();
+    expect(readOf(undefined).preview).toBeUndefined();
+    expect(readOf({ kind: "page_preview", page: "p" }).drawable).toBe(true);
   });
 });
 
 describe("page_view", () => {
   it("is a route the client follows, by a page's name", () => {
-    expect(knownOn({ navigate: { page_view: { page: "gym-log-3f9a1c" } } })).toEqual({ navigate: { page_view: { page: "gym-log-3f9a1c" } } });
+    expect(readOf({ kind: "button", on: { navigate: { page_view: { page: "gym-log-3f9a1c" } } } }).on).toEqual({ navigate: { page_view: { page: "gym-log-3f9a1c" } } });
     expect(pageViewOf({ page_view: { page: "gym-log-preview", preview: true } })).toEqual({ page: "gym-log-preview", preview: true });
     expect(pageViewOf({ page_view: { page: "../x" } })).toBeUndefined();
   });

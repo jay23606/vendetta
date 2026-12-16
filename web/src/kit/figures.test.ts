@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sparkPaths } from "./figures";
-import { type UiNode, knownOn, parseContributions, readOf } from "./ui";
+import { type UiNode, parseContributions, readOf } from "./ui";
 import { targetOf } from "../model/slices/ui";
 
 const page = JSON.parse(readFileSync(new URL("../../../tests/fixtures/resources-page.json", import.meta.url), "utf8")) as { nodes: Record<string, UiNode> };
@@ -58,7 +58,7 @@ describe("the resources contribution and route", () => {
   });
 
   it("opens another plugin's page from plugin_page", () => {
-    const on = knownOn({ navigate: { plugin_page: { plugin: "resources", page: "resources" } } });
+    const on = readOf({ kind: "button", on: { navigate: { plugin_page: { plugin: "resources", page: "resources" } } } }).on;
     expect(on).toBeDefined();
     expect(targetOf("dashboard", on!)).toEqual({ kind: "route", route: { kind: "plugin", plugin: "resources", page: "resources" } });
     expect(targetOf("dashboard", { navigate: { plugin_page: { plugin: "resources" } } })).toBeUndefined();

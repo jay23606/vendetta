@@ -165,6 +165,12 @@ export function taskSections(tasks: readonly PersonalTask[], byProject: boolean,
   return read.map((s) => ({ title: s.title, ...(s.project !== undefined ? { project: s.project } : {}), personal: s.personal, tasks: s.tasks.map((i) => tasks[i]) }));
 }
 
+/** The next moment the sections change on their own: the first deadline to pass or snooze to end after `now`. */
+export function nextBoundary(tasks: readonly PersonalTask[], now = new Date()): Date | undefined {
+  const times = tasks.flatMap((t) => [t.deadline && hubEnd(t.deadline), t.snoozedUntil]).filter((d): d is Date => !!d && d > now);
+  return times.length ? new Date(Math.min(...times.map((d) => d.getTime()))) : undefined;
+}
+
 /** Open tasks filed under a project. */
 export function countIn(list: TaskList | undefined, project: string): number {
   return list?.tasks.filter((t) => t.projectIds.includes(project) && t.status !== "done" && t.status !== "canceled").length ?? 0;
