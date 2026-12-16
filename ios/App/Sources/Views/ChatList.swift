@@ -391,8 +391,13 @@ final class ChatScroll: NSObject {
         if !kept.isEmpty { snapshot.reconfigureItems(kept) }
         UIView.performWithoutAnimation {
             source.apply(snapshot, animatingDifferences: false)
-            view.layoutIfNeeded()
+            // Placed for the entries as they now are before any cell is: cells are made, and
+            // measured, only for what shows where the reader stays (not for the rows that
+            // arrived above at the old offset), and no frame shows the offset without them.
+            layout.invalidateLayout()
+            layout.prepare()
             if let anchor { restore(anchor) } else if pinsEnd { pin() }
+            view.layoutIfNeeded()
         }
         if let pending, layout.index[pending.id] != nil {
             self.pending = nil
@@ -404,30 +409,31 @@ final class ChatScroll: NSObject {
 
     /// Measures the entries drawn since they were last measured, on screen or in cells
     /// UIKit prepared ahead of the scroll: their heights settle, the offset moving with
-    /// those above what shows, and the list lays out again for them. What is left (drawn
-    /// during these passes) is measured on the next.
-    private func measureDrawn() {
-        guard let view else { return }
-        if heightsChanged {
-            heightsChanged = false
-            layout.invalidateLayout()
-            view.layoutIfNeeded()
-        }
-        guard !dirty.isEmpty, !measuring, view.bounds.width > 0 else { return }
-        measuring = true
-        defer { measuring = false }
-        for _ in 0..<3 {
+    /// those above what shows. Whether the layout changed: the list then places its cells
+    /// again in the same pass (`ChatCollectionView.layoutSubviews`), never showing a frame
+    /// of cells at heights the layout no longer holds.
+    private func measureDrawn() -> Bool {
+        guard let view else { return false }
+        var changed = heightsChanged
+        heightsChanged = false
+        if !dirty.isEmpty, !measuring, view.bounds.width > 0 {
+            measuring = true
+            defer { measuring = false }
             let ids = Array(dirty)
             dirty.removeAll()
-            let changed = measure(ids, now: false)
+            if measure(ids, now: false) { changed = true }
             heightsChanged = false
-            if changed {
-                layout.invalidateLayout()
-                view.layoutIfNeeded()
-            }
-            if dirty.isEmpty { return }
         }
-        relayout()
+        if changed { layout.invalidateLayout() }
+        return changed
+    }
+
+    /// Runs a layout pass of the list's: UIKit moving the offset meanwhile is not the reader scrolling.
+    func layingOut(_ pass: () -> Void) {
+        let wasInLayout = inLayout
+        inLayout = true
+        defer { inLayout = wasInLayout }
+        pass()
     }
 
     /// Measures these entries as they draw now, in the cells drawing them (on screen or
@@ -457,6 +463,9 @@ final class ChatScroll: NSObject {
             }
         }
         var changed = false
+        /// How far entries above what shows moved it, applied once: each entry is placed
+        /// from where the layout last put it, not from an offset already moved for another.
+        var shift: CGFloat = 0
         for (id, cell) in targets {
             guard let item = entries[id], let key = key(id) else { continue }
             let sameKey = current(id, key)
@@ -474,8 +483,14 @@ final class ChatScroll: NSObject {
             // The height it last measured, a card it opened included: one that draws
             // otherwise later says so (`resized`).
             if !(sameKey && Date.now < heldUntil) { cache.set(height, for: key) }
-            if layout.set(height, for: id, above: aboveTop(id)) { changed = true }
+            let above = aboveTop(id)
+            let was = layout.height(of: id)
+            if layout.set(height, for: id, above: false) {
+                changed = true
+                if above { shift += height - was }
+            }
         }
+        layout.shift(by: shift)
         if changed && now {
             layout.invalidateLayout()
             view.layoutIfNeeded()
@@ -490,8 +505,8 @@ final class ChatScroll: NSObject {
         measurer.rootView = AnyView(
             render(item).environment(\.self, environment).id(item.id).ignoresSafeArea()
                 .fixedSize(horizontal: false, vertical: true))
+        // The next entry replaces it; once measuring ahead is done the measurer lets it go.
         let size = measurer.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
-        measurer.rootView = AnyView(EmptyView())
         let scale = scale
         let height = (size.height * scale).rounded() / scale
         cache.set(height, for: key)
@@ -576,6 +591,13 @@ final class ChatScroll: NSObject {
             for i in (last + 1)...highest where !layout.measured(ids[i]) { return ids[i] }
         }
         for i in min(first, ids.count)..<min(last + 1, ids.count) where !layout.measured(ids[i]) { return ids[i] }
+        // Then the rest the chat holds, nearest first: scrolled anywhere in it, rows show at their heights.
+        if lowest > 0 {
+            for i in stride(from: lowest - 1, through: 0, by: -1) where !layout.measured(ids[i]) { return ids[i] }
+        }
+        if highest + 1 < ids.count {
+            for i in (highest + 1)..<ids.count where !layout.measured(ids[i]) { return ids[i] }
+        }
         return nil
     }
 
@@ -598,6 +620,7 @@ final class ChatScroll: NSObject {
         while true {
             guard let id = nextToMeasure() else {
                 premeasurePending = false
+                measurer.rootView = AnyView(EmptyView())
                 break
             }
             guard let item = entries[id], let key = key(id) else { break }
@@ -661,10 +684,10 @@ final class ChatScroll: NSObject {
 
     private var top: CGFloat { -(view?.adjustedContentInset.top ?? 0) }
 
-    /// The offset of the very end.
+    /// The offset of the very end, as the layout last placed the entries.
     var end: CGFloat {
         guard let view else { return 0 }
-        return max(view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.height, top)
+        return max(layout.collectionViewContentSize.height + view.adjustedContentInset.bottom - view.bounds.height, top)
     }
 
     /// Whether a change of size keeps the end at the bottom now.
@@ -675,21 +698,28 @@ final class ChatScroll: NSObject {
 
     private func pin() { set(end) }
 
-    /// The list laid out again, as its size, insets, or content changed.
-    func laidOut() {
+    /// The list placed its cells, as its size, insets, offset, or content changed. Whether
+    /// it places them again in this pass: for heights its cells measured (not on the `last`
+    /// pass, which leaves them to the next), or for an offset this moved to keep the end or
+    /// an entry in place.
+    func laidOut(last: Bool) -> Bool {
         let wasInLayout = inLayout
         inLayout = true
         defer { inLayout = wasInLayout }
-        measureDrawn()
+        if !last, measureDrawn() { return true }
+        if last, heightsChanged || !dirty.isEmpty { relayout() }
         premeasureSoon()
+        guard let view else { return false }
+        let offset = view.contentOffset.y
         if pinsEnd {
             pin()
-        } else if let centering, let view, Date.now < centering.until, !scrollAnimating, !view.isDragging, !view.isDecelerating,
+        } else if let centering, Date.now < centering.until, !scrollAnimating, !view.isDragging, !view.isDecelerating,
             let target = target(of: centering.id, center: centering.center)
         {
             set(target)
         }
         metrics()
+        return view.contentOffset.y != offset
     }
 
     // MARK: Moving
@@ -792,11 +822,13 @@ final class ChatScroll: NSObject {
         // caught up: where the reader is follows once it lays out.
         guard !adjustingOffset, !settingOffset else { return }
         let userMoving = view.isTracking || view.isDragging || view.isDecelerating
-        if userMoving {
+        let resizing = (view as? ChatCollectionView)?.resizing == true
+        // Scrolled by the reader or by code from outside (a scroll to the top, a driver): it
+        // measures ahead only once the list rests again.
+        if userMoving || (!inLayout && !resizing) {
             lastMoved = CACurrentMediaTime()
         }
         let beyond = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom - view.contentSize.height
-        let resizing = (view as? ChatCollectionView)?.resizing == true
         // Stop following on user scrolling OR external programmatic scrolls (status-bar
         // scrollToTop, accessibility / UI test scroll-into-view), while preserving following
         // across layout/resize passes and animated end jumps.
@@ -842,14 +874,17 @@ final class ChatScroll: NSObject {
         /// The height each entry's cell last laid its content out at.
         @ObservationIgnored private var drawnHeights: [String: CGFloat] = [:]
 
-        /// Cells on screen whose content is not as tall as the list placed them: drawing over
-        /// a neighbor (clipped) or leaving a gap.
+        /// Cells on screen the list placed at a height not measured for them, or whose content
+        /// is not as tall as the list placed them: drawing over a neighbor (clipped) or leaving
+        /// a gap. A cell whose content has not reported its height yet is measured at the list's
+        /// width: one placed, and drawn, at an estimate shorter than its content still counts.
         var staleShown: Int {
             guard let view else { return 0 }
             var count = 0
             for case let cell as ChatCell in view.visibleCells {
-                guard let id = cell.id, let frame = layout.frame(of: id), let drawn = drawnHeights[id] else { continue }
-                if abs(drawn - frame.height) > 1 || abs(cell.frame.height - frame.height) > 1 { count += 1 }
+                guard let id = cell.id, let frame = layout.frame(of: id) else { continue }
+                let drawn = drawnHeights[id] ?? cell.fittingHeight(width: view.bounds.width)
+                if !layout.measured(id) || abs(drawn - frame.height) > 1 || abs(cell.frame.height - frame.height) > 1 { count += 1 }
             }
             return count
         }
@@ -903,14 +938,16 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
 /// The chat's collection view: tells the chat each time it lays out.
 final class ChatCollectionView: UICollectionView {
     weak var scroll: ChatScroll?
-    /// Bounds/frame resize underway: UIKit clamps must not exit `following`.
-    private(set) var resizing = false
+    /// Frame and bounds changes under way, one inside another (a frame sets the bounds):
+    /// UIKit moving the offset meanwhile is not the reader scrolling.
+    private var resizingDepth = 0
+    var resizing: Bool { resizingDepth > 0 }
 
     override var frame: CGRect {
         get { super.frame }
         set {
-            resizing = true
-            defer { resizing = false }
+            resizingDepth += 1
+            defer { resizingDepth -= 1 }
             super.frame = newValue
         }
     }
@@ -918,8 +955,8 @@ final class ChatCollectionView: UICollectionView {
     override var bounds: CGRect {
         get { super.bounds }
         set {
-            resizing = true
-            defer { resizing = false }
+            resizingDepth += 1
+            defer { resizingDepth -= 1 }
             super.bounds = newValue
         }
     }
@@ -929,9 +966,20 @@ final class ChatCollectionView: UICollectionView {
     /// so a row under the status bar is as tall as anywhere else.
     override var safeAreaInsets: UIEdgeInsets { .zero }
 
+    /// Places the cells, then again in the same pass for what the chat changed as they
+    /// showed (heights they measured, the offset it keeps at the end): a layout asked for
+    /// from inside this one would leave the screen as it was for a frame.
     override func layoutSubviews() {
-        super.layoutSubviews()
-        MainActor.assumeIsolated { scroll?.laidOut() }
+        MainActor.assumeIsolated {
+            guard let scroll else { return super.layoutSubviews() }
+            scroll.layingOut {
+                super.layoutSubviews()
+                for pass in 0..<4 {
+                    guard scroll.laidOut(last: pass == 3) else { break }
+                    super.layoutSubviews()
+                }
+            }
+        }
     }
 
     /// Whether the chat itself scrolls animated now (`animate(to:)`).
