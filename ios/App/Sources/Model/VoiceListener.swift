@@ -39,58 +39,6 @@ struct WordTurn {
     var start: TimeInterval { max(0, (firstWord ?? 0) - Self.lead) }
 }
 
-/// Speech and pauses judged by the microphone level against the room's own,
-/// learned while nobody speaks (phones apply gain control, so fixed levels
-/// miss both): for where the phone cannot recognize speech.
-struct LevelGate {
-    enum Event { case none, heard, ended }
-
-    /// Levels are 0 at -50 dB and 1 at 0 dB, so 0.1 is 5 dB.
-    static let speechMargin: Float = 0.2
-    static let silenceMargin: Float = 0.1
-    static let endSilence: TimeInterval = 1.4
-    /// The room's background level; nil until the first reading.
-    private var floor: Float?
-    private var loudSince: TimeInterval?
-    private var quietSince: TimeInterval?
-    private(set) var heardAt: TimeInterval?
-
-    /// Speech starts when the level stays up; it ends after a quiet stretch.
-    mutating func feed(_ level: Float, at time: TimeInterval) -> Event {
-        guard let floor else {
-            self.floor = level
-            return .none
-        }
-        guard heardAt != nil else {
-            if level > max(floor + Self.speechMargin, 0.3) {
-                loudSince = loudSince ?? time
-                if time - loudSince! > 0.25 {
-                    heardAt = time
-                    return .heard
-                }
-            } else {
-                loudSince = nil
-                // Follow the room slowly; brief noises barely move it.
-                self.floor = level < floor ? floor * 0.7 + level * 0.3 : floor * 0.97 + level * 0.03
-            }
-            return .none
-        }
-        if level < floor + Self.silenceMargin {
-            quietSince = quietSince ?? time
-            if time - quietSince! > Self.endSilence { return .ended }
-        } else {
-            quietSince = nil
-        }
-        return .none
-    }
-}
-
-/// The level for the orb: 0 at -50 dB, 1 at 0 dB.
-func micLevel(rms: Float) -> Float {
-    guard rms > 0 else { return 0 }
-    return max(0, min(1, (20 * Float(log10(Double(rms))) + 50) / 50))
-}
-
 /// What the microphone's tap shares with the main actor: the tap runs on
 /// the audio thread, so everything here is under one lock.
 final class MicTap: @unchecked Sendable {
@@ -99,7 +47,7 @@ final class MicTap: @unchecked Sendable {
     private var samples: [Float] = []
     private var capturing = false
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var rms: Float = 0
+    private var level: Float = 0
 
     init(rate: Double) { self.rate = rate }
 
@@ -109,9 +57,11 @@ final class MicTap: @unchecked Sendable {
         let frames = UnsafeBufferPointer(start: channel, count: count)
         var sum: Float = 0
         for sample in frames { sum += sample * sample }
+        // The level for the orb, worked out here so reading it costs nothing.
+        let level = micLevel(rms: count > 0 ? (sum / Float(count)).squareRoot() : 0)
         lock.lock()
         defer { lock.unlock() }
-        rms = count > 0 ? (sum / Float(count)).squareRoot() : 0
+        self.level = level
         guard capturing else { return }
         samples.append(contentsOf: frames)
         request?.append(buffer)
@@ -144,7 +94,7 @@ final class MicTap: @unchecked Sendable {
     }
 
     var seconds: TimeInterval { lock.withLock { Double(samples.count) / rate } }
-    var level: Float { micLevel(rms: lock.withLock { rms }) }
+    var currentLevel: Float { lock.withLock { level } }
 }
 
 /// Voice mode's ears: the microphone runs for the whole conversation, so a
@@ -165,7 +115,7 @@ final class SpeechListener: VoiceInput {
     var recognizes: Bool { fallback == nil && recognizer != nil && gate == nil }
     var elapsed: TimeInterval {
         if let fallback { return fallback.elapsed }
-        guard let tap, let first = turn.firstWord ?? gate?.heardAt else { return 0 }
+        guard let tap, let first = turn.firstWord ?? gate?.heardAt() else { return 0 }
         return max(0, tap.seconds - first)
     }
     @ObservationIgnored var onHeard: (() -> Void)?
@@ -197,6 +147,8 @@ final class SpeechListener: VoiceInput {
     static let configurationChange = Notification.Name("AVAudioEngineConfigurationChangeNotification")
     /// Nobody spoke this long: the turn starts over, so it never grows large.
     static let idleRestart: TimeInterval = 50
+    /// A turn this long sends even without a pause.
+    static let longestTurn = voiceLongestTurn()
 
     func start(limit: TimeInterval) async -> Bool {
         stopTurn()
@@ -421,21 +373,19 @@ final class SpeechListener: VoiceInput {
     private func tick() {
         guard inTurn, let tap else { return }
         let now = tap.seconds
-        ownLevel = tap.level
-        if var gate {
-            let event = gate.feed(ownLevel, at: now)
-            self.gate = gate
-            switch event {
+        ownLevel = tap.currentLevel
+        if let gate {
+            switch gate.feed(level: ownLevel, time: now) {
             case .heard: onHeard?()
             case .ended: return end()
-            case .none: break
+            case nil: break
             }
-            if let heardAt = gate.heardAt, now - heardAt > VoiceMode.longestTurn || now >= limit { return end() }
+            if let heardAt = gate.heardAt(), now - heardAt > Self.longestTurn || now >= limit { return end() }
         } else if let first = turn.firstWord {
-            if turn.ended(at: now) || now - first > VoiceMode.longestTurn || now >= limit { end() }
+            if turn.ended(at: now) || now - first > Self.longestTurn || now >= limit { end() }
             return
         }
-        if gate?.heardAt == nil, !turn.heard, now > min(Self.idleRestart, limit) {
+        if gate?.heardAt() == nil, !turn.heard, now > min(Self.idleRestart, limit) {
             beginTurn()
         }
     }

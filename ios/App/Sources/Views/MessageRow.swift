@@ -149,7 +149,7 @@ struct MessageRow: View, Equatable {
             if message.mayBeSpoken {
                 Button {
                     let text = model.state.spokenText(message, toolCalls: !hidesToolCalls)
-                    if !model.speaker.speak(message, text: text) { model.toast = .init(text: "Nothing to read aloud") }
+                    if !model.speaker.speak(message, text: text, server: model.state.narrationText(message)) { model.toast = .init(text: "Nothing to read aloud") }
                 } label: {
                     Label("Listen", systemImage: "speaker.wave.2")
                 }

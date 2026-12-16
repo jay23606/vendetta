@@ -224,7 +224,7 @@ extension AppModelTests {
         XCTAssertTrue(listening)
         input.say("what's new")
         // Not a word: it goes to the Master as the owner's words.
-        let sent = await wait { command.voice.turn.note != nil && input.listening }
+        let sent = await wait { command.voice.noteId != nil && input.listening }
         XCTAssertTrue(sent, "sent, and overheard while the Master works")
         input.say("end")
         XCTAssertNil(model.command)
@@ -286,7 +286,7 @@ extension AppModelTests {
         XCTAssertTrue(listening, "muted, the phone still recognizes words")
         input.say("tell the deploy agent to wait")
         XCTAssertEqual(command.voice.phase, .muted)
-        XCTAssertNil(command.voice.turn.note, "nothing is sent")
+        XCTAssertNil(command.voice.noteId, "nothing is sent")
         let again = await wait { input.listening }
         XCTAssertTrue(again)
         input.say("unmute")

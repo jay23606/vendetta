@@ -77,17 +77,7 @@ enum ElevenLabsMessage {
     }
 
     /// The text a nudge sends: `⟦vt NONCE⟧`.
-    static func nudge(_ nonce: String) -> String { "⟦vt \(nonce)⟧" }
-
-    /// A transcript of a nudge, which nobody said.
-    static func isNudge(_ text: String) -> Bool {
-        text.range(of: "⟦vt [0-9a-f]{32}⟧", options: .regularExpression) != nil
-    }
-
-    /// A nonce is 32 lowercase hex characters.
-    static func validNonce(_ nonce: String) -> Bool {
-        nonce.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil
-    }
+    static func nudge(_ nonce: String) -> String { nudgeText(nonce: nonce) }
 }
 
 /// The line to ElevenLabs for one call.
@@ -160,43 +150,14 @@ final class ElevenLabsSocket: ElevenLabsLine {
     }
 }
 
-/// Whether the owner is speaking now: ElevenLabs' voice activity when it
-/// sends any, else the microphone's level against the room's own.
-struct OwnerSpeech {
-    static let vadOn = 0.5
-    /// How long one high reading counts; `VENDETTA_TEST_VOICE_HOLD_MS` in a debug build, as
-    /// isim's slow frames space readings out past it.
-    static let hold: TimeInterval = {
-        #if DEBUG
-            if let ms = ProcessInfo.processInfo.environment["VENDETTA_TEST_VOICE_HOLD_MS"].flatMap(Double.init) { return ms / 1000 }
-        #endif
-        return 0.4
-    }()
-    private var vadAt: TimeInterval?
-    private var hasVad = false
-    private var gate = LevelGate()
-    private var loud = false
-
-    mutating func vad(_ score: Double, at now: TimeInterval) {
-        hasVad = true
-        if score >= Self.vadOn { vadAt = now }
-    }
-
-    mutating func level(_ level: Float, at now: TimeInterval) {
-        guard !hasVad else { return }
-        switch gate.feed(level, at: now) {
-        case .heard: loud = true
-        case .ended:
-            loud = false
-            gate = LevelGate()
-        case .none: break
-        }
-    }
-
-    func speaking(at now: TimeInterval) -> Bool {
-        hasVad ? vadAt.map { now - $0 <= Self.hold } ?? false : loud
-    }
-}
+/// How long one high voice activity score counts; `VENDETTA_TEST_VOICE_HOLD_MS` in a debug
+/// build, as isim's slow frames space readings out past it.
+private let voiceHold: Double? = {
+    #if DEBUG
+        if let ms = ProcessInfo.processInfo.environment["VENDETTA_TEST_VOICE_HOLD_MS"].flatMap(Double.init) { return ms / 1000 }
+    #endif
+    return nil
+}()
 
 /// The `elevenlabs-websocket` module: `line` and `audio` stand in for tests and the mock.
 struct ElevenLabsModule: VoiceTransportModule {
@@ -222,25 +183,17 @@ struct ElevenLabsModule: VoiceTransportModule {
 
 @MainActor
 final class ElevenLabsTransport: VoiceTransport {
-    /// A nudge waits for this much quiet on both sides; a continuation's only for its piece to end.
-    static let nudgeQuiet: TimeInterval = 0.5
-    /// A nudge older than this is dropped.
-    static let nudgeMaxAge: TimeInterval = 30
-    /// After a turn (the owner's or a nudge's), a nudge waits for its answer to start, or this long.
-    static let nudgeAnswer: TimeInterval = 6
-
     let line: any ElevenLabsLine
     let audio: any VoiceCallAudioIO
     /// For tests: the nudges sent, in order.
-    private(set) var nudged: [String] = []
-    private var nudges: [(nonce: String, at: TimeInterval, continues: Bool)] = []
+    var nudged: [String] { nudges.nudged() }
     private let events: VoiceTransportEvents
     private let clock: () -> TimeInterval
     private var playing = false
-    private var quietSince: TimeInterval?
-    /// A turn waits for its answer until then; 0 once it started.
-    private var answerBy: TimeInterval = 0
-    private var speech = OwnerSpeech()
+    /// The provider's nudges, held until both sides are quiet and no turn waits.
+    private let nudges = VoiceNudges()
+    /// Whether the owner is speaking: ElevenLabs' voice activity when it sends any, else the level.
+    private let speech = OwnerSpeech(hold: voiceHold)
     /// The last interruption's event: it names the owner's new turn, so audio of
     /// older responses still arriving is dropped and that turn's answer plays.
     private var cutBefore = 0
@@ -264,7 +217,7 @@ final class ElevenLabsTransport: VoiceTransport {
     }
 
     /// Nudges held for quiet.
-    var held: Int { nudges.count }
+    var held: Int { Int(nudges.held()) }
 
     private func received(_ event: ElevenLabsEvent) {
         guard !ended else { return }
@@ -290,19 +243,17 @@ final class ElevenLabsTransport: VoiceTransport {
             cutBefore = max(cutBefore, event)
             audio.flush()
             playing = false
+            nudges.interrupted()
             events.interrupted()
         case .ping(let event):
             line.send(ElevenLabsMessage.pong(event))
         case .userTranscript(let text):
-            if ElevenLabsMessage.isNudge(text) { return }
-            // The owner's turn waits for its answer: a nudge now would take its place.
-            answerBy = clock() + Self.nudgeAnswer
-            events.transcript(true, text)
+            if nudges.transcript(owner: true, text: text, now: clock()) { events.transcript(true, text) }
         case .agentResponse(let text), .agentCorrection(let text):
-            answerBy = 0
+            _ = nudges.transcript(owner: false, text: text, now: clock())
             events.transcript(false, text)
         case .vad(let score):
-            speech.vad(score, at: clock())
+            speech.vad(score: score, now: clock())
         case .other:
             break
         }
@@ -311,52 +262,24 @@ final class ElevenLabsTransport: VoiceTransport {
     private func setPlaying(_ on: Bool) {
         guard on != playing else { return }
         playing = on
-        // The answer is playing: the next nudge may follow once it ends.
-        if on { answerBy = 0 }
+        nudges.playing(on: on)
         events.speaking(on)
     }
 
     func event(_ event: [String: JSON]) {
-        // The last turn closed without a word: no answer to wait for.
-        if event["kind"]?.string == "unanswered" {
-            answerBy = 0
-            return
-        }
-        guard event["kind"]?.string == "nudge", let nonce = event["nonce"]?.string, ElevenLabsMessage.validNonce(nonce)
-        else { return }
-        let continues = event["continue"]?.bool == true
-        // A held nonce again, marked: it became a continuation.
-        if let held = nudges.firstIndex(where: { $0.nonce == nonce }) {
-            if continues { nudges[held].continues = true }
-            return
-        }
-        nudges.append((nonce, clock(), continues))
+        nudges.event(event: JSON.object(event).serialized(), now: clock())
     }
 
     /// Follows the player, then sends a held nudge once both sides were quiet long enough and no turn waits.
     func tick(_ call: any VoiceCallView) {
         guard !ended else { return }
         let now = clock()
-        speech.level(audio.level, at: now)
+        speech.level(level: audio.level, now: now)
         setPlaying(audio.playing)
-        nudges.removeAll { now - $0.at > Self.nudgeMaxAge }
-        // Thinking is a turn being answered: a nudge would replace it.
-        if playing || call.playing || call.hearing || call.thinking {
-            quietSince = nil
-            return
-        }
-        let since = quietSince ?? now
-        quietSince = since
-        // A hair under, so ticks summed in floating point still reach it.
-        guard let next = nudges.first, audioStarted, now - since >= (next.continues ? 0 : Self.nudgeQuiet) - 0.001,
-            now >= answerBy
-        else { return }
-        let nonce = nudges.removeFirst().nonce
+        let tick = nudges.tick(now: now, playing: call.playing, hearing: call.hearing, thinking: call.thinking, ready: audioStarted)
+        guard let nonce = tick.send else { return }
         line.send(ElevenLabsMessage.userMessage(ElevenLabsMessage.nudge(nonce)))
         events.send(["kind": "nudged", "nonce": .string(nonce)])
-        nudged.append(nonce)
-        answerBy = now + Self.nudgeAnswer
-        quietSince = nil
     }
 
     func setMuted(_ muted: Bool) { audio.muted = muted }
@@ -364,12 +287,12 @@ final class ElevenLabsTransport: VoiceTransport {
     var inputLevel: Float { audio.muted ? 0 : audio.level }
     var outputLevel: Float { audio.outputLevel }
 
-    func ownerSpeaking(at now: TimeInterval) -> Bool { speech.speaking(at: now) }
+    func ownerSpeaking(at now: TimeInterval) -> Bool { speech.speaking(now: now) }
 
     func end() {
         guard !ended else { return }
         ended = true
-        nudges = []
+        nudges.clear()
         line.close()
         audio.close()
     }

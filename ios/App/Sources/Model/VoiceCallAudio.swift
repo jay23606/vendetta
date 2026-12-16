@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import VendettaKit
 
 /// A voice conversation's sound: the microphone as PCM chunks for
 /// ElevenLabs, and the voice played as it arrives.
@@ -41,6 +42,7 @@ final class CallTap: @unchecked Sendable {
     private let format: AVAudioFormat
     private let chunkBytes: Int
     private var pending = Data()
+    /// The level for the orb, worked out as each buffer comes.
     private var rms: Float = 0
     private var silent = false
     private let deliver: @Sendable (Data) -> Void
@@ -56,7 +58,8 @@ final class CallTap: @unchecked Sendable {
         if let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 {
             var sum: Float = 0
             for index in 0..<Int(buffer.frameLength) { sum += channel[index] * channel[index] }
-            lock.withLock { rms = (sum / Float(buffer.frameLength)).squareRoot() }
+            let level = micLevel(rms: (sum / Float(buffer.frameLength)).squareRoot())
+            lock.withLock { rms = level }
         }
         guard let converter else { return }
         let silent = lock.withLock { self.silent }
@@ -88,7 +91,7 @@ final class CallTap: @unchecked Sendable {
         ready.forEach(deliver)
     }
 
-    var level: Float { micLevel(rms: lock.withLock { silent ? 0 : rms }) }
+    var level: Float { lock.withLock { silent ? 0 : rms } }
 
     var muted: Bool {
         get { lock.withLock { silent } }

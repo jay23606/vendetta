@@ -183,7 +183,6 @@ final class VoiceCallTests: XCTestCase {
             // Before the start's reply.
             h.voice(phase)
             await h.connect(live: false)
-            XCTAssertEqual(h.call.server.rawValue, phase)
             XCTAssertEqual(h.call.phase, phase == "live" ? .listening : .thinking)
         }
     }
