@@ -29,7 +29,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use vendetta_chat_router::{MAX_DOCUMENT_BYTES, photo_cache::Cache as PhotoCache};
+use vendetta_chat_router::{
+    MAX_DOCUMENT_BYTES, ResumedReadiness, photo_cache::Cache as PhotoCache, resumed_agent_readiness,
+};
 use vendetta_media::{Image, MAX_IMAGE_BYTES};
 use vendetta_protocol::{
     AgentInfo, Client, Event, Heartbeat, State, Topic,
@@ -53,7 +55,7 @@ const POLL_ERROR_BACKOFF: Duration = Duration::from_secs(2);
 const EVENT_WAIT: Duration = Duration::from_millis(150);
 const TYPING_INTERVAL: Duration = Duration::from_secs(4);
 const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
-const RESUME_WAIT: Duration = Duration::from_secs(10);
+const RESUME_WAIT: Duration = Duration::from_secs(30);
 const RESUME_POLL: Duration = Duration::from_millis(150);
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const HISTORY_LIMIT: usize = 200;
@@ -312,6 +314,7 @@ pub(crate) fn run_loop(
     let action_stop = stop.clone();
     let action_bot = bot.clone_client()?;
     let media_cache = PhotoCache::new(state.media_dir())?;
+    let action_typing_interval = config.typing_interval;
     let action_handle = thread::Builder::new()
         .name("telegram-group-actions".into())
         .spawn(move || {
@@ -321,6 +324,7 @@ pub(crate) fn run_loop(
                 media_cache,
                 action_rx,
                 outcome_tx,
+                action_typing_interval,
                 action_stop,
             );
         })
@@ -804,6 +808,7 @@ fn actions_worker(
     mut media_cache: PhotoCache,
     rx: mpsc::Receiver<ActionJob>,
     tx: mpsc::Sender<ActionOutcome>,
+    typing_interval: Duration,
     stop: Arc<AtomicBool>,
 ) {
     while let Ok(job) = rx.recv() {
@@ -835,6 +840,7 @@ fn actions_worker(
                     &target_key,
                     needs_resume,
                     already_baselined,
+                    typing_interval,
                     &stop,
                 );
                 if tx.send(outcome).is_err() {
@@ -842,6 +848,77 @@ fn actions_worker(
                 }
             }
         }
+    }
+}
+
+enum WaitError {
+    Rejected(String),
+    Failed(String),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wait_for_resumed_ready(
+    actions: &Client,
+    bot: &BotClient,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    target_key: &str,
+    deadline: Instant,
+    typing_interval: Duration,
+    last_typing_at: &mut Instant,
+    stop: &AtomicBool,
+) -> std::result::Result<AgentInfo, WaitError> {
+    loop {
+        if stop.load(Ordering::Relaxed) || terminating() {
+            return Err(WaitError::Failed("Plugin is stopping".into()));
+        }
+        if last_typing_at.elapsed() >= typing_interval {
+            let _ = bot.send_chat_action(chat_id, thread_id, "typing");
+            *last_typing_at = Instant::now();
+        }
+        let list = actions
+            .request_timeout(&ListAgents {}, RPC_TIMEOUT)
+            .map_err(|err| WaitError::Failed(format!("{err:#}")))?;
+        if let Some(found) = list
+            .agents
+            .into_iter()
+            .find(|a| a.conversation_key == target_key)
+        {
+            if found.state == State::Approval {
+                return Err(WaitError::Rejected("approval".into()));
+            }
+            if found.question_pending {
+                return Err(WaitError::Rejected("question_pending".into()));
+            }
+            if found.state == State::Running {
+                return Err(WaitError::Rejected("working".into()));
+            }
+            let checked = actions
+                .call_timeout(
+                    "read_agent",
+                    json!({"id": found.id, "lines": 1, "check_input": true}),
+                    RPC_TIMEOUT,
+                )
+                .map_err(|err| WaitError::Failed(format!("{err:#}")))?;
+            match resumed_agent_readiness(
+                found.state,
+                found.question_pending,
+                false,
+                &checked,
+                &found.id,
+            )
+            .map_err(|err| WaitError::Failed(format!("{err:#}")))?
+            {
+                ResumedReadiness::Ready => return Ok(found),
+                ResumedReadiness::Blocked(reason) => return Err(WaitError::Rejected(reason)),
+                ResumedReadiness::Pending => {}
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(WaitError::Rejected("unknown_state".into()));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        thread::sleep(RESUME_POLL.min(remaining));
     }
 }
 
@@ -859,6 +936,7 @@ fn execute_deliver_prompt(
     target_key: &str,
     needs_resume: bool,
     already_baselined: bool,
+    typing_interval: Duration,
     stop: &AtomicBool,
 ) -> ActionOutcome {
     let fail = |error: String| ActionOutcome::Failed {
@@ -868,8 +946,16 @@ fn execute_deliver_prompt(
         conversation_key: target_key.to_owned(),
         error,
     };
+    let reject = |reason: String| ActionOutcome::Rejected {
+        chat_id,
+        thread_id,
+        message_id,
+        conversation_key: target_key.to_owned(),
+        reason,
+    };
 
-    let live_agent = if needs_resume {
+    let mut last_typing_at = Instant::now();
+    let (mut live_agent, resume_deadline) = if needs_resume {
         let hist = match actions.request_timeout(
             &ListHistory {
                 limit: None,
@@ -888,30 +974,26 @@ fn execute_deliver_prompt(
         else {
             return fail("Conversation is no longer available to resume".into());
         };
+        let _ = bot.send_chat_action(chat_id, thread_id, "typing");
+        last_typing_at = Instant::now();
         if let Err(err) = actions.request_timeout(&ResumeAgent { id: entry.id }, RPC_TIMEOUT) {
             return fail(format!("Could not resume agent: {err:#}"));
         }
-        let deadline = Instant::now() + RESUME_WAIT;
-        loop {
-            if stop.load(Ordering::Relaxed) || terminating() {
-                return fail("Plugin is stopping".into());
-            }
-            match actions.request_timeout(&ListAgents {}, RPC_TIMEOUT) {
-                Ok(list) => {
-                    if let Some(found) = list
-                        .agents
-                        .into_iter()
-                        .find(|a| a.conversation_key == target_key)
-                    {
-                        break found;
-                    }
-                }
-                Err(err) => return fail(format!("{err:#}")),
-            }
-            if Instant::now() >= deadline {
-                return fail("Resumed agent did not become live in time".into());
-            }
-            thread::sleep(RESUME_POLL);
+        let deadline = Instant::now() + vendetta_chat_router::timer("RESUME_WAIT", RESUME_WAIT);
+        match wait_for_resumed_ready(
+            actions,
+            bot,
+            chat_id,
+            thread_id,
+            target_key,
+            deadline,
+            typing_interval,
+            &mut last_typing_at,
+            stop,
+        ) {
+            Ok(found) => (found, Some(deadline)),
+            Err(WaitError::Rejected(reason)) => return reject(reason),
+            Err(WaitError::Failed(error)) => return fail(error),
         }
     } else {
         let list = match actions.request_timeout(&ListAgents {}, RPC_TIMEOUT) {
@@ -925,7 +1007,7 @@ fn execute_deliver_prompt(
         else {
             return fail("Bound agent is no longer live".into());
         };
-        found
+        (found, None)
     };
 
     let baseline_cursor = if !already_baselined {
@@ -951,42 +1033,76 @@ fn execute_deliver_prompt(
         Err(err) => return fail(format!("Failed to download media: {err:#}")),
     };
 
-    // Never retry an uncertain plugin_prompt!
-    let agent_id = live_agent.id.clone();
-    match actions.request_timeout(
-        &PluginPrompt {
-            id: live_agent.id,
-            text: final_prompt,
-            label: binding.label.clone(),
-            require_idle: true,
-        },
-        RPC_TIMEOUT,
-    ) {
-        Ok(receipt) if receipt.submitted => ActionOutcome::Submitted {
-            chat_id,
-            thread_id,
-            message_id,
-            conversation_key: target_key.to_owned(),
-            agent_id,
-            baseline_cursor,
-        },
-        Ok(receipt) => ActionOutcome::Rejected {
-            chat_id,
-            thread_id,
-            message_id,
-            conversation_key: target_key.to_owned(),
-            reason: receipt
-                .message
-                .or(receipt.reason)
-                .unwrap_or_else(|| "rejected".into()),
-        },
-        Err(err) if uncertain(&err) => ActionOutcome::Uncertain {
-            chat_id,
-            thread_id,
-            message_id,
-            conversation_key: target_key.to_owned(),
-        },
-        Err(err) => fail(format!("{err:#}")),
+    // Never retry an uncertain plugin_prompt! Only a clean preflight
+    // `unknown_state` right after a resume is retryable within the deadline.
+    loop {
+        let agent_id = live_agent.id.clone();
+        match actions.request_timeout(
+            &PluginPrompt {
+                id: live_agent.id.clone(),
+                text: final_prompt.clone(),
+                label: binding.label.clone(),
+                require_idle: true,
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(receipt) if receipt.submitted => {
+                return ActionOutcome::Submitted {
+                    chat_id,
+                    thread_id,
+                    message_id,
+                    conversation_key: target_key.to_owned(),
+                    agent_id,
+                    baseline_cursor,
+                };
+            }
+            Ok(receipt) => {
+                let is_unknown_state = receipt.reason.as_deref() == Some("unknown_state")
+                    || receipt.message.as_deref() == Some("unknown_state");
+                let reason = receipt
+                    .message
+                    .or(receipt.reason)
+                    .unwrap_or_else(|| "rejected".into());
+                if needs_resume
+                    && is_unknown_state
+                    && let Some(deadline) = resume_deadline
+                    && Instant::now() < deadline
+                {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if !remaining.is_zero() {
+                        thread::sleep(RESUME_POLL.min(remaining));
+                    }
+                    match wait_for_resumed_ready(
+                        actions,
+                        bot,
+                        chat_id,
+                        thread_id,
+                        target_key,
+                        deadline,
+                        typing_interval,
+                        &mut last_typing_at,
+                        stop,
+                    ) {
+                        Ok(refreshed) => {
+                            live_agent = refreshed;
+                            continue;
+                        }
+                        Err(WaitError::Rejected(r)) => return reject(r),
+                        Err(WaitError::Failed(error)) => return fail(error),
+                    }
+                }
+                return reject(reason);
+            }
+            Err(err) if uncertain(&err) => {
+                return ActionOutcome::Uncertain {
+                    chat_id,
+                    thread_id,
+                    message_id,
+                    conversation_key: target_key.to_owned(),
+                };
+            }
+            Err(err) => return fail(format!("{err:#}")),
+        }
     }
 }
 
@@ -2295,6 +2411,7 @@ mod tests {
         updates: Vec<Value>,
         sent_messages: Vec<Value>,
         reactions: Vec<Value>,
+        chat_actions: Vec<Value>,
         send_scripted_errors: VecDeque<(u16, Value)>,
         fail_get_updates_remaining: usize,
     }
@@ -2402,6 +2519,7 @@ mod tests {
                                             (200u16, json!({"ok": true, "result": true}))
                                         }
                                         "sendChatAction" => {
+                                            guard.chat_actions.push(payload);
                                             (200u16, json!({"ok": true, "result": true}))
                                         }
                                         _ => (200u16, json!({"ok": true, "result": true})),
@@ -2426,8 +2544,10 @@ mod tests {
     #[derive(Default)]
     struct MockControlState {
         agents: Vec<Value>,
+        scripted_agent_polls: VecDeque<Vec<Value>>,
         history: Vec<Value>,
         resume_into_agent: Option<Value>,
+        resume_calls: usize,
         append_reply_on_prompt: Option<Value>,
         messages: Vec<Value>,
         cursor: usize,
@@ -2474,14 +2594,49 @@ mod tests {
                                 state.lock().contributions_published = true;
                                 Ok(json!({}))
                             }
-                            "list_agents" => Ok(json!({"agents": state.lock().agents.clone()})),
+                            "list_agents" => {
+                                let mut guard = state.lock();
+                                if guard.resume_calls > 0
+                                    && let Some(next) = guard.scripted_agent_polls.pop_front()
+                                {
+                                    guard.agents = next;
+                                }
+                                Ok(json!({"agents": guard.agents.clone()}))
+                            }
                             "list_history" => Ok(json!({"entries": state.lock().history.clone()})),
                             "resume_agent" => {
                                 let mut guard = state.lock();
+                                guard.resume_calls += 1;
                                 if let Some(agent) = guard.resume_into_agent.take() {
                                     guard.agents.push(agent);
                                 }
                                 Ok(json!({}))
+                            }
+                            "read_agent" => {
+                                let guard = state.lock();
+                                let id = params["id"].as_str().unwrap_or("");
+                                let agent =
+                                    guard.agents.iter().find(|a| a["id"].as_str() == Some(id));
+                                let (input_ready, blocked_reason) = match agent {
+                                    Some(a) if a["question_pending"] == true => {
+                                        (false, json!("question_pending"))
+                                    }
+                                    Some(a) => match a["state"].as_str() {
+                                        Some("idle" | "input") => (true, Value::Null),
+                                        Some("running") => (false, json!("working")),
+                                        Some("approval") => (false, json!("approval")),
+                                        _ => (false, json!("unknown_state")),
+                                    },
+                                    None => (false, json!("unavailable")),
+                                };
+                                Ok(json!({
+                                    "id": id,
+                                    "text": "",
+                                    "truncated": false,
+                                    "untrusted": true,
+                                    "input_ready": input_ready,
+                                    "input_blocked_reason": blocked_reason
+                                }))
                             }
                             "read_agent_messages" => {
                                 let mut guard = state.lock();
@@ -3250,9 +3405,8 @@ mod tests {
         assert_eq!(bot_state.lock().sent_messages.len(), 2);
     }
 
-    #[test]
-    fn immediate_read_after_submitted_delivers_fast_post_resume_reply() {
-        let history_entry = serde_json::to_value(HistoryListing {
+    fn sample_history_entry() -> Value {
+        serde_json::to_value(HistoryListing {
             entry: vendetta_protocol::history::Entry {
                 boot: "b".into(),
                 server: String::new(),
@@ -3303,7 +3457,12 @@ mod tests {
             worker: None,
             shared: None,
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn immediate_read_after_submitted_delivers_fast_post_resume_reply() {
+        let history_entry = sample_history_entry();
         let harness = TestHarness::start(
             MockControlState {
                 agents: Vec::new(),
@@ -4227,5 +4386,173 @@ mod tests {
             true,
         ));
         assert!(sandbox_plain.is_empty());
+    }
+
+    #[test]
+    fn prompt_to_exited_agent_waits_for_ready_shows_typing_and_delivers() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: Vec::new(),
+                history: vec![sample_history_entry()],
+                // Resumed agent starts in `unknown` state before becoming `input` ready.
+                resume_into_agent: Some(sample_agent("unknown", false)),
+                scripted_agent_polls: VecDeque::from([
+                    vec![sample_agent("unknown", false)],
+                    vec![sample_agent("unknown", false)],
+                    vec![sample_agent("input", false)],
+                ]),
+                append_reply_on_prompt: Some(
+                    json!({"id": "m-resumed", "text": "resumed and delivered", "schedule_run": null}),
+                ),
+                messages: vec![json!({"id": "old-0", "text": "old", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 71,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot please resume",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let chat_actions = harness.bot_state.lock().chat_actions.clone();
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        let resume_calls = harness.ctrl_state.lock().resume_calls;
+        harness.finish();
+
+        assert_eq!(resume_calls, 1);
+        assert_eq!(prompts.len(), 1);
+        assert!(
+            chat_actions
+                .iter()
+                .any(|a| a["chat_id"] == -1001 && a["action"] == "typing"),
+            "typing action must be sent while waiting for resumed agent: {chat_actions:?}"
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["text"], "resumed and delivered");
+        assert_eq!(sent[0]["reply_to_message_id"], 71);
+    }
+
+    #[test]
+    fn transient_unknown_state_after_resume_retries_and_delivers() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: Vec::new(),
+                history: vec![sample_history_entry()],
+                resume_into_agent: Some(sample_agent("input", false)),
+                // First plugin_prompt hits a transient unknown_state race; retry succeeds.
+                reject_prompt_reason: Some("unknown_state".into()),
+                append_reply_on_prompt: Some(
+                    json!({"id": "m-retry", "text": "delivered after retry", "schedule_run": null}),
+                ),
+                messages: vec![json!({"id": "old-0", "text": "old", "schedule_run": null})],
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 72,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot retry race",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        harness.finish();
+
+        assert_eq!(
+            prompts.len(),
+            2,
+            "transient unknown_state after resume must be retried"
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["text"], "delivered after retry");
+    }
+
+    #[test]
+    fn resumed_agent_approval_pending_refuses_prompt() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: Vec::new(),
+                history: vec![sample_history_entry()],
+                resume_into_agent: Some(sample_agent("approval", false)),
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 73,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot blocked",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let prompts = harness.ctrl_state.lock().prompts.clone();
+        harness.finish();
+
+        assert!(
+            prompts.is_empty(),
+            "approval-pending resumed agent must not receive PluginPrompt"
+        );
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0]["text"],
+            "Agent could not accept the prompt right now."
+        );
     }
 }
