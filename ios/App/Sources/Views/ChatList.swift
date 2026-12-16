@@ -133,6 +133,11 @@ final class ChatScroll: NSObject {
     @ObservationIgnored private(set) var items: [ChatItem] = []
     @ObservationIgnored private var entries: [String: ChatItem] = [:]
     @ObservationIgnored private var render: (ChatItem) -> AnyView = { _ in AnyView(EmptyView()) }
+    @ObservationIgnored private var native: (ChatItem) -> ChatBubble.Row? = { _ in nil }
+    @ObservationIgnored private var actions: ChatBubble.Actions?
+    /// The entries whose cells UIKit drew when last configured: one moving between UIKit
+    /// and SwiftUI is drawn anew in a cell of the other kind, never reconfigured in place.
+    @ObservationIgnored private var bubbles = Set<String>()
     @ObservationIgnored private var environment = EnvironmentValues()
     /// What the environment last drew with that cells take from it.
     @ObservationIgnored private var drawnWith: (ColorScheme, DynamicTypeSize)?
@@ -248,7 +253,8 @@ final class ChatScroll: NSObject {
             } else if layout.measured(id) {
                 layout.unmeasure(id)
                 measuredKeys[id] = nil
-                if cells[id]?.cell?.id == id { dirty.insert(id) }
+                // A row whose cell showed it is measured again: SwiftUI's in its cell, UIKit's by its layout.
+                if cells[id]?.cell?.id == id || bubbles.contains(id) { dirty.insert(id) }
             }
         }
         premeasurePending = true
@@ -293,8 +299,13 @@ final class ChatScroll: NSObject {
         let cells = UICollectionView.CellRegistration<ChatCell, String> { [weak self] cell, _, id in
             self?.configure(cell, id)
         }
-        source = UICollectionViewDiffableDataSource(collectionView: view) { view, path, id in
-            view.dequeueConfiguredReusableCell(using: cells, for: path, item: id)
+        let bubbles = UICollectionView.CellRegistration<ChatBubbleCell, String> { [weak self] cell, _, id in
+            self?.configure(cell, id)
+        }
+        // A common row is drawn by UIKit (`ChatBubble`), every other by SwiftUI.
+        source = UICollectionViewDiffableDataSource(collectionView: view) { [weak self] view, path, id in
+            if self?.bubble(id) != nil { return view.dequeueConfiguredReusableCell(using: bubbles, for: path, item: id) }
+            return view.dequeueConfiguredReusableCell(using: cells, for: path, item: id)
         }
         self.view = view
         apply(items, reconfiguring: [])
@@ -306,6 +317,7 @@ final class ChatScroll: NSObject {
 
     private func configure(_ cell: ChatCell, _ id: String) {
         guard let item = entries[id] else { return }
+        bubbles.remove(id)
         let currentKey = key(id)
         cell.id = id
         cells[id] = Weak(cell: cell)
@@ -328,14 +340,35 @@ final class ChatScroll: NSObject {
         }
     }
 
-    /// The chat's entries as it now draws them, the safe area around them, and its environment.
+    /// An entry UIKit draws (`ChatBubble`), as it draws now; nil for one SwiftUI draws.
+    private func bubble(_ id: String) -> ChatBubble.Row? {
+        entries[id].flatMap(native)
+    }
+
+    private func configure(_ cell: ChatBubbleCell, _ id: String) {
+        guard let row = bubble(id) else { return }
+        busyPass = true
+        bubbles.insert(id)
+        cell.id = id
+        if !current(id, key(id)) {
+            dirty.insert(id)
+            relayout()
+        }
+        cell.show(row, actions: actions)
+    }
+
+    /// The chat's entries as it now draws them, the safe area around them, and its environment;
+    /// the common rows UIKit draws (`native`) and what their taps and menus do.
     func update(
-        items new: [ChatItem], insets: EdgeInsets, environment: EnvironmentValues, render: @escaping (ChatItem) -> AnyView
+        items new: [ChatItem], insets: EdgeInsets, environment: EnvironmentValues, render: @escaping (ChatItem) -> AnyView,
+        native: @escaping (ChatItem) -> ChatBubble.Row? = { _ in nil }, actions: ChatBubble.Actions? = nil
     ) {
         #if DEBUG
             PerfProbe.counts.updates += 1
         #endif
         self.render = render
+        self.native = native
+        self.actions = actions
         self.environment = environment
         let traits = (environment.colorScheme, environment.dynamicTypeSize)
         let redraw = drawnWith.map { $0 != traits } ?? false
@@ -363,6 +396,11 @@ final class ChatScroll: NSObject {
     }
 
     private func apply(_ new: [ChatItem], reconfiguring changed: [String]) {
+        applying = true
+        defer {
+            applying = false
+            busyPass = true
+        }
         let wasInLayout = inLayout
         inLayout = true
         defer { inLayout = wasInLayout }
@@ -398,7 +436,11 @@ final class ChatScroll: NSObject {
             // Drawn again: what they drew before says nothing of how tall they draw now.
             for id in kept { drawnHeights.removeValue(forKey: id) }
         #endif
-        if !kept.isEmpty { snapshot.reconfigureItems(kept) }
+        bubbles = bubbles.filter { entries[$0] != nil }
+        let switched = kept.filter { id in entries[id].map { native($0) != nil } != bubbles.contains(id) }
+        if !switched.isEmpty { snapshot.reloadItems(switched) }
+        let reconfigured = kept.filter { !switched.contains($0) }
+        if !reconfigured.isEmpty { snapshot.reconfigureItems(reconfigured) }
         UIView.performWithoutAnimation {
             if let anchor {
                 // Where the reader's row will be, before the list takes the change: it updates
@@ -488,7 +530,9 @@ final class ChatScroll: NSObject {
             let sameKey = current(id, key)
             if !fresh, sameKey { continue }
             let height: CGFloat
-            if let cell {
+            if let row = native(item) {
+                height = ChatBubble.height(row, width: view.bounds.width)
+            } else if let cell {
                 height = cell.fittingHeight(width: view.bounds.width)
                 #if DEBUG
                     PerfProbe.counts.measured += 1
@@ -526,6 +570,12 @@ final class ChatScroll: NSObject {
     private func offscreenHeight(_ item: ChatItem, _ key: RowHeightCache.Key) -> CGFloat {
         if let height = cache.height(key) { return height }
         guard let view else { return layout.height(of: item.id) }
+        if let row = native(item) {
+            // Laid out by UIKit as its cell lays it out: nothing to draw ahead.
+            let height = ChatBubble.height(row, width: view.bounds.width)
+            cache.set(height, for: key)
+            return height
+        }
         let built = ChatCell.build(content(item))
         let size = built.host.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
         keep(built, for: item.id, key)
@@ -562,6 +612,39 @@ final class ChatScroll: NSObject {
         guard let kept = built.removeValue(forKey: id) else { return nil }
         return kept.key == key ? kept.row : nil
     }
+    /// This layout pass showed a new row UIKit draws or took a change (`applying` while it
+    /// does): it lays nothing out ahead.
+    @ObservationIgnored private var busyPass = false
+    @ObservationIgnored private var applying = false
+    /// How many entries past each end of what shows `layAhead` prepares.
+    static let layAheadRows = 8
+    /// The longest a frame's turn at laying out ahead takes past its first entry.
+    static let layAheadBudget: CFTimeInterval = 0.002
+
+    /// Lays out ahead the rows UIKit draws next to what shows, a few a frame, in frames
+    /// that showed no new one and took no change: as the reader scrolls, a row coming in
+    /// only places what was laid out (`ChatBubble.layout`), even one whose height `cache` held.
+    func layAhead() {
+        guard !applying else { return }
+        defer { busyPass = false }
+        guard !busyPass, let view, view.bounds.width > 0, !layout.ids.isEmpty else { return }
+        let ids = layout.ids
+        let top = view.contentOffset.y + view.adjustedContentInset.top
+        let bottom = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom
+        let first = min(layout.first(below: top) ?? ids.count, ids.count)
+        let last = min(layout.first(below: bottom) ?? ids.count, ids.count - 1)
+        let start = CACurrentMediaTime()
+        var order: [Int] = []
+        for step in 1...Self.layAheadRows {
+            if first - step >= 0 { order.append(first - step) }
+            if last + step < ids.count { order.append(last + step) }
+        }
+        for index in order {
+            guard let item = entries[ids[index]], let row = native(item) else { continue }
+            if ChatBubble.prepare(row, width: view.bounds.width), CACurrentMediaTime() - start > Self.layAheadBudget { return }
+        }
+    }
+
     /// The longest a frame's turn at measuring ahead takes past its first entry.
     static let premeasureBudget: CFTimeInterval = 0.002
     /// How far above and below what shows entries are measured ahead, in screens; above,
@@ -923,6 +1006,10 @@ final class ChatScroll: NSObject {
         var staleShown: Int {
             guard let view else { return 0 }
             var count = 0
+            for case let cell as ChatBubbleCell in view.visibleCells {
+                guard let id = cell.id, let frame = layout.frame(of: id), let drawn = cell.drawnHeight else { continue }
+                if !layout.measured(id) || abs(drawn - frame.height) > 1 || abs(cell.frame.height - frame.height) > 1 { count += 1 }
+            }
             for case let cell as ChatCell in view.visibleCells {
                 guard let id = cell.id, let frame = layout.frame(of: id) else { continue }
                 let drawn = drawnHeights[id] ?? cell.fittingHeight(width: view.bounds.width)
@@ -1021,6 +1108,11 @@ final class ChatCollectionView: UICollectionView {
                     super.layoutSubviews()
                 }
             }
+            // Rows UIKit draws draw their text as it nears the screen.
+            for cell in visibleCells {
+                (cell as? ChatBubbleCell)?.reveal(in: self)
+            }
+            scroll.layAhead()
         }
     }
 
@@ -1340,13 +1432,16 @@ struct ChatListView: UIViewRepresentable {
     let items: [ChatItem]
     let insets: EdgeInsets
     let render: (ChatItem) -> AnyView
+    /// The common rows UIKit draws, and what their taps and menus do.
+    var native: (ChatItem) -> ChatBubble.Row? = { _ in nil }
+    var actions: ChatBubble.Actions? = nil
 
     func makeUIView(context: Context) -> ChatCollectionView { scroll.make() }
 
     func updateUIView(_ view: ChatCollectionView, context: Context) {
         var environment = context.environment
         environment.chatScroll = scroll
-        scroll.update(items: items, insets: insets, environment: environment, render: render)
+        scroll.update(items: items, insets: insets, environment: environment, render: render, native: native, actions: actions)
     }
 }
 

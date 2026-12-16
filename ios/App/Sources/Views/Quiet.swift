@@ -9,8 +9,11 @@ enum Quiet {
     // MARK: Surfaces and ink, dark measured from Linear's inbox
 
     static let paper = dynamic(0xfbfbfc, 0x171719)
+    static let paperUI = dynamicUI(0xfbfbfc, 0x171719)
     /// The dock, top-bar capsules, row marks, inset blocks, and the owner's prompts.
     static let paper2 = dynamic(0xf0f0f2, 0x242426)
+    /// `paper2` for UIKit: the owner's prompts in the chat's UIKit rows.
+    static let paper2UI = dynamicUI(0xf0f0f2, 0x242426)
     /// The selected dock item and pressed rows.
     static let paper3 = dynamic(0xe2e2e5, 0x363638)
     /// `paper3` for UIKit: code in the composer.
@@ -29,17 +32,23 @@ enum Quiet {
     static let mutedUI = dynamicUI(0x6e7076, 0x848486)
     /// A read row's second line.
     static let faint = dynamic(0x8e9096, 0x666668)
+    /// `faint` for UIKit, as a message's time.
+    static let faintUI = dynamicUI(0x8e9096, 0x666668)
     /// Hairlines.
     static let rule = dynamic(0xe4e4e7, 0x262628)
     /// Outlines, leaders, and pending steps.
     static let rule2 = dynamic(0xc8c9cc, 0x3a3a3c)
+    /// `rule2` for UIKit, as a working line's rule.
+    static let rule2UI = dynamicUI(0xc8c9cc, 0x3a3a3c)
 
     // MARK: State tones, the terminal chooser's colours
 
     static let live = dynamic(0x00792f, 0x56d57b)
+    static let liveUI = dynamicUI(0x00792f, 0x56d57b)
     static let ready = dynamic(0x1666aa, 0x72b8f2)
     static let ask = dynamic(0x9d6400, 0xf3c443)
     static let alarm = dynamic(0xc2181d, 0xff645f)
+    static let alarmUI = dynamicUI(0xc2181d, 0xff645f)
     /// At its provider's usage limit: a calm orange, apart from approval's red and a question's amber.
     static let limit = dynamic(0xb4531b, 0xf59a62)
 

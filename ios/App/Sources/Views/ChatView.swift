@@ -300,8 +300,11 @@ struct ChatView: View {
     /// The chat's list and what it does as it changes.
     @ViewBuilder private func messagesList(_ items: [ChatItem], rows: [ChatRow], messages: [Message], found: [String]) -> some View {
             GeometryReader { geometry in
-                ChatListView(scroll: puller, items: items, insets: geometry.safeAreaInsets) { item in AnyView(cell(item)) }
-                    .ignoresSafeArea()
+                ChatListView(
+                    scroll: puller, items: items, insets: geometry.safeAreaInsets, render: { item in AnyView(cell(item)) },
+                    native: native, actions: bubbleActions
+                )
+                .ignoresSafeArea()
             }
             #if DEBUG
                 // UI tests read how many frames showed a following chat away from its end;
@@ -396,6 +399,8 @@ struct ChatView: View {
         var marked = false
         /// Read aloud now.
         var speaking: String?
+        /// Its plan's items still in the chat's current plan: they take a reply.
+        var replies: Set<String> = []
     }
 
     /// A row as it draws: without what changes with every edit of its message and shows
@@ -426,6 +431,7 @@ struct ChatView: View {
             hasher.combine(message.revision)
             layout(of: message, into: &hasher)
             hasher.combine(look.collapsed.contains(message.id))
+            hasher.combine(message.progress == nil ? [] : look.replies.sorted())
             if let target = look.targets[message.id] {
                 hasher.combine(target.id)
                 hasher.combine(target.revision)
@@ -602,6 +608,7 @@ struct ChatView: View {
         let collapsed = Set(model.collapsed)
         let current = found.indices.contains(match) ? found[match] : nil
         let speaking = model.speaker.current?.id
+        let plan = feed.progress
         let readOnly = model.unreachableWorker(info) != nil
         for (index, row) in rows.enumerated() {
             let start = row.messages[0]
@@ -626,6 +633,11 @@ struct ChatView: View {
             for message in row.messages {
                 if let reply = message.replyTo, let target = byId[reply] { look.targets[message.id] = target }
                 if collapsed.contains(message.id) { look.collapsed.insert(message.id) }
+                if let progress = message.progress, let plan, plan.id == progress.id {
+                    for phase in progress.phases {
+                        for item in phase.items where plan.item(item.id) != nil { look.replies.insert(item.id) }
+                    }
+                }
             }
             if let current, ids.contains(current) { look.match = current }
             if let highlighted, ids.contains(highlighted) { look.highlighted = highlighted }
@@ -775,6 +787,66 @@ struct ChatView: View {
             }
         }
         .id(message.id)
+    }
+
+    /// A row UIKit draws (`ChatBubble`): one message shown plainly, not lit up by a search,
+    /// a reference, or the speaker, with no question thread around it.
+    func native(_ item: ChatItem) -> ChatBubble.Row? {
+        guard case .row(let look) = item.look, case .message(let message) = look.row, look.match != message.id,
+            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil
+        else { return nil }
+        let sender = message.origin?.topic.flatMap { model.listing.topics[$0] != nil ? $0 : nil }
+        return ChatBubble.Row(
+            message: message, quote: look.targets[message.id], day: look.day, first: look.first, last: look.last,
+            collapsed: look.collapsed.contains(message.id), active: message.id == look.latest && look.running,
+            hidesToolCalls: !showToolCalls, sender: sender, replies: look.replies, names: names(message))
+    }
+
+    /// What the rows UIKit draws do, as `MessageRow` does.
+    /// The chats a plan's items link to, by their names here.
+    private func names(_ message: Message) -> [String: String] {
+        guard let progress = message.progress else { return [:] }
+        var names: [String: String] = [:]
+        for phase in progress.phases {
+            for item in phase.items {
+                if let topic = item.link?.topic { names[topic] = model.listing.displayName(topic) }
+            }
+        }
+        return names
+    }
+
+    var bubbleActions: ChatBubble.Actions {
+        ChatBubble.Actions(
+            reply: { replyTo = $0 },
+            read: { reading = $0 },
+            toggle: { toggleCollapsed($0) },
+            think: { [model, puller] id in
+                puller.holdPlace()
+                model.toggleCollapsed(id)
+            },
+            listen: { [model, showToolCalls] message in
+                let text = model.state.spokenText(message, toolCalls: showToolCalls)
+                if !model.speaker.speak(message, text: text) { model.toast = .init(text: "Nothing to read aloud") }
+            },
+            open: { [model, topic] url, refs in
+                if let link = PageMarks.link(url) {
+                    model.push(.plugin(plugin: link.plugin, page: link.page))
+                    return true
+                }
+                if let target = Reference(url) {
+                    Task { await model.openReference(target, refs: refs, from: topic) }
+                    return true
+                }
+                return false
+            },
+            chat: { [model] topic in
+                Haptics.select()
+                model.push(.topic(topic))
+            },
+            replyItem: { item in
+                replyTo = nil
+                replyItem = item
+            })
     }
 
     /// The entry a message shows in: its own row, or its folded run's.
