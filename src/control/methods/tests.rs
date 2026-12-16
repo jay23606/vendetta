@@ -129,8 +129,8 @@ fn scan_at(at: std::time::Instant, server: &str) -> Arc<Scan> {
         id: 0,
         at,
         server: server.into(),
-        panes: Vec::new(),
-        unplaced: Vec::new(),
+        panes: Arc::default(),
+        unplaced: Arc::default(),
         processes: Arc::new(HashMap::new()),
         pid_info: Arc::new(HashMap::new()),
         generation: scan_generation(),
@@ -765,7 +765,7 @@ fn a_held_handle_names_a_live_conversation_only_while_a_scan_shows_it() {
     };
     let shown = |control: &mut Control, session: &str| {
         let mut scan = scan_at(std::time::Instant::now(), "own");
-        Arc::get_mut(&mut scan).unwrap().panes = vec![pane(session)];
+        Arc::get_mut(&mut scan).unwrap().panes = Arc::new(vec![pane(session)]);
         control.recent = Some(scan);
     };
     let before = pane("before");

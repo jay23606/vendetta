@@ -132,9 +132,10 @@ struct Scan {
     id: u64,
     at: std::time::Instant,
     server: String,
-    panes: Vec<Pane>,
+    /// Shared with every read that reuses it, never copied.
+    panes: Arc<Vec<Pane>>,
     /// The agents no pane holds.
-    unplaced: Vec<Discovered>,
+    unplaced: Arc<Vec<Discovered>>,
     /// The process table it read.
     processes: std::sync::Arc<HashMap<u32, (u32, String)>>,
     /// `(process_start, executable)` for each pane and agent PID in this scan,
@@ -423,7 +424,7 @@ pub(crate) struct Control {
     terminals: Arc<vendetta_agents::terminals::terminal::Terminals>,
     monitor: Monitor,
     /// Agents of the last snapshot that no pane holds.
-    unplaced: Vec<Discovered>,
+    unplaced: Arc<Vec<Discovered>>,
     /// The last snapshot, for [`Self::resolve_recent`].
     recent: Option<Arc<Scan>>,
     /// Where this connection's scans go for the worker's other connections.
@@ -767,7 +768,7 @@ impl Control {
         Self {
             terminals,
             monitor: Monitor::default(),
-            unplaced: Vec::new(),
+            unplaced: Arc::default(),
             recent: None,
             shared: None,
             adopts: false,
@@ -972,7 +973,7 @@ impl Control {
     }
 
     /// The host's panes, from this call's scan.
-    pub(crate) fn host_panes(&mut self) -> Result<Vec<Pane>> {
+    pub(crate) fn host_panes(&mut self) -> Result<Arc<Vec<Pane>>> {
         Ok(self.snapshot()?.1)
     }
 
@@ -1334,7 +1335,7 @@ impl Control {
         Ok(())
     }
 
-    fn snapshot(&mut self) -> Result<(String, Vec<Pane>)> {
+    fn snapshot(&mut self) -> Result<(String, Arc<Vec<Pane>>)> {
         let server = self.terminals.server_key()?;
         // Within one read that opened a scope, every listing it composes is
         // of the same moment.
@@ -1372,7 +1373,7 @@ impl Control {
         // Of the generation it starts in: a change while it runs makes it stale.
         let (generation, launches) = (scan_generation(), launch_generation());
         let mut panes = self.terminals.panes()?;
-        self.unplaced = self.monitor.refresh(&mut panes);
+        self.unplaced = Arc::new(self.monitor.refresh(&mut panes));
         self.terminals.observe_master_start(&server, &panes);
         let master = self.master_project();
         for pane in &mut panes {
@@ -1390,7 +1391,7 @@ impl Control {
             id: SCAN_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             at: std::time::Instant::now(),
             server: server.clone(),
-            panes: panes.clone(),
+            panes: Arc::new(panes),
             unplaced: self.unplaced.clone(),
             processes: self.monitor.processes(),
             pid_info: Arc::new(pid_info),
@@ -1400,6 +1401,7 @@ impl Control {
         if let Some(shared) = &self.shared {
             shared.offer(&scan);
         }
+        let panes = scan.panes.clone();
         self.recent = Some(scan);
         Ok((server, panes))
     }
@@ -3893,7 +3895,7 @@ impl Control {
     }
 
     /// [`Self::resolve`], with the panes of the scan that found the agent.
-    fn resolve_scan(&mut self, id: &str) -> Result<(Option<Pane>, Agent, Vec<Pane>)> {
+    fn resolve_scan(&mut self, id: &str) -> Result<(Option<Pane>, Agent, Arc<Vec<Pane>>)> {
         let expected = self
             .agents
             .get(id)
@@ -3912,7 +3914,7 @@ impl Control {
     }
 
     /// [`Self::controllable`], with the panes of the scan that found the agent.
-    fn controllable_scan(&mut self, id: &str) -> Result<(Option<Pane>, Agent, Vec<Pane>)> {
+    fn controllable_scan(&mut self, id: &str) -> Result<(Option<Pane>, Agent, Arc<Vec<Pane>>)> {
         self.controllable_from(id, false)
     }
 
@@ -3923,7 +3925,7 @@ impl Control {
         &mut self,
         id: &str,
         recent: bool,
-    ) -> Result<(Option<Pane>, Agent, Vec<Pane>)> {
+    ) -> Result<(Option<Pane>, Agent, Arc<Vec<Pane>>)> {
         let scan = if recent {
             self.recent_scan(recent_read())
         } else {
