@@ -3,22 +3,19 @@ import XCTest
 
 @testable import Vendetta
 
-/// A secret request card's words, from the wire shape messaging sends.
+/// A secret request card's words, through the kit (cases: `fixtures/kit/secret_cards.json`).
 final class SecretWordsTests: XCTestCase {
     /// Text set in its own direction, as the card isolates what agents and managers write.
     func iso(_ text: String) -> String { "\u{2068}" + text + "\u{2069}" }
-
-    /// The harness the requests name, as a snapshot lists it.
-    let harnesses = [WireHarness(id: "omp", name: "OMP", logo: nil, capabilities: [], efforts: [], launchable: true, running: true)]
 
     func card(_ json: String) throws -> WireSecretCard {
         try JSONDecoder().decode(WireSecretCard.self, from: Data(json.utf8))
     }
 
     func testAReadNamesWhoAsksForWhatAndWhere() throws {
-        KnownHarnesses.current = harnesses
+        KnownHarnesses.current = [WireHarness(id: "omp", name: "OMP", logo: nil, capabilities: [], efforts: [], launchable: true, running: true)]
         defer { KnownHarnesses.current = [] }
-        let read = try card(
+        let words = try card(
             """
             {"request": "r1", "access": "read", "expires_ms": 600000,
              "requester": {"name": "Release", "provider": "omp", "project": "vendetta", "sandbox": "build"},
@@ -26,136 +23,22 @@ final class SecretWordsTests: XCTestCase {
                         "title": "GitHub PAT", "kind": "login", "field": "password"}],
              "reason": "publish v1.2", "command": "gh release create v1.2",
              "choices": [{"scope": "session", "label": "This session", "data": "k:r1:session"}], "deny": "k:r1:deny"}
-            """)
-        XCTAssertEqual(SecretWords.what(read), iso("GitHub PAT"))
-        XCTAssertEqual(SecretWords.verb(read), "asks for")
-        XCTAssertEqual(SecretWords.agent(read.requester), "“\(iso("Release"))”")
-        XCTAssertEqual(SecretWords.provider(read), iso("Proton Pass"))
-        XCTAssertEqual(SecretWords.requester(read.requester), "\(iso("OMP")) · \(iso("vendetta")) · in \(iso("build"))")
-        XCTAssertEqual(SecretWords.item(try XCTUnwrap(read.items?.first)), "\(iso("password")) · \(iso("Agents")) · \(iso("Proton Pass"))")
-        let always = SecretWords.always(read)
-        XCTAssertEqual(always.title, "Always allow \(iso("GitHub PAT"))?")
-        XCTAssertEqual(always.message, "Every agent of \(iso("vendetta")) reads it without asking until you revoke it with vendetta secret.")
-    }
-
-    func testSeveralItemsAreCountedAndOneItemsFieldsNamedOnce() throws {
-        func items(_ titles: [String]) throws -> WireSecretCard {
-            let list = titles.map {
-                #"{"reference": "pass://A/\#($0)/f", "provider": "Proton Pass", "vault": "A", "title": "\#($0)", "kind": "login", "field": "f"}"#
-            }
-            return try card(
-                #"{"request": "r", "access": "read", "expires_ms": 1, "requester": {"name": "R"}, "items": [\#(list.joined(separator: ","))], "choices": [], "deny": "d"}"#
-            )
-        }
-        XCTAssertEqual(SecretWords.what(try items(["npm", "GitHub PAT"])), "2 secrets")
-        XCTAssertEqual(SecretWords.what(try items(["npm", "npm"])), iso("npm"))
-        XCTAssertEqual(SecretWords.what(try items([])), "a secret")
-    }
-
-    func testASaveNamesItsItemAndFields() throws {
-        let save = try card(
             """
-            {"request": "r2", "access": "save", "expires_ms": 1, "requester": {"name": "Publish", "person": "Ana"},
-             "save": {"provider": "Proton Pass", "title": "Cloudflare deploy", "fields": ["password", "username"], "vault": "v1",
-                      "vaults": [{"id": "v1", "name": "Agents"}]},
-             "choices": [], "deny": "k:r2:deny"}
-            """)
-        XCTAssertEqual(SecretWords.what(save), iso("Cloudflare deploy"))
-        XCTAssertEqual(SecretWords.verb(save), "asks to save")
-        XCTAssertEqual(SecretWords.save(try XCTUnwrap(save.save)), "\(iso("password")), \(iso("username")) · \(iso("Proton Pass"))")
-        XCTAssertEqual(SecretWords.requester(save.requester), "\(iso("Ana"))'s agent")
-        XCTAssertEqual(SecretWords.always(save).message.contains("its project"), true)
+        ).words
+        XCTAssertEqual(words.what, iso("GitHub PAT"))
+        XCTAssertEqual(words.agent, "“\(iso("Release"))”")
+        XCTAssertEqual(words.requester, "\(iso("OMP")) · \(iso("vendetta")) · in \(iso("build"))")
+        XCTAssertEqual(words.items.map(\.words), ["\(iso("password")) · \(iso("Agents")) · \(iso("Proton Pass"))"])
+        XCTAssertEqual(words.wordsLabel, "In the agent's words")
+        XCTAssertNil(words.outcome)
     }
 
-    /// An ask names its label as the agent's words and where it is typed;
-    /// Send waits for something typed; a yes reads "Sent".
-    func testAnAskQuotesItsLabelAndWaitsForAValue() throws {
-        let ask = try card(
-            """
-            {"request": "r4", "access": "ask", "expires_ms": 1, "requester": {"name": "Release"},
-             "ask": {"label": "GitHub 2FA code", "origin": "https://github.com"},
-             "choices": [{"scope": "once", "label": "Send", "data": "k:r4:once"}], "deny": "k:r4:deny"}
-            """)
-        XCTAssertEqual(SecretWords.verb(ask), "asks you for")
-        XCTAssertEqual(SecretWords.what(ask), "“\(iso("GitHub 2FA code"))”")
-        XCTAssertEqual(SecretWords.origin(try XCTUnwrap(ask.ask)), "To type into \(iso("https://github.com"))")
-        XCTAssertNil(SecretWords.origin(WireSecretAsk(label: "PIN", origin: nil)))
-        XCTAssertFalse(SecretCardView.ready(ask, typed: ""))
-        XCTAssertTrue(SecretCardView.ready(ask, typed: "1"))
-        let sent = WireSecretDecision(state: .allowed, scope: .once, vault: nil)
-        XCTAssertEqual(SecretWords.outcome(sent, access: .ask), "Sent")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .denied, scope: nil, vault: nil), access: .ask), "Denied")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .expired, scope: nil, vault: nil), access: .ask), "Expired")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .closed, scope: nil, vault: nil), access: .ask), "Closed")
-    }
-
-    /// A confirmation asks about config's secrets; a yes reads "Confirmed".
-    func testAConfirmationNamesConfigsSecrets() throws {
-        let confirm = try card(
-            """
-            {"request": "r5", "access": "confirm", "expires_ms": 1, "requester": {"name": "Release"},
-             "confirm": {"title": "config's secrets", "changes": [{"title": "Proton Pass: see Agents", "detail": "Agents may ask for its items"}]},
-             "choices": [{"scope": "once", "label": "Confirm", "data": "k:r5:once"}], "deny": "k:r5:deny"}
-            """)
-        XCTAssertEqual(SecretWords.verb(confirm), "asks you to confirm")
-        XCTAssertEqual(SecretWords.what(confirm), "config's secrets")
-        XCTAssertEqual(SecretWords.provider(confirm), "Config")
-        XCTAssertEqual(confirm.confirm?.changes.map(\.title), ["Proton Pass: see Agents"])
-        XCTAssertTrue(SecretCardView.ready(confirm, typed: ""))
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .allowed, scope: .once, vault: nil), access: .confirm), "Confirmed")
-    }
-
-    /// agents_may's confirmation names what it confirms in the server's words.
-    func testAConfirmationOfAgentsMayNamesIt() throws {
-        let confirm = try card(
-            """
-            {"request": "r6", "access": "confirm", "expires_ms": 1, "requester": {"name": "Release"},
-             "confirm": {"title": "what agents may do in your place", "changes": [{"title": "trust_project (new)", "detail": "agents can trust a project's vendetta.toml"}]},
-             "choices": [{"scope": "once", "label": "Confirm", "data": "k:r6:once"}], "deny": "k:r6:deny"}
-            """)
-        XCTAssertEqual(SecretWords.what(confirm), "what agents may do in your place")
-        XCTAssertEqual(confirm.confirm?.changes.map(\.title), ["trust_project (new)"])
-    }
-
-    /// An agent's title, reason, or item can't hide characters or reorder the
-    /// card's words: format characters go, and inline text keeps its own direction.
-    func testAgentTextCannotHideOrReorderCharacters() throws {
+    /// An agent's title can't hide characters or reorder the card's words.
+    func testAgentTextCannotHideOrReorderCharacters() {
         let spoof = "\u{202E}You\u{202C}\u{200B}\u{2066}\u{200D}\u{FEFF}\u{E0041}"
-        XCTAssertEqual(SecretWords.plain(spoof), "You")
-        XCTAssertEqual(SecretWords.isolated(spoof), iso("You"))
-        XCTAssertEqual(SecretWords.plain("gh release create v1.2"), "gh release create v1.2")
-        XCTAssertEqual(SecretWords.plain("שלום world"), "שלום world")
-        let read = try card(
-            """
-            {"request": "r3", "access": "read", "expires_ms": 1, "requester": {"name": "\(spoof)"},
-             "items": [{"reference": "pass://A/x/y", "provider": "Proton Pass", "vault": "A\\u200b",
-                        "title": "Git\\u202eHub", "kind": "login", "field": "password"}],
-             "choices": [], "deny": "d"}
-            """)
-        // The agent's title reads as the agent's, quoted, never as "You" alone.
-        XCTAssertEqual(SecretWords.agent(read.requester), "“\(iso("You"))”")
-        XCTAssertEqual(SecretWords.what(read), iso("GitHub"))
-        XCTAssertEqual(SecretWords.item(try XCTUnwrap(read.items?.first)), "\(iso("password")) · \(iso("A")) · \(iso("Proton Pass"))")
-        // Nothing the card shows of it holds a format character but the isolates it adds.
-        let shown = [SecretWords.agent(read.requester), SecretWords.what(read), SecretWords.item(try XCTUnwrap(read.items?.first))]
-        for text in shown {
-            let formats = text.unicodeScalars.filter { $0.properties.generalCategory == .format }.map(\.value)
-            XCTAssertTrue(formats.allSatisfy { $0 == 0x2068 || $0 == 0x2069 }, text)
-        }
-    }
-
-    func testHowItEndedAndHowLongItWaits() {
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .allowed, scope: .session, vault: nil)), "Allowed · this session")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .allowed, scope: .once, vault: "Work")), "Allowed · once · to \(iso("Work"))")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .allowed, scope: .project, vault: nil)), "Allowed · project")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .allowed, scope: nil, vault: nil)), "Allowed")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .denied, scope: nil, vault: nil)), "Denied")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .expired, scope: nil, vault: nil)), "Expired")
-        XCTAssertEqual(SecretWords.outcome(WireSecretDecision(state: .closed, scope: nil, vault: nil)), "Closed")
-        let now = Date(timeIntervalSince1970: 1_000)
-        XCTAssertEqual(SecretWords.left(1_000_000 + 9 * 60_000 + 1, now: now), "10 min left")
-        XCTAssertEqual(SecretWords.left(1_000_000 + 60_000, now: now), "1 min left")
-        XCTAssertEqual(SecretWords.left(1_000_000, now: now), "expiring")
+        XCTAssertEqual(secretPlain(text: spoof), "You")
+        XCTAssertEqual(secretIsolated(text: spoof), iso("You"))
+        XCTAssertEqual(secretTimeLeft(expiresMs: 1_060_000, nowMs: 1_000_000), "1 min left")
     }
 }
 
@@ -193,7 +76,7 @@ extension AppModelTests {
         XCTAssertTrue(answered)
         let now = try XCTUnwrap(model.state.find("t-approval", id: open.id))
         XCTAssertTrue(now.buttons.isEmpty)
-        XCTAssertEqual(now.secret?.decision.map { SecretWords.outcome($0) }, "Allowed · once")
+        XCTAssertEqual(now.secret?.words.outcome, "Allowed · once")
     }
 
     /// A save's vault is picked on the device and goes with the choice
@@ -232,7 +115,7 @@ extension AppModelTests {
         XCTAssertEqual(MockSocket.presses.last?["value"].string, "246810")
         let now = try XCTUnwrap(model.state.find("t-approval", id: open.id))
         XCTAssertTrue(now.buttons.isEmpty)
-        XCTAssertEqual(now.secret.flatMap { card in card.decision.map { SecretWords.outcome($0, access: card.access) } }, "Sent")
+        XCTAssertEqual(now.secret?.words.outcome, "Sent")
         XCTAssertFalse(now.text.contains("246810"))
 
         // Deny on the confirmation carries no value and settles it.

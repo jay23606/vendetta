@@ -43,6 +43,7 @@ pub mod question;
 pub mod restart;
 pub mod rows;
 pub mod schedules;
+pub mod secret_card;
 pub mod sharing;
 pub mod speakable;
 pub mod start;
@@ -73,6 +74,8 @@ mod ffi_chat;
 #[cfg(feature = "ffi")]
 mod ffi_command;
 #[cfg(feature = "ffi")]
+mod ffi_link;
+#[cfg(feature = "ffi")]
 mod ffi_mark_draft;
 #[cfg(feature = "ffi")]
 mod ffi_media;
@@ -86,6 +89,8 @@ mod wasm;
 mod wasm_chat;
 #[cfg(feature = "wasm")]
 mod wasm_command;
+#[cfg(feature = "wasm")]
+mod wasm_link;
 #[cfg(feature = "wasm")]
 mod wasm_mark_draft;
 #[cfg(feature = "wasm")]

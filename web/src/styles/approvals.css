@@ -219,6 +219,9 @@
 .secret-card__headline strong {
   font-weight: 600;
 }
+.secret-card__muted {
+  color: var(--q-muted);
+}
 .secret-card__details {
   display: grid;
   gap: 4px;
