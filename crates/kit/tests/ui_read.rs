@@ -19,7 +19,12 @@ fn a_page_lays_out_once_for_a_filter_and_a_width() {
     for case in common::kit("ui_layout").as_array().unwrap() {
         let page: Page = serde_json::from_value(case["page"].clone()).unwrap();
         let filter: Filter = serde_json::from_value(case["filter"].clone()).unwrap();
-        let got = layout::layout(&page, &filter, case["wide"] == true);
+        let got = layout::layout(
+            &page,
+            &filter,
+            case["wide"] == true,
+            case["own_back"] == true,
+        );
         assert_eq!(
             serde_json::to_value(got).unwrap(),
             case["out"],

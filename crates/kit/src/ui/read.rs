@@ -231,10 +231,9 @@ fn letter(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The contributions of a `ui` frame this app can draw, by `order`, then
-/// id, then plugin.
+/// The contributions of a `ui` frame this app can draw, in its order.
 pub fn contributions(value: &Value) -> Vec<Contribution> {
-    let mut list: Vec<Contribution> = value
+    let list: Vec<Contribution> = value
         .as_array()
         .into_iter()
         .flatten()
@@ -263,12 +262,6 @@ pub fn contributions(value: &Value) -> Vec<Contribution> {
             })
         })
         .collect();
-    list.sort_by(|a, b| {
-        a.order
-            .total_cmp(&b.order)
-            .then_with(|| a.id.cmp(&b.id))
-            .then_with(|| a.plugin.cmp(&b.plugin))
-    });
     list
 }
 
@@ -289,11 +282,11 @@ pub struct Choice {
 
 /// A field above an ask's choices: one line of text, text with its
 /// newlines (`multiline`), or a switch (`toggle`, starting at `value`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Field {
     pub id: String,
     pub label: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placeholder: Option<String>,
     pub toggle: bool,
     pub value: bool,
@@ -425,15 +418,15 @@ pub fn ask(value: &Value) -> Option<Ask> {
 /// one's as typed with its newlines, cut to its bound; a switch's `"true"`
 /// or `"false"`. Nothing for an ask without fields.
 pub fn ask_context(
-    ask: &Ask,
+    fields: &[Field],
     typed: &HashMap<String, String>,
     switches: &HashMap<String, bool>,
 ) -> Option<Value> {
-    if ask.fields.is_empty() {
+    if fields.is_empty() {
         return None;
     }
     let mut sent = Map::new();
-    for field in &ask.fields {
+    for field in fields {
         let value = if field.toggle {
             let on = switches.get(&field.id).copied().unwrap_or(field.value);
             (if on { "true" } else { "false" }).to_owned()
@@ -668,16 +661,15 @@ pub fn ask_json(ask_value: &str) -> String {
     read(ask_value, ask)
 }
 
-/// [`ask_context`] for an ask, the fields' typed text (`{ID: text}`) and
+/// [`ask_context`] for an ask's fields as [`ask`] read them, the typed text (`{ID: text}`) and
 /// switches (`{ID: bool}`): the context, or `null`.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "ui_ask_context"))]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiAskContext))]
-pub fn ask_context_json(ask_value: &str, typed: &str, switches: &str) -> String {
+pub fn ask_context_json(fields: &str, typed: &str, switches: &str) -> String {
+    let fields: Vec<Field> = serde_json::from_str(fields).unwrap_or_default();
     let typed: HashMap<String, String> = serde_json::from_str(typed).unwrap_or_default();
     let switches: HashMap<String, bool> = serde_json::from_str(switches).unwrap_or_default();
-    read(ask_value, |value| {
-        ask(value).and_then(|ask| ask_context(&ask, &typed, &switches))
-    })
+    serde_json::to_string(&ask_context(&fields, &typed, &switches)).unwrap_or_default()
 }
 
 /// [`node_actions`] of a node.
@@ -719,7 +711,7 @@ pub fn by_name(name: &str, input: &Value) -> Option<Value> {
             let typed = serde_json::from_value(input["typed"].clone()).unwrap_or_default();
             let switches = serde_json::from_value(input["switches"].clone()).unwrap_or_default();
             serde_json::to_value(
-                ask(&input["ask"]).and_then(|a| ask_context(&a, &typed, &switches)),
+                ask(&input["ask"]).and_then(|a| ask_context(&a.fields, &typed, &switches)),
             )
         }
         "node_actions" => serde_json::to_value(node_actions(input)),

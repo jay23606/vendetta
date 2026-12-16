@@ -25,16 +25,16 @@
   {"read": "status", "why": "blank", "in": {"text": "  "}, "out": null},
   {"read": "status", "why": "no tone, no dot", "in": {"text": "8%"}, "out": {"text": "8%", "dot": false}},
 
-  {"read": "contributions", "why": "by order, then id; unreadable left out", "in": [
+  {"read": "contributions", "why": "in the frame's order; unreadable left out", "in": [
     {"plugin": "b", "id": "z", "slot": "nav", "label": "Z", "on": {"page": "z"}, "order": 2},
     {"plugin": "a", "id": "y", "slot": "nav", "label": "Y", "on": {"page": "y"}, "badge": -3, "key": "Y", "letter": "y", "home": true,
      "icon": {"symbol": "grid", "image": "https://evil/x.png"}, "status": {"text": "88%", "tone": "ask"}},
     {"plugin": "a", "id": "x", "slot": "chat_menu", "label": "X", "on": {"navigate": {"nowhere": {}}}},
     {"plugin": "a", "id": "w", "slot": "chat_menu", "label": "W", "on": {"action": "go"}, "when": {"live": false}, "inline": true, "badge": 4}
   ], "out": [
-    {"plugin": "a", "id": "w", "slot": "chat_menu", "label": "W", "icon": {}, "badge": 4, "home": false, "inline": true, "order": 0.0, "live": false, "on": {"action": "go"}},
+    {"plugin": "b", "id": "z", "slot": "nav", "label": "Z", "icon": {}, "badge": 0, "home": false, "inline": false, "order": 2.0, "on": {"page": "z"}},
     {"plugin": "a", "id": "y", "slot": "nav", "label": "Y", "icon": {"symbol": "grid"}, "badge": 0, "status": {"text": "88%", "tone": "ask", "dot": true}, "letter": "y", "home": true, "inline": false, "order": 0.0, "on": {"page": "y"}},
-    {"plugin": "b", "id": "z", "slot": "nav", "label": "Z", "icon": {}, "badge": 0, "home": false, "inline": false, "order": 2.0, "on": {"page": "z"}}
+    {"plugin": "a", "id": "w", "slot": "chat_menu", "label": "W", "icon": {}, "badge": 4, "home": false, "inline": true, "order": 0.0, "live": false, "on": {"action": "go"}}
   ]},
 
   {"read": "ask", "why": "an ask without text or a choice still asks (iOS)", "in": {}, "out": {"title": "", "text": "", "cancel": "Cancel", "choices": [], "fields": [], "unknown": false, "message": ""}},

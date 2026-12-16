@@ -77,8 +77,11 @@ pub struct Layout {
     pub counts: BTreeMap<String, u32>,
     pub trees: BTreeMap<String, TeamTree>,
     /// Each layout's children that exist, draw here, show at this width, and
-    /// pass the filter; a `back` button never shows (the app's own back is that).
+    /// pass the filter; with `own_back` (an app whose navigation has its own
+    /// way back), a `back` button never shows.
     pub shown: BTreeMap<String, Shown>,
+    /// Every node that does not show by that rule, a layout's child or not.
+    pub unshown: Vec<String>,
     /// Shown nodes that draw nothing: a grid or section none of whose
     /// children draws, unless a section has a `subtitle`.
     pub blank: Vec<String>,
@@ -144,7 +147,7 @@ fn needs_update(page: &Page) -> bool {
 /// [`Layout`] of a page through a filter, at a width. The page need carry
 /// only what drawing decides by: each node's `kind`, `on`, `show`, `back`,
 /// `subtitle`, `required`, its children's fields, and what [`visible`] reads.
-pub fn layout(page: &Page, filter: &Filter, wide: bool) -> Layout {
+pub fn layout(page: &Page, filter: &Filter, wide: bool, own_back: bool) -> Layout {
     let seen = visible(page, filter);
     let hidden: HashSet<&str> = seen.hidden.iter().map(String::as_str).collect();
     let drawn: HashSet<&str> = page
@@ -157,7 +160,7 @@ pub fn layout(page: &Page, filter: &Filter, wide: bool) -> Layout {
         let node = &page.nodes[key];
         drawn.contains(key)
             && !hidden.contains(key)
-            && !(node["kind"] == "button" && node["back"] == true)
+            && !(own_back && node["kind"] == "button" && node["back"] == true)
             && match node["show"].as_str() {
                 Some("wide") => wide,
                 Some("narrow") => !wide,
@@ -213,6 +216,13 @@ pub fn layout(page: &Page, filter: &Filter, wide: bool) -> Layout {
     for key in page.nodes.keys() {
         draws(page, key, &shown, &mut draw);
     }
+    let mut unshown: Vec<String> = page
+        .nodes
+        .keys()
+        .filter(|key| !shows(key))
+        .cloned()
+        .collect();
+    unshown.sort_unstable();
     let mut blank: Vec<String> = draw
         .into_iter()
         .filter(|(key, draws)| !*draws && drawn.contains(key))
@@ -224,6 +234,7 @@ pub fn layout(page: &Page, filter: &Filter, wide: bool) -> Layout {
         counts: seen.counts,
         trees: seen.trees,
         shown,
+        unshown,
         blank,
         header: first(page, "header"),
         lanes: first(page, "lanes"),
@@ -297,8 +308,8 @@ pub fn read_nodes_json(nodes: &str) -> String {
 /// [`layout`] over JSON, as the apps call it.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "ui_layout"))]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiLayout))]
-pub fn layout_json(page: &str, filter: &str, wide: bool) -> String {
+pub fn layout_json(page: &str, filter: &str, wide: bool, own_back: bool) -> String {
     let page: Page = serde_json::from_str(page).unwrap_or_default();
     let filter: Filter = serde_json::from_str(filter).unwrap_or_default();
-    serde_json::to_string(&layout(&page, &filter, wide)).unwrap_or_default()
+    serde_json::to_string(&layout(&page, &filter, wide, own_back)).unwrap_or_default()
 }

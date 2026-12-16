@@ -6,7 +6,7 @@ import { ArrowLeft, Check, ChevronDown, ChevronRight, ListFilter, MoreHorizontal
 import { createContext, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type AgentState } from "../../kit/models";
 import { type OverviewAgent, taskDue, when } from "../../kit/overview";
-import { type UiAsk, type UiFilter, type UiNode, type UiOn, type UiPage, type NodeAction, type Visible, askOf, childrenOf, settingSourceLabel, drawable, filterKey, keptTrees, keptUiFilter, knownOn, narrows, needsUpdate, nodeActions, pathNode, pickerOptions, previewOf, segmentOptions, showsAt, teamOf, treePath, treeWords, treesKey, visible, withTrees } from "../../kit/ui";
+import { type UiAsk, type UiFilter, type UiNode, type UiOn, type UiPage, type NodeAction, type PageLayout, NO_LAYOUT, childrenOf, filterKey, keptTrees, keptUiFilter, layoutOf, narrows, nodeActions, pathNode, pickerOptions, readOf, segmentOptions, teamOf, treePath, treeWords, treesKey, withTrees } from "../../kit/ui";
 import { readLocal, writeLocal } from "../../model/storage";
 import { type UiTarget, pageKey, targetOf } from "../../model/slices/ui";
 import { routePath, store, useApp } from "../../model/store";
@@ -28,6 +28,8 @@ import { uiBusyKey } from "../../model/slices/ui";
 const RESTORE_MS = 8000;
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
+/** A `page_preview` node's page and box, as the kit read it. */
+const readPreview = (node: UiNode | undefined) => readOf(node).preview;
 const TONE: Record<string, string> = { ask: "tone-ask-text", alarm: "tone-alarm-text", ok: "tone-live-text", accent: "ui-tone-accent", muted: "muted" };
 export const toneClass = (tone: unknown) => (typeof tone === "string" ? TONE[tone] : undefined);
 const LANE_STATES: ReadonlySet<string> = new Set(["question", "running", "idle", "exited"]);
@@ -58,7 +60,8 @@ interface PageContext {
   pageId: string;
   page: UiPage;
   narrow: boolean;
-  vis: Visible;
+  /** The page through the filter at this width, from the kit. */
+  vis: PageLayout;
   filter: UiFilter;
   setFilter: (f: UiFilter) => void;
   /** The `filter_bar`'s facets, for the header's sheet. */
@@ -83,39 +86,16 @@ const usePage = () => useContext(Page)!;
 /** Where a node is drawn, which some kinds draw differently in. */
 const Place = createContext<{ lane?: string; rows?: "strip" | "list" | "notices" }>({});
 
-/** Whether a node draws: a known kind and route, at this width, through the filter. */
+/** Whether a node draws: a known kind and route, at this width, through the filter, as the kit laid the page out. */
 function shown(c: PageContext, key: string): UiNode | undefined {
   const node = c.page.nodes[key];
-  return drawable(node) && showsAt(node, c.narrow) && !c.vis.hidden.has(key) ? node : undefined;
+  return node && !c.vis.unshown.has(key) ? node : undefined;
 }
 
 /** A node's children that draw, without cards answered here. */
 function shownChildren(c: PageContext, node: UiNode, field: "children" | "footer" | "trailing" = "children"): string[] {
   const answers = (k: string) => c.page.nodes[k]?.answers === true && c.answered.has(k);
-  return childrenOf(c.page, node, field).filter((k) => shown(c, k) && !answers(k));
-}
-
-/** The first `lanes` drawn from the root, through layouts. */
-function lanesOf(page: UiPage, narrow: boolean): string | undefined {
-  const seen = new Set<string>();
-  const walk = (key: string): string | undefined => {
-    const node = page.nodes[key];
-    if (seen.has(key) || !drawable(node) || !showsAt(node, narrow)) return undefined;
-    seen.add(key);
-    if (node.kind === "lanes") return key;
-    if (node.kind === "agent" || node.kind === "lane") return undefined;
-    for (const child of childrenOf(page, node)) {
-      const found = walk(child);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  return walk(page.root);
-}
-
-/** The page's `filter_bar`, if it has one this client draws. */
-function filterBarOf(page: UiPage): UiNode | undefined {
-  return Object.values(page.nodes).find((n) => n.kind === "filter_bar" && drawable(n));
+  return childrenOf(c.page, node, field).filter((k) => !c.vis.unshown.has(k) && !answers(k));
 }
 
 // MARK: The screen
@@ -164,7 +144,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
     return () => observer.disconnect();
   }, []);
 
-  const vis = useMemo<Visible>(() => (page ? visible(page, filter) : { hidden: new Set(), counts: {} }), [page, filter]);
+  const vis = useMemo<PageLayout>(() => (page ? layoutOf(page, filter, narrow) : NO_LAYOUT), [page, filter, narrow]);
 
   // An answered card stays collapsed while the page still asks for its answers, at most RESTORE_MS; then it comes back.
   useEffect(() => {
@@ -203,7 +183,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
     [plugin, pageId],
   );
 
-  const bar = page ? filterBarOf(page) : undefined;
+  const bar = page && vis.filterBar ? page.nodes[vis.filterBar] : undefined;
   const facets = useMemo(() => facetsOf(bar?.facets), [bar]);
   useEffect(() => {
     if (!bar) return;
@@ -213,7 +193,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
       return kept.length === Object.keys(current.facets).length ? current : { ...current, facets: Object.fromEntries(kept) };
     });
   }, [bar, facets]);
-  const lanesKey = page ? lanesOf(page, narrow) : undefined;
+  const lanesKey = vis.lanes;
   const base = { plugin, pageId, narrow, vis, filter, answered } as const;
   const lanes = useMemo<LaneCards[]>(() => {
     if (!page || !lanesKey) return [];
@@ -327,7 +307,7 @@ export function PluginScreen({ plugin, page: pageId, narrow, label }: { plugin: 
     );
   } else if (held.status === "gone" || !context) {
     body = <Empty title={`${label} is not available`}>Its plugin no longer offers it.</Empty>;
-  } else if (needsUpdate(context.page)) {
+  } else if (context.vis.needsUpdate) {
     body = <Empty title="Update the app to see this page" />;
   } else {
     body = (
@@ -408,7 +388,7 @@ export function PluginInline({ plugin, page: pageId, narrow }: { plugin: string;
       pageId,
       page,
       narrow,
-      vis: visible(page, filter),
+      vis: layoutOf(page, filter, narrow),
       filter,
       setFilter: () => {},
       facets: [],
@@ -424,7 +404,7 @@ export function PluginInline({ plugin, page: pageId, narrow }: { plugin: string;
       search,
     };
   }, [plugin, pageId, page, narrow]);
-  if (!context || needsUpdate(context.page)) return null;
+  if (!context || context.vis.needsUpdate) return null;
   return (
     <Page.Provider value={context}>
       <Node k={context.page.root} />
@@ -453,7 +433,7 @@ function DiffHost({ split, children }: { split: boolean; children: React.ReactNo
       eager,
       shows: (key) => shown(c, key),
       open: (key) => {
-        const on = knownOn(c.page.nodes[key]?.on);
+        const on = readOf(c.page.nodes[key]).on;
         if (on) c.follow(on, key);
       },
       act: async (key, item) => (await store.uiAction(c.plugin, key, { page: c.pageId, item })).kind === "done",
@@ -479,7 +459,7 @@ function Root() {
   const c = usePage();
   const root = shown(c, c.page.root);
   const body = root?.kind === "stack" && root.axis !== "row" && !root.style ? <Children node={root} /> : <Node k={c.page.root} />;
-  if (c.lanes.length || lanesOf(c.page, c.narrow)) return body;
+  if (c.lanes.length || c.vis.lanes) return body;
   return <div className="ui-scroll">{body}</div>;
 }
 
@@ -514,7 +494,7 @@ function Node({ k }: { k: string }) {
       const cells = shownChildren(c, node);
       if (!cells.length) return null;
       // Tiles that show themselves are a gallery: cards, several across, two on a phone.
-      if (cells.some((cell) => previewOf(mediaOf(c.page, c.page.nodes[cell])))) {
+      if (cells.some((cell) => readPreview(mediaOf(c.page, c.page.nodes[cell])))) {
         return (
           <div className="ui-grid ui-gallery">
             <Children node={node} />
@@ -528,7 +508,7 @@ function Node({ k }: { k: string }) {
       );
     }
     case "page_preview": {
-      const preview = previewOf(node);
+      const preview = readPreview(node);
       return preview ? <PagePreview node={preview} label={text(node.label)} className="ui-shot" /> : null;
     }
     case "sections":
@@ -694,7 +674,7 @@ function HeaderNode({ node }: { node: UiNode }) {
 
 function ButtonNode({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
-  const on = knownOn(node.on);
+  const on = readOf(node).on;
   const label = text(node.label);
   const style = node.style === "primary" || node.style === "ghost" ? node.style : "secondary";
   if (on && "url" in on) {
@@ -706,7 +686,7 @@ function ButtonNode({ k, node }: { k: string; node: UiNode }) {
       </a>
     );
   }
-  const ask = askOf(node.ask);
+  const ask = readOf(node).ask;
   // A way back (`back`): the web has no back of its own to the page this one came from, so it draws it, with an arrow.
   const icon = node.icon ? <UiIcon icon={node.icon as { symbol?: string }} size={15} /> : node.back === true ? <ArrowLeft size={15} aria-hidden /> : undefined;
   const busy = useApp((s) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId })));
@@ -728,13 +708,8 @@ function ButtonNode({ k, node }: { k: string; node: UiNode }) {
 }
 
 /** A titled group; with `count: "visible"` its count beside the title. One whose children all are filtered out goes. */
-/** Whether a shown node draws anything: a grid or section only while one of its children does. */
-function drawsSomething(c: PageContext, key: string): boolean {
-  const node = c.page.nodes[key];
-  if (node?.kind !== "grid" && node?.kind !== "section") return true;
-  const kids = childrenOf(c.page, node);
-  return !kids.length || shownChildren(c, node).some((k) => drawsSomething(c, k));
-}
+/** Whether a shown node draws anything, as the kit laid the page out: a grid or section only while one of its children does, a section with a subtitle always. */
+const drawsSomething = (c: PageContext, key: string): boolean => !c.vis.blank.has(key);
 
 /** The sections open on this page on this device, by key: a `collapsed` one stays open as left. */
 const openKey = (plugin: string, page: string) => `ui:${plugin}:${page}:open`;
@@ -869,27 +844,6 @@ function SectionLine({ k, node, keys, trailing, open, onToggle, body }: { k: str
   );
 }
 
-/** A row's small buttons (`actions`), each with its own `ask`. */
-interface RowAction {
-  item: number;
-  label: string;
-  icon?: { symbol?: string };
-  pressed?: boolean;
-  /** Its accessible name, when its label alone is not enough ("Share gate with everyone"). */
-  aria?: string;
-  on: UiOn;
-  ask?: UiAsk;
-}
-
-const rowActionsOf = (node: UiNode): RowAction[] =>
-  (Array.isArray(node.actions) ? node.actions : []).flatMap((a, item): RowAction[] => {
-    const action = a && typeof a === "object" ? (a as Record<string, unknown>) : {};
-    const on = knownOn(action.on);
-    if (!on || typeof action.label !== "string") return [];
-    const ask = askOf(action.ask);
-    return [{ item, label: action.label, on, ...(action.icon && typeof action.icon === "object" ? { icon: action.icon as { symbol?: string } } : {}), ...(typeof action.pressed === "boolean" ? { pressed: action.pressed } : {}), ...(typeof action.aria === "string" && action.aria ? { aria: action.aria } : {}), ...(ask ? { ask } : {}) }];
-  });
-
 /**
  * A row with a switch showing `value` (none without `on`): flipping it runs `on` (after `ask`, whose choice runs instead;
  * flipping it off after `confirm_off`), busy while its call runs or while the plugin says it is still applying it
@@ -897,11 +851,9 @@ const rowActionsOf = (node: UiNode): RowAction[] =>
  */
 function ToggleRow({ k, node }: { k: string; node: UiNode }) {
   const c = usePage();
-  const on = knownOn(node.on);
-  const ask = askOf(node.ask);
-  const title = text(node.title);
-  const value = node.value === true;
-  const actions = useMemo(() => rowActionsOf(node), [node]);
+  const row = readOf(node).toggle_row;
+  const { on, ask, title, value } = row ?? { title: "", value: false };
+  const actions = row?.actions ?? [];
   const working = useApp((s) => [undefined, ...actions.map((a) => a.item)].some((item) => s.uiBusy.has(uiBusyKey(c.plugin, k, { page: c.pageId, item }))));
   /** What was asked for (the switch, or one of `actions`), shown as asked until the page's next patch of this row. */
   const [asked, setAsked] = useState<{ item?: number }>();
@@ -919,25 +871,25 @@ function ToggleRow({ k, node }: { k: string; node: UiNode }) {
     const outcome = await store.uiAction(c.plugin, k, { page: c.pageId, item, choice, ...(fields ? { context: { fields } } : {}) });
     if (outcome.kind !== "done") setAsked(undefined);
   };
-  const confirmOff = text(node.confirm_off);
+  const confirmOff = row?.confirm_off;
   const flip = () => {
     if (!on) return;
     if (value && confirmOff) return c.onConfirm({ title: `Turn off ${title}?`, message: confirmOff, confirm: "Turn off", danger: true, onConfirm: () => void run(on) });
     if (ask) return setAsking({ ask });
     void run(on);
   };
-  const busy = working || !!asked || node.busy === true;
-  const status = text(node.status);
+  const busy = working || !!asked || row?.busy === true;
+  const status = row?.status;
   // Where a settings value comes from, after its status.
-  const source = settingSourceLabel(node.source);
+  const source = row?.source;
   // After its status on its line, such as when a grant ends: times the app words and keeps current.
   const spans = spansOf(node);
   return (
-    <div className={cx("entry", node.locked === true && "is-locked")} role="listitem" aria-label={title}>
+    <div className={cx("entry", row?.locked && "is-locked")} role="listitem" aria-label={title}>
       <div className="entry__text">
         <span className="entry__top">
           <strong>{title}</strong>
-          {status && <span className={cx("small", toneClass(node.tone) ?? "muted")}>{status}</span>}
+          {status && <span className={cx("small", toneClass(row?.tone) ?? "muted")}>{status}</span>}
           {source && <span className="small muted entry__source">{source}</span>}
           {spans.length > 0 && (
             <span className={cx("small entry__spans", toneClass(node.tone) ?? "muted")}>
@@ -947,7 +899,7 @@ function ToggleRow({ k, node }: { k: string; node: UiNode }) {
             </span>
           )}
         </span>
-        {text(node.detail) && <span className="small muted">{text(node.detail)}</span>}
+        {row?.detail && <span className="small muted">{row.detail}</span>}
       </div>
       {busy && <Spinner size={13} label="Working" />}
       {actions.map((a) => {
@@ -958,7 +910,7 @@ function ToggleRow({ k, node }: { k: string; node: UiNode }) {
             size="sm"
             variant="ghost"
             className={cx("entry__everyone", pressed && "is-on")}
-            icon={a.icon ? <UiIcon icon={a.icon} size={14} /> : undefined}
+            icon={a.icon.symbol ? <UiIcon icon={a.icon} size={14} /> : undefined}
             pressed={pressed}
             label={a.aria}
             disabled={busy}
@@ -969,7 +921,7 @@ function ToggleRow({ k, node }: { k: string; node: UiNode }) {
         );
       })}
       {/* No `on`, no switch: a row that can't be changed, such as an unavailable one. */}
-      {on && <Switch checked={asked && asked.item === undefined ? !value : value} label={title} disabled={busy || node.locked === true} onChange={flip} />}
+      {on && <Switch checked={asked && asked.item === undefined ? !value : value} label={title} disabled={busy || row?.locked} onChange={flip} />}
       {asking && <AskDialog ask={asking.ask} title={title} onClose={() => setAsking(undefined)} onChoose={(choice, fields) => void run(choice.on!, asking.item, choice.index, fields)} />}
     </div>
   );
@@ -1177,7 +1129,7 @@ function RowWithActions({ k, node, actions, follow, children }: { k: string; nod
 
 /** A row draws again only when its node or where it is changes: a long list's patch redraws only what it touched. */
 const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: { k: string; node: UiNode; media?: UiNode; rows?: "strip" | "list" | "notices"; plugin: string; follow: PageContext["follow"] }) {
-  const on = knownOn(node.on);
+  const on = readOf(node).on;
   const spans = spansOf(node);
   const project = node.project && typeof node.project === "object" ? text((node.project as Record<string, unknown>).name) : "";
   const click = on
@@ -1229,7 +1181,7 @@ const RowView = memo(function RowView({ k, node, media, rows, plugin, follow }: 
     );
   }
   const icon = node.icon && typeof node.icon === "object" ? (node.icon as { symbol?: string }) : typeof node.icon === "string" ? node.icon : undefined;
-  const preview = previewOf(media);
+  const preview = readPreview(media);
   const inner = (
     <>
       {/* The app as it looks, on top of its card; its icon if it cannot be drawn. */}
@@ -1300,7 +1252,7 @@ function NoticeNode({ k, node }: { k: string; node: UiNode }) {
   const place = useContext(Place);
   // In a list of notices, a line of it; on its own, a paragraph whose text wraps.
   const alone = place.rows !== "notices";
-  const on = knownOn(node.on);
+  const on = readOf(node).on;
   const href = hrefOf(c.plugin, on);
   const project = node.project && typeof node.project === "object" ? text((node.project as Record<string, unknown>).name) : "";
   const inner = (
@@ -1378,16 +1330,6 @@ function ListNode({ node }: { node: UiNode }) {
 
 // MARK: Agents and lanes
 
-const actionsOf = (node: UiNode): CardAction[] =>
-  (Array.isArray(node.actions) ? node.actions : []).flatMap((a, item): CardAction[] => {
-    const raw = a && typeof a === "object" ? (a as Record<string, unknown>) : undefined;
-    const on = raw ? knownOn(raw.on) : undefined;
-    const ask = raw ? askOf(raw.ask) : undefined;
-    return on && typeof a.label === "string"
-      ? [{ label: a.label, icon: a.icon && typeof a.icon === "object" ? a.icon : typeof a.icon === "string" ? { symbol: a.icon } : undefined, on, ...(ask ? { ask } : {}), item, ...(typeof a.aria === "string" ? { aria: a.aria } : {}) }]
-      : [];
-  });
-
 /**
  * An agent's card, and its team's tree beneath when it has one: a disclosure
  * with the members' count and how many work, and, open, their cards indented,
@@ -1398,7 +1340,7 @@ function AgentNode({ k, node, path = k, above }: { k: string; node: UiNode; path
   const c = usePage();
   const place = useContext(Place);
   const agent = node.agent as OverviewAgent | undefined;
-  const actions = useMemo(() => actionsOf(node), [node]);
+  const actions: CardAction[] = nodeActions(node);
   const [asking, setAsking] = useState<{ ask: UiAsk; label: string; item: number }>();
   const onAction = useCallback((a: CardAction) => (a.ask ? setAsking({ ask: a.ask, label: a.label, item: a.item }) : c.follow(a.on, k, a.item)), [c.follow, k]);
   const onNewAgent = useCallback((project: string) => c.follow({ navigate: { new_agent: { project } } }, k), [c.follow, k]);
@@ -1449,12 +1391,8 @@ function LaneBody({ node }: { node: UiNode }) {
   );
 }
 
-/** What a lane counts: its visible children, less cards answered here. */
-function laneCount(c: PageContext, k: string, node: UiNode): number {
-  const counted = c.vis.counts[k] ?? childrenOf(c.page, node).filter((key) => !c.vis.hidden.has(key)).length;
-  const answered = childrenOf(c.page, node).filter((key) => c.page.nodes[key]?.answers === true && c.answered.has(key) && !c.vis.hidden.has(key)).length;
-  return Math.max(0, counted - answered);
-}
+/** What a lane counts: its children that show, less cards answered here. */
+const laneCount = (c: PageContext, node: UiNode): number => shownChildren(c, node).length;
 
 const laneState = (node: UiNode): AgentState => (LANE_STATES.has(text(node.state)) ? (node.state as AgentState) : "idle");
 
@@ -1466,7 +1404,7 @@ function LaneColumn({ k, node }: { k: string; node: UiNode }) {
       <header className="dash-lane__head">
         <StateGlyph state={laneState(node)} size={10} mono={!node.tone} />
         <h2>{text(node.title)}</h2>
-        {node.count !== "none" && <Count value={laneCount(c, k, node)} />}
+        {node.count !== "none" && <Count value={laneCount(c, node)} />}
       </header>
       <div className="dash-lane__list">
         <Place.Provider value={{ lane: id }}>
@@ -1523,7 +1461,7 @@ function Pager({ lanes, open }: { lanes: string[]; open: string }) {
           return (
             <button key={key} type="button" role="tab" aria-selected={page === index} className={cx("dash-tab", page === index && "is-on")} onClick={() => go(index)}>
               {text(lane.tab_title) || text(lane.title)}
-              {lane.count !== "none" && lane.tab_count !== false && <Count value={laneCount(c, key, lane)} />}
+              {lane.count !== "none" && lane.tab_count !== false && <Count value={laneCount(c, lane)} />}
             </button>
           );
         })}

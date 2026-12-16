@@ -11,7 +11,6 @@ import {
   treePath,
   treeWords,
   withTrees,
-  URL_MAX,
   applyPatch,
   chatOf,
   drawable,
@@ -23,7 +22,6 @@ import {
   keptPageMarks,
   keptUiFilter,
   knownOn,
-  COPY_MAX,
   markOf,
   markRange,
   markWhere,
@@ -46,6 +44,8 @@ import {
 } from "./ui";
 
 const page = (nodes: UiPage["nodes"], root = "top"): UiPage => ({ rev: 1, title: "T", root, nodes });
+const URL_MAX = 2000;
+const COPY_MAX = 4096;
 
 describe("plugin UI", () => {
   it("reads contributions, skipping what it cannot follow, and slots them by order", () => {
@@ -71,7 +71,7 @@ describe("plugin UI", () => {
       { plugin: "toolbox", id: "tools", slot: "people", label: "Tools", inline: "yes", on: { page: "share" } },
     ]);
     expect(given.inline).toBe(true);
-    expect(rows.inline).toBeUndefined();
+    expect(rows.inline).toBe(false);
   });
 
   it("follows only known clicks and routes", () => {
@@ -231,9 +231,9 @@ describe("plugin UI", () => {
       ],
     });
     expect(options).toEqual([
-      { item: 0, label: "Branch vs main", short: "Branch", selected: true },
-      { item: 1, label: "Commits", count: 14, selected: false, on: { page: "commits-c1" } },
-      { item: 3, label: "Uncommitted", selected: false, on: { page: "work-c1" } },
+      { item: 0, label: "Branch vs main", short: "Branch", selected: true, title: "Branch vs main", narrow_title: "Branch" },
+      { item: 1, label: "Commits", short: "Commits", count: 14, selected: false, on: { page: "commits-c1" }, title: "Commits 14", narrow_title: "Commits 14" },
+      { item: 3, label: "Uncommitted", selected: false, on: { page: "work-c1" }, title: "Uncommitted", narrow_title: "Uncommitted" },
     ]);
   });
 
@@ -280,8 +280,8 @@ describe("plugin UI", () => {
     expect(isLazy(file)).toBe(true);
     expect(isLazy({ kind: "diff_file" })).toBe(false);
     expect(nodeActions(file)).toEqual([
-      { label: "Load diff", on: { action: "load" }, item: 0 },
-      { label: "Open", on: { page: "file-1" }, item: 2 },
+      { label: "Load diff", on: { action: "load" }, item: 0, icon: {}, pressed: false },
+      { label: "Open", on: { page: "file-1" }, item: 2, icon: {}, pressed: false },
     ]);
     expect(nodeActions(undefined)).toEqual([]);
   });

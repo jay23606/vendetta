@@ -22,7 +22,6 @@ import {
   hunkLines,
   isLazy,
   keptPageMarks,
-  knownOn,
   markOf,
   markRange,
   markWhere,
@@ -30,6 +29,7 @@ import {
   nodeActions,
   pageMarksOf,
   pageMarksProblem,
+  readOf,
   splitRows,
   treeEntries,
   treeFiles,
@@ -554,7 +554,7 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
   const opened = useContext(OpenFiles);
   const open = opened.isOpen(k, node);
   const mark = markOf(node);
-  const on = knownOn(node.on);
+  const on = readOf(node).on;
   const path = text(node.path);
   const status = statusOf(node.status);
   const reason = REASON[text(node.reason)];

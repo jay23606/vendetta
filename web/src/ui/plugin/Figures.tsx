@@ -2,18 +2,19 @@
 // Labels are sans; figures mono with tabular digits, so a value that updates never moves
 // what is beside it. No tone is the neutral ink; a tone only means something.
 import { memo } from "react";
-import { type UiNode } from "../../kit/ui";
-import { type Spark, barShares, meterOf, sparkOf, sparkPaths, tableOf } from "../../kit/figures";
+import { type UiNode, readOf } from "../../kit/ui";
+import { type Spark, sparkPaths } from "../../kit/figures";
 import { cx } from "../common";
 
 const toneOf = (tone: string | undefined) => (tone ? `is-${tone}` : undefined);
 
 /** A meter: its title and figure on a line, a thin bar filled to its value, a caption under it; compact, the title and figure over a short bar. */
 export const MeterView = memo(function MeterView({ node }: { node: UiNode }) {
-  const m = meterOf(node);
+  const m = readOf(node).meter;
+  if (!m) return null;
   const percent = Math.round(m.value * 100);
   return (
-    <div className={cx("ui-meter", m.compact && "is-compact", toneOf(m.tone))} role="meter" aria-label={m.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={m.text || `${percent}%`}>
+    <div className={cx("ui-meter", m.compact && "is-compact", toneOf(m.tone))} role="meter" aria-label={m.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={m.text ?? `${percent}%`}>
       <span className="ui-meter__line" aria-hidden>
         <span className="ui-meter__title">{m.title}</span>
         {m.text && <span className="ui-meter__figure num">{m.text}</span>}
@@ -36,7 +37,8 @@ const BOX_H = 40;
 
 /** A sparkline: its title, caption, and figure above a calm line with a faint fill (gaps where points are `null`), or bars. */
 export const SparklineView = memo(function SparklineView({ node }: { node: UiNode }) {
-  const s = sparkOf(node);
+  const s = readOf(node).sparkline;
+  if (!s) return null;
   const label = [s.title, s.text, s.caption].filter(Boolean).join(", ");
   return (
     <figure className={cx("ui-spark", s.bars && "is-bars", toneOf(s.tone))} aria-label={label || undefined} role="img">
@@ -49,7 +51,7 @@ export const SparklineView = memo(function SparklineView({ node }: { node: UiNod
       )}
       {s.bars ? (
         <span className="ui-spark__bars" aria-hidden>
-          {barShares(s).map((share, i) => (
+          {s.heights.map((share, i) => (
             <span key={i} className="ui-spark__bar">
               {share !== null && <span className="ui-spark__barfill" style={{ height: `${share * 100}%` }} />}
             </span>
@@ -79,8 +81,8 @@ function SparkLine({ spark }: { spark: Spark }) {
 
 /** A ruled table: figures in end-aligned columns, `narrow: false` columns left out when narrow, muted rows dimmed, `empty` with no rows. */
 export const TableView = memo(function TableView({ node, narrow }: { node: UiNode; narrow: boolean }) {
-  const t = tableOf(node, narrow);
-  if (!t.columns.length) return null;
+  const t = narrow ? readOf(node).narrow_table : readOf(node).table;
+  if (!t?.columns.length) return null;
   return (
     <section className="ui-table-wrap" aria-label={t.title || undefined}>
       {t.title && <h3 className="ui-table__title">{t.title}</h3>}
@@ -97,7 +99,7 @@ export const TableView = memo(function TableView({ node, narrow }: { node: UiNod
           </thead>
           <tbody>
             {t.rows.map((row, r) => (
-              <tr key={r} className={toneOf(row.tone)}>
+              <tr key={r} className={row.muted ? "is-muted" : undefined}>
                 {row.cells.map((cell, i) => (
                   <td key={i} className={cx(t.columns[i].end && "is-end num", cell.mono && "is-mono num", i === 0 && "is-lead", cell.faint && "ui-faint", cell.tone && `is-${cell.tone}`)}>
                     <span className="ui-table__cell">{cell.text}</span>
