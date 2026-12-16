@@ -30,9 +30,10 @@ agent discovery cadence (VENDETTA_TEST_AGENT_SCAN_MS) to compare cadences. --str
 THREAD counts the syscalls of the worker's threads so named over the idle window
 (with sudo -n); strace slows what it traces, so that run's CPU is not comparable.
 --counts counts, with sudo -n strace, the worker's opens of /proc/PID/stat, stats (of
-history files apart), directory reads and all counted calls: per idle minute, and for the
-median request of list_agents, list_history, read_agent_messages, read_agent_progress,
-idle_agent_status and overview, on the thread that serves it. They vary far less between machines
+history files apart), directory reads, connects and all counted calls: per idle minute, and
+for the median request of list_agents, list_history, read_agent_messages, read_agent_progress,
+idle_agent_status, and the caller plugin's overview, deletions_list and list_projects, on the
+thread that serves it. They vary far less between machines
 than times do: tests/perf/nightly.py holds them to baselines.
 --perf THREAD samples where those threads spend their time while agents run; give it
 the itest build (target/itest), which keeps symbols (with sudo -n, as --strace).
@@ -43,6 +44,8 @@ desktop's. --lifecycle N keeps N deletion requests. --peer-polls HZ (with --peer
 person's side open a link connection and list agents HZ times a second, as a person's
 worker resolving a stale handle does. --listers HZ has one process subscribe on a
 connection and list agents and history on another HZ times a second, as the app does.
+--readers HZ has one subscribed connection read one agent's messages, progress, idle status
+and info in turn, HZ reads a second, as the owner's busiest connections do.
 --runtimes N starts N idle Python processes, which discovery checks as it would an agent's runtime.
 It also times an idle agent's state changes reaching the app while others run. --dir PATH
 puts the owned state directory on that disk, where messaging's saves pay its fsync costs.
@@ -470,7 +473,7 @@ def extra_config(root):
 
 
 # What --counts counts: the worker's opens, stats and directory reads, by what they touch.
-COUNTED = ('openat', 'statx', 'newfstatat', 'getdents64', 'readlink')
+COUNTED = ('openat', 'statx', 'newfstatat', 'getdents64', 'readlink', 'connect')
 
 
 def traced(worker, action, method, thread=None):
@@ -518,6 +521,8 @@ def traced(worker, action, method, thread=None):
                 counts['history_stat'] += 1
         if call == 'getdents64':
             counts['getdents'] += 1
+        if call == 'connect':
+            counts['connect'] += 1
     assert requests, f'no request for {method} seen'
     return requests
 
@@ -553,6 +558,8 @@ def idle_counts(worker, seconds=20):
                 counts['history_stat'] += 1
         if call == 'getdents64':
             counts['getdents'] += 1
+        if call == 'connect':
+            counts['connect'] += 1
     return counts, ended - started
 
 
@@ -582,10 +589,12 @@ def count_calls(env, control, root, worker, extra):
     calls = [('list_agents', None), ('list_history', None), ('read_agent_messages', {'id': first}),
              ('read_agent_progress', {'id': first}), ('idle_agent_status', {'id': first})]
     n = 10
-    for method, params in calls + ([('overview', None)] if extra else []):
-        if method == 'overview':
+    # A supervised plugin's reads, as the app and messaging make them: the caller plugin's.
+    supervised = [('overview', None), ('deletions_list', None), ('list_projects', None)]
+    for method, params in calls + (supervised if extra else []):
+        if method in dict(supervised):
             # The caller plugin's connection: whichever thread received each request.
-            requests = traced(worker, lambda: plugin_timed(root, 'overview', n=n), method)
+            requests = traced(worker, lambda: plugin_timed(root, method, params, n=n), method)
         else:
             requests = traced(worker, lambda: [counted.call(method, params) for _ in range(n)], method, thread)
         # The median request: a listing kept for a moment makes most calls cheap and some
@@ -594,7 +603,7 @@ def count_calls(env, control, root, worker, extra):
             f'{kind}={statistics.median(r.get(kind, 0) for r in requests):.0f}' for kind in KINDS))
 
 
-KINDS = ('all', 'proc_stat', 'proc_other', 'stat', 'history_stat', 'getdents')
+KINDS = ('all', 'proc_stat', 'proc_other', 'stat', 'history_stat', 'getdents', 'connect')
 
 
 def probe(env, name, done, times, hz=10):
@@ -682,6 +691,8 @@ def main():
                         help='with --peer: link connections listing agents, HZ a second')
     parser.add_argument('--listers', type=float, default=0, metavar='HZ',
                         help='listings on an unsubscribed connection of a subscribed process, HZ a second')
+    parser.add_argument('--readers', type=float, default=0, metavar='HZ',
+                        help="one agent's reads on a subscribed connection, HZ a second, as a busy client's")
     parser.add_argument('--live-mix', action='store_true',
                         help='reproduce the live worker concurrent plugin/coordinator read mix')
     parser.add_argument('--connections', type=int, default=0, metavar='N',
@@ -1072,6 +1083,19 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             lister.call(method)
             calls[method] += 1
         threading.Thread(target=every, args=(args.listers, lists), daemon=True).start()
+    if args.readers:
+        reader = owned_worker.Control(env, 'bench-reader')
+        reader.call('subscribe', {'topics': ['agents']})
+        first = listed[0]['id']
+        reads = (('read_agent_messages', {'id': first}), ('read_agent_progress', {'id': first}),
+                 ('idle_agent_status', {'id': first}), ('agent_info', {'id': first}))
+        read_turn = iter(range(10**9))
+
+        def read():
+            method, params = reads[next(read_turn) % len(reads)]
+            reader.call(method, params)
+            calls[method] += 1
+        threading.Thread(target=every, args=(args.readers, read), daemon=True).start()
     if args.live_mix:
         def spawn_mixer(name, hz, fn):
             c = owned_worker.Control(env, name)
