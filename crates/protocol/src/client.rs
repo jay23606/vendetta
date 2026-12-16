@@ -479,9 +479,10 @@ mod tests {
         let instance = vendetta_instance::Instance::new("unread request");
         instance.set_var("VENDETTA_TEST_CONTROL_WRITE_MS", "300");
         let _entered = instance.enter();
-        let (_directory, path, server) = serve(|_reader, _writer| {
-            // sleep-ok: holds the connection unread past the client's write deadline.
-            std::thread::sleep(Duration::from_secs(5));
+        // Holds the connection unread until the test is done.
+        let (done, finished) = mpsc::channel::<()>();
+        let (_directory, path, server) = serve(move |_reader, _writer| {
+            let _ = finished.recv();
         });
         let client = Client::connect(&path, "test").unwrap();
         let started = Instant::now();
@@ -494,6 +495,7 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+        drop(done);
         drop(client);
         server.join().unwrap();
     }
