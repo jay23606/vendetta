@@ -5353,6 +5353,7 @@ dependencies = [
  "vendetta-git-proxy",
  "vendetta-http",
  "vendetta-protocol",
+ "vendetta-ui-common",
 ]
 
 [[package]]
