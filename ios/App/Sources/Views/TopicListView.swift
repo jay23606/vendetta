@@ -2232,33 +2232,43 @@ struct TopicRow: View, Equatable {
     /// The room above and below its line.
     static func pad(shrunk: Bool) -> CGFloat { shrunk ? 3 : 8 }
 
-    /// Its worker while out of reach: its last state is no longer known.
-    private var away: WireTopicWorker? { model.unreachableWorker(topic) }
-
-    /// The state the row draws; none while its worker is out of reach.
-    private var state: AgentState { away != nil ? .unknown : topic.state }
+    /// What it shows, as the kit decides it from the chat and what is on its way to it;
+    /// kept by those facts, so a redraw crosses into the kit only for a new combination.
+    private func look(unread: Int) -> RowLook {
+        var facts = RowLook.Facts(topic)
+        facts.away = model.unreachableWorker(topic) != nil
+        facts.unread = unread
+        facts.deleting = model.deletingAgents.contains(topic.id)
+        facts.stopping = facts.stopping || model.stopping.contains(topic.id) || model.forceStopping.contains(topic.id)
+        facts.restarting = model.restarting.contains(topic.id)
+        facts.renaming = model.renaming.contains(topic.id)
+        facts.muting = model.muting.contains(topic.id)
+        facts.keeping = model.keeping.contains(topic.id)
+        return RowLook.of(facts)
+    }
 
     var body: some View {
         // Its chat's feed: the row redraws when its chat changes, not when any does.
         let unread = model.feed(topic.id).homeUnread
+        let look = look(unread: unread)
         let shrunk = model.rowDrag?.shown == true
         HStack(alignment: .center, spacing: shrunk ? 8 : 12) {
             AgentMark(
-                topic: topic, state: shrunk ? nil : state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
+                topic: topic, state: shrunk ? nil : look.state, symbol: icon.map { $0.replacingOccurrences(of: ".fill", with: "") },
                 size: Self.mark(nested: nested, shrunk: shrunk),
-                dimmed: topic.sandbox?.dimmed == true || !topic.access.reachable || away != nil,
+                dimmed: look.dimmed,
                 bare: false,
                 badges: shrunk ? nil : AvatarBadges(provider: provider, muted: topic.muted))
-            if unread > 0 && !shrunk { UnreadDot(muted: topic.muted) }
+            if look.unread && !shrunk { UnreadDot(muted: topic.muted) }
             Text(title)
-                .font(shrunk ? Quiet.Fonts.rowSecondary : unread > 0 ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
-                .foregroundStyle(unread > 0 ? Quiet.ink : Quiet.muted)
+                .font(shrunk ? Quiet.Fonts.rowSecondary : look.unread ? Quiet.Fonts.rowTitleUnread : Quiet.Fonts.rowTitle)
+                .foregroundStyle(look.unread ? Quiet.ink : Quiet.muted)
                 .lineLimit(1)
                 .truncationMode(.tail)
             if !shrunk {
-                busy
+                busy(look.mark)
                 Spacer(minLength: 4)
-                UnreadCount(count: unread, muted: topic.muted)
+                UnreadCount(count: look.count, muted: topic.muted)
                 HostIcon(topic: topic)
             } else {
                 Spacer(minLength: 0)
@@ -2268,7 +2278,7 @@ struct TopicRow: View, Equatable {
         .frame(minHeight: shrunk ? 0 : 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityValue("\(state.label)\(topic.muted ? ", muted" : "")\(unread > 0 ? ", \(unread) unread" : "")")
+        .accessibilityValue(look.spoken)
     }
 
     /// Its harness, for its avatar's chip.
@@ -2280,21 +2290,20 @@ struct TopicRow: View, Equatable {
     /// After the title: a small spinner while its agent starts or the owner's change is on its way,
     /// a red warning once its start failed.
     @ViewBuilder
-    private var busy: some View {
-        if topic.starting {
+    private func busy(_ mark: RowLook.Mark?) -> some View {
+        switch mark {
+        case .start:
             RowStartMark(topic: topic)
-        } else if let failed = topic.declared?.failed {
+        case .failed(let label):
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Quiet.alarm)
-                .accessibilityLabel("Failed to start: \(failed)")
-        } else if let busy = model.restarting.contains(topic.id) ? "Restarting"
-            : model.renaming.contains(topic.id) ? "Renaming"
-            : model.muting.contains(topic.id) ? "Muting"
-            : model.keeping.contains(topic.id) ? (topic.kept ? "No longer keeping" : "Keeping") : nil
-        {
+                .accessibilityLabel(label)
+        case .busy(let label):
             Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                .accessibilityLabel(busy)
+                .accessibilityLabel(label)
+        case nil:
+            EmptyView()
         }
     }
 }
@@ -2344,32 +2353,23 @@ extension FoldedTeams {
 /// A manager's team in a list, folded or not: what the row's control shows
 /// and what it does.
 struct TeamFold {
-    var count: Int
     var folded: Bool
-    /// What folding keeps out of the list, nil while unfolded.
-    var hidden: HiddenTeam?
-    /// Each member's state, in the team's order, at any depth.
-    var states: [AgentState]
+    /// What the strip says and counts, as the kit words it.
+    var words: TeamFoldWords
     var toggle: () -> Void
 
     /// Nil for a chat with no members shown beneath it.
     init?(row: TreeRow, folded: Bool, toggle: @escaping () -> Void) {
         guard !row.members.isEmpty else { return nil }
-        count = row.members.count
         self.folded = folded
-        hidden = row.hidden(folded: folded, searching: false)
-        states = row.members.map(\.state)
+        words = TeamFoldWords.of(row.members.map(\.state), folded: folded)
         self.toggle = toggle
     }
 
-    var actionName: String { folded ? "Expand team" : "Collapse team" }
+    var actionName: String { words.action }
 
     /// How many members it has, and when folded, which of them need the owner.
-    var summary: String {
-        let members = count == 1 ? "1 member" : "\(count) members"
-        guard let hidden else { return members }
-        return hidden.waiting > 0 ? "\(members) hidden, \(hidden.waiting) need\(hidden.waiting == 1 ? "s" : "") you" : "\(members) hidden"
-    }
+    var summary: String { words.summary }
 }
 
 /// A manager's team control: a thin strip directly under its row, across its title. A tap
@@ -2382,7 +2382,7 @@ struct TeamStrip: View {
         Button(action: team.toggle) {
             HStack(spacing: 8) {
                 Capsule().fill(Quiet.rule2).frame(height: 3)
-                if team.folded { GlyphCounts(counts: StateCount.of(team.states)) }
+                if team.folded { GlyphCounts(counts: team.words.counts.map { StateCount(state: $0.state, count: $0.count) }) }
             }
             .frame(maxWidth: .infinity, minHeight: 18)
             .contentShape(Rectangle())

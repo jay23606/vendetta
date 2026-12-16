@@ -265,9 +265,10 @@ struct StateCount: Hashable {
     var state: AgentState
     var count: Int
 
-    /// How many of `states` are in each state, in the states' order, none for a state none is in.
+    /// How many of `states` are in each state, in the kit's order (what needs the owner first),
+    /// none for a state none is in.
     static func of(_ states: [AgentState]) -> [StateCount] {
-        AgentState.allCases.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
+        AgentState.counted.map { state in StateCount(state: state, count: states.filter { $0 == state }.count) }
             .filter { $0.count > 0 }
     }
 }
@@ -569,16 +570,16 @@ struct UnreadDot: View {
     }
 }
 
-/// How many are unread, only when more than one: a small filled count in
-/// ink mono, so it reads as unread messages rather than a total.
+/// How many are unread, as the kit words it (only from two): a small filled
+/// count in ink mono, so it reads as unread messages rather than a total.
 struct UnreadCount: View {
-    var count: Int
+    var count: String?
     /// A muted chat's messages wait unannounced: grey figures.
     var muted = false
 
     var body: some View {
-        if count > 1 {
-            Text(count > 99 ? "99+" : "\(count)")
+        if let count {
+            Text(count)
                 .font(Quiet.Fonts.count)
                 .monospacedDigit()
                 .foregroundStyle(muted ? Quiet.muted : Quiet.ink)

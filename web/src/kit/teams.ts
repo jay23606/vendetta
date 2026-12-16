@@ -73,7 +73,7 @@ export function count(n: number, noun: string): string {
 
 /** A manager's team as its row shows it: how many are listed beneath it, each member's state in team order, and what folding hides. */
 export interface TeamFold {
-  /** Chats listed beneath the manager, at any depth: what folding hides. */
+  /** Chats listed beneath the manager, at any depth, each once: what folding hides. */
   members: number;
   /** Each member's state, in the team's listed order. */
   states: AgentState[];
@@ -100,7 +100,8 @@ export function foldTeams(rows: TreeRow[], folded: readonly string[]): { rows: T
     shown.push(lead);
     let end = index + 1;
     while (end < rows.length && rows[end].depth > lead.depth) end++;
-    const members = rows.slice(index + 1, end);
+    // Each member once, though listed beneath two of its managers.
+    const members = [...new Map(rows.slice(index + 1, end).map((m) => [m.topic.id, m])).values()];
     if (!members.length) return;
     const fold = folded.includes(lead.topic.id);
     const states = members.map((m) => m.topic.state);

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import { agentState, idleLike, needsAttention, stateLabel, takesInput } from "./models";
-import { countsLabel } from "./projects";
 import { limitResets } from "./support";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
@@ -32,7 +31,4 @@ describe("a chat at its usage limit", () => {
     expect(limitResets(undefined, now)).toBeUndefined();
   });
 
-  test("a project counts it after work and before ready", () => {
-    expect(countsLabel({ counts: { running: 1, limited: 2, idle: 1 }, exited: 1 }, stateLabel)).toBe("1 running, 2 usage limit, 1 ready, 1 exited");
-  });
 });

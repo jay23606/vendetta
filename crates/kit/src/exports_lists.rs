@@ -1,5 +1,5 @@
 //! The lists' exports both apps call alike (`exports.rs`'s pattern): project
-//! and manager colours, and the accent taken from them.
+//! and manager colours, the accent taken from them, and the order states count in.
 use crate::colors::{self, Rgb};
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -34,4 +34,14 @@ pub fn accent_foreground_rgb(rgb: u32) -> u32 {
 #[cfg_attr(feature = "ffi", uniffi::export)]
 pub fn manager_color(chat: &str, project: Option<u32>) -> u32 {
     colors::manager_color(chat, project)
+}
+
+/// The order states are counted in, by wire name: what needs the owner first, exited last.
+#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = countedStates))]
+#[cfg_attr(feature = "ffi", uniffi::export)]
+pub fn counted_states() -> Vec<String> {
+    crate::chat_row::COUNTED
+        .iter()
+        .map(|s| s.name().to_string())
+        .collect()
 }

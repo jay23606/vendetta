@@ -60,6 +60,45 @@ final class ProjectSummaryTests: XCTestCase {
         XCTAssertEqual(shop.exited, 0)
     }
 
+    /// Replays fixtures/kit/chat_row.json's rows through `RowLook`, as the web does.
+    func testRowLooksAreTheKits() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/chat_row.json").standardized
+        let fixture = try JSON.parse(String(contentsOf: url, encoding: .utf8))
+        for row in fixture["rows"].array ?? [] {
+            let f = row["facts"], busy = f["busy"], want = row["look"], name = row["name"].string ?? ""
+            var facts = RowLook.Facts(state: f["state"].string.flatMap(AgentState.init(rawValue:)) ?? .unknown)
+            facts.away = f["away"].bool ?? false
+            facts.sandboxDown = f["sandbox_down"].bool ?? false
+            facts.unlinked = f["unlinked"].bool ?? false
+            facts.muted = f["muted"].bool ?? false
+            facts.kept = f["kept"].bool ?? false
+            facts.unread = f["unread"].int ?? 0
+            facts.starting = f["starting"].bool ?? false
+            facts.failed = f["failed"].string
+            facts.deleting = busy["deleting"].bool ?? false
+            facts.stopping = busy["stopping"].bool ?? false
+            facts.restarting = busy["restarting"].bool ?? false
+            facts.renaming = busy["renaming"].bool ?? false
+            facts.muting = busy["muting"].bool ?? false
+            facts.keeping = busy["keeping"].bool ?? false
+            let look = RowLook.of(facts)
+            XCTAssertEqual(look.state.rawValue, want["state"].string, name)
+            XCTAssertEqual(look.dimmed, want["dimmed"].bool, name)
+            XCTAssertEqual(look.unread, want["unread"].bool, name)
+            XCTAssertEqual(look.count, want["count"].string, name)
+            XCTAssertEqual(look.spoken, want["spoken"].string, name)
+            let mark: RowLook.Mark? =
+                switch want["mark"]["kind"].string {
+                case "start": .start
+                case "failed": .failed(want["mark"]["label"].string ?? "")
+                case "busy": .busy(want["mark"]["label"].string ?? "")
+                default: nil
+                }
+            XCTAssertEqual(look.mark, mark, name)
+        }
+    }
+
     /// A project with only exited conversations lists with no live counts.
     func testAProjectOfOnlyExitedConversationsLists() {
         let list = ProjectSummary.list(tree: tree(), history: [])

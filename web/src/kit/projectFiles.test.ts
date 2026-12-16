@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import declaredFixture from "../../../fixtures/kit/declared.json";
 import { setKnownHarnesses } from "./harnesses";
 import { startable } from "./models";
 import { type ProjectFile, agentLine, agentSetup, canTrust, changedRefusal, declaredTree, fileNeedsOwner, placeDeclared, fileStateLine, filesOf, parseProjectFiles, pendingLine, reasonText, scheduleLine, scheduleTarget, scheduleWhen } from "./projectFiles";
@@ -54,17 +55,6 @@ describe("project files", () => {
     ]);
     expect(pendingLine(api.pending[0], api.agents)).toBe("Agent docs: omp · in Lead's team");
     expect(pendingLine({ kind: "schedule", id: "deps", schedule: api.schedules[1] })).toBe(scheduleLine(api.schedules[1]));
-  });
-
-  it("nests declared agents beneath their declared managers at any depth, and never loses one in a loop", () => {
-    const rows = declaredTree(files[0].agents);
-    expect(rows.map((r) => `${r.depth}${r.agent.id}`)).toEqual(["0lead", "1docs", "1qa", "2tests", "0solo"]);
-    const loop = declaredTree([
-      { id: "a", state: "running", manager: "b", provider: "claude" },
-      { id: "b", state: "running", manager: "a", provider: "claude" },
-      { id: "c", state: "running", manager: "gone", provider: "claude" },
-    ]);
-    expect(loop.map((r) => `${r.depth}${r.agent.id}`)).toEqual(["0a", "0b", "0c"]);
   });
 
   it("offers Trust only for an untrusted folder whose file checks", () => {
@@ -148,24 +138,26 @@ describe("a file's section", () => {
   });
 });
 
-describe("declared agents among the project's agents, as iOS places them", () => {
-  const agent = (id: string, more: Partial<ProjectFile["agents"][number]> = {}) => ({ id, provider: "claude", state: "paused", ...more }) as ProjectFile["agents"][number];
-  const file = (agents: ProjectFile["agents"]): ProjectFile => ({ project: "shop", folder: "/p/shop", state: "trusted", trusted: true, hash: "h", agents, schedules: [], pending: [] }) as unknown as ProjectFile;
-  const row = (id: string, depth = 0, declared?: string) => ({ topic: { id, ...(declared ? { declared: { folder: "/p/shop", id: declared } } : {}) }, depth });
-  const shape = (placed: ReturnType<typeof placeDeclared>) => placed.map((p) => (p.kind === "chat" ? `${p.row.topic.id}@${p.row.depth}` : `+${p.agent.id}@${p.depth}`));
-
-  it("adds those no chat shows, beneath their manager's chat after its team, or at the end", () => {
-    const rows = [row("t-lead", 0, "lead"), row("t-a", 1), row("t-other", 0)];
-    const f = file([agent("lead", { manages: true }), agent("helper", { manager: "lead" }), agent("sub", { manager: "helper" }), agent("loner")]);
-    expect(shape(placeDeclared(rows, [f]))).toEqual(["t-lead@0", "t-a@1", "+helper@1", "+sub@2", "t-other@0", "+loner@0"]);
-  });
-  it("counts a chat history names by its conversation as showing it, and leaves superseded agents out", () => {
-    const rows = [row("t-x", 0)];
-    const f = file([agent("x", { conversation_key: "ck-x" }), agent("old", { state: "superseded" })]);
-    expect(shape(placeDeclared(rows, [f], new Map([["ck-x", "t-x"]])))).toEqual(["t-x@0"]);
-    // A chat among the project's exited ones shows its agent too.
-    expect(shape(placeDeclared([], [file([agent("y")])], new Map(), [{ id: "t-y", declared: { folder: "/p/shop", id: "y" } }]))).toEqual([]);
-  });
+// Replays fixtures/kit/declared.json, which the kit's own tests and iOS read too.
+describe("declared agents among the project's agents", () => {
+  type Chat = { id: string; folder?: string; declared?: string; depth?: number };
+  type Agent = { id: string; manager?: string; conversation_key?: string; superseded?: boolean; manages?: boolean };
+  const topic = (c: Chat) => ({ id: c.id, ...(c.folder && c.declared ? { declared: { folder: c.folder, id: c.declared } } : {}) });
+  const files = (fs: { folder: string; agents: Agent[] }[]) =>
+    fs.map((f) => ({ project: "p", folder: f.folder, state: "trusted", trusted: true, hash: "", schedules: [], pending: [], agents: f.agents.map((a) => ({ provider: "claude", ...a, state: a.superseded ? "superseded" : "paused" })) }) as unknown as ProjectFile);
+  for (const t of declaredFixture.trees as { name: string; agents: Agent[]; rows: string[] }[]) {
+    it(t.name, () => {
+      expect(declaredTree(files([{ folder: "/", agents: t.agents }])[0].agents).map((r) => `${r.agent.id}@${r.depth}`)).toEqual(t.rows);
+    });
+  }
+  for (const c of declaredFixture.cases as { name: string; rows?: Chat[]; files: { folder: string; agents: Agent[] }[]; keys?: Record<string, string>; elsewhere?: Chat[]; placed: string[] }[]) {
+    it(c.name, () => {
+      const rows = (c.rows ?? []).map((r) => ({ topic: topic(r), depth: r.depth ?? 0 }));
+      const placed = placeDeclared(rows, files(c.files), new Map(Object.entries(c.keys ?? {})), (c.elsewhere ?? []).map(topic));
+      // Web draws no manager marks: compare each row and its depth.
+      expect(placed.map((p) => (p.kind === "chat" ? `${p.row.topic.id}@${p.row.depth}` : `+${p.agent.id}@${p.depth}`))).toEqual(c.placed.map((s) => s.replace(/[<!].*$/, "")));
+    });
+  }
 });
 
 describe("schedule targets", () => {

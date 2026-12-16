@@ -186,16 +186,6 @@ public struct FoldedTeams: Equatable, Sendable {
     }
 }
 
-/// What a folded team keeps out of the list: how many members, and whether
-/// any of them needs the owner, so nothing urgent disappears with them.
-public struct HiddenTeam: Equatable, Sendable {
-    public var count: Int
-    /// Hidden members with a question or an approval waiting.
-    public var waiting: Int
-    /// The most urgent of their states: an approval before a question.
-    public var attention: AgentState?
-}
-
 /// One chat as a list draws it: how deep beneath a top-level chat it is,
 /// and its row, whose team control folds what is beneath it.
 public struct TeamLine: Equatable, Sendable, Identifiable {
@@ -219,14 +209,5 @@ extension TreeRow {
         let open = searching || !folded.contains(id)
         return [TeamLine(row: self, depth: depth, ancestors: ancestors)]
             + (open ? team.flatMap { $0.lines(folded: folded, searching: searching, depth: depth + 1, ancestors: ancestors + [id]) } : [])
-    }
-
-    /// What folding keeps out of the list, or nil when it hides nothing:
-    /// everyone beneath, at any depth.
-    public func hidden(folded: Bool, searching: Bool) -> HiddenTeam? {
-        guard folded, !searching, !team.isEmpty else { return nil }
-        let waiting = members.map(\.state).filter(\.needsAttention)
-        return HiddenTeam(
-            count: members.count, waiting: waiting.count, attention: waiting.min { ChatState.priority($0) < ChatState.priority($1) })
     }
 }

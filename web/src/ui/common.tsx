@@ -8,7 +8,7 @@ import { belowButton } from "../kit/press";
 import { reasonText } from "../kit/projectFiles";
 import { deletesIn, initials, limitResets, staleFor } from "../kit/support";
 import { memberNames, memberSpoken, memberTags, teamSize } from "../kit/teams";
-import { COUNTED_STATES } from "../kit/projects";
+import { COUNTED_ORDER } from "../kit/rowLook";
 import { testMs } from "../model/words";
 import { PROJECT_COLOR_NAMES, colorsByProject, managerColor, projectColor } from "../kit/colors";
 import { providerName } from "../kit/usage";
@@ -447,11 +447,12 @@ export function LimitedWords({ resetsMs }: { resetsMs?: number }) {
 }
 
 /** Unread messages; a muted chat's own count is drawn quiet, and never joins a total. */
-export function UnreadBadge({ count, muted = false }: { count: number; muted?: boolean }) {
+/** `text` is the count as the kit words a row's (`rowLook`). */
+export function UnreadBadge({ count, muted = false, text }: { count: number; muted?: boolean; text?: string }) {
   if (!count) return null;
   return (
     <span className={cx("badge", muted && "is-muted")} data-count={count} aria-label={`${count} unread${muted ? ", muted" : ""}`}>
-      {count > 99 ? "99+" : count}
+      {text ?? (count > 99 ? "99+" : count)}
     </span>
   );
 }
@@ -1010,8 +1011,7 @@ export interface StateCount {
 export function teamStateCounts(states: readonly AgentState[]): StateCount[] {
   const byState = new Map<AgentState, number>();
   for (const state of states) byState.set(state, (byState.get(state) ?? 0) + 1);
-  return [...COUNTED_STATES, "exited" as const]
-    .filter((state) => byState.has(state))
+  return COUNTED_ORDER.filter((state) => byState.has(state))
     .map((state) => ({ state, count: byState.get(state)! }));
 }
 

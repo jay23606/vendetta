@@ -1,0 +1,131 @@
+{
+  "note": "Declared agents among a project's chats (crates/kit/src/declared.rs). `trees` give a file's agents in tree order as id@depth. In `placed`, a chat is id@depth; a declared agent no chat shows is +id@depth, then <manager (its manager's chat, or its manager's own declared row) and ! when it leads a team.",
+  "trees": [
+    {
+      "name": "beneath declared managers at any depth, in the file's order",
+      "agents": [
+        { "id": "lead", "manages": true },
+        { "id": "docs", "manager": "lead" },
+        { "id": "qa", "manager": "lead", "manages": true },
+        { "id": "tests", "manager": "qa" },
+        { "id": "solo" }
+      ],
+      "rows": ["lead@0", "docs@1", "qa@1", "tests@2", "solo@0"]
+    },
+    {
+      "name": "a loop and an undeclared manager list at the top, never lost",
+      "agents": [
+        { "id": "a", "manager": "b" },
+        { "id": "b", "manager": "a" },
+        { "id": "c", "manager": "gone" }
+      ],
+      "rows": ["a@0", "b@0", "c@0"]
+    },
+    {
+      "name": "a member of a loop's member is at the top with it",
+      "agents": [
+        { "id": "a", "manager": "b" },
+        { "id": "b", "manager": "a" },
+        { "id": "m", "manager": "a" }
+      ],
+      "rows": ["a@0", "b@0", "m@0"]
+    }
+  ],
+  "cases": [
+    {
+      "name": "beneath its manager's chat after that chat's team, or at the end",
+      "rows": [
+        { "id": "t-lead", "folder": "/p/shop", "declared": "lead", "depth": 0 },
+        { "id": "t-a", "depth": 1 },
+        { "id": "t-other", "depth": 0 }
+      ],
+      "files": [
+        {
+          "folder": "/p/shop",
+          "agents": [
+            { "id": "lead", "manages": true },
+            { "id": "helper", "manager": "lead" },
+            { "id": "sub", "manager": "helper" },
+            { "id": "loner" }
+          ]
+        }
+      ],
+      "placed": ["t-lead@0", "t-a@1", "+helper@1<t-lead!", "+sub@2<helper", "t-other@0", "+loner@0"]
+    },
+    {
+      "name": "a chat history names by its conversation shows its agent; superseded agents get no row",
+      "rows": [{ "id": "t-x", "depth": 0 }],
+      "files": [{ "folder": "/p/shop", "agents": [{ "id": "x", "conversation_key": "ck-x" }, { "id": "old", "superseded": true }] }],
+      "keys": { "ck-x": "t-x" },
+      "placed": ["t-x@0"]
+    },
+    {
+      "name": "a chat among the project's exited ones shows its agent too",
+      "files": [{ "folder": "/p/shop", "agents": [{ "id": "y" }] }],
+      "elsewhere": [{ "id": "t-y", "folder": "/p/shop", "declared": "y" }],
+      "placed": []
+    },
+    {
+      "name": "a key naming a chat that is not the project's shows nothing",
+      "files": [{ "folder": "/p/shop", "agents": [{ "id": "y", "conversation_key": "ck-y" }] }],
+      "keys": { "ck-y": "t-far" },
+      "placed": ["+y@0"]
+    },
+    {
+      "name": "a declaration in another folder is another agent",
+      "rows": [{ "id": "t-y", "folder": "/p/blog", "declared": "y", "depth": 0 }],
+      "files": [{ "folder": "/p/shop", "agents": [{ "id": "y" }] }],
+      "placed": ["t-y@0", "+y@0"]
+    },
+    {
+      "name": "the lead's chat found by its key takes its team: API with docs beneath, then web",
+      "rows": [
+        { "id": "t-lead", "depth": 0 },
+        { "id": "t-solo", "depth": 0 }
+      ],
+      "files": [
+        {
+          "folder": "/src/shop",
+          "agents": [
+            { "id": "lead", "conversation_key": "claude:1", "manages": true },
+            { "id": "api", "manager": "lead", "manages": true },
+            { "id": "web", "manager": "lead" },
+            { "id": "docs", "manager": "api" },
+            { "id": "old", "superseded": true }
+          ]
+        }
+      ],
+      "keys": { "claude:1": "t-lead" },
+      "placed": ["t-lead@0", "+api@1<t-lead!", "+docs@2<api", "+web@1<t-lead", "t-solo@0"]
+    },
+    {
+      "name": "a chat with the declaration stands for its agent; with no chat for the manager, its row heads its team at the end",
+      "rows": [{ "id": "t-api", "folder": "/src/shop", "declared": "api", "depth": 0 }],
+      "files": [
+        {
+          "folder": "/src/shop",
+          "agents": [
+            { "id": "lead", "conversation_key": "claude:1", "manages": true },
+            { "id": "api", "manager": "lead", "manages": true },
+            { "id": "web", "manager": "lead" },
+            { "id": "docs", "manager": "api" },
+            { "id": "old", "superseded": true }
+          ]
+        }
+      ],
+      "placed": ["t-api@0", "+docs@1<t-api", "+lead@0!", "+web@1<lead"]
+    },
+    {
+      "name": "managers in a loop, with no chat, are listed at the top",
+      "rows": [{ "id": "t-z", "depth": 0 }],
+      "files": [{ "folder": "/p", "agents": [{ "id": "a", "manager": "b" }, { "id": "b", "manager": "a" }] }],
+      "placed": ["t-z@0", "+a@0<b!", "+b@0<a!"]
+    },
+    {
+      "name": "a team deeper than the cap lists at the deepest level",
+      "rows": [{ "id": "t-0", "folder": "/p", "declared": "a0", "depth": 7 }],
+      "files": [{ "folder": "/p", "agents": [{ "id": "a0" }, { "id": "a1", "manager": "a0" }, { "id": "a2", "manager": "a1" }] }],
+      "placed": ["t-0@7", "+a1@8<t-0!", "+a2@8<a1"]
+    }
+  ]
+}

@@ -4,12 +4,12 @@ import { navIcon, runContribution, useSlot } from "./plugin/slots";
 import { AudioLines, Headset, MailOpen, CalendarClock, Layers, CalendarDays, ChevronDown, Clock, Folder, ListChecks, MessagesSquare, MoreHorizontal, Pin, PinOff, Plus, Search, Settings, SquareCheck, SquarePen, Trash2, UserRoundMinus, UserRoundPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
-import { type AgentState, needsAttention, stateLabel } from "../kit/models";
+import { type AgentState, needsAttention } from "../kit/models";
 import type { BindingId } from "../kit/keymap";
 import type { UiStatus } from "../kit/ui";
 import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
-import { type FileNeed, type ProjectSummary, COUNTED_STATES, countsLabel, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
+import { type FileNeed, type ProjectSummary, COUNTED_STATES, fileNeedSpoken, fileNeedTag, homeTree, projectSummaries } from "../kit/projects";
 import { countIn, overdue } from "../kit/tasks";
 import { between, foldTeams, inTeams } from "../kit/teams";
 import { relative } from "../kit/time";
@@ -81,7 +81,7 @@ function StateCounts({ summary, className, fit = false }: { summary?: ProjectSum
     return () => observer.disconnect();
   }, [fit, key]);
   if (!summary) return null;
-  const label = countsLabel(summary, stateLabel);
+  const label = summary.spoken;
   const keep = COUNT_TIERS[fit ? tier : 0];
   return (
     <span ref={ref} className={cx("state-counts", fit && "is-fitted", className)} role="img" aria-label={label} title={label}>

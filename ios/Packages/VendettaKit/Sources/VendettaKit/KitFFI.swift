@@ -5133,6 +5133,79 @@ public func FfiConverterTypeKitConstants_lower(_ value: KitConstants) -> RustBuf
 
 
 /**
+ * A conversation key and the chat that holds it.
+ */
+public struct KitConversation {
+    public var key: String
+    public var topic: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String, topic: String) {
+        self.key = key
+        self.topic = topic
+    }
+}
+
+#if compiler(>=6)
+extension KitConversation: Sendable {}
+#endif
+
+
+extension KitConversation: Equatable, Hashable {
+    public static func ==(lhs: KitConversation, rhs: KitConversation) -> Bool {
+        if lhs.key != rhs.key {
+            return false
+        }
+        if lhs.topic != rhs.topic {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(key)
+        hasher.combine(topic)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitConversation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitConversation {
+        return
+            try KitConversation(
+                key: FfiConverterString.read(from: &buf), 
+                topic: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitConversation, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.topic, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitConversation_lift(_ buf: RustBuffer) throws -> KitConversation {
+    return try FfiConverterTypeKitConversation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitConversation_lower(_ value: KitConversation) -> RustBuffer {
+    return FfiConverterTypeKitConversation.lower(value)
+}
+
+
+/**
  * One timed line of a track, numbered by its place in the file from 1.
  */
 public struct KitCue {
@@ -5294,6 +5367,259 @@ public func FfiConverterTypeKitCueChange_lower(_ value: KitCueChange) -> RustBuf
 }
 
 
+public struct KitDeclaredAgent {
+    public var id: String
+    public var manager: String?
+    public var conversationKey: String?
+    public var superseded: Bool
+    public var manages: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, manager: String?, conversationKey: String?, superseded: Bool, manages: Bool) {
+        self.id = id
+        self.manager = manager
+        self.conversationKey = conversationKey
+        self.superseded = superseded
+        self.manages = manages
+    }
+}
+
+#if compiler(>=6)
+extension KitDeclaredAgent: Sendable {}
+#endif
+
+
+extension KitDeclaredAgent: Equatable, Hashable {
+    public static func ==(lhs: KitDeclaredAgent, rhs: KitDeclaredAgent) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.manager != rhs.manager {
+            return false
+        }
+        if lhs.conversationKey != rhs.conversationKey {
+            return false
+        }
+        if lhs.superseded != rhs.superseded {
+            return false
+        }
+        if lhs.manages != rhs.manages {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(manager)
+        hasher.combine(conversationKey)
+        hasher.combine(superseded)
+        hasher.combine(manages)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitDeclaredAgent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitDeclaredAgent {
+        return
+            try KitDeclaredAgent(
+                id: FfiConverterString.read(from: &buf), 
+                manager: FfiConverterOptionString.read(from: &buf), 
+                conversationKey: FfiConverterOptionString.read(from: &buf), 
+                superseded: FfiConverterBool.read(from: &buf), 
+                manages: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitDeclaredAgent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.manager, into: &buf)
+        FfiConverterOptionString.write(value.conversationKey, into: &buf)
+        FfiConverterBool.write(value.superseded, into: &buf)
+        FfiConverterBool.write(value.manages, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitDeclaredAgent_lift(_ buf: RustBuffer) throws -> KitDeclaredAgent {
+    return try FfiConverterTypeKitDeclaredAgent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitDeclaredAgent_lower(_ value: KitDeclaredAgent) -> RustBuffer {
+    return FfiConverterTypeKitDeclaredAgent.lower(value)
+}
+
+
+/**
+ * A chat of a project, with the declaration it carries, at its depth.
+ */
+public struct KitDeclaredChat {
+    public var id: String
+    public var folder: String?
+    public var declared: String?
+    public var depth: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, folder: String?, declared: String?, depth: UInt32) {
+        self.id = id
+        self.folder = folder
+        self.declared = declared
+        self.depth = depth
+    }
+}
+
+#if compiler(>=6)
+extension KitDeclaredChat: Sendable {}
+#endif
+
+
+extension KitDeclaredChat: Equatable, Hashable {
+    public static func ==(lhs: KitDeclaredChat, rhs: KitDeclaredChat) -> Bool {
+        if lhs.id != rhs.id {
+            return false
+        }
+        if lhs.folder != rhs.folder {
+            return false
+        }
+        if lhs.declared != rhs.declared {
+            return false
+        }
+        if lhs.depth != rhs.depth {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(folder)
+        hasher.combine(declared)
+        hasher.combine(depth)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitDeclaredChat: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitDeclaredChat {
+        return
+            try KitDeclaredChat(
+                id: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                declared: FfiConverterOptionString.read(from: &buf), 
+                depth: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitDeclaredChat, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterOptionString.write(value.declared, into: &buf)
+        FfiConverterUInt32.write(value.depth, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitDeclaredChat_lift(_ buf: RustBuffer) throws -> KitDeclaredChat {
+    return try FfiConverterTypeKitDeclaredChat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitDeclaredChat_lower(_ value: KitDeclaredChat) -> RustBuffer {
+    return FfiConverterTypeKitDeclaredChat.lower(value)
+}
+
+
+public struct KitDeclaredFile {
+    public var folder: String
+    public var agents: [KitDeclaredAgent]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(folder: String, agents: [KitDeclaredAgent]) {
+        self.folder = folder
+        self.agents = agents
+    }
+}
+
+#if compiler(>=6)
+extension KitDeclaredFile: Sendable {}
+#endif
+
+
+extension KitDeclaredFile: Equatable, Hashable {
+    public static func ==(lhs: KitDeclaredFile, rhs: KitDeclaredFile) -> Bool {
+        if lhs.folder != rhs.folder {
+            return false
+        }
+        if lhs.agents != rhs.agents {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(folder)
+        hasher.combine(agents)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitDeclaredFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitDeclaredFile {
+        return
+            try KitDeclaredFile(
+                folder: FfiConverterString.read(from: &buf), 
+                agents: FfiConverterSequenceTypeKitDeclaredAgent.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitDeclaredFile, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.folder, into: &buf)
+        FfiConverterSequenceTypeKitDeclaredAgent.write(value.agents, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitDeclaredFile_lift(_ buf: RustBuffer) throws -> KitDeclaredFile {
+    return try FfiConverterTypeKitDeclaredFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitDeclaredFile_lower(_ value: KitDeclaredFile) -> RustBuffer {
+    return FfiConverterTypeKitDeclaredFile.lower(value)
+}
+
+
 /**
  * What a frame asks of the app: `pass` (the event at `index` of an `events`
  * batch, else the frame, carries no chat state: read it), `paired`,
@@ -5445,6 +5771,76 @@ public func FfiConverterTypeKitEffect_lift(_ buf: RustBuffer) throws -> KitEffec
 #endif
 public func FfiConverterTypeKitEffect_lower(_ value: KitEffect) -> RustBuffer {
     return FfiConverterTypeKitEffect.lower(value)
+}
+
+
+public struct KitEnded {
+    public var project: String
+    public var topic: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(project: String, topic: String?) {
+        self.project = project
+        self.topic = topic
+    }
+}
+
+#if compiler(>=6)
+extension KitEnded: Sendable {}
+#endif
+
+
+extension KitEnded: Equatable, Hashable {
+    public static func ==(lhs: KitEnded, rhs: KitEnded) -> Bool {
+        if lhs.project != rhs.project {
+            return false
+        }
+        if lhs.topic != rhs.topic {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(project)
+        hasher.combine(topic)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitEnded: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitEnded {
+        return
+            try KitEnded(
+                project: FfiConverterString.read(from: &buf), 
+                topic: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitEnded, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.project, into: &buf)
+        FfiConverterOptionString.write(value.topic, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitEnded_lift(_ buf: RustBuffer) throws -> KitEnded {
+    return try FfiConverterTypeKitEnded.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitEnded_lower(_ value: KitEnded) -> RustBuffer {
+    return FfiConverterTypeKitEnded.lower(value)
 }
 
 
@@ -7865,6 +8261,120 @@ public func FfiConverterTypeKitPinned_lower(_ value: KitPinned) -> RustBuffer {
 
 
 /**
+ * A row of a project's Agents: `chat` indexes the rows given; without it,
+ * `file` and `agent` name a declared agent no chat shows.
+ */
+public struct KitPlaced {
+    public var chat: UInt32?
+    public var file: UInt32
+    public var agent: UInt32
+    public var depth: UInt32
+    public var managerChat: String?
+    public var managerAgent: String?
+    public var manages: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(chat: UInt32?, file: UInt32, agent: UInt32, depth: UInt32, managerChat: String?, managerAgent: String?, manages: Bool) {
+        self.chat = chat
+        self.file = file
+        self.agent = agent
+        self.depth = depth
+        self.managerChat = managerChat
+        self.managerAgent = managerAgent
+        self.manages = manages
+    }
+}
+
+#if compiler(>=6)
+extension KitPlaced: Sendable {}
+#endif
+
+
+extension KitPlaced: Equatable, Hashable {
+    public static func ==(lhs: KitPlaced, rhs: KitPlaced) -> Bool {
+        if lhs.chat != rhs.chat {
+            return false
+        }
+        if lhs.file != rhs.file {
+            return false
+        }
+        if lhs.agent != rhs.agent {
+            return false
+        }
+        if lhs.depth != rhs.depth {
+            return false
+        }
+        if lhs.managerChat != rhs.managerChat {
+            return false
+        }
+        if lhs.managerAgent != rhs.managerAgent {
+            return false
+        }
+        if lhs.manages != rhs.manages {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(chat)
+        hasher.combine(file)
+        hasher.combine(agent)
+        hasher.combine(depth)
+        hasher.combine(managerChat)
+        hasher.combine(managerAgent)
+        hasher.combine(manages)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitPlaced: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitPlaced {
+        return
+            try KitPlaced(
+                chat: FfiConverterOptionUInt32.read(from: &buf), 
+                file: FfiConverterUInt32.read(from: &buf), 
+                agent: FfiConverterUInt32.read(from: &buf), 
+                depth: FfiConverterUInt32.read(from: &buf), 
+                managerChat: FfiConverterOptionString.read(from: &buf), 
+                managerAgent: FfiConverterOptionString.read(from: &buf), 
+                manages: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitPlaced, into buf: inout [UInt8]) {
+        FfiConverterOptionUInt32.write(value.chat, into: &buf)
+        FfiConverterUInt32.write(value.file, into: &buf)
+        FfiConverterUInt32.write(value.agent, into: &buf)
+        FfiConverterUInt32.write(value.depth, into: &buf)
+        FfiConverterOptionString.write(value.managerChat, into: &buf)
+        FfiConverterOptionString.write(value.managerAgent, into: &buf)
+        FfiConverterBool.write(value.manages, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitPlaced_lift(_ buf: RustBuffer) throws -> KitPlaced {
+    return try FfiConverterTypeKitPlaced.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitPlaced_lower(_ value: KitPlaced) -> RustBuffer {
+    return FfiConverterTypeKitPlaced.lower(value)
+}
+
+
+/**
  * What placement rules say of a harness on a place.
  */
 public struct KitPlacementVerdict {
@@ -9048,6 +9558,312 @@ public func FfiConverterTypeKitRow_lower(_ value: KitRow) -> RustBuffer {
 
 
 /**
+ * What a chat's row is drawn from (`chat_row::RowFacts`); states by their wire names.
+ */
+public struct KitRowFacts {
+    public var state: String
+    public var away: Bool
+    public var sandboxDown: Bool
+    public var unlinked: Bool
+    public var muted: Bool
+    public var kept: Bool
+    public var unread: UInt32
+    public var starting: Bool
+    public var failed: String?
+    public var deleting: Bool
+    public var stopping: Bool
+    public var restarting: Bool
+    public var renaming: Bool
+    public var muting: Bool
+    public var keeping: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(state: String, away: Bool, sandboxDown: Bool, unlinked: Bool, muted: Bool, kept: Bool, unread: UInt32, starting: Bool, failed: String?, deleting: Bool, stopping: Bool, restarting: Bool, renaming: Bool, muting: Bool, keeping: Bool) {
+        self.state = state
+        self.away = away
+        self.sandboxDown = sandboxDown
+        self.unlinked = unlinked
+        self.muted = muted
+        self.kept = kept
+        self.unread = unread
+        self.starting = starting
+        self.failed = failed
+        self.deleting = deleting
+        self.stopping = stopping
+        self.restarting = restarting
+        self.renaming = renaming
+        self.muting = muting
+        self.keeping = keeping
+    }
+}
+
+#if compiler(>=6)
+extension KitRowFacts: Sendable {}
+#endif
+
+
+extension KitRowFacts: Equatable, Hashable {
+    public static func ==(lhs: KitRowFacts, rhs: KitRowFacts) -> Bool {
+        if lhs.state != rhs.state {
+            return false
+        }
+        if lhs.away != rhs.away {
+            return false
+        }
+        if lhs.sandboxDown != rhs.sandboxDown {
+            return false
+        }
+        if lhs.unlinked != rhs.unlinked {
+            return false
+        }
+        if lhs.muted != rhs.muted {
+            return false
+        }
+        if lhs.kept != rhs.kept {
+            return false
+        }
+        if lhs.unread != rhs.unread {
+            return false
+        }
+        if lhs.starting != rhs.starting {
+            return false
+        }
+        if lhs.failed != rhs.failed {
+            return false
+        }
+        if lhs.deleting != rhs.deleting {
+            return false
+        }
+        if lhs.stopping != rhs.stopping {
+            return false
+        }
+        if lhs.restarting != rhs.restarting {
+            return false
+        }
+        if lhs.renaming != rhs.renaming {
+            return false
+        }
+        if lhs.muting != rhs.muting {
+            return false
+        }
+        if lhs.keeping != rhs.keeping {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(state)
+        hasher.combine(away)
+        hasher.combine(sandboxDown)
+        hasher.combine(unlinked)
+        hasher.combine(muted)
+        hasher.combine(kept)
+        hasher.combine(unread)
+        hasher.combine(starting)
+        hasher.combine(failed)
+        hasher.combine(deleting)
+        hasher.combine(stopping)
+        hasher.combine(restarting)
+        hasher.combine(renaming)
+        hasher.combine(muting)
+        hasher.combine(keeping)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitRowFacts: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitRowFacts {
+        return
+            try KitRowFacts(
+                state: FfiConverterString.read(from: &buf), 
+                away: FfiConverterBool.read(from: &buf), 
+                sandboxDown: FfiConverterBool.read(from: &buf), 
+                unlinked: FfiConverterBool.read(from: &buf), 
+                muted: FfiConverterBool.read(from: &buf), 
+                kept: FfiConverterBool.read(from: &buf), 
+                unread: FfiConverterUInt32.read(from: &buf), 
+                starting: FfiConverterBool.read(from: &buf), 
+                failed: FfiConverterOptionString.read(from: &buf), 
+                deleting: FfiConverterBool.read(from: &buf), 
+                stopping: FfiConverterBool.read(from: &buf), 
+                restarting: FfiConverterBool.read(from: &buf), 
+                renaming: FfiConverterBool.read(from: &buf), 
+                muting: FfiConverterBool.read(from: &buf), 
+                keeping: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitRowFacts, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterBool.write(value.away, into: &buf)
+        FfiConverterBool.write(value.sandboxDown, into: &buf)
+        FfiConverterBool.write(value.unlinked, into: &buf)
+        FfiConverterBool.write(value.muted, into: &buf)
+        FfiConverterBool.write(value.kept, into: &buf)
+        FfiConverterUInt32.write(value.unread, into: &buf)
+        FfiConverterBool.write(value.starting, into: &buf)
+        FfiConverterOptionString.write(value.failed, into: &buf)
+        FfiConverterBool.write(value.deleting, into: &buf)
+        FfiConverterBool.write(value.stopping, into: &buf)
+        FfiConverterBool.write(value.restarting, into: &buf)
+        FfiConverterBool.write(value.renaming, into: &buf)
+        FfiConverterBool.write(value.muting, into: &buf)
+        FfiConverterBool.write(value.keeping, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitRowFacts_lift(_ buf: RustBuffer) throws -> KitRowFacts {
+    return try FfiConverterTypeKitRowFacts.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitRowFacts_lower(_ value: KitRowFacts) -> RustBuffer {
+    return FfiConverterTypeKitRowFacts.lower(value)
+}
+
+
+/**
+ * `chat_row::RowLook`; `mark` is "start", "failed" or "busy", with its label.
+ */
+public struct KitRowLook {
+    public var state: String
+    public var tone: String
+    public var ring: Bool
+    public var dimmed: Bool
+    public var unread: Bool
+    public var count: String?
+    public var mark: String?
+    public var markLabel: String?
+    public var spoken: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(state: String, tone: String, ring: Bool, dimmed: Bool, unread: Bool, count: String?, mark: String?, markLabel: String?, spoken: String) {
+        self.state = state
+        self.tone = tone
+        self.ring = ring
+        self.dimmed = dimmed
+        self.unread = unread
+        self.count = count
+        self.mark = mark
+        self.markLabel = markLabel
+        self.spoken = spoken
+    }
+}
+
+#if compiler(>=6)
+extension KitRowLook: Sendable {}
+#endif
+
+
+extension KitRowLook: Equatable, Hashable {
+    public static func ==(lhs: KitRowLook, rhs: KitRowLook) -> Bool {
+        if lhs.state != rhs.state {
+            return false
+        }
+        if lhs.tone != rhs.tone {
+            return false
+        }
+        if lhs.ring != rhs.ring {
+            return false
+        }
+        if lhs.dimmed != rhs.dimmed {
+            return false
+        }
+        if lhs.unread != rhs.unread {
+            return false
+        }
+        if lhs.count != rhs.count {
+            return false
+        }
+        if lhs.mark != rhs.mark {
+            return false
+        }
+        if lhs.markLabel != rhs.markLabel {
+            return false
+        }
+        if lhs.spoken != rhs.spoken {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(state)
+        hasher.combine(tone)
+        hasher.combine(ring)
+        hasher.combine(dimmed)
+        hasher.combine(unread)
+        hasher.combine(count)
+        hasher.combine(mark)
+        hasher.combine(markLabel)
+        hasher.combine(spoken)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitRowLook: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitRowLook {
+        return
+            try KitRowLook(
+                state: FfiConverterString.read(from: &buf), 
+                tone: FfiConverterString.read(from: &buf), 
+                ring: FfiConverterBool.read(from: &buf), 
+                dimmed: FfiConverterBool.read(from: &buf), 
+                unread: FfiConverterBool.read(from: &buf), 
+                count: FfiConverterOptionString.read(from: &buf), 
+                mark: FfiConverterOptionString.read(from: &buf), 
+                markLabel: FfiConverterOptionString.read(from: &buf), 
+                spoken: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitRowLook, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterString.write(value.tone, into: &buf)
+        FfiConverterBool.write(value.ring, into: &buf)
+        FfiConverterBool.write(value.dimmed, into: &buf)
+        FfiConverterBool.write(value.unread, into: &buf)
+        FfiConverterOptionString.write(value.count, into: &buf)
+        FfiConverterOptionString.write(value.mark, into: &buf)
+        FfiConverterOptionString.write(value.markLabel, into: &buf)
+        FfiConverterString.write(value.spoken, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitRowLook_lift(_ buf: RustBuffer) throws -> KitRowLook {
+    return try FfiConverterTypeKitRowLook.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitRowLook_lower(_ value: KitRowLook) -> RustBuffer {
+    return FfiConverterTypeKitRowLook.lower(value)
+}
+
+
+/**
  * How the chat shows its messages, for `ChatEngine::rows`.
  */
 public struct KitRowsOptions {
@@ -9924,6 +10740,76 @@ public func FfiConverterTypeKitStartView_lower(_ value: KitStartView) -> RustBuf
 }
 
 
+public struct KitStateCount {
+    public var state: String
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(state: String, count: UInt32) {
+        self.state = state
+        self.count = count
+    }
+}
+
+#if compiler(>=6)
+extension KitStateCount: Sendable {}
+#endif
+
+
+extension KitStateCount: Equatable, Hashable {
+    public static func ==(lhs: KitStateCount, rhs: KitStateCount) -> Bool {
+        if lhs.state != rhs.state {
+            return false
+        }
+        if lhs.count != rhs.count {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(state)
+        hasher.combine(count)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitStateCount: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitStateCount {
+        return
+            try KitStateCount(
+                state: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitStateCount, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitStateCount_lift(_ buf: RustBuffer) throws -> KitStateCount {
+    return try FfiConverterTypeKitStateCount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitStateCount_lower(_ value: KitStateCount) -> RustBuffer {
+    return FfiConverterTypeKitStateCount.lower(value)
+}
+
+
 /**
  * What a chat's Stop control shows and does.
  */
@@ -10048,6 +10934,162 @@ public func FfiConverterTypeKitStopControl_lift(_ buf: RustBuffer) throws -> Kit
 #endif
 public func FfiConverterTypeKitStopControl_lower(_ value: KitStopControl) -> RustBuffer {
     return FfiConverterTypeKitStopControl.lower(value)
+}
+
+
+public struct KitSummary {
+    public var counts: [KitStateCount]
+    public var exited: UInt32
+    public var attention: String?
+    public var spoken: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(counts: [KitStateCount], exited: UInt32, attention: String?, spoken: String) {
+        self.counts = counts
+        self.exited = exited
+        self.attention = attention
+        self.spoken = spoken
+    }
+}
+
+#if compiler(>=6)
+extension KitSummary: Sendable {}
+#endif
+
+
+extension KitSummary: Equatable, Hashable {
+    public static func ==(lhs: KitSummary, rhs: KitSummary) -> Bool {
+        if lhs.counts != rhs.counts {
+            return false
+        }
+        if lhs.exited != rhs.exited {
+            return false
+        }
+        if lhs.attention != rhs.attention {
+            return false
+        }
+        if lhs.spoken != rhs.spoken {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(counts)
+        hasher.combine(exited)
+        hasher.combine(attention)
+        hasher.combine(spoken)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitSummary: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitSummary {
+        return
+            try KitSummary(
+                counts: FfiConverterSequenceTypeKitStateCount.read(from: &buf), 
+                exited: FfiConverterUInt32.read(from: &buf), 
+                attention: FfiConverterOptionString.read(from: &buf), 
+                spoken: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitSummary, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeKitStateCount.write(value.counts, into: &buf)
+        FfiConverterUInt32.write(value.exited, into: &buf)
+        FfiConverterOptionString.write(value.attention, into: &buf)
+        FfiConverterString.write(value.spoken, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitSummary_lift(_ buf: RustBuffer) throws -> KitSummary {
+    return try FfiConverterTypeKitSummary.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitSummary_lower(_ value: KitSummary) -> RustBuffer {
+    return FfiConverterTypeKitSummary.lower(value)
+}
+
+
+public struct KitSummarySection {
+    public var name: String
+    public var states: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, states: [String]) {
+        self.name = name
+        self.states = states
+    }
+}
+
+#if compiler(>=6)
+extension KitSummarySection: Sendable {}
+#endif
+
+
+extension KitSummarySection: Equatable, Hashable {
+    public static func ==(lhs: KitSummarySection, rhs: KitSummarySection) -> Bool {
+        if lhs.name != rhs.name {
+            return false
+        }
+        if lhs.states != rhs.states {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(states)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitSummarySection: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitSummarySection {
+        return
+            try KitSummarySection(
+                name: FfiConverterString.read(from: &buf), 
+                states: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitSummarySection, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterSequenceString.write(value.states, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitSummarySection_lift(_ buf: RustBuffer) throws -> KitSummarySection {
+    return try FfiConverterTypeKitSummarySection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitSummarySection_lower(_ value: KitSummarySection) -> RustBuffer {
+    return FfiConverterTypeKitSummarySection.lower(value)
 }
 
 
@@ -10227,6 +11269,92 @@ public func FfiConverterTypeKitTaskKey_lift(_ buf: RustBuffer) throws -> KitTask
 #endif
 public func FfiConverterTypeKitTaskKey_lower(_ value: KitTaskKey) -> RustBuffer {
     return FfiConverterTypeKitTaskKey.lower(value)
+}
+
+
+public struct KitTeamFold {
+    public var summary: String
+    public var action: String
+    public var counts: [KitStateCount]
+    public var waiting: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(summary: String, action: String, counts: [KitStateCount], waiting: UInt32) {
+        self.summary = summary
+        self.action = action
+        self.counts = counts
+        self.waiting = waiting
+    }
+}
+
+#if compiler(>=6)
+extension KitTeamFold: Sendable {}
+#endif
+
+
+extension KitTeamFold: Equatable, Hashable {
+    public static func ==(lhs: KitTeamFold, rhs: KitTeamFold) -> Bool {
+        if lhs.summary != rhs.summary {
+            return false
+        }
+        if lhs.action != rhs.action {
+            return false
+        }
+        if lhs.counts != rhs.counts {
+            return false
+        }
+        if lhs.waiting != rhs.waiting {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(summary)
+        hasher.combine(action)
+        hasher.combine(counts)
+        hasher.combine(waiting)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitTeamFold: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitTeamFold {
+        return
+            try KitTeamFold(
+                summary: FfiConverterString.read(from: &buf), 
+                action: FfiConverterString.read(from: &buf), 
+                counts: FfiConverterSequenceTypeKitStateCount.read(from: &buf), 
+                waiting: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitTeamFold, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.summary, into: &buf)
+        FfiConverterString.write(value.action, into: &buf)
+        FfiConverterSequenceTypeKitStateCount.write(value.counts, into: &buf)
+        FfiConverterUInt32.write(value.waiting, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitTeamFold_lift(_ buf: RustBuffer) throws -> KitTeamFold {
+    return try FfiConverterTypeKitTeamFold.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitTeamFold_lower(_ value: KitTeamFold) -> RustBuffer {
+    return FfiConverterTypeKitTeamFold.lower(value)
 }
 
 
@@ -15960,6 +17088,31 @@ fileprivate struct FfiConverterSequenceTypeKitCommand: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitConversation: FfiConverterRustBuffer {
+    typealias SwiftType = [KitConversation]
+
+    public static func write(_ value: [KitConversation], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitConversation.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitConversation] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitConversation]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitConversation.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitCue: FfiConverterRustBuffer {
     typealias SwiftType = [KitCue]
 
@@ -15985,6 +17138,81 @@ fileprivate struct FfiConverterSequenceTypeKitCue: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitDeclaredAgent: FfiConverterRustBuffer {
+    typealias SwiftType = [KitDeclaredAgent]
+
+    public static func write(_ value: [KitDeclaredAgent], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitDeclaredAgent.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitDeclaredAgent] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitDeclaredAgent]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitDeclaredAgent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitDeclaredChat: FfiConverterRustBuffer {
+    typealias SwiftType = [KitDeclaredChat]
+
+    public static func write(_ value: [KitDeclaredChat], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitDeclaredChat.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitDeclaredChat] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitDeclaredChat]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitDeclaredChat.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitDeclaredFile: FfiConverterRustBuffer {
+    typealias SwiftType = [KitDeclaredFile]
+
+    public static func write(_ value: [KitDeclaredFile], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitDeclaredFile.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitDeclaredFile] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitDeclaredFile]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitDeclaredFile.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitEffect: FfiConverterRustBuffer {
     typealias SwiftType = [KitEffect]
 
@@ -16002,6 +17230,31 @@ fileprivate struct FfiConverterSequenceTypeKitEffect: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitEffect.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitEnded: FfiConverterRustBuffer {
+    typealias SwiftType = [KitEnded]
+
+    public static func write(_ value: [KitEnded], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitEnded.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitEnded] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitEnded]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitEnded.read(from: &buf))
         }
         return seq
     }
@@ -16235,6 +17488,31 @@ fileprivate struct FfiConverterSequenceTypeKitPin: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitPlaced: FfiConverterRustBuffer {
+    typealias SwiftType = [KitPlaced]
+
+    public static func write(_ value: [KitPlaced], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitPlaced.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitPlaced] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitPlaced]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitPlaced.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitPoint: FfiConverterRustBuffer {
     typealias SwiftType = [KitPoint]
 
@@ -16410,6 +17688,56 @@ fileprivate struct FfiConverterSequenceTypeKitRow: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeKitRowFacts: FfiConverterRustBuffer {
+    typealias SwiftType = [KitRowFacts]
+
+    public static func write(_ value: [KitRowFacts], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitRowFacts.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitRowFacts] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitRowFacts]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitRowFacts.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitRowLook: FfiConverterRustBuffer {
+    typealias SwiftType = [KitRowLook]
+
+    public static func write(_ value: [KitRowLook], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitRowLook.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitRowLook] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitRowLook]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitRowLook.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeKitSearchHit: FfiConverterRustBuffer {
     typealias SwiftType = [KitSearchHit]
 
@@ -16477,6 +17805,81 @@ fileprivate struct FfiConverterSequenceTypeKitSlashCommand: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitSlashCommand.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitStateCount: FfiConverterRustBuffer {
+    typealias SwiftType = [KitStateCount]
+
+    public static func write(_ value: [KitStateCount], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitStateCount.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitStateCount] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitStateCount]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitStateCount.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitSummary: FfiConverterRustBuffer {
+    typealias SwiftType = [KitSummary]
+
+    public static func write(_ value: [KitSummary], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitSummary.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitSummary] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitSummary]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitSummarySection: FfiConverterRustBuffer {
+    typealias SwiftType = [KitSummarySection]
+
+    public static func write(_ value: [KitSummarySection], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitSummarySection.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitSummarySection] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitSummarySection]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitSummarySection.read(from: &buf))
         }
         return seq
     }
@@ -17201,6 +18604,15 @@ public func contextAccentRgb(index: UInt32, dark: Bool) -> UInt32  {
     uniffi_vendetta_kit_fn_func_context_accent_rgb(
         FfiConverterUInt32.lower(index),
         FfiConverterBool.lower(dark),$0
+    )
+})
+}
+/**
+ * The order states are counted in, by wire name: what needs the owner first, exited last.
+ */
+public func countedStates() -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_counted_states($0
     )
 })
 }
@@ -18283,6 +19695,21 @@ public func pinsWithProject(pins: KitPinned, project: String, pinned: Bool, befo
 })
 }
 /**
+ * `rows` in order with each declared agent no chat shows placed in its
+ * declared manager's team (`declared::place`); `keys` pairs conversation keys
+ * with their chats.
+ */
+public func placeDeclared(rows: [KitDeclaredChat], files: [KitDeclaredFile], keys: [KitConversation], elsewhere: [KitDeclaredChat]) -> [KitPlaced]  {
+    return try!  FfiConverterSequenceTypeKitPlaced.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_place_declared(
+        FfiConverterSequenceTypeKitDeclaredChat.lower(rows),
+        FfiConverterSequenceTypeKitDeclaredFile.lower(files),
+        FfiConverterSequenceTypeKitConversation.lower(keys),
+        FfiConverterSequenceTypeKitDeclaredChat.lower(elsewhere),$0
+    )
+})
+}
+/**
  * The place a chat's header and details show, and search matches:
  * `arch`, `arch · sandbox home`, `sandbox home`; none as [`short`].
  */
@@ -18335,6 +19762,18 @@ public func projectColorRgb(color: UInt32, dark: Bool) -> UInt32  {
     uniffi_vendetta_kit_fn_func_project_color_rgb(
         FfiConverterUInt32.lower(color),
         FfiConverterBool.lower(dark),$0
+    )
+})
+}
+/**
+ * Each project's header counts (`chat_row::summary`), in bulk: `held` is every chat the app holds.
+ */
+public func projectSummaries(sections: [KitSummarySection], ended: [KitEnded], held: [String]) -> [KitSummary]  {
+    return try!  FfiConverterSequenceTypeKitSummary.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_project_summaries(
+        FfiConverterSequenceTypeKitSummarySection.lower(sections),
+        FfiConverterSequenceTypeKitEnded.lower(ended),
+        FfiConverterSequenceString.lower(held),$0
     )
 })
 }
@@ -18398,6 +19837,16 @@ public func restartOffersForce(message: String) -> Bool  {
     return try!  FfiConverterBool.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_restart_offers_force(
         FfiConverterString.lower(message),$0
+    )
+})
+}
+/**
+ * Rows' looks, in bulk.
+ */
+public func rowLooks(rows: [KitRowFacts]) -> [KitRowLook]  {
+    return try!  FfiConverterSequenceTypeKitRowLook.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_row_looks(
+        FfiConverterSequenceTypeKitRowFacts.lower(rows),$0
     )
 })
 }
@@ -18777,6 +20226,17 @@ public func taskStatusLabel(status: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_task_status_label(
         FfiConverterString.lower(status),$0
+    )
+})
+}
+/**
+ * A manager's team strip (`chat_row::team_fold`), its members' states each once.
+ */
+public func teamFold(members: [String], folded: Bool) -> KitTeamFold  {
+    return try!  FfiConverterTypeKitTeamFold_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_team_fold(
+        FfiConverterSequenceString.lower(members),
+        FfiConverterBool.lower(folded),$0
     )
 })
 }
@@ -19296,6 +20756,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_context_accent_rgb() != 34596) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_counted_states() != 27668) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_cron_words() != 34353) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19629,6 +21092,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_pins_with_project() != 56620) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_place_declared() != 56144) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_place_full() != 14217) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19642,6 +21108,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_project_color_rgb() != 58856) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_project_summaries() != 15836) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_push_cleared() != 33519) {
@@ -19660,6 +21129,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_restart_offers_force() != 1470) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_row_looks() != 35300) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {
@@ -19777,6 +21249,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_task_status_label() != 30359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_team_fold() != 1080) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_team_member_names() != 56591) {

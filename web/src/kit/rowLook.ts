@@ -1,0 +1,65 @@
+// What a chat's row shows and a manager's team strip says, as the kit decides them (crates/kit/src/chat_row.rs).
+import type { AgentState } from "./models";
+import * as kit from "./rust";
+
+/** What a row is drawn from. */
+export interface RowFacts {
+  state?: AgentState;
+  away?: boolean;
+  sandbox_down?: boolean;
+  unlinked?: boolean;
+  muted?: boolean;
+  kept?: boolean;
+  unread?: number;
+  starting?: boolean;
+  failed?: string;
+  busy?: { deleting?: boolean; stopping?: boolean; restarting?: boolean; renaming?: boolean; muting?: boolean; keeping?: boolean };
+}
+
+export type Tone = "live" | "ready" | "ask" | "alarm" | "limit" | "quiet";
+
+export interface RowLook {
+  /** The state its mark draws: unknown while its worker is out of reach. */
+  state: AgentState;
+  tone: Tone;
+  ring: boolean;
+  dimmed: boolean;
+  /** The dot before the title. */
+  unread: boolean;
+  /** The count at the end, from two. */
+  count: string | null;
+  mark: { kind: "start" } | { kind: "failed"; label: string } | { kind: "busy"; label: string } | null;
+  spoken: string;
+}
+
+/** Kept by their facts: rows redraw often with few combinations. */
+const looks = new Map<string, RowLook>();
+
+export function rowLook(facts: RowFacts): RowLook {
+  const key = JSON.stringify(facts);
+  let look = looks.get(key);
+  if (!look) {
+    if (looks.size >= 1024) looks.clear();
+    look = JSON.parse(kit.rowLook(key)) as RowLook;
+    looks.set(key, look);
+  }
+  return look;
+}
+
+export interface TeamWords {
+  /** "3 members", folded "3 members hidden, 1 needs you". */
+  summary: string;
+  /** "Expand team" while folded, else "Collapse team". */
+  action: string;
+  /** Folded, its members by state in the counts' order. */
+  counts: [AgentState, number][];
+  waiting: number;
+}
+
+/** A manager's team strip: `members` each once, at any depth. */
+export function teamWords(members: readonly AgentState[], folded: boolean): TeamWords {
+  return JSON.parse(kit.teamFold([...members], folded)) as TeamWords;
+}
+
+/** The order states are counted in: what needs the owner first, exited last. */
+export const COUNTED_ORDER = kit.countedStates() as AgentState[];

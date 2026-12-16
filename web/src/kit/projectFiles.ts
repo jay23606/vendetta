@@ -1,7 +1,6 @@
 // A project's vendetta.toml: whether its folder is trusted, the agents it
 // declares with their states, and what a trusted file added since, waiting for
 // the owner's approval (docs/project-file.md).
-import { MAX_TEAM_DEPTH } from "./chatState";
 import { arr } from "./models";
 import { knownHarnesses } from "./harnesses";
 import * as kit from "./rust";
@@ -48,94 +47,45 @@ export interface DeclaredRow {
   depth: number;
 }
 
-/**
- * A file's agents as a tree: each beneath its declared manager, at any depth up
- * to the team cap, in the file's order. An agent whose manager is not declared,
- * or in a loop, is listed at the top.
- */
+/** A file's agents as a tree: each beneath its declared manager, as the kit orders them (`declared::tree`). */
 export function declaredTree(agents: readonly DeclaredAgent[]): DeclaredRow[] {
-  const byId = new Map(agents.map((a) => [a.id, a]));
-  /** The manager it nests under, when that manager leads to a root without a loop. */
-  const rooted = (agent: DeclaredAgent): boolean => {
-    const seen = new Set([agent.id]);
-    let at = agent.manager ? byId.get(agent.manager) : undefined;
-    while (at) {
-      if (seen.has(at.id)) return false;
-      seen.add(at.id);
-      at = at.manager ? byId.get(at.manager) : undefined;
-    }
-    return true;
-  };
-  const parent = (agent: DeclaredAgent) => (agent.manager && byId.has(agent.manager) && rooted(agent) ? agent.manager : undefined);
-  const rows: DeclaredRow[] = [];
-  const placed = new Set<string>();
-  const visit = (agent: DeclaredAgent, depth: number) => {
-    if (placed.has(agent.id)) return;
-    placed.add(agent.id);
-    rows.push({ agent, depth: Math.min(depth, MAX_TEAM_DEPTH) });
-    for (const member of agents) if (parent(member) === agent.id) visit(member, depth + 1);
-  };
-  for (const agent of agents) if (!parent(agent)) visit(agent, 0);
-  // Anything left sits in a loop: listed at the top, never lost.
-  for (const agent of agents) visit(agent, 0);
-  return rows;
+  const order = JSON.parse(kit.declaredTree(JSON.stringify(agents.map(({ id, manager }) => ({ id, manager }))))) as [number, number][];
+  return order.map(([at, depth]) => ({ agent: agents[at], depth }));
 }
 
 /** A row of a project's Agents: one of its chats, or a declared agent no chat shows yet. */
 export type PlacedRow<R> = { kind: "chat"; row: R } | { kind: "declared"; file: ProjectFile; agent: DeclaredAgent; depth: number };
 
+type Declares = { id: string; declared?: { folder: string; id: string } };
+type KitPlaced = { kind: "chat"; index: number } | { kind: "declared"; file: number; agent: number; depth: number };
+
 /**
  * The project's Agents with each declared agent no chat shows added as its
- * own row, in its declared manager's team, at any depth, as iOS's
- * `ProjectFiles.placing` does: beneath its manager's chat (after that chat's
- * team), or beneath another such row, or at the end. A chat shows an agent
- * when it carries the agent's declaration, or is the conversation history
- * names by its key (`chatOfKey`). Superseded agents are left out: their
- * conversation runs on as an ordinary chat.
+ * own row in its declared manager's team, as the kit places them
+ * (`declared::place`). A chat shows an agent when it carries the agent's
+ * declaration, or is the conversation history names by its key
+ * (`chatOfKey`); `elsewhere` are the project's other chats, as its Exited.
  */
-export function placeDeclared<R extends { topic: { id: string; declared?: { folder: string; id: string } }; depth: number }>(
+export function placeDeclared<R extends { topic: Declares; depth: number }>(
   rows: readonly R[],
   files: readonly ProjectFile[],
   chatOfKey: ReadonlyMap<string, string> = new Map(),
-  elsewhere: readonly { id: string; declared?: { folder: string; id: string } }[] = [],
+  elsewhere: readonly Declares[] = [],
 ): PlacedRow<R>[] {
-  const out: PlacedRow<R>[] = rows.map((row) => ({ kind: "chat", row }));
-  // The project's other chats, as its Exited, show their agents too: none of those gets a row of its own.
-  const all = [...rows.map((r) => r.topic), ...elsewhere];
-  const shown = new Set(all.map((t) => t.id));
-  for (const file of files) {
-    const chatOf = new Map<string, string>();
-    for (const t of all) if (t.declared?.folder === file.folder) chatOf.set(t.declared.id, t.id);
-    for (const agent of file.agents) {
-      const topic = agent.conversation_key ? chatOfKey.get(agent.conversation_key) : undefined;
-      if (!chatOf.has(agent.id) && topic && shown.has(topic)) chatOf.set(agent.id, topic);
-    }
-    const missing = file.agents.filter((a) => !chatOf.has(a.id) && a.state !== "superseded");
-    if (!missing.length) continue;
-    // Blocks: each missing agent whose manager is no missing agent, with its missing team beneath.
-    const tree = declaredTree(missing);
-    const blocks: DeclaredRow[][] = [];
-    for (const entry of tree) {
-      if (entry.depth === 0) blocks.push([entry]);
-      else blocks[blocks.length - 1]?.push(entry);
-    }
-    for (const block of blocks) {
-      const manager = block[0].agent.manager ? chatOf.get(block[0].agent.manager) : undefined;
-      const at = manager ? out.findIndex((p) => p.kind === "chat" && p.row.topic.id === manager) : -1;
-      if (at < 0) {
-        for (const { agent, depth } of block) out.push({ kind: "declared", file, agent, depth });
-        continue;
-      }
-      const base = (out[at] as { row: R }).row.depth;
-      let end = at + 1;
-      while (end < out.length && placedDepth(out[end]) > base) end++;
-      out.splice(end, 0, ...block.map(({ agent, depth }) => ({ kind: "declared" as const, file, agent, depth: Math.min(base + 1 + depth, MAX_TEAM_DEPTH) })));
-    }
-  }
-  return out;
+  if (!files.some((f) => f.agents.length)) return rows.map((row) => ({ kind: "chat", row }));
+  const chat = (t: Declares, depth = 0) => ({ id: t.id, folder: t.declared?.folder, declared: t.declared?.id, depth });
+  const placed = JSON.parse(
+    kit.placeDeclared(
+      JSON.stringify({
+        rows: rows.map((r) => chat(r.topic, r.depth)),
+        files: files.map((f) => ({ folder: f.folder, agents: f.agents.map((a) => ({ id: a.id, manager: a.manager, conversation_key: a.conversation_key, superseded: a.state === "superseded", manages: a.manages })) })),
+        keys: Object.fromEntries(chatOfKey),
+        elsewhere: elsewhere.map((t) => chat(t)),
+      }),
+    ),
+  ) as KitPlaced[];
+  return placed.map((p) => (p.kind === "chat" ? { kind: "chat", row: rows[p.index] } : { kind: "declared", file: files[p.file], agent: files[p.file].agents[p.agent], depth: p.depth }));
 }
-
-const placedDepth = <R extends { depth: number }>(p: PlacedRow<R>): number => (p.kind === "chat" ? p.row.depth : p.depth);
 
 /** What starting a declared agent starts, in one line: "Agent Lead: lumen · large · manages a team · in Boss's team". */
 export function agentLine(agent: DeclaredAgent, agents: readonly DeclaredAgent[] = []): string {

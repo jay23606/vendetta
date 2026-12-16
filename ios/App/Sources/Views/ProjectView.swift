@@ -233,9 +233,7 @@ struct ProjectView: View {
     private func label(_ title: String, rows: [TreeRow], counts: Bool = false, first: Bool = false) -> some View {
         let agents = rows.flatMap { [$0.topic] + $0.members }.once
         let byState = counts
-            ? AgentState.allCases.filter { $0 != .exited }.map { state in
-                StateCount(state: state, count: agents.filter { $0.state == state }.count)
-            }
+            ? StateCount.of(agents.map(\.state).filter { $0 != .exited })
             : []
         return SectionLabel(title: title, counts: byState, above: first ? 4 : Quiet.Metrics.sectionAbove) {
             Text("\(agents.count)").font(Quiet.Fonts.count).monospacedDigit().foregroundStyle(Quiet.muted)

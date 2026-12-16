@@ -1,8 +1,9 @@
 //! The lists' web exports where the apps' types differ (`wasm.rs`'s
 //! pattern): times as `f64` milliseconds, structures as JSON.
 use crate::chat::Pinned;
+use crate::models::AgentState;
 use crate::wasm_chat::WebChatEngine;
-use crate::{list_view, overview, pins};
+use crate::{chat_row, declared, list_view, overview, pins};
 use wasm_bindgen::prelude::*;
 
 /// A coming time as the overview words it; offsets are the zone's, in
@@ -234,4 +235,83 @@ impl WebChatEngine {
             .collect();
         serde_json::to_string(&out).unwrap_or_default()
     }
+}
+
+/// A file's agents in tree order (`declared::tree`): `[{id, manager?}]` in,
+/// `[[index, depth]]` out.
+#[wasm_bindgen(js_name = declaredTree)]
+pub fn declared_tree(json: &str) -> String {
+    let agents: Vec<declared::Agent> = serde_json::from_str(json).unwrap_or_default();
+    let refs: Vec<&declared::Agent> = agents.iter().collect();
+    serde_json::to_string(&declared::tree(&refs)).unwrap_or_default()
+}
+
+#[derive(serde::Deserialize)]
+struct Placing {
+    #[serde(default)]
+    rows: Vec<declared::Chat>,
+    #[serde(default)]
+    files: Vec<declared::File>,
+    #[serde(default)]
+    keys: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    elsewhere: Vec<declared::Chat>,
+}
+
+/// A project's Agents with its declared agents placed (`declared::place`):
+/// `{rows: [{id, folder?, declared?, depth}], files: [{folder, agents: [{id,
+/// manager?, conversation_key?, superseded, manages}]}], keys: {key: topic},
+/// elsewhere}` in, `[{kind: "chat", index, depth} | {kind: "declared", file,
+/// agent, depth, manager_chat, manager_agent, manages}]` out.
+#[wasm_bindgen(js_name = placeDeclared)]
+pub fn place_declared(json: &str) -> String {
+    let Ok(p) = serde_json::from_str::<Placing>(json) else {
+        return "[]".into();
+    };
+    let keys = p
+        .keys
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    serde_json::to_string(&declared::place(&p.rows, &p.files, &keys, &p.elsewhere))
+        .unwrap_or_default()
+}
+
+/// A chat's row (`chat_row::look`): `RowFacts` in JSON in, `RowLook` out.
+#[wasm_bindgen(js_name = rowLook)]
+pub fn row_look(json: &str) -> String {
+    let facts: chat_row::RowFacts = serde_json::from_str(json).unwrap_or_default();
+    serde_json::to_string(&chat_row::look(&facts)).unwrap_or_default()
+}
+
+/// A manager's team strip (`chat_row::team_fold`), its members' states each once.
+#[wasm_bindgen(js_name = teamFold)]
+pub fn team_fold(members: Vec<String>, folded: bool) -> String {
+    let members: Vec<AgentState> = members.iter().map(|s| AgentState::parse(s)).collect();
+    serde_json::to_string(&chat_row::team_fold(&members, folded)).unwrap_or_default()
+}
+
+#[derive(serde::Deserialize)]
+struct Summaries {
+    sections: Vec<(String, Vec<AgentState>)>,
+    #[serde(default)]
+    ended: Vec<chat_row::Ended>,
+    #[serde(default)]
+    held: Vec<String>,
+}
+
+/// Each project's header counts (`chat_row::summary`): `{sections: [[name,
+/// [state]]], ended: [{project, topic?}], held: [topic]}` in, `[Summary]` out.
+#[wasm_bindgen(js_name = projectSummaries)]
+pub fn project_summaries(json: &str) -> String {
+    let Ok(s) = serde_json::from_str::<Summaries>(json) else {
+        return "[]".into();
+    };
+    let held = s.held.iter().map(String::as_str).collect();
+    let out: Vec<chat_row::Summary> = s
+        .sections
+        .iter()
+        .map(|(name, states)| chat_row::summary(name, states, &s.ended, &held))
+        .collect();
+    serde_json::to_string(&out).unwrap_or_default()
 }

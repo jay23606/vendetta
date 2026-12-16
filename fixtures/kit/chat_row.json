@@ -1,0 +1,122 @@
+{
+  "note": "What a chat's row shows (crates/kit/src/chat_row.rs), a manager's team strip, and a project's header counts. Counts read \"N state\" in their order: approval, question, running, starting, team_working, limited, idle, unknown, exited.",
+  "rows": [
+    {
+      "name": "a ready chat with nothing unread",
+      "facts": { "state": "idle" },
+      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": null, "spoken": "Ready" }
+    },
+    {
+      "name": "one unread is the dot alone; muted is read out",
+      "facts": { "state": "running", "unread": 1, "muted": true },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": true, "count": null, "mark": null, "spoken": "Running, muted, 1 unread" }
+    },
+    {
+      "name": "from two unread the count shows, past 99 as 99+",
+      "facts": { "state": "question", "unread": 120 },
+      "look": { "state": "question", "tone": "ask", "ring": true, "dimmed": false, "unread": true, "count": "99+", "mark": null, "spoken": "Question waiting, 120 unread" }
+    },
+    {
+      "name": "out of reach: its state is unknown, no ring, dimmed",
+      "facts": { "state": "approval", "away": true, "unread": 2 },
+      "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": true, "unread": true, "count": "2", "mark": null, "spoken": "Unknown, 2 unread" }
+    },
+    {
+      "name": "a sandbox down or a share not linked dims the picture",
+      "facts": { "state": "limited", "sandbox_down": true, "unlinked": true },
+      "look": { "state": "limited", "tone": "limit", "ring": true, "dimmed": true, "unread": false, "count": null, "mark": null, "spoken": "Usage limit" }
+    },
+    {
+      "name": "starting shows the start mark before anything on its way",
+      "facts": { "state": "starting", "starting": true, "busy": { "renaming": true } },
+      "look": { "state": "starting", "tone": "quiet", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "start" }, "spoken": "Starting…" }
+    },
+    {
+      "name": "a failed start warns",
+      "facts": { "state": "exited", "failed": "crash_loop", "busy": { "deleting": true } },
+      "look": { "state": "exited", "tone": "quiet", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "failed", "label": "Failed to start: crash_loop" }, "spoken": "Exited" }
+    },
+    {
+      "name": "deleting before stopping before restarting",
+      "facts": { "state": "running", "busy": { "deleting": true, "stopping": true, "restarting": true } },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Deleting" }, "spoken": "Running" }
+    },
+    {
+      "name": "stopping",
+      "facts": { "state": "running", "busy": { "stopping": true, "renaming": true } },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Running" }
+    },
+    {
+      "name": "renaming before muting",
+      "facts": { "state": "team_working", "busy": { "renaming": true, "muting": true } },
+      "look": { "state": "team_working", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Renaming" }, "spoken": "Team working" }
+    },
+    {
+      "name": "muting",
+      "facts": { "state": "idle", "busy": { "muting": true, "keeping": true } },
+      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Muting" }, "spoken": "Ready" }
+    },
+    {
+      "name": "keeping a kept chat lets it go",
+      "facts": { "state": "idle", "kept": true, "busy": { "keeping": true } },
+      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "No longer keeping" }, "spoken": "Ready" }
+    },
+    {
+      "name": "no state known",
+      "facts": {},
+      "look": { "state": "unknown", "tone": "quiet", "ring": false, "dimmed": false, "unread": false, "count": null, "mark": null, "spoken": "Unknown" }
+    }
+  ],
+  "teams": [
+    { "name": "open, one member", "members": ["running"], "folded": false, "summary": "1 member", "action": "Collapse team", "counts": [] },
+    { "name": "folded, none waiting", "members": ["running", "idle", "exited"], "folded": true, "summary": "3 members hidden", "action": "Expand team", "counts": ["1 running", "1 idle", "1 exited"] },
+    { "name": "folded, one needs you", "members": ["idle", "question", "running"], "folded": true, "summary": "3 members hidden, 1 needs you", "action": "Expand team", "counts": ["1 question", "1 running", "1 idle"] },
+    { "name": "folded, every one needs you", "members": ["approval", "question", "approval"], "folded": true, "summary": "3 members hidden, 3 need you", "action": "Expand team", "counts": ["2 approval", "1 question"] }
+  ],
+  "summaries": [
+    {
+      "name": "what needs the owner first, exited last; history's exited conversations without a held chat count",
+      "project": "shop",
+      "states": ["idle", "running", "question", "exited", "starting", "idle"],
+      "ended": [{ "project": "shop" }, { "project": "shop", "topic": "gone" }, { "project": "blog" }],
+      "held": ["a", "b"],
+      "counts": ["1 question", "1 running", "1 starting", "2 idle"],
+      "exited": 3,
+      "attention": "question",
+      "spoken": "1 question waiting, 1 running, 1 starting, 2 ready, 3 exited"
+    },
+    {
+      "name": "a conversation whose chat is held anywhere counts there, not here",
+      "project": "shop",
+      "states": ["approval"],
+      "ended": [{ "project": "shop", "topic": "elsewhere" }],
+      "held": ["elsewhere"],
+      "counts": ["1 approval"],
+      "exited": 0,
+      "attention": "approval",
+      "spoken": "1 approval required"
+    },
+    {
+      "name": "a usage limit counts after work and before ready",
+      "project": "meals",
+      "states": ["idle", "limited", "running", "limited", "exited"],
+      "ended": [],
+      "held": [],
+      "counts": ["1 running", "2 limited", "1 idle"],
+      "exited": 1,
+      "attention": null,
+      "spoken": "1 running, 2 usage limit, 1 ready, 1 exited"
+    },
+    {
+      "name": "nothing",
+      "project": "empty",
+      "states": [],
+      "ended": [],
+      "held": [],
+      "counts": [],
+      "exited": 0,
+      "attention": null,
+      "spoken": "No agents"
+    }
+  ]
+}

@@ -1,11 +1,12 @@
 // An agent's row in the chat lists, with its team's rails, and a starting agent's row.
-import { Check } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import * as chat from "../kit/chatState";
 import { type AgentState, type Topic, sandboxDown, topicPlace, unreachableWorker } from "../kit/models";
-import { type TeamFold, count } from "../kit/teams";
+import { rowLook, teamWords } from "../kit/rowLook";
+import type { TeamFold } from "../kit/teams";
 import { store, useApp } from "../model/store";
-import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, teamStateCounts, useManagerColor } from "./common";
+import { type Confirmation, GlyphCounts, RowHost, Spinner, UnreadBadge, cx, ChatMark, UnreadDot, colored, colorStyle, useManagerColor } from "./common";
 import { useSwipeActions } from "./touch";
 import { useChatActions } from "./chatActions";
 import { StartIcon } from "./Start";
@@ -75,16 +76,17 @@ function TeamRail({ manager, level = 0, start = false }: { manager: string; leve
  * A manager's thin strip directly beneath its title area: quiet neutral while expanded, with
  * per-state counts at the end of the strip while collapsed. Clicking toggles the team.
  */
-function TeamStrip({ topic, title, team, states = "", folded, attention, foldable }: { topic: string; title: string; team: number; states?: string; folded: boolean; attention: number; foldable: boolean }) {
+function TeamStrip({ topic, title, states = "", folded, foldable }: { topic: string; title: string; team: number; states?: string; folded: boolean; attention: number; foldable: boolean }) {
   const members = states ? (states.split(",") as AgentState[]) : [];
-  const counts = teamStateCounts(members);
-  const summary = folded ? `${count(team, "member")} hidden${attention ? `, ${attention} need${attention === 1 ? "s" : ""} you` : ""}` : `Hide ${count(team, "member")}`;
+  const words = teamWords(members, folded);
+  const counts = words.counts.map(([state, n]) => ({ state, count: n }));
+  const summary = words.summary;
   return (
     <button
       type="button"
       className={cx("team-strip", folded && "is-collapsed")}
       aria-expanded={!folded}
-      aria-label={folded ? `Show ${title}’s team` : `Hide ${title}’s team`}
+      aria-label={`${words.action}: ${title}`}
       title={foldable ? summary : "A search shows every match"}
       disabled={!foldable}
       onClick={() => store.toggleTeam(topic)}
@@ -151,7 +153,25 @@ export const TopicRow = memo(function TopicRow({
   const historyProvider = useApp((s) => (!topic.provider ? s.history?.find((e) => e.topic === topic.id)?.provider : undefined));
   const provider = topic.provider ?? historyProvider;
   const unreadCount = useApp((s) => chat.unread(s.state, topic.id));
-  const busy = useApp((s) => (s.deleting.has(topic.id) ? "Deleting" : s.stopping.has(topic.id) || s.forceStopping.has(topic.id) || topic.stoppingMs !== undefined ? "Stopping" : s.restarting.has(topic.id) ? "Restarting" : s.renaming.has(topic.id) ? "Renaming" : undefined));
+  // What it shows, as the kit decides it from the chat and what is on its way to it.
+  const deleting = useApp((s) => s.deleting.has(topic.id));
+  const stopping = useApp((s) => s.stopping.has(topic.id) || s.forceStopping.has(topic.id)) || topic.stoppingMs !== undefined;
+  const restarting = useApp((s) => s.restarting.has(topic.id));
+  const renaming = useApp((s) => s.renaming.has(topic.id));
+  const muting = useApp((s) => s.muting.has(topic.id));
+  const keeping = useApp((s) => s.keeping.has(topic.id));
+  const look = rowLook({
+    state: topic.state,
+    away,
+    sandbox_down: sandboxDown(topic.sandbox),
+    unlinked: !!topic.shared && topic.shared.state !== "linked",
+    muted: !!topic.muted,
+    kept: !!topic.kept,
+    unread: unreadCount,
+    starting: !!topic.start,
+    ...(topic.declared?.failed ? { failed: topic.declared.failed } : {}),
+    busy: { deleting, stopping, restarting, renaming, muting, keeping },
+  });
   const selecting = useApp((s) => !!s.selection) && !!onPick && !topic.master;
   const checked = useApp((s) => !!s.selection?.includes(topic.id));
   const under = depth > 0 ? above.split("\n").filter(Boolean).at(-1) : undefined;
@@ -172,20 +192,26 @@ export const TopicRow = memo(function TopicRow({
       )}
       {/* State ring around the avatar, bottom-right harness chip; muted dims only the picture. */}
       <ChatMark
-        state={topic.state}
+        state={look.ring ? look.state : undefined}
         name={title}
         master={topic.master}
         avatar={topic.avatar}
         provider={provider}
         muted={topic.muted}
-        dim={away || sandboxDown(topic.sandbox) || (!!topic.shared && topic.shared.state !== "linked")}
+        dim={look.dimmed}
       />
       <span className="row__body">
-        {unreadCount > 0 && <UnreadDot muted={topic.muted} />}
+        {look.unread && <UnreadDot muted={topic.muted} />}
         <span className="row__title" title={title}>{highlight(title, query)}</span>
-        {topic.start ? <StartIcon start={topic.start} className="row__busy" /> : busy && <Spinner size={12} label={busy} className="row__busy" />}
+        {look.mark?.kind === "start" && topic.start ? (
+          <StartIcon start={topic.start} className="row__busy" />
+        ) : look.mark?.kind === "failed" ? (
+          <TriangleAlert size={12} className="row__busy tone-alarm-text" aria-label={look.mark.label} />
+        ) : (
+          look.mark?.kind === "busy" && <Spinner size={12} label={look.mark.label} className="row__busy" />
+        )}
         <span className="row__end">
-          <UnreadBadge count={unreadCount} muted={topic.muted} />
+          {look.count && <UnreadBadge count={unreadCount} text={look.count} muted={topic.muted} />}
           <RowHost place={place} away={awayOn} sandbox={topic.sandbox} />
         </span>
       </span>
@@ -194,7 +220,7 @@ export const TopicRow = memo(function TopicRow({
   return (
     <div
       // While choosing, only the chosen rows stand out.
-      className={cx("row", "row--chat", selected && !selecting && "is-selected", unreadCount > 0 && "is-unread", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
+      className={cx("row", "row--chat", selected && !selecting && "is-selected", look.unread && "is-unread", topic.muted && "is-muted", topic.master && "row--master", depth > 0 && "row--member", team !== undefined && "row--team", checked && selecting && "is-checked", dragOver && `is-drop-${dragOver}`, dragged && "is-dragged", swipe.className)}
       ref={swipe.ref}
       style={depth > 0 ? { ...swipe.style, "--depth": depth } as React.CSSProperties : swipe.style}
       data-depth={depth || undefined}

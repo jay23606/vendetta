@@ -194,10 +194,8 @@ final class FoldedTeamTests: XCTestCase {
         folded.toggle("lead")
         XCTAssertEqual(row.lines(folded: folded, searching: false).map(\.id), ["lead"])
         XCTAssertEqual(row.lines(folded: folded, searching: true).map(\.id), ["lead", "lead/m0", "lead/m1"])
-        XCTAssertNil(row.hidden(folded: false, searching: false))
-        XCTAssertNil(row.hidden(folded: true, searching: true))
-        XCTAssertEqual(row.hidden(folded: true, searching: false), HiddenTeam(count: 2, waiting: 0, attention: nil))
-        XCTAssertNil(TreeRow(topic: Topic(id: "lead", title: "Lead", manager: true)).hidden(folded: true, searching: false))
+        XCTAssertEqual(TeamFoldWords.of(row.members.map(\.state), folded: false).summary, "2 members")
+        XCTAssertEqual(TeamFoldWords.of(row.members.map(\.state), folded: true).summary, "2 members hidden")
     }
 
     /// Lead > (Sub > Deep, Solo): each line knows its depth; folding a
@@ -214,10 +212,10 @@ final class FoldedTeamTests: XCTestCase {
         XCTAssertEqual(lines.map(\.depth), [0, 1, 2, 1])
         folded.toggle("sub")
         XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead", "lead/sub", "lead/solo"])
-        XCTAssertEqual(sub.hidden(folded: true, searching: false), HiddenTeam(count: 1, waiting: 1, attention: .question))
+        XCTAssertEqual(TeamFoldWords.of(sub.members.map(\.state), folded: true).summary, "1 member hidden, 1 needs you")
         folded.toggle("lead")
         XCTAssertEqual(lead.lines(folded: folded, searching: false).map(\.id), ["lead"])
-        XCTAssertEqual(lead.hidden(folded: true, searching: false), HiddenTeam(count: 3, waiting: 1, attention: .question))
+        XCTAssertEqual(TeamFoldWords.of(lead.members.map(\.state), folded: true).summary, "3 members hidden, 1 needs you")
         XCTAssertEqual(lead.lines(folded: folded, searching: true).map(\.depth), [0, 1, 2, 1])
         // A project's search keeps a deep match with the managers above it.
         let section = TreeSection(id: "p", title: "p", rows: [lead]).matching("deep")
@@ -227,12 +225,9 @@ final class FoldedTeamTests: XCTestCase {
     /// A hidden member waiting on the owner surfaces on its manager, the
     /// most urgent first.
     func testAFoldedTeamSurfacesMembersThatNeedTheOwner() {
-        XCTAssertEqual(
-            team([.idle, .question, .running]).hidden(folded: true, searching: false),
-            HiddenTeam(count: 3, waiting: 1, attention: .question))
-        XCTAssertEqual(
-            team([.question, .approval, .exited]).hidden(folded: true, searching: false),
-            HiddenTeam(count: 3, waiting: 2, attention: .approval))
+        let words = TeamFoldWords.of(team([.question, .approval, .exited]).members.map(\.state), folded: true)
+        XCTAssertEqual(words.summary, "3 members hidden, 2 need you")
+        XCTAssertEqual(words.counts.map(\.state), [.approval, .question, .exited])
     }
 
 }

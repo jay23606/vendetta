@@ -9,7 +9,13 @@ const team = ["Docs lead", "Changelog sweep", "API reference lead", "Endpoint ex
 
 /** The first chat-list row titled exactly `title`. */
 const titledRow = (title: string) => all(".sidebar .row").find((r) => r.querySelector(".row__title")?.textContent === title)!;
-const unreadIn = (titles: string[]) => titles.map((t) => all(".badge", titledRow(t)).map((b) => b.textContent).join(""));
+// One unread is the row's dot alone; from two its count shows (fixtures/kit/chat_row.json).
+const unreadIn = (titles: string[]) =>
+  titles.map((t) => {
+    const row = titledRow(t);
+    const count = all(".badge", row).map((b) => b.textContent).join("");
+    return count || (row?.classList.contains("is-unread") ? "1" : "");
+  });
 const toast = () => document.querySelector(".toast");
 const project = () => all(".project").find((el) => el.textContent?.includes("docs-site"))!;
 

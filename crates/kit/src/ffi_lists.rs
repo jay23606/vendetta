@@ -2,8 +2,9 @@
 //! pattern): times as `i64` milliseconds, structures as records.
 use crate::chat::Pinned;
 use crate::ffi_chat::{ChatEngine, KitChatList, KitPinned};
+use crate::models::AgentState;
 use crate::tree::KitBand;
-use crate::{list_view, overview, pins};
+use crate::{chat_row, declared, list_view, overview, pins};
 use vendetta_app_wire as wire;
 
 /// A coming time as the overview words it; offsets are the zone's, in
@@ -244,4 +245,289 @@ impl ChatEngine {
                 .collect()
         })
     }
+}
+
+/// A chat of a project, with the declaration it carries, at its depth.
+#[derive(uniffi::Record)]
+pub struct KitDeclaredChat {
+    pub id: String,
+    pub folder: Option<String>,
+    pub declared: Option<String>,
+    pub depth: u32,
+}
+
+#[derive(uniffi::Record)]
+pub struct KitDeclaredAgent {
+    pub id: String,
+    pub manager: Option<String>,
+    pub conversation_key: Option<String>,
+    pub superseded: bool,
+    pub manages: bool,
+}
+
+#[derive(uniffi::Record)]
+pub struct KitDeclaredFile {
+    pub folder: String,
+    pub agents: Vec<KitDeclaredAgent>,
+}
+
+/// A row of a project's Agents: `chat` indexes the rows given; without it,
+/// `file` and `agent` name a declared agent no chat shows.
+#[derive(uniffi::Record)]
+pub struct KitPlaced {
+    pub chat: Option<u32>,
+    pub file: u32,
+    pub agent: u32,
+    pub depth: u32,
+    pub manager_chat: Option<String>,
+    pub manager_agent: Option<String>,
+    pub manages: bool,
+}
+
+/// `rows` in order with each declared agent no chat shows placed in its
+/// declared manager's team (`declared::place`); `keys` pairs conversation keys
+/// with their chats.
+#[uniffi::export]
+pub fn place_declared(
+    rows: Vec<KitDeclaredChat>,
+    files: Vec<KitDeclaredFile>,
+    keys: Vec<KitConversation>,
+    elsewhere: Vec<KitDeclaredChat>,
+) -> Vec<KitPlaced> {
+    let chat = |c: KitDeclaredChat| declared::Chat {
+        id: c.id,
+        folder: c.folder,
+        declared: c.declared,
+        depth: c.depth,
+    };
+    let rows: Vec<declared::Chat> = rows.into_iter().map(chat).collect();
+    let elsewhere: Vec<declared::Chat> = elsewhere.into_iter().map(chat).collect();
+    let files: Vec<declared::File> = files
+        .into_iter()
+        .map(|f| declared::File {
+            folder: f.folder,
+            agents: f
+                .agents
+                .into_iter()
+                .map(|a| declared::Agent {
+                    id: a.id,
+                    manager: a.manager,
+                    conversation_key: a.conversation_key,
+                    superseded: a.superseded,
+                    manages: a.manages,
+                })
+                .collect(),
+        })
+        .collect();
+    let keys = keys
+        .iter()
+        .map(|k| (k.key.as_str(), k.topic.as_str()))
+        .collect();
+    declared::place(&rows, &files, &keys, &elsewhere)
+        .into_iter()
+        .map(|p| match p {
+            declared::Placed::Chat { index, depth } => KitPlaced {
+                chat: Some(index as u32),
+                file: 0,
+                agent: 0,
+                depth,
+                manager_chat: None,
+                manager_agent: None,
+                manages: false,
+            },
+            declared::Placed::Declared {
+                file,
+                agent,
+                depth,
+                manager_chat,
+                manager_agent,
+                manages,
+            } => KitPlaced {
+                chat: None,
+                file: file as u32,
+                agent: agent as u32,
+                depth,
+                manager_chat,
+                manager_agent,
+                manages,
+            },
+        })
+        .collect()
+}
+
+/// A conversation key and the chat that holds it.
+#[derive(uniffi::Record)]
+pub struct KitConversation {
+    pub key: String,
+    pub topic: String,
+}
+
+/// What a chat's row is drawn from (`chat_row::RowFacts`); states by their wire names.
+#[derive(uniffi::Record)]
+pub struct KitRowFacts {
+    pub state: String,
+    pub away: bool,
+    pub sandbox_down: bool,
+    pub unlinked: bool,
+    pub muted: bool,
+    pub kept: bool,
+    pub unread: u32,
+    pub starting: bool,
+    pub failed: Option<String>,
+    pub deleting: bool,
+    pub stopping: bool,
+    pub restarting: bool,
+    pub renaming: bool,
+    pub muting: bool,
+    pub keeping: bool,
+}
+
+/// `chat_row::RowLook`; `mark` is "start", "failed" or "busy", with its label.
+#[derive(uniffi::Record)]
+pub struct KitRowLook {
+    pub state: String,
+    pub tone: String,
+    pub ring: bool,
+    pub dimmed: bool,
+    pub unread: bool,
+    pub count: Option<String>,
+    pub mark: Option<String>,
+    pub mark_label: Option<String>,
+    pub spoken: String,
+}
+
+/// Rows' looks, in bulk.
+#[uniffi::export]
+pub fn row_looks(rows: Vec<KitRowFacts>) -> Vec<KitRowLook> {
+    rows.into_iter()
+        .map(|f| {
+            let facts = chat_row::RowFacts {
+                state: Some(AgentState::parse(&f.state)),
+                away: f.away,
+                sandbox_down: f.sandbox_down,
+                unlinked: f.unlinked,
+                muted: f.muted,
+                kept: f.kept,
+                unread: f.unread,
+                starting: f.starting,
+                failed: f.failed,
+                busy: chat_row::Busy {
+                    deleting: f.deleting,
+                    stopping: f.stopping,
+                    restarting: f.restarting,
+                    renaming: f.renaming,
+                    muting: f.muting,
+                    keeping: f.keeping,
+                },
+            };
+            let look = chat_row::look(&facts);
+            let (mark, mark_label) = match look.mark {
+                None => (None, None),
+                Some(chat_row::Mark::Start) => (Some("start".into()), None),
+                Some(chat_row::Mark::Failed { label }) => (Some("failed".into()), Some(label)),
+                Some(chat_row::Mark::Busy { label }) => (Some("busy".into()), Some(label)),
+            };
+            KitRowLook {
+                state: look.state.name().into(),
+                tone: serde_json::to_value(look.tone)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
+                ring: look.ring,
+                dimmed: look.dimmed,
+                unread: look.unread,
+                count: look.count,
+                mark,
+                mark_label,
+                spoken: look.spoken,
+            }
+        })
+        .collect()
+}
+
+#[derive(uniffi::Record)]
+pub struct KitStateCount {
+    pub state: String,
+    pub count: u32,
+}
+
+fn state_counts(counts: Vec<(AgentState, u32)>) -> Vec<KitStateCount> {
+    counts
+        .into_iter()
+        .map(|(s, count)| KitStateCount {
+            state: s.name().into(),
+            count,
+        })
+        .collect()
+}
+
+#[derive(uniffi::Record)]
+pub struct KitTeamFold {
+    pub summary: String,
+    pub action: String,
+    pub counts: Vec<KitStateCount>,
+    pub waiting: u32,
+}
+
+/// A manager's team strip (`chat_row::team_fold`), its members' states each once.
+#[uniffi::export]
+pub fn team_fold(members: Vec<String>, folded: bool) -> KitTeamFold {
+    let members: Vec<AgentState> = members.iter().map(|s| AgentState::parse(s)).collect();
+    let fold = chat_row::team_fold(&members, folded);
+    KitTeamFold {
+        summary: fold.summary,
+        action: fold.action,
+        counts: state_counts(fold.counts),
+        waiting: fold.waiting,
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct KitSummarySection {
+    pub name: String,
+    pub states: Vec<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct KitEnded {
+    pub project: String,
+    pub topic: Option<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct KitSummary {
+    pub counts: Vec<KitStateCount>,
+    pub exited: u32,
+    pub attention: Option<String>,
+    pub spoken: String,
+}
+
+/// Each project's header counts (`chat_row::summary`), in bulk: `held` is every chat the app holds.
+#[uniffi::export]
+pub fn project_summaries(
+    sections: Vec<KitSummarySection>,
+    ended: Vec<KitEnded>,
+    held: Vec<String>,
+) -> Vec<KitSummary> {
+    let ended: Vec<chat_row::Ended> = ended
+        .into_iter()
+        .map(|e| chat_row::Ended {
+            project: e.project,
+            topic: e.topic,
+        })
+        .collect();
+    let held = held.iter().map(String::as_str).collect();
+    sections
+        .iter()
+        .map(|s| {
+            let states: Vec<AgentState> = s.states.iter().map(|x| AgentState::parse(x)).collect();
+            let summary = chat_row::summary(&s.name, &states, &ended, &held);
+            KitSummary {
+                counts: state_counts(summary.counts),
+                exited: summary.exited,
+                attention: summary.attention.map(|a| a.name().into()),
+                spoken: summary.spoken,
+            }
+        })
+        .collect()
 }

@@ -303,10 +303,14 @@ pub(crate) fn chat_line(
             Style::default().fg(MUTED),
         ));
     }
+    // From one: a terminal row has no dot to stand for it. Worded as the apps' count.
     let unread = model.unread(&topic.id);
     if unread > 0 {
         spans.push(Span::styled(
-            format!("  {unread}"),
+            format!(
+                "  {}",
+                vendetta_kit::chat_row::unread_count(unread.try_into().unwrap_or(u32::MAX))
+            ),
             Style::default().fg(ACCENT).add_modifier(Modifier::BOLD),
         ));
     }
