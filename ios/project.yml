@@ -39,6 +39,7 @@ targets:
         CFBundleDisplayName: Vendetta
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen:
           UIColorName: ""
         UIApplicationSceneManifest:

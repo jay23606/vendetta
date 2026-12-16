@@ -10,16 +10,23 @@ import XCTest
 @MainActor
 final class ChatScrollTests: XCTestCase {
     @MainActor final class Chat {
-        let scroll = ChatScroll()
+        let scroll: ChatScroll
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let view: ChatCollectionView
         /// Each entry's height as it draws, by ID, in order.
         private(set) var heights: [(id: String, height: CGFloat)] = []
+        /// Entries that draw text instead, wrapped at the list's width.
+        var texts: [String: String] = [:]
+        /// Each entry's revision, 0 unless set.
+        var revisions: [String: UInt64] = [:]
+        var environment = EnvironmentValues()
         var insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
         /// Each time the chat came to rest at its end.
         var restedAtEnd = 0
 
-        init(rows: Int, height: (Int) -> CGFloat = { 80 + CGFloat($0 % 5) * 40 }) {
+        /// A chat of its own heights, unless given a cache another chat shares.
+        init(rows: Int, cache: RowHeightCache = RowHeightCache(), height: (Int) -> CGFloat = { 80 + CGFloat($0 % 5) * 40 }) {
+            scroll = ChatScroll(cache: cache)
             view = scroll.make()
             let host = UIViewController()
             window.rootViewController = host
@@ -35,11 +42,24 @@ final class ChatScrollTests: XCTestCase {
 
         /// The list takes the entries as they now draw, and lays them out.
         func update() {
-            let items = heights.map { ChatItem(id: $0.id, look: .line("h \($0.height)")) }
-            scroll.update(items: items, insets: insets, environment: EnvironmentValues()) { item in
-                guard case .line(let line) = item.look, let height = Double(line.dropFirst(2)) else { return AnyView(EmptyView()) }
+            let items = heights.map { entry in
+                ChatItem(
+                    id: entry.id, revision: revisions[entry.id] ?? 0, look: .line(texts[entry.id].map { "t \($0)" } ?? "h \(entry.height)"))
+            }
+            scroll.update(items: items, insets: insets, environment: environment) { item in
+                guard case .line(let line) = item.look else { return AnyView(EmptyView()) }
+                if line.hasPrefix("t ") { return AnyView(Text(line.dropFirst(2)).padding(12).frame(maxWidth: .infinity, alignment: .leading)) }
+                guard let height = Double(line.dropFirst(2)) else { return AnyView(EmptyView()) }
                 return AnyView(Color.red.frame(height: height))
             }
+            settle()
+        }
+
+        /// Measures every entry not laid out ahead, turn by turn, as the frames would.
+        func measureAhead() {
+            var turns = 0
+            while scroll.premeasure() { turns += 1 }
+            XCTAssertLessThan(turns, 10_000)
             settle()
         }
 
@@ -447,6 +467,7 @@ final class ChatScrollTests: XCTestCase {
             let chat = Chat(rows: 300)
             let list = chat.view
             if scrolledUp { chat.drag(up: 5000) }
+            chat.measureAhead()
             let offset = chat.offset
             let parent = chat.view.superview
             chat.view.removeFromSuperview()
@@ -471,6 +492,158 @@ final class ChatScrollTests: XCTestCase {
             XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5, "tick \(tick)")
         }
         XCTAssertTrue(chat.scroll.view === list)
+    }
+
+    // MARK: Heights measured once
+
+    private var measured: Int { PerfProbe.counts.measured }
+    private var premeasured: Int { PerfProbe.counts.premeasured }
+
+    /// A chat opened again, in another list, takes the heights the first measured:
+    /// none of its rows is measured again, scrolled through or not.
+    func testAChatOpenedAgainTakesItsHeightsFromTheCache() {
+        let cache = RowHeightCache()
+        let first = Chat(rows: 120, cache: cache) { $0 % 7 == 0 ? 900 : 60 }
+        first.measureAhead()
+        XCTAssertEqual(cache.count, 120)
+        let cells = measured, ahead = premeasured
+        let again = Chat(rows: 120, cache: cache) { $0 % 7 == 0 ? 900 : 60 }
+        again.measureAhead()
+        for _ in 0..<10 { again.drag(up: 900) }
+        XCTAssertEqual(measured - cells, 0, "no cell measured")
+        XCTAssertEqual(premeasured - ahead, 0, "nothing measured off screen")
+        XCTAssertTrue(again.covered)
+        XCTAssertEqual(again.scroll.layout.frame(of: "m7")?.height, 900)
+    }
+
+    /// A row is measured again when its revision, the list's width, or the text size changes;
+    /// not as the color scheme changes.
+    func testAHeightIsMeasuredAgainOnlyForWhatChangesIt() {
+        let chat = Chat(rows: 40)
+        chat.measureAhead()
+        var cells = measured
+
+        chat.environment.colorScheme = .dark
+        chat.update()
+        chat.measureAhead()
+        XCTAssertEqual(measured, cells, "the color scheme keeps heights")
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+
+        let work = measured + premeasured
+        chat.revisions["m39"] = 7
+        chat.update()
+        chat.measureAhead()
+        XCTAssertEqual(measured + premeasured, work + 1, "a new revision is measured again")
+        XCTAssertTrue(chat.scroll.layout.measured("m39"))
+        cells = measured
+
+        chat.environment.dynamicTypeSize = .xxxLarge
+        chat.update()
+        XCTAssertGreaterThan(measured, cells, "a new text size measures what shows again")
+        chat.measureAhead()
+        XCTAssertTrue((0..<40).allSatisfy { chat.scroll.layout.measured("m\($0)") })
+
+        chat.environment.dynamicTypeSize = .large
+        chat.update()
+        chat.measureAhead()
+        cells = measured
+        let ahead = premeasured
+        chat.view.frame = CGRect(x: 0, y: 0, width: 320, height: 844)
+        chat.settle()
+        chat.measureAhead()
+        XCTAssertGreaterThan(measured + premeasured, cells + ahead, "a new width measures again")
+        cells = measured
+        let narrow = premeasured
+        chat.view.frame = chat.window.bounds
+        chat.settle()
+        chat.measureAhead()
+        XCTAssertEqual(measured + premeasured, cells + narrow, "the width before takes its heights from the cache")
+        XCTAssertEqual(chat.offset, chat.end, accuracy: 0.5)
+    }
+
+    /// A row's revision changes with what it draws and around it, and not with what only lights it up.
+    func testARowsRevisionFollowsWhatChangesItsHeight() {
+        let message = Message(id: "1", topic: "t", from: .agent, ts: 1, text: "hello")
+        let look = ChatView.RowLook(row: .message(message))
+        let base = ChatView.revision(.message(message), look)
+        var lit = look
+        lit.match = "1"
+        lit.highlighted = "1"
+        XCTAssertEqual(ChatView.revision(.message(message), lit), base, "a search match or highlight keeps it")
+        var edited = message
+        edited.text = "hello there"
+        XCTAssertNotEqual(ChatView.revision(.message(edited), look), base, "new text without a revision")
+        var revised = message
+        revised.rev = 3
+        XCTAssertNotEqual(ChatView.revision(.message(revised), look), base)
+        var delivered = message
+        delivered.delivery = .failed
+        XCTAssertNotEqual(ChatView.revision(.message(delivered), look), base)
+        for change: (inout ChatView.RowLook) -> Void in [
+            { $0.day = Date(timeIntervalSince1970: 0) }, { $0.first = true }, { $0.last = true },
+            { $0.collapsed = ["1"] }, { $0.open = true }, { $0.readOnly = true }, { $0.marked = true },
+            { $0.speaking = "1" }, { $0.latest = "1"; $0.running = true },
+        ] {
+            var changed = look
+            change(&changed)
+            XCTAssertNotEqual(ChatView.revision(.message(message), changed), base)
+        }
+    }
+
+    /// Scrolled up, rows above are measured ahead off screen: what shows stays where it is
+    /// meanwhile, and the rows show as the reader scrolls to them without being measured.
+    func testRowsAboveAreMeasuredAheadAndShowWithoutMeasuring() {
+        let chat = Chat(rows: 300) { $0 % 7 == 0 ? 900 : 60 + CGFloat($0 % 4) * 25 }
+        chat.drag(up: 4000)
+        let shown = chat.firstShown!, place = chat.screenY(shown)!
+        let index = chat.scroll.layout.index[shown]!
+        chat.measureAhead()
+        XCTAssertTrue((0..<index).allSatisfy { chat.scroll.layout.measured("m\($0)") }, "every row above measured")
+        XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5, "what shows stays put")
+        XCTAssertFalse(chat.scroll.following)
+        let cells = measured
+        for _ in 0..<20 {
+            chat.drag(up: 700)
+            XCTAssertTrue(chat.covered)
+        }
+        XCTAssertEqual(measured, cells, "rows measured ahead show without measuring their cells")
+        for _ in 0..<10 { chat.drag(to: min(chat.offset + 1500, chat.end)) }
+        XCTAssertEqual(measured, cells, "nor scrolled back to")
+    }
+
+    /// The off-screen measure is the cell's: text that wraps measures the same either way.
+    func testMeasuringAheadMatchesTheCell() {
+        let chat = Chat(rows: 80)
+        let words = (0..<120).map { "word\($0 % 17)" }
+        for n in 0..<6 { chat.texts["m\(n)"] = words.prefix(20 * (n + 1)).joined(separator: " ") }
+        chat.update()
+        chat.measureAhead()
+        let ahead = (0..<6).map { chat.scroll.layout.measuredHeight(of: "m\($0)") ?? 0 }
+        XCTAssertTrue(ahead.allSatisfy { $0 > 30 })
+        chat.drag(to: -chat.view.adjustedContentInset.top)
+        chat.scroll.measure(fresh: true)
+        chat.settle()
+        let cells = (0..<6).map { chat.scroll.layout.measuredHeight(of: "m\($0)") ?? 0 }
+        for n in 0..<6 { XCTAssertEqual(cells[n], ahead[n], accuracy: 0.5 / scale(chat.view), "m\(n)") }
+    }
+
+    /// A cell taken for another row settles at the height that row measured: it is not
+    /// measured again, while a row's own change of size still is.
+    func testARecycledCellOnAMeasuredRowIsNotMeasuredAgain() {
+        let chat = Chat(rows: 200) { 40 + CGFloat($0 % 9) * 37 }
+        chat.measureAhead()
+        let cells = measured
+        for _ in 0..<25 {
+            chat.drag(up: 500)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        chat.settle()
+        XCTAssertEqual(measured, cells, "no cell measured again as cells are reused")
+        let shown = chat.firstShown!, place = chat.screenY(shown)!
+        let below = chat.scroll.layout.ids[chat.scroll.layout.index[shown]! + 1]
+        chat.resize(below, to: 333)
+        XCTAssertEqual(chat.scroll.layout.frame(of: below)?.height, 333)
+        XCTAssertEqual(chat.screenY(shown)!, place, accuracy: 0.5)
     }
 
     /// A new newest message takes the chat to its end only while it follows, or when this

@@ -8,12 +8,81 @@ import os
 /// is unchanged is never drawn again.
 struct ChatItem: Equatable {
     let id: String
+    /// What its height depends on, as a number (`ChatView.revision`): another number,
+    /// another height to measure. What only lights it up, as a search match, keeps it.
+    let revision: UInt64
     let look: Look
 
     enum Look: Equatable {
         case row(ChatView.RowLook)
         /// Any other entry, drawn by the chat from its state; what it shows, as text.
         case line(String)
+    }
+
+    init(id: String, revision: UInt64 = 0, look: Look) {
+        self.id = id
+        self.revision = revision
+        self.look = look
+    }
+
+    /// What kind of entry it is: a line's text, or a row's kind and messages.
+    /// Revisions of different kinds of entry never alias in the height cache.
+    var lookHash: Int {
+        var hasher = Hasher()
+        switch look {
+        case .row(let look):
+            hasher.combine(look.row.isFolded)
+            hasher.combine(look.row.messages.count)
+        case .line(let line):
+            hasher.combine(line)
+        }
+        return hasher.finalize()
+    }
+
+    static func == (a: ChatItem, b: ChatItem) -> Bool { a.id == b.id && a.revision == b.revision && a.look == b.look }
+}
+
+/// The heights chat entries measured, by what they drew and where: a chat opened
+/// again, or rows scrolled back to, take them without laying out their content.
+/// Only heights, in whole pixels; the oldest leave past `limit`.
+@MainActor
+final class RowHeightCache {
+    static let shared = RowHeightCache(limit: 8_000)
+
+    struct Key: Hashable {
+        let id: String
+        let revision: UInt64
+        let lookHash: Int
+        /// The list's width, in pixels.
+        let widthPx: Int
+        let scale: Int
+        let dynamicTypeSize: DynamicTypeSize
+        let hidesToolCalls: Bool
+    }
+
+    let limit: Int
+    private var heights: [Key: CGFloat] = [:]
+    /// Keys in the order they arrived; `heights` holds those from `head` on.
+    private var order: [Key] = []
+    private var head = 0
+
+    nonisolated init(limit: Int = 8_000) { self.limit = max(1, limit) }
+
+    var count: Int { heights.count }
+
+    func height(_ key: Key) -> CGFloat? { heights[key] }
+
+    func set(_ height: CGFloat, for key: Key) {
+        guard heights.updateValue(height, forKey: key) == nil else { return }
+        order.append(key)
+        while heights.count > limit {
+            heights[order[head]] = nil
+            head += 1
+        }
+        if head > limit {
+            order.removeFirst(head)
+            head = 0
+        }
     }
 }
 
@@ -52,27 +121,125 @@ final class ChatScroll: NSObject {
     /// Asked to render ahead the messages of entries about to show.
     @ObservationIgnored var prefetch: (([String]) -> Void)?
 
+    init(cache: RowHeightCache = .shared) {
+        self.cache = cache
+        super.init()
+    }
+
     /// The list, its layout, and what it draws.
     @ObservationIgnored private(set) var view: ChatCollectionView?
     @ObservationIgnored let layout = ChatLayout()
     @ObservationIgnored private var source: UICollectionViewDiffableDataSource<Int, String>?
     @ObservationIgnored private(set) var items: [ChatItem] = []
-    @ObservationIgnored private var looks: [String: ChatItem.Look] = [:]
+    @ObservationIgnored private var entries: [String: ChatItem] = [:]
     @ObservationIgnored private var render: (ChatItem) -> AnyView = { _ in AnyView(EmptyView()) }
     @ObservationIgnored private var environment = EnvironmentValues()
     /// What the environment last drew with that cells take from it.
     @ObservationIgnored private var drawnWith: (ColorScheme, DynamicTypeSize)?
 
-    /// Entries drawn since they were last measured.
+    /// Entries drawn since they were last measured: each stays until it is measured.
     @ObservationIgnored private var dirty = Set<String>()
-    /// What each entry drew when it was last measured.
-    @ObservationIgnored private var measuredLooks: [String: ChatItem.Look] = [:]
-    @ObservationIgnored private var measuring = false
+    /// The cell each entry was last drawn in, on screen or prepared ahead of it.
+    @ObservationIgnored private var cells: [String: Weak] = [:]
+    /// A pass to measure what `dirty` holds is due on the main queue.
+    @ObservationIgnored private var flushing = false
 
-    /// An entry's content changed size by itself: measured once the list lays out.
-    private func redraw(_ id: String) {
-        dirty.insert(id)
-        view?.setNeedsLayout()
+    struct Weak {
+        weak var cell: ChatCell?
+    }
+    /// What each entry's height in the layout was measured for, here or in `cache`.
+    @ObservationIgnored private var measuredKeys: [String: RowHeightCache.Key] = [:]
+    @ObservationIgnored private var measuring = false
+    let cache: RowHeightCache
+    /// The list moves its own offset, for rows above what shows settling: not the reader scrolling.
+    @ObservationIgnored var adjustingOffset = false
+
+    /// A cell laid its entry out at this size, as it first drew it, as its content changed
+    /// size by itself (a card opening, a table or a card settling, something loading), or
+    /// as a cell taken for another entry. At the list's width, that is the entry's height:
+    /// one the layout holds already is left alone; any other is taken, as `cache` holds it.
+    private func resized(_ id: String, to size: CGSize) {
+        guard let view, layout.index[id] != nil, let key = key(id) else { return }
+        let scale = scale
+        // A cell not placed yet lays out at another width: measured as the list lays out.
+        guard abs(size.width - view.bounds.width) < 0.5 / scale else { return }
+        let height = (size.height * scale).rounded() / scale
+        #if DEBUG
+            drawnHeights[id] = height
+        #endif
+        if current(id, key), let old = layout.measuredHeight(of: id), abs(height - old) < 0.5 / scale { return }
+        measuredKeys[id] = key
+        cache.set(height, for: key)
+        dirty.remove(id)
+        if layout.set(height, for: id, above: aboveTop(id)) {
+            heightsChanged = true
+            relayout()
+        }
+    }
+
+    /// Heights changed since the list last laid out for them.
+    @ObservationIgnored private var heightsChanged = false
+
+    /// Lays the list out again for heights that changed or entries to measure: soon, or,
+    /// from inside a layout pass, where UIKit drops a request for another, on the main
+    /// queue next. Entries to measure stay in `dirty` until a pass measures them.
+    private func relayout() {
+        guard let view else { return }
+        view.setNeedsLayout()
+        guard !flushing else { return }
+        flushing = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.flushing = false
+            guard let view = self.view, self.heightsChanged || !self.dirty.isEmpty else { return }
+            UIView.performWithoutAnimation {
+                if self.heightsChanged { self.layout.invalidateLayout() }
+                view.setNeedsLayout()
+                view.layoutIfNeeded()
+            }
+        }
+    }
+
+    /// Pixels per point on the list's screen.
+    private var scale: CGFloat {
+        let scale = view?.traitCollection.displayScale ?? 0
+        return scale > 0 ? scale : 3
+    }
+
+    /// What an entry's height is measured for: what it draws, at the list's width and text size.
+    private func key(_ id: String) -> RowHeightCache.Key? {
+        guard let item = entries[id], let view, view.bounds.width > 0 else { return nil }
+        let scale = scale
+        return RowHeightCache.Key(
+            id: id, revision: item.revision, lookHash: item.lookHash, widthPx: Int((view.bounds.width * scale).rounded()),
+            scale: Int(scale.rounded()), dynamicTypeSize: environment.dynamicTypeSize, hidesToolCalls: environment.hidesToolCalls)
+    }
+
+    /// Whether the layout holds an entry's height as it draws now.
+    private func current(_ id: String, _ key: RowHeightCache.Key?) -> Bool {
+        guard let key else { return false }
+        return layout.measured(id) && measuredKeys[id] == key
+    }
+
+    /// The layout takes the heights `cache` holds for entries as they draw now; one
+    /// measured for something else is measured again, from the height it had.
+    func seed() {
+        guard view != nil else { return }
+        for id in layout.ids {
+            let key = key(id)
+            if current(id, key) { continue }
+            if let key, let height = cache.height(key) {
+                layout.seed(height, for: id)
+                measuredKeys[id] = key
+                #if DEBUG
+                    PerfProbe.counts.hits += 1
+                #endif
+            } else if layout.measured(id) {
+                layout.unmeasure(id)
+                measuredKeys[id] = nil
+            }
+        }
+        premeasurePending = true
     }
 
     /// A row the reader opens or closes grows in place, below what shows, until then.
@@ -126,14 +293,18 @@ final class ChatScroll: NSObject {
     }
 
     private func configure(_ cell: ChatCell, _ id: String) {
-        guard let look = looks[id] else { return }
-        let item = ChatItem(id: id, look: look)
+        guard let item = entries[id] else { return }
         let content = render(item)
         let environment = environment
         cell.id = id
-        // Measured as it draws now already, as a row scrolled back to: not again.
-        if measuredLooks[id] != look || !layout.measured(id) { dirty.insert(id) }
-        cell.resized = { [weak self] in self?.redraw(id) }
+        cells[id] = Weak(cell: cell)
+        // Measured as it draws now already, as a row scrolled back to or measured ahead: not
+        // again. Otherwise measured before it shows, prepared ahead of the scroll or not.
+        if !current(id, key(id)) {
+            dirty.insert(id)
+            relayout()
+        }
+        cell.resized = { [weak self] size in self?.resized(id, to: size) }
         // A row under the status bar is as tall as anywhere: the list keeps clear of the bars itself.
         cell.show(AnyView(content.environment(\.self, environment).id(id).ignoresSafeArea()))
     }
@@ -157,13 +328,12 @@ final class ChatScroll: NSObject {
                 view.verticalScrollIndicatorInsets = inset
             }
         }
-        if redraw { layout.forget() }
         guard redraw || new != items else { return }
         var changed: [String] = []
         if redraw {
-            changed = new.map(\.id).filter { looks[$0] != nil }
+            changed = new.map(\.id).filter { entries[$0] != nil }
         } else {
-            for item in new where looks[item.id] != nil && looks[item.id] != item.look { changed.append(item.id) }
+            for item in new where entries[item.id].map({ $0.look != item.look }) ?? false { changed.append(item.id) }
         }
         apply(new, reconfiguring: changed)
     }
@@ -174,14 +344,18 @@ final class ChatScroll: NSObject {
         let unique = new.filter { seen.insert($0.id).inserted }
         guard let view, let source else {
             items = unique
-            looks = Dictionary(unique.map { ($0.id, $0.look) }, uniquingKeysWith: { a, _ in a })
+            entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             return
         }
         view.layoutIfNeeded()
         let anchor = pinsEnd ? nil : topRow()
         items = unique
-        looks = Dictionary(unique.map { ($0.id, $0.look) }, uniquingKeysWith: { a, _ in a })
+        entries = Dictionary(unique.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         layout.ids = unique.map(\.id)
+        cells = cells.filter { entries[$0.key] != nil && $0.value.cell?.id == $0.key }
+        dirty = dirty.filter { entries[$0] != nil }
+        // Entries measured before as they draw now take their heights: placed at them from the start.
+        seed()
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
         snapshot.appendItems(layout.ids)
@@ -201,38 +375,76 @@ final class ChatScroll: NSObject {
             scroll(to: pending.id, center: pending.center, animated: pending.animated)
         }
         metrics()
+        premeasureSoon()
     }
 
-    /// Measures the entries drawn since they were last measured, those laid out: their
-    /// heights settle, the offset moving with those above what shows, and the list lays
-    /// out again for them.
+    /// Measures the entries drawn since they were last measured, on screen or in cells
+    /// UIKit prepared ahead of the scroll: their heights settle, the offset moving with
+    /// those above what shows, and the list lays out again for them. What is left (drawn
+    /// during these passes) is measured on the next.
     private func measureDrawn() {
-        guard !dirty.isEmpty, !measuring, let view else { return }
+        guard let view else { return }
+        if heightsChanged {
+            heightsChanged = false
+            layout.invalidateLayout()
+            view.layoutIfNeeded()
+        }
+        guard !dirty.isEmpty, !measuring, view.bounds.width > 0 else { return }
         measuring = true
         defer { measuring = false }
         for _ in 0..<3 {
             let ids = Array(dirty)
             dirty.removeAll()
-            guard measure(ids, now: false) else { return }
-            layout.invalidateLayout()
-            view.layoutIfNeeded()
+            let changed = measure(ids, now: false)
+            heightsChanged = false
+            if changed {
+                layout.invalidateLayout()
+                view.layoutIfNeeded()
+            }
             if dirty.isEmpty { return }
         }
+        relayout()
     }
 
-    /// Measures the cells of these entries that are laid out, as they draw now.
-    @discardableResult func measure(_ ids: [String]? = nil, now: Bool = true) -> Bool {
-        // Not laid out yet: nothing to measure at.
-        guard let view, view.bounds.width > 0 else { return false }
-        let wanted = ids.map(Set.init)
+    /// Measures these entries as they draw now, in the cells drawing them (on screen or
+    /// prepared ahead), else off screen; with no IDs, the cells on screen. Those whose
+    /// heights the layout holds as they draw now only when `fresh`, as a row the reader
+    /// opened that grows by itself. Whether any height changed.
+    @discardableResult func measure(_ ids: [String]? = nil, now: Bool = true, fresh: Bool = false) -> Bool {
+        // Not laid out yet: nothing to measure at; they stay to measure.
+        guard let view, view.bounds.width > 0 else {
+            if let ids { dirty.formUnion(ids) }
+            return false
+        }
+        var targets: [(String, ChatCell?)] = []
+        if let ids {
+            targets = ids.map { id in (id, cells[id]?.cell.flatMap { $0.id == id ? $0 : nil }) }
+        } else {
+            for case let cell as ChatCell in view.visibleCells {
+                // Only a cell showing its entry where the list has it: one on its way out keeps the ID it had.
+                guard let id = cell.id, let path = view.indexPath(for: cell), layout.ids.indices.contains(path.item),
+                    layout.ids[path.item] == id
+                else { continue }
+                targets.append((id, cell))
+            }
+        }
         var changed = false
-        for case let cell as ChatCell in view.visibleCells {
-            // Only a cell showing its entry where the list has it: one on its way out keeps the ID it had.
-            guard let id = cell.id, wanted?.contains(id) ?? true, let path = view.indexPath(for: cell),
-                layout.ids.indices.contains(path.item), layout.ids[path.item] == id
-            else { continue }
-            let height = cell.fittingHeight(width: view.bounds.width)
-            measuredLooks[id] = looks[id]
+        for (id, cell) in targets {
+            guard let item = entries[id], let key = key(id) else { continue }
+            if !fresh, current(id, key) { continue }
+            let height: CGFloat
+            if let cell {
+                height = cell.fittingHeight(width: view.bounds.width)
+                #if DEBUG
+                    PerfProbe.counts.measured += 1
+                #endif
+            } else {
+                height = offscreenHeight(item, key)
+            }
+            measuredKeys[id] = key
+            // The height it last measured, a card it opened included: one that draws
+            // otherwise later says so (`resized`).
+            cache.set(height, for: key)
             if layout.set(height, for: id, above: aboveTop(id)) { changed = true }
         }
         if changed && now {
@@ -240,6 +452,145 @@ final class ChatScroll: NSObject {
             view.layoutIfNeeded()
         }
         return changed
+    }
+
+    /// An entry's height as `cache` holds it, else drawn off screen as its cell draws it.
+    private func offscreenHeight(_ item: ChatItem, _ key: RowHeightCache.Key) -> CGFloat {
+        if let height = cache.height(key) { return height }
+        guard let view else { return layout.height(of: item.id) }
+        measurer.rootView = AnyView(render(item).environment(\.self, environment).id(item.id).ignoresSafeArea())
+        let size = measurer.sizeThatFits(in: CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude))
+        measurer.rootView = AnyView(EmptyView())
+        let scale = scale
+        let height = (size.height * scale).rounded() / scale
+        cache.set(height, for: key)
+        #if DEBUG
+            PerfProbe.counts.premeasured += 1
+        #endif
+        return height
+    }
+
+    // MARK: Measuring ahead
+
+    /// Entries the list may need soon may not be measured yet: `premeasure` looks.
+    @ObservationIgnored private var premeasurePending = false
+    /// Entries UIKit says are about to show, measured first.
+    @ObservationIgnored private var ahead: [String] = []
+    @ObservationIgnored private var ticker: CADisplayLink?
+    /// Draws entries off screen, one at a time, to measure them.
+    @ObservationIgnored private lazy var measurer: UIHostingController<AnyView> = {
+        let measurer = UIHostingController(rootView: AnyView(EmptyView()))
+        measurer.sizingOptions = []
+        measurer.safeAreaRegions = []
+        return measurer
+    }()
+    /// The longest a frame's turn at measuring ahead takes past its first entry.
+    static let premeasureBudget: CFTimeInterval = 0.002
+    /// How far above and below what shows entries are measured ahead, in screens.
+    static let premeasureAbove: CGFloat = 3
+    static let premeasureBelow: CGFloat = 1
+    /// When the list last moved; it measures ahead only once it has rested this long.
+    @ObservationIgnored private var lastMoved: CFTimeInterval = 0
+    static let premeasureRest: CFTimeInterval = 0.25
+
+    /// Measures entries not measured yet in turns, a turn a frame, from the next frame on,
+    /// while the list rests: never while it opens or applies a change, nor as it scrolls,
+    /// when UIKit prepares the cells about to show and they are measured as it lays out
+    /// (measured here too, they would be laid out twice).
+    private func premeasureSoon() {
+        guard premeasurePending, let view, view.window != nil else { return }
+        if let ticker {
+            ticker.isPaused = false
+            return
+        }
+        let ticker = CADisplayLink(target: Ticker(self), selector: #selector(Ticker.tick(_:)))
+        ticker.add(to: .main, forMode: .common)
+        self.ticker = ticker
+    }
+
+    private final class Ticker: NSObject {
+        weak var scroll: ChatScroll?
+        init(_ scroll: ChatScroll) { self.scroll = scroll }
+        @objc func tick(_ link: CADisplayLink) {
+            MainActor.assumeIsolated {
+                guard let scroll else { return link.invalidate() }
+                if !scroll.premeasure() { link.isPaused = true }
+            }
+        }
+    }
+
+    /// The next entry to measure ahead: those UIKit said were about to show, then the
+    /// nearest above what shows (what scrolling up and older pages reach), then those
+    /// below, then those showing whose cells were not measured as they draw now (a new
+    /// revision drawing the same, a new width); only within a few screens.
+    private func nextToMeasure() -> String? {
+        while let id = ahead.popLast() {
+            if layout.index[id] != nil, !layout.measured(id) { return id }
+        }
+        guard let view else { return nil }
+        let ids = layout.ids
+        let top = view.contentOffset.y + view.adjustedContentInset.top
+        let bottom = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom
+        let screen = max(bottom - top, 1)
+        let first = layout.first(below: top) ?? ids.count
+        let last = layout.first(below: bottom) ?? ids.count
+        let lowest = layout.first(below: top - Self.premeasureAbove * screen) ?? 0
+        let highest = min(layout.first(below: bottom + Self.premeasureBelow * screen) ?? ids.count, ids.count - 1)
+        if first > lowest {
+            for i in stride(from: min(first, ids.count) - 1, through: lowest, by: -1) where !layout.measured(ids[i]) { return ids[i] }
+        }
+        if last + 1 <= highest {
+            for i in (last + 1)...highest where !layout.measured(ids[i]) { return ids[i] }
+        }
+        for i in min(first, ids.count)..<min(last + 1, ids.count) where !layout.measured(ids[i]) { return ids[i] }
+        return nil
+    }
+
+    /// One turn at measuring ahead: entries not laid out drawn off screen, the first and
+    /// then those `cache` holds within the turn's time; rows above what shows move the
+    /// offset with them. Whether any are left; while the list moves, it waits.
+    @discardableResult func premeasure() -> Bool {
+        guard premeasurePending, let view, view.window != nil, view.bounds.width > 0 else { return false }
+        let start = CACurrentMediaTime()
+        if view.isTracking || view.isDragging || view.isDecelerating || scrollAnimating || animatingToEnd
+            || start - lastMoved < Self.premeasureRest
+        {
+            return true
+        }
+        var drawn = false
+        var changed = false
+        /// How far rows above what shows moved it, applied at once: on the pixel grid,
+        /// where UIKit keeps offsets, a move per row would round each time.
+        var shift: CGFloat = 0
+        while true {
+            guard let id = nextToMeasure() else {
+                premeasurePending = false
+                break
+            }
+            guard let item = entries[id], let key = key(id) else { break }
+            let cached = cache.height(key) != nil
+            // One entry drawn a turn: a long one alone takes a frame's time.
+            if !cached && drawn { break }
+            drawn = drawn || !cached
+            let height = offscreenHeight(item, key)
+            measuredKeys[id] = key
+            let above = aboveTop(id)
+            let was = layout.height(of: id)
+            if layout.set(height, for: id, above: false) {
+                changed = true
+                if above { shift += height - was }
+            }
+            if CACurrentMediaTime() - start >= Self.premeasureBudget { break }
+        }
+        if changed {
+            layout.shift(by: shift)
+            UIView.performWithoutAnimation {
+                layout.invalidateLayout()
+                view.layoutIfNeeded()
+            }
+            metrics()
+        }
+        return premeasurePending
     }
 
     /// Whether an entry starts above the top of what shows: a change of its height moves what shows.
@@ -289,6 +640,7 @@ final class ChatScroll: NSObject {
     /// The list laid out again, as its size, insets, or content changed.
     func laidOut() {
         measureDrawn()
+        premeasureSoon()
         if pinsEnd {
             pin()
         } else if let centering, let view, Date.now < centering.until, !scrollAnimating, !view.isDragging, !view.isDecelerating,
@@ -372,7 +724,7 @@ final class ChatScroll: NSObject {
         for delay in [0.05, 0.4, 1.05] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self else { return }
-                self.measure()
+                self.measure(fresh: true)
                 if Date.now >= self.heldUntil, let view = self.view, !view.isDragging, !view.isDecelerating {
                     self.following = view.contentOffset.y >= self.end - Self.pinned
                 }
@@ -395,6 +747,10 @@ final class ChatScroll: NSObject {
     }
 
     private func scrolled(_ view: UIScrollView) {
+        // The list moved its offset for rows above that settled, before its content size
+        // caught up: where the reader is follows once it lays out.
+        guard !adjustingOffset else { return }
+        lastMoved = CACurrentMediaTime()
         let beyond = view.contentOffset.y + view.bounds.height - view.adjustedContentInset.bottom - view.contentSize.height
         // Only the reader's own scrolling changes what they follow.
         if view.isDragging || view.isDecelerating { following = beyond > -Self.pinned }
@@ -434,6 +790,20 @@ final class ChatScroll: NSObject {
 
     #if DEBUG
         @ObservationIgnored let probe = PerfProbe()
+        /// The height each entry's cell last laid its content out at.
+        @ObservationIgnored private var drawnHeights: [String: CGFloat] = [:]
+
+        /// Cells on screen whose content is not as tall as the list placed them: drawing over
+        /// a neighbor (clipped) or leaving a gap.
+        var staleShown: Int {
+            guard let view else { return 0 }
+            var count = 0
+            for case let cell as ChatCell in view.visibleCells {
+                guard let id = cell.id, let frame = layout.frame(of: id), let drawn = drawnHeights[id] else { continue }
+                if abs(drawn - frame.height) > 1 || abs(cell.frame.height - frame.height) > 1 { count += 1 }
+            }
+            return count
+        }
     #endif
 }
 
@@ -467,7 +837,14 @@ extension ChatScroll: UICollectionViewDelegate, UICollectionViewDataSourcePrefet
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
         let ids = indexPaths.compactMap { layout.ids.indices.contains($0.item) ? layout.ids[$0.item] : nil }
-        if !ids.isEmpty { prefetch?(ids) }
+        guard !ids.isEmpty else { return }
+        prefetch?(ids)
+        // Taken from the end: in the order UIKit asks, the latest ask first.
+        let wanted = ids.filter { !layout.measured($0) }
+        guard !wanted.isEmpty else { return }
+        ahead = Array((ahead + wanted.reversed()).suffix(64))
+        premeasurePending = true
+        premeasureSoon()
     }
 }
 
@@ -512,7 +889,7 @@ final class ChatCell: UICollectionViewCell {
     var id: String?
     /// Its SwiftUI content, laid out by frame: no Auto Layout, which isim's UIKit
     /// solves in seconds for a hosted row.
-    private var host: Host?
+    private var host: UIHostingController<AnyView>?
 
     override var safeAreaInsets: UIEdgeInsets { .zero }
 
@@ -523,13 +900,21 @@ final class ChatCell: UICollectionViewCell {
     }
 
     func show(_ content: AnyView) {
+        // At its own height at the cell's width, which it reports as it lays out: the
+        // height of the entry the cell now shows, or a new one as it changes by itself.
+        let content = AnyView(
+            content.fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in self?.resized?(size) })
         if let host {
             host.rootView = content
             return
         }
-        let host = Host(rootView: content)
-        host.cell = self
-        host.sizingOptions = .preferredContentSize
+        let host = UIHostingController(rootView: content)
+        // As tall wherever it is on screen, as measured off screen (`ChatScroll.premeasure`).
+        host.safeAreaRegions = []
+        // Content taller than the cell, for the moment until it is measured, never draws over its neighbors.
+        clipsToBounds = true
+        contentView.clipsToBounds = true
         host.view.backgroundColor = .clear
         host.view.frame = contentView.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -574,16 +959,9 @@ final class ChatCell: UICollectionViewCell {
         attributes
     }
 
-    /// Its SwiftUI content changed size by itself, as a card it holds opening.
-    var resized: (() -> Void)?
-
-    final class Host: UIHostingController<AnyView> {
-        weak var cell: ChatCell?
-
-        override var preferredContentSize: CGSize {
-            didSet { if preferredContentSize.height != oldValue.height { cell?.resized?() } }
-        }
-    }
+    /// Its SwiftUI content laid out at another size: the cell shows another entry,
+    /// or its content changed size by itself, as a card it holds opening.
+    var resized: ((CGSize) -> Void)?
 }
 
 /// A chat's entries one under another, full width, each as tall as it last measured
@@ -596,13 +974,15 @@ final class ChatLayout: UICollectionViewLayout {
         didSet {
             index = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
             // A new entry's estimate is fixed as it arrives: one that moved as others are
-            // measured would move every entry below it.
-            let estimate = estimate
+            // measured would move every entry below it. On the pixel grid, as measured
+            // heights are, so the offset moves by whole pixels as it settles.
+            let scale = max(collectionView?.traitCollection.displayScale ?? 3, 1)
+            let estimate = (estimate * scale).rounded() / scale
             for id in ids where heights[id] == nil && guesses[id] == nil { guesses[id] = estimate }
         }
     }
     private(set) var index: [String: Int] = [:]
-    /// Measured heights at `width`.
+    /// Measured heights at `width`, here or as `ChatScroll.cache` holds them.
     private var heights: [String: CGFloat] = [:]
     /// The heights entries not measured yet are taken to have.
     private var guesses: [String: CGFloat] = [:]
@@ -624,6 +1004,8 @@ final class ChatLayout: UICollectionViewLayout {
     /// Whether an entry was measured at this width.
     func measured(_ id: String) -> Bool { heights[id] != nil }
 
+    func measuredHeight(of id: String) -> CGFloat? { heights[id] }
+
     /// Takes a measured height; whether it changed.
     @discardableResult func set(_ height: CGFloat, for id: String, above: Bool) -> Bool {
         let old = heights[id]
@@ -631,22 +1013,33 @@ final class ChatLayout: UICollectionViewLayout {
         let threshold = 0.5 / max(collectionView?.traitCollection.displayScale ?? 3, 3)
         guard old.map({ abs($0 - height) >= threshold }) ?? true else { return false }
         let was = self.height(of: id)
-        measuredTotal += height - (old ?? 0)
-        heights[id] = height
-        guesses[id] = nil
+        seed(height, for: id)
         // Above what shows, the offset moves with the entry.
-        if above, let view = collectionView, scroll?.pinsEnd != true, !fits {
-            view.contentOffset.y += height - was
-        }
+        if above { shift(by: height - was) }
         return true
     }
 
-    /// Every height measured again, as after the text size changed.
-    func forget() {
-        guesses.merge(heights) { $1 }
-        heights = [:]
-        measuredTotal = 0
-        invalidateLayout()
+    /// Moves the offset with entries above what shows that changed height by this
+    /// much, so what shows stays put; not at the end it follows, nor in a chat that fits.
+    func shift(by delta: CGFloat) {
+        guard delta != 0, let view = collectionView, scroll?.pinsEnd != true, !fits else { return }
+        scroll?.adjustingOffset = true
+        view.contentOffset.y += delta
+        scroll?.adjustingOffset = false
+    }
+
+    /// Takes a height measured before, as the list's entries are placed again.
+    func seed(_ height: CGFloat, for id: String) {
+        measuredTotal += height - (heights[id] ?? 0)
+        heights[id] = height
+        guesses[id] = nil
+    }
+
+    /// An entry to measure again, as it draws something else: as tall as it was until then.
+    func unmeasure(_ id: String) {
+        guard let height = heights.removeValue(forKey: id) else { return }
+        measuredTotal -= height
+        guesses[id] = height
     }
 
     override func prepare() {
@@ -657,6 +1050,8 @@ final class ChatLayout: UICollectionViewLayout {
             guesses.merge(heights) { $1 }
             heights = [:]
             measuredTotal = 0
+            // Heights measured at this width before.
+            if width > 0 { scroll?.seed() }
         }
         let estimate = estimate
         var y = Self.padding
@@ -759,14 +1154,17 @@ extension EnvironmentValues {
     @MainActor
     final class PerfProbe {
         static let on = ProcessInfo.processInfo.environment["MUX_FRAME_PROBE"] == "1"
-        /// The chat's bodies worked out, lists updated, and entries drawn again.
-        static var counts = (bodies: 0, updates: 0, applies: 0, reconfigured: 0)
+        /// The chat's bodies worked out, lists updated, and entries drawn again; cells
+        /// measured, entries measured ahead off screen, and heights taken from the cache.
+        static var counts = (bodies: 0, updates: 0, applies: 0, reconfigured: 0, measured: 0, premeasured: 0, hits: 0)
         private weak var scroll: ChatScroll?
         private var away = (committed: 0, shown: 0)
         private var mostAway: CGFloat = 0
         private var showedEnd = false
         private var before = 0
         private var blank = (count: 0, run: 0, longestRun: 0)
+        /// Frames a cell on screen drew at another height than the list placed it at, and the most at once.
+        private var stale = (frames: 0, most: 0)
         private var blankSince: CFTimeInterval?
         private var longestBlank: CFTimeInterval = 0
         private var hitches = (count: 0, total: 0.0, most: 0.0, frames: 0, first: 0.0, last: 0.0)
@@ -789,6 +1187,8 @@ extension EnvironmentValues {
                 Int((hitches.last - hitches.first) * 1000), Int((firstRows.map { $0 - made } ?? -0.001) * 1000))
                 + String(format: " busy %d ms bodies %d updates %d applies %d redrawn %d", Int(busy * 1000),
                     Self.counts.bodies, Self.counts.updates, Self.counts.applies, Self.counts.reconfigured)
+                + String(format: " measured %d premeasured %d hits %d", Self.counts.measured, Self.counts.premeasured, Self.counts.hits)
+                + String(format: " stale %d most %d hz %d", stale.frames, stale.most, UIScreen.main.maximumFramesPerSecond)
         }
 
         func watch(_ scroll: ChatScroll) {
@@ -822,6 +1222,8 @@ extension EnvironmentValues {
             wakeObserver = wake
             if let seconds = ProcessInfo.processInfo.environment["MUX_PERF_SCROLL"].flatMap(Double.init) { drive(seconds) }
             let link = CADisplayLink(target: Target(self), selector: #selector(Target.tick(_:)))
+            // Every frame a 120 Hz screen shows.
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             self.link = link
             if ProcessInfo.processInfo.environment["MUX_PERF_PRINT"] == "1" {
@@ -847,17 +1249,20 @@ extension EnvironmentValues {
                 guard let scroll = self?.scroll, let view = scroll.view else { return }
                 self?.mark("up")
                 scroll.release()
-                let speed: CGFloat = 2400 / 60
+                // A step a frame of the screen's fastest rate.
+                let rate = Double(max(view.window?.screen.maximumFramesPerSecond ?? 60, 60))
+                let speed = CGFloat(2400 / rate)
+                let frame = UInt64(1_000_000_000 / rate)
                 var start = Date()
                 while Date().timeIntervalSince(start) < seconds, view.contentOffset.y > -view.adjustedContentInset.top {
                     view.contentOffset.y = max(view.contentOffset.y - speed, -view.adjustedContentInset.top)
-                    try? await Task.sleep(nanoseconds: 16_666_666)
+                    try? await Task.sleep(nanoseconds: frame)
                 }
                 self?.mark("down")
                 start = Date()
                 while Date().timeIntervalSince(start) < seconds * 2, view.contentOffset.y < scroll.end - 1 {
                     view.contentOffset.y = min(view.contentOffset.y + speed, scroll.end)
-                    try? await Task.sleep(nanoseconds: 16_666_666)
+                    try? await Task.sleep(nanoseconds: frame)
                 }
                 scroll.follow()
                 self?.mark("done")
@@ -883,6 +1288,7 @@ extension EnvironmentValues {
                     }
                     probe.check(shown: true)
                     probe.checkBlank()
+                    probe.checkStale()
                     probe.checkHitch(link)
                 }
             }
@@ -927,6 +1333,14 @@ extension EnvironmentValues {
                 blank.run = 0
                 blankSince = nil
             }
+        }
+
+        private func checkStale() {
+            guard let scroll, scroll.view?.window != nil else { return }
+            let count = scroll.staleShown
+            guard count > 0 else { return }
+            stale.frames += 1
+            stale.most = max(stale.most, count)
         }
 
         private func checkHitch(_ link: CADisplayLink) {

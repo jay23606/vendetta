@@ -471,6 +471,136 @@ struct ChatView: View {
         return message
     }
 
+    /// What a row's height depends on, as a number: its messages' revisions (before
+    /// `steady` drops them) and what they and the row draw. Not what only lights it up,
+    /// the search match or a highlight, nor the color scheme: those keep its height.
+    static func revision(_ row: ChatRow, _ look: RowLook) -> UInt64 {
+        var hasher = Hasher()
+        hasher.combine(row.isFolded)
+        for message in row.messages {
+            hasher.combine(message.revision)
+            layout(of: message, into: &hasher)
+            hasher.combine(look.collapsed.contains(message.id))
+            if let target = look.targets[message.id] {
+                hasher.combine(target.id)
+                hasher.combine(target.revision)
+                layout(of: target, into: &hasher)
+            } else {
+                hasher.combine(0)
+            }
+        }
+        hasher.combine(look.day)
+        hasher.combine(look.first)
+        hasher.combine(look.last)
+        hasher.combine(look.latest != nil && look.running)
+        if let thread = look.thread {
+            hasher.combine(thread.ending)
+            for message in thread.menus + thread.replies {
+                hasher.combine(message.id)
+                hasher.combine(message.revision)
+                layout(of: message, into: &hasher)
+            }
+        } else {
+            hasher.combine(0)
+        }
+        hasher.combine(look.place)
+        hasher.combine(look.shared?.by)
+        hasher.combine(look.shared?.state)
+        hasher.combine(look.readOnly)
+        hasher.combine(look.open)
+        hasher.combine(look.active)
+        hasher.combine(look.marked)
+        hasher.combine(look.speaking != nil)
+        return UInt64(bitPattern: Int64(hasher.finalize()))
+    }
+
+    /// What of a message changes the height it draws at: its text and parts, cards and
+    /// their state, and the lines under it (delivery, receipt, buttons).
+    private static func layout(of message: Message, into hasher: inout Hasher) {
+        hasher.combine(message.from)
+        hasher.combine(message.kind)
+        hasher.combine(message.format)
+        hasher.combine(message.text)
+        hasher.combine(message.responses)
+        hasher.combine(message.thinking)
+        hasher.combine(message.isThinking)
+        hasher.combine(message.step)
+        hasher.combine(message.buttons)
+        hasher.combine(message.replyPrompt)
+        hasher.combine(message.replyTo)
+        hasher.combine(message.blobs.count)
+        for blob in message.blobs {
+            hasher.combine(blob.id)
+            hasher.combine(blob.mime)
+            hasher.combine(blob.width)
+            hasher.combine(blob.height)
+        }
+        hasher.combine(message.edited != nil)
+        hasher.combine(message.delivery)
+        hasher.combine(message.receipt)
+        hasher.combine(message.cancellable)
+        hasher.combine(message.error)
+        hasher.combine(message.reason)
+        hasher.combine(message.refusal)
+        hasher.combine(message.history)
+        hasher.combine(message.quiet)
+        hasher.combine(message.transcript)
+        hasher.combine(message.interrupted)
+        hasher.combine(message.progress?.rev)
+        hasher.combine(message.progress?.phases.count)
+        hasher.combine(message.progressUpdate?.plan)
+        hasher.combine(message.progressUpdate?.done)
+        hasher.combine(message.progressUpdate?.total)
+        hasher.combine(message.progressUpdate?.changes.count)
+        hasher.combine(message.progressItem?.text)
+        hasher.combine(message.question?.prompt)
+        hasher.combine(message.question?.options.count)
+        hasher.combine(message.question?.actions.count)
+        hasher.combine(message.question?.step)
+        hasher.combine(message.question?.review)
+        hasher.combine(message.answered?.cancelled)
+        hasher.combine(message.answered?.items.count)
+        if let approval = message.approval {
+            hasher.combine(approval.tool)
+            hasher.combine(approval.title)
+            hasher.combine(approval.code)
+            hasher.combine(approval.path)
+            hasher.combine(approval.old)
+            hasher.combine(approval.new)
+            hasher.combine(approval.reason)
+            hasher.combine(approval.decision)
+        } else {
+            hasher.combine(0)
+        }
+        if let secret = message.secret {
+            hasher.combine(secret.request)
+            hasher.combine(secret.reason)
+            hasher.combine(secret.items?.count)
+            hasher.combine(secret.save != nil)
+            hasher.combine(secret.ask != nil)
+            hasher.combine(secret.confirm != nil)
+        } else {
+            hasher.combine(0)
+        }
+        hasher.combine(message.links)
+        hasher.combine(message.refs?.count)
+        hasher.combine(message.alert)
+        hasher.combine(message.page)
+        hasher.combine(message.timer != nil)
+        hasher.combine(message.origin?.name)
+        hasher.combine(message.origin?.topic)
+        hasher.combine(message.marks?.count)
+        hasher.combine(message.marked?.count)
+        hasher.combine(message.spoken?.count)
+        hasher.combine(message.pageMarks?.count)
+        hasher.combine(message.mentions?.count)
+        hasher.combine(message.note?.by.name)
+        hasher.combine(message.note?.mentions.count)
+        hasher.combine(message.isOwn)
+        hasher.combine(message.offersSendAgain)
+        hasher.combine(message.isStatus)
+    }
+
     /// The chat's entries: what shows above its rows, the rows, and what shows below them.
     func chatItems(_ drawn: ChatRows, away: WireTopicWorker?, starting: Bool, found: [String]) -> [ChatItem] {
         #if DEBUG
@@ -532,7 +662,7 @@ struct ChatView: View {
             look.shared = info?.shared
             look.readOnly = readOnly
             look.marked = Self.marked(row, drawn.interrupted)
-            items.append(ChatItem(id: row.id, look: .row(look)))
+            items.append(ChatItem(id: row.id, revision: Self.revision(row, look), look: .row(look)))
         }
         // This device ended the turn: said under its last message, until a newer one
         // or until the server marks that message itself.
@@ -1098,13 +1228,11 @@ extension ChatView {
         let pending = rows.flatMap { $0.isFolded && !unfolded.contains($0.id) ? [] : $0.messages }
             .filter { !feed.prerendered.contains($0.id) }
         guard !pending.isEmpty else { return }
-        Prerender.now(pending.suffix(Self.prerenderedNow))
-        Prerender.soon(Array(pending.dropLast(Self.prerenderedNow)))
+        // In the background, newest first: what shows first. Never on the main thread
+        // while the chat draws, as a page of older rows arrives mid-scroll.
+        Prerender.soon(pending.reversed())
         feed.prerendered.formUnion(pending.map(\.id))
     }
-
-    /// About a screen of rows: what shows first, rendered before it does.
-    static let prerenderedNow = 12
 
     /// The messages of entries about to show, rendered in the background.
     func prefetch(_ ids: [String]) {
