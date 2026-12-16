@@ -205,6 +205,44 @@ fn socket_is_private_singleton_and_removed_on_drop() {
 }
 
 #[test]
+fn a_client_that_stops_reading_loses_its_connection_by_the_reply_deadline() {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    vendetta_layers_testing::serve();
+    let instance = vendetta_instance::Instance::new("unread replies");
+    instance.set_var("VENDETTA_TEST_CONTROL_REPLY_MS", "300");
+    let _entered = instance.enter();
+    let (_directory, server) = server();
+    let stream = UnixStream::connect(server.path()).unwrap();
+    // Requests whose replies fill the socket, none of them read.
+    let mut requests = format!(
+        "{{\"type\":\"request\",\"id\":0,\"method\":\"hello\",\"params\":{{\"plugin\":\"test\",\"protocol\":{PROTOCOL}}}}}\n"
+    );
+    for id in 1..40_000 {
+        requests.push_str(&format!(
+            "{{\"type\":\"request\",\"id\":{id},\"method\":\"hello\"}}\n"
+        ));
+    }
+    let writer = stream.try_clone().unwrap();
+    let flood = std::thread::spawn(move || {
+        let _ = (&writer).write_all(requests.as_bytes());
+    });
+    // The worker shuts its end once a reply waited past the deadline.
+    let started = std::time::Instant::now();
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: libc::POLLRDHUP,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd for an open descriptor.
+    let ready = unsafe { libc::poll(&mut fd, 1, 20_000) };
+    assert_eq!(ready, 1, "the connection outlived its reply deadline");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    drop(stream);
+    flood.join().unwrap();
+}
+
+#[test]
 fn calls_reach_a_per_connection_control_and_errors_stay_certain() {
     vendetta_layers_testing::serve();
     let (directory, server) = server();

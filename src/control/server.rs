@@ -1022,24 +1022,54 @@ fn serve_coordinator_secrets(
     Ok(())
 }
 
+/// How long a reply may wait on a client that does not read it before the
+/// connection ends: a client that stopped reading would otherwise hold its
+/// connection's thread, and every reply after, for good.
+fn reply_wait() -> Duration {
+    vendetta_protocol::deadline("CONTROL_REPLY", Duration::from_secs(30))
+}
+
+/// A reply's frame, written whole by [`reply_wait`] or not at all usable:
+/// past it the connection ends.
+fn reply_within(writer: &UnixStream) -> vendetta_protocol::bounded::Within<'_> {
+    vendetta_protocol::bounded::Within::new(writer, Instant::now() + reply_wait())
+}
+
+/// A reply that timed out says so; other errors stay as they are.
+fn unread(error: anyhow::Error) -> anyhow::Error {
+    let timed_out = error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::TimedOut);
+    if timed_out {
+        error.context(format!(
+            "The client read no reply in {} s",
+            reply_wait().as_secs_f32()
+        ))
+    } else {
+        error
+    }
+}
+
 fn respond(writer: &Writer, buf: &mut Vec<u8>, id: u64, result: Result<Value>) -> Result<()> {
     vendetta_protocol::write_response(
-        &mut *writer.lock().unwrap(),
+        &mut reply_within(&writer.lock().unwrap()),
         buf,
         id,
         result,
         "Control response exceeds the frame limit",
     )
+    .map_err(unread)
 }
 
 fn respond_raw(writer: &Writer, buf: &mut Vec<u8>, id: u64, raw_result: &str) -> Result<()> {
     vendetta_protocol::write_raw_response(
-        &mut *writer.lock().unwrap(),
+        &mut reply_within(&writer.lock().unwrap()),
         buf,
         id,
         raw_result,
         "Control response exceeds the frame limit",
     )
+    .map_err(unread)
 }
 
 fn serve(
