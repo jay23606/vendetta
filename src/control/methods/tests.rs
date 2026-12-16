@@ -1455,10 +1455,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
         fn screen(&self, _: &Pane) -> Result<vendetta_agents::terminals::terminal::Screen> {
             unreachable!()
         }
-        fn pane_viewers(&self, _: &Pane) -> Result<String> {
-            unreachable!()
-        }
-        fn input_revision(&self, _: &str, _: &str) -> Result<String> {
+        fn input_activity(&self, _: &str, _: &str, _: &Pane) -> Result<String> {
             unreachable!()
         }
         fn input_revisions(&self) -> String {
@@ -1616,7 +1613,7 @@ fn deletions_list_never_answers_unchanged_after_worker_restart() {
 fn a_whole_history_asked_again_unchanged_is_sent_as_it_was() {
     vendetta_layers_testing::serve();
     let (_dir, mut control) = plugin_control(false);
-    let mut asked = |control: &mut Control, arguments: Value| {
+    let asked = |control: &mut Control, arguments: Value| {
         control.read_wire("list_history", arguments).unwrap();
         control
             .take_raw_reply()
