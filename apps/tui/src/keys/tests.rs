@@ -376,15 +376,6 @@ fn ctrl_k_opens_the_switcher_unless_bound_elsewhere() {
 }
 
 #[test]
-fn people_default_yields_to_an_existing_custom_capital_u() {
-    let shift_u = KeyEvent::new(KeyCode::Char('U'), KeyModifiers::SHIFT);
-    assert_eq!(Keys::default().action(shift_u), Some(Action::People));
-    let legacy: Keys = toml::from_str("down = ['U']").unwrap();
-    assert_eq!(legacy.label(Action::People), "");
-    assert_eq!(legacy.action(shift_u), Some(Action::Down));
-}
-
-#[test]
 fn chat_keys_read_their_own_table() {
     use crate::chat::keymap::ChatAction;
     let keys: Keys =

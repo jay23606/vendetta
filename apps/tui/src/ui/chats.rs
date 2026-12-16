@@ -1,6 +1,6 @@
 //! The Chats view in the chooser: the switch between it and the agents,
 //! its keys, and what it hands back to the chooser's own screens: New agent,
-//! the overview, tasks, schedules, People, and an agent's terminal pane.
+//! the overview, tasks, schedules, and an agent's terminal pane.
 use super::*;
 use crate::chat::{ChatView, Outcome};
 
@@ -166,13 +166,6 @@ impl App {
                 self.error = "Its team model and effort are set where it runs: in that worker's chooser or the apps.".into()
             }
         }
-    }
-
-    /// The Settings page, on a new Overview, even before the plugins are read.
-    pub(super) fn open_settings(&mut self, terminals: &Terminals) {
-        let mut screen = crate::pages_ui::Screen::new(terminals.clone(), false, self.wake.clone());
-        screen.open_settings();
-        self.overview = Some(screen);
     }
 
     /// The selected agent's chat, read up to its newest reply.
@@ -484,13 +477,9 @@ impl App {
                     self.wake.clone(),
                 ));
             }
-            Outcome::Settings => self.open_settings(terminals),
             Outcome::Tasks => self.open_tasks(terminals.socket(), false),
             Outcome::Calendar => self.open_tasks(terminals.socket(), true),
             Outcome::Schedules => self.open_schedules(terminals.socket()),
-            Outcome::People => {
-                self.people_screen = Some(crate::people_ui::Screen::new(terminals.socket()))
-            }
         }
         Ok(None)
     }

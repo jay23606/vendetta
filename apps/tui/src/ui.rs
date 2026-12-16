@@ -891,7 +891,6 @@ struct App {
     hub: crate::tasks_ui::Hub,
     hub_refresh: Option<mpsc::SyncSender<()>>,
     tasks_screen: Option<crate::tasks_ui::Screen>,
-    people_screen: Option<crate::people_ui::Screen>,
     overview: Option<crate::pages_ui::Screen>,
     /// The Chats view, kept once opened so its link stays up.
     pub(crate) chats: Option<crate::chat::ChatView>,
@@ -1342,7 +1341,6 @@ impl App {
             hub: crate::tasks_ui::Hub::Off,
             hub_refresh: None,
             tasks_screen: None,
-            people_screen: None,
             overview: None,
             chats: None,
             chats_shown: false,

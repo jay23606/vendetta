@@ -1,5 +1,4 @@
-//! A settings page's controls ([settings](docs/dev/plugin-ui.md#settings),
-//! docs/dev/plugin-ui-providers.md): a `toggle_row`, a switch or a plain row
+//! A page's controls (docs/dev/plugin-ui.md): a `toggle_row`, a switch or a plain row
 //! with its actions, and the `ask` a button, switch, or action asks first.
 use super::{Act, Look, On, View, document::Row, on, render, text, tone};
 use crate::dialog::{self, BLUE, FG, GREEN, MUTED, RED, YELLOW};
@@ -196,19 +195,6 @@ impl View {
             right.push(Span::styled(
                 format!("{} ", dialog::one_line(status)),
                 Style::default().fg(color),
-            ));
-        }
-        // Where its value comes from, after its status (plugin-ui-settings.md).
-        let source = serde_json::from_value(node["source"].clone()).ok();
-        let source = match source {
-            Some(vendetta_app_wire::SettingSource::Coordinator) => "From coordinator",
-            Some(vendetta_app_wire::SettingSource::Here) => "Set here",
-            Some(vendetta_app_wire::SettingSource::Default) | None => "",
-        };
-        if !source.is_empty() {
-            right.push(Span::styled(
-                format!("{source} "),
-                Style::default().fg(MUTED),
             ));
         }
         // Its inline parts, such as when a grant ends, muted as a status is.

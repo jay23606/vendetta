@@ -131,11 +131,6 @@ pub(crate) fn entries(topic: &Topic, about: About, contributions: &[Value]) -> V
         .iter()
         .filter(|entry| entry["slot"] == "chat_menu")
         .filter(|entry| {
-            entry["modes"]
-                .as_array()
-                .is_none_or(|modes| modes.iter().any(|mode| mode == "advanced"))
-        })
-        .filter(|entry| {
             entry["when"]["live"]
                 .as_bool()
                 .is_none_or(|wanted| wanted == live)

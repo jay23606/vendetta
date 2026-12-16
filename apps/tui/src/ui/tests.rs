@@ -5615,7 +5615,7 @@ fn alt_shift_arrows_select_the_next_agent_needing_you_over_every_project() {
 }
 
 #[test]
-fn alt_r_reads_the_selected_agents_chat_and_comma_opens_settings() {
+fn alt_r_reads_the_selected_agents_chat() {
     let terminals = &crate::terminal::tests::terminals("/unused".into());
     let press = |app: &mut App, code: KeyCode, modifiers: KeyModifiers| {
         keys::event(
@@ -5649,9 +5649,6 @@ fn alt_r_reads_the_selected_agents_chat_and_comma_opens_settings() {
         KeyModifiers::ALT | KeyModifiers::SHIFT,
     );
     assert_eq!(all(&app), 0);
-    // `,` opens Settings.
-    press(&mut app, KeyCode::Char(','), KeyModifiers::empty());
-    assert!(app.overview.is_some());
 }
 
 #[test]

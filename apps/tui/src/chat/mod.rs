@@ -123,8 +123,6 @@ pub(crate) enum Outcome {
     Tasks,
     Calendar,
     Schedules,
-    People,
-    Settings,
     /// A key of the list's, which the preview's chat has none of: the
     /// Chats view takes it.
     ToChats(KeyEvent),
@@ -1284,8 +1282,6 @@ impl ChatView {
             ChatAction::Tasks => return Outcome::Tasks,
             ChatAction::Calendar => return Outcome::Calendar,
             ChatAction::Schedules => return Outcome::Schedules,
-            ChatAction::Sharing => return Outcome::People,
-            ChatAction::Settings => return Outcome::Settings,
             ChatAction::Reply => self.reply(),
             ChatAction::MessageActions => self.open_menu(),
             ChatAction::CopyMessage => self.copy_message(),

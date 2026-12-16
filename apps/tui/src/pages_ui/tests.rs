@@ -20,10 +20,8 @@ fn screen() -> (Screen, mpsc::SyncSender<Read>, Log) {
         .send(Read {
             contributions: Some(json!({"version": 1, "contributions": [
                 {"plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview",
-                    "badge": 1, "home": true, "modes": ["advanced"], "on": {"page": "overview"}},
+                    "badge": 1, "home": true, "on": {"page": "overview"}},
                 {"plugin": "diff", "id": "diff", "slot": "nav", "label": "Diff", "on": {"page": "changes"}},
-                {"plugin": "simple", "id": "s", "slot": "nav", "label": "Simple only",
-                    "modes": ["simple"], "on": {"page": "s"}},
                 {"plugin": "dashboard", "id": "menu", "slot": "chat_menu", "label": "Pin",
                     "on": {"action": "pin"}},
             ]})),
@@ -99,12 +97,11 @@ fn until(screen: &mut Screen, done: impl Fn(&Screen) -> bool) {
 fn the_overview_is_the_home_page_with_the_other_nav_pages_as_tabs() {
     let (mut screen, _sender, _log) = screen();
     let shown = draw(&screen, 140, 30);
-    // Advanced mode's nav entries, the home one first, with its badge.
+    // The nav entries, the home one first, with its badge.
     assert!(
         shown.contains("Overview 1") && shown.contains("Diff"),
         "{shown}"
     );
-    assert!(!shown.contains("Simple only"), "{shown}");
     assert!(
         shown.contains("Needs you 1") && shown.contains("First worker"),
         "{shown}"
@@ -951,35 +948,9 @@ fn call_for(screen: &mut Screen, log: &Log, node: &str) -> Value {
 }
 
 #[test]
-fn the_settings_tab_lists_the_settings_pages_and_their_switches_act() {
+fn a_pages_switches_and_asks_act() {
     let (mut screen, sender, log) = screen();
-    sender
-        .send(Read {
-            contributions: Some(json!({"version": 1, "contributions": [
-                {"plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview",
-                    "home": true, "on": {"page": "overview"}},
-                {"plugin": "diff", "id": "diff", "slot": "nav", "label": "Diff", "on": {"page": "changes"}},
-                {"plugin": "vendetta", "id": "secrets", "slot": "settings", "label": "Secrets",
-                    "icon": {"symbol": "key"}, "badge": 1, "on": {"page": "secrets"}},
-            ]})),
-            ..Read::default()
-        })
-        .unwrap();
-    screen.poll();
-    // Settings is the last tab, its badge what waits there.
-    let shown = draw(&screen, 120, 40);
-    assert!(shown.contains("Diff  Settings 1"), "{shown}");
-    press(&mut screen, KeyCode::BackTab);
-    assert!(screen.shows_settings());
-    // The chooser's own page: nothing to read from the worker.
-    assert_eq!(*screen.wanted.lock().unwrap(), None);
-    screen.settle();
-    let shown = draw(&screen, 120, 40);
-    assert!(
-        shown.contains("Settings") && shown.contains("Secrets 1"),
-        "{shown}"
-    );
-    press(&mut screen, KeyCode::Enter);
+    screen.open_plugin_page("vendetta", "secrets");
     let secrets = Shown {
         plugin: "vendetta".into(),
         page: "secrets".into(),
@@ -1037,61 +1008,18 @@ fn the_settings_tab_lists_the_settings_pages_and_their_switches_act() {
         json!({"plugin": "vendetta", "page": "secrets", "node": "grant:g1", "item": 0,
             "choice": 0})
     );
-    // Esc goes back to the Settings list.
-    press(&mut screen, KeyCode::Esc);
-    assert!(screen.shows_settings());
-    assert!(draw(&screen, 120, 40).contains("Secrets 1"));
-}
-
-#[test]
-fn a_settings_route_opens_the_settings_tab() {
-    let (mut screen, sender, _log) = screen();
-    let route = plugin_page::on(&json!({"navigate": {"settings": {}}})).unwrap();
-    screen.follow("dashboard", route.clone(), "", None);
-    assert!(!screen.shows_settings());
-    assert!(draw(&screen, 120, 30).contains("No plugin offers settings here"));
-    sender
-        .send(Read {
-            contributions: Some(json!({"version": 1, "contributions": [
-                {"plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview",
-                    "home": true, "on": {"page": "overview"}},
-                {"plugin": "vendetta", "id": "secrets", "slot": "settings", "label": "Secrets",
-                    "on": {"page": "secrets"}},
-            ]})),
-            ..Read::default()
-        })
-        .unwrap();
-    screen.poll();
-    screen.follow("dashboard", route, "", None);
-    assert!(screen.shows_settings());
     // Esc goes back to the page it came from.
     press(&mut screen, KeyCode::Esc);
-    assert!(!screen.shows_settings());
+    assert_eq!(screen.shown_plugin(), Some("dashboard"));
 }
 
 #[test]
-fn settings_opens_before_the_plugins_are_read_and_fills_in_after() {
-    let (sender, results) = mpsc::sync_channel(8);
-    let (refresh, _requests) = mpsc::sync_channel(8);
-    let log: Log = Arc::default();
-    let mut screen = Screen::with(results, refresh, Worker::Log(log, agents()), false);
-    screen.open_settings();
-    assert!(screen.shows_settings());
-    sender
-        .send(Read {
-            contributions: Some(json!({"version": 1, "contributions": [
-                {"plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview",
-                    "home": true, "on": {"page": "overview"}},
-                {"plugin": "vendetta", "id": "secrets", "slot": "settings", "label": "Secrets",
-                    "on": {"page": "secrets"}},
-            ]})),
-            ..Read::default()
-        })
-        .unwrap();
-    screen.poll();
-    // Still Settings, not the home page, with the plugin's row.
-    assert!(screen.shows_settings());
-    assert!(draw(&screen, 120, 30).contains("Secrets"));
+fn a_settings_route_says_where_the_choosers_settings_are() {
+    let (mut screen, _sender, _log) = screen();
+    let route = plugin_page::on(&json!({"navigate": {"settings": {}}})).unwrap();
+    screen.follow("dashboard", route, "", None);
+    assert_eq!(screen.shown_plugin(), Some("dashboard"));
+    assert!(draw(&screen, 120, 30).contains("settings are in config.toml"));
 }
 
 #[test]
@@ -1271,29 +1199,6 @@ fn an_ask_closes_when_its_node_changes() {
 }
 
 #[test]
-fn another_plugins_settings_entry_names_it() {
-    let (mut screen, sender, _log) = screen();
-    sender
-        .send(Read {
-            contributions: Some(json!({"version": 1, "contributions": [
-                {"plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview",
-                    "home": true, "on": {"page": "overview"}},
-                {"plugin": "vendetta", "id": "secrets", "slot": "settings", "label": "Secrets",
-                    "on": {"page": "secrets"}},
-                {"plugin": "mimic", "id": "secrets", "slot": "settings", "label": "Secrets",
-                    "on": {"page": "secrets"}},
-            ]})),
-            ..Read::default()
-        })
-        .unwrap();
-    screen.poll();
-    press(&mut screen, KeyCode::BackTab);
-    let shown = draw(&screen, 120, 30);
-    assert!(shown.contains("Secrets from mimic"), "{shown}");
-    assert!(!shown.contains("from vendetta"), "{shown}");
-}
-
-#[test]
 fn a_tenth_vault_is_picked_with_the_arrows() {
     let (mut screen, sender, log) = screen();
     let mut requests = crate::secrets_ui::parse(&crate::secrets_ui::tests::listed()).unwrap();
@@ -1343,8 +1248,6 @@ fn every_request_is_listed_behind_a_notice_even_without_a_card() {
             contributions: Some(json!({"version": 1, "contributions": [
                 {"plugin": "dashboard", "id": "overview", "slot": "nav", "label": "Overview",
                     "home": true, "on": {"page": "overview"}},
-                {"plugin": "vendetta", "id": "secrets", "slot": "settings", "label": "Secrets",
-                    "on": {"page": "secrets"}},
             ]})),
             ..Read::default()
         })
@@ -1377,15 +1280,9 @@ fn every_request_is_listed_behind_a_notice_even_without_a_card() {
     // Its cards stand for agents: their pane and actions are the Overview's.
     press(&mut screen, KeyCode::Char('a'));
     assert!(screen.menu.is_none());
-    // Settings lists them first too.
+    // The notice counts what is left.
     until(&mut screen, |screen| !screen.decided.is_empty());
-    press(&mut screen, KeyCode::BackTab);
-    assert!(screen.shows_settings() && !screen.shows_requests());
-    let shown = draw(&screen, 140, 40);
-    assert!(
-        shown.contains("Secret requests 3") && shown.contains("Secrets"),
-        "{shown}"
-    );
+    assert!(draw(&screen, 140, 40).contains("3 secret requests"));
 }
 
 #[test]
