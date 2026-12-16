@@ -4,8 +4,10 @@
 Usage: testflight-upload.py signed.ipa
   ASC_KEY_ID, ASC_ISSUER_ID: the App Store Connect API key's ID and issuer.
   ASC_KEY_P8: the key itself (PEM), or ASC_KEY_FILE: a path to it.
+  ASC_WAIT_SECONDS: how long to wait for Apple's processing (3600).
 Needs only Python's standard library and openssl. Nothing is retried: a failed upload
-is reported, and Apple refuses the same build number twice.
+is reported, and Apple refuses the same build number twice. Exits 0 once the build is
+processed, 3 when Apple is still processing it at the deadline, and 1 on any failure.
 """
 import base64
 import json
@@ -20,7 +22,7 @@ import urllib.request
 import zipfile
 
 API = "https://api.appstoreconnect.apple.com"
-WAIT = int(os.environ.get("ASC_WAIT_SECONDS", "1200"))
+WAIT = int(os.environ.get("ASC_WAIT_SECONDS", "3600"))
 
 
 def b64url(data):
@@ -133,19 +135,30 @@ def main():
 
     deadline = time.time() + WAIT
     state = None
+    # The upload can stay PROCESSING after its build is already VALID, so the build's own
+    # state counts too.
+    built = None
     while time.time() < deadline:
         attrs = asc.call("GET", f"/v1/buildUploads/{upload}")["data"]["attributes"]
         state = attrs.get("state") or {}
         if state.get("state") != "PROCESSING" and state.get("state") != "AWAITING_UPLOAD":
+            break
+        builds = asc.call("GET", f"/v1/builds?filter[app]={app}&filter[version]={build}&limit=1")["data"]
+        built = builds[0]["attributes"].get("processingState") if builds else None
+        if built in ("VALID", "INVALID", "FAILED"):
             break
         time.sleep(15)
     for kind in ("errors", "warnings", "infos"):
         for d in state.get(kind) or []:
             print(f"{kind[:-1]}: {d.get('code')}: {d.get('description')}")
     final = state.get("state")
-    print(f"upload {upload}: {final}")
-    if final != "COMPLETE":
-        raise SystemExit(1)
+    print(f"upload {upload}: {final}" + (f", build {built}" if built else ""))
+    if final == "COMPLETE" or built == "VALID":
+        return
+    if final in ("PROCESSING", "AWAITING_UPLOAD") and built not in ("INVALID", "FAILED"):
+        print(f"still processing after {WAIT} s")
+        raise SystemExit(3)
+    raise SystemExit(1)
 
 
 if __name__ == "__main__":
