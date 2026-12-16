@@ -51,6 +51,11 @@
    "ms": 1793143800000,
    "now": 1793088000000,
    "text": "23:30 · in 15h"
+  },
+  {
+   "ms": 4092197400000,
+   "now": 1793088000000,
+   "text": "4 Sept 2099 09:30"
   }
  ],
  "due": [
@@ -102,6 +107,16 @@
    },
    "now": 1793088000000,
    "text": "since 22 Oct"
+  },
+  {
+   "task": {
+    "all_day": true,
+    "deadline": false,
+    "overdue": false,
+    "due_ms": 1788436800000
+   },
+   "now": 1793088000000,
+   "text": "since 3 Sept"
   },
   {
    "task": {

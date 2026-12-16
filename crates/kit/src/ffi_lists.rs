@@ -469,17 +469,28 @@ pub struct KitTeamFold {
     pub waiting: u32,
 }
 
-/// A manager's team strip (`chat_row::team_fold`), its members' states each once.
+#[derive(uniffi::Record)]
+pub struct KitTeam {
+    pub members: Vec<String>,
+    pub folded: bool,
+}
+
+/// Managers' team strips (`chat_row::team_fold`) in bulk, each team's members' states each once.
 #[uniffi::export]
-pub fn team_fold(members: Vec<String>, folded: bool) -> KitTeamFold {
-    let members: Vec<AgentState> = members.iter().map(|s| AgentState::parse(s)).collect();
-    let fold = chat_row::team_fold(&members, folded);
-    KitTeamFold {
-        summary: fold.summary,
-        action: fold.action,
-        counts: state_counts(fold.counts),
-        waiting: fold.waiting,
-    }
+pub fn team_folds(teams: Vec<KitTeam>) -> Vec<KitTeamFold> {
+    teams
+        .iter()
+        .map(|t| {
+            let members: Vec<AgentState> = t.members.iter().map(|s| AgentState::parse(s)).collect();
+            let fold = chat_row::team_fold(&members, t.folded);
+            KitTeamFold {
+                summary: fold.summary,
+                action: fold.action,
+                counts: state_counts(fold.counts),
+                waiting: fold.waiting,
+            }
+        })
+        .collect()
 }
 
 #[derive(uniffi::Record)]
@@ -529,5 +540,15 @@ pub fn project_summaries(
                 spoken: summary.spoken,
             }
         })
+        .collect()
+}
+
+/// Hits by their indexes as searches list them (`switcher::rank_hits`):
+/// unmuted chats' first, each newest first, at most `limit`.
+#[uniffi::export]
+pub fn rank_hits(times: Vec<i64>, muted: Vec<bool>, limit: u32) -> Vec<u32> {
+    crate::switcher::rank_hits(&times, &muted, limit as usize)
+        .into_iter()
+        .map(|i| i as u32)
         .collect()
 }

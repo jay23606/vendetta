@@ -192,6 +192,14 @@ impl WebChatEngine {
         self.chat.unread_upto(topic.as_deref()).map(|u| u as f64)
     }
 
+    /// Every chat with unread messages and how many, as `{topic: count}` JSON.
+    #[wasm_bindgen(js_name = unreadCounts)]
+    pub fn unread_counts(&self) -> String {
+        let counts: std::collections::HashMap<String, usize> =
+            self.chat.unread_counts().into_iter().collect();
+        serde_json::to_string(&counts).unwrap_or_default()
+    }
+
     /// Unread across the chats that notify.
     #[wasm_bindgen(js_name = totalUnread)]
     pub fn total_unread(&self) -> u32 {
@@ -235,15 +243,6 @@ impl WebChatEngine {
             .collect();
         serde_json::to_string(&out).unwrap_or_default()
     }
-}
-
-/// A file's agents in tree order (`declared::tree`): `[{id, manager?}]` in,
-/// `[[index, depth]]` out.
-#[wasm_bindgen(js_name = declaredTree)]
-pub fn declared_tree(json: &str) -> String {
-    let agents: Vec<declared::Agent> = serde_json::from_str(json).unwrap_or_default();
-    let refs: Vec<&declared::Agent> = agents.iter().collect();
-    serde_json::to_string(&declared::tree(&refs)).unwrap_or_default()
 }
 
 #[derive(serde::Deserialize)]

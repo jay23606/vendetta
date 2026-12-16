@@ -5,8 +5,8 @@
 //! project's Exited) show their agents too.
 use std::collections::{HashMap, HashSet};
 
-/// The deepest a row is listed beneath its managers.
-pub const DEEPEST: u32 = 8;
+/// The deepest a row is listed beneath its managers, as the list's order keeps it.
+pub use vendetta_list_order::DEEPEST;
 
 /// A declared agent, as placing reads it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
