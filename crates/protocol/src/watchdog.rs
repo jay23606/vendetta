@@ -40,7 +40,7 @@ impl Heartbeat {
         let mut watches = WATCHES.lock().unwrap();
         static MONITOR: OnceLock<()> = OnceLock::new();
         MONITOR.get_or_init(|| {
-            few_arenas();
+            few_arenas(ARENAS);
             vendetta_instance::Builder::new()
                 .name("watchdog".into())
                 .spawn(monitor)
@@ -74,29 +74,38 @@ fn hung(watches: &[Arc<Watch>], now: u64) -> Option<(&str, Duration)> {
 /// How often freed heap memory goes back to the system.
 const TRIM: Duration = Duration::from_secs(60);
 
-/// Keeps glibc's allocator to [`ARENAS`] arenas. By default each thread
-/// that allocates gets its own, up to eight per core, and each keeps the
-/// freed memory of its busiest moment: a process with dozens of threads, as
-/// the worker and its plugins are, holds several times what it uses. Too few
-/// arenas and threads serving control calls at once wait on each other's
-/// malloc lock (#349): under concurrent control calls four arenas meant
-/// ~220,000 lock waits a second, eight ~12,000, for ~4 MB of heap (numbers in
-/// PERFORMANCE.md). Large buffers, such as a recording's frame, always get
-/// their own mapping, given back when freed: glibc otherwise raises that
-/// bound after the first one is freed and serves the next from the heap,
-/// which keeps them. Call first in `main`; a process with a [`Heartbeat`]
-/// calls it when its first one starts.
-pub fn few_arenas() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    unsafe {
-        libc::mallopt(libc::M_ARENA_MAX, ARENAS);
-        libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
-    }
+/// Keeps glibc's allocator to `most` arenas: [`ARENAS`], or
+/// [`WORKER_ARENAS`] in the worker. By default each thread that allocates
+/// gets its own, up to eight per core, and each keeps the freed memory of its
+/// busiest moment: a process with dozens of threads, as the worker and its
+/// plugins are, holds several times what it uses. Too few arenas and threads
+/// serving control calls at once wait on each other's malloc lock (#349):
+/// under concurrent control calls the worker with four arenas waited
+/// ~220,000 times a second, with eight ~12,000, for ~4 MB of heap; plugins
+/// showed no such waits (numbers in PERFORMANCE.md). Large buffers, such as a
+/// recording's frame, always get their own mapping, given back when freed:
+/// glibc otherwise raises that bound after the first one is freed and serves
+/// the next from the heap, which keeps them. Call first in `main`, before any
+/// thread allocates: glibc keeps the cap its threads first met. The first
+/// call wins; a process with a [`Heartbeat`] calls it with [`ARENAS`] when
+/// its first one starts.
+pub fn few_arenas(most: i32) {
+    static SET: OnceLock<()> = OnceLock::new();
+    SET.get_or_init(|| {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        unsafe {
+            libc::mallopt(libc::M_ARENA_MAX, most);
+            libc::mallopt(libc::M_MMAP_THRESHOLD, LARGE);
+        }
+        #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+        let _ = most;
+    });
 }
 
 /// The most glibc arenas a process uses.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-const ARENAS: libc::c_int = 8;
+pub const ARENAS: i32 = 4;
+/// The worker's: its control connections allocate at once.
+pub const WORKER_ARENAS: i32 = 8;
 
 /// The size from which an allocation gets its own mapping.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -196,16 +205,16 @@ mod tests {
         assert!(!stderr.contains("beating made"), "{stderr}");
     }
 
-    /// Run in a child by `threads_spread_over_eight_arenas`: a fresh process,
+    /// Run in a child by `threads_spread_over_the_arenas_allowed`: a fresh process,
     /// whose arenas no other test made.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     #[ignore]
     fn arenas_child() {
-        if vendetta_instance::var_os("VENDETTA_ARENAS_CHILD").is_none() {
+        let Some(most) = vendetta_instance::var_os("VENDETTA_ARENAS_CHILD") else {
             return;
-        }
-        few_arenas();
+        };
+        few_arenas(most.to_str().unwrap().parse().unwrap());
         let ready = std::sync::Barrier::new(17);
         thread::scope(|scope| {
             for _ in 0..16 {
@@ -236,19 +245,22 @@ mod tests {
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
-    fn threads_spread_over_eight_arenas() {
-        let output = vendetta_instance::command(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "watchdog::tests::arenas_child",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("VENDETTA_ARENAS_CHILD", "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("arenas 8\n"), "{stdout}");
+    fn threads_spread_over_the_arenas_allowed() {
+        // The worker's eight, everyone else's four.
+        for (most, want) in [(WORKER_ARENAS, "arenas 8\n"), (ARENAS, "arenas 4\n")] {
+            let output = vendetta_instance::command(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "watchdog::tests::arenas_child",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("VENDETTA_ARENAS_CHILD", most.to_string())
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(stdout.contains(want), "{most}: {stdout}");
+        }
     }
 
     #[test]

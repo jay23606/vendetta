@@ -106,7 +106,7 @@ pub use supervised::{
     terminating, terminating_flag, terminating_standby, watch_termination,
 };
 pub use terminal_tmux::{TERMINAL_TMUX, TerminalTmux, default_tmux_socket};
-pub use watchdog::{Heartbeat, few_arenas};
+pub use watchdog::{ARENAS, Heartbeat, WORKER_ARENAS, few_arenas};
 pub use wire::{
     AgentLifecycle, BuildInfo, Event, Frame, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe,
     Topic, Welcome, read_frame, read_frame_within, socket_path, socket_path_in, state_key,
