@@ -29,7 +29,7 @@ The app transport (`plugins/app`), app media, the web client (`web/`), and the i
 
 ### Clients
 
-- Voice mode (iOS `VoiceMode.swift`, web `web/src/model/speech.ts`) reads the chat after every frame, never relying on frame order.
+- Voice decisions live in the kit's `voice/` (voice mode's turns, read-aloud timeline, call session, nudges, level gate, voice-note limits); each app keeps only audio, turn detection, voice choice and sounds, running the actions the kit returns in order. Voice mode reads the chat after every frame, never relying on frame order.
 - iOS chats are a `UICollectionView` (`Views/ChatList.swift`) that measures its own rows and redraws a row only when its `ChatView.RowLook` changes; `ChatScrollTests` hold its scrolling.
 - Common chat rows (text, Markdown, owner prompts, working lines, cards, Progress) are drawn by UIKit in `Views/ChatBubble.swift`, laid out once for measuring and drawing; the rest stay SwiftUI (`MessageRow`). A look change to a row both draw goes in both, checked side by side in light and dark.
 - While a chat covers the home list (`AppModel.homeCovered`) the list holds still; home views never read `model.state`.
