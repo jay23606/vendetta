@@ -106,6 +106,11 @@ struct TopicListView: View {
         // Covered by a chat, as on a phone, it waits for when chats were last active.
         .onAppear { model.homeCovered = false }
         .onDisappear { model.homeCovered = true }
+        .task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            ComposerField.warm()
+        }
         .onChange(of: pops, initial: true) { _, popping in
             // Text a filter in place left behind goes as its list does.
             if popping && !query.isEmpty { query = "" }
