@@ -34,9 +34,8 @@ app; code and files say `marketplace` and `apps` plugin, never a bare `apps/` fo
   its state beside it, and a record. Pins, links, the viewer, and state work as for
   any page.
 - **Trust is the source's.** Adding a source is the owner's decision to trust it: its
-  apps, and their updates, are usable by agents at once, like official ones. Add source
-  says that agents will follow the notes of its apps. A source may be set to "Review
-  each app before agents use it" (off by default): then each app waits for the owner's
+  apps, and their updates, are usable by agents at once, like official ones. A source may
+  be set to "Review each app before agents use it" (off by default): then each app waits for the owner's
   Allow on its page, pinned to the whole entry they saw, and a changed app waits again
   while `use` keeps the allowed version. Only the owner adds, removes, or changes a
   source. An app's agent notes reach the agent as data from the app, named as such.
@@ -147,9 +146,6 @@ Config:
     Close.
   - **Marketplace**: a searchable grid of app rows with a source filter; a click opens
     the app's page.
-  - **Sources**: each with its app count and state (fetched age, or the error);
-    Add source (an `ask` for name, URL, and a review switch, saying agents will follow
-    its apps' notes), Refresh, Review each app or Stop reviewing, Remove. Owner only.
 - `app/SOURCE/ID` (on demand): name, summary, version, source, tags, what the agent
   notes say it does, files and sizes. Buttons: **Send to an agent** (`forward` with a
   draft), **New agent with it** (`new_agent` with the same draft), **Allow** or

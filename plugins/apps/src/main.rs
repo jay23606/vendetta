@@ -369,29 +369,6 @@ impl Plugin {
                 self.command("close", &json!({"page": page}), caller)?;
                 Ok(json!({"notice": "Closed; its page and state stay in the pages folder"}))
             }
-            "source_refresh" => {
-                let name = args["name"].as_str().context("No source")?;
-                self.store.refresh(name)?;
-                Ok(json!({"notice": format!("{name} read again")}))
-            }
-            "source_remove" => {
-                self.command("source_remove", args, caller)?;
-                Ok(json!({"notice": "Removed"}))
-            }
-            "source_add" => {
-                let fields = &taken["context"]["fields"];
-                let added = json!({"name": fields["name"].as_str().map(str::trim),
-                    "url": fields["url"].as_str().map(str::trim),
-                    "review": fields["review"].as_str() == Some("true")});
-                self.command("source_add", &added, caller)?;
-                Ok(json!({"notice": "Added"}))
-            }
-            "source_review" => {
-                let on = self.command("source_review", args, caller)?["review"] == true;
-                Ok(
-                    json!({"notice": if on { "Each app now waits for your Allow" } else { "Agents can use every app of it" }}),
-                )
-            }
             "allow" => {
                 ensure!(caller.owner, "Only the owner allows an app");
                 let full = args["app"].as_str().context("No app")?;

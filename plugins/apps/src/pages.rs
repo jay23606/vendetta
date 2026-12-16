@@ -1,5 +1,5 @@
 //! The pages (docs/dev/plans/marketplace.md, "Pages it publishes"): Apps,
-//! with what is in use, the marketplace, and the sources; and an app's own
+//! with what is in use and the marketplace; and an app's own
 //! page, built on request.
 
 use crate::instances::Instance;
@@ -214,84 +214,9 @@ pub fn apps(
         json!({"kind": "section", "title": "Marketplace", "children": market}),
     );
 
-    // Sources.
-    let mut rows = Vec::new();
-    for catalog in store.sources() {
-        let key = format!("s:{}", catalog.name);
-        let count = catalog.index.as_ref().map_or(0, |i| i.apps.len());
-        let mut spans =
-            vec![json!({"text": format!("{count} {}", if count == 1 { "app" } else { "apps" })})];
-        if let Some(url) = &catalog.url {
-            spans.push(json!({"text": url, "faint": true}));
-        }
-        if catalog.review {
-            spans.push(json!({"text": "Reviews each app", "tone": "accent"}));
-        }
-        match (&catalog.error, catalog.fetched_ms) {
-            (Some(error), _) => spans.push(json!({"text": error, "tone": "alarm"})),
-            (None, Some(at)) => spans.push(json!({"time": at, "style": "age"})),
-            _ => {}
-        }
-        let mut row = json!({"kind": "row", "title": source_title(catalog), "spans": spans,
-            "on": {"filter": {"source": [catalog.name]}}});
-        if catalog.trust == Trust::Added {
-            let mut actions = vec![json!({"label": "Refresh",
-                "on": {"action": "source_refresh", "args": {"name": catalog.name}},
-                "aria": format!("Refresh {}", catalog.name)})];
-            if !catalog.configured {
-                let review = if catalog.review {
-                    json!({"label": "Stop reviewing",
-                        "on": {"action": "source_review", "args": {"name": catalog.name, "review": false}},
-                        "aria": format!("Stop reviewing {}'s apps", catalog.name),
-                        "ask": {"title": format!("Stop reviewing {}?", catalog.name),
-                            "text": "Agents can use every app of this source at its current version, and its updates at once.",
-                            "choices": [{"label": "Stop reviewing", "style": "primary",
-                                "on": {"action": "source_review", "args": {"name": catalog.name, "review": false}}}]}})
-                } else {
-                    json!({"label": "Review each app",
-                        "on": {"action": "source_review", "args": {"name": catalog.name, "review": true}},
-                        "aria": format!("Review each of {}'s apps", catalog.name),
-                        "ask": {"title": format!("Review {}'s apps?", catalog.name),
-                            "text": "Each app waits for your Allow before agents use it, and so does each update. Apps in use stay allowed at their current version.",
-                            "choices": [{"label": "Review each app", "style": "primary",
-                                "on": {"action": "source_review", "args": {"name": catalog.name, "review": true}}}]}})
-                };
-                actions.push(review);
-                actions.push(json!({"label": "Remove",
-                    "on": {"action": "source_remove", "args": {"name": catalog.name}},
-                    "aria": format!("Remove {}", catalog.name),
-                    "ask": {"title": format!("Remove {}?", catalog.name),
-                        "text": "Its apps leave the marketplace and stop running for agents. Pages in use keep their files.",
-                        "choices": [{"label": "Remove", "style": "destructive",
-                            "on": {"action": "source_remove", "args": {"name": catalog.name}}}]}}));
-            }
-            row["actions"] = json!(actions);
-        }
-        nodes.insert(key.clone(), row);
-        rows.push(key);
-    }
-    nodes.insert(
-        "source-list".into(),
-        json!({"kind": "list", "children": rows}),
-    );
-    nodes.insert(
-        "add-source".into(),
-        json!({"kind": "button", "label": "Add source", "icon": {"symbol": "plus"}, "style": "secondary",
-            "on": {"action": "source_add"},
-            "ask": {"title": "Add a source",
-                "text": "Agents will follow the notes of this source's apps.",
-                "fields": [{"id": "name", "label": "Name", "placeholder": "ana"},
-                    {"id": "url", "label": "Index URL", "placeholder": "https://example.com/apps/index.json"},
-                    {"id": "review", "label": "Review each app before agents use it", "kind": "toggle"}],
-                "choices": [{"label": "Add", "style": "primary", "on": {"action": "source_add"}}]}}),
-    );
-    nodes.insert(
-        "sources".into(),
-        json!({"kind": "section", "title": "Sources", "children": ["source-list", "add-source"]}),
-    );
     nodes.insert(
         "body".into(),
-        json!({"kind": "sections", "children": ["in-use", "marketplace", "sources"]}),
+        json!({"kind": "sections", "children": ["in-use", "marketplace"]}),
     );
     nodes.insert(
         "top".into(),
@@ -574,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn the_apps_page_lists_what_is_in_use_the_marketplace_and_sources() {
+    fn the_apps_page_lists_what_is_in_use_and_the_marketplace() {
         let root = tempfile::tempdir().unwrap();
         let fake = Fake::default();
         let mut store = sources(root.path(), &fake);
@@ -640,35 +565,7 @@ mod tests {
         );
         assert_eq!(nodes["a:ana/timer"]["facets"]["source"], json!(["ana"]));
         assert!(nodes["a:ana/timer"].to_string().contains("Waiting for you"));
-        assert_eq!(
-            nodes["source-list"]["children"],
-            json!(["s:local", "s:vendetta", "s:ana", "s:bo"])
-        );
-        let labels = |key: &str| -> Vec<String> {
-            nodes[key]["actions"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|a| a["label"].as_str().unwrap().to_owned())
-                .collect()
-        };
-        assert_eq!(labels("s:ana"), ["Refresh", "Stop reviewing", "Remove"]);
-        assert_eq!(labels("s:bo"), ["Refresh", "Review each app", "Remove"]);
-        assert!(
-            nodes["s:ana"]["spans"]
-                .to_string()
-                .contains("Reviews each app")
-        );
-        let ask = &nodes["add-source"]["ask"];
-        assert_eq!(
-            ask["text"],
-            "Agents will follow the notes of this source's apps."
-        );
-        assert_eq!(
-            ask["fields"][2],
-            json!({"id": "review",
-            "label": "Review each app before agents use it", "kind": "toggle"})
-        );
+        assert_eq!(nodes["body"]["children"], json!(["in-use", "marketplace"]));
     }
 
     #[test]

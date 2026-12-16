@@ -556,11 +556,9 @@ impl Rig {
             .collect()
     }
 
-    /// The owner's Refresh on the source's row of Apps: its first action.
+    /// The source's index read again, as the plugin's upkeep does.
     fn refresh(&mut self, name: &str) {
-        self.apps();
-        self.press(pages::APPS, &format!("s:{name}"), Some(0), None, &owner())
-            .unwrap();
+        self.plugin.store.refresh(name).unwrap();
     }
 
     fn use_app(&mut self, full: &str) -> Result<Value> {
@@ -587,18 +585,14 @@ fn an_added_source_s_apps_run_and_wait_for_the_owner_s_review() {
     publish(&fake, &served);
     let url = format!("{BASE}index.json");
 
-    // The owner adds it through Add source, its review switch off; its apps run at once.
-    rig.apps();
-    let added = rig
-        .press(
-            pages::APPS,
-            "add-source",
-            None,
-            Some(json!({"name": "ana", "url": url, "review": "false"})),
+    // The owner adds it, review off; its apps run at once.
+    rig.plugin
+        .command(
+            "source_add",
+            &json!({"name": "ana", "url": url, "review": false}),
             &owner(),
         )
         .unwrap();
-    assert!(added.to_string().contains("Added"), "{added}");
     let ana = &rig.sources()["ana"];
     assert!(
         ana["url"] == url.as_str()
@@ -633,7 +627,7 @@ fn an_added_source_s_apps_run_and_wait_for_the_owner_s_review() {
         Vec::<String>::new()
     );
 
-    // An agent can neither add a source nor change its review, by command or page.
+    // An agent can neither add a source nor change its review.
     let refused = error(rig.plugin.command(
         "source_add",
         &json!({"name": "evil", "url": url}),
@@ -652,9 +646,6 @@ fn an_added_source_s_apps_run_and_wait_for_the_owner_s_review() {
         refused.contains("Only the owner changes a source's review"),
         "{refused}"
     );
-    rig.apps();
-    let refused = error(rig.press(pages::APPS, "s:ana", Some(1), None, &me));
-    assert!(refused.contains("Only the owner changes"), "{refused}");
     assert_eq!(rig.sources()["ana"]["review"], false);
 
     // The publisher changes the script: the next use takes it, files cached by hash.
@@ -689,11 +680,15 @@ fn an_added_source_s_apps_run_and_wait_for_the_owner_s_review() {
     assert!(file_of(&third).contains("third version"));
 
     // Review on: the app in use stays allowed at its version; the other waits.
-    rig.apps();
     let on = rig
-        .press(pages::APPS, "s:ana", Some(1), None, &owner())
+        .plugin
+        .command(
+            "source_review",
+            &json!({"name": "ana", "review": true}),
+            &owner(),
+        )
         .unwrap();
-    assert!(on.to_string().contains("waits for your Allow"), "{on}");
+    assert_eq!(on["review"], true);
     assert_eq!(rig.sources()["ana"]["review"], true);
     let kept = rig.use_app("ana/tracker").unwrap();
     assert!(
@@ -795,18 +790,14 @@ fn an_added_source_s_apps_run_and_wait_for_the_owner_s_review() {
             .contains("Waiting for you")
     );
 
-    // A source added with the ask's review switch on reviews each app.
-    rig.apps();
-    let added = rig
-        .press(
-            pages::APPS,
-            "add-source",
-            None,
-            Some(json!({"name": "bo", "url": url, "review": "true"})),
+    // A source added with review on reviews each app.
+    rig.plugin
+        .command(
+            "source_add",
+            &json!({"name": "bo", "url": url, "review": true}),
             &owner(),
         )
         .unwrap();
-    assert!(added.to_string().contains("Added"), "{added}");
     assert_eq!(rig.sources()["bo"]["review"], true);
     assert!(error(rig.use_app("bo/tracker")).contains("press Allow"));
     assert!(
@@ -836,7 +827,7 @@ fn an_added_source_s_apps_run_and_wait_for_the_owner_s_review() {
 
 /// What a paired device is sent of the apps plugin, before the app plugin
 /// forwards it: the nav entry, the Apps page with each official app's
-/// preview, an instance's row, and Add source's typed fields.
+/// preview, and an instance's row.
 #[test]
 fn the_apps_page_shows_every_official_app_its_previews_and_what_is_in_use() {
     let mut rig = rig();
@@ -910,44 +901,4 @@ fn the_apps_page_shows_every_official_app_its_previews_and_what_is_in_use() {
         row["on"],
         json!({"navigate": {"page_view": {"page": page}}})
     );
-
-    // Add source: the typed fields and the review switch, as the ask's context.
-    let fake = rig.fake.clone();
-    let served = rig.root.join("served");
-    scaffold::new(&served.join("tracker")).unwrap();
-    publish(&fake, &served);
-    let url = format!("{BASE}index.json");
-    let added = rig
-        .press(
-            pages::APPS,
-            "add-source",
-            None,
-            Some(json!({"name": "ana", "url": url, "review": "true"})),
-            &owner(),
-        )
-        .unwrap();
-    assert!(added.to_string().contains("Added"));
-    let apps = rig.apps();
-    assert!(
-        apps["nodes"]["a:ana/tracker"]
-            .to_string()
-            .contains("Waiting for you")
-    );
-    assert!(
-        apps["nodes"]["s:ana"]
-            .to_string()
-            .contains("Reviews each app")
-    );
-    let refused = error(rig.press(
-        pages::APPS,
-        "add-source",
-        None,
-        Some(json!({"name": "eve", "url": url})),
-        &agent(),
-    ));
-    assert!(
-        refused.contains("Only the owner adds a source"),
-        "{refused}"
-    );
-    assert!(!rig.sources().contains_key("eve"));
 }
