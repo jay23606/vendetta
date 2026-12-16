@@ -20,23 +20,29 @@ fn overview(control: &mut Control, name: &str, arguments: Value) -> Result<Value
     // The owner's apps, chats, and each linked person ask after the same
     // events: until another event, or a while, they share one overview.
     vendetta_instance::instance_local! {
-        static LAST: std::sync::Mutex<Option<(u64, std::time::Instant, Value)>> =
+        static LAST: std::sync::Mutex<Option<(u64, u64, std::time::Instant, Arc<str>)>> =
             std::sync::Mutex::new(None);
     }
-    let published = crate::control::server::published();
-    if let Some((at, when, overview)) = LAST
+    let published = crate::control::server::overview_published();
+    let state_gen = state_generation();
+    if let Some((at, sg, when, overview)) = LAST
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .as_ref()
         && *at == published
+        && *sg == state_gen
         && when.elapsed() < OVERVIEW_REUSE
     {
-        return Ok(overview.clone());
+        return Ok(control.set_raw_reply(Arc::clone(overview)));
     }
-    let overview = serde_json::to_value(build_overview(control)?)?;
-    *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-        Some((published, std::time::Instant::now(), overview.clone()));
-    Ok(overview)
+    let overview: Arc<str> = serde_json::to_string(&build_overview(control)?)?.into();
+    *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
+        published,
+        state_gen,
+        std::time::Instant::now(),
+        Arc::clone(&overview),
+    ));
+    Ok(control.set_raw_reply(overview))
 }
 
 /// The tasks plugin's projection, asked again only after it announced a

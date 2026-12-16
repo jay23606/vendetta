@@ -335,6 +335,71 @@ impl Frame {
     }
 }
 
+/// Write one response frame in a single serialization pass using `buf`.
+pub fn write_response(
+    writer: &mut impl Write,
+    buf: &mut Vec<u8>,
+    id: u64,
+    result: Result<Value>,
+    too_large: &str,
+) -> Result<()> {
+    buf.clear();
+    let frame = match result {
+        Ok(result) => Frame::Response {
+            id,
+            result: Some(result),
+            error: None,
+        },
+        Err(error) => Frame::Response {
+            id,
+            result: None,
+            error: Some(format!("{error:#}")),
+        },
+    };
+    if serde_json::to_writer(&mut *buf, &frame).is_err() || buf.len() >= MAX_FRAME {
+        buf.clear();
+        let fallback = Frame::Response {
+            id,
+            result: None,
+            error: Some(too_large.into()),
+        };
+        serde_json::to_writer(&mut *buf, &fallback)?;
+        ensure!(buf.len() < MAX_FRAME, "Control frame is too large");
+    }
+    buf.push(b'\n');
+    writer.write_all(buf)?;
+    writer.flush()?;
+    Ok(())
+}
+
+/// Write a pre-serialized JSON `result` payload in a single pass using `buf`.
+pub fn write_raw_response(
+    writer: &mut impl Write,
+    buf: &mut Vec<u8>,
+    id: u64,
+    raw_result: &str,
+    too_large: &str,
+) -> Result<()> {
+    buf.clear();
+    write!(
+        buf,
+        r#"{{"type":"response","id":{id},"result":{raw_result},"error":null}}"#
+    )?;
+    if buf.len() >= MAX_FRAME {
+        return write_response(
+            writer,
+            buf,
+            id,
+            Err(anyhow::anyhow!("{too_large}")),
+            too_large,
+        );
+    }
+    buf.push(b'\n');
+    writer.write_all(buf)?;
+    writer.flush()?;
+    Ok(())
+}
+
 /// Write one frame followed by a newline.
 pub fn write_frame(writer: &mut impl Write, frame: &Frame) -> Result<()> {
     let mut line = serde_json::to_vec(frame)?;

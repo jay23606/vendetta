@@ -216,7 +216,10 @@ fn is_read_method(name: &str) -> bool {
             name,
             "agent_commands"
                 | "agent_in_window"
+                | "app_snapshot"
+                | "auto_delete_plan"
                 | "caller_identity"
+                | "check_links"
                 | "check_project_file"
                 | "coordinator_status"
                 | "deletions_list"
@@ -227,19 +230,32 @@ fn is_read_method(name: &str) -> bool {
                 | "launch_options"
                 | "list_tmux_sessions"
                 | "list_workers"
+                | "notifications"
                 | "picture_targets"
                 | "pins"
+                | "preview_schedule"
                 | "process_gone"
                 | "process_replaced"
                 | "project_files"
+                | "prompts"
                 | "read_agent"
+                | "sandbox_projects"
+                | "sandbox_stats"
+                | "schedule_snapshot"
                 | "screen"
                 | "service_call"
                 | "admin_service_call"
                 | "proxy_call"
                 | "service_reply"
                 | "service_take"
+                | "services"
+                | "share_clash_names"
+                | "share_clashes_report"
                 | "shares_with_me"
+                | "team"
+                | "tools_targets"
+                | "ui_contributions"
+                | "ui_page"
                 | "ui_set_page"
                 | "worker_status"
         )
@@ -389,6 +405,20 @@ impl Scans for SharedScan {
         }
     }
 }
+pub(crate) enum Reply {
+    Value(Value),
+    Raw(Arc<str>),
+}
+
+impl Reply {
+    pub(crate) fn into_value(self) -> Result<Value> {
+        match self {
+            Self::Value(value) => Ok(value),
+            Self::Raw(raw) => Ok(serde_json::from_str(&raw)?),
+        }
+    }
+}
+
 pub(crate) struct Control {
     terminals: Arc<vendetta_agents::terminals::terminal::Terminals>,
     monitor: Monitor,
@@ -415,6 +445,7 @@ pub(crate) struct Control {
     /// The overview's peeks at live agents' transcripts by agent handle, or
     /// when one was last not found.
     peeks: HashMap<String, Result<transcripts::Peek, std::time::Instant>>,
+    raw_reply: Option<Arc<str>>,
     /// Newest seen final reply timestamp per agent (`lane_key`), kept so
     /// subsequent prompts/tool steps don't lose the reply sort position.
     last_replies: HashMap<String, i64>,
@@ -749,6 +780,7 @@ impl Control {
             archive_ids: HashMap::new(),
             transcript_paths: HashMap::new(),
             peeks: HashMap::new(),
+            raw_reply: None,
             last_replies: HashMap::new(),
             resumed: std::collections::HashSet::new(),
             next: 0,
@@ -5016,7 +5048,31 @@ impl Control {
         })
     }
 
+    pub(super) fn set_raw_reply(&mut self, raw: Arc<str>) -> Value {
+        self.raw_reply = Some(raw);
+        Value::Null
+    }
+
+    pub(crate) fn take_raw_reply(&mut self) -> Option<Arc<str>> {
+        self.raw_reply.take()
+    }
+
+    pub(crate) fn call_wire(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.raw_reply = None;
+        match self.call_reply(name, arguments)? {
+            Reply::Value(value) => Ok(value),
+            Reply::Raw(raw) => {
+                self.raw_reply = Some(raw);
+                Ok(Value::Null)
+            }
+        }
+    }
+
     pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_reply(name, arguments)?.into_value()
+    }
+
+    pub(crate) fn call_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
         if self.depth == 0 && self.coordinator_link {
             use crate::control::load;
             load::count(load::Count::Answered(load::method(name)));
@@ -5027,20 +5083,25 @@ impl Control {
                 Ok(Some(mut result)) => {
                     // Other workers' entries come without pictures: this worker's own.
                     mark_pictures(name, &mut result);
-                    return Ok(result);
+                    return Ok(Reply::Value(result));
                 }
                 Ok(None) => {}
                 Err(error) => return Err(error),
             }
         }
-        self.call_inner(name, arguments)
+        self.call_inner_reply(name, arguments)
     }
 
     /// [`Self::call`] without other workers: this worker's own answer with
     /// its people's and sandboxes', what the fleet route builds on.
     pub(crate) fn call_inner(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_inner_reply(name, arguments)?.into_value()
+    }
+
+    pub(crate) fn call_inner_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
         let _within = crate::control::server::Within::enter(name);
         self.depth += 1;
+        let saved_raw = self.raw_reply.take();
         let result = if self.depth == 1 && !self.local_only && !self.without_peers {
             match vendetta_people::people::peers::route::route(self, name, &arguments) {
                 Ok(Some(result)) => Ok(result),
@@ -5052,6 +5113,8 @@ impl Control {
         } else {
             self.call_host(name, arguments)
         };
+        let raw = self.raw_reply.take();
+        self.raw_reply = saved_raw;
         self.depth -= 1;
         if CHANGES_AGENTS.contains(&name) {
             agents_launched();
@@ -5060,11 +5123,16 @@ impl Control {
             bump_state_generation();
         }
         // Drawn pictures, on this worker's and its sandboxes' and people's entries alike.
-        let mut result = result;
-        if let Ok(listing) = &mut result {
-            mark_pictures(name, listing);
+        match result {
+            Ok(mut listing) => {
+                if let Some(raw) = raw {
+                    return Ok(Reply::Raw(raw));
+                }
+                mark_pictures(name, &mut listing);
+                Ok(Reply::Value(listing))
+            }
+            Err(error) => Err(error),
         }
-        result
     }
 
     /// This person's own answer, sandboxes merged, without other people's:
@@ -5455,7 +5523,7 @@ const METHODS: &[&[Method]] = &[
 ];
 
 /// Marks a listing's entries with their drawn pictures (`agents::pictures`).
-fn mark_pictures(name: &str, listing: &mut Value) {
+pub(super) fn mark_pictures(name: &str, listing: &mut Value) {
     let entries = match name {
         "list_agents" => listing.get_mut("agents"),
         "list_history" => listing.get_mut("entries"),

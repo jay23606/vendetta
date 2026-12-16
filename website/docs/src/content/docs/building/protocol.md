@@ -1,7 +1,7 @@
 ---
 title: "Control protocol"
 description: "The reference for the notification worker's control socket, the only way plugins reach Vendetta."
-lastUpdated: 2026-12-15
+lastUpdated: 2026-12-16
 lead: false
 ---
 
@@ -948,7 +948,7 @@ Supervised plugins only:
 | `notification_delivered {id, delivered}` | Whether that alert reached the plugin's service. Report each once; an uncertain report is not repeated. |
 | `hold_alerts` | This plugin shows agents' replies, as the app does: while its connection lasts, the worker holds each agent's alert until the plugin reports that agent's chat shown, at most 12 seconds past the alert's own hold, so a push never arrives before what it announces. |
 | `report_shown {conversation_key, updated_ms}` | This conversation's chat shows the agent as `list_agents` listed it at `updated_ms`, or later: its replies, question, or approval. Alerts from that listing or an earlier one go out. Report an agent only once it is no longer running and the chat has read all it wrote. |
-| `deletions_list`, `deletions_transition`, `deletions_recover_prepared` | Local deletion requests, one per topic or chat; each router settles its own: a topic's `service` names the plugin's, so a worker's app and its coordinator's never take each other's. |
+| `deletions_list {since?}`, `deletions_transition`, `deletions_recover_prepared` | Local deletion requests, one per topic or chat; each router settles its own: a topic's `service` names the plugin's, so a worker's app and its coordinator's never take each other's. `deletions_list` returns `{requests, generation?}` and, when `since` matches the current `generation`, `{generation, unchanged: true}` without `requests`. |
 | `annotate_agents {set: [{conversation_key, key, value}]}` | [Annotations](#annotations-and-notes) on agents' conversations, held while this connection lasts. |
 | `agent_note {conversation_key, text}` | A one-line [note](#annotations-and-notes) for the conversation's chat. |
 

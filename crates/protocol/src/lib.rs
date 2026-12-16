@@ -110,7 +110,7 @@ pub use watchdog::{Heartbeat, few_arenas};
 pub use wire::{
     AgentLifecycle, BuildInfo, Event, Frame, Hello, MAX_FRAME, PROTOCOL, SOCKET_ENV, Subscribe,
     Topic, Welcome, read_frame, read_frame_within, socket_path, socket_path_in, state_key,
-    write_frame,
+    write_frame, write_raw_response, write_response,
 };
 
 /// A monotonic clock of a few milliseconds' resolution that costs no system

@@ -31,11 +31,11 @@ fn check_project_file(control: &mut Control, _name: &str, arguments: Value) -> R
 fn list_projects(control: &mut Control, _name: &str, arguments: Value) -> Result<Value> {
     let _: ListProjects = serde_json::from_value(arguments)?;
     vendetta_instance::instance_local! {
-        static LAST: std::sync::Mutex<Option<(u64, u64, u64, std::time::Instant, Value)>> =
+        static LAST: std::sync::Mutex<Option<(u64, u64, u64, std::time::Instant, Arc<str>)>> =
             std::sync::Mutex::new(None);
     }
     let scan_gen = scan_generation();
-    let pub_gen = crate::control::server::published();
+    let pub_gen = crate::control::server::listing_published();
     let state_gen = state_generation();
     if let Some((g, p, sg, when, projects)) = LAST
         .lock()
@@ -46,13 +46,14 @@ fn list_projects(control: &mut Control, _name: &str, arguments: Value) -> Result
         && *sg == state_gen
         && when.elapsed() < std::time::Duration::from_secs(2)
     {
-        return Ok(projects.clone());
+        return Ok(control.set_raw_reply(Arc::clone(projects)));
     }
     // A read: the worker's newest scan serves its sessions and agent counts,
     // as it does the overview's, instead of a scan of its own.
     let result = control.one_scan(recent_read(), listing)?;
+    let raw: Arc<str> = serde_json::to_string(&result)?.into();
     if scan_gen == scan_generation()
-        && pub_gen == crate::control::server::published()
+        && pub_gen == crate::control::server::listing_published()
         && state_gen == state_generation()
     {
         *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
@@ -60,10 +61,10 @@ fn list_projects(control: &mut Control, _name: &str, arguments: Value) -> Result
             pub_gen,
             state_gen,
             std::time::Instant::now(),
-            result.clone(),
+            Arc::clone(&raw),
         ));
     }
-    Ok(result)
+    Ok(control.set_raw_reply(raw))
 }
 
 /// How long the terminal sessions' folders, once filed, stand while the scan

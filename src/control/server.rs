@@ -302,10 +302,30 @@ vendetta_instance::instance_local! {
     static TASKS_PUBLISHED: AtomicU64 = AtomicU64::new(0);
 }
 
+vendetta_instance::instance_local! {
+    /// How many listing-relevant events the worker has published.
+    static LISTING_PUBLISHED: AtomicU64 = AtomicU64::new(0);
+}
+
+vendetta_instance::instance_local! {
+    /// How many overview-relevant events the worker has published.
+    static OVERVIEW_PUBLISHED: AtomicU64 = AtomicU64::new(0);
+}
+
 /// The `tasks` events published so far: unchanged, the tasks plugin has
 /// announced no change.
 pub(crate) fn tasks_published() -> u64 {
     TASKS_PUBLISHED.load(Ordering::Acquire)
+}
+
+/// Events published so far that can change `list_agents`, `list_history`, or `list_projects`.
+pub(crate) fn listing_published() -> u64 {
+    LISTING_PUBLISHED.load(Ordering::Acquire)
+}
+
+/// Events published so far that can change `overview`.
+pub(crate) fn overview_published() -> u64 {
+    OVERVIEW_PUBLISHED.load(Ordering::Acquire)
 }
 
 impl Hub {
@@ -336,6 +356,29 @@ impl Hub {
         PUBLISHED.fetch_add(1, Ordering::AcqRel);
         if matches!(event, Event::Tasks) {
             TASKS_PUBLISHED.fetch_add(1, Ordering::AcqRel);
+        }
+        let listing_event = matches!(
+            event,
+            Event::Agents
+                | Event::History
+                | Event::Projects
+                | Event::Teams
+                | Event::Order
+                | Event::Pins
+                | Event::Sandboxes
+                | Event::Shares
+                | Event::People
+                | Event::Sharing
+                | Event::Canvas
+                | Event::Notes
+                | Event::PersonNotes { .. }
+                | Event::ProjectFiles
+        );
+        if listing_event {
+            LISTING_PUBLISHED.fetch_add(1, Ordering::AcqRel);
+        }
+        if listing_event || matches!(event, Event::Schedules | Event::Tasks) {
+            OVERVIEW_PUBLISHED.fetch_add(1, Ordering::AcqRel);
         }
         self.list.heard(event, fleet);
         if fleet && matches!(event, Event::Agents) {
@@ -973,14 +1016,30 @@ fn serve_coordinator_secrets(
                 "{method} is not served to the coordinator's {name}"
             )),
         };
-        respond(&writer, id, result)?;
+        let mut buf = Vec::new();
+        respond(&writer, &mut buf, id, result)?;
     }
     Ok(())
 }
 
-fn respond(writer: &Writer, id: u64, result: Result<Value>) -> Result<()> {
-    let frame = Frame::response(id, result, "Control response exceeds the frame limit");
-    vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame)
+fn respond(writer: &Writer, buf: &mut Vec<u8>, id: u64, result: Result<Value>) -> Result<()> {
+    vendetta_protocol::write_response(
+        &mut *writer.lock().unwrap(),
+        buf,
+        id,
+        result,
+        "Control response exceeds the frame limit",
+    )
+}
+
+fn respond_raw(writer: &Writer, buf: &mut Vec<u8>, id: u64, raw_result: &str) -> Result<()> {
+    vendetta_protocol::write_raw_response(
+        &mut *writer.lock().unwrap(),
+        buf,
+        id,
+        raw_result,
+        "Control response exceeds the frame limit",
+    )
 }
 
 fn serve(
@@ -1102,8 +1161,14 @@ fn serve_connection(
     else {
         bail!("Control connection must start with a request");
     };
+    let mut reply_buf = Vec::with_capacity(4096);
     if method != "hello" {
-        return respond(&writer, id, Err(anyhow::anyhow!("hello must come first")));
+        return respond(
+            &writer,
+            &mut reply_buf,
+            id,
+            Err(anyhow::anyhow!("hello must come first")),
+        );
     }
     // A coordinator's relay hello also carries the references its
     // `coordinator.toml` names (docs/protocol.md, "Coordinator").
@@ -1125,6 +1190,7 @@ fn serve_connection(
     if hello.protocol != PROTOCOL {
         return respond(
             &writer,
+            &mut reply_buf,
             id,
             Err(anyhow::anyhow!(
                 "Unsupported control protocol {}; this core speaks {PROTOCOL}",
@@ -1134,6 +1200,7 @@ fn serve_connection(
     }
     respond(
         &writer,
+        &mut reply_buf,
         id,
         Ok(serde_json::to_value(Welcome {
             protocol: PROTOCOL,
@@ -1254,7 +1321,7 @@ fn serve_connection(
                 match crate::worker::proxies::proxy_call(coordinator, params) {
                     Ok((method, params, plugin)) => (method, params, Some(plugin)),
                     Err(error) => {
-                        respond(&writer, id, Err(error))?;
+                        respond(&writer, &mut reply_buf, id, Err(error))?;
                         continue;
                     }
                 }
@@ -1268,11 +1335,11 @@ fn serve_connection(
                 Ok(None) => None,
                 Ok(Some(crate::control::requests::Begin::Run(ticket))) => Some(ticket),
                 Ok(Some(crate::control::requests::Begin::Answer(answer))) => {
-                    respond(&writer, id, answer)?;
+                    respond(&writer, &mut reply_buf, id, answer)?;
                     continue;
                 }
                 Err(error) => {
-                    respond(&writer, id, Err(error))?;
+                    respond(&writer, &mut reply_buf, id, Err(error))?;
                     continue;
                 }
             };
@@ -1319,7 +1386,7 @@ fn serve_connection(
                             || peer.plugin().is_some()
                             || hub.lock().unwrap().subscribed_agents(peer.pid)) =>
                 {
-                    control.read(|control| control.call(method, params))
+                    control.read(|control| control.call_wire(method, params))
                 }
                 "send_image" => send_image(&mut control, params),
                 "report_health" => report_health(peer.plugin(), supervision, params),
@@ -2492,8 +2559,9 @@ fn serve_connection(
                     }
                     result
                 }
-                _ => control.call(&method, params),
+                _ => control.call_wire(&method, params),
             };
+            let raw_reply = control.take_raw_reply();
             if let Some(ticket) = ticket {
                 ticket.finish(&result);
             }
@@ -2505,7 +2573,13 @@ fn serve_connection(
             {
                 bail!("{method} is uncertain: {error:#}");
             }
-            respond(&writer, id, result)?;
+            if let Some(raw) = raw_reply
+                && result.is_ok()
+            {
+                respond_raw(&writer, &mut reply_buf, id, &raw)?;
+            } else {
+                respond(&writer, &mut reply_buf, id, result)?;
+            }
         }
         Ok(())
     })();
