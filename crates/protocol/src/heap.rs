@@ -220,6 +220,11 @@ mod imp {
         sample.weight = size.max(RATE);
         record(ptr as usize, size, Some(sample));
     }
+
+    /// A sample taken off a block that stayed goes back as it was.
+    pub fn kept(ptr: *mut u8, sample: Sample) {
+        record(ptr as usize, 0, Some(sample));
+    }
 }
 
 unsafe impl GlobalAlloc for Sampled {
@@ -255,14 +260,19 @@ unsafe impl GlobalAlloc for Sampled {
 
     #[inline]
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // The sample comes off before the block moves: once freed, its
+        // address may be another thread's new block.
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        let sample = imp::freed(ptr);
         // SAFETY: as the caller's.
         let new = unsafe { System.realloc(ptr, layout, new_size) };
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        if !new.is_null() {
-            match imp::freed(ptr) {
-                Some(sample) => imp::moved(new, new_size, sample),
-                None => imp::allocated(new, new_size.saturating_sub(layout.size())),
-            }
+        match (sample, new.is_null()) {
+            // A failed realloc leaves the block where it was.
+            (Some(sample), true) => imp::kept(ptr, sample),
+            (Some(sample), false) => imp::moved(new, new_size, sample),
+            (None, true) => {}
+            (None, false) => imp::allocated(new, new_size.saturating_sub(layout.size())),
         }
         new
     }
