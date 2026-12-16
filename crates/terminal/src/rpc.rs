@@ -334,21 +334,36 @@ pub fn answer(backend: &dyn Backend, request: Request) -> Result<Value> {
 pub struct Remote {
     path: PathBuf,
     hello: Hello,
+    idle: vendetta_protocol::idle::Idle,
 }
+
+/// How long a connection to a terminal is kept between calls.
+const KEPT: Duration = Duration::from_secs(20);
+/// The most connections kept to one terminal.
+const KEPT_MOST: usize = 4;
 
 impl Remote {
     /// The terminal serving `path`, if it answers.
     pub fn connect(path: &Path) -> Result<Self> {
-        let hello = call_at(path, &Request::Hello, TIMEOUT)?;
+        let idle = vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT);
+        let hello = call_on(path, &idle, &Request::Hello, TIMEOUT)?;
         Ok(Self {
             path: path.to_owned(),
             hello,
+            idle,
         })
     }
 
+    /// How many connections it keeps now.
+    pub fn kept(&self) -> usize {
+        self.idle.len()
+    }
+
     /// The terminals serving this user's directory. A socket no one answers is a
-    /// terminal that is not running.
-    pub fn discover() -> Vec<Self> {
+    /// terminal that is not running. One of `known` at the same socket whose
+    /// kept connection still stands is the same process serving it: it is
+    /// kept, not asked its hello again. The others are new, with `fresh` true.
+    pub fn discover(known: &[Arc<Self>]) -> Vec<(Arc<Self>, bool)> {
         let (Ok(directory), Ok(control)) =
             (terminals_directory(), vendetta_protocol::socket_path())
         else {
@@ -369,24 +384,59 @@ impl Remote {
                 path.extension()
                     .is_some_and(|extension| extension == "sock")
             })
-            .filter_map(|path| Self::connect(&path).ok())
+            .filter_map(|path| {
+                if let Some(kept) = known
+                    .iter()
+                    .find(|remote| remote.path == path && remote.standing())
+                {
+                    return Some((kept.clone(), false));
+                }
+                Self::connect(&path)
+                    .ok()
+                    .map(|remote| (Arc::new(remote), true))
+            })
             .collect();
-        terminals.sort_by(|left, right| left.hello.kind.cmp(&right.hello.kind));
+        terminals.sort_by(|left, right| left.0.hello.kind.cmp(&right.0.hello.kind));
         terminals
     }
 
+    /// Whether a connection it keeps still stands: the process that answered
+    /// its hello serves its socket still.
+    fn standing(&self) -> bool {
+        match self.idle.take() {
+            Some(stream) => {
+                self.idle.give(stream);
+                true
+            }
+            None => false,
+        }
+    }
+
     fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
-        call_at(&self.path, request, TIMEOUT)
+        self.call_within(request, TIMEOUT)
+    }
+
+    fn call_within<T: DeserializeOwned>(&self, request: &Request, timeout: Duration) -> Result<T> {
+        call_on(&self.path, &self.idle, request, timeout)
     }
 }
 
-/// One call to the terminal at `path`, answered whole within `timeout`
-/// however slowly it reads or writes.
-fn call_at<T: DeserializeOwned>(path: &Path, request: &Request, timeout: Duration) -> Result<T> {
+/// `request` on a connection `idle` kept, else a new one to `path`, answered
+/// whole within `timeout` however slowly the terminal reads or writes; one
+/// answered whole is kept again, one that failed or timed out never.
+fn call_on<T: DeserializeOwned>(
+    path: &Path,
+    idle: &vendetta_protocol::idle::Idle,
+    request: &Request,
+    timeout: Duration,
+) -> Result<T> {
     let deadline = Instant::now() + timeout;
-    // Nothing was sent until the connection stands; refusing here is certain.
-    let stream = vendetta_protocol::bounded::connect(path, deadline)
-        .context("The terminal is not running")?;
+    let stream = match idle.take() {
+        Some(stream) => stream,
+        // Nothing was sent until the connection stands; refusing here is certain.
+        None => vendetta_protocol::bounded::connect(path, deadline)
+            .context("The terminal is not running")?,
+    };
     let mut line = serde_json::to_vec(request)?;
     line.push(b'\n');
     Within::new(&stream, deadline)
@@ -399,6 +449,10 @@ fn call_at<T: DeserializeOwned>(path: &Path, request: &Request, timeout: Duratio
         .map_err(|error| Uncertain(format!("The terminal may have acted: {error}")))?;
     if read == 0 {
         return Err(Uncertain("The terminal ended before answering".into()).into());
+    }
+    if answer.ends_with('\n') && reader.buffer().is_empty() {
+        drop(reader);
+        idle.give(stream);
     }
     let mut answer: Value = serde_json::from_str(&answer).context("Invalid terminal answer")?;
     if let Some(error) = answer.get("error").and_then(Value::as_str) {
@@ -480,8 +534,7 @@ impl Backend for Remote {
         destination: LaunchDestination<'_>,
         command: &[&str],
     ) -> Result<LaunchReceipt> {
-        call_at(
-            &self.path,
+        self.call_within(
             &Request::Place {
                 cwd: cwd.to_owned(),
                 destination: destination.owned(),
@@ -554,8 +607,7 @@ impl Backend for Remote {
     }
 
     fn create_session(&self, name: &str, cwd: &str) -> Result<TerminalRef> {
-        call_at(
-            &self.path,
+        self.call_within(
             &Request::CreateSession {
                 name: name.to_owned(),
                 cwd: cwd.to_owned(),
@@ -581,8 +633,7 @@ impl Backend for Remote {
 
     fn popup(&self, viewport: &str, title: &str, command: &[&str]) -> Result<()> {
         // tmux's popup returns when it closes, which is the owner's to decide.
-        call_at(
-            &self.path,
+        self.call_within(
             &Request::Popup {
                 viewport: viewport.to_owned(),
                 title: title.to_owned(),
@@ -656,6 +707,10 @@ mod tests {
 
     const WAIT: Duration = Duration::from_millis(300);
 
+    fn kept() -> vendetta_protocol::idle::Idle {
+        vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT)
+    }
+
     #[test]
     fn a_terminal_that_trickles_its_answer_is_cut_off_at_the_deadline() {
         let (path, _gone) = stand_in(|stream| {
@@ -667,7 +722,7 @@ mod tests {
             }
         });
         let started = std::time::Instant::now();
-        let error = call_at::<Value>(&path, &Request::Hello, WAIT).unwrap_err();
+        let error = call_on::<Value>(&path, &kept(), &Request::Hello, WAIT).unwrap_err();
         assert!(error.downcast_ref::<Uncertain>().is_some(), "{error:#}");
         assert!(started.elapsed() < WAIT + Duration::from_secs(3));
     }
@@ -679,12 +734,58 @@ mod tests {
             std::thread::park();
         });
         let started = std::time::Instant::now();
-        let error = call_at::<Value>(&path, &Request::Hello, WAIT).unwrap_err();
+        let idle = kept();
+        let error = call_on::<Value>(&path, &idle, &Request::Hello, WAIT).unwrap_err();
         assert!(error.downcast_ref::<Uncertain>().is_some(), "{error:#}");
+        assert!(idle.is_empty(), "a call that timed out keeps no connection");
         let took = started.elapsed();
         assert!(
             took >= WAIT && took < WAIT + Duration::from_secs(3),
             "{took:?}"
         );
+    }
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A terminal that answers its hello and every other call with a server
+    /// key, counting the connections it accepts.
+    fn terminal(path: &Path) -> Arc<AtomicUsize> {
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let listener = UnixListener::bind(path).unwrap();
+        let counted = accepted.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                counted.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut writer = stream.try_clone().unwrap();
+                    for line in BufReader::new(stream).lines() {
+                        let Ok(line) = line else { return };
+                        let answer = if line.contains(r#""hello""#) {
+                            serde_json::json!({"ok": {"kind": "fake", "persistent": false}})
+                        } else {
+                            serde_json::json!({"ok": "fake,1"})
+                        };
+                        let mut text = serde_json::to_vec(&answer).unwrap();
+                        text.push(b'\n');
+                        writer.write_all(&text).unwrap();
+                    }
+                });
+            }
+        });
+        accepted
+    }
+
+    #[test]
+    fn calls_one_after_another_share_one_kept_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("fake.sock");
+        let accepted = terminal(&path);
+        let remote = Remote::connect(&path).unwrap();
+        for _ in 0..5 {
+            assert_eq!(remote.server_key().unwrap(), "fake,1");
+        }
+        assert_eq!(accepted.load(Ordering::SeqCst), 1);
+        assert_eq!(remote.kept(), 1);
+        assert!(remote.standing());
     }
 }

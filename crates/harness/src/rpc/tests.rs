@@ -575,6 +575,18 @@ fn a_call_past_its_deadline_is_unavailable() {
         "harness_unavailable: echo did not answer in time"
     );
     assert!(started.elapsed() < Duration::from_millis(2900));
+    // Its connection is not kept: a late answer would answer the next call.
+    assert!(remote.idle.is_empty());
+    assert_eq!(remote.hello().unwrap().id, id());
+}
+
+#[test]
+fn calls_one_after_another_share_one_kept_connection() {
+    let (_directory, _path, remote) = served(echo());
+    for _ in 0..5 {
+        assert_eq!(remote.hello().unwrap().id, id());
+    }
+    assert_eq!(remote.idle.len(), 1);
 }
 
 /// A `Remote` to a stand-in server at a fresh socket, which `serve` runs
@@ -593,6 +605,7 @@ fn stand_in(serve: impl Fn(UnixStream) + Send + 'static) -> (tempfile::TempDir, 
         id: id(),
         pid: std::process::id(),
         start: own_start(),
+        idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
     };
     (directory, remote)
 }
@@ -671,6 +684,7 @@ fn a_harness_whose_backlog_is_full_did_not_take_the_call() {
         id: id(),
         pid: std::process::id(),
         start: own_start(),
+        idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
     };
     let error = remote.user_input_since(&watch()).unwrap_err();
     assert_eq!(

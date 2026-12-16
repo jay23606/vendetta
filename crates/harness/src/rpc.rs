@@ -377,12 +377,18 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
 
 /// A harness in another process: the plugin the worker supervises as pid
 /// `pid`, started at `start`, which every connection's peer must be.
+/// Connections kept between calls: well inside the plugin's [`IDLE`].
+const KEPT: Duration = Duration::from_secs(20);
+/// The most connections kept to one harness.
+const KEPT_MOST: usize = 4;
+
 #[derive(Debug)]
 pub struct Remote {
     path: PathBuf,
     id: ProviderId,
     pid: u32,
     start: String,
+    idle: vendetta_protocol::idle::Idle,
 }
 
 impl Remote {
@@ -394,6 +400,7 @@ impl Remote {
             id,
             pid,
             start,
+            idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
         };
         let hello: Hello = remote.call(&Request::Hello)?;
         ensure!(
@@ -426,19 +433,9 @@ impl Remote {
         Unavailable(format!("{} {why}", self.id)).into()
     }
 
-    fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
-        let limits = request.limits();
-        let started = Instant::now();
-        let mut line = serde_json::to_vec(request)?;
-        ensure!(
-            line.len() <= limits.request,
-            "invalid: {} takes at most {} bytes",
-            request.method(),
-            limits.request
-        );
-        request.check_counts()?;
-        line.push(b'\n');
-        let deadline = started + limits.deadline;
+    /// A new connection by `deadline`, served by this harness's process
+    /// alone. A kept one stays its: a process's connection outlives no process.
+    fn open(&self, deadline: Instant) -> Result<UnixStream> {
         let stream =
             vendetta_protocol::bounded::connect(&self.path, deadline).map_err(|error| {
                 // A full backlog: it runs, and took nothing in time.
@@ -456,6 +453,27 @@ impl Remote {
         if !served {
             return Err(self.unavailable("is served by another process"));
         }
+        Ok(stream)
+    }
+
+    fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
+        let limits = request.limits();
+        let started = Instant::now();
+        let mut line = serde_json::to_vec(request)?;
+        ensure!(
+            line.len() <= limits.request,
+            "invalid: {} takes at most {} bytes",
+            request.method(),
+            limits.request
+        );
+        request.check_counts()?;
+        line.push(b'\n');
+        // Every call ends by its own deadline, on a kept connection too.
+        let deadline = started + limits.deadline;
+        let stream = match self.idle.take() {
+            Some(stream) => stream,
+            None => self.open(deadline)?,
+        };
         let mut within = Within::new(&stream, deadline);
         within.write_all(&line).map_err(|error| {
             self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
@@ -464,7 +482,12 @@ impl Remote {
                 "ended before answering"
             })
         })?;
-        let answer = read_answer(within, limits.answer).map_err(|why| self.unavailable(why))?;
+        // A call that failed or timed out drops its connection: never kept out of step.
+        let (answer, whole) =
+            read_answer(within, limits.answer).map_err(|why| self.unavailable(why))?;
+        if whole {
+            self.idle.give(stream);
+        }
         let mut answer: Value =
             serde_json::from_slice(&answer).context("Invalid harness answer")?;
         if let Some(error) = answer.get("error").and_then(Value::as_str) {
@@ -474,8 +497,9 @@ impl Remote {
     }
 }
 
-/// One answer line of at most `cap` bytes, read by `within`'s deadline.
-fn read_answer(mut within: Within<'_>, cap: usize) -> Result<Vec<u8>, &'static str> {
+/// One answer line of at most `cap` bytes, read by `within`'s deadline, and
+/// whether nothing followed it: only then may the connection carry another call.
+fn read_answer(mut within: Within<'_>, cap: usize) -> Result<(Vec<u8>, bool), &'static str> {
     let mut answer = Vec::new();
     let mut chunk = vec![0; 64 * KIB];
     loop {
@@ -493,7 +517,7 @@ fn read_answer(mut within: Within<'_>, cap: usize) -> Result<Vec<u8>, &'static s
             return if answer.len() > cap {
                 Err("answered past its cap")
             } else {
-                Ok(answer)
+                Ok((answer, end + 1 == part.len()))
             };
         }
         answer.extend_from_slice(part);

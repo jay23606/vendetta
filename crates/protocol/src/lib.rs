@@ -13,6 +13,7 @@ pub mod handover;
 mod harness;
 pub mod heap;
 pub mod history;
+pub mod idle;
 mod keys;
 mod master;
 mod messages;
