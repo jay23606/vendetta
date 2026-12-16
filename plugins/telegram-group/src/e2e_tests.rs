@@ -214,6 +214,7 @@ fn parse_multipart(content_type: &str, body: &[u8]) -> Vec<MultipartPart> {
     parts
 }
 
+#[derive(Default)]
 struct MockBotState {
     get_me_error: Option<(u16, Value)>,
     updates: Vec<Value>,
@@ -227,25 +228,6 @@ struct MockBotState {
     uploads: Vec<RecordedUpload>,
     reactions: Vec<Value>,
     chat_actions: Vec<Value>,
-}
-
-impl Default for MockBotState {
-    fn default() -> Self {
-        Self {
-            get_me_error: None,
-            updates: Vec::new(),
-            fail_get_updates: VecDeque::new(),
-            hang_get_updates: 0,
-            get_updates_calls: 0,
-            files: HashMap::new(),
-            fail_get_file: VecDeque::new(),
-            send_scripted_errors: VecDeque::new(),
-            sent_messages: Vec::new(),
-            uploads: Vec::new(),
-            reactions: Vec::new(),
-            chat_actions: Vec::new(),
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -1220,7 +1202,7 @@ impl TestHarness {
         let feed = worker.client(stop.clone());
         let actions = worker.client(stop.clone());
         let settings = settings.clone();
-        let config = config.clone();
+        let config = *config;
         thread::spawn(move || {
             run_loop(
                 settings, store, client, identity, feed, actions, stop, config,
