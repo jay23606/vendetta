@@ -39,4 +39,36 @@ final class ComposerFieldTests: XCTestCase {
         view.followCaret()
         XCTAssertLessThanOrEqual(view.contentOffset.y, 1)
     }
+
+    func testPlaceholderUsesFrameLayoutWithoutAutoLayoutConstraints() throws {
+        let view = PastingTextView()
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: 44)
+        view.placeholder = "Ask anything"
+        view.layoutIfNeeded()
+        let label = try XCTUnwrap(view.subviews.compactMap { $0 as? UILabel }.first)
+        XCTAssertTrue(view.constraints.isEmpty)
+        XCTAssertTrue(label.constraints.isEmpty)
+        XCTAssertTrue(label.translatesAutoresizingMaskIntoConstraints)
+        XCTAssertFalse(label.isHidden)
+        XCTAssertEqual(label.frame.origin, .zero)
+        XCTAssertGreaterThan(label.frame.width, 0)
+        XCTAssertGreaterThan(label.frame.height, 0)
+
+        view.text = "Hello"
+        view.updatePlaceholder()
+        XCTAssertTrue(label.isHidden)
+        view.text = ""
+        view.updatePlaceholder()
+        XCTAssertFalse(label.isHidden)
+    }
+
+    func testWarmPrewarmsOnceSafely() {
+        ComposerField.warm()
+        ComposerField.warm()
+        let view = PastingTextView()
+        view.font = view.baseFont
+        view.typingAttributes = StyledText.typingAttributes(view.textStorage, at: 0, font: view.baseFont)
+        view.updatePlaceholder()
+        XCTAssertFalse(view.subviews.compactMap { $0 as? UILabel }.first?.isHidden ?? true)
+    }
 }

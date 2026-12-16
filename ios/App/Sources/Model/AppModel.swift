@@ -293,8 +293,15 @@ final class AppModel {
     /// What the chat lists show, set only when it changes: not as an agent's
     /// reply streams or its tool calls change.
     private(set) var listing = Listing() {
-        didSet { lateListing = nil }
+        didSet {
+            lateListing = nil
+            if !homeCovered && homeListing != listing { homeListing = listing }
+        }
     }
+    /// The home list's snapshot: held still while covered on a phone so background
+    /// chat traffic never invalidates the hidden home rows, while `listing` stays live
+    /// for pushed screens (`ProjectView`, `ChatTitle`).
+    private(set) var homeListing = Listing()
     /// A listing that differs from the one shown only in when chats were last active,
     /// as with every new message: shown at most once a second, and not while a chat
     /// covers the home list (`homeCovered`), which alone orders chats by it.
@@ -307,6 +314,8 @@ final class AppModel {
         didSet {
             guard oldValue && !homeCovered else { return }
             showLateListing()
+            if homeListing != listing { homeListing = listing }
+            if homeLanes != lanes { homeLanes = lanes }
             for feed in feeds.values { feed.showHome() }
         }
     }
@@ -466,10 +475,24 @@ final class AppModel {
     }
     var tasks: TaskList?
     var tasksLoading = false
-    var history: [HistoryEntry] = []
+    var history: [HistoryEntry] = [] {
+        didSet {
+            var map: [String: String] = [:]
+            map.reserveCapacity(history.count)
+            for entry in history {
+                if let topic = entry.topic, map[topic] == nil { map[topic] = entry.provider }
+            }
+            if map != providerByTopic { providerByTopic = map }
+        }
+    }
+    /// Harness name keyed by topic ID for O(1) lookups during row rendering.
+    private var providerByTopic: [String: String] = [:]
+
+    func historyProvider(for topic: String) -> String? { providerByTopic[topic] }
     /// The etag of the `history` read held, which the next read names.
     @ObservationIgnored var historyEtag: String?
     var historyError: String?
+    var historyLoaded = false
     /// Every project colour the server keeps, as `project_colors` last said.
     var colors: WireProjectColors?
     /// Needs-you cards answered in place, by card key, until the page moves
@@ -646,7 +669,12 @@ final class AppModel {
     /// The Overview's Needs you and Working counts, from the server's `lanes`
     /// frame: the home screen's bar shows these, as the Overview and the
     /// status Live Activity count them. Nil until a server sends them.
-    private(set) var lanes: HomeStatus.Lanes?
+    private(set) var lanes: HomeStatus.Lanes? {
+        didSet {
+            if !homeCovered && homeLanes != lanes { homeLanes = lanes }
+        }
+    }
+    private(set) var homeLanes: HomeStatus.Lanes?
     /// Settings' switch for the status activity, mirrored to the server.
     private(set) var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored private(set) var foreground = true
@@ -973,6 +1001,10 @@ final class AppModel {
         persistence.clear()
         blobs.clear()
         replace(ChatState())
+        history = []
+        historyEtag = nil
+        historyError = nil
+        historyLoaded = false
         tasks = nil
         schedules = nil
         colors = nil
@@ -2130,7 +2162,7 @@ final class AppModel {
     func canSendNow(_ message: Message) -> Bool {
         guard message.isOwn, message.receipt == .waiting, isOnline, let topic = message.topic,
             feed(topic).topic?.state == .running,
-            let provider = history.first(where: { $0.topic == topic })?.provider
+            let provider = providerByTopic[topic]
         else { return false }
         return harnesses.has(provider, "delivers_now")
     }
@@ -2350,6 +2382,8 @@ final class AppModel {
     /// Chats with anything to mark read, as the home list shows them: from the chats'
     /// feeds, not the state, so the home screen redraws only as one of them changes.
     var unreadChats: Int { listing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
+    var homeUnreadChats: Int { homeListing.topics.keys.reduce(0) { $0 + (feed($1).homeMarkable ? 1 : 0) } }
+    var hasHomeUnreadChats: Bool { homeListing.topics.keys.contains { feed($0).homeMarkable } }
 
     /// Mark all as read: every chat with anything unread, teams and shared
     /// chats included, as `ChatState.readAll` lists them, in one `read`.

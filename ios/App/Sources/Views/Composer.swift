@@ -1286,6 +1286,20 @@ struct ComposerField: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    @MainActor private static var warmed = false
+
+    /// Pre-warms `PastingTextView` and TextKit once after launch so the first chat
+    /// push skips initial font and layout-manager setup.
+    @MainActor static func warm() {
+        guard !warmed else { return }
+        warmed = true
+        let view = PastingTextView()
+        view.font = view.baseFont
+        view.typingAttributes = StyledText.typingAttributes(view.textStorage, at: 0, font: view.baseFont)
+        view.text = "a"
+        _ = view.sizeThatFits(CGSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+    }
+
     func makeUIView(context: Context) -> PastingTextView {
         let view = PastingTextView()
         view.delegate = context.coordinator
@@ -1306,8 +1320,14 @@ struct ComposerField: UIViewRepresentable {
         // Cmd+K with nothing selected opens the search, as on the web; a full-screen editor keeps it for links.
         if !fills { view.search = { context.coordinator.parent.model.openSearch() } }
         view.chipNames = chips
-        view.setMarkdown(text)
-        view.markPhotoReferences()
+        if text.isEmpty {
+            view.font = view.baseFont
+            view.typingAttributes = StyledText.typingAttributes(view.textStorage, at: 0, font: view.baseFont)
+            view.updatePlaceholder()
+        } else {
+            view.setMarkdown(text)
+            view.markPhotoReferences()
+        }
         context.coordinator.markdown = text
         view.editor = editor
         editor?.view = view
@@ -1453,7 +1473,11 @@ final class PastingTextView: UITextView {
     }
     private(set) var chipPattern = PastingTextView.photoReference
     var placeholder = "" {
-        didSet { placeholderLabel.text = placeholder }
+        didSet {
+            guard placeholder != oldValue else { return }
+            placeholderLabel.text = placeholder
+            if !placeholderLabel.isHidden { setNeedsLayout() }
+        }
     }
     weak var editor: RichEditor?
     var textStyle: UIFont.TextStyle = .callout {
@@ -1464,6 +1488,7 @@ final class PastingTextView: UITextView {
         didSet {
             font = baseFont
             placeholderLabel.font = baseFont
+            if !placeholderLabel.isHidden { setNeedsLayout() }
         }
     }
     private let placeholderLabel = UILabel()
@@ -1474,12 +1499,7 @@ final class PastingTextView: UITextView {
         placeholderLabel.adjustsFontForContentSizeCategory = true
         placeholderLabel.textColor = Quiet.mutedUI
         placeholderLabel.isAccessibilityElement = false
-        placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(placeholderLabel)
-        NSLayoutConstraint.activate([
-            placeholderLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            placeholderLabel.topAnchor.constraint(equalTo: topAnchor),
-        ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -1518,13 +1538,23 @@ final class PastingTextView: UITextView {
     @objc private func formatStrike() { apply(.strike) }
 
     func updatePlaceholder() {
-        placeholderLabel.isHidden = !text.isEmpty
+        let hide = !text.isEmpty
+        if placeholderLabel.isHidden != hide {
+            placeholderLabel.isHidden = hide
+            if !hide { setNeedsLayout() }
+        }
     }
 
     private var laidOutHeight: CGFloat = 0
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if !placeholderLabel.isHidden {
+            let size = placeholderLabel.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude))
+            let width = bounds.width > 0 ? min(bounds.width, size.width) : size.width
+            let frame = CGRect(x: 0, y: 0, width: width, height: size.height)
+            if placeholderLabel.frame != frame { placeholderLabel.frame = frame }
+        }
         // The field grew or shrank under the caret: keep it in view.
         if bounds.height != laidOutHeight {
             laidOutHeight = bounds.height

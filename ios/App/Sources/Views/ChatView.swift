@@ -1079,7 +1079,7 @@ struct ChatTitle: View {
 
     /// Its harness, for its avatar's chip.
     private func provider(_ info: Topic) -> String {
-        info.provider ?? model.history.first { $0.topic == info.id }?.provider ?? ""
+        info.provider ?? model.historyProvider(for: info.id) ?? ""
     }
 
     /// A manager's team, everyone beneath it at any depth, by state, as its folded row counts them.
@@ -1714,7 +1714,7 @@ struct WorkingBar<Accessory: View>: View {
                 line.frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 0) { accessory }
                     .fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { aside = $0 }
+                    .modifier(MeasureWidthWhen(active: progress != nil, width: $aside))
             }
             if expanded, let progress {
                 ScrollView {
@@ -1774,7 +1774,7 @@ struct WorkingBar<Accessory: View>: View {
                         }
                     }
                     .fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lead = $0 }
+                    .modifier(MeasureWidthWhen(active: progress != nil, width: $lead))
                     if let progress {
                         // What the label leaves beside its lead and the chevron, measured.
                         ProgressSummaryLine(progress: progress, room: summaryRoom)
@@ -1812,7 +1812,7 @@ struct WorkingBar<Accessory: View>: View {
                 }
                 // Offered the line less the lead first, so the words show whenever they fit.
                 .layoutPriority(1)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { queueWidth = $0 }
+                .modifier(MeasureWidthWhen(active: progress != nil, width: $queueWidth))
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("queue-bar")
             }
@@ -1821,6 +1821,19 @@ struct WorkingBar<Accessory: View>: View {
 
     private var separator: some View {
         Text("·").font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
+    }
+}
+
+private struct MeasureWidthWhen: ViewModifier {
+    var active: Bool
+    @Binding var width: CGFloat
+
+    func body(content: Content) -> some View {
+        if active {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        } else {
+            content
+        }
     }
 }
 

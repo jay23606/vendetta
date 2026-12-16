@@ -237,7 +237,7 @@ struct SearchSheet: View {
     /// The harness a chat runs, as the history names it.
     private func provider(_ choice: SearchChoice) -> String {
         guard case .chat(let topic) = choice.kind else { return "" }
-        return model.history.first { $0.topic == topic.id }?.provider ?? ""
+        return model.historyProvider(for: topic.id) ?? ""
     }
 
     private func open(_ option: Option) {

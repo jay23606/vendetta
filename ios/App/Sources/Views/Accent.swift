@@ -91,7 +91,9 @@ final class AccentStore {
             return UIColor(red: CGFloat(resolved.red), green: CGFloat(resolved.green), blue: CGFloat(resolved.blue), alpha: 1)
         }())
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            for window in scene.windows { window.tintColor = tint }
+            for window in scene.windows where window.tintColor != tint {
+                window.tintColor = tint
+            }
         }
     }
 

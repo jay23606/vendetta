@@ -1,5 +1,6 @@
 import VendettaKit
 import SwiftUI
+import UIKit
 
 /// The home screen's two lists.
 enum HomeTab: String, CaseIterable, Identifiable {
@@ -67,8 +68,8 @@ struct HomeStatus: View {
 
     static func counts(_ model: AppModel) -> Counts {
         counts(
-            lanes: model.lanes, states: model.listing.topics.values.map(\.state),
-            due: model.listing.personalHub ? due(model.tasks) : 0)
+            lanes: model.homeLanes, states: model.homeListing.topics.values.map(\.state),
+            due: model.homeListing.personalHub ? due(model.tasks) : 0)
     }
 
     /// From the Overview's lanes when the server sends them, so the bar agrees
@@ -237,13 +238,73 @@ enum HomePlaces {
 /// Vendetta's activity history, like the TUI's: live agents first, then exited
 /// conversations newest first, and the muted agents below them in the same
 /// order. Live ones open their chat; exited ones resume.
+/// Holds a weak handle to a SwiftUI `List`'s underlying `UIScrollView` so an inactive
+/// tab can hide its native scroll view cleanly without changing view identity or scroll state.
+@MainActor
+final class ListScrollBox {
+    weak var scrollView: UIScrollView?
+    var hidden = false {
+        didSet {
+            guard hidden != oldValue else { return }
+            apply()
+        }
+    }
+
+    func attach(_ view: UIScrollView) {
+        if scrollView !== view {
+            scrollView = view
+            apply()
+        }
+    }
+
+    private func apply() {
+        scrollView?.isHidden = hidden
+        scrollView?.accessibilityElementsHidden = hidden
+    }
+}
+
+/// Attaches the enclosing `UIScrollView` (the SwiftUI `List`'s collection/scroll view)
+/// to a `ListScrollBox` by walking up `superview` from an in-list row.
+struct ListScrollAttach: UIViewRepresentable {
+    var box: ListScrollBox
+
+    func makeUIView(context: Context) -> AttachView { AttachView(box: box) }
+    func updateUIView(_ uiView: AttachView, context: Context) { uiView.box = box; uiView.locate() }
+
+    final class AttachView: UIView {
+        var box: ListScrollBox
+        init(box: ListScrollBox) {
+            self.box = box
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            locate()
+        }
+
+        func locate() {
+            var cursor = superview
+            while let current = cursor {
+                if let scroll = current as? UIScrollView {
+                    box.attach(scroll)
+                    return
+                }
+                cursor = current.superview
+            }
+        }
+    }
+}
+
 struct HistoryList: View {
     @Environment(AppModel.self) private var model
     var query: String
     @Binding var tab: HomeTab
     @State private var resuming: HistoryEntry?
     @State private var deleting: AgentDeletion?
-    @State private var loaded = false
 
     var body: some View {
         let entries = model.history.filter { $0.matches(query) }.map(model.shown)
@@ -251,8 +312,9 @@ struct HistoryList: View {
         let (live, exited, muted) = HistoryEntry.sections(entries)
         let projects = Array(Set((live + muted.filter { !$0.exited }).map(\.project))).sorted()
         List {
-            HomeTabs(tab: $tab).quietListRows()
-            if !loaded && model.history.isEmpty {
+            HomeTabs(tab: $tab)
+                .quietListRows()
+            if !model.historyLoaded && model.history.isEmpty {
                 Section { ForEach(0..<5, id: \.self) { _ in SkeletonRow() } }.quietListRows()
             } else if let error = model.historyError, model.history.isEmpty {
                 ContentUnavailableView("History Unavailable", systemImage: "clock.badge.exclamationmark", description: Text(error))
@@ -285,12 +347,14 @@ struct HistoryList: View {
         .listSectionSpacing(0)
         .environment(\.defaultMinListHeaderHeight, 0)
         .environment(\.defaultMinListRowHeight, 0)  // The tabs row is as tall as its switch.
-        .refreshable { await model.refreshHistory() }
-        .task(id: model.link == .online) {
-            // Opened before the connection, as at launch, it waits for it.
-            guard model.link == .online else { return }
+        .refreshable {
             await model.refreshHistory()
-            loaded = true
+        }
+        .task(id: model.link == .online) {
+            // Opened before the connection, as at launch, it waits for it; once loaded,
+            // pull-to-refresh and historySoon keep it current without refetching on every flip.
+            guard model.link == .online, !model.historyLoaded || model.historyError != nil else { return }
+            await model.refreshHistory()
         }
         // The board gives each project its colour; read it when one shown has none.
         .task(id: "\(model.link == .online)|\(projects)") { await model.readColors(for: projects) }

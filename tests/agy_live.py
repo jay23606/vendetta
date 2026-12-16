@@ -420,7 +420,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
             assert 'press ctrl+c again' not in screen2(), screen2()
-            assert not tasks_running(), screen2()
+            wait_for(lambda: not tasks_running(), lambda: f'Task still running after interrupt:\n{screen2()}',
+                     timeout=20)
             wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle once its task stopped: {agent2()}\n{screen2()}',
                      timeout=20)
             time.sleep(3)  # sleep-ok: the owner's send 3 s after the interrupt (#520)
@@ -435,7 +436,8 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
                      lambda: f'The essay turn did not start with its task:\n{screen2()}', timeout=90)
             interrupted = call2('interrupt_agent', {}, timeout=60)
             assert interrupted.get('interrupt_sent') is True, (interrupted, screen2())
-            assert not tasks_running() and 'esc to cancel' not in screen2(), screen2()
+            wait_for(lambda: not tasks_running() and 'esc to cancel' not in screen2(),
+                     lambda: f'Turn or task still running after interrupt:\n{screen2()}', timeout=20)
             wait_for(lambda: state2() in ('idle', 'input'), lambda: f'Not idle after the interrupt: {agent2()}\n{screen2()}',
                      timeout=20)
             turn2('Reply with the single word PEAR and nothing else.', 'PEAR')
@@ -473,6 +475,10 @@ with tempfile.TemporaryDirectory(prefix='vt-agy-', dir='/tmp') as temporary:
             turn2('Reply with the word made of WAL and NUT joined, and nothing else.\n'
                   'This second line only makes the message span several lines in a narrow pane.',
                   'WALNUT', settled=False)
+            # A prompt ending in a backslash, and one with backslash-newline inside it, both submit.
+            turn2('Reply with the single word BACKSLASH and nothing else.\\', 'BACKSLASH', settled=False)
+            turn2('Reply with the single word SLASHNL and nothing else.\\\n(keep this line)',
+                  'SLASHNL', settled=False)
             # Sends mid-turn: agy cuts each queued row short with `...`, then runs them as one
             # prompt joined line by line; each send is taken, neither an error.
             before = len(replies2())

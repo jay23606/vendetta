@@ -3,6 +3,8 @@
 # `start` mode runs in the foreground (create_agent requires a terminal); `poll` mode runs detached.
 # Usage: agent_after.sh COMMIT TAG STATE_DIR HOST_JSON start|poll [AGENT_KEY]
 set -euo pipefail
+# Absolute, so the detached poller finds this script from any working directory.
+self="$(readlink -f "$0")"
 
 commit="${1:?}"
 tag="${2:?}"
@@ -126,9 +128,9 @@ print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == t
     fi
     echo "agent $key"
     if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --user --quiet --collect --unit="deploy-agent-$place-$tag" bash "$0" "$commit" "$tag" "$state_dir" "$host_json" poll "$key"
+        systemd-run --user --quiet --collect --unit="deploy-agent-$place-$tag" bash "$self" "$commit" "$tag" "$state_dir" "$host_json" poll "$key"
     else
-        bash "$0" "$commit" "$tag" "$state_dir" "$host_json" poll "$key" &
+        bash "$self" "$commit" "$tag" "$state_dir" "$host_json" poll "$key" &
     fi
     exit 0
 fi

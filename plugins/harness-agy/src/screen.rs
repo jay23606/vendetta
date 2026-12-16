@@ -820,5 +820,20 @@ mod tests {
             typed(&screen("> hi", ">", &[], IDLE), "/effort high"),
             Some(Typed::Absent)
         );
+        let backslash = r#"added a repo key in "github repo api key"\"#;
+        assert_eq!(
+            typed(
+                &screen("", &format!("> {backslash} "), &[], IDLE),
+                backslash
+            ),
+            Some(Typed::InPrompt)
+        );
+        assert_eq!(
+            typed(
+                &screen(&format!("> {backslash} "), ">", &[], IDLE),
+                backslash
+            ),
+            Some(Typed::Submitted)
+        );
     }
 }

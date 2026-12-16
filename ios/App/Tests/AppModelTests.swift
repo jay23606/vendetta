@@ -3464,6 +3464,59 @@ extension AppModelTests {
         let sandbox = try XCTUnwrap(groups.sandboxes.first)
         XCTAssertEqual(ProjectPlace.note(sandbox, project: "shop"), "Makes a sandbox for shop on this host first")
     }
+
+    func testHomeListingAndHomeLanesFreezeWhileCoveredWithoutExtraRedraws() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let socket = try XCTUnwrap(MockSocket.live)
+        guard case .object(var running) = socket.snapshot()["topics"].array?.first(where: { $0["id"] == "t-running" }) else {
+            return XCTFail("no running chat")
+        }
+        let initialListing = model.homeListing
+        let initialLanes = model.homeLanes
+        model.homeCovered = true
+        let homeReads = Redraws {
+            _ = model.homeListing
+            _ = model.homeLanes
+        }
+
+        running["title"] = "Covered Update"
+        socket.event(["type": "topic", "topic": .object(running)])
+        socket.event(["type": "lanes", "asking": 9, "approvals": 4, "working": 7])
+
+        let liveUpdated = await wait {
+            model.listing.topics["t-running"]?.title == "Covered Update"
+                && model.lanes == HomeStatus.Lanes(asking: 9, approvals: 4, working: 7)
+        }
+        XCTAssertTrue(liveUpdated)
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertEqual(model.homeListing, initialListing)
+        XCTAssertEqual(model.homeLanes, initialLanes)
+        XCTAssertEqual(homeReads.count, 0)
+
+        model.homeCovered = false
+        let caughtUp = await wait {
+            model.homeListing == model.listing && model.homeLanes == model.lanes && homeReads.count > 0
+        }
+        XCTAssertTrue(caughtUp)
+    }
+
+    func testHistoryProviderIndexTracksHistoryAndClearsOnUnpair() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let refreshed = await model.refreshHistory()
+        XCTAssertTrue(refreshed)
+        XCTAssertTrue(model.historyLoaded)
+        let sample = try XCTUnwrap(model.history.first { $0.topic != nil && !$0.provider.isEmpty })
+        let topic = try XCTUnwrap(sample.topic)
+        XCTAssertEqual(model.historyProvider(for: topic), sample.provider)
+
+        model.unpair()
+        XCTAssertFalse(model.historyLoaded)
+        XCTAssertNil(model.historyProvider(for: topic))
+    }
 }
 
 
