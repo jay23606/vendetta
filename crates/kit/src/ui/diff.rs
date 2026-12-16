@@ -20,6 +20,10 @@ pub struct Line {
     pub old: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new: Option<u32>,
+    /// Its label in its node's `mark` (`line N` when the plugin gives none);
+    /// none when the node takes no marks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// A hunk's lines, and its rows side by side: each the place among `lines`
@@ -65,6 +69,7 @@ pub fn hunks(nodes: &[Value]) -> Vec<Hunk> {
         .map(|node| {
             let (lines, next) = diffs::hunk_lines(node, from);
             from = Some(next);
+            let mark = diffs::mark_of(node);
             Hunk {
                 split: split_rows(&lines),
                 lines: lines
@@ -75,6 +80,9 @@ pub fn hunks(nodes: &[Value]) -> Vec<Hunk> {
                         text: line.text,
                         old: line.old,
                         new: line.new,
+                        label: mark
+                            .as_ref()
+                            .and_then(|mark| diffs::mark_where(mark, Some(line.index), None)),
                     })
                     .collect(),
             }

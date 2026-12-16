@@ -460,7 +460,9 @@ pub struct NodeAction {
     pub item: u32,
     pub label: String,
     pub on: On,
-    pub icon: Icon,
+    /// Its icon; none when it names neither a symbol nor a picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
     pub pressed: bool,
     /// Its accessible name, when its label alone does not say it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -482,7 +484,7 @@ pub fn node_actions(node: &Value) -> Vec<NodeAction> {
                 item: item as u32,
                 label: some_text(&action["label"])?,
                 on: on(&action["on"])?,
-                icon: icon(&action["icon"]),
+                icon: Some(icon(&action["icon"])).filter(|i| *i != Icon::default()),
                 pressed: action["pressed"] == true,
                 aria: some_text(&action["aria"]),
                 ask: ask(&action["ask"]),

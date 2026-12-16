@@ -75,7 +75,7 @@
   }, "out": {"fields": {"name": "ana maria", "notes": "a\nb\nc", "on": "true", "keep": "kept"}}},
   {"read": "ask_context", "why": "no fields, no context", "in": {"ask": {"text": "x"}, "typed": {}, "switches": {}}, "out": null},
 
-  {"read": "node_actions", "why": "places kept; icon symbol, pressed, aria, ask", "in": {"actions": [
+  {"read": "node_actions", "why": "places kept; icon symbol, pressed, aria, ask; no icon when it names none", "in": {"actions": [
     {"label": "Share", "icon": {"symbol": "person"}, "pressed": true, "aria": "Share gate", "on": {"action": "share"}, "ask": {"text": "Share?", "choices": [{"label": "Yes", "on": {"action": "share"}}]}},
     {"label": "", "on": {"action": "x"}},
     {"label": "Chat", "on": {"navigate": {"chat": {}}}},
@@ -83,14 +83,14 @@
   ]}, "out": [
     {"item": 0, "label": "Share", "on": {"action": "share"}, "icon": {"symbol": "person"}, "pressed": true, "aria": "Share gate",
      "ask": {"title": "", "text": "Share?", "cancel": "Cancel", "choices": [{"index": 0, "label": "Yes", "destructive": false, "on": {"action": "share"}}], "fields": [], "unknown": false, "message": "Share?"}},
-    {"item": 3, "label": "Open", "on": {"page": "p"}, "icon": {}, "pressed": false}
+    {"item": 3, "label": "Open", "on": {"page": "p"}, "pressed": false}
   ]},
 
   {"read": "toggle_row", "why": "its switch, source, and actions", "in": {
     "kind": "toggle_row", "title": "Dictation", "detail": "", "status": "On", "tone": "ok", "value": true, "on": {"action": "flip"},
     "busy": true, "confirm_off": "Turn off dictation?", "source": "coordinator", "actions": [{"label": "Test", "on": {"action": "test"}}]
   }, "out": {"title": "Dictation", "status": "On", "tone": "ok", "value": true, "on": {"action": "flip"}, "locked": false, "busy": true,
-    "confirm_off": "Turn off dictation?", "source": "From coordinator", "actions": [{"item": 0, "label": "Test", "on": {"action": "test"}, "icon": {}, "pressed": false}]}},
+    "confirm_off": "Turn off dictation?", "source": "From coordinator", "actions": [{"item": 0, "label": "Test", "on": {"action": "test"}, "pressed": false}]}},
   {"read": "toggle_row", "why": "no on, no switch; the default source says nothing", "in": {"title": "X", "source": "default", "locked": true}, "out": {"title": "X", "value": false, "locked": true, "busy": false, "actions": []}},
 
   {"read": "segments", "why": "the selected one, and those it can follow; short kept (iOS)", "in": {"options": [

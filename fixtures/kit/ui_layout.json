@@ -1,37 +1,546 @@
 [
-  {"why": "children that exist, draw, show at this width, and pass; back buttons never; groups that draw nothing",
-   "wide": false, "own_back": true, "filter": {"facets": {"project": ["web"]}, "query": ""},
-   "page": {"rev": 1, "title": "T", "root": "top", "nodes": {
-     "top": {"kind": "stack", "children": ["head", "back", "wide_only", "narrow_only", "odd", "bad_on", "grid", "sec", "titled", "missing", "lanes"]},
-     "head": {"kind": "header", "title": "Agents", "trailing": ["back", "add"]},
-     "back": {"kind": "button", "label": "Back", "back": true, "on": {"page": "home"}},
-     "add": {"kind": "button", "label": "Add", "on": {"navigate": {"new_agent": {}}}},
-     "wide_only": {"kind": "text", "text": "w", "show": "wide"},
-     "narrow_only": {"kind": "text", "text": "n", "show": "narrow"},
-     "odd": {"kind": "hologram", "required": true},
-     "bad_on": {"kind": "button", "label": "Chat", "on": {"navigate": {"chat": {}}}},
-     "grid": {"kind": "grid", "children": ["api"]},
-     "api": {"kind": "row", "title": "api", "facets": {"project": ["api"]}},
-     "sec": {"kind": "section", "title": "S", "children": ["grid"]},
-     "titled": {"kind": "section", "title": "T", "subtitle": "kept", "children": ["grid"]},
-     "lanes": {"kind": "lanes", "children": ["lane"]},
-     "lane": {"kind": "lane", "count": "visible", "children": ["web", "api"], "footer": ["add"]},
-     "web": {"kind": "row", "title": "web", "facets": {"project": ["web"]}},
-     "bar": {"kind": "filter_bar", "facets": []}
-   }},
-   "out": {
-     "hidden": ["api"], "counts": {"lane": 1}, "trees": {},
-     "shown": {
-       "top": {"children": ["head", "narrow_only", "grid", "sec", "titled", "lanes"]},
-       "head": {"trailing": ["add"]},
-       "sec": {"children": ["grid"]},
-       "titled": {"children": ["grid"]},
-       "lanes": {"children": ["lane"]},
-       "lane": {"children": ["web"], "footer": ["add"]}
+ {
+  "why": "children that exist, draw, show at this width, and pass; back buttons never; groups that draw nothing",
+  "wide": false,
+  "own_back": true,
+  "filter": {
+   "facets": {
+    "project": [
+     "web"
+    ]
+   },
+   "query": ""
+  },
+  "page": {
+   "rev": 1,
+   "title": "T",
+   "root": "top",
+   "nodes": {
+    "top": {
+     "kind": "stack",
+     "children": [
+      "head",
+      "back",
+      "wide_only",
+      "narrow_only",
+      "odd",
+      "bad_on",
+      "grid",
+      "sec",
+      "titled",
+      "missing",
+      "lanes"
+     ]
+    },
+    "head": {
+     "kind": "header",
+     "title": "Agents",
+     "trailing": [
+      "back",
+      "add"
+     ]
+    },
+    "back": {
+     "kind": "button",
+     "label": "Back",
+     "back": true,
+     "on": {
+      "page": "home"
+     }
+    },
+    "add": {
+     "kind": "button",
+     "label": "Add",
+     "on": {
+      "navigate": {
+       "new_agent": {}
+      }
+     }
+    },
+    "wide_only": {
+     "kind": "text",
+     "text": "w",
+     "show": "wide"
+    },
+    "narrow_only": {
+     "kind": "text",
+     "text": "n",
+     "show": "narrow"
+    },
+    "odd": {
+     "kind": "hologram",
+     "required": true
+    },
+    "bad_on": {
+     "kind": "button",
+     "label": "Chat",
+     "on": {
+      "navigate": {
+       "chat": {}
+      }
+     }
+    },
+    "grid": {
+     "kind": "grid",
+     "children": [
+      "api"
+     ]
+    },
+    "api": {
+     "kind": "row",
+     "title": "api",
+     "facets": {
+      "project": [
+       "api"
+      ]
+     }
+    },
+    "sec": {
+     "kind": "section",
+     "title": "S",
+     "children": [
+      "grid"
+     ]
+    },
+    "titled": {
+     "kind": "section",
+     "title": "T",
+     "subtitle": "kept",
+     "children": [
+      "grid"
+     ]
+    },
+    "lanes": {
+     "kind": "lanes",
+     "children": [
+      "lane"
+     ]
+    },
+    "lane": {
+     "kind": "lane",
+     "count": "visible",
+     "children": [
+      "web",
+      "api"
+     ],
+     "footer": [
+      "add"
+     ]
+    },
+    "web": {
+     "kind": "row",
+     "title": "web",
+     "facets": {
+      "project": [
+       "web"
+      ]
+     }
+    },
+    "bar": {
+     "kind": "filter_bar",
+     "facets": []
+    }
+   }
+  },
+  "out": {
+   "hidden": [
+    "api"
+   ],
+   "counts": {
+    "lane": 1
+   },
+   "trees": {},
+   "shown": {
+    "top": {
+     "children": [
+      "head",
+      "narrow_only",
+      "grid",
+      "sec",
+      "titled",
+      "lanes"
+     ]
+    },
+    "head": {
+     "trailing": [
+      "add"
+     ]
+    },
+    "sec": {
+     "children": [
+      "grid"
+     ]
+    },
+    "titled": {
+     "children": [
+      "grid"
+     ]
+    },
+    "lanes": {
+     "children": [
+      "lane"
+     ]
+    },
+    "lane": {
+     "children": [
+      "web"
+     ],
+     "footer": [
+      "add"
+     ]
+    }
+   },
+   "unshown": [
+    "api",
+    "back",
+    "bad_on",
+    "odd",
+    "wide_only"
+   ],
+   "blank": [
+    "grid",
+    "sec"
+   ],
+   "header": "head",
+   "lanes": "lanes",
+   "needs_update": true
+  }
+ },
+ {
+  "why": "the web, wide: back buttons kept (it draws no back of its own for a page opened from a link), the wide layout's alone shown, a phone's alone not",
+  "wide": true,
+  "own_back": false,
+  "filter": {
+   "facets": {
+    "project": [
+     "web"
+    ]
+   },
+   "query": ""
+  },
+  "page": {
+   "rev": 1,
+   "title": "T",
+   "root": "top",
+   "nodes": {
+    "top": {
+     "kind": "stack",
+     "children": [
+      "head",
+      "back",
+      "wide_only",
+      "narrow_only",
+      "odd",
+      "bad_on",
+      "grid",
+      "sec",
+      "titled",
+      "missing",
+      "lanes"
+     ]
+    },
+    "head": {
+     "kind": "header",
+     "title": "Agents",
+     "trailing": [
+      "back",
+      "add"
+     ]
+    },
+    "back": {
+     "kind": "button",
+     "label": "Back",
+     "back": true,
+     "on": {
+      "page": "home"
+     }
+    },
+    "add": {
+     "kind": "button",
+     "label": "Add",
+     "on": {
+      "navigate": {
+       "new_agent": {}
+      }
+     }
+    },
+    "wide_only": {
+     "kind": "text",
+     "text": "w",
+     "show": "wide"
+    },
+    "narrow_only": {
+     "kind": "text",
+     "text": "n",
+     "show": "narrow"
+    },
+    "odd": {
+     "kind": "hologram",
+     "required": true
+    },
+    "bad_on": {
+     "kind": "button",
+     "label": "Chat",
+     "on": {
+      "navigate": {
+       "chat": {}
+      }
+     }
+    },
+    "grid": {
+     "kind": "grid",
+     "children": [
+      "api"
+     ]
+    },
+    "api": {
+     "kind": "row",
+     "title": "api",
+     "facets": {
+      "project": [
+       "api"
+      ]
+     }
+    },
+    "sec": {
+     "kind": "section",
+     "title": "S",
+     "children": [
+      "grid"
+     ]
+    },
+    "titled": {
+     "kind": "section",
+     "title": "T",
+     "subtitle": "kept",
+     "children": [
+      "grid"
+     ]
+    },
+    "lanes": {
+     "kind": "lanes",
+     "children": [
+      "lane"
+     ]
+    },
+    "lane": {
+     "kind": "lane",
+     "count": "visible",
+     "children": [
+      "web",
+      "api"
+     ],
+     "footer": [
+      "add"
+     ]
+    },
+    "web": {
+     "kind": "row",
+     "title": "web",
+     "facets": {
+      "project": [
+       "web"
+      ]
+     }
+    },
+    "bar": {
+     "kind": "filter_bar",
+     "facets": []
+    }
+   }
+  },
+  "out": {
+   "hidden": [
+    "api"
+   ],
+   "counts": {
+    "lane": 1
+   },
+   "trees": {},
+   "shown": {
+    "top": {
+     "children": [
+      "head",
+      "back",
+      "wide_only",
+      "grid",
+      "sec",
+      "titled",
+      "lanes"
+     ]
+    },
+    "head": {
+     "trailing": [
+      "back",
+      "add"
+     ]
+    },
+    "sec": {
+     "children": [
+      "grid"
+     ]
+    },
+    "titled": {
+     "children": [
+      "grid"
+     ]
+    },
+    "lanes": {
+     "children": [
+      "lane"
+     ]
+    },
+    "lane": {
+     "children": [
+      "web"
+     ],
+     "footer": [
+      "add"
+     ]
+    }
+   },
+   "unshown": [
+    "api",
+    "bad_on",
+    "narrow_only",
+    "odd"
+   ],
+   "blank": [
+    "grid",
+    "sec"
+   ],
+   "header": "head",
+   "lanes": "lanes",
+   "needs_update": true
+  }
+ },
+ {
+  "why": "team trees count their members once (working ones apart) and show while one passes; a member the filter fails is hidden",
+  "wide": true,
+  "own_back": true,
+  "filter": {
+   "facets": {
+    "project": [
+     "web"
+    ],
+    "level": [
+     "top"
+    ]
+   },
+   "query": ""
+  },
+  "page": {
+   "rev": 1,
+   "title": "Team",
+   "root": "top",
+   "nodes": {
+    "top": {
+     "kind": "stack",
+     "children": [
+      "lead",
+      "solo"
+     ]
+    },
+    "lead": {
+     "kind": "agent",
+     "agent": {
+      "state": "team_working"
      },
-     "unshown": ["api", "back", "bad_on", "odd", "wide_only"],
-     "blank": ["grid", "sec"],
-     "header": "head", "lanes": "lanes",
-     "needs_update": true
-   }}
+     "team": [
+      "sub",
+      "docs"
+     ]
+    },
+    "sub": {
+     "kind": "agent",
+     "only": {
+      "level": [
+       "top"
+      ]
+     },
+     "agent": {
+      "state": "team_working"
+     },
+     "facets": {
+      "project": [
+       "web"
+      ]
+     },
+     "team": [
+      "worker"
+     ]
+    },
+    "docs": {
+     "kind": "agent",
+     "only": {
+      "level": [
+       "top"
+      ]
+     },
+     "agent": {
+      "state": "idle"
+     },
+     "facets": {
+      "project": [
+       "api"
+      ]
+     }
+    },
+    "worker": {
+     "kind": "agent",
+     "only": {
+      "level": [
+       "top"
+      ]
+     },
+     "agent": {
+      "state": "running"
+     },
+     "facets": {
+      "project": [
+       "web"
+      ]
+     }
+    },
+    "solo": {
+     "kind": "agent",
+     "agent": {
+      "state": "idle"
+     },
+     "team": []
+    }
+   }
+  },
+  "out": {
+   "hidden": [
+    "docs"
+   ],
+   "counts": {},
+   "trees": {
+    "lead": {
+     "members": 3,
+     "working": 2,
+     "shown": true
+    },
+    "sub": {
+     "members": 1,
+     "working": 1,
+     "shown": true
+    }
+   },
+   "shown": {
+    "top": {
+     "children": [
+      "lead",
+      "solo"
+     ]
+    }
+   },
+   "unshown": [
+    "docs"
+   ],
+   "blank": [],
+   "needs_update": false
+  }
+ }
 ]

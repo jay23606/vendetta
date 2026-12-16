@@ -115,7 +115,8 @@ pub fn sections(tasks: &[Facts], now_ms: i64, by_project: bool) -> Vec<Section> 
             .iter()
             .filter_map(|&i| tasks[i].project.as_deref())
             .collect();
-        projects.sort_by_key(|name| name.to_lowercase());
+        // By name ignoring case; names that differ only in case each once.
+        projects.sort_by(|x, y| x.to_lowercase().cmp(&y.to_lowercase()).then(x.cmp(y)));
         projects.dedup();
         out.push(section(
             "Personal",

@@ -1,0 +1,146 @@
+{
+ "why": "each node read once for drawing: kinds it draws, its click and actions, a preview's page and box, a table wide and on a phone; a removed node goes",
+ "in": {
+  "bare": {
+   "kind": "text",
+   "text": "x"
+  },
+  "odd": {
+   "kind": "hologram"
+  },
+  "go": {
+   "kind": "button",
+   "label": "Go",
+   "on": {
+    "page": "p"
+   },
+   "actions": [
+    {
+     "label": "Archive",
+     "on": {
+      "action": "archive"
+     }
+    }
+   ]
+  },
+  "shot": {
+   "kind": "page_preview",
+   "page": "preview-vendetta-gym-log",
+   "aspect": 1.25,
+   "label": "Gym log preview"
+  },
+  "bad_shot": {
+   "kind": "page_preview",
+   "page": "../secret"
+  },
+  "t": {
+   "kind": "table",
+   "columns": [
+    {
+     "label": "Name"
+    },
+    {
+     "label": "CPU",
+     "end": true,
+     "narrow": false
+    }
+   ],
+   "rows": [
+    {
+     "cells": [
+      "api",
+      "12%"
+     ],
+     "tone": "muted"
+    }
+   ]
+  },
+  "gone": null
+ },
+ "out": {
+  "bad_shot": {
+   "drawable": true
+  },
+  "bare": {
+   "drawable": true
+  },
+  "go": {
+   "drawable": true,
+   "on": {
+    "page": "p"
+   },
+   "actions": [
+    {
+     "item": 0,
+     "label": "Archive",
+     "on": {
+      "action": "archive"
+     },
+     "pressed": false
+    }
+   ]
+  },
+  "odd": {
+   "drawable": false
+  },
+  "shot": {
+   "drawable": true,
+   "preview": {
+    "page": "preview-vendetta-gym-log",
+    "aspect": 1.25
+   }
+  },
+  "t": {
+   "drawable": true,
+   "table": {
+    "columns": [
+     {
+      "label": "Name",
+      "end": false
+     },
+     {
+      "label": "CPU",
+      "end": false
+     }
+    ],
+    "rows": [
+     {
+      "cells": [
+       {
+        "text": "api",
+        "mono": false,
+        "faint": false
+       },
+       {
+        "text": "12%",
+        "mono": false,
+        "faint": false
+       }
+      ],
+      "muted": true
+     }
+    ]
+   },
+   "narrow_table": {
+    "columns": [
+     {
+      "label": "Name",
+      "end": false
+     }
+    ],
+    "rows": [
+     {
+      "cells": [
+       {
+        "text": "api",
+        "mono": false,
+        "faint": false
+       }
+      ],
+      "muted": true
+     }
+    ]
+   }
+  }
+ }
+}

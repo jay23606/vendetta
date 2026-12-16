@@ -33,3 +33,13 @@ fn a_page_lays_out_once_for_a_filter_and_a_width() {
         );
     }
 }
+
+#[test]
+fn nodes_are_read_once_for_drawing() {
+    let case = common::kit("ui_read_nodes");
+    let got: serde_json::Value = serde_json::from_str(&vendetta_kit::ui::layout::read_nodes_json(
+        &case["in"].to_string(),
+    ))
+    .unwrap();
+    assert_eq!(got, case["out"], "{}", case["why"]);
+}

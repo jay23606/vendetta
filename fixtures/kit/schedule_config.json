@@ -1,0 +1,67 @@
+[
+ {
+  "why": "a cron with its zone, a new conversation, the provider omitted when none is chosen",
+  "in": {
+   "id": "a",
+   "cwd": "/w",
+   "tmux_session": "s",
+   "prompt": "p",
+   "cron": "0 9 * * *",
+   "timezone": "America/Chicago",
+   "target": "new",
+   "provider": ""
+  },
+  "out": {
+   "id": "a",
+   "cwd": "/w",
+   "tmux_session": "s",
+   "prompt": "p",
+   "cron": "0 9 * * *",
+   "timezone": "America/Chicago",
+   "new": true
+  }
+ },
+ {
+  "why": "a moment, reusing a conversation: no provider is null (iOS)",
+  "in": {
+   "id": "b",
+   "cwd": "/w",
+   "tmux_session": "s",
+   "prompt": "p",
+   "at": "2026-12-17T09:00:00Z",
+   "target": "reuse"
+  },
+  "out": {
+   "id": "b",
+   "cwd": "/w",
+   "tmux_session": "s",
+   "prompt": "p",
+   "at": "2026-12-17T09:00:00Z",
+   "reuse": true,
+   "provider": null
+  }
+ },
+ {
+  "why": "on demand, resuming a session",
+  "in": {
+   "id": "c",
+   "cwd": "/w",
+   "tmux_session": "s",
+   "prompt": "p",
+   "target": "session",
+   "provider": "codex",
+   "session_id": "x",
+   "session_file": "/f.jsonl"
+  },
+  "out": {
+   "id": "c",
+   "cwd": "/w",
+   "tmux_session": "s",
+   "prompt": "p",
+   "on_demand": true,
+   "provider": "codex",
+   "session_id": "x",
+   "session_file": "/f.jsonl"
+  }
+ }
+]

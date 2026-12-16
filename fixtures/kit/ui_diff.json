@@ -116,6 +116,74 @@
   ]
  },
  {
+  "read": "hunks",
+  "why": "a node with mark labels each line; an empty or missing label is the line's place (iOS)",
+  "in": [
+   {
+    "old_start": 1,
+    "new_start": 1,
+    "mark": {
+     "item": "a.rs",
+     "labels": [
+      "old 1",
+      ""
+     ]
+    },
+    "lines": [
+     [
+      "-",
+      "a"
+     ],
+     [
+      "+",
+      "b"
+     ],
+     [
+      "+",
+      "c"
+     ]
+    ]
+   }
+  ],
+  "out": [
+   {
+    "lines": [
+     {
+      "index": 0,
+      "op": "-",
+      "text": "a",
+      "old": 1,
+      "label": "old 1"
+     },
+     {
+      "index": 1,
+      "op": "+",
+      "text": "b",
+      "new": 1,
+      "label": "line 2"
+     },
+     {
+      "index": 2,
+      "op": "+",
+      "text": "c",
+      "new": 2,
+      "label": "line 3"
+     }
+    ],
+    "split": [
+     [
+      0,
+      1
+     ],
+     [
+      null,
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ {
   "read": "tree",
   "why": "a folder holding one folder alone folds into it; folders sort, files keep order; keys are paths",
   "in": [

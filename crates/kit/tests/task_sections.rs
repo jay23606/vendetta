@@ -1,5 +1,5 @@
-//! Replays `fixtures/kit/task_sections.json`: the task list's sections and a
-//! schedule as the editor sends it, as both apps read them.
+//! Replays `fixtures/kit/task_sections.json` (the task list's sections) and
+//! `schedule_config.json` (a schedule as the editor sends it), as both apps read them.
 mod common;
 
 use vendetta_kit::{schedule_config, tasks};
@@ -31,7 +31,7 @@ fn tasks_file_into_sections_as_both_apps_list_them() {
 
 #[test]
 fn a_schedule_goes_as_the_editor_holds_it() {
-    for case in common::kit("task_sections")["configs"].as_array().unwrap() {
+    for case in common::kit("schedule_config").as_array().unwrap() {
         let draft: schedule_config::Draft = serde_json::from_value(case["in"].clone()).unwrap();
         assert_eq!(
             schedule_config::config(&draft),
