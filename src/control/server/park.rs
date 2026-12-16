@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-    sync::{Arc, Condvar, Mutex, atomic::Ordering},
+    sync::{Arc, Condvar, Mutex},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
@@ -40,11 +40,17 @@ pub(super) struct Pool {
     keep: Duration,
     /// Threads kept however idle.
     warm: usize,
+    /// Threads started at once for jobs no idle thread takes; past them, a
+    /// job waits [`Self::grow_after`] for one to come free before another
+    /// starts ([`Self::grow`]), so a burst of quick jobs starts no crowd.
+    quick: usize,
+    grow_after: Duration,
 }
 
 #[derive(Default)]
 struct PoolState {
-    jobs: VecDeque<Job>,
+    /// Each with when it was queued.
+    jobs: VecDeque<(Job, Instant)>,
     idle: usize,
     /// Threads whose job is all but done ([`Pool::finishing`]): each takes
     /// the next job queued rather than a new thread.
@@ -54,25 +60,40 @@ struct PoolState {
 }
 
 impl Pool {
-    pub(super) fn new(name: &'static str, keep: Duration, warm: usize) -> Arc<Self> {
+    pub(super) fn new(
+        name: &'static str,
+        keep: Duration,
+        warm: usize,
+        quick: usize,
+        grow_after: Duration,
+    ) -> Arc<Self> {
         Arc::new(Self {
             name,
             state: Mutex::new(PoolState::default()),
             work: Condvar::new(),
             keep,
             warm,
+            quick,
+            grow_after,
         })
     }
 
-    /// Runs `job` on an idle thread, or a new one when none is idle.
+    /// Runs `job` on an idle thread, or a new one while fewer than `quick`
+    /// run; else it waits for [`Self::grow`].
     pub(super) fn run(self: &Arc<Self>, job: Job) {
         let mut state = self.state.lock().unwrap();
-        state.jobs.push_back(job);
+        state.jobs.push_back((job, Instant::now()));
         if state.jobs.len() <= state.idle + state.finishing {
             self.work.notify_one();
             return;
         }
         state.threads.retain(|thread| !thread.is_finished());
+        if state.threads.len() < self.quick {
+            self.spawn(&mut state);
+        }
+    }
+
+    fn spawn(self: &Arc<Self>, state: &mut PoolState) {
         let pool = self.clone();
         match vendetta_instance::Builder::new()
             .name(self.name.into())
@@ -84,10 +105,34 @@ impl Pool {
         }
     }
 
+    /// Starts a thread for each job that waited `grow_after` with every
+    /// thread busy: a long call never holds up the jobs behind it. When to
+    /// look again, while any job waits.
+    pub(super) fn grow(self: &Arc<Self>) -> Option<Instant> {
+        let mut state = self.state.lock().unwrap();
+        let now = Instant::now();
+        let free = state.idle + state.finishing;
+        let stuck = state
+            .jobs
+            .iter()
+            .skip(free)
+            .filter(|(_, queued)| now >= *queued + self.grow_after)
+            .count();
+        for _ in 0..stuck {
+            self.spawn(&mut state);
+        }
+        state
+            .jobs
+            .iter()
+            .skip(free + stuck)
+            .map(|(_, queued)| *queued + self.grow_after)
+            .min()
+    }
+
     fn work(&self) {
         let mut state = self.state.lock().unwrap();
         loop {
-            if let Some(job) = state.jobs.pop_front() {
+            if let Some((job, _)) = state.jobs.pop_front() {
                 drop(state);
                 job();
                 state = self.state.lock().unwrap();
@@ -119,6 +164,7 @@ impl Pool {
     }
 
     /// Threads alive now.
+    #[cfg(test)]
     pub(super) fn threads(&self) -> usize {
         let state = self.state.lock().unwrap();
         state.threads.iter().filter(|t| !t.is_finished()).count()
@@ -251,10 +297,16 @@ impl<C: Connection> Park<C> {
                     .filter(|slot| !slot.released)
                     .map(|slot| slot.since + self.idle_after)
                     .min();
-                parked.deadline.map_or(-1, |deadline| {
-                    let wait = deadline.saturating_duration_since(Instant::now());
-                    i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
-                })
+                let grow = self.pool.grow();
+                parked
+                    .deadline
+                    .into_iter()
+                    .chain(grow)
+                    .min()
+                    .map_or(-1, |deadline| {
+                        let wait = deadline.saturating_duration_since(Instant::now());
+                        i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
+                    })
             };
             // SAFETY: a buffer of `events.len()` entries for the call's length.
             let ready = unsafe {
@@ -376,6 +428,7 @@ impl<C: Connection> Park<C> {
     }
 
     /// Connections open now, waiting or being answered.
+    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         let parked = self.parked.lock().unwrap();
         parked.waiting.len() + parked.out.len()
@@ -407,6 +460,7 @@ fn ctl(epoll: &OwnedFd, op: i32, fd: RawFd, events: u32, data: u64) -> std::io::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
     use std::{
         io::{BufRead, BufReader, Write},
         os::unix::net::UnixStream,
@@ -450,7 +504,13 @@ mod tests {
     }
 
     fn park(idle: Duration) -> (Arc<Park<Echo>>, Arc<Pool>, JoinHandle<()>) {
-        let pool = Pool::new("test-connection", Duration::from_millis(200), 1);
+        let pool = Pool::new(
+            "test-connection",
+            Duration::from_millis(200),
+            1,
+            2,
+            Duration::from_millis(20),
+        );
         let park = Park::new(pool.clone(), idle).unwrap();
         let poller = {
             let park = park.clone();
@@ -511,6 +571,12 @@ mod tests {
             assert!(Instant::now() < deadline, "connections never ended");
             thread::sleep(Duration::from_millis(10));
         }
+        // 200 ends at once, each quick, start no crowd of threads.
+        assert!(
+            pool.threads() <= 10,
+            "{} threads for 200 ends",
+            pool.threads()
+        );
         park.close();
         poller.join().unwrap();
         pool.end(|_| false);

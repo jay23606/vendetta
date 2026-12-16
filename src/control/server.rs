@@ -802,7 +802,13 @@ impl Server {
             connections,
         });
         // A connection holds a thread only while it is answered.
-        let pool = park::Pool::new("control-connection", POOL_KEEP, POOL_WARM);
+        let pool = park::Pool::new(
+            "control-connection",
+            POOL_KEEP,
+            POOL_WARM,
+            POOL_QUICK,
+            POOL_GROW_AFTER,
+        );
         let park = park::Park::new(pool.clone(), IDLE_RELEASE)?;
         let poller = {
             let park = park.clone();
@@ -875,6 +881,12 @@ const STALLED: Duration = Duration::from_secs(30);
 
 /// Threads kept for connections however idle.
 const POOL_WARM: usize = 2;
+/// Threads started at once for connections ready together; past them, a
+/// connection waits up to [`POOL_GROW_AFTER`] for one to come free before
+/// another starts. A burst of quick answers, such as 100 clients hanging up
+/// together, started 77 threads (kept in glibc's stack cache) without it.
+const POOL_QUICK: usize = 8;
+const POOL_GROW_AFTER: Duration = Duration::from_millis(20);
 /// How long a connection's thread no connection needs waits before it ends.
 const POOL_KEEP: Duration = Duration::from_secs(10);
 

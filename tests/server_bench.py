@@ -319,6 +319,8 @@ def connections_cost(pid, env, count, settle=10):
           f'context switches {rate_before:.0f} -> {rate_after:.0f}/s')
     for client in clients:
         client.socket.close()
+    closed, _ = idle_switches()
+    print(f'{count} connections closed: threads {closed[0]}, RSS {closed[1]:.1f} MB, PSS {closed[2]:.1f} MB')
 
 
 def concurrent_readers_check(pid, env, expected_agents, count=8):

@@ -1544,7 +1544,13 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
     // Each call on a connection thread of its own pool, as a stop ends one.
     let call = |connection: u64, method: &'static str| {
         let released = released.clone();
-        let pool = park::Pool::new("test-connection", Duration::from_secs(10), 0);
+        let pool = park::Pool::new(
+            "test-connection",
+            Duration::from_secs(10),
+            0,
+            1,
+            Duration::from_millis(20),
+        );
         pool.run(Box::new(move || {
             let _call = UnderWay::begin(connection, method, pid);
             let _ = released.lock().unwrap().recv();
