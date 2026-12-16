@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod app_reads;
+pub mod bounded;
 mod chats;
 mod client;
 pub mod config;

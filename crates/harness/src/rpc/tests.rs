@@ -551,7 +551,10 @@ fn answers_past_their_caps_are_refused_on_both_sides() {
         line.push(b'\n');
         (&theirs).write_all(&line).unwrap();
     });
-    let read = read_answer(&ours, 200, Instant::now() + Duration::from_secs(2));
+    let read = read_answer(
+        Within::new(&ours, Instant::now() + Duration::from_secs(2)),
+        200,
+    );
     assert_eq!(read, Err("answered past its cap"));
 }
 
@@ -572,6 +575,79 @@ fn a_call_past_its_deadline_is_unavailable() {
         "harness_unavailable: echo did not answer in time"
     );
     assert!(started.elapsed() < Duration::from_millis(2900));
+}
+
+/// A `Remote` to a stand-in server at a fresh socket, which `serve` runs
+/// for each connection: this process, as the worker expects its harness.
+fn stand_in(serve: impl Fn(UnixStream) + Send + 'static) -> (tempfile::TempDir, Remote) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("echo.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            serve(stream);
+        }
+    });
+    let remote = Remote {
+        path,
+        id: id(),
+        pid: std::process::id(),
+        start: own_start(),
+    };
+    (directory, remote)
+}
+
+fn watch() -> InputWatch {
+    InputWatch {
+        path: "/t".into(),
+        offset: 0,
+        digest: 1,
+    }
+}
+
+#[test]
+fn a_harness_that_trickles_its_answer_is_cut_off_at_the_deadline() {
+    let (_directory, remote) = stand_in(|stream| {
+        let mut line = String::new();
+        let _ = BufReader::new(&stream).read_line(&mut line);
+        // A byte each 50 ms keeps any per-read timeout from firing, and never ends the line.
+        // sleep-ok: the stand-in's pace is what is under test.
+        while (&stream).write_all(b" ").is_ok() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let started = Instant::now();
+    let error = remote.user_input_since(&watch()).unwrap_err();
+    assert_eq!(
+        error_text(error),
+        "harness_unavailable: echo did not answer in time"
+    );
+    // The call's deadline is 2 s, however long the trickle goes on.
+    assert!(started.elapsed() < Duration::from_millis(4500));
+}
+
+#[test]
+fn a_harness_that_stops_reading_is_cut_off_at_the_deadline() {
+    let (_directory, remote) = stand_in(|stream| {
+        // Holds the connection and reads nothing: the request fills the socket.
+        let _held = stream;
+        std::thread::park();
+    });
+    let started = Instant::now();
+    let error = remote
+        .titles(&vec![
+            TitleQuery {
+                session_id: "s".repeat(1700),
+                path: "/t".into(),
+            };
+            MAX_TITLES
+        ])
+        .unwrap_err();
+    assert_eq!(
+        error_text(error),
+        "harness_unavailable: echo did not take the call in time"
+    );
+    assert!(started.elapsed() < Duration::from_millis(4500));
 }
 
 #[test]

@@ -18,7 +18,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{FinalReference, Profile, ProviderId};
+use vendetta_protocol::{FinalReference, Profile, ProviderId, bounded::Within};
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
@@ -438,8 +438,9 @@ impl Remote {
         );
         request.check_counts()?;
         line.push(b'\n');
-        let stream =
-            UnixStream::connect(&self.path).map_err(|_| self.unavailable("is not running"))?;
+        let deadline = started + limits.deadline;
+        let stream = vendetta_protocol::bounded::connect(&self.path, deadline)
+            .map_err(|_| self.unavailable("is not running"))?;
         let served = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
             pid == self.pid
                 && uid == vendetta_protocol::process::uid()
@@ -448,12 +449,15 @@ impl Remote {
         if !served {
             return Err(self.unavailable("is served by another process"));
         }
-        stream.set_write_timeout(Some(limits.deadline))?;
-        (&stream)
-            .write_all(&line)
-            .map_err(|_| self.unavailable("ended before answering"))?;
-        let answer = read_answer(&stream, limits.answer, started + limits.deadline)
-            .map_err(|why| self.unavailable(why))?;
+        let mut within = Within::new(&stream, deadline);
+        within.write_all(&line).map_err(|error| {
+            self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
+                "did not take the call in time"
+            } else {
+                "ended before answering"
+            })
+        })?;
+        let answer = read_answer(within, limits.answer).map_err(|why| self.unavailable(why))?;
         let mut answer: Value =
             serde_json::from_slice(&answer).context("Invalid harness answer")?;
         if let Some(error) = answer.get("error").and_then(Value::as_str) {
@@ -463,34 +467,17 @@ impl Remote {
     }
 }
 
-/// One answer line of at most `cap` bytes, read by `deadline`.
-fn read_answer(
-    mut stream: &UnixStream,
-    cap: usize,
-    deadline: Instant,
-) -> Result<Vec<u8>, &'static str> {
+/// One answer line of at most `cap` bytes, read by `within`'s deadline.
+fn read_answer(mut within: Within<'_>, cap: usize) -> Result<Vec<u8>, &'static str> {
     let mut answer = Vec::new();
     let mut chunk = vec![0; 64 * KIB];
     loop {
-        let left = deadline
-            .checked_duration_since(Instant::now())
-            .filter(|left| !left.is_zero())
-            .ok_or("did not answer in time")?;
-        // macOS refuses a timeout once the peer has closed (EINVAL); what it wrote is
-        // still there to read, and a read of a closed peer never blocks.
-        let _ = stream.set_read_timeout(Some(left));
-        let read = match stream.read(&mut chunk) {
+        let read = match within.read(&mut chunk) {
             Ok(0) => return Err("ended before answering"),
             Ok(read) => read,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
                 return Err("did not answer in time");
             }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => return Err("ended before answering"),
         };
         let part = &chunk[..read];

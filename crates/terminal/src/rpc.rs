@@ -18,9 +18,9 @@ use std::{
     },
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
-use vendetta_protocol::Uncertain;
+use vendetta_protocol::{Uncertain, bounded::Within};
 
 /// A screen or a long paste fits; anything larger is refused.
 const MAX_LINE: u64 = 64 * 1024 * 1024;
@@ -380,18 +380,19 @@ impl Remote {
     }
 }
 
+/// One call to the terminal at `path`, answered whole within `timeout`
+/// however slowly it reads or writes.
 fn call_at<T: DeserializeOwned>(path: &Path, request: &Request, timeout: Duration) -> Result<T> {
+    let deadline = Instant::now() + timeout;
     // Nothing was sent until the connection stands; refusing here is certain.
-    let stream = UnixStream::connect(path).context("The terminal is not running")?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
+    let stream = vendetta_protocol::bounded::connect(path, deadline)
+        .context("The terminal is not running")?;
     let mut line = serde_json::to_vec(request)?;
     line.push(b'\n');
-    let mut writer = stream.try_clone()?;
-    writer
+    Within::new(&stream, deadline)
         .write_all(&line)
         .map_err(|error| Uncertain(format!("The terminal may have acted: {error}")))?;
-    let mut reader = BufReader::new(stream.take(MAX_LINE));
+    let mut reader = BufReader::new(Within::new(&stream, deadline).take(MAX_LINE));
     let mut answer = String::new();
     let read = reader
         .read_line(&mut answer)
@@ -633,5 +634,57 @@ impl Backend for Remote {
         self.call(&Request::Float {
             command: command.to_vec(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stand-in terminal at a fresh socket, `serve` run for each connection.
+    fn stand_in(serve: impl Fn(UnixStream) + Send + 'static) -> (PathBuf, tempfile::TempDir) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("t.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                serve(stream);
+            }
+        });
+        (path, directory)
+    }
+
+    const WAIT: Duration = Duration::from_millis(300);
+
+    #[test]
+    fn a_terminal_that_trickles_its_answer_is_cut_off_at_the_deadline() {
+        let (path, _gone) = stand_in(|stream| {
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            // sleep-ok: the stand-in's pace is what is under test.
+            while (&stream).write_all(b" ").is_ok() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let started = std::time::Instant::now();
+        let error = call_at::<Value>(&path, &Request::Hello, WAIT).unwrap_err();
+        assert!(error.downcast_ref::<Uncertain>().is_some(), "{error:#}");
+        assert!(started.elapsed() < WAIT + Duration::from_secs(3));
+    }
+
+    #[test]
+    fn a_terminal_that_never_answers_is_cut_off_at_the_deadline() {
+        let (path, _gone) = stand_in(|stream| {
+            let _held = stream;
+            std::thread::park();
+        });
+        let started = std::time::Instant::now();
+        let error = call_at::<Value>(&path, &Request::Hello, WAIT).unwrap_err();
+        assert!(error.downcast_ref::<Uncertain>().is_some(), "{error:#}");
+        let took = started.elapsed();
+        assert!(
+            took >= WAIT && took < WAIT + Duration::from_secs(3),
+            "{took:?}"
+        );
     }
 }
