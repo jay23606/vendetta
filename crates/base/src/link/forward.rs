@@ -3,18 +3,16 @@
 //! closes the channel. The thread runs while any stream is open.
 
 use super::{Line, Link};
+use crate::poller::{EventFlags, Poller, WAKE};
+use rustix::net::{RecvFlags, recv};
 use std::{
     collections::HashMap,
-    os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-        unix::net::UnixStream,
-    },
+    os::unix::net::UnixStream,
     sync::{Arc, Mutex, Weak},
 };
 
 /// Bytes read from one stream before the others get their turn.
 const TURN: usize = 1 << 20;
-const WAKE: u64 = u64::MAX;
 
 /// Whose stream it is, as its end closes its channel.
 #[derive(Clone, Copy)]
@@ -41,29 +39,14 @@ struct State {
 }
 
 pub(super) struct Forwards {
-    epoll: OwnedFd,
-    wake: OwnedFd,
+    poller: Poller,
     state: Mutex<State>,
 }
 
 impl Forwards {
     pub(super) fn new() -> std::io::Result<Self> {
-        // SAFETY: neither call takes pointers; their results are checked.
-        let (epoll, wake) = unsafe {
-            (
-                libc::epoll_create1(libc::EPOLL_CLOEXEC),
-                libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK),
-            )
-        };
-        if epoll < 0 || wake < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        // SAFETY: descriptors just made, each owned here alone.
-        let (epoll, wake) = unsafe { (OwnedFd::from_raw_fd(epoll), OwnedFd::from_raw_fd(wake)) };
-        ctl(&epoll, libc::EPOLL_CTL_ADD, wake.as_raw_fd(), WAKE)?;
         Ok(Self {
-            epoll,
-            wake,
+            poller: Poller::new()?,
             state: Mutex::default(),
         })
     }
@@ -78,7 +61,8 @@ impl Forwards {
         let mut state = self.state.lock().unwrap();
         let key = state.next;
         state.next += 1;
-        ctl(&self.epoll, libc::EPOLL_CTL_ADD, stream.as_raw_fd(), key)?;
+        self.poller
+            .add(&stream, key, EventFlags::IN | EventFlags::RDHUP)?;
         state.streams.insert(
             key,
             Stream {
@@ -94,12 +78,7 @@ impl Forwards {
                 .spawn(move || run(&link))
                 .inspect_err(|_| {
                     if let Some(stream) = state.streams.remove(&key) {
-                        let _ = ctl(
-                            &self.epoll,
-                            libc::EPOLL_CTL_DEL,
-                            stream.stream.as_raw_fd(),
-                            0,
-                        );
+                        self.poller.delete(&stream.stream);
                     }
                 })?;
             state.running = true;
@@ -109,37 +88,24 @@ impl Forwards {
 
     /// Wakes the reading thread, to see whether its link is gone.
     pub(super) fn poke(&self) {
-        let one = 1u64;
-        // SAFETY: eight bytes from a live u64 to an open eventfd.
-        unsafe { libc::write(self.wake.as_raw_fd(), (&raw const one).cast(), 8) };
+        self.poller.wake();
     }
 }
 
 fn run(link: &Weak<Link>) {
-    let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
+    let mut events = Vec::with_capacity(64);
     let mut chunk = vec![0u8; 64 * 1024];
     loop {
         let Some(forwards) = link.upgrade().map(|link| link.forwards.clone()) else {
             return;
         };
-        // SAFETY: a buffer of `events.len()` entries for the call's length.
-        let ready = unsafe {
-            libc::epoll_wait(
-                forwards.epoll.as_raw_fd(),
-                events.as_mut_ptr(),
-                events.len() as i32,
-                -1,
-            )
-        };
+        forwards.poller.wait(&mut events, None);
         let Some(link) = link.upgrade() else {
             return;
         };
-        for event in events.iter().take(ready.max(0) as usize) {
-            let key = event.u64;
+        for event in events.drain(..) {
+            let key = event.data.u64();
             if key == WAKE {
-                let mut count = 0u64;
-                // SAFETY: eight bytes into a live u64 from an open eventfd.
-                unsafe { libc::read(forwards.wake.as_raw_fd(), (&raw mut count).cast(), 8) };
                 continue;
             }
             let taken = forwards.state.lock().unwrap().streams.remove(&key);
@@ -149,12 +115,7 @@ fn run(link: &Weak<Link>) {
                     forwards.state.lock().unwrap().streams.insert(key, stream);
                 }
                 ended => {
-                    let _ = ctl(
-                        &forwards.epoll,
-                        libc::EPOLL_CTL_DEL,
-                        stream.stream.as_raw_fd(),
-                        0,
-                    );
+                    forwards.poller.delete(&stream.stream);
                     link.ended(stream.kind, ended.err());
                 }
             }
@@ -175,30 +136,20 @@ fn read(link: &Link, stream: &mut Stream, chunk: &mut [u8]) -> Result<bool, Stri
     };
     let mut taken = 0;
     while taken < TURN {
-        // SAFETY: a buffer of `chunk.len()` bytes for the call's length.
-        let read = unsafe {
-            libc::recv(
-                stream.stream.as_raw_fd(),
-                chunk.as_mut_ptr().cast(),
-                chunk.len(),
-                libc::MSG_DONTWAIT,
-            )
-        };
-        if read < 0 {
-            let error = std::io::Error::last_os_error();
-            match error.kind() {
+        let read = match recv(&stream.stream, &mut *chunk, RecvFlags::DONTWAIT) {
+            Ok((read, _)) => read,
+            Err(error) => match error.kind() {
                 std::io::ErrorKind::WouldBlock => return Ok(true),
                 std::io::ErrorKind::Interrupted => continue,
-                _ => return Err(error.to_string()),
-            }
-        }
+                _ => return Err(std::io::Error::from(error).to_string()),
+            },
+        };
         if read == 0 {
             if stream.partial.is_empty() {
                 return Ok(false);
             }
             return Err("Link ended inside a line".into());
         }
-        let read = read as usize;
         taken += read;
         let mut start = 0;
         let bytes = &chunk[..read];
@@ -251,16 +202,4 @@ impl Link {
             }
         }
     }
-}
-
-fn ctl(epoll: &OwnedFd, op: i32, fd: RawFd, key: u64) -> std::io::Result<()> {
-    let mut event = libc::epoll_event {
-        events: (libc::EPOLLIN | libc::EPOLLRDHUP) as u32,
-        u64: key,
-    };
-    // SAFETY: one valid epoll_event for the call's length.
-    if unsafe { libc::epoll_ctl(epoll.as_raw_fd(), op, fd, &mut event) } < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
 }

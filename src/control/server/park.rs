@@ -3,9 +3,10 @@
 //! it is answered, one at a time, in order. The pool grows while every
 //! thread is busy, so a long call never holds up another connection.
 
+use vendetta_base::poller::{EventFlags, Poller, WAKE};
 use std::{
-    collections::{HashMap, VecDeque},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+    collections::{HashMap, HashSet, VecDeque},
+    os::fd::BorrowedFd,
     sync::{Arc, Condvar, Mutex},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
@@ -14,7 +15,7 @@ use std::{
 /// A parked connection's side of the bargain.
 pub(super) trait Connection: Send + 'static {
     /// The descriptor that becomes readable with its next request or end.
-    fn fd(&self) -> RawFd;
+    fn fd(&self) -> BorrowedFd<'_>;
     /// Answers what it has to read, leaving nothing read but unanswered:
     /// parked again, it wakes only for more. False once it ended.
     fn serve(&mut self) -> bool;
@@ -192,8 +193,7 @@ impl Pool {
 
 /// Where connections wait for their next request.
 pub(super) struct Park<C: Connection> {
-    epoll: OwnedFd,
-    wake: OwnedFd,
+    poller: Poller,
     parked: Mutex<Parked<C>>,
     pool: Arc<Pool>,
     /// A connection idle this long lets go of what it kept ([`Connection::idle`]).
@@ -204,8 +204,8 @@ struct Parked<C> {
     closed: bool,
     next: u64,
     waiting: HashMap<u64, Slot<C>>,
-    /// Connections being answered, by key: their descriptors, to stop.
-    out: HashMap<u64, RawFd>,
+    /// Connections being answered, by key.
+    out: HashSet<u64>,
     /// When the poller wakes next to let idle connections go: none while
     /// it waits for requests alone.
     deadline: Option<Instant>,
@@ -217,37 +217,16 @@ struct Slot<C> {
     released: bool,
 }
 
-const WAKE: u64 = u64::MAX;
-
 impl<C: Connection> Park<C> {
     pub(super) fn new(pool: Arc<Pool>, idle_after: Duration) -> std::io::Result<Arc<Self>> {
-        // SAFETY: neither call takes pointers; their results are checked.
-        let (epoll, wake) = unsafe {
-            (
-                libc::epoll_create1(libc::EPOLL_CLOEXEC),
-                libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK),
-            )
-        };
-        if epoll < 0 || wake < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        // SAFETY: descriptors just made, each owned here alone.
-        let (epoll, wake) = unsafe { (OwnedFd::from_raw_fd(epoll), OwnedFd::from_raw_fd(wake)) };
-        ctl(
-            &epoll,
-            libc::EPOLL_CTL_ADD,
-            wake.as_raw_fd(),
-            libc::EPOLLIN as u32,
-            WAKE,
-        )?;
+        let poller = Poller::new()?;
         Ok(Arc::new(Self {
-            epoll,
-            wake,
+            poller,
             parked: Mutex::new(Parked {
                 closed: false,
                 next: 0,
                 waiting: HashMap::new(),
-                out: HashMap::new(),
+                out: HashSet::new(),
                 deadline: None,
             }),
             pool,
@@ -265,7 +244,11 @@ impl<C: Connection> Park<C> {
         }
         let key = parked.next;
         parked.next += 1;
-        let fd = connection.fd();
+        if self.poller.add(connection.fd(), key, watched()).is_err() {
+            drop(parked);
+            connection.end();
+            return;
+        }
         parked.waiting.insert(
             key,
             Slot {
@@ -274,17 +257,11 @@ impl<C: Connection> Park<C> {
                 released: false,
             },
         );
-        if ctl(&self.epoll, libc::EPOLL_CTL_ADD, fd, watched(), key).is_err()
-            && let Some(slot) = parked.waiting.remove(&key)
-        {
-            drop(parked);
-            slot.connection.end();
-        }
     }
 
     /// Answers connections as their requests come, until [`Self::close`].
     pub(super) fn run(self: &Arc<Self>) {
-        let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
+        let mut events = Vec::with_capacity(64);
         loop {
             let wait = {
                 let mut parked = self.parked.lock().unwrap();
@@ -303,35 +280,21 @@ impl<C: Connection> Park<C> {
                     .into_iter()
                     .chain(grow)
                     .min()
-                    .map_or(-1, |deadline| {
-                        let wait = deadline.saturating_duration_since(Instant::now());
-                        i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
-                    })
+                    .map(|deadline| deadline.saturating_duration_since(Instant::now()))
             };
-            // SAFETY: a buffer of `events.len()` entries for the call's length.
-            let ready = unsafe {
-                libc::epoll_wait(
-                    self.epoll.as_raw_fd(),
-                    events.as_mut_ptr(),
-                    events.len() as i32,
-                    wait,
-                )
-            };
+            self.poller.wait(&mut events, wait);
             let mut parked = self.parked.lock().unwrap();
             if parked.closed {
                 break;
             }
-            for event in events.iter().take(ready.max(0) as usize) {
-                let key = event.u64;
+            for event in events.drain(..) {
+                let key = event.data.u64();
                 if key == WAKE {
-                    let mut count = 0u64;
-                    // SAFETY: eight bytes into a live u64 from an open eventfd.
-                    unsafe { libc::read(self.wake.as_raw_fd(), (&raw mut count).cast(), 8) };
                     continue;
                 }
                 // Gone: out being let go of; it is armed again once back.
                 if let Some(slot) = parked.waiting.remove(&key) {
-                    parked.out.insert(key, slot.connection.fd());
+                    parked.out.insert(key);
                     self.dispatch(key, slot, true);
                 }
             }
@@ -344,7 +307,7 @@ impl<C: Connection> Park<C> {
                 .collect();
             for key in idle {
                 if let Some(slot) = parked.waiting.remove(&key) {
-                    parked.out.insert(key, slot.connection.fd());
+                    parked.out.insert(key);
                     self.dispatch(key, slot, false);
                 }
             }
@@ -356,7 +319,7 @@ impl<C: Connection> Park<C> {
             parked.waiting.drain().collect()
         };
         for (_, slot) in waiting {
-            let _ = ctl(&self.epoll, libc::EPOLL_CTL_DEL, slot.connection.fd(), 0, 0);
+            self.poller.delete(slot.connection.fd());
             slot.connection.end();
         }
     }
@@ -384,24 +347,21 @@ impl<C: Connection> Park<C> {
 
     /// A connection answered: parked again, or ended.
     fn back(&self, key: u64, slot: Slot<C>, open: bool) {
-        let fd = slot.connection.fd();
         let mut parked = self.parked.lock().unwrap();
         parked.out.remove(&key);
         if !open || parked.closed {
             drop(parked);
-            let _ = ctl(&self.epoll, libc::EPOLL_CTL_DEL, fd, 0, 0);
+            self.poller.delete(slot.connection.fd());
             slot.connection.end();
             return;
         }
-        parked.waiting.insert(key, slot);
         // Armed again, it reports a request already waiting.
-        if ctl(&self.epoll, libc::EPOLL_CTL_MOD, fd, watched(), key).is_err()
-            && let Some(slot) = parked.waiting.remove(&key)
-        {
+        if self.poller.modify(slot.connection.fd(), key, watched()).is_err() {
             drop(parked);
             slot.connection.end();
             return;
         }
+        parked.waiting.insert(key, slot);
         // Its idle deadline comes before the poller's next wake, if any.
         let deadline = slot_deadline(&parked, key, self.idle_after);
         let sooner = deadline.is_some_and(|at| parked.deadline.is_none_or(|next| at < next));
@@ -415,9 +375,7 @@ impl<C: Connection> Park<C> {
     }
 
     fn poke(&self) {
-        let one = 1u64;
-        // SAFETY: eight bytes from a live u64 to an open eventfd.
-        unsafe { libc::write(self.wake.as_raw_fd(), (&raw const one).cast(), 8) };
+        self.poller.wake();
     }
 
     /// Stops [`Self::run`]: waiting connections end, and those being
@@ -444,22 +402,14 @@ fn slot_deadline<C>(parked: &Parked<C>, key: u64, idle_after: Duration) -> Optio
         .map(|slot| slot.since + idle_after)
 }
 
-fn watched() -> u32 {
-    (libc::EPOLLIN | libc::EPOLLRDHUP | libc::EPOLLONESHOT) as u32
-}
-
-fn ctl(epoll: &OwnedFd, op: i32, fd: RawFd, events: u32, data: u64) -> std::io::Result<()> {
-    let mut event = libc::epoll_event { events, u64: data };
-    // SAFETY: one valid epoll_event for the call's length.
-    if unsafe { libc::epoll_ctl(epoll.as_raw_fd(), op, fd, &mut event) } < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
+fn watched() -> EventFlags {
+    EventFlags::IN | EventFlags::RDHUP | EventFlags::ONESHOT
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::AsFd;
     use std::sync::atomic::Ordering;
     use std::{
         io::{BufRead, BufReader, Write},
@@ -475,8 +425,8 @@ mod tests {
     }
 
     impl Connection for Echo {
-        fn fd(&self) -> RawFd {
-            self.reader.get_ref().as_raw_fd()
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.reader.get_ref().as_fd()
         }
         fn serve(&mut self) -> bool {
             loop {

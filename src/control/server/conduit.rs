@@ -3,12 +3,14 @@
 //! which never waits on a slow reader.
 
 use anyhow::Result;
+use rustix::net::{SendFlags, send};
+use vendetta_base::poller::{EventFlags, Poller, WAKE};
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
     io::{ErrorKind, Write},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
+        fd::{AsRawFd, RawFd},
         unix::net::UnixStream,
     },
     sync::{
@@ -55,10 +57,9 @@ impl Written {
 /// What goes out on one connection.
 pub(super) struct Conduit {
     out: Mutex<Out>,
-    /// The connection's stream, for watching whether its peer is still there.
+    /// The connection's stream, for watching whether its peer is still
+    /// there, and which the events writer waits on for room.
     peer: UnixStream,
-    /// `out`'s descriptor, which the events writer waits on for room.
-    fd: RawFd,
     events: Mutex<Queue>,
     pub(super) written: Written,
     /// On the events writer's list to write.
@@ -90,7 +91,6 @@ impl Conduit {
     pub(super) fn new(stream: &UnixStream, outgoing: &Arc<Outgoing>) -> std::io::Result<Arc<Self>> {
         let out = stream.try_clone()?;
         Ok(Arc::new(Self {
-            fd: out.as_raw_fd(),
             out: Mutex::new(Out {
                 stream: out,
                 pending: Vec::new(),
@@ -189,7 +189,7 @@ impl Conduit {
         let out = &mut *out;
         loop {
             while out.sent < out.pending.len() {
-                match send_now(out.stream.as_raw_fd(), &out.pending[out.sent..]) {
+                match send(&out.stream, &out.pending[out.sent..], SendFlags::DONTWAIT | SendFlags::NOSIGNAL) {
                     Ok(sent) => out.sent += sent,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => {
                         return Flushed::Blocked;
@@ -242,24 +242,6 @@ impl Conduit {
     }
 }
 
-/// Sends what the socket takes now, never waiting.
-fn send_now(fd: RawFd, bytes: &[u8]) -> std::io::Result<usize> {
-    // SAFETY: a valid buffer of `bytes.len()` bytes and an open descriptor.
-    let sent = unsafe {
-        libc::send(
-            fd,
-            bytes.as_ptr().cast(),
-            bytes.len(),
-            libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
-        )
-    };
-    if sent < 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(sent as usize)
-    }
-}
-
 enum Flushed {
     Done,
     /// Its reader is slow: written again once its socket takes more.
@@ -272,25 +254,19 @@ enum Flushed {
 /// The events writer's list: connections with events to write.
 pub(super) struct Outgoing {
     ready: Mutex<Vec<Arc<Conduit>>>,
-    wake: OwnedFd,
+    poller: Poller,
     stop: AtomicBool,
 }
 
 impl Default for Outgoing {
     fn default() -> Self {
-        // SAFETY: eventfd takes no pointers; its result is checked.
-        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-        assert!(fd >= 0, "an eventfd: {}", std::io::Error::last_os_error());
         Self {
             ready: Mutex::new(Vec::new()),
-            // SAFETY: a descriptor just made, owned here alone.
-            wake: unsafe { OwnedFd::from_raw_fd(fd) },
+            poller: Poller::new().expect("the events writer's poller"),
             stop: AtomicBool::new(false),
         }
     }
 }
-
-const WAKE: u64 = u64::MAX;
 
 impl Outgoing {
     fn schedule(&self, conduit: &Arc<Conduit>) {
@@ -302,9 +278,7 @@ impl Outgoing {
     }
 
     fn poke(&self) {
-        let one = 1u64;
-        // SAFETY: eight bytes from a live u64 to an open eventfd.
-        unsafe { libc::write(self.wake.as_raw_fd(), (&raw const one).cast(), 8) };
+        self.poller.wake();
     }
 
     /// Ends the writer started by [`Self::start`].
@@ -315,85 +289,54 @@ impl Outgoing {
 
     /// Starts the one thread that writes every connection's events.
     pub(super) fn start(self: &Arc<Self>) -> std::io::Result<JoinHandle<()>> {
-        // SAFETY: epoll_create1 takes no pointers; its result is checked.
-        let epoll = unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) };
-        if epoll < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        // SAFETY: a descriptor just made, owned here alone.
-        let epoll = unsafe { OwnedFd::from_raw_fd(epoll) };
-        ctl(
-            &epoll,
-            libc::EPOLL_CTL_ADD,
-            self.wake.as_raw_fd(),
-            libc::EPOLLIN as u32,
-            WAKE,
-        )?;
         let outgoing = self.clone();
         vendetta_instance::Builder::new()
             .name("control-subscriber".into())
-            .spawn(move || outgoing.run(&epoll))
+            .spawn(move || outgoing.run())
     }
 
-    fn run(&self, epoll: &OwnedFd) {
+    fn run(&self) {
         // Connections whose readers are slow, by descriptor, until their
         // socket takes more.
         let mut blocked: HashMap<RawFd, Arc<Conduit>> = HashMap::new();
-        let mut events = [libc::epoll_event { events: 0, u64: 0 }; 64];
+        let mut events = Vec::with_capacity(64);
         let mut turn: Vec<Arc<Conduit>> = Vec::new();
         while !self.stop.load(Ordering::Acquire) {
-            // SAFETY: a buffer of `events.len()` entries for the call's length.
-            let ready = unsafe {
-                libc::epoll_wait(
-                    epoll.as_raw_fd(),
-                    events.as_mut_ptr(),
-                    events.len() as i32,
-                    -1,
-                )
-            };
-            for event in events.iter().take(ready.max(0) as usize) {
-                if event.u64 == WAKE {
-                    let mut count = 0u64;
-                    // SAFETY: eight bytes into a live u64 from an open eventfd.
-                    unsafe { libc::read(self.wake.as_raw_fd(), (&raw mut count).cast(), 8) };
-                } else if let Some(conduit) = blocked.remove(&(event.u64 as RawFd)) {
-                    let _ = ctl(epoll, libc::EPOLL_CTL_DEL, event.u64 as RawFd, 0, 0);
+            self.poller.wait(&mut events, None);
+            for event in events.drain(..) {
+                let key = event.data.u64();
+                if key == WAKE {
+                    continue;
+                }
+                if let Some(conduit) = blocked.remove(&(key as RawFd)) {
+                    self.poller.delete(&conduit.peer);
                     turn.push(conduit);
                 }
             }
             turn.append(&mut self.ready.lock().unwrap());
             for conduit in turn.drain(..) {
                 conduit.scheduled.store(false, Ordering::SeqCst);
-                let fd = conduit.fd;
+                let fd = conduit.peer.as_raw_fd();
                 if let Some(held) = blocked.get(&fd)
                     && Arc::ptr_eq(held, &conduit)
                 {
                     // Already waiting for its socket; an end still ends it.
                     if conduit.closed.load(Ordering::Acquire) {
                         blocked.remove(&fd);
-                        let _ = ctl(epoll, libc::EPOLL_CTL_DEL, fd, 0, 0);
+                        self.poller.delete(&conduit.peer);
                         conduit.drop_queued();
                     }
                     continue;
                 }
                 if let Flushed::Blocked = conduit.flush() {
-                    let watched = (libc::EPOLLOUT | libc::EPOLLONESHOT) as u32;
-                    if ctl(epoll, libc::EPOLL_CTL_ADD, fd, watched, fd as u64).is_ok() {
+                    let watched = EventFlags::OUT | EventFlags::ONESHOT;
+                    if self.poller.add(&conduit.peer, fd as u64, watched).is_ok() {
                         blocked.insert(fd, conduit);
                     }
                 }
             }
         }
     }
-}
-
-fn ctl(epoll: &OwnedFd, op: i32, fd: RawFd, events: u32, data: u64) -> std::io::Result<()> {
-    let mut event = libc::epoll_event { events, u64: data };
-    // SAFETY: one valid epoll_event for the call's length.
-    if unsafe { libc::epoll_ctl(epoll.as_raw_fd(), op, fd, &mut event) } < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 /// One answer, serialized into `buf` and written whole.

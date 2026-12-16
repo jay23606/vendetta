@@ -40,6 +40,7 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_base::link::wire::Folder;
+use vendetta_base::poller::{EventFlags, Poller, WAKE};
 use vendetta_base::proxies::HOST;
 use vendetta_base::proxies::{
     AGY_SOCKET, CLAUDE_PLUGIN, CLAUDE_SOCKET, CODEX_SOCKET, GIT_PLUGIN, GITCONFIG, claude, dir,
@@ -574,8 +575,7 @@ vendetta_instance::instance_local! {
 /// The mirrored sockets' listeners, and the one thread that accepts on
 /// them while any is open.
 struct Accepting {
-    epoll: std::os::fd::OwnedFd,
-    wake: std::os::fd::OwnedFd,
+    poller: Poller,
     state: Mutex<AcceptState>,
 }
 
@@ -597,57 +597,12 @@ struct Accepted {
     paused: Option<Instant>,
 }
 
-const WAKE: u64 = u64::MAX;
-
 impl Accepting {
     fn new() -> Self {
-        use std::os::fd::FromRawFd;
-        // SAFETY: neither call takes pointers; their results are checked.
-        let (epoll, wake) = unsafe {
-            (
-                libc::epoll_create1(libc::EPOLL_CLOEXEC),
-                libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK),
-            )
-        };
-        assert!(
-            epoll >= 0 && wake >= 0,
-            "the proxies' poller: {}",
-            std::io::Error::last_os_error()
-        );
-        // SAFETY: descriptors just made, each owned here alone.
-        let (epoll, wake) = unsafe {
-            (
-                std::os::fd::OwnedFd::from_raw_fd(epoll),
-                std::os::fd::OwnedFd::from_raw_fd(wake),
-            )
-        };
-        let accepting = Self {
-            epoll,
-            wake,
+        Self {
+            poller: Poller::new().expect("the proxies' poller"),
             state: Mutex::default(),
-        };
-        accepting
-            .ctl(libc::EPOLL_CTL_ADD, accepting.wake.as_raw_fd(), WAKE)
-            .expect("the proxies' poller wakes");
-        accepting
-    }
-
-    fn ctl(&self, op: i32, fd: std::os::fd::RawFd, key: u64) -> std::io::Result<()> {
-        let mut event = libc::epoll_event {
-            events: libc::EPOLLIN as u32,
-            u64: key,
-        };
-        // SAFETY: one valid epoll_event for the call's length.
-        if unsafe { libc::epoll_ctl(self.epoll.as_raw_fd(), op, fd, &mut event) } < 0 {
-            return Err(std::io::Error::last_os_error());
         }
-        Ok(())
-    }
-
-    fn poke(&self) {
-        let one = 1u64;
-        // SAFETY: eight bytes from a live u64 to an open eventfd.
-        unsafe { libc::write(self.wake.as_raw_fd(), (&raw const one).cast(), 8) };
     }
 
     /// Accepts on `listener`, nonblocking, until [`Self::remove`].
@@ -655,7 +610,7 @@ impl Accepting {
         let mut state = self.state.lock().unwrap();
         let key = state.next;
         state.next += 1;
-        self.ctl(libc::EPOLL_CTL_ADD, listener.as_raw_fd(), key)?;
+        self.poller.add(&listener, key, EventFlags::IN)?;
         state.listeners.insert(
             key,
             Accepted {
@@ -673,7 +628,7 @@ impl Accepting {
                 .spawn(|| ACCEPTING.run());
             if let Err(error) = spawned {
                 if let Some(accepted) = state.listeners.remove(&key) {
-                    let _ = self.ctl(libc::EPOLL_CTL_DEL, accepted.listener.as_raw_fd(), 0);
+                    self.poller.delete(&accepted.listener);
                 }
                 return Err(error.into());
             }
@@ -685,13 +640,13 @@ impl Accepting {
     /// Takes listener `key` back: nothing more is accepted on it once this returns.
     fn remove(&self, key: u64) -> Option<UnixListener> {
         let accepted = self.state.lock().unwrap().listeners.remove(&key)?;
-        let _ = self.ctl(libc::EPOLL_CTL_DEL, accepted.listener.as_raw_fd(), 0);
-        self.poke();
+        self.poller.delete(&accepted.listener);
+        self.poller.wake();
         Some(accepted.listener)
     }
 
     fn run(&self) {
-        let mut events = [libc::epoll_event { events: 0, u64: 0 }; 32];
+        let mut events = Vec::with_capacity(32);
         loop {
             let wait = {
                 let mut state = self.state.lock().unwrap();
@@ -704,29 +659,17 @@ impl Accepting {
                     .values()
                     .filter_map(|accepted| accepted.paused)
                     .min()
-                    .map_or(-1, |until| {
-                        let wait = until.saturating_duration_since(Instant::now());
-                        i32::try_from(wait.as_millis() + 1).unwrap_or(i32::MAX)
-                    })
+                    .map(|until| until.saturating_duration_since(Instant::now()))
             };
-            // SAFETY: a buffer of `events.len()` entries for the call's length.
-            let ready = unsafe {
-                libc::epoll_wait(
-                    self.epoll.as_raw_fd(),
-                    events.as_mut_ptr(),
-                    events.len() as i32,
-                    wait,
-                )
-            };
+            self.poller.wait(&mut events, wait);
             // Held while it accepts, so a listener removed takes nothing after.
             let mut state = self.state.lock().unwrap();
-            for event in events.iter().take(ready.max(0) as usize) {
-                let key = event.u64;
+            for event in events.drain(..) {
+                let key = event.data.u64();
                 if key == WAKE {
-                    let mut count = 0u64;
-                    // SAFETY: eight bytes into a live u64 from an open eventfd.
-                    unsafe { libc::read(self.wake.as_raw_fd(), (&raw mut count).cast(), 8) };
-                } else if let Some(accepted) = state.listeners.get_mut(&key) {
+                    continue;
+                }
+                if let Some(accepted) = state.listeners.get_mut(&key) {
                     self.take(accepted);
                 }
             }
@@ -734,7 +677,7 @@ impl Accepting {
             for (key, accepted) in state.listeners.iter_mut() {
                 if accepted.paused.is_some_and(|until| now >= until) {
                     accepted.paused = None;
-                    let _ = self.ctl(libc::EPOLL_CTL_ADD, accepted.listener.as_raw_fd(), *key);
+                    let _ = self.poller.add(&accepted.listener, *key, EventFlags::IN);
                 }
             }
         }
@@ -766,7 +709,7 @@ impl Accepting {
     }
 
     fn pause(&self, accepted: &mut Accepted, until: Instant) {
-        let _ = self.ctl(libc::EPOLL_CTL_DEL, accepted.listener.as_raw_fd(), 0);
+        self.poller.delete(&accepted.listener);
         accepted.paused = Some(until);
     }
 }

@@ -1159,21 +1159,18 @@ impl Connection {
 const LINGER: Duration = Duration::from_millis(2);
 
 /// Whether `fd` has something to read, or has closed, within `wait`.
-fn readable_within(fd: std::os::fd::RawFd, wait: Duration) -> bool {
-    let mut poll = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
+fn readable_within(fd: std::os::fd::BorrowedFd<'_>, wait: Duration) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let Ok(timeout) = Timespec::try_from(wait) else {
+        return false;
     };
-    let milliseconds = i32::try_from(wait.as_millis()).unwrap_or(i32::MAX);
-    // SAFETY: one valid pollfd for an open descriptor, for the call's length.
-    unsafe { libc::poll(&mut poll, 1, milliseconds) > 0 }
+    poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(&timeout)).is_ok_and(|ready| ready > 0)
 }
 
 impl park::Connection for Connection {
-    fn fd(&self) -> std::os::fd::RawFd {
-        use std::os::fd::AsRawFd;
-        self.reader.get_ref().as_raw_fd()
+    fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        use std::os::fd::AsFd;
+        self.reader.get_ref().as_fd()
     }
 
     fn serve(&mut self) -> bool {
