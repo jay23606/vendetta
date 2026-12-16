@@ -5,8 +5,9 @@
 use crate::coordinator::{Line, Own, endpoint, serve};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
-    net::{TcpStream, ToSocketAddrs},
+    net::{SocketAddr, TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 use tungstenite::{WebSocket, stream::MaybeTlsStream};
@@ -34,7 +35,8 @@ pub fn target(path: &Path) -> Option<(String, Enrollment)> {
 
 pub type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 
-/// Opens `url`'s worker endpoint, bounded by `timeout` each step.
+/// Opens `url`'s worker endpoint: resolving, connecting, and the TLS and
+/// WebSocket handshakes each end within `timeout`.
 pub fn dial(url: &str, timeout: Duration) -> Result<Socket> {
     let endpoint = endpoint(url)?;
     let uri: tungstenite::http::Uri = endpoint.parse()?;
@@ -46,10 +48,7 @@ pub fn dial(url: &str, timeout: Duration) -> Result<Socket> {
         } else {
             80
         });
-    let address = (host, port)
-        .to_socket_addrs()?
-        .next()
-        .with_context(|| format!("{host} has no address"))?;
+    let address = resolve(host, port, timeout)?;
     let stream = TcpStream::connect_timeout(&address, timeout)
         .with_context(|| {
             format!("No coordinator answers at {host}:{port}: check the URL, and that `vendetta coordinator run` runs there")
@@ -57,14 +56,72 @@ pub fn dial(url: &str, timeout: Duration) -> Result<Socket> {
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
     stream.set_nodelay(true)?;
-    let (socket, _) = tungstenite::client_tls_with_config(
+    // A socket timeout restarts on every byte: a peer trickling its
+    // handshake is cut off once the whole of it has taken `timeout`.
+    let cut = cut_off(stream.try_clone()?, timeout)?;
+    let shaken = tungstenite::client_tls_with_config(
         endpoint,
         stream,
         Some(serve::websocket_config()),
         None,
-    )
-    .map_err(|error| anyhow::anyhow!("The coordinator's WebSocket: {error}"))?;
+    );
+    let cut = cut.done();
+    let (socket, _) = shaken.map_err(|error| {
+        if cut {
+            anyhow::anyhow!("The coordinator's WebSocket did not open within {timeout:?}")
+        } else {
+            anyhow::anyhow!("The coordinator's WebSocket: {error}")
+        }
+    })?;
     Ok(socket)
+}
+
+/// `host:port`'s first address within `wait`: the system resolver may wait
+/// on unreachable name servers far longer. A lookup past it is left to end
+/// on its own thread.
+fn resolve(host: &str, port: u16, wait: Duration) -> Result<SocketAddr> {
+    let (sender, answer) = mpsc::sync_channel(1);
+    let name = (host.to_owned(), port);
+    vendetta_instance::Builder::new()
+        .name("coordinator resolve".into())
+        .spawn(move || {
+            let _ = sender.send(name.to_socket_addrs().map(|mut found| found.next()));
+        })?;
+    match answer.recv_timeout(wait) {
+        Ok(found) => found?.with_context(|| format!("{host} has no address")),
+        Err(_) => bail!("{host} did not resolve within {wait:?}"),
+    }
+}
+
+/// Shuts `stream` once `wait` passes, unless [`CutOff::done`] came first.
+struct CutOff {
+    done: mpsc::Sender<()>,
+    cut: std::thread::JoinHandle<bool>,
+}
+
+impl CutOff {
+    /// Whether the stream was cut off.
+    fn done(self) -> bool {
+        drop(self.done);
+        self.cut.join().unwrap_or(false)
+    }
+}
+
+fn cut_off(stream: TcpStream, wait: Duration) -> Result<CutOff> {
+    let (done, finished) = mpsc::channel::<()>();
+    let cut = vendetta_instance::Builder::new()
+        .name("coordinator dial".into())
+        .spawn(move || {
+            let late = matches!(
+                finished.recv_timeout(wait),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            );
+            if late {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            late
+        })?;
+    Ok(CutOff { done, cut })
 }
 
 pub fn tcp(socket: &Socket) -> Result<&TcpStream> {
@@ -229,5 +286,39 @@ pub fn report(
         Own::Noted => Ok(()),
         Own::Refused { error } => bail!("The coordinator refused the report: {error}"),
         other => bail!("Unexpected answer: {other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+
+    #[test]
+    fn a_coordinator_that_trickles_its_handshake_is_cut_off_by_the_deadline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut request = String::new();
+            let mut reader = BufReader::new(&stream);
+            while reader.read_line(&mut request).is_ok_and(|read| read > 2) {}
+            // A byte each 50 ms keeps a per-read timeout from firing; the
+            // answer's head never ends.
+            // sleep-ok: the stand-in's pace is what is under test.
+            let _ = (&stream).write_all(b"HTTP/1.1 101 Switching Protocols\r\n");
+            while (&stream).write_all(b"X").is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let wait = Duration::from_millis(300);
+        let started = Instant::now();
+        let error = dial(&format!("ws://127.0.0.1:{port}"), wait).err().unwrap();
+        assert!(
+            format!("{error:#}").contains("did not open within"),
+            "{error:#}"
+        );
+        assert!(started.elapsed() < wait + Duration::from_secs(3));
+        server.join().unwrap();
     }
 }
