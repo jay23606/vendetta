@@ -493,7 +493,13 @@ final class AppModel {
             }
         }
     }
-    var tasks: TaskList?
+    var tasks: TaskList? {
+        didSet { if tasks != oldValue { tasksOrdered = tasks?.ordered(at: Date()) ?? [] } }
+    }
+    /// The tasks in list order, read by the kit when they change, never while
+    /// drawing. A task that turns overdue later keeps its place: an overdue one
+    /// is due before any that is not.
+    private(set) var tasksOrdered: [PersonalTask] = []
     var tasksLoading = false
     var history: [HistoryEntry] = [] {
         didSet {

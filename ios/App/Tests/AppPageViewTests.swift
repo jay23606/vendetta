@@ -114,9 +114,10 @@ extension AppModelTests {
         model.openUiPage("apps", "apps")
         let key = AppModel.uiKey("apps", "apps")
         _ = await wait { model.uiPages[key]?.data != nil }
-        let nodes = try XCTUnwrap(model.uiPages[key]?.data?.nodes)
+        let page = try XCTUnwrap(model.uiPages[key]?.data)
+        let nodes = page.nodes
         let tile = try XCTUnwrap(nodes["a:vendetta/gym-log"])
-        let preview = try XCTUnwrap(UiPagePreview.media(of: tile, in: nodes))
+        let preview = try XCTUnwrap(UiPagePreview.media(of: tile, in: page))
         XCTAssertEqual(preview.page, "preview-vendetta-gym-log")
         XCTAssertEqual(preview.aspect, 4.0 / 3.0, accuracy: 0.001)
         XCTAssertEqual(preview.label, "Gym log preview")

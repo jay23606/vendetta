@@ -28,19 +28,26 @@ final class PreviewTests: XCTestCase {
         XCTAssertNil(UiPagePreview(["kind": "row", "page": "p"]))
     }
 
+    func page(_ nodes: [String: JSON]) -> UiPage { UiPage.parse(["root": "overview", "nodes": .object(nodes)])! }
+
+    func testAPagesReadsHoldItsPreviewsWithTheirLabels() {
+        XCTAssertEqual(page(nodes).read("p:gym").preview, UiPagePreview(page: "preview-vendetta-gym-log", aspect: 1.25, label: "Gym log preview"))
+        XCTAssertNil(page(nodes).read("about").preview)
+    }
+
     func testARowsMediaIsThePreviewItNames() {
-        XCTAssertEqual(UiPagePreview.media(of: nodes["a:vendetta/gym-log"]!, in: nodes)?.page, "preview-vendetta-gym-log")
-        XCTAssertNil(UiPagePreview.media(of: nodes["a:vendetta/table"]!, in: nodes), "a key the page lacks")
-        XCTAssertNil(UiPagePreview.media(of: nodes["about"]!, in: nodes))
+        XCTAssertEqual(UiPagePreview.media(of: nodes["a:vendetta/gym-log"]!, in: page(nodes))?.page, "preview-vendetta-gym-log")
+        XCTAssertNil(UiPagePreview.media(of: nodes["a:vendetta/table"]!, in: page(nodes)), "a key the page lacks")
+        XCTAssertNil(UiPagePreview.media(of: nodes["about"]!, in: page(nodes)))
     }
 
     func testAMediaStackIsItsPreviewThenTheRest() {
-        let stack = UiMediaStack(nodes["overview"]!, in: nodes)
+        let stack = UiMediaStack(nodes["overview"]!, in: page(nodes))
         XCTAssertEqual(stack?.previewKey, "shot")
         XCTAssertEqual(stack?.rest, ["about"])
-        XCTAssertNil(UiMediaStack(nodes["plain"]!, in: nodes), "no media style")
+        XCTAssertNil(UiMediaStack(nodes["plain"]!, in: page(nodes)), "no media style")
         var first = nodes
         first["overview"] = ["kind": "stack", "style": "media", "children": ["about", "shot"]]
-        XCTAssertNil(UiMediaStack(first["overview"]!, in: first), "its first child is no preview")
+        XCTAssertNil(UiMediaStack(first["overview"]!, in: page(first)), "its first child is no preview")
     }
 }

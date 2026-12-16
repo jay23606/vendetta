@@ -579,6 +579,8 @@ public struct UiRead: Equatable, Sendable {
     /// A table as drawn wide, and on a phone.
     public var table: UiTable?
     public var narrowTable: UiTable?
+    /// A `page_preview`: the page it draws small, in its box.
+    public var preview: UiPagePreview?
 
     public init() {}
 
@@ -599,10 +601,13 @@ public struct UiRead: Equatable, Sendable {
         if json["sparkline"].object != nil { sparkline = UiSparkline(kit: json["sparkline"]) }
         if json["table"].object != nil { table = UiTable(kit: json["table"]) }
         if json["narrow_table"].object != nil { narrowTable = UiTable(kit: json["narrow_table"]) }
+        if let page = json["preview"]["page"].string, let aspect = json["preview"]["aspect"].number {
+            preview = UiPagePreview(page: page, aspect: aspect)
+        }
     }
 
     /// The kinds whose read takes more than their click, ask, and actions.
-    static let whole: Set<String> = ["toggle_row", "segmented", "picker", "meter", "sparkline", "table"]
+    static let whole: Set<String> = ["toggle_row", "segmented", "picker", "meter", "sparkline", "table", "page_preview"]
 
     /// Nodes by key, read by the kit in one call; a hunk's lines and a tree's
     /// entries are not sent, as only these kinds' reads need their whole node.
@@ -619,6 +624,11 @@ public struct UiRead: Equatable, Sendable {
             }
         }
         let read = (try? JSON.parse(uiReadNodes(nodes: JSON.object(sent).serialized()))) ?? .null
-        return (read.object ?? [:]).mapValues(UiRead.init(kit:))
+        var reads = (read.object ?? [:]).mapValues(UiRead.init(kit:))
+        // A preview's accessible name is the node's own label.
+        for (key, node) in nodes where reads[key]?.preview != nil {
+            reads[key]?.preview?.label = node["label"].string.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return reads
     }
 }

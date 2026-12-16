@@ -426,7 +426,7 @@ struct UiNodeView: View {
             UiButton(node: node, read: scope.read(key), key: key, plugin: scope.plugin, page: scope.pageID) { scope.setFilter(scope.filter.adding($0)) }
         // A kicker without a title is a strip's part; with one, it heads the row, as an item's repository and number.
         case "page_preview":
-            if let preview = UiPagePreview(node) { UiShot(preview: preview) }
+            if let preview = scope.read(key).preview { UiShot(preview: preview) }
         case "row": UiRow(key: key, node: node, scope: scope, inline: node["kicker"].string != nil && node["title"].string == nil)
         case "notice": UiNotice(key: key, node: node, scope: scope)
         case "filter_bar": UiFilterBar(node: node, scope: scope)
@@ -465,7 +465,7 @@ struct UiStack: View {
     var body: some View {
         // The header sits in the navigation bar, and this app has no usage summary yet: no room for either.
         let keys = scope.shown(node).filter { !["header", "usage"].contains(scope.node($0)["kind"].string ?? "") }
-        if let media = UiMediaStack(node, in: scope.page.nodes) {
+        if let media = UiMediaStack(node, in: scope.page) {
             UiMediaStackView(stack: media, scope: scope)
         } else if node["style"] == "strip" {
             // A footer bar: its parts in one line under a rule.
@@ -783,7 +783,7 @@ struct UiGrid: View {
         let minimum = CGFloat(node["min_width"].number ?? 30) * 8
         let spacing: CGFloat = 12
         // Tiles that show themselves are a gallery: cards, several across, two on a phone.
-        let gallery = keys.contains { UiPagePreview.media(of: scope.node($0), in: scope.page.nodes) != nil }
+        let gallery = keys.contains { UiPagePreview.media(of: scope.node($0), in: scope.page) != nil }
         let narrow = width < Self.phoneWidth
         let columns = gallery
             ? (narrow ? 2 : max(2, Int((width + 16) / (210 + 16))))
@@ -1278,7 +1278,7 @@ struct UiRow: View {
     @State private var asking: UiAsking?
 
     var body: some View {
-        if !inline, card, let media = UiPagePreview.media(of: node, in: scope.page.nodes) {
+        if !inline, card, let media = UiPagePreview.media(of: node, in: scope.page) {
             cardBody(media)
         } else {
             rowBody

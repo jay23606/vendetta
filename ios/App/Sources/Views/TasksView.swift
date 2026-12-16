@@ -694,18 +694,26 @@ struct TaskEditor: View {
 /// time zone: a week strip of dots on top, then what is overdue and the day's
 /// whole-day items, then the hours on hairlines with timed items as soft blocks.
 struct TaskCalendar: View {
+    @Environment(AppModel.self) private var model
     let tasks: TaskList
     var edit: (PersonalTask) -> Void
     @State private var day = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let hourHeight: CGFloat = 56
 
+    /// The shown tasks overdue now, in the order the model read once.
+    private var overdueTasks: [PersonalTask] {
+        let shown = Set(tasks.tasks.map(\.id))
+        let now = Date()
+        return model.tasksOrdered.filter { shown.contains($0.id) && $0.overdue(at: now) }
+    }
+
     var body: some View {
         let calendar = tasks.calendar
         let agenda = tasks.agenda(on: day)
         let allDay = agenda.filter { $0.time == nil }
         let timed = agenda.filter { $0.time != nil }
-        let overdue = calendar.isDateInToday(day) ? tasks.ordered(at: Date()).filter { $0.overdue(at: Date()) } : []
+        let overdue = calendar.isDateInToday(day) ? overdueTasks : []
         VStack(spacing: 0) {
             WeekStrip(tasks: tasks, day: $day)
             Hairline()

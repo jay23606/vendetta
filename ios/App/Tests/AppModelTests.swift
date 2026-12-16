@@ -2085,6 +2085,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(loaded)
         XCTAssertEqual(model.tasks?.tasks.first?.title, "Renew passport")
         XCTAssertEqual(model.tasks?.tasks.first?.overdue(at: Date()), true)
+        // Ordered once when they arrive, for the calendar to draw without the kit.
+        XCTAssertEqual(model.tasksOrdered.map(\.id), model.tasks?.ordered(at: Date()).map(\.id))
+        model.tasks = nil
+        XCTAssertTrue(model.tasksOrdered.isEmpty)
     }
 
     func testUnpairClearsCredentialsAndHistory() async throws {
