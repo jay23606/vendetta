@@ -7,6 +7,8 @@
 # asc_key_json (key_id, issuer_id) and asc_key_file on this host. Keys never leave this host.
 # Usage: tf_after.sh REPO COMMIT LAST TAG STATE_DIR TF_JSON start|poll [N] [AGENT_KEY]
 set -euo pipefail
+# Absolute, so the detached poller finds this script from any working directory.
+self="$(readlink -f "$0")"
 
 repo="${1:?}"
 commit="${2:?}"
@@ -150,9 +152,9 @@ print(next((a["conversation_key"] for a in agents if (a.get("title") or "") == t
     echo "agent $key"
     if command -v systemd-run >/dev/null 2>&1; then
         systemd-run --user --quiet --collect --unit="deploy-tf-$tag" --slice=vendetta_tests.slice -p Nice=19 \
-            bash "$0" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" "$key"
+            bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" "$key"
     else
-        bash "$0" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" "$key" &
+        bash "$self" "$repo" "$commit" "$last" "$tag" "$state_dir" "$tf_json" poll "$build_num" "$key" &
     fi
     exit 0
 fi
