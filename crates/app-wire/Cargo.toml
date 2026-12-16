@@ -16,3 +16,4 @@ typeshare.workspace = true
 
 [dev-dependencies]
 typeshare-core.workspace = true
+vendetta-instance = { path = "../instance" }
