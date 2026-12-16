@@ -1895,6 +1895,7 @@ fn enqueue_reply_media(
     }
     let now = Instant::now();
     let mut enqueued = false;
+    let mut unreadable_notes: Vec<String> = Vec::new();
 
     let resolve = |path: std::path::PathBuf| -> Option<std::path::PathBuf> {
         if path.is_absolute() {
@@ -1930,6 +1931,11 @@ fn enqueue_reply_media(
                         "vendetta-telegram-group: skip unreadable reply image {}: {err:#}",
                         resolved.display()
                     );
+                    let not_found = err.chain().any(|c| {
+                        c.downcast_ref::<std::io::Error>()
+                            .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    });
+                    unreadable_notes.push(unreadable_attachment_note(&resolved, not_found));
                     continue;
                 }
             };
@@ -2031,6 +2037,9 @@ fn enqueue_reply_media(
                     "vendetta-telegram-group: skip unreadable reply file {}: {err}",
                     path.display()
                 );
+                let not_found = std::fs::symlink_metadata(&path)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                unreadable_notes.push(unreadable_attachment_note(&path, not_found));
                 continue;
             }
         };
@@ -2077,7 +2086,32 @@ fn enqueue_reply_media(
         enqueued = true;
     }
 
+    if !unreadable_notes.is_empty() {
+        enqueue_plain(
+            queue,
+            chat_id,
+            thread_id,
+            reply_to_message_id,
+            &unreadable_notes.join("\n"),
+        );
+        enqueued = true;
+    }
+
     enqueued
+}
+
+fn unreadable_attachment_note(path: &Path, not_found: bool) -> String {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty() && !n.chars().any(char::is_control))
+        .unwrap_or("file");
+    let reason = if not_found {
+        "file not found"
+    } else {
+        "unreadable file"
+    };
+    format!("Couldn't attach {name}: {reason}")
 }
 
 fn read_reply_media_file(
@@ -4554,5 +4588,40 @@ mod tests {
             sent[0]["text"],
             "Agent could not accept the prompt right now."
         );
+    }
+
+    #[test]
+    fn enqueue_reply_media_posts_note_when_linked_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing_img = dir.path().join("delivered-m3h-cover.jpg");
+        let missing_doc = dir.path().join("report.pdf");
+        let body = format!(
+            "Here is the cover ![cover]({}) and [report]({}).",
+            missing_img.display(),
+            missing_doc.display()
+        );
+        let mut queue = VecDeque::new();
+        assert!(enqueue_reply_media(
+            &mut queue,
+            -1001,
+            Some(77),
+            Some(55),
+            &body,
+            dir.path(),
+            false,
+        ));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].chat_id, -1001);
+        assert_eq!(queue[0].thread_id, Some(77));
+        assert_eq!(queue[0].reply_to_message_id, Some(55));
+        match &queue[0].payload {
+            OutboundPayload::Chunk(chunk) => {
+                assert_eq!(
+                    chunk.text,
+                    "Couldn't attach delivered-m3h-cover.jpg: file not found\nCouldn't attach report.pdf: file not found"
+                );
+            }
+            _ => panic!("expected Chunk note for missing reply attachments"),
+        }
     }
 }
