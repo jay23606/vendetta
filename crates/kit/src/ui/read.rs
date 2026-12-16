@@ -647,6 +647,13 @@ pub fn on_json(on_value: &str) -> String {
     read(on_value, on)
 }
 
+/// [`status`] of a contribution's `status`, or `null`.
+#[cfg_attr(feature = "ffi", uniffi::export(name = "ui_status"))]
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiStatus))]
+pub fn status_json(status_value: &str) -> String {
+    read(status_value, status)
+}
+
 /// [`contributions`] of a `ui` frame's `contributions`.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "ui_contributions"))]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = uiContributions))]

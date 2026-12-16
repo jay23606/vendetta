@@ -3,6 +3,7 @@
 //! leaves visible. The worker and messaging diff with it; the apps apply
 //! and filter with it.
 
+pub mod diff;
 pub mod figures;
 pub mod layout;
 pub mod read;
