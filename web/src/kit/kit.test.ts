@@ -10,7 +10,7 @@ import { lastReply, teamBadge, todoShare } from "./ui";
 import { parseRuns, parseStatus, scheduleConfig, target } from "./schedules";
 import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
-import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, grouped, ordered, parseTaskList } from "./tasks";
+import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 import { setKnownHarnesses } from "./harnesses";
@@ -553,7 +553,7 @@ describe("projects and mentions", () => {
 
   it("groups tasks by project with personal first, and counts open ones", () => {
     const list = { available: true, timezone: "UTC", pending: 0, tasks: [task("a", "Leads", ["xdealer"]), task("b", "Milk"), task("c", "Ship", ["vendetta"]), task("d", "Done", ["xdealer"], "done"), task("e", "Ads", ["xdealer"])] };
-    expect(grouped(list).map((g) => g.project)).toEqual([undefined, "vendetta", "xdealer"]);
+    expect(taskSections(list.tasks, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
     expect(countIn(list, "xdealer")).toBe(2);
     expect(countIn(list, "dot")).toBe(0);
     const parsed = parseTaskList({ available: true, timezone: "UTC", tasks: [{ id: "x", hash: "h", title: "Call", project_ids: ["xdealer"] }] });

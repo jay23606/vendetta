@@ -12,13 +12,13 @@ import {
   type TaskChange,
   type TaskList,
   type TaskPriority,
+  type TaskSection,
   type TaskStatus,
   agenda,
   changeDetails,
   changePriority,
   changeSnooze,
   changeStatus,
-  grouped,
   hubStart,
   load,
   ordered,
@@ -26,8 +26,8 @@ import {
   priorityRank,
   sameHubTime,
   snoozeDate,
-  snoozed,
   statusLabel,
+  taskSections,
 } from "../kit/tasks";
 import { addDays, dayString, formatDay, formatMoment, formatTime, localZone, sameDay, startOfDay, startOfWeek, validZone, zonedInstant, zonedParts } from "../kit/time";
 import { readLocal, writeLocal } from "../model/storage";
@@ -528,28 +528,9 @@ export function Tasks({ project, open }: { project?: string; open?: string }) {
     if (await store.changeTask(changeStatus(task, "open"))) setFinished((f) => f.filter((t) => t.id !== task.id));
     busy(task.id, false);
   };
-  const sections = useMemo((): { title: string; project?: string; personal?: boolean; tasks: PersonalTask[] }[] => {
+  const sections = useMemo((): TaskSection[] => {
     if (!tasks?.available) return [];
-    const now = new Date();
-    const list = ordered(tasks, now).filter((t) => !finished.some((f) => f.id === t.id));
-    const late = list.filter((t) => overdue(t, now));
-    const resting = list.filter((t) => snoozed(t, now) && !overdue(t, now));
-    const dated = list.filter((t) => !overdue(t, now) && !snoozed(t, now) && (t.deadline ?? t.scheduled));
-    const anytime = list.filter((t) => !snoozed(t, now) && !t.deadline && !t.scheduled);
-    if (project === undefined) {
-      // Every task, by project: personal first, snoozed ones apart.
-      const awake = list.filter((t) => !resting.includes(t));
-      return [
-        ...grouped({ ...tasks, tasks: awake }, now).map((g) => ({ title: g.project ?? "Personal", project: g.project, personal: !g.project, tasks: g.tasks })),
-        ...(resting.length ? [{ title: "Snoozed", tasks: resting }] : []),
-      ];
-    }
-    return [
-      { title: "Overdue", tasks: late },
-      { title: late.length ? "Later" : "Upcoming", tasks: dated },
-      { title: "Anytime", tasks: anytime },
-      { title: "Snoozed", tasks: resting },
-    ].filter((s) => s.tasks.length);
+    return taskSections(tasks.tasks.filter((t) => !finished.some((f) => f.id === t.id)), project === undefined);
   }, [tasks, finished, project]);
 
   return (
