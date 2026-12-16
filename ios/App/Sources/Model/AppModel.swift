@@ -637,8 +637,10 @@ final class AppModel {
     /// Pending `media` requests by blob, and the grants this device holds.
     @ObservationIgnored var mediaWaiters: [String: [CheckedContinuation<MediaGrant, Never>]] = [:]
     @ObservationIgnored var mediaGrants = KitMediaGrants()
-    /// Blobs whose copy Vendetta said was removed.
-    @ObservationIgnored var goneMedia: Set<String> = []
+    /// The blobs the kit's grants say are gone in the current scope, kept
+    /// here when they change so views look them up without the kit.
+    @ObservationIgnored var goneBlobs: Set<String> = []
+    @ObservationIgnored var goneEpoch = ""
     /// The scope each media request in flight was asked in.
     @ObservationIgnored var mediaScopes: [String: String] = [:]
     /// Whole copies of the videos played on this device.
@@ -874,6 +876,7 @@ final class AppModel {
             if many != onWorkers { onWorkers = many }
         }
         if synced != !chat.epoch.isEmpty { synced = !chat.epoch.isEmpty }
+        if chat.epoch != goneEpoch { refreshGone() }
         // A pushed list replaces the one shown; a read sets it directly.
         if changes.projectFiles { projectFiles = chat.projectFiles }
     }
@@ -1030,7 +1033,7 @@ final class AppModel {
         markSends = [:]
         UserDefaults.standard.removeObject(forKey: Self.markSendsKey)
         mediaGrants.clear()
-        goneMedia = []
+        refreshGone()
         takeWorkers(.null)
         knownWorkerNames = [:]
         workerLinks = [:]

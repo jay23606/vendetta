@@ -182,22 +182,6 @@ public enum CueMarks {
         }
         return table
     }
-
-    /// One cue mark against its video's track and cues.
-    static func problem(_ mark: Mark, _ cueMark: CueMark, on blob: Blob, cues: [Cue]?) -> String? {
-        subtitleCueProblem(mark: mark.json.serialized(), blob: blob.wire.serialized(), cues: cues?.map(\.kit), spoken: mark.voice != nil)
-    }
-
-    /// Across the send: one change, remove, or note per track and cue, and the size Vendetta takes.
-    static func problem(_ marks: [Mark], media: [Blob], cues: [String: [Cue]]) -> String? {
-        let (marks, media, cues) = send(marks, media: media, cues: cues)
-        return subtitleSendProblem(marks: marks, media: media, cues: cues)
-    }
-
-    static func send(_ marks: [Mark], media: [Blob], cues: [String: [Cue]]) -> (String, String, String) {
-        let table = JSON.object(cues.mapValues { .array($0.map(\.json)) })
-        return (JSON.array(marks.map(\.json)).serialized(), JSON.array(media.map(\.wire)).serialized(), table.serialized())
-    }
 }
 
 extension Blob {

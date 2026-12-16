@@ -514,6 +514,7 @@ struct Pack {
         message.origin = decoded(ostr())
         message.marks = decoded(ostr(), as: [WireMark].self).map { $0.map(Mark.init(wire:)) }
         message.marked = opt { p in p.list { $0.blob() } }
+        message.planMarks()
         message.spoken = decoded(ostr(), as: [WireSpoken].self).map { $0.map(Spoken.init(wire:)) }
         message.pageMarks = decoded(ostr(), as: [WirePageMarkShown].self).flatMap { $0.isEmpty ? nil : $0 }
         message.mentions = decoded(ostr())

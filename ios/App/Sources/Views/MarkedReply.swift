@@ -12,11 +12,8 @@ struct MarkedReply: View {
     let marks: [Mark]
     @State private var viewing: GalleryStart?
 
-    private var plan: [MarkPicture] {
-        var draft = MarkDraft(message: message.replyTo ?? "", topic: message.topic, blobs: [], numbered: marks)
-        draft.audio = media.filter(\.isAudioFile).map(\.id)
-        return draft.pictures
-    }
+    /// Worked out once as the message was read.
+    private var plan: [MarkPicture] { message.markPictures ?? [] }
 
     private var media: [Blob] { message.marked ?? [] }
 

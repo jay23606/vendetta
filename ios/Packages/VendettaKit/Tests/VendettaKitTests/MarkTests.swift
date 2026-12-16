@@ -92,10 +92,11 @@ final class MarkTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(stroke.points.count, 10)
         XCTAssertEqual(stroke.points.first, points.first)
         XCTAssertEqual(stroke.points.last, points.last)
-        XCTAssertTrue(stroke.isValid)
+        XCTAssertTrue(KitC.strokeValid(width: stroke.width, points: stroke.points))
         // A tap leaves two points, and points outside are pulled in.
         XCTAssertEqual(MarkStroke(width: 0.5, points: [MarkPoint(1.2, -0.1)]).simplified().points.count, 2)
-        XCTAssertTrue(MarkStroke(width: 0.5, points: [MarkPoint(1.2, -0.1)]).simplified().isValid)
+        let tap = MarkStroke(width: 0.5, points: [MarkPoint(1.2, -0.1)]).simplified()
+        XCTAssertTrue(KitC.strokeValid(width: tap.width, points: tap.points))
     }
 
     func testStrokeBoundsWidenByHalfItsWidth() {

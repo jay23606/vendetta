@@ -108,18 +108,6 @@ function pointsOf(flat: Float64Array): [number, number][] {
   return points;
 }
 
-export function rectValid(rect: MarkRect): boolean {
-  return kit.markRectValid(flatRect(rect));
-}
-
-export function strokeValid(stroke: MarkStroke): boolean {
-  return stroke.points.every((p) => p.length === 2) && kit.markStrokeValid(stroke.width, flatPoints(stroke.points));
-}
-
-export function regionValid(region: MarkRegion): boolean {
-  return "rect" in region ? rectValid(region.rect) : strokeValid(region.stroke);
-}
-
 /** A stroke's points' bounds, widened by half its width (in the picture's height units through `aspect`, width over height), within the picture. */
 export function strokeBounds(stroke: MarkStroke, aspect = 1): MarkRect {
   return rectOf(kit.markStrokeBounds(stroke.width, flatPoints(stroke.points), aspect));

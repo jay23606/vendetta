@@ -119,7 +119,7 @@ struct CommandCallView: View {
     let command: CommandMode
 
     var body: some View {
-        let reply = command.lastReply(in: model.state)
+        let reply = command.reply
         VStack(alignment: .leading, spacing: 12) {
             Spacer(minLength: 0)
             if let reply {

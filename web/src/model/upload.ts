@@ -78,7 +78,7 @@ export class VideoUploads {
   /** Uploads `data` as `id`, from what the server holds; resolves once it is complete and checked. */
   async upload(id: string, kind: "video" | "document", data: Blob, mime: string, fileName: string | undefined, progress: (received: number) => void): Promise<void> {
     this.stopped.delete(id);
-    const course = new kit.Upload(id, kind, mime, data.size, fileName);
+    const course = new kit.Upload(id, kind, mime, data.size, fileName, Date.now());
     try {
       let step = JSON.parse(course.first()) as Step;
       for (;;) {
@@ -86,7 +86,7 @@ export class VideoUploads {
         switch (step.kind) {
           case "send": {
             const status = this.link.online() ? await this.reply(id, step.frame) : undefined;
-            step = JSON.parse(course.status(status ? JSON.stringify(status) : undefined)) as Step;
+            step = JSON.parse(course.status(status ? JSON.stringify(status) : undefined, Date.now())) as Step;
             if (step.kind !== "reconnect") progress(course.received());
             break;
           }

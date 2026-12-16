@@ -13,7 +13,7 @@ import { type Message, elapsedText, kindOf, originLabel, parseToolLine, rowMessa
 import { isResolvedMenu } from "./question";
 import type * as Wire from "./wire";
 import { countdown } from "./timers";
-import { addedHint, cueMark, cueProblem, cueSendProblem, lengthHint, normalized } from "./cues";
+import { addedHint, cueMark, lengthHint, normalized } from "./cues";
 import { parseVtt, trackTitle } from "./vtt";
 import { engineMessage, engineState } from "../test/messages";
 import { inputBlocked } from "./sharing";
@@ -197,9 +197,9 @@ describe("the shared kit's cases", () => {
       const made = cueMark({ video: "m-v", track: "m-t", cue, edit: c.edit ?? undefined, text: c.text, note: c.note, spoken: c.spoken });
       expect(made ? { ...made, number: 1 } : null, JSON.stringify(c)).toEqual(mark && { ...mark, number: 1 });
     }
-    for (const { mark, blob, cues, spoken, problem } of subs.problems) expect(cueProblem(mark, blob, cues ?? undefined, spoken) ?? null, JSON.stringify(mark)).toBe(problem);
+    for (const { mark, blob, cues, spoken, problem } of subs.problems) expect(kit.subtitleCueProblem(JSON.stringify(mark), JSON.stringify(blob), cues ? JSON.stringify(cues) : undefined, spoken) ?? null, JSON.stringify(mark)).toBe(problem);
     for (const { marks, problem } of subs.sends) {
-      expect(cueSendProblem(marks, subs.media, subs.table) ?? null).toBe(problem);
+      expect(kit.subtitleSendProblem(JSON.stringify(marks), JSON.stringify(subs.media), JSON.stringify(subs.table)) ?? null).toBe(problem);
     }
   });
 });

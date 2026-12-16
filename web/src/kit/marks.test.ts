@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { apply, emptyState } from "./chatState";
+import * as kit from "./rust";
 import {
   type DraftMark,
   type MarkDraft,
@@ -24,7 +25,6 @@ import {
   setCue,
   simplified,
   strokeBounds,
-  strokeValid,
   updateMark,
   voiceProblem,
   wireMark,
@@ -196,10 +196,10 @@ describe("strokes", () => {
     expect(stroke.points.length).toBeGreaterThanOrEqual(10);
     expect(stroke.points[0]).toEqual(points[0]);
     expect(stroke.points.at(-1)).toEqual(points.at(-1));
-    expect(strokeValid(stroke)).toBe(true);
+    expect(kit.markStrokeValid(stroke.width, new Float64Array(stroke.points.flat()))).toBe(true);
     const tap = simplified({ width: 0.5, points: [[1.2, -0.1]] });
     expect(tap.points).toHaveLength(2);
-    expect(strokeValid(tap)).toBe(true);
+    expect(kit.markStrokeValid(tap.width, new Float64Array(tap.points.flat()))).toBe(true);
   });
 
   it("widen their bounds by half their width", () => {

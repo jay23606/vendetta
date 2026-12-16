@@ -695,6 +695,8 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var marks: [Mark]?
     /// The media those marks are on, in first-mark order; not in the gallery.
     public var marked: [Blob]?
+    /// The pictures those marks show, worked out once the message is read (`planMarks`).
+    public var markPictures: [MarkPicture]?
     /// The owner's voice on a marked send: a note per spoken mark, and the spoken reply.
     public var spoken: [Spoken]?
     /// The owner's marks on lines of plugin pages, such as a diff, each with
@@ -816,6 +818,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         timer = wire.timer.map(AgentTimer.init(wire:))
         marks = wire.marks.flatMap { $0.isEmpty ? nil : $0.map(Mark.init(wire:)) }
         marked = wire.marked.flatMap { $0.isEmpty ? nil : $0.map(Blob.init(wire:)) }
+        planMarks()
         spoken = wire.spoken.flatMap { $0.isEmpty ? nil : $0.map(Spoken.init(wire:)) }
         pageMarks = wire.page_marks.flatMap { $0.isEmpty ? nil : $0 }
         note = wire.note
@@ -947,4 +950,12 @@ extension WireOrigin {
 
     /// The label as one line, for VoiceOver and quotes.
     public var title: String { originTitle(kind: kind.rawValue, name: name) }
+}
+
+extension Message {
+    /// Works out the pictures its marks show, once, as it is read: views
+    /// draw them without asking the kit.
+    mutating func planMarks() {
+        markPictures = marks.map { MarkDraft.pictures($0, audio: (marked ?? []).filter(\.isAudioFile).map(\.id)) }
+    }
 }

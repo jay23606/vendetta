@@ -31,7 +31,7 @@ export const PHOTO_WIDTHS: readonly number[] = [...kit.photoEditWidths()];
 export const TEXT_SCALE = 4;
 
 export const colorName = (hex: string) => kit.photoEditColorName(hex);
-export const widthName = (width: number) => (width === PHOTO_WIDTHS[0] ? "Thin" : width === PHOTO_WIDTHS[PHOTO_WIDTHS.length - 1] ? "Thick" : "Medium");
+export const widthName = (width: number) => kit.photoEditWidthName(width);
 
 /** The shapes after the picture turns a quarter clockwise. */
 export function rotated(shapes: Shape[]): Shape[] {

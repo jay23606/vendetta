@@ -45,8 +45,6 @@ public struct MarkRect: Equatable, Sendable, Codable {
         return MarkRect(x: rect.x, y: rect.y, w: rect.w, h: rect.h)
     }
 
-    public var isValid: Bool { markRectValid(rect: kit) }
-
     var kit: KitRect { KitRect(x: x, y: y, w: w, h: h) }
 }
 
@@ -75,8 +73,6 @@ public struct MarkStroke: Equatable, Sendable, Codable {
     public func bounds(aspect: Double = 1) -> MarkRect {
         KitC.strokeBounds(width: width, points: points, aspect: aspect)
     }
-
-    public var isValid: Bool { KitC.strokeValid(width: width, points: points) }
 }
 
 /// Where on a picture a mark is.
@@ -88,13 +84,6 @@ public enum MarkRegion: Equatable, Sendable, Codable {
         switch self {
         case .rect(let rect): rect
         case .stroke(let stroke): stroke.bounds(aspect: aspect)
-        }
-    }
-
-    public var isValid: Bool {
-        switch self {
-        case .rect(let rect): rect.isValid
-        case .stroke(let stroke): stroke.isValid
         }
     }
 }
@@ -243,7 +232,7 @@ public struct Spoken: Equatable, Sendable, Codable {
 }
 
 /// One picture sent with marks: a photo, or one video frame, and the numbers it shows.
-public struct MarkPicture: Equatable, Sendable {
+public struct MarkPicture: Codable, Equatable, Sendable {
     public var blob: String
     /// The frame, for a video.
     public var timeMs: Int?
@@ -380,8 +369,11 @@ public struct MarkDraft: Equatable, Sendable, Codable {
     /// The pictures to send: one per photo with marks, and one per video
     /// frame with a region or a frame mark. A segment without a region joins
     /// its first frame's picture when there is one. Cue and audio marks have none.
-    public var pictures: [MarkPicture] {
-        markDraftPictures(marks: JSON.array(marks.map(\.json)).serialized(), audio: audio ?? []).map {
+    public var pictures: [MarkPicture] { Self.pictures(marks, audio: audio ?? []) }
+
+    /// The pictures numbered `marks` show, none for marks on `audio`.
+    static func pictures(_ marks: [Mark], audio: [String]) -> [MarkPicture] {
+        markDraftPictures(marks: JSON.array(marks.map(\.json)).serialized(), audio: audio).map {
             MarkPicture(blob: $0.blob, timeMs: $0.timeMs.map(Int.init), numbers: $0.numbers.map(Int.init))
         }
     }

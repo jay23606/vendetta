@@ -240,7 +240,7 @@ final class KitFixturesTests: XCTestCase {
             let points = (item["points"].array ?? []).map { MarkPoint(nums($0)[0], nums($0)[1]) }
             let stroke = MarkStroke(width: item["width"].number ?? 0, points: points)
             let aspect = item["aspect"].number ?? 1
-            XCTAssertEqual(stroke.isValid, item["valid"].bool, "\(item)")
+            XCTAssertEqual(KitC.strokeValid(width: stroke.width, points: stroke.points), item["valid"].bool, "\(item)")
             let b = stroke.bounds(aspect: aspect)
             close([b.x, b.y, b.w, b.h], nums(item["bounds"]), "stroke bounds")
             let simple = stroke.simplified(aspect: aspect)

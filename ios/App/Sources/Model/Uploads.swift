@@ -506,14 +506,15 @@ extension AppModel {
         let size = attachment.size
         guard size > 0 else { return MediaError.unreadable.localizedDescription }
         let course = KitUpload(
-            id: id, kind: attachment.kind.rawValue, mime: attachment.mime, size: Int64(size), fileName: attachment.fileName)
+            id: id, kind: attachment.kind.rawValue, mime: attachment.mime, size: Int64(size), fileName: attachment.fileName,
+            nowMs: Self.nowMs())
         var step = course.first()
         while true {
             if Task.isCancelled { return Self.uploadCancelled }
             switch step {
             case .send(let frame):
                 let status = await uploadRequest(id, (try? JSON.parse(frame)) ?? .null)
-                step = course.status(frame: status)
+                step = course.status(frame: status, nowMs: Self.nowMs())
                 if case .reconnect = step { continue }
                 progress(Int(course.received()))
             case .read(let offset, let length):
@@ -533,6 +534,8 @@ extension AppModel {
             }
         }
     }
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     /// Waits up to `seconds` for a connection; false when none came, or the upload was stopped.
     private func waitOnline(seconds: Double) async -> Bool {
@@ -599,7 +602,7 @@ extension AppModel {
     }
 
     func cancelUploads(_ ids: [String]) {
-        for id in ids { send(["type": "upload_cancel", "upload": .string(id)]) }
+        for id in ids { if let frame = try? JSON.parse(uploadCancelFrame(id: id)) { send(frame) } }
     }
 
     /// Lets go of uploads whose message was accepted, and of sends kept past

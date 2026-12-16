@@ -51,20 +51,6 @@ export function cueTable(media: Wire.BlobRef[], loaded: Record<string, Cue[] | u
   return table;
 }
 
-/**
- * One cue mark against its video and that track's cues (undefined while
- * loading). `spoken` is whether it carries a spoken note.
- */
-export function cueProblem(mark: Wire.Mark, blob: Wire.BlobRef | undefined, cues: Cue[] | undefined, spoken = false): string | undefined {
-  if (!blob) return `Mark ${mark.number} is on media that is gone.`;
-  return kit.subtitleCueProblem(JSON.stringify(mark), JSON.stringify(blob), cues && JSON.stringify(cues), spoken);
-}
-
-/** Across the send: one change, remove, or note per video, track and cue, and the size Vendetta takes. */
-export function cueSendProblem(marks: Wire.Mark[], media: Wire.BlobRef[], cues: Record<string, Cue[]>): string | undefined {
-  return kit.subtitleSendProblem(JSON.stringify(marks), JSON.stringify(media), JSON.stringify(cues));
-}
-
 // MARK: The editor's marks
 
 /** A mark as the cue sheet takes it from the editor: its handle, when it was made, and whether it has a spoken note. */

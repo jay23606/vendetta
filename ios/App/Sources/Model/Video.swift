@@ -43,12 +43,19 @@ extension AppModel {
         let blob = String(request.dropFirst(Self.mediaPrefix.count))
         guard let waiters = mediaWaiters.removeValue(forKey: blob) else { return }
         mediaGrants.settle(scope: mediaScopes.removeValue(forKey: blob) ?? "", blob: blob, grant: grant.kit)
-        if case .gone = grant { goneMedia.insert(blob) }
+        refreshGone()
         waiters.forEach { $0.resume(returning: grant) }
     }
 
     /// Whether Vendetta said a blob's copy was removed: it never comes back.
-    func mediaGone(_ blob: String) -> Bool { goneMedia.contains(blob) }
+    func mediaGone(_ blob: String) -> Bool { goneBlobs.contains(blob) }
+
+    /// Reads which blobs are gone from the kit, for the current server and lifetime.
+    func refreshGone() {
+        goneEpoch = state.epoch
+        let now = Set(mediaGrants.gone(endpoint: server?.absoluteString ?? "", epoch: goneEpoch))
+        if now != goneBlobs { goneBlobs = now }
+    }
 
     func failMedia() {
         for blob in Array(mediaWaiters.keys) { settleMedia(Self.mediaPrefix + blob, .refused("Offline")) }

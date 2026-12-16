@@ -129,9 +129,9 @@ extension AppModelTests {
         let (model, command, _) = try await commandLine(reply: true)
         XCTAssertEqual(MockSocket.commandFrames.first, ["type": "command", "on": true])
         // The Master's reply names four agents: three rows and one more, its sentence large.
-        let replied = await wait { command.lastReply(in: model.state)?.rows.isEmpty == false }
+        let replied = await wait { command.reply?.rows.isEmpty == false }
         XCTAssertTrue(replied)
-        let reply = try XCTUnwrap(command.lastReply(in: model.state))
+        let reply = try XCTUnwrap(command.reply)
         XCTAssertEqual(reply.text, "Two agents are working; Deploy waits on your approval.")
         XCTAssertEqual(reply.rows.map(\.topic), ["t-approval", "t-running", "t-question"])
         XCTAssertEqual(reply.more, 1)

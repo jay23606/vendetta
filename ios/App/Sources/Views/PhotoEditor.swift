@@ -180,7 +180,7 @@ struct PhotoEditor: View {
                         .background(value == width ? Color.white.opacity(0.18) : .clear, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(value == PhotoEdit.widths.first ? "Thin" : value == PhotoEdit.widths.last ? "Thick" : "Medium")
+                .accessibilityLabel(PhotoRender.widthName(value))
                 .accessibilityAddTraits(value == width ? .isSelected : [])
             }
         }
@@ -462,6 +462,11 @@ enum PhotoRender {
     private static let colorNames = Dictionary(uniqueKeysWithValues: PhotoEdit.colors.map { ($0, photoEditColorName(hex: $0)) })
 
     static func colorName(_ hex: String) -> String { colorNames[hex] ?? hex }
+
+    /// Each offered width's name, from the kit once.
+    private static let widthNames = Dictionary(uniqueKeysWithValues: PhotoEdit.widths.map { ($0, photoEditWidthName(width: $0)) })
+
+    static func widthName(_ width: Double) -> String { widthNames[width] ?? "Medium" }
 
     /// The largest size of `image`'s shape that fits.
     static func fitted(_ image: CGSize, in space: CGSize) -> CGSize {

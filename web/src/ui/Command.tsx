@@ -6,7 +6,6 @@ import { Headset, MessageSquareText, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as chat from "../kit/chatState";
 import { type Message, isFinal } from "../kit/models";
-import { markdownOf } from "../model/command";
 import { store, useApp } from "../model/store";
 import { AgentRows, useLinkedTopics } from "./AgentRow";
 import { Chat } from "./Chat";
@@ -21,14 +20,14 @@ const EARLIER = 12;
 type Turn = { id: string; from: "owner" | "master"; text: string };
 
 /** The Master's replies and what the owner said to it, oldest first; the feed's own prompts left out. */
-export function commandTurns(list: readonly Message[] | undefined): Turn[] {
+export function commandTurns(state: chat.ChatState, list: readonly Message[] | undefined): Turn[] {
   const out: Turn[] = [];
   for (const message of list ?? []) {
     if (message.from === "owner") {
       if (message.origin || !message.text.trim()) continue;
       out.push({ id: message.id, from: "owner", text: message.text });
     } else if (isFinal(message)) {
-      const text = markdownOf(message);
+      const text = chat.commandMarkdown(state, message);
       if (text.trim()) out.push({ id: message.id, from: "master", text });
     }
   }
@@ -85,7 +84,7 @@ export function CommandScreen({ narrow }: { narrow: boolean }) {
 /** The Master's turns: the latest reply large at the foot, the earlier ones smaller above it. */
 function Transcript({ master }: { master: string }) {
   const list = useApp((s) => s.state.messages[chat.key(master)]);
-  const turns = useMemo(() => commandTurns(list).slice(-EARLIER), [list]);
+  const turns = useMemo(() => commandTurns(store.state, list).slice(-EARLIER), [list]);
   const latest = turns.findLastIndex((t) => t.from === "master");
   const scroller = useRef<HTMLDivElement>(null);
   const last = turns.at(-1)?.id;

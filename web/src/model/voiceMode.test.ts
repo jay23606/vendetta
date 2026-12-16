@@ -3,7 +3,6 @@ import * as chat from "../kit/chatState";
 import type { Message } from "../kit/models";
 import type * as Wire from "../kit/wire";
 import { engineState } from "../test/messages";
-import { markdownOf, withoutAgentLines } from "./command";
 import type { VoiceNote } from "./recorder";
 import { type VoiceInput, VoiceMode, type VoiceOptions, type VoiceSpeaker } from "./speech";
 
@@ -85,7 +84,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
  * them: each `frame` applies to the chat, then voice mode reads it, as the
  * store does after every frame.
  */
-function conversation(options: VoiceOptions = {}) {
+function conversation(given: VoiceOptions | ((state: () => chat.ChatState) => VoiceOptions) = {}) {
   const start = Date.now() - 60_000;
   let state = engineState([{ id: "100", topic, from: "agent", ts: start, kind: "text", text: "Good morning.", format: "markdown" } as Wire.Message]);
   let seq = 1;
@@ -107,7 +106,7 @@ function conversation(options: VoiceOptions = {}) {
     },
     speaker,
     input,
-    options,
+    typeof given === "function" ? given(() => state) : given,
   );
   const frame = (event: Record<string, unknown>) => {
     state = chat.apply(state, { ...event, seq: ++seq })[0];
@@ -271,11 +270,11 @@ describe("voice mode", () => {
 describe("an open line", () => {
   const open = () => {
     const tones: string[] = [];
-    const c = conversation({
+    const c = conversation((state) => ({
       continuous: true,
       earcon: async () => void tones.push("tone"),
-      spoken: (message, text) => withoutAgentLines(markdownOf(message), text),
-    });
+      spoken: (message, text) => chat.commandSpoken(state(), message, text),
+    }));
     return { ...c, tones };
   };
 
@@ -298,12 +297,12 @@ describe("an open line", () => {
   /** An open line whose tone plays until `ring()`. */
   const ringing = () => {
     let ring = () => {};
-    const c = conversation({
+    const c = conversation((state) => ({
       continuous: true,
       bargeIn: true,
       earcon: () => new Promise<void>((resolve) => (ring = resolve)),
-      spoken: (message, text) => withoutAgentLines(markdownOf(message), text),
-    });
+      spoken: (message, text) => chat.commandSpoken(state(), message, text),
+    }));
     return { ...c, ring: () => ring() };
   };
 

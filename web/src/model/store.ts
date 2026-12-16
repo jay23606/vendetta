@@ -40,7 +40,7 @@ import { workerIcon } from "../kit/workers";
 import { Speaker, VoiceMode } from "./speech";
 import { type TransportModule, VoiceCall } from "./voice/call";
 import { elevenLabs } from "./voice/elevenlabs";
-import { commandFrame, earcon, markdownOf, withoutAgentLines } from "./command";
+import { commandFrame, earcon } from "./command";
 import { CommandLine } from "./commandLine";
 import { testMs } from "./words";
 import { VadListener } from "./vadListener";
@@ -2769,7 +2769,7 @@ export class AppStore {
     this.startVoiceMode(master, {
       continuous: true,
       earcon,
-      spoken: (message, text) => withoutAgentLines(markdownOf(message), text),
+      spoken: (message, text) => chat.commandSpoken(this.state, message, text),
       bargeIn: true,
       overhear: true,
       words: line.words,

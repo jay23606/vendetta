@@ -54,6 +54,10 @@ final class CommandMode {
     private(set) var cards: [PriorityCard] = []
     /// The card that takes the screen: the newest not set aside.
     private(set) var shownCard: PriorityCard?
+    /// The Master's last reply with something to show, worked out as frames come.
+    private(set) var reply: Reply?
+    /// The Master's messages `reply` was worked out from.
+    @ObservationIgnored private var replyFrom: [Message]?
     private(set) var voice: VoiceMode!
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private let kit = KitCommandLine(cancelMs: CommandMode.cancelSeconds * 1000)
@@ -91,6 +95,8 @@ final class CommandMode {
         cards = model.state.priorityCards
         kit.start(newest: newest, cards: cards)
         shownCard = kit.shownCard()
+        replyFrom = model.state.messages[ChatState.key(master)]
+        reply = lastReply(in: model.state)
         voice.start()
     }
 
@@ -119,7 +125,7 @@ final class CommandMode {
     }
 
     /// The Master's last reply with something to show.
-    func lastReply(in state: ChatState) -> Reply? {
+    private func lastReply(in state: ChatState) -> Reply? {
         let list = state.messages[ChatState.key(master)] ?? []
         for message in list.reversed() where message.from == .agent {
             switch message.format {
@@ -184,6 +190,12 @@ final class CommandMode {
         let now = model.state.priorityCards
         if now != cards { cards = now }
         run(kit.update(cards: now))
+        let master = model.state.messages[ChatState.key(self.master)] ?? []
+        if master != replyFrom {
+            replyFrom = master
+            let next = lastReply(in: model.state)
+            if next != reply { reply = next }
+        }
         refresh()
         changed()
     }
