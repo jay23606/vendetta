@@ -1,1 +1,2688 @@
 //! In-process end-to-end tests for `vendetta-telegram-group`.
+//!
+//! Exercises the real plugin runtime (`run_loop`), UI manager (`UiManager`), config/resolution,
+//! state persistence (`StateStore`), and Telegram Bot API client (`BotClient`) against:
+//! - an in-memory fake worker implementing [`WorkerClient`] that validates UI pages/contributions
+//!   via `vendetta_plugins::ui` and service declarations via `vendetta_plugins::services`;
+//! - an in-process loopback HTTP stub on `127.0.0.1:0` modelling Telegram Bot API JSON methods,
+//!   multipart uploads, file downloads, rate limits (`429 retry_after`), `502` failures, and timeouts.
+
+use crate::{
+    PLUGIN,
+    config::{Settings, validate},
+    runtime::{PollConfig, WorkerClient, run_loop},
+    state::StateStore,
+};
+use anyhow::{Context, Result, anyhow, bail};
+use parking_lot::{Condvar, Mutex};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, VecDeque},
+    io::{Read as _, Write as _},
+    net::TcpListener,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use vendetta_protocol::{
+    AgentInfo, Caller, CallerKind, Event, ServiceCall, ServiceDeclaration, State, Topic,
+};
+use vendetta_telegram_bot::api::BotClient;
+use vendetta_ui_common::plugin::parse_plugin_table;
+
+static TEST_UI_LOCK: Mutex<()> = Mutex::new(());
+static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
+
+const TEST_TIMEOUT: Duration = Duration::from_secs(4);
+
+fn fast_poll_config() -> PollConfig {
+    PollConfig {
+        poll_timeout_secs: 0,
+        event_wait: Duration::from_millis(10),
+        typing_interval: Duration::from_secs(60),
+        finishing_turn_grace: Duration::from_millis(120),
+        poll_error_backoff: Duration::from_millis(20),
+        album_quiet: Duration::from_millis(25),
+        album_deadline: Duration::from_millis(150),
+        resume_poll: Duration::from_millis(10),
+        retry_min: Duration::from_millis(15),
+        retry_max: Duration::from_millis(60),
+        resume_wait: Duration::from_secs(2),
+    }
+}
+
+fn tiny_png_bytes() -> Vec<u8> {
+    vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
+        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
+        0xff, 0x1f, 0x00, 0x03, 0x03, 0x02, 0x00, 0xee, 0xa3, 0x45, 0x99, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]
+}
+
+fn live_agent(id: &str, key: &str, title: &str, state: &str, cwd: &Path) -> AgentInfo {
+    serde_json::from_value(json!({
+        "id": id,
+        "provider": "claude",
+        "title": title,
+        "cwd": cwd.display().to_string(),
+        "project": "demo",
+        "started_at_ms": 1_700_000_000_000u64,
+        "state": state,
+        "state_since_ms": 1_700_000_000_000u64,
+        "question_pending": false,
+        "terminal": "",
+        "conversation_key": key,
+        "process_key": format!("proc-{id}"),
+    }))
+    .unwrap()
+}
+
+fn history_listing(id: &str, key: &str, title: &str, cwd: &Path) -> Value {
+    json!({
+        "id": id,
+        "conversation_key": key,
+        "project_id": "",
+        "exited": true,
+        "starting": false,
+        "resumed": false,
+        "named": true,
+        "process_key": format!("proc-{id}"),
+        "manager": false,
+        "managers": [],
+        "muted": false,
+        "kept": false,
+        "team_working": false,
+        "ephemeral": false,
+        "provider": "claude",
+        "boot": "boot-1",
+        "server": "",
+        "pane": "",
+        "tmux_session": "",
+        "pid": 100,
+        "process_start": "1000",
+        "session_id": format!("sess-{id}"),
+        "cwd": cwd.display().to_string(),
+        "state": "input",
+        "updated_ms": 1_700_000_000_000i64,
+        "title": title,
+        "project": "demo",
+        "tab": "",
+    })
+}
+
+#[derive(Clone, Debug)]
+struct MultipartPart {
+    name: String,
+    filename: Option<String>,
+    body: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+struct RecordedUpload {
+    method: String,
+    fields: HashMap<String, String>,
+    files: Vec<(String, String, Vec<u8>)>,
+}
+
+impl RecordedUpload {
+    fn chat_id(&self) -> Option<i64> {
+        self.fields.get("chat_id")?.parse().ok()
+    }
+
+    fn thread_id(&self) -> Option<i64> {
+        self.fields.get("message_thread_id")?.parse().ok()
+    }
+
+    fn reply_to_message_id(&self) -> Option<i64> {
+        self.fields.get("reply_to_message_id")?.parse().ok()
+    }
+
+    fn caption(&self) -> Option<&str> {
+        self.fields.get("caption").map(String::as_str)
+    }
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn parse_multipart(content_type: &str, body: &[u8]) -> Vec<MultipartPart> {
+    let Some(boundary) = content_type
+        .split(';')
+        .find_map(|seg| seg.trim().strip_prefix("boundary="))
+        .map(|b| b.trim_matches('"'))
+    else {
+        return Vec::new();
+    };
+    let delim = format!("--{boundary}").into_bytes();
+    let mut parts = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = find_bytes(&body[pos..], &delim) {
+        let start = pos + rel + delim.len();
+        if body[start..].starts_with(b"--") {
+            break;
+        }
+        let content_start = if body[start..].starts_with(b"\r\n") {
+            start + 2
+        } else {
+            start
+        };
+        let Some(hdr_rel) = find_bytes(&body[content_start..], b"\r\n\r\n") else {
+            break;
+        };
+        let hdr_bytes = &body[content_start..content_start + hdr_rel];
+        let hdr_str = String::from_utf8_lossy(hdr_bytes);
+        let data_start = content_start + hdr_rel + 4;
+        let Some(next_rel) = find_bytes(&body[data_start..], &delim) else {
+            break;
+        };
+        let mut data_end = data_start + next_rel;
+        if data_end >= 2 && &body[data_end - 2..data_end] == b"\r\n" {
+            data_end -= 2;
+        }
+        let mut name = String::new();
+        let mut filename = None;
+        for line in hdr_str.lines() {
+            if let Some(rest) = line
+                .strip_prefix("Content-Disposition:")
+                .or_else(|| line.strip_prefix("content-disposition:"))
+            {
+                for param in rest.split(';') {
+                    let p = param.trim();
+                    if let Some(v) = p.strip_prefix("name=") {
+                        name = v.trim_matches('"').to_owned();
+                    } else if let Some(v) = p.strip_prefix("filename=") {
+                        filename = Some(v.trim_matches('"').to_owned());
+                    }
+                }
+            }
+        }
+        parts.push(MultipartPart {
+            name,
+            filename,
+            body: body[data_start..data_end].to_vec(),
+        });
+        pos = data_start + next_rel;
+    }
+    parts
+}
+
+struct MockBotState {
+    get_me_error: Option<(u16, Value)>,
+    updates: Vec<Value>,
+    fail_get_updates: VecDeque<(u16, Value)>,
+    hang_get_updates: usize,
+    get_updates_calls: usize,
+    files: HashMap<String, (String, Vec<u8>)>,
+    fail_get_file: VecDeque<(u16, Value)>,
+    send_scripted_errors: VecDeque<(u16, Value)>,
+    sent_messages: Vec<Value>,
+    uploads: Vec<RecordedUpload>,
+    reactions: Vec<Value>,
+    chat_actions: Vec<Value>,
+}
+
+impl Default for MockBotState {
+    fn default() -> Self {
+        Self {
+            get_me_error: None,
+            updates: Vec::new(),
+            fail_get_updates: VecDeque::new(),
+            hang_get_updates: 0,
+            get_updates_calls: 0,
+            files: HashMap::new(),
+            fail_get_file: VecDeque::new(),
+            send_scripted_errors: VecDeque::new(),
+            sent_messages: Vec::new(),
+            uploads: Vec::new(),
+            reactions: Vec::new(),
+            chat_actions: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct MockBot {
+    shared: Arc<(Mutex<MockBotState>, Condvar)>,
+}
+
+impl MockBot {
+    fn new(init: MockBotState, stop: Arc<AtomicBool>) -> (Self, String) {
+        let shared = Arc::new((Mutex::new(init), Condvar::new()));
+        let bot = Self {
+            shared: shared.clone(),
+        };
+        let addr = start_mock_bot_api(shared, stop);
+        (bot, addr)
+    }
+
+    fn push_update(&self, update: Value) {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        g.updates.push(update);
+        cv.notify_all();
+    }
+
+    fn wait_until<F>(&self, label: &str, pred: F)
+    where
+        F: Fn(&MockBotState) -> bool,
+    {
+        let (lock, cv) = &*self.shared;
+        let deadline = Instant::now() + TEST_TIMEOUT;
+        let mut g = lock.lock();
+        while !pred(&g) {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !rem.is_zero(),
+                "timed out waiting for mock bot condition: {label}"
+            );
+            let _ = cv.wait_for(&mut g, rem);
+        }
+    }
+
+    fn snapshot(&self) -> parking_lot::MutexGuard<'_, MockBotState> {
+        self.shared.0.lock()
+    }
+}
+
+fn start_mock_bot_api(
+    shared: Arc<(Mutex<MockBotState>, Condvar)>,
+    stop: Arc<AtomicBool>,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+
+    thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let shared = shared.clone();
+                    let stop = stop.clone();
+                    thread::spawn(move || {
+                        handle_http_connection(&mut stream, &shared, &stop);
+                    });
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    format!("http://{addr}")
+}
+
+fn handle_http_connection(
+    stream: &mut std::net::TcpStream,
+    shared: &Arc<(Mutex<MockBotState>, Condvar)>,
+    stop: &AtomicBool,
+) {
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let hdr_end = loop {
+        let Ok(n) = stream.read(&mut tmp) else { return };
+        if n == 0 {
+            return;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = find_bytes(&buf, b"\r\n\r\n") {
+            break pos;
+        }
+    };
+    let headers = String::from_utf8_lossy(&buf[..hdr_end]).into_owned();
+    let content_len = headers
+        .lines()
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse::<usize>().ok())
+                .flatten()
+        })
+        .unwrap_or(0);
+    let content_type = headers
+        .lines()
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.eq_ignore_ascii_case("content-type")
+                .then(|| v.trim().to_owned())
+        })
+        .unwrap_or_default();
+
+    while buf.len() < hdr_end + 4 + content_len {
+        let Ok(n) = stream.read(&mut tmp) else { return };
+        if n == 0 {
+            return;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    }
+
+    let request_line = headers.lines().next().unwrap_or("");
+    let path = request_line.split_whitespace().nth(1).unwrap_or("");
+    let raw_body = &buf[hdr_end + 4..hdr_end + 4 + content_len];
+
+    // GET /file/bot<token>/<file_path>
+    if let Some((_, file_rel)) = path.split_once("/file/bot")
+        && let Some((_, file_path)) = file_rel.split_once('/')
+    {
+        let (lock, _cv) = &**shared;
+        let bytes = {
+            let g = lock.lock();
+            g.files
+                .values()
+                .find(|(p, _)| p == file_path)
+                .map(|(_, b)| b.clone())
+        };
+        if let Some(data) = bytes {
+            let hdr = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                data.len()
+            );
+            let _ = stream.write_all(hdr.as_bytes());
+            let _ = stream.write_all(&data);
+        } else {
+            let body = r#"{"ok":false,"error_code":404,"description":"file not found"}"#;
+            let resp = format!(
+                "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+        return;
+    }
+
+    let method = path.rsplit('/').next().unwrap_or("");
+    let payload: Value = serde_json::from_slice(raw_body).unwrap_or(Value::Null);
+    let (lock, cv) = &**shared;
+
+    if method == "getUpdates" {
+        let mut g = lock.lock();
+        g.get_updates_calls += 1;
+        cv.notify_all();
+        if g.hang_get_updates > 0 {
+            g.hang_get_updates -= 1;
+            drop(g);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
+                let mut guard = lock.lock();
+                let _ = cv.wait_for(&mut guard, Duration::from_millis(25));
+            }
+            return;
+        }
+        if let Some((status, err_body)) = g.fail_get_updates.pop_front() {
+            let body = err_body.to_string();
+            let resp = format!(
+                "HTTP/1.1 {status} Error\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            return;
+        }
+        let offset = payload["offset"].as_i64().unwrap_or(0);
+        let has_updates = |s: &MockBotState| {
+            s.updates
+                .iter()
+                .any(|u| u["update_id"].as_i64().unwrap_or(0) >= offset)
+        };
+        if !has_updates(&g) && !stop.load(Ordering::Relaxed) {
+            let _ = cv.wait_for(&mut g, Duration::from_millis(25));
+        }
+        let batch: Vec<Value> = g
+            .updates
+            .iter()
+            .filter(|u| u["update_id"].as_i64().unwrap_or(0) >= offset)
+            .cloned()
+            .collect();
+        let body = json!({"ok": true, "result": batch}).to_string();
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = stream.write_all(resp.as_bytes());
+        return;
+    }
+
+    let (status, body_val) = {
+        let mut g = lock.lock();
+        let out = match method {
+            "getMe" => {
+                if let Some((s, b)) = g.get_me_error.clone() {
+                    (s, b)
+                } else {
+                    (
+                        200u16,
+                        json!({"ok": true, "result": {"id": 999, "is_bot": true, "username": "grp_bot"}}),
+                    )
+                }
+            }
+            "getFile" => {
+                if let Some((s, b)) = g.fail_get_file.pop_front() {
+                    (s, b)
+                } else {
+                    let fid = payload["file_id"].as_str().unwrap_or("");
+                    if let Some((fpath, bytes)) = g.files.get(fid) {
+                        (
+                            200u16,
+                            json!({
+                                "ok": true,
+                                "result": {
+                                    "file_id": fid,
+                                    "file_unique_id": format!("u-{fid}"),
+                                    "file_size": bytes.len(),
+                                    "file_path": fpath
+                                }
+                            }),
+                        )
+                    } else {
+                        (
+                            400u16,
+                            json!({"ok": false, "error_code": 400, "description": "Bad Request: invalid file_id"}),
+                        )
+                    }
+                }
+            }
+            "sendMessage" => {
+                if let Some((s, b)) = g.send_scripted_errors.pop_front() {
+                    (s, b)
+                } else {
+                    let id = 800 + g.sent_messages.len() as i64;
+                    let mut recorded = payload.clone();
+                    recorded["__assigned_message_id"] = json!(id);
+                    g.sent_messages.push(recorded);
+                    (
+                        200u16,
+                        json!({"ok": true, "result": {"message_id": id, "chat": {"id": payload["chat_id"]}}}),
+                    )
+                }
+            }
+            "sendPhoto" | "sendMediaGroup" | "sendVideo" | "sendAudio" | "sendDocument" => {
+                if let Some((s, b)) = g.send_scripted_errors.pop_front() {
+                    (s, b)
+                } else {
+                    let parts = parse_multipart(&content_type, raw_body);
+                    let mut fields = HashMap::new();
+                    let mut files = Vec::new();
+                    for part in parts {
+                        if let Some(fname) = part.filename {
+                            files.push((part.name, fname, part.body));
+                        } else {
+                            fields.insert(
+                                part.name,
+                                String::from_utf8_lossy(&part.body).into_owned(),
+                            );
+                        }
+                    }
+                    let chat_id = fields
+                        .get("chat_id")
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    let base_id = 900 + g.uploads.len() as i64;
+                    let file_count = files.len().max(1);
+                    g.uploads.push(RecordedUpload {
+                        method: method.to_owned(),
+                        fields,
+                        files,
+                    });
+                    if method == "sendMediaGroup" {
+                        let msgs: Vec<Value> = (0..file_count)
+                            .map(|i| json!({"message_id": base_id + i as i64, "chat": {"id": chat_id}}))
+                            .collect();
+                        (200u16, json!({"ok": true, "result": msgs}))
+                    } else {
+                        (
+                            200u16,
+                            json!({"ok": true, "result": {"message_id": base_id, "chat": {"id": chat_id}}}),
+                        )
+                    }
+                }
+            }
+            "setMessageReaction" => {
+                g.reactions.push(payload);
+                (200u16, json!({"ok": true, "result": true}))
+            }
+            "sendChatAction" => {
+                g.chat_actions.push(payload);
+                (200u16, json!({"ok": true, "result": true}))
+            }
+            _ => (200u16, json!({"ok": true, "result": true})),
+        };
+        cv.notify_all();
+        out
+    };
+
+    let body = body_val.to_string();
+    let resp = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(resp.as_bytes());
+}
+
+#[derive(Clone)]
+struct ResumePlan {
+    target_agent: AgentInfo,
+    unready_polls_remaining: usize,
+    blocked_on_poll: Option<String>,
+    unknown_state_once: bool,
+}
+
+#[derive(Clone)]
+struct PendingPromptScript {
+    result: Result<Value, String>,
+    on_submit: Option<(String, Option<String>)>,
+}
+
+struct FakeWorkerState {
+    conn_id: u64,
+    agents: Vec<AgentInfo>,
+    history: Vec<Value>,
+    transcripts: HashMap<String, Vec<Value>>,
+    finals: HashMap<String, String>,
+    read_agent_input_ready: HashMap<String, bool>,
+    resume_plan: Option<ResumePlan>,
+    resume_calls: Vec<String>,
+    prompts: Vec<Value>,
+    scripted_prompts: VecDeque<PendingPromptScript>,
+    subscriptions: Vec<Topic>,
+    health_reports: Vec<Value>,
+    contributions_published: bool,
+    services_registered: bool,
+    settings_page_sets: usize,
+    agents_list_polls: usize,
+    pending_ui_calls: HashMap<u64, Value>,
+    ui_replies: HashMap<u64, Value>,
+    next_call_id: u64,
+    pending_service_calls: HashMap<u64, ServiceCall>,
+    service_replies: HashMap<u64, Value>,
+    events: VecDeque<Event>,
+}
+
+impl FakeWorkerState {
+    fn new(conn_id: u64) -> Self {
+        Self {
+            conn_id,
+            agents: Vec::new(),
+            history: Vec::new(),
+            transcripts: HashMap::new(),
+            finals: HashMap::new(),
+            read_agent_input_ready: HashMap::new(),
+            resume_plan: None,
+            resume_calls: Vec::new(),
+            prompts: Vec::new(),
+            scripted_prompts: VecDeque::new(),
+            subscriptions: Vec::new(),
+            health_reports: Vec::new(),
+            contributions_published: false,
+            services_registered: false,
+            settings_page_sets: 0,
+            agents_list_polls: 0,
+            pending_ui_calls: HashMap::new(),
+            ui_replies: HashMap::new(),
+            next_call_id: 1,
+            pending_service_calls: HashMap::new(),
+            service_replies: HashMap::new(),
+            events: VecDeque::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct FakeWorker {
+    shared: Arc<(Mutex<FakeWorkerState>, Condvar)>,
+}
+
+impl FakeWorker {
+    fn new() -> Self {
+        let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+        Self {
+            shared: Arc::new((Mutex::new(FakeWorkerState::new(conn_id)), Condvar::new())),
+        }
+    }
+
+    fn client(&self, stop: Arc<AtomicBool>) -> FakeWorkerClient {
+        FakeWorkerClient {
+            shared: self.shared.clone(),
+            stop,
+        }
+    }
+
+    fn wait_until<F>(&self, label: &str, pred: F)
+    where
+        F: Fn(&FakeWorkerState) -> bool,
+    {
+        let (lock, cv) = &*self.shared;
+        let deadline = Instant::now() + TEST_TIMEOUT;
+        let mut g = lock.lock();
+        while !pred(&g) {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !rem.is_zero(),
+                "timed out waiting for fake worker condition: {label}"
+            );
+            let _ = cv.wait_for(&mut g, rem);
+        }
+    }
+
+    fn set_agent_state(&self, agent_id: &str, state: State, question_pending: bool) {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        for agent in &mut g.agents {
+            if agent.id == agent_id {
+                agent.state = state;
+                agent.question_pending = question_pending;
+            }
+        }
+        g.events.push_back(Event::Agents);
+        cv.notify_all();
+    }
+
+    fn move_agent_to_history(&self, agent_id: &str, cwd: &Path) {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        if let Some(pos) = g.agents.iter().position(|a| a.id == agent_id) {
+            let agent = g.agents.remove(pos);
+            let listing = history_listing(&agent.id, &agent.conversation_key, &agent.title, cwd);
+            g.history.push(listing);
+        }
+        g.events.push_back(Event::Agents);
+        g.events.push_back(Event::History);
+        cv.notify_all();
+    }
+
+    fn append_reply(&self, conversation_key: &str, id: &str, text: &str, emit_transcript: bool) {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        g.transcripts
+            .entry(conversation_key.to_owned())
+            .or_default()
+            .push(json!({
+                "id": id,
+                "text": text,
+                "schedule_run": null,
+            }));
+        if emit_transcript {
+            let process_key = g
+                .agents
+                .iter()
+                .find(|a| a.conversation_key == conversation_key)
+                .map(|a| a.process_key.clone())
+                .unwrap_or_else(|| format!("proc-{conversation_key}"));
+            g.events.push_back(Event::Transcript { process_key });
+        }
+        cv.notify_all();
+    }
+
+    fn send_ui_call(&self, call_payload: Value) -> u64 {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        let id = g.next_call_id;
+        g.next_call_id += 1;
+        let mut payload = call_payload;
+        payload["call"] = json!(id);
+        g.pending_ui_calls.insert(id, payload);
+        g.events.push_back(Event::UiCall {
+            call: id,
+            plugin: PLUGIN.to_owned(),
+        });
+        cv.notify_all();
+        id
+    }
+
+    fn call_post_service(&self, args: Value, caller: Caller) -> Value {
+        let id = {
+            let (lock, cv) = &*self.shared;
+            let mut g = lock.lock();
+            let id = g.next_call_id;
+            g.next_call_id += 1;
+            g.pending_service_calls.insert(
+                id,
+                ServiceCall {
+                    call: id,
+                    service: PLUGIN.to_owned(),
+                    method: "post".to_owned(),
+                    args,
+                    caller,
+                    deadline_ms: vendetta_protocol::now_ms() + 30_000,
+                },
+            );
+            g.events.push_back(Event::ServiceCall {
+                call: id,
+                service: PLUGIN.to_owned(),
+            });
+            cv.notify_all();
+            id
+        };
+        self.wait_until("service reply", |g| g.service_replies.contains_key(&id));
+        self.shared.0.lock().service_replies.remove(&id).unwrap()
+    }
+}
+
+struct FakeWorkerClient {
+    shared: Arc<(Mutex<FakeWorkerState>, Condvar)>,
+    stop: Arc<AtomicBool>,
+}
+
+impl WorkerClient for FakeWorkerClient {
+    fn subscribe(&self, topics: &[Topic]) -> Result<()> {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        g.subscriptions = topics.to_vec();
+        cv.notify_all();
+        Ok(())
+    }
+
+    fn next_event(&self, timeout: Duration) -> Result<Option<Event>> {
+        let (lock, cv) = &*self.shared;
+        let mut g = lock.lock();
+        if let Some(ev) = g.events.pop_front() {
+            return Ok(Some(ev));
+        }
+        if self.stop.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let _ = cv.wait_for(&mut g, timeout);
+        Ok(g.events.pop_front())
+    }
+
+    fn drain_events(&self) -> Result<Vec<Event>> {
+        let (lock, _cv) = &*self.shared;
+        let mut g = lock.lock();
+        Ok(g.events.drain(..).collect())
+    }
+
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        self.call_timeout(method, params, Duration::from_secs(30))
+    }
+
+    fn closed(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+
+    fn call_timeout(&self, method: &str, params: Value, _timeout: Duration) -> Result<Value> {
+        let (lock, cv) = &*self.shared;
+        match method {
+            "report_health" => {
+                let mut g = lock.lock();
+                g.health_reports.push(params);
+                cv.notify_all();
+                Ok(json!({}))
+            }
+            "set_services" => {
+                let conn_id = lock.lock().conn_id;
+                let decls: Vec<ServiceDeclaration> =
+                    serde_json::from_value(params["services"].clone())?;
+                vendetta_plugins::services::set(conn_id, PLUGIN, &decls)?;
+                let mut g = lock.lock();
+                g.services_registered = true;
+                cv.notify_all();
+                Ok(json!({}))
+            }
+            "ui_set_contributions" => {
+                let conn_id = lock.lock().conn_id;
+                let changed = vendetta_plugins::ui::set_contributions(
+                    conn_id,
+                    PLUGIN,
+                    &params["contributions"],
+                    &params["on_demand"],
+                    &params["fresh"],
+                )?;
+                let mut g = lock.lock();
+                g.contributions_published = true;
+                cv.notify_all();
+                Ok(json!({ "changed": changed }))
+            }
+            "ui_set_page" => {
+                let conn_id = lock.lock().conn_id;
+                let changed = vendetta_plugins::ui::set_page(conn_id, PLUGIN, &params)?;
+                if params["page"] == "settings" {
+                    lock.lock().settings_page_sets += 1;
+                }
+                cv.notify_all();
+                Ok(json!({ "changed": changed }))
+            }
+            "ui_remove_page" => {
+                let conn_id = lock.lock().conn_id;
+                let page = params["page"].as_str().unwrap_or("");
+                let removed = vendetta_plugins::ui::remove_page(conn_id, PLUGIN, page);
+                cv.notify_all();
+                Ok(json!({ "removed": removed }))
+            }
+            "ui_take" => {
+                let id = params["call"].as_u64().unwrap_or(0);
+                let mut g = lock.lock();
+                g.pending_ui_calls
+                    .remove(&id)
+                    .context("missing pending ui call")
+            }
+            "ui_reply" => {
+                let id = params["call"].as_u64().unwrap_or(0);
+                let mut g = lock.lock();
+                g.ui_replies.insert(id, params);
+                cv.notify_all();
+                Ok(json!({}))
+            }
+            "service_take" => {
+                let id = params["call"].as_u64().unwrap_or(0);
+                let mut g = lock.lock();
+                let call = g
+                    .pending_service_calls
+                    .remove(&id)
+                    .context("missing pending service call")?;
+                Ok(serde_json::to_value(call)?)
+            }
+            "service_reply" => {
+                let id = params["call"].as_u64().unwrap_or(0);
+                let mut g = lock.lock();
+                g.service_replies.insert(id, params);
+                cv.notify_all();
+                Ok(json!({}))
+            }
+            "list_agents" => {
+                let mut g = lock.lock();
+                g.agents_list_polls += 1;
+                cv.notify_all();
+                Ok(json!({ "agents": g.agents }))
+            }
+            "list_history" => {
+                let g = lock.lock();
+                let key_filter = params.get("conversation_key").and_then(Value::as_str);
+                let entries: Vec<Value> = if let Some(filter) = key_filter {
+                    g.history
+                        .iter()
+                        .filter(|e| e["conversation_key"].as_str() == Some(filter))
+                        .cloned()
+                        .collect()
+                } else {
+                    g.history.clone()
+                };
+                Ok(json!({ "entries": entries }))
+            }
+            "resume_agent" => {
+                let mut g = lock.lock();
+                let id = params["id"].as_str().unwrap_or("").to_owned();
+                g.resume_calls.push(id.clone());
+                if let Some(plan) = g.resume_plan.clone() {
+                    let key = plan.target_agent.conversation_key.clone();
+                    let ready = plan.unready_polls_remaining == 0;
+                    g.read_agent_input_ready
+                        .insert(plan.target_agent.id.clone(), ready);
+                    g.agents.retain(|a| a.conversation_key != key);
+                    g.agents.push(plan.target_agent);
+                    g.history
+                        .retain(|h| h["conversation_key"].as_str() != Some(&key));
+                    g.events.push_back(Event::Agents);
+                    cv.notify_all();
+                    Ok(json!({
+                        "target": "",
+                        "server_key": "test",
+                        "next": "",
+                    }))
+                } else {
+                    bail!("no resume plan configured for {id}");
+                }
+            }
+            "read_agent" => {
+                let mut g = lock.lock();
+                let id = params["id"].as_str().unwrap_or("");
+                let mut blocked_now: Option<String> = None;
+                let mut became_ready = false;
+                if let Some(plan) = g.resume_plan.as_mut()
+                    && plan.target_agent.id == id
+                {
+                    if let Some(reason) = plan.blocked_on_poll.take() {
+                        blocked_now = Some(reason);
+                    } else if plan.unready_polls_remaining > 0 {
+                        plan.unready_polls_remaining -= 1;
+                        if plan.unready_polls_remaining == 0 {
+                            became_ready = true;
+                        }
+                    }
+                }
+                if let Some(reason) = blocked_now {
+                    match reason.as_str() {
+                        "working" => {
+                            if let Some(a) = g.agents.iter_mut().find(|a| a.id == id) {
+                                a.state = State::Running;
+                            }
+                            return Ok(json!({
+                                "id": id,
+                                "untrusted": true,
+                                "input_ready": false,
+                                "input_blocked_reason": "working"
+                            }));
+                        }
+                        "approval" => {
+                            if let Some(a) = g.agents.iter_mut().find(|a| a.id == id) {
+                                a.state = State::Approval;
+                            }
+                            return Ok(json!({
+                                "id": id,
+                                "untrusted": true,
+                                "input_ready": false,
+                                "input_blocked_reason": "approval"
+                            }));
+                        }
+                        "question_pending" => {
+                            if let Some(a) = g.agents.iter_mut().find(|a| a.id == id) {
+                                a.question_pending = true;
+                            }
+                            return Ok(json!({
+                                "id": id,
+                                "untrusted": true,
+                                "input_ready": false,
+                                "input_blocked_reason": "question_pending"
+                            }));
+                        }
+                        _ => {}
+                    }
+                }
+                if became_ready {
+                    g.read_agent_input_ready.insert(id.to_owned(), true);
+                }
+                let ready = g.read_agent_input_ready.get(id).copied().unwrap_or(true);
+                Ok(json!({
+                    "id": id,
+                    "untrusted": true,
+                    "input_ready": ready,
+                    "input_blocked_reason": null,
+                }))
+            }
+            "read_agent_messages" => {
+                let g = lock.lock();
+                let id = params["id"].as_str().unwrap_or("");
+                let key = g
+                    .agents
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| a.conversation_key.clone())
+                    .or_else(|| {
+                        g.history
+                            .iter()
+                            .find(|h| h["id"].as_str() == Some(id))
+                            .and_then(|h| h["conversation_key"].as_str().map(str::to_owned))
+                    })
+                    .unwrap_or_default();
+                let list = g.transcripts.get(&key).map(Vec::as_slice).unwrap_or(&[]);
+                let cursor: usize = params["cursor"]
+                    .as_str()
+                    .and_then(|c| c.parse().ok())
+                    .unwrap_or(list.len());
+                let slice = if params["cursor"].is_null() || cursor > list.len() {
+                    &[]
+                } else {
+                    &list[cursor..]
+                };
+                Ok(json!({
+                    "id": id,
+                    "supported": true,
+                    "messages": slice,
+                    "cursor": list.len().to_string(),
+                    "reset": false,
+                    "has_more": false,
+                    "untrusted": false,
+                    "local_root": null,
+                }))
+            }
+            "read_final" => {
+                let g = lock.lock();
+                let ref_str = params["reference"].as_str().unwrap_or("");
+                let text = g.finals.get(ref_str).cloned().unwrap_or_default();
+                Ok(json!({ "text": text }))
+            }
+            "plugin_prompt" => {
+                let mut g = lock.lock();
+                g.prompts.push(params.clone());
+                let id = params["id"].as_str().unwrap_or("").to_owned();
+                if let Some(plan) = g.resume_plan.as_mut()
+                    && plan.target_agent.id == id
+                    && plan.unknown_state_once
+                {
+                    plan.unknown_state_once = false;
+                    cv.notify_all();
+                    return Ok(json!({
+                        "id": id,
+                        "submitted": false,
+                        "reason": "unknown_state",
+                        "message": "unknown_state",
+                    }));
+                }
+                if let Some(script) = g.scripted_prompts.pop_front() {
+                    if let Ok(ref val) = script.result
+                        && val["submitted"].as_bool() == Some(true)
+                        && let Some((new_state, opt_reply)) = script.on_submit
+                    {
+                        let state_enum: State =
+                            serde_json::from_value(json!(new_state)).unwrap_or(State::Running);
+                        let key = g.agents.iter_mut().find(|a| a.id == id).map(|a| {
+                            a.state = state_enum;
+                            a.conversation_key.clone()
+                        });
+                        if let (Some(key), Some(reply)) = (key, opt_reply) {
+                            let msg_id = format!("auto-{}", g.prompts.len());
+                            g.transcripts.entry(key.clone()).or_default().push(json!({
+                                "id": msg_id,
+                                "text": reply,
+                                "schedule_run": null,
+                            }));
+                        }
+                    }
+                    cv.notify_all();
+                    return script.result.map_err(|msg| anyhow!("{msg}"));
+                }
+                let live_state = g
+                    .agents
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| (a.state, a.question_pending));
+                let out = match live_state {
+                    Some((State::Input, false)) => Ok(json!({ "id": id, "submitted": true })),
+                    Some((State::Approval, _)) => Ok(json!({
+                        "id": id,
+                        "submitted": false,
+                        "reason": "approval",
+                        "message": "Agent is waiting for approval.",
+                    })),
+                    Some((_, true)) => Ok(json!({
+                        "id": id,
+                        "submitted": false,
+                        "reason": "question_pending",
+                        "message": "Agent is waiting for an answer.",
+                    })),
+                    Some((State::Running, false)) => Ok(json!({
+                        "id": id,
+                        "submitted": false,
+                        "reason": "busy",
+                        "message": "Agent is busy.",
+                    })),
+                    _ => Ok(json!({
+                        "id": id,
+                        "submitted": false,
+                        "reason": "gone",
+                        "message": "Agent exited.",
+                    })),
+                };
+                cv.notify_all();
+                out
+            }
+            other => bail!("unexpected RPC in FakeWorker: {other}"),
+        }
+    }
+}
+
+struct TestHarness {
+    _ui_guard: parking_lot::MutexGuard<'static, ()>,
+    _tmp: tempfile::TempDir,
+    state_dir: PathBuf,
+    worker: FakeWorker,
+    bot: MockBot,
+    bot_stop: Arc<AtomicBool>,
+    api_base: String,
+    settings: Settings,
+    config: PollConfig,
+    stop: Option<Arc<AtomicBool>>,
+    handle: Option<thread::JoinHandle<Result<()>>>,
+}
+
+impl TestHarness {
+    fn start(worker: FakeWorker, bot_init: MockBotState, settings_val: Value) -> Self {
+        Self::start_with(
+            worker,
+            bot_init,
+            settings_val,
+            fast_poll_config(),
+            Duration::from_secs(5),
+        )
+    }
+
+    fn start_with(
+        worker: FakeWorker,
+        bot_init: MockBotState,
+        settings_val: Value,
+        config: PollConfig,
+        bot_timeout: Duration,
+    ) -> Self {
+        let ui_guard = TEST_UI_LOCK.lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let state_dir = tmp.path().join("state");
+        Self::spawn_in(
+            ui_guard,
+            tmp,
+            state_dir,
+            worker,
+            bot_init,
+            settings_val,
+            config,
+            bot_timeout,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_in(
+        ui_guard: parking_lot::MutexGuard<'static, ()>,
+        tmp: tempfile::TempDir,
+        state_dir: PathBuf,
+        worker: FakeWorker,
+        bot_init: MockBotState,
+        settings_val: Value,
+        config: PollConfig,
+        bot_timeout: Duration,
+    ) -> Self {
+        let settings: Settings = serde_json::from_value(settings_val).unwrap();
+        let bot_stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (bot, api_base) = MockBot::new(bot_init, bot_stop.clone());
+        let handle = Self::launch_loop(
+            &state_dir,
+            &worker,
+            &api_base,
+            &settings,
+            &config,
+            bot_timeout,
+            stop.clone(),
+        );
+        Self {
+            _ui_guard: ui_guard,
+            _tmp: tmp,
+            state_dir,
+            worker,
+            bot,
+            bot_stop,
+            api_base,
+            settings,
+            config,
+            stop: Some(stop),
+            handle: Some(handle),
+        }
+    }
+
+    fn launch_loop(
+        state_dir: &Path,
+        worker: &FakeWorker,
+        api_base: &str,
+        settings: &Settings,
+        config: &PollConfig,
+        bot_timeout: Duration,
+        stop: Arc<AtomicBool>,
+    ) -> thread::JoinHandle<Result<()>> {
+        let token = format!("999:{}", "x".repeat(35));
+        let mut client = BotClient::for_test(&token, api_base, stop.clone()).unwrap();
+        client.set_request_timeout(bot_timeout);
+        let identity = client.get_me().unwrap();
+        let store = StateStore::open_in(state_dir.to_path_buf()).unwrap();
+        let feed = worker.client(stop.clone());
+        let actions = worker.client(stop.clone());
+        let settings = settings.clone();
+        let config = config.clone();
+        thread::spawn(move || {
+            run_loop(
+                settings, store, client, identity, feed, actions, stop, config,
+            )
+        })
+    }
+
+    fn restart(&mut self) {
+        self.stop_loop();
+        let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+        vendetta_plugins::ui::forget(self.worker.shared.0.lock().conn_id);
+        vendetta_plugins::services::forget(self.worker.shared.0.lock().conn_id);
+        {
+            let mut g = self.worker.shared.0.lock();
+            g.conn_id = conn_id;
+            g.services_registered = false;
+            g.contributions_published = false;
+            g.events.clear();
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let handle = Self::launch_loop(
+            &self.state_dir,
+            &self.worker,
+            &self.api_base,
+            &self.settings,
+            &self.config,
+            Duration::from_secs(5),
+            stop.clone(),
+        );
+        self.stop = Some(stop);
+        self.handle = Some(handle);
+        self.wait_ready();
+    }
+
+    fn wait_ready(&self) {
+        self.worker.wait_until("startup ready", |w| {
+            w.contributions_published && w.services_registered
+        });
+    }
+
+    fn stop_loop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop.store(true, Ordering::Release);
+            let (_, wcv) = &*self.worker.shared;
+            wcv.notify_all();
+            let (_, bcv) = &*self.bot.shared;
+            bcv.notify_all();
+        }
+        if let Some(h) = self.handle.take() {
+            let res = h.join();
+            if !thread::panicking() {
+                res.unwrap().unwrap();
+            }
+        }
+    }
+}
+
+impl Drop for TestHarness {
+    fn drop(&mut self) {
+        self.stop_loop();
+        self.bot_stop.store(true, Ordering::Release);
+        let (_, bcv) = &*self.bot.shared;
+        bcv.notify_all();
+        let conn_id = self.worker.shared.0.lock().conn_id;
+        vendetta_plugins::ui::forget(conn_id);
+        vendetta_plugins::services::forget(conn_id);
+    }
+}
+
+#[test]
+fn e2e_startup_validation_rejects_bad_config_and_failed_get_me() {
+    let invalid_settings: Settings = serde_json::from_value(json!({
+        "token": {"env": "TG_TEST_TOKEN"},
+        "allowed_user_ids": [0],
+        "groups": [{"chat_id": -1001, "title": "api"}]
+    }))
+    .unwrap();
+    let err = validate(&invalid_settings).unwrap_err();
+    assert!(err.to_string().contains("allowed_user_ids"));
+
+    let bad_toml = "[plugins.telegram-group]\nenabled = true\ntoken = { env = \"T\" }\nallowed_user_ids = [1]\ngroups = [{ chat_id = 123, title = \"a\" }]\n";
+    let parsed = parse_plugin_table::<Settings>(bad_toml, PLUGIN).unwrap();
+    let err = validate(&parsed.settings.unwrap()).unwrap_err();
+    assert!(err.to_string().contains("negative"));
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_bot, api_base) = MockBot::new(
+        MockBotState {
+            get_me_error: Some((
+                401,
+                json!({"ok": false, "error_code": 401, "description": "Unauthorized"}),
+            )),
+            ..Default::default()
+        },
+        stop.clone(),
+    );
+    let client =
+        BotClient::for_test(&format!("999:{}", "x".repeat(35)), &api_base, stop.clone()).unwrap();
+    let me_err = client.get_me().unwrap_err();
+    assert!(me_err.to_string().contains("401") || me_err.to_string().contains("Unauthorized"));
+    stop.store(true, Ordering::Release);
+}
+
+#[test]
+fn e2e_settings_page_accepted_by_worker_and_ui_binding_lifecycle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+        w.agents.push(live_agent(
+            "ag-2",
+            "conv-2",
+            "frontend-web",
+            "input",
+            tmp.path(),
+        ));
+    }
+    let harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }),
+    );
+    harness.wait_ready();
+
+    // Real worker UI validation accepted contributions & `settings` page.
+    let page = vendetta_plugins::ui::read_page(PLUGIN, "settings", None).unwrap();
+    let page_json = serde_json::to_value(page).unwrap();
+    let rendered = page_json.to_string();
+    assert!(rendered.contains("@grp_bot"));
+    assert!(rendered.contains("backend-api"));
+
+    // Inject owner UI call to add a second binding via UI (`share_chat`), then remove it.
+    let call_id = harness.worker.send_ui_call(json!({
+        "page": "settings",
+        "node": "share",
+        "action": "share_chat",
+        "args": {"conversation_key": "conv-2"},
+        "context": {"fields": {"chat_id": "-1002", "allowed_user_ids": "77", "label": "tg-ui"}},
+        "caller": {"owner": true}
+    }));
+    harness
+        .worker
+        .wait_until("ui add reply and settings refresh", |w| {
+            w.ui_replies.contains_key(&call_id) && w.settings_page_sets >= 2
+        });
+    let reply = harness.worker.shared.0.lock().ui_replies[&call_id].clone();
+    assert!(reply.get("error").is_none(), "unexpected ui error: {reply}");
+
+    let store = StateStore::open_in(harness.state_dir.clone()).unwrap();
+    assert_eq!(store.data.ui_bindings.len(), 1);
+    assert_eq!(store.data.ui_bindings[0].chat_id, -1002);
+    assert_eq!(store.data.ui_bindings[0].allowed_user_ids, vec![77]);
+
+    let updated_page =
+        serde_json::to_value(vendetta_plugins::ui::read_page(PLUGIN, "settings", None).unwrap())
+            .unwrap();
+    assert!(updated_page.to_string().contains("frontend-web"));
+}
+
+#[test]
+fn e2e_forum_topic_mentions_status_help_and_filtering() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+    }
+    let harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{
+                "chat_id": -1001,
+                "title": "^backend-api$",
+                "label": "custom-lbl",
+                "allowed_user_ids": [99]
+            }]
+        }),
+    );
+    harness.wait_ready();
+
+    // 1) Unlisted user (id 123), another bot, and plain unaddressed message must all be ignored.
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 1,
+            "from": {"id": 123, "is_bot": false, "username": "stranger"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "date": 1700000001,
+            "text": "@grp_bot steal keys",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 2,
+            "from": {"id": 99, "is_bot": true, "username": "other_bot"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "date": 1700000002,
+            "text": "@grp_bot from bot",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness.bot.push_update(json!({
+        "update_id": 3,
+        "message": {
+            "message_id": 3,
+            "from": {"id": 99, "is_bot": false, "username": "pergroup_alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "date": 1700000003,
+            "text": "just chatting with team"
+        }
+    }));
+    // 2) /status and /help + valid mention from per-group allowed_user_id 99 in topic 77.
+    harness.bot.push_update(json!({
+        "update_id": 4,
+        "message": {
+            "message_id": 10,
+            "from": {"id": 99, "is_bot": false, "username": "pergroup_alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "date": 1700000004,
+            "text": "/status@grp_bot",
+            "entities": [{"type": "bot_command", "offset": 0, "length": 15}]
+        }
+    }));
+    harness.bot.push_update(json!({
+        "update_id": 5,
+        "message": {
+            "message_id": 11,
+            "from": {"id": 99, "is_bot": false, "username": "pergroup_alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "date": 1700000005,
+            "text": "/help@grp_bot",
+            "entities": [{"type": "bot_command", "offset": 0, "length": 13}]
+        }
+    }));
+    harness.bot.push_update(json!({
+        "update_id": 6,
+        "message": {
+            "message_id": 12,
+            "from": {"id": 99, "is_bot": false, "username": "pergroup_alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 77,
+            "date": 1700000006,
+            "text": "@grp_bot check **Topic** status",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+
+    harness
+        .worker
+        .wait_until("prompt submitted", |w| w.prompts.len() == 1);
+    {
+        let w = harness.worker.shared.0.lock();
+        assert_eq!(w.prompts[0]["label"], "custom-lbl");
+        assert_eq!(
+            w.prompts[0]["text"],
+            "[Telegram @pergroup_alice]: check **Topic** status"
+        );
+    }
+
+    // Typing action + reply posted in the same forum topic as a reply to message 12.
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness
+        .bot
+        .wait_until("typing chat action", |b| !b.chat_actions.is_empty());
+
+    harness
+        .worker
+        .append_reply("conv-1", "m-topic", "**All good** in topic 🚀", true);
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+
+    harness
+        .bot
+        .wait_until("3 sent messages (/status, /help, reply)", |b| {
+            b.sent_messages.len() >= 3
+        });
+    let b = harness.bot.snapshot();
+    assert!(b.sent_messages.iter().any(|m| {
+        m["message_thread_id"] == 77
+            && m["reply_to_message_id"] == 10
+            && m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("backend-api") && t.contains("ready"))
+    }));
+    assert!(b.sent_messages.iter().any(|m| {
+        m["message_thread_id"] == 77
+            && m["reply_to_message_id"] == 11
+            && m["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("/status") && t.contains("@grp_bot"))
+    }));
+    let reply = b
+        .sent_messages
+        .iter()
+        .find(|m| m["reply_to_message_id"] == 12)
+        .expect("missing topic reply");
+    assert_eq!(reply["message_thread_id"], 77);
+    assert_eq!(reply["text"], "All good in topic 🚀");
+    assert!(reply.get("entities").is_some());
+    assert!(
+        b.chat_actions.iter().any(|a| a["chat_id"] == -1001
+            && a["message_thread_id"] == 77
+            && a["action"] == "typing")
+    );
+    assert!(
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 12 && r["reaction"][0]["emoji"] == "👍")
+    );
+}
+
+#[test]
+fn e2e_reply_to_bot_without_mention_via_from_id_and_tracker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+    }
+    let harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }),
+    );
+    harness.wait_ready();
+
+    // Turn 1: reply-to-bot identified by reply_to_message.from.id == bot.id (no @mention).
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 21,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000010,
+            "text": "follow up without mention",
+            "reply_to_message": {
+                "message_id": 500,
+                "from": {"id": 999, "is_bot": true, "username": "grp_bot"},
+                "chat": {"id": -1001, "type": "supergroup"},
+                "date": 1700000000,
+                "text": "earlier bot note"
+            }
+        }
+    }));
+    harness
+        .worker
+        .wait_until("turn 1 prompt", |w| w.prompts.len() == 1);
+    harness
+        .worker
+        .append_reply("conv-1", "m1", "reply tracked for future", true);
+    harness
+        .bot
+        .wait_until("turn 1 bot reply sent", |b| b.sent_messages.len() == 1);
+    let tracked_msg_id = harness.bot.snapshot().sent_messages[0]["__assigned_message_id"]
+        .as_i64()
+        .unwrap();
+
+    // Turn 2: reply to tracked_msg_id WITHOUT `from` field and WITHOUT @mention -> caught via BotMessageTracker!
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 22,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000020,
+            "text": "tracker follow up",
+            "reply_to_message": {
+                "message_id": tracked_msg_id,
+                "chat": {"id": -1001, "type": "supergroup"},
+                "date": 1700000015,
+                "text": "reply tracked for future"
+            }
+        }
+    }));
+    harness
+        .worker
+        .wait_until("turn 2 prompt", |w| w.prompts.len() == 2);
+    let p2 = harness.worker.shared.0.lock().prompts[1]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        p2.starts_with("[Telegram @alice]: tracker follow up"),
+        "p2={p2}"
+    );
+    assert!(
+        p2.contains("[Replying to]: reply tracked for future"),
+        "p2={p2}"
+    );
+}
+
+#[test]
+fn e2e_inbound_and_outbound_media_and_missing_or_sandboxed_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let img_a = tmp.path().join("pic_a.png");
+    let img_b = tmp.path().join("pic_b.png");
+    let vid = tmp.path().join("clip.mp4");
+    let aud = tmp.path().join("song.mp3");
+    let doc = tmp.path().join("report.pdf");
+    std::fs::write(&img_a, tiny_png_bytes()).unwrap();
+    std::fs::write(&img_b, tiny_png_bytes()).unwrap();
+    std::fs::write(&vid, b"MP4DATA").unwrap();
+    std::fs::write(&aud, b"MP3DATA").unwrap();
+    std::fs::write(&doc, b"%PDF-1.4 sample").unwrap();
+
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        let mut ag1 = live_agent("ag-1", "conv-1", "backend-api", "input", tmp.path());
+        ag1.sandbox = None;
+        let mut ag_sand = live_agent("ag-sand", "conv-sand", "sandboxed-bot", "input", tmp.path());
+        ag_sand.sandbox = Some(
+            serde_json::from_value(json!({
+                "name": "sbx-1",
+                "state": "running",
+                "pid": 1,
+                "pane": "%1",
+                "window": "@1",
+                "session": "$1",
+                "host_pane": null
+            }))
+            .unwrap(),
+        );
+        w.agents.push(ag1);
+        w.agents.push(ag_sand);
+    }
+
+    let mut files_map = HashMap::new();
+    files_map.insert(
+        "f-photo".to_owned(),
+        ("photos/single.png".to_owned(), tiny_png_bytes()),
+    );
+    files_map.insert(
+        "f-alb-1".to_owned(),
+        ("photos/alb1.png".to_owned(), tiny_png_bytes()),
+    );
+    files_map.insert(
+        "f-alb-2".to_owned(),
+        ("photos/alb2.png".to_owned(), tiny_png_bytes()),
+    );
+    files_map.insert(
+        "f-pdf".to_owned(),
+        ("docs/spec.pdf".to_owned(), b"%PDF-in".to_vec()),
+    );
+    files_map.insert(
+        "f-voice".to_owned(),
+        ("voice/msg.ogg".to_owned(), b"OggS".to_vec()),
+    );
+
+    let harness = TestHarness::start(
+        worker,
+        MockBotState {
+            files: files_map,
+            ..Default::default()
+        },
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [
+                {"chat_id": -1001, "title": "^backend-api$"},
+                {"chat_id": -1002, "title": "^sandboxed-bot$"}
+            ]
+        }),
+    );
+    harness.wait_ready();
+
+    // Inbound 1: photo, Inbound 2: 2-photo album, Inbound 3: PDF, Inbound 4: voice note.
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 30,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000001,
+            "caption": "@grp_bot inspect single",
+            "caption_entities": [{"type": "mention", "offset": 0, "length": 8}],
+            "photo": [{"file_id": "f-photo", "file_unique_id": "u-f-photo", "width": 4, "height": 4, "file_size": 100}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("single photo prompt", |w| w.prompts.len() == 1);
+    harness
+        .worker
+        .append_reply("conv-1", "in-ack-1", "got single photo", true);
+    harness.bot.wait_until("photo ack", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "got single photo")
+    });
+
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 31,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "media_group_id": "alb-99",
+            "date": 1700000002,
+            "caption": "@grp_bot check album",
+            "caption_entities": [{"type": "mention", "offset": 0, "length": 8}],
+            "photo": [{"file_id": "f-alb-1", "file_unique_id": "u-f-alb-1", "width": 4, "height": 4, "file_size": 100}]
+        }
+    }));
+    harness.bot.push_update(json!({
+        "update_id": 3,
+        "message": {
+            "message_id": 32,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "media_group_id": "alb-99",
+            "date": 1700000003,
+            "photo": [{"file_id": "f-alb-2", "file_unique_id": "u-f-alb-2", "width": 4, "height": 4, "file_size": 100}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("album prompt", |w| w.prompts.len() == 2);
+    harness
+        .worker
+        .append_reply("conv-1", "in-ack-2", "got album", true);
+    harness.bot.wait_until("album ack", |b| {
+        b.sent_messages.iter().any(|m| m["text"] == "got album")
+    });
+
+    harness.bot.push_update(json!({
+        "update_id": 4,
+        "message": {
+            "message_id": 33,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000004,
+            "caption": "@grp_bot read pdf",
+            "caption_entities": [{"type": "mention", "offset": 0, "length": 8}],
+            "document": {"file_id": "f-pdf", "file_unique_id": "u-f-pdf", "file_name": "spec.pdf", "mime_type": "application/pdf", "file_size": 7}
+        }
+    }));
+    harness
+        .worker
+        .wait_until("pdf prompt", |w| w.prompts.len() == 3);
+    harness
+        .worker
+        .append_reply("conv-1", "in-ack-3", "got pdf", true);
+    harness.bot.wait_until("pdf ack", |b| {
+        b.sent_messages.iter().any(|m| m["text"] == "got pdf")
+    });
+
+    harness.bot.push_update(json!({
+        "update_id": 5,
+        "message": {
+            "message_id": 34,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000005,
+            "caption": "@grp_bot listen",
+            "caption_entities": [{"type": "mention", "offset": 0, "length": 8}],
+            "voice": {"file_id": "f-voice", "file_unique_id": "u-f-voice", "duration": 3, "mime_type": "audio/ogg", "file_size": 4}
+        }
+    }));
+    harness
+        .worker
+        .wait_until("voice prompt", |w| w.prompts.len() == 4);
+
+    // Check private permissions and saved inbound file paths in prompts.
+    {
+        let w = harness.worker.shared.0.lock();
+        let p0 = w.prompts[0]["text"].as_str().unwrap();
+        let p1 = w.prompts[1]["text"].as_str().unwrap();
+        let p2 = w.prompts[2]["text"].as_str().unwrap();
+        let p3 = w.prompts[3]["text"].as_str().unwrap();
+        let media_root = vendetta_protocol::media_folder(&harness.state_dir.join("state.json"));
+        let root_mode = std::fs::metadata(&media_root).unwrap().permissions().mode() & 0o777;
+        assert_eq!(root_mode, 0o700);
+        let root_str = media_root.display().to_string();
+        for entry in std::fs::read_dir(&media_root).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_file() {
+                assert_eq!(
+                    entry.metadata().unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+        }
+        assert!(
+            p0.contains(&root_str) && p0.contains("inspect single"),
+            "p0={p0}"
+        );
+        assert_eq!(
+            p1.matches(&root_str).count(),
+            2,
+            "album needs 2 files: {p1}"
+        );
+        assert!(p2.contains("spec.pdf") && p2.contains(&root_str), "p2={p2}");
+        assert!(p3.contains(&root_str) && p3.contains("listen"), "p3={p3}");
+    }
+
+    // Outbound: single image -> sendPhoto; 2 images -> sendMediaGroup; video/audio/doc + missing file note.
+    harness.worker.append_reply(
+        "conv-1",
+        "out-1",
+        &format!("Single chart: ![one]({})", img_a.display()),
+        true,
+    );
+    harness.bot.wait_until("sendPhoto", |b| {
+        b.uploads.iter().any(|u| u.method == "sendPhoto")
+    });
+    {
+        let b = harness.bot.snapshot();
+        let photo_up = b.uploads.iter().find(|u| u.method == "sendPhoto").unwrap();
+        assert_eq!(photo_up.reply_to_message_id(), Some(34));
+        assert!(!photo_up.files.is_empty());
+        let _ = photo_up.caption();
+    }
+
+    // Next turn for album + video + audio + doc + missing file.
+    harness.bot.push_update(json!({
+        "update_id": 6,
+        "message": {
+            "message_id": 35,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000006,
+            "text": "@grp_bot export everything",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("export prompt", |w| w.prompts.len() == 5);
+    let reply_all = format!(
+        "Outputs:\n![a]({})\n![b]({})\n[clip]({})\n[song]({})\n[report]({})\n[gone]({})\n",
+        img_a.display(),
+        img_b.display(),
+        vid.display(),
+        aud.display(),
+        doc.display(),
+        tmp.path().join("missing.pdf").display()
+    );
+    harness
+        .worker
+        .append_reply("conv-1", "out-all", &reply_all, true);
+
+    harness
+        .bot
+        .wait_until("all outbound uploads + missing note", |b| {
+            b.uploads.iter().any(|u| u.method == "sendMediaGroup")
+                && b.uploads.iter().any(|u| u.method == "sendVideo")
+                && b.uploads.iter().any(|u| u.method == "sendAudio")
+                && b.uploads.iter().any(|u| u.method == "sendDocument")
+                && b.sent_messages.iter().any(|m| {
+                    m["text"]
+                        .as_str()
+                        .is_some_and(|t| t.contains("missing.pdf"))
+                })
+        });
+
+    // Sandboxed agent cannot send host paths and reports refusal note.
+    harness.bot.push_update(json!({
+        "update_id": 7,
+        "message": {
+            "message_id": 36,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1002, "type": "supergroup"},
+            "date": 1700000007,
+            "text": "@grp_bot leak host file",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("sandbox prompt", |w| w.prompts.len() == 6);
+    harness.worker.append_reply(
+        "conv-sand",
+        "out-sand",
+        &format!("File: [secret]({})", doc.display()),
+        true,
+    );
+    harness.bot.wait_until("sandbox refusal note", |b| {
+        b.sent_messages.iter().any(|m| {
+            m["chat_id"] == -1002
+                && m["text"]
+                    .as_str()
+                    .is_some_and(|t| t.contains("sandbox") || t.contains("refused"))
+        })
+    });
+}
+
+#[test]
+fn e2e_auto_resume_waits_with_typing_and_state_refusals() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.history.push(history_listing(
+            "hist-1",
+            "conv-hist",
+            "resumable-agent",
+            tmp.path(),
+        ));
+        w.agents.push(live_agent(
+            "ag-busy",
+            "conv-busy",
+            "busy-agent",
+            "running",
+            tmp.path(),
+        ));
+        w.agents.push(live_agent(
+            "ag-amb1",
+            "conv-a1",
+            "dup-agent",
+            "input",
+            tmp.path(),
+        ));
+        w.agents.push(live_agent(
+            "ag-amb2",
+            "conv-a2",
+            "dup-agent",
+            "input",
+            tmp.path(),
+        ));
+        w.resume_plan = Some(ResumePlan {
+            target_agent: live_agent(
+                "ag-resumed",
+                "conv-hist",
+                "resumable-agent",
+                "input",
+                tmp.path(),
+            ),
+            unready_polls_remaining: 2,
+            blocked_on_poll: None,
+            unknown_state_once: true,
+        });
+    }
+
+    let harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [
+                {"chat_id": -1001, "title": "^resumable-agent$", "auto_resume": true},
+                {"chat_id": -1002, "title": "^busy-agent$"},
+                {"chat_id": -1003, "title": "^dup-agent$"}
+            ]
+        }),
+    );
+    harness.wait_ready();
+
+    // 1) Exited resumable agent: read_agent returns input_ready:false twice, then plugin_prompt
+    // hits one clean `unknown_state`, waits with typing, and submits + delivers reply.
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 40,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000001,
+            "text": "@grp_bot wake up and answer",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("resumed prompt delivered", |w| !w.prompts.is_empty());
+    harness
+        .worker
+        .append_reply("conv-hist", "r-1", "Back online!", true);
+    harness.bot.wait_until("resumed reply sent", |b| {
+        b.sent_messages.iter().any(|m| m["text"] == "Back online!")
+    });
+    assert_eq!(harness.worker.shared.0.lock().resume_calls, vec!["hist-1"]);
+    assert!(
+        harness
+            .bot
+            .snapshot()
+            .chat_actions
+            .iter()
+            .any(|a| a["chat_id"] == -1001 && a["action"] == "typing")
+    );
+
+    // 2) Live busy agent refused with 👎 reaction.
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 41,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1002, "type": "supergroup"},
+            "date": 1700000002,
+            "text": "@grp_bot interrupt busy",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    // 3) Ambiguous binding (2 agents matching `^dup-agent$`) refused.
+    harness.bot.push_update(json!({
+        "update_id": 3,
+        "message": {
+            "message_id": 42,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1003, "type": "supergroup"},
+            "date": 1700000003,
+            "text": "@grp_bot ambiguous",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+
+    harness.bot.wait_until("busy & ambiguous refusals", |b| {
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 41 && r["reaction"][0]["emoji"] == "👎")
+            && b.sent_messages.iter().any(|m| {
+                m["chat_id"] == -1003 && m["text"].as_str().is_some_and(|t| t.contains("ambiguous"))
+            })
+    });
+
+    // Live approval and question_pending states also refuse prompts with 👎.
+    let p_app = harness.worker.shared.0.lock().agents_list_polls;
+    harness
+        .worker
+        .set_agent_state("ag-busy", State::Approval, false);
+    harness
+        .worker
+        .wait_until("approval state observed", |w| w.agents_list_polls > p_app);
+    harness.bot.push_update(json!({
+        "update_id": 4,
+        "message": {
+            "message_id": 44,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1002, "type": "supergroup"},
+            "date": 1700000010,
+            "text": "@grp_bot prompt during approval",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness.bot.wait_until("approval refusal reaction", |b| {
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 44 && r["reaction"][0]["emoji"] == "👎")
+    });
+
+    let p_q = harness.worker.shared.0.lock().agents_list_polls;
+    harness
+        .worker
+        .set_agent_state("ag-busy", State::Input, true);
+    harness
+        .worker
+        .wait_until("question state observed", |w| w.agents_list_polls > p_q);
+    harness.bot.push_update(json!({
+        "update_id": 5,
+        "message": {
+            "message_id": 45,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1002, "type": "supergroup"},
+            "date": 1700000011,
+            "text": "@grp_bot prompt during question",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness.bot.wait_until("question refusal reaction", |b| {
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 45 && r["reaction"][0]["emoji"] == "👎")
+    });
+
+    // 4) Agent returns to history and becomes `working` mid-resume -> rejected with 👎.
+    harness
+        .worker
+        .move_agent_to_history("ag-resumed", tmp.path());
+    {
+        let mut w = harness.worker.shared.0.lock();
+        w.resume_plan = Some(ResumePlan {
+            target_agent: live_agent(
+                "ag-resumed-2",
+                "conv-hist",
+                "resumable-agent",
+                "input",
+                tmp.path(),
+            ),
+            unready_polls_remaining: 0,
+            blocked_on_poll: Some("working".to_owned()),
+            unknown_state_once: false,
+        });
+    }
+    harness.bot.push_update(json!({
+        "update_id": 6,
+        "message": {
+            "message_id": 43,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000004,
+            "text": "@grp_bot try while busy",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness.bot.wait_until("mid-resume working refusal", |b| {
+        b.reactions
+            .iter()
+            .any(|r| r["message_id"] == 43 && r["reaction"][0]["emoji"] == "👎")
+    });
+}
+
+#[test]
+fn e2e_late_transcript_within_grace_and_owner_or_other_agent_turn_isolation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+        w.agents.push(live_agent(
+            "ag-other",
+            "conv-other",
+            "unbound-helper",
+            "input",
+            tmp.path(),
+        ));
+    }
+    let harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }),
+    );
+    harness.wait_ready();
+
+    // Unbound agent's transcript never posts to Telegram.
+    harness
+        .worker
+        .append_reply("conv-other", "other-1", "secret unbound work", true);
+
+    // Group turn 1: agent goes Running -> Input, and late transcript arrives AFTER Input (within grace).
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 50,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000001,
+            "text": "@grp_bot run delayed flush",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("turn 1 submitted", |w| w.prompts.len() == 1);
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness
+        .bot
+        .wait_until("typing observed", |b| !b.chat_actions.is_empty());
+    // Agent returns to Input before writing transcript.
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    harness
+        .worker
+        .append_reply("conv-1", "late-1", "Delayed flush arrived!", true);
+    harness.bot.wait_until("late reply delivered", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "Delayed flush arrived!")
+    });
+
+    // Group turn 2: agent completes silently (no reply), owner immediately starts a private turn
+    // during grace -> finishing group turn retires and owner's private reply NEVER leaks to group.
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 51,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000002,
+            "text": "@grp_bot silent turn",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("turn 2 submitted", |w| w.prompts.len() == 2);
+    let p_run1 = harness.worker.shared.0.lock().agents_list_polls;
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness.bot.wait_until("turn 2 reaction", |b| {
+        b.reactions.iter().any(|r| r["message_id"] == 51)
+    });
+    harness
+        .worker
+        .wait_until("seen_busy observed", |w| w.agents_list_polls > p_run1);
+
+    let p_idle = harness.worker.shared.0.lock().agents_list_polls;
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    harness
+        .worker
+        .wait_until("idle_since grace started", |w| w.agents_list_polls > p_idle);
+
+    let polls_before = harness.worker.shared.0.lock().agents_list_polls;
+    // Start owner's private turn quickly before grace expires -> retires group turn.
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness
+        .worker
+        .wait_until("list_agents observed Running state", |w| {
+            w.agents_list_polls > polls_before
+        });
+    // Also wait out grace by sending a /status probe and verifying owner's reply isn't delivered.
+    harness
+        .worker
+        .append_reply("conv-1", "priv-1", "PRIVATE OWNER SECRET", true);
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+
+    harness.bot.push_update(json!({
+        "update_id": 3,
+        "message": {
+            "message_id": 52,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000003,
+            "text": "/status@grp_bot",
+            "entities": [{"type": "bot_command", "offset": 0, "length": 15}]
+        }
+    }));
+    harness
+        .bot
+        .wait_until("status probe after private turn", |b| {
+            b.sent_messages
+                .iter()
+                .any(|m| m["reply_to_message_id"] == 52)
+        });
+    let b = harness.bot.snapshot();
+    assert!(!b.sent_messages.iter().any(|m| {
+        m["text"].as_str().is_some_and(|t| {
+            t.contains("PRIVATE OWNER SECRET") || t.contains("secret unbound work")
+        })
+    }));
+}
+
+#[test]
+fn e2e_post_service_delivers_text_and_files_and_refuses_non_owner_callers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let img = tmp.path().join("summary.png");
+    let doc = tmp.path().join("log.txt");
+    std::fs::write(&img, tiny_png_bytes()).unwrap();
+    std::fs::write(&doc, b"build log").unwrap();
+
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+    }
+    let harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }),
+    );
+    harness.wait_ready();
+
+    // Valid owner/local agent post with Markdown + topic + photo + document.
+    let ok_reply = harness.worker.call_post_service(
+        json!({
+            "chat": -1001,
+            "topic": 88,
+            "text": "**Build green** on main",
+            "files": [img.display().to_string(), doc.display().to_string()]
+        }),
+        Caller {
+            kind: CallerKind::Any,
+            plugin: None,
+            on_behalf: None,
+        },
+    );
+    assert_eq!(ok_reply["result"]["ok"], true);
+    assert_eq!(ok_reply["result"]["sent"], 3);
+    {
+        let b = harness.bot.snapshot();
+        assert!(b.sent_messages.iter().any(|m| {
+            m["chat_id"] == -1001
+                && m["message_thread_id"] == 88
+                && m["text"] == "Build green on main"
+        }));
+        assert!(b.uploads.iter().any(|u| u.method == "sendPhoto"
+            && u.chat_id() == Some(-1001)
+            && u.thread_id() == Some(88)));
+        assert!(b.uploads.iter().any(|u| u.method == "sendDocument"
+            && u.chat_id() == Some(-1001)
+            && u.thread_id() == Some(88)));
+    }
+
+    // Relayed / non-owner caller (`on_behalf: Some(...)`) refused by plugin defense-in-depth.
+    let relayed_reply = harness.worker.call_post_service(
+        json!({"chat": -1001, "text": "forged"}),
+        Caller {
+            kind: CallerKind::Worker,
+            plugin: None,
+            on_behalf: Some("alice@example".into()),
+        },
+    );
+    assert!(relayed_reply["error"].as_str().unwrap().contains("owner"));
+
+    // Unbound chat refused.
+    let unbound_reply = harness.worker.call_post_service(
+        json!({"chat": -9999, "text": "nowhere"}),
+        Caller {
+            kind: CallerKind::Owner,
+            plugin: None,
+            on_behalf: None,
+        },
+    );
+    assert!(
+        unbound_reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("not a bound Telegram group")
+    );
+}
+
+#[test]
+fn e2e_restart_mid_turn_delivers_once_from_live_and_history_without_duplicates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+        w.transcripts.insert(
+            "conv-1".to_owned(),
+            vec![json!({"id": "m0", "text": "old history before turn", "schedule_run": null})],
+        );
+    }
+    let mut harness = TestHarness::start(
+        worker,
+        MockBotState::default(),
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }),
+    );
+    harness.wait_ready();
+
+    // Turn 1 starts, goes Running, then plugin restarts while agent finishes & returns to Input.
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 60,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "message_thread_id": 55,
+            "date": 1700000001,
+            "text": "@grp_bot finish while down",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("turn 1 submitted", |w| w.prompts.len() == 1);
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness.bot.wait_until("turn 1 reaction", |b| {
+        b.reactions.iter().any(|r| r["message_id"] == 60)
+    });
+
+    harness.stop_loop();
+    // Verify persisted state saved turn metadata WITHOUT prompt/reply text.
+    let raw_state = std::fs::read_to_string(harness.state_dir.join("state.json")).unwrap();
+    assert!(!raw_state.contains("finish while down"));
+    assert!(raw_state.contains("conv-1"));
+
+    // Agent produces reply & becomes Input while plugin is stopped, then plugin restarts.
+    harness
+        .worker
+        .append_reply("conv-1", "m1", "Delivered across restart 1", false);
+    harness.worker.set_agent_state("ag-1", State::Input, false);
+    harness.restart();
+
+    harness.bot.wait_until("reply 1 after restart", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "Delivered across restart 1" && m["message_thread_id"] == 55)
+    });
+
+    // Turn 2: agent finishes AND exits to History while plugin is stopped -> delivered on restart.
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 61,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000002,
+            "text": "@grp_bot finish and exit",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("turn 2 submitted", |w| w.prompts.len() == 2);
+    harness
+        .worker
+        .set_agent_state("ag-1", State::Running, false);
+    harness.bot.wait_until("turn 2 reaction", |b| {
+        b.reactions.iter().any(|r| r["message_id"] == 61)
+    });
+
+    harness.stop_loop();
+    harness
+        .worker
+        .append_reply("conv-1", "m2", "Delivered from exited history", false);
+    harness.worker.move_agent_to_history("ag-1", tmp.path());
+    harness.restart();
+
+    harness.bot.wait_until("reply 2 from history", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "Delivered from exited history")
+    });
+
+    // Third restart + private message in history -> neither old reply duplicates nor private leaks.
+    harness.stop_loop();
+    harness
+        .worker
+        .append_reply("conv-1", "m3-priv", "private after exit", false);
+    harness.restart();
+
+    let b = harness.bot.snapshot();
+    assert_eq!(
+        b.sent_messages
+            .iter()
+            .filter(|m| m["text"] == "Delivered across restart 1")
+            .count(),
+        1
+    );
+    assert_eq!(
+        b.sent_messages
+            .iter()
+            .filter(|m| m["text"] == "Delivered from exited history")
+            .count(),
+        1
+    );
+    assert!(
+        !b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "old history before turn" || m["text"] == "private after exit")
+    );
+}
+
+#[test]
+fn e2e_telegram_errors_502_timeout_429_retry_and_get_file_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let worker = FakeWorker::new();
+    {
+        let mut w = worker.shared.0.lock();
+        w.agents.push(live_agent(
+            "ag-1",
+            "conv-1",
+            "backend-api",
+            "input",
+            tmp.path(),
+        ));
+    }
+    let harness = TestHarness::start_with(
+        worker,
+        MockBotState {
+            // First getUpdates fails 502, second hangs until client timeout, then succeeds.
+            fail_get_updates: VecDeque::from([(
+                502,
+                json!({"ok": false, "error_code": 502, "description": "Bad Gateway"}),
+            )]),
+            hang_get_updates: 1,
+            // Outbound 429 retry_after -> bounded backoff & retry succeeds; note that 502 on
+            // sendMessage is also handled without duplicating or crashing.
+            send_scripted_errors: VecDeque::from([(
+                429,
+                json!({"ok": false, "error_code": 429, "parameters": {"retry_after": 1}}),
+            )]),
+            fail_get_file: VecDeque::from([(
+                502,
+                json!({"ok": false, "error_code": 502, "description": "Bad Gateway"}),
+            )]),
+            ..Default::default()
+        },
+        json!({
+            "token": {"env": "UNUSED"},
+            "allowed_user_ids": [42],
+            "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+        }),
+        fast_poll_config(),
+        Duration::from_millis(80),
+    );
+    harness.wait_ready();
+
+    // Wait until getUpdates has survived the 502 + timeout error cycle, setting `bot_error` then recovering.
+    harness
+        .bot
+        .wait_until("getUpdates recovered past 502 and timeout", |b| {
+            b.get_updates_calls >= 3
+        });
+
+    // 1) Text turn whose outbound reply hits 429 retry_after -> retried & delivered once.
+    harness.bot.push_update(json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 70,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000001,
+            "text": "@grp_bot test 429 retry",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("429 test prompt submitted", |w| w.prompts.len() == 1);
+    harness
+        .worker
+        .append_reply("conv-1", "m-429", "Delivered after 429", true);
+    harness.bot.wait_until("reply delivered after 429", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["text"] == "Delivered after 429")
+    });
+    // `bot_error` is now cleared on the Settings page after successful polling + updates.
+    let page =
+        serde_json::to_value(vendetta_plugins::ui::read_page(PLUGIN, "settings", None).unwrap())
+            .unwrap();
+    assert!(!page.to_string().contains("Bad Gateway"));
+
+    // 2) Photo whose getFile returns 502 -> 👎 reaction + failure note, no prompt delivered.
+    harness.bot.push_update(json!({
+        "update_id": 2,
+        "message": {
+            "message_id": 71,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000002,
+            "caption": "@grp_bot broken photo",
+            "caption_entities": [{"type": "mention", "offset": 0, "length": 8}],
+            "photo": [{"file_id": "bad-502", "file_unique_id": "u-bad-502", "width": 4, "height": 4, "file_size": 100}]
+        }
+    }));
+    harness
+        .bot
+        .wait_until("getFile 502 failure reaction & note", |b| {
+            b.reactions
+                .iter()
+                .any(|r| r["message_id"] == 71 && r["reaction"][0]["emoji"] == "👎")
+                && b.sent_messages.iter().any(|m| {
+                    m["reply_to_message_id"] == 71
+                        && m["text"]
+                            .as_str()
+                            .is_some_and(|t| t.contains("Failed to deliver prompt"))
+                })
+        });
+    // 3) Outbound sendMessage 502 (uncertain) is dropped without retrying/duplicating, and tail continues.
+    {
+        let mut b = harness.bot.shared.0.lock();
+        b.send_scripted_errors.push_back((
+            502,
+            json!({"ok": false, "error_code": 502, "description": "Bad Gateway"}),
+        ));
+    }
+    harness.bot.push_update(json!({
+        "update_id": 3,
+        "message": {
+            "message_id": 72,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000003,
+            "text": "@grp_bot check 502 outbound",
+            "entities": [{"type": "mention", "offset": 0, "length": 8}]
+        }
+    }));
+    harness
+        .worker
+        .wait_until("502 outbound prompt submitted", |w| w.prompts.len() == 2);
+    harness
+        .worker
+        .append_reply("conv-1", "m-502", "Uncertain 502 text", true);
+    harness.bot.push_update(json!({
+        "update_id": 4,
+        "message": {
+            "message_id": 73,
+            "from": {"id": 42, "is_bot": false, "username": "alice"},
+            "chat": {"id": -1001, "type": "supergroup"},
+            "date": 1700000004,
+            "text": "/status@grp_bot",
+            "entities": [{"type": "bot_command", "offset": 0, "length": 15}]
+        }
+    }));
+    harness.bot.wait_until("status after 502 outbound", |b| {
+        b.sent_messages
+            .iter()
+            .any(|m| m["reply_to_message_id"] == 73)
+    });
+    assert!(
+        !harness
+            .bot
+            .snapshot()
+            .sent_messages
+            .iter()
+            .any(|m| m["text"] == "Uncertain 502 text")
+    );
+    assert_eq!(harness.worker.shared.0.lock().prompts.len(), 2);
+}

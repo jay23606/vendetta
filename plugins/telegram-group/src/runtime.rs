@@ -616,40 +616,27 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         let is_busy = live_agent.is_some_and(agent_is_busy_or_waiting);
                         let is_conflicted = resolved.conflicted_keys.contains(&conversation_key)
                             || resolved.conflicted_chats.contains(&chat_id);
-                        active_turns
-                            .entry(conversation_key.clone())
-                            .and_modify(|turn| {
-                                turn.last_typing_at = Some(Instant::now());
-                                turn.idle_since = None;
-                                turn.submitted = true;
-                                if is_busy {
-                                    turn.seen_busy = true;
-                                }
-                            })
-                            .or_insert_with(|| GroupTurn {
-                                chat_id,
-                                thread_id,
-                                reply_to_message_id: Some(message_id),
-                                idle_since: None,
-                                last_typing_at: Some(Instant::now()),
-                                submitted: true,
-                                seen_busy: is_busy,
-                                replied: false,
-                                started_ms: now_ms(),
-                            });
-                        deliver_for_conversation(
-                            &feed,
-                            &mut outbound_queue,
-                            &conversation_key,
-                            read_agent_id,
-                            agent_cwd,
-                            is_sandboxed,
-                            is_busy,
-                            is_conflicted,
-                            &mut cursors,
-                            &mut active_turns,
-                            &heartbeat,
-                        );
+                        if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                            turn.last_typing_at = Some(Instant::now());
+                            turn.idle_since = None;
+                            turn.submitted = true;
+                            if is_busy {
+                                turn.seen_busy = true;
+                            }
+                            deliver_for_conversation(
+                                &feed,
+                                &mut outbound_queue,
+                                &conversation_key,
+                                read_agent_id,
+                                agent_cwd,
+                                is_sandboxed,
+                                is_busy,
+                                is_conflicted,
+                                &mut cursors,
+                                &mut active_turns,
+                                &heartbeat,
+                            );
+                        }
                     }
                     ActionOutcome::Rejected {
                         chat_id,
@@ -904,9 +891,6 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
     let _ = poll_handle.join();
     while let Ok(outcome) = outcome_rx.try_recv() {
         if let ActionOutcome::Submitted {
-            chat_id,
-            thread_id,
-            message_id,
             conversation_key,
             baseline_cursor,
             ..
@@ -915,23 +899,10 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             if let Some(cursor) = baseline_cursor {
                 cursors.entry(conversation_key.clone()).or_insert(cursor);
             }
-            active_turns
-                .entry(conversation_key)
-                .and_modify(|turn| {
-                    turn.idle_since = None;
-                    turn.submitted = true;
-                })
-                .or_insert_with(|| GroupTurn {
-                    chat_id,
-                    thread_id,
-                    reply_to_message_id: Some(message_id),
-                    idle_since: None,
-                    last_typing_at: Some(Instant::now()),
-                    submitted: true,
-                    seen_busy: false,
-                    replied: false,
-                    started_ms: now_ms(),
-                });
+            if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                turn.idle_since = None;
+                turn.submitted = true;
+            }
         }
     }
     let _ = sync_persisted_turns(&mut state, &active_turns, &cursors, &outbound_queue);
