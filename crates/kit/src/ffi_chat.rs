@@ -671,34 +671,6 @@ impl From<&KitChatList> for wire::ChatList {
     }
 }
 
-/// A chat's project group, for [`list_shown`].
-#[derive(uniffi::Record)]
-pub struct KitTopicGroup {
-    pub topic: String,
-    pub group: Option<String>,
-}
-
-/// The list with `hidden` chats hidden (docs/app-protocol.md, Chat list):
-/// rows beneath them move up, a chat shows once among moved rows, and every
-/// section stays.
-#[uniffi::export]
-pub fn list_shown(
-    list: KitChatList,
-    hidden: Vec<String>,
-    groups: Vec<KitTopicGroup>,
-) -> KitChatList {
-    let hidden: Vec<&str> = hidden.iter().map(String::as_str).collect();
-    let groups: Vec<(&str, Option<&str>)> = groups
-        .iter()
-        .map(|g| (g.topic.as_str(), g.group.as_deref()))
-        .collect();
-    KitChatList::from(&crate::chat_list::shown(
-        &wire::ChatList::from(&list),
-        &hidden,
-        &groups,
-    ))
-}
-
 use crate::tree::KitBand;
 
 /// The band a row sorts in, list-order's, as the bindings name it.
@@ -708,44 +680,6 @@ pub enum KitBand {
     Declared,
     Live,
     Exited,
-}
-
-/// What a search reads of a chat, for [`list_search`].
-#[derive(uniffi::Record)]
-pub struct KitSearchChat {
-    pub topic: String,
-    pub title: String,
-    /// Where it runs (`place::full`), empty when unnamed.
-    pub place: String,
-    /// Its project's name.
-    pub project: String,
-}
-
-/// The list as a search shows it: on home by title, place, or project name,
-/// on a project's page (`home` false) by title; each row's managers and a
-/// matching row's team kept.
-#[uniffi::export]
-pub fn list_search(
-    list: KitChatList,
-    chats: Vec<KitSearchChat>,
-    query: String,
-    home: bool,
-) -> KitChatList {
-    let chats: Vec<crate::chat_list::SearchChat> = chats
-        .iter()
-        .map(|c| crate::chat_list::SearchChat {
-            topic: &c.topic,
-            title: &c.title,
-            place: &c.place,
-            project: &c.project,
-        })
-        .collect();
-    KitChatList::from(&crate::chat_list::search(
-        &wire::ChatList::from(&list),
-        &chats,
-        &query,
-        home,
-    ))
 }
 
 /// What Mark as Read covers of `chats` and the sections `projects` names by ID.

@@ -2589,5 +2589,37 @@
     "ά",
     "ﬆ",
     "Ĳssel"
+  ],
+  "snippets": [
+    {
+      "text": "## Plan\n\n**Release notes** need `git push`",
+      "query": "release",
+      "snippet": "Plan Release notes need git push"
+    },
+    {
+      "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word the needle is here tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+      "query": "needle",
+      "snippet": "… word word word word word the needle is here tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail "
+    },
+    {
+      "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word the needle is here tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail tail ",
+      "query": "",
+      "snippet": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+    },
+    {
+      "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word the café is here",
+      "query": "cafe",
+      "snippet": "… word word word word word the café is here"
+    },
+    {
+      "text": "See [the release notes](https://example.com/notes) for **details**",
+      "query": "notes",
+      "snippet": "See the release notes for details"
+    },
+    {
+      "text": "no match here",
+      "query": "zz",
+      "snippet": "no match here"
+    }
   ]
 }

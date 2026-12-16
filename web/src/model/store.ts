@@ -963,7 +963,7 @@ export class AppStore {
       const topics = [...this.resuming.values()].flatMap((r) => (r.topic ? [r.topic] : []));
       const view = chat.starting(this.state, topics);
       const list = this.moves.reduce((list, move) => move(list), this.state.list);
-      this.shown = { state: this.state, resuming: this.resuming, moves: this.moves, view: list === view.list ? view : { ...view, list } };
+      this.shown = { state: this.state, resuming: this.resuming, moves: this.moves, view: list === view.list ? view : chat.viewing(view, { list }) };
     }
     return this.shown.view;
   }
@@ -2311,7 +2311,7 @@ export class AppStore {
 
   /** Whether Mark as Read for these would mark anything. */
   hasUnread(targets: { chats?: string[]; projects?: string[] }): boolean {
-    return chat.readCovers(this.state, targets.chats, targets.projects).some((topic) => chat.unreadUpto(this.state, topic) !== undefined);
+    return chat.markable(this.state, chat.readCovers(this.state, targets.chats, targets.projects)).length > 0;
   }
 
   /**
@@ -2325,7 +2325,7 @@ export class AppStore {
 
   /** How many chats have anything unread: what Mark all as read would mark. */
   unreadChats(): number {
-    return Object.keys(this.state.topics).filter((topic) => chat.unreadUpto(this.state, topic) !== undefined).length;
+    return chat.markable(this.state).length;
   }
 
   /** Mark all as read: every chat with anything unread, teams and shared chats included, in one `read`. */

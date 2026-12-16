@@ -12,8 +12,8 @@ public struct Listing: Equatable, Sendable {
     public var chatGroups: Set<String> { Set(topics.values.compactMap(\.group)) }
     /// Each chat's newest message time, or when it was created.
     private(set) var activity: [String: Int64] = [:]
-    /// The exited agents' chats with unread messages the badge counts: listed
-    /// with exited agents hidden until they are read, so a finished task's
+    /// The exited agents' chats with unread messages: the kit's view lists
+    /// one with exited agents hidden until it is read, so a finished task's
     /// reply waits there.
     public private(set) var unreadExited: Set<String> = []
     public private(set) var personalHub = false
@@ -50,8 +50,7 @@ public struct Listing: Equatable, Sendable {
         topics = state.topics.mapValues(Self.listed)
         groups = state.groups
         activity = state.topics.mapValues(state.activity)
-        unreadExited = Set(
-            state.topics.values.filter { $0.state == .exited && !$0.muted && state.unread($0.id) > 0 }.map(\.id))
+        unreadExited = Set(state.unreadCounts().keys.filter { state.topics[$0]?.state == .exited })
         personalHub = state.personalHub
         transcription = state.transcription
         admin = state.admin
@@ -78,11 +77,15 @@ public struct Listing: Equatable, Sendable {
     }
 
     /// The chats by project, in the server's order, as `ChatState.tree` has them.
-    public func tree(filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil) -> Tree {
-        trees.tree(for: Trees.Key(filter: filter, exited: exited, starting: starting, project: project)) {
+    public func tree(
+        filter: String = "", exited: Bool = true, starting: Set<String> = [], project: String? = nil, once: Bool = false,
+        dropEmpty: Bool = false
+    ) -> Tree {
+        let key = Trees.Key(filter: filter, exited: exited, starting: starting, project: project, once: once, dropEmpty: dropEmpty)
+        return trees.tree(for: key) {
             Tree(
-                list: list, topics: topics, groups: groups, unread: { unreadExited.contains($0.id) }, filter: filter,
-                exited: exited, starting: starting, project: project)
+                list: list, topics: topics, groups: groups, unread: Dictionary(uniqueKeysWithValues: unreadExited.map { ($0, 1) }), filter: filter, exited: exited,
+                starting: starting, project: project, once: once, dropEmpty: dropEmpty)
         }
     }
 
@@ -123,6 +126,8 @@ private final class Trees: @unchecked Sendable {
         var exited: Bool
         var starting: Set<String>
         var project: String?
+        var once: Bool
+        var dropEmpty: Bool
     }
 
     private let lock = NSLock()

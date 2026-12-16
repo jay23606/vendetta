@@ -84,7 +84,6 @@ final class ReferenceTests: XCTestCase {
         XCTAssertEqual(message?.anchor, "00ff00ff00ff00ff")
         // Lists preview a link by its label.
         XCTAssertEqual(message?.preview, "Done")
-        XCTAssertEqual(SearchHit(topic: "t", message: message!).snippet(""), "Done")
         XCTAssertEqual(message?.refs, [WireRef(link: "vendetta://conversation/\(conversation)", topic: "t2", anchor: nil)])
     }
 

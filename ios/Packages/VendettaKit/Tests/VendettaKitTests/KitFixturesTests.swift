@@ -102,9 +102,9 @@ final class KitFixturesTests: XCTestCase {
         let grid = try fixture("search")
         let texts = (grid["texts"].array ?? []).compactMap(\.string)
         for query in grid["queries"].array ?? [] {
-            let matcher = TextMatcher(query["query"].string ?? "")
+            let needle = query["query"].string ?? ""
             for (text, found) in zip(texts, query["found"].array ?? []) {
-                XCTAssertEqual(matcher.matches(text), found.bool, "\(matcher.query) in \(text)")
+                XCTAssertEqual(foldMatches(query: needle, text: text), found.bool, "\(needle) in \(text)")
             }
         }
     }

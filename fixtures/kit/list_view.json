@@ -1,0 +1,520 @@
+{
+ "list": {
+  "master": "m",
+  "sections": [
+   {
+    "id": "g1",
+    "title": "alpha",
+    "rows": [
+     {
+      "topic": "a1",
+      "depth": 0,
+      "band": "live"
+     },
+     {
+      "topic": "c1",
+      "depth": 1,
+      "band": "live",
+      "elsewhere": true
+     },
+     {
+      "topic": "a2",
+      "depth": 1,
+      "band": "live"
+     },
+     {
+      "topic": "a3",
+      "depth": 0,
+      "band": "exited"
+     },
+     {
+      "topic": "a4",
+      "depth": 0,
+      "band": "exited"
+     },
+     {
+      "topic": "a5",
+      "depth": 0,
+      "band": "exited"
+     },
+     {
+      "topic": "x1",
+      "depth": 0,
+      "band": "exited"
+     },
+     {
+      "topic": "x2",
+      "depth": 1,
+      "band": "live"
+     },
+     {
+      "topic": "gone",
+      "depth": 0,
+      "band": "live"
+     }
+    ]
+   },
+   {
+    "id": "g2",
+    "title": "beta",
+    "rows": [
+     {
+      "topic": "c1",
+      "depth": 0,
+      "band": "live"
+     },
+     {
+      "topic": "c2",
+      "depth": 1,
+      "band": "live"
+     }
+    ]
+   },
+   {
+    "id": "ungrouped",
+    "title": "Other",
+    "rows": [
+     {
+      "topic": "o1",
+      "depth": 0,
+      "band": "live"
+     }
+    ]
+   }
+  ]
+ },
+ "chats": [
+  {
+   "topic": "m",
+   "title": "Master",
+   "project": "Other"
+  },
+  {
+   "topic": "a1",
+   "title": "Lead",
+   "project": "alpha",
+   "group": "g1"
+  },
+  {
+   "topic": "a2",
+   "title": "Docs writer",
+   "project": "alpha",
+   "group": "g1",
+   "place": "mac"
+  },
+  {
+   "topic": "a3",
+   "title": "Finished task",
+   "project": "alpha",
+   "group": "g1",
+   "exited": true,
+   "unread": 2
+  },
+  {
+   "topic": "a4",
+   "title": "Muted finished",
+   "project": "alpha",
+   "group": "g1",
+   "exited": true,
+   "muted": true,
+   "unread": 3
+  },
+  {
+   "topic": "a5",
+   "title": "Resuming",
+   "project": "alpha",
+   "group": "g1",
+   "exited": true,
+   "starting": true
+  },
+  {
+   "topic": "x1",
+   "title": "Old manager",
+   "project": "alpha",
+   "group": "g1",
+   "exited": true
+  },
+  {
+   "topic": "x2",
+   "title": "Orphan",
+   "project": "alpha",
+   "group": "g1"
+  },
+  {
+   "topic": "c1",
+   "title": "Cross lead",
+   "project": "beta",
+   "group": "g2"
+  },
+  {
+   "topic": "c2",
+   "title": "Cross member",
+   "project": "beta",
+   "group": "g2"
+  },
+  {
+   "topic": "o1",
+   "title": "Loose",
+   "project": "Other"
+  }
+ ],
+ "cases": [
+  {
+   "name": "everything",
+   "exited": true,
+   "shown": {
+    "master": "m",
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": [
+       {
+        "topic": "a1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c1",
+        "depth": 1,
+        "band": "live",
+        "elsewhere": true
+       },
+       {
+        "topic": "a2",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "a3",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "a4",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "a5",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "x1",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "x2",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     },
+     {
+      "id": "g2",
+      "title": "beta",
+      "rows": [
+       {
+        "topic": "c1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c2",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     },
+     {
+      "id": "ungrouped",
+      "title": "Other",
+      "rows": [
+       {
+        "topic": "o1",
+        "depth": 0,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "exited hidden: unread unmuted and starting stay, a muted one with unread hides, members move up",
+   "exited": false,
+   "shown": {
+    "master": "m",
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": [
+       {
+        "topic": "a1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c1",
+        "depth": 1,
+        "band": "live",
+        "elsewhere": true
+       },
+       {
+        "topic": "a2",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "a3",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "a5",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "x2",
+        "depth": 0,
+        "band": "live"
+       }
+      ]
+     },
+     {
+      "id": "g2",
+      "title": "beta",
+      "rows": [
+       {
+        "topic": "c1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c2",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     },
+     {
+      "id": "ungrouped",
+      "title": "Other",
+      "rows": [
+       {
+        "topic": "o1",
+        "depth": 0,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "once",
+   "exited": true,
+   "once": true,
+   "shown": {
+    "master": "m",
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": [
+       {
+        "topic": "a1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c1",
+        "depth": 1,
+        "band": "live",
+        "elsewhere": true
+       },
+       {
+        "topic": "a2",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "a3",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "a4",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "a5",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "x1",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "x2",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     },
+     {
+      "id": "g2",
+      "title": "beta",
+      "rows": []
+     },
+     {
+      "id": "ungrouped",
+      "title": "Other",
+      "rows": [
+       {
+        "topic": "o1",
+        "depth": 0,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "search keeps matches once, dropping emptied sections",
+   "exited": true,
+   "query": "cross",
+   "once": true,
+   "dropEmpty": true,
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": [
+       {
+        "topic": "a1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c1",
+        "depth": 1,
+        "band": "live",
+        "elsewhere": true
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "search by place on home",
+   "exited": true,
+   "query": "mac",
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": [
+       {
+        "topic": "a1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "a2",
+        "depth": 1,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "the Master by title",
+   "exited": true,
+   "query": "mast",
+   "shown": {
+    "master": "m",
+    "sections": []
+   }
+  },
+  {
+   "name": "a project page by title alone",
+   "exited": true,
+   "sections": [
+    "g1"
+   ],
+   "query": "mac",
+   "shown": {
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "a project page",
+   "exited": false,
+   "sections": [
+    "g1"
+   ],
+   "shown": {
+    "master": "m",
+    "sections": [
+     {
+      "id": "g1",
+      "title": "alpha",
+      "rows": [
+       {
+        "topic": "a1",
+        "depth": 0,
+        "band": "live"
+       },
+       {
+        "topic": "c1",
+        "depth": 1,
+        "band": "live",
+        "elsewhere": true
+       },
+       {
+        "topic": "a2",
+        "depth": 1,
+        "band": "live"
+       },
+       {
+        "topic": "a3",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "a5",
+        "depth": 0,
+        "band": "exited"
+       },
+       {
+        "topic": "x2",
+        "depth": 0,
+        "band": "live"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

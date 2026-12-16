@@ -135,15 +135,6 @@ pub fn unmuted_first(muted: Vec<bool>) -> Vec<u32> {
         .collect()
 }
 
-/// Found messages' order: unmuted chats' first, each newest first, at most `limit`.
-#[uniffi::export]
-pub fn rank_hits(times: Vec<i64>, muted: Vec<bool>, limit: u32) -> Vec<u32> {
-    crate::switcher::rank_hits(&times, &muted, limit as usize)
-        .into_iter()
-        .map(|i| i as u32)
-        .collect()
-}
-
 /// Whether the text has the query, ignoring case and diacritics.
 #[uniffi::export]
 pub fn fold_matches(query: String, text: String) -> bool {

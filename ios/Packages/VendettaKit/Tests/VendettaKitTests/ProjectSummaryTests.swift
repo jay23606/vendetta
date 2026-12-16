@@ -31,8 +31,10 @@ final class ProjectSummaryTests: XCTestCase {
         ("project:notes", "notes", []), ("project:Shopfront", "Shopfront", []), ("project:blog", "blog", []),
     ])
 
-    func tree(_ list: KitChatList? = nil, topics: [String: Topic]? = nil) -> Tree {
-        Tree(list: list ?? self.list, topics: topics ?? self.topics, groups: groups, filter: "", exited: true, starting: [], project: nil)
+    func tree(_ list: KitChatList? = nil, topics: [String: Topic]? = nil, once: Bool = false, dropEmpty: Bool = false) -> Tree {
+        Tree(
+            list: list ?? self.list, topics: topics ?? self.topics, groups: groups, filter: "", exited: true, starting: [], project: nil,
+            once: once, dropEmpty: dropEmpty)
     }
 
     /// Each project counts its agents by state, what needs the owner first,
@@ -109,31 +111,21 @@ final class ProjectSummaryTests: XCTestCase {
             away: ["e": "lead"], elsewhere: ["e"])
         let full = tree(list, topics: topics)
         XCTAssertEqual(full.sections.first { $0.title == "shop" }?.rows.map(\.id), ["e", "f"], "the server's tree has it twice")
-        let once = full.once()
+        let once = tree(list, topics: topics, once: true)
         XCTAssertEqual(once.sections.map(\.title), ["vendetta", "shop", "legacy"])
         XCTAssertEqual(once.sections[0].rows.map(\.id), ["lead", "a"])
         XCTAssertEqual(once.sections[0].topics.map(\.id), ["lead", "e", "s", "a"])
         XCTAssertEqual(once.sections[1].rows.map(\.id), ["f"], "its row, with its team, leaves shop's top level")
         XCTAssertEqual(once.sections[2], full.sections[2])
-        XCTAssertEqual(once.once(), once)
-        let summaries = ProjectSummary.list(tree: full, history: [])
+        let summaries = ProjectSummary.list(tree: once, history: [])
         XCTAssertEqual(summaries.first { $0.name == "vendetta" }?.attention, .approval, "counted with its manager")
         XCTAssertNotEqual(summaries.first { $0.name == "shop" }?.attention, .approval, "and not in shop too")
         XCTAssertEqual(summaries.first { $0.name == "shop" }?.chats, ["f"])
         // A section it empties stays listed, but goes while searching.
         let alone = KitChatList.written(master: "m", [("g1", "vendetta", ["lead", " e"]), ("g2", "shop", ["e"])], away: ["e": "lead"], elsewhere: ["e"])
-        let emptied = tree(alone, topics: topics)
-        XCTAssertEqual(emptied.once().sections.map(\.title), ["vendetta", "shop"])
-        XCTAssertEqual(emptied.once().sections[1].rows, [])
-        XCTAssertEqual(emptied.once(dropEmpty: true).sections.map(\.title), ["vendetta"])
-    }
-}
-
-final class UnreadTotalTests: XCTestCase {
-    /// Totals over several chats leave muted ones out, as the server's badge does.
-    func testTotalsCountOnlyChatsThatAreNotMuted() {
-        XCTAssertEqual(UnreadTotal.of([]), 0)
-        XCTAssertEqual(UnreadTotal.of([(3, false), (120, true), (2, false)]), 5)
-        XCTAssertEqual(UnreadTotal.of([(120, true), (4, true)]), 0)
+        let emptied = tree(alone, topics: topics, once: true)
+        XCTAssertEqual(emptied.sections.map(\.title), ["vendetta", "shop"])
+        XCTAssertEqual(emptied.sections[1].rows, [])
+        XCTAssertEqual(tree(alone, topics: topics, once: true, dropEmpty: true).sections.map(\.title), ["vendetta"])
     }
 }

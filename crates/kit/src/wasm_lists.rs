@@ -1,6 +1,8 @@
 //! The lists' web exports where the apps' types differ (`wasm.rs`'s
 //! pattern): times as `f64` milliseconds, structures as JSON.
-use crate::overview;
+use crate::chat::Pinned;
+use crate::wasm_chat::WebChatEngine;
+use crate::{list_view, overview, pins};
 use wasm_bindgen::prelude::*;
 
 /// A coming time as the overview words it; offsets are the zone's, in
@@ -29,4 +31,207 @@ pub fn overview_task_due(
         due_ms: due_ms.map(|ms| ms as i64),
     };
     overview::task_due(due, now as i64, offset as i64, now_offset as i64)
+}
+
+/// The list as a view shows it (`list_view::view`): `{list, chats: [{topic,
+/// title, place, project, group, exited, starting, muted, unread}], query,
+/// exited, sections?, once, dropEmpty}` in, the wire `list` out.
+#[wasm_bindgen(js_name = listView)]
+pub fn list_view(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Chat {
+        topic: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        place: String,
+        #[serde(default)]
+        project: String,
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        exited: bool,
+        #[serde(default)]
+        starting: bool,
+        #[serde(default)]
+        muted: bool,
+        #[serde(default)]
+        unread: usize,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input {
+        #[serde(default)]
+        list: vendetta_app_wire::ChatList,
+        #[serde(default)]
+        chats: Vec<Chat>,
+        #[serde(default)]
+        query: String,
+        #[serde(default)]
+        exited: bool,
+        #[serde(default)]
+        sections: Option<Vec<String>>,
+        #[serde(default)]
+        once: bool,
+        #[serde(default)]
+        drop_empty: bool,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    let chats: Vec<list_view::ViewChat> = input
+        .chats
+        .iter()
+        .map(|c| list_view::ViewChat {
+            topic: &c.topic,
+            title: &c.title,
+            place: &c.place,
+            project: &c.project,
+            group: c.group.as_deref(),
+            exited: c.exited,
+            starting: c.starting,
+            muted: c.muted,
+            unread: c.unread,
+        })
+        .collect();
+    let ids: Option<Vec<&str>> = input
+        .sections
+        .as_ref()
+        .map(|s| s.iter().map(String::as_str).collect());
+    let options = list_view::ViewOptions {
+        query: &input.query,
+        exited: input.exited,
+        sections: ids.as_deref(),
+        once: input.once,
+        drop_empty: input.drop_empty,
+    };
+    serde_json::to_string(&list_view::view(&input.list, &chats, &options)).unwrap_or_default()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Change {
+    Agent {
+        agent: String,
+        pinned: bool,
+    },
+    Project {
+        project: String,
+        pinned: bool,
+        before: Option<String>,
+    },
+}
+
+/// The pins after a change, as the server makes them: `{pins, change}` in,
+/// where `change` is `{agent, pinned}` or `{project, pinned, before?}`; the
+/// pins out.
+#[wasm_bindgen(js_name = pinsWith)]
+pub fn pins_with(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        #[serde(default)]
+        pins: Pinned,
+        change: Change,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    let change = match &input.change {
+        Change::Agent { agent, pinned } => pins::PinChange::Agent {
+            topic: agent,
+            pinned: *pinned,
+        },
+        Change::Project {
+            project,
+            pinned,
+            before,
+        } => pins::PinChange::Project {
+            project,
+            pinned: *pinned,
+            before: before.as_deref(),
+        },
+    };
+    serde_json::to_string(&pins::with_pin(&input.pins, &change)).unwrap_or_default()
+}
+
+/// The list as a pin moves its row at once: `{list, topic, pinned, band}`
+/// in, the wire `list` out.
+#[wasm_bindgen(js_name = listPinMoved)]
+pub fn list_pin_moved(json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct Input {
+        list: vendetta_app_wire::ChatList,
+        topic: String,
+        pinned: bool,
+        band: vendetta_app_wire::ListBand,
+    }
+    let Ok(input) = serde_json::from_str::<Input>(json) else {
+        return "{}".to_owned();
+    };
+    serde_json::to_string(&pins::pin_moved(
+        &input.list,
+        &input.topic,
+        input.pinned,
+        input.band,
+    ))
+    .unwrap_or_default()
+}
+
+#[wasm_bindgen(js_class = ChatEngine)]
+impl WebChatEngine {
+    /// A chat's unread messages, as the badge counts them.
+    pub fn unread(&self, topic: Option<String>) -> u32 {
+        self.chat.unread(topic.as_deref()) as u32
+    }
+
+    /// The marker that marks a chat read, when its newest agent message is past the current one.
+    #[wasm_bindgen(js_name = unreadUpto)]
+    pub fn unread_upto(&self, topic: Option<String>) -> Option<f64> {
+        self.chat.unread_upto(topic.as_deref()).map(|u| u as f64)
+    }
+
+    /// Unread across the chats that notify.
+    #[wasm_bindgen(js_name = totalUnread)]
+    pub fn total_unread(&self) -> u32 {
+        self.chat.total_unread() as u32
+    }
+
+    /// The chats Mark as Read would mark: of `among`, or every chat.
+    pub fn markable(&self, among: Option<Vec<String>>) -> Vec<String> {
+        let ids: Option<Vec<&str>> = among
+            .as_ref()
+            .map(|a| a.iter().map(String::as_str).collect());
+        self.chat.markable(ids.as_deref())
+    }
+
+    /// Messages a search finds, ranked, as JSON `[{topic?, id, snippet}]`:
+    /// with `scoped`, only `topic`'s chat (none: the root chat).
+    #[wasm_bindgen(js_name = searchMessages)]
+    pub fn search_messages(
+        &self,
+        query: &str,
+        scoped: bool,
+        topic: Option<String>,
+        limit: u32,
+    ) -> String {
+        #[derive(serde::Serialize)]
+        struct Hit<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            topic: Option<&'a str>,
+            id: &'a str,
+            snippet: &'a str,
+        }
+        let scope = scoped.then_some(topic.as_deref());
+        let hits = self.chat.search(query, scope, limit as usize);
+        let out: Vec<Hit> = hits
+            .iter()
+            .map(|h| Hit {
+                topic: h.topic.as_deref(),
+                id: &h.id,
+                snippet: &h.snippet,
+            })
+            .collect();
+        serde_json::to_string(&out).unwrap_or_default()
+    }
 }

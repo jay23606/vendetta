@@ -634,7 +634,11 @@ extension AppModel {
     /// Pins or unpins a chat's agent for every device: shown at once, put
     /// back when the server refuses; its `pinned` event brings the rest.
     func setPinned(topic: String, _ pinned: Bool) async {
+        // Its row moves at once, held until the reply, as a reorder's does.
+        let band: KitBand = listing.topics[topic]?.state == .exited ? .exited : .live
+        holdList(listPinMoved(list: listing.list, topic: topic, pinned: pinned, band: band))
         await pin(change: { $0.set(agent: topic, pinned: pinned) }, "agents", ["topic": .string(topic), "pinned": .bool(pinned)])
+        releaseList()
     }
 
     /// Pins, moves, or unpins a project for every device: `before` the pinned

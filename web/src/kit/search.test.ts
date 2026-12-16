@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as chat from "./chatState";
 import { foldText } from "./rust";
-import type { Message, Topic } from "./models";
 import { INITIAL_SCOPE, MESSAGE_SEARCH_DELAY, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages } from "./search";
 
 /** `chat.search` before it searched in place, as the reference it must agree with. */
@@ -13,7 +12,7 @@ function reference(state: chat.ChatState, query: string): chat.SearchHit[] {
     if (k !== chat.ROOT_KEY && !state.topics[k]) continue;
     for (const message of list) {
       const text = [message.text, ...(message.responses ?? []), message.transcript ?? ""].join("\n");
-      if (chat.fold(text).includes(q)) hits.push({ topic: k || undefined, message });
+      if (chat.fold(text).includes(q)) hits.push({ topic: k || undefined, message, snippet: "" });
     }
   }
   hits.sort((a, b) => b.message.ts - a.message.ts);
@@ -26,26 +25,32 @@ const TEXTS = [
   "日本語 fix", "ΣΊΣΥΦΟΣ", "→ deploy ← ✓", "",
 ];
 
+const wireTopic = (id: string, title: string, muted = false) => ({ id, title, state: "idle", master: false, manager: false, read: "0", created_ms: 0, muted, kept: false, ephemeral: false, reload_pending: false });
+
+/** A state whose engine holds these chats and messages, as a snapshot brings them. */
+function snapshotOf(topics: object[], messages: object[]): chat.ChatState {
+  return chat.apply(chat.emptyState(), { type: "snapshot", epoch: "e1", seq: 1, device: "d1", features: {}, groups: [], topics, messages, root_read: "0", queues: [] })[0];
+}
+
 function stateWith(texts: string[]): chat.ChatState {
-  const state = chat.emptyState();
-  state.topics.t1 = { id: "t1", title: "Fixes", state: "idle", master: false, manager: false, read: 0, createdMs: 0 } as Topic;
-  state.messages.t1 = texts.map((text, i) => ({ id: String(i + 1), topic: "t1", from: "agent", ts: i + 1, kind: "text", text, format: "plain", bold: [], buttons: [], blobs: [] }) as unknown as Message);
-  // The same text as a running turn's response and as a voice note's transcript.
-  state.messages.t1.push(
-    ...texts.map((text, i) => ({ id: String(100 + i), topic: "t1", from: "agent", ts: 100 + i, kind: "text", text: "", responses: ["step", text], format: "progress", bold: [], buttons: [], blobs: [] }) as unknown as Message),
-    ...texts.map((text, i) => ({ id: String(200 + i), topic: "t1", from: "owner", ts: 200 + i, kind: "voice", text: "", transcript: text, format: "plain", bold: [], buttons: [], blobs: [] }) as unknown as Message),
+  const message = (id: number, fields: object) => ({ id: String(id), topic: "t1", from: "agent", ts: id, kind: "text", text: "", format: "plain", ...fields });
+  return snapshotOf(
+    [wireTopic("t1", "Fixes")],
+    [
+      ...texts.map((text, i) => message(i + 1, { text })),
+      // The same text as a running turn's response and as a voice note's transcript.
+      ...texts.map((text, i) => message(100 + i, { responses: ["step", text], format: "progress" })),
+      ...texts.map((text, i) => message(200 + i, { from: "owner", kind: "voice", transcript: text })),
+    ],
   );
-  return state;
 }
 
 describe("chat list search", () => {
   afterEach(() => vi.useRealTimers());
 
   it("lists messages in muted chats after the rest, each newest first", () => {
-    const state = stateWith(["fix one", "fix two"]);
-    state.topics.t2 = { ...state.topics.t1, id: "t2", title: "Member", muted: true } as Topic;
-    state.messages.t2 = [3, 4].map((ts) => ({ ...state.messages.t1[0], id: `m${ts}`, topic: "t2", ts, text: `fix ${ts}` }) as Message);
-    state.messages.t1 = state.messages.t1.slice(0, 2);
+    const message = (id: number, topic: string) => ({ id: String(id), topic, from: "agent", ts: id, kind: "text", text: `fix ${id}`, format: "plain" });
+    const state = snapshotOf([wireTopic("t1", "Fixes"), wireTopic("t2", "Member", true)], [message(1, "t1"), message(2, "t1"), message(3, "t2"), message(4, "t2")]);
     const hits = chat.search(state, "fix").map((h) => `${h.topic}:${h.message.ts}`);
     expect(hits).toEqual(["t1:2", "t1:1", "t2:4", "t2:3"]);
     expect(chat.search(state, "fix", { limit: 3 }).map((h) => h.topic)).toEqual(["t1", "t1", "t2"]);

@@ -6,16 +6,19 @@ final class ListingTests: XCTestCase {
     /// A state with teams, an exited chat, a master, and chats with
     /// messages and creation times.
     func state() -> ChatState {
-        var state = ChatState()
-        state.groups = ["g1": ProjectGroup(id: "g1", name: "vendetta"), "g2": ProjectGroup(id: "g2", name: "shop")]
-        state.topics = [
-            "m": Topic(id: "m", title: "Master", state: .idle, group: "g1", master: true),
-            "a": Topic(id: "a", title: "Lead", state: .running, group: "g1", manager: true, tools: [ToolCall(name: "Bash")]),
-            "b": Topic(id: "b", title: "Member", state: .idle, group: "g2", managers: ["a"]),
-            "c": Topic(id: "c", title: "Cart totals", state: .question, group: "g2"),
-            "d": Topic(id: "d", title: "Old", state: .exited, group: "g2", createdMs: 5),
-            "e": Topic(id: "e", title: "Quiet", state: .idle, group: "g1", createdMs: 9),
-        ]
+        func created(_ topic: JSON, _ ms: Double) -> JSON {
+            guard case .object(var object) = topic else { return topic }
+            object["created_ms"] = .number(ms)
+            return .object(object)
+        }
+        var state = engineState(
+            topics: [
+                topic("m", "Master", "idle", group: "g1", master: true), topic("a", "Lead", "running", group: "g1", manager: true),
+                topic("b", "Member", "idle", group: "g2", managers: ["a"]), topic("c", "Cart totals", "question", group: "g2"),
+                created(topic("d", "Old", "exited", group: "g2"), 5), created(topic("e", "Quiet", "idle", group: "g1"), 9),
+            ],
+            groups: [["id": "g1", "name": "vendetta"], ["id": "g2", "name": "shop"]])
+        state.topics["a"]?.tools = [ToolCall(name: "Bash")]
         state.upsert(contentsOf: [
             Message(id: "1", topic: "a", from: .agent, ts: 100, text: "one"),
             Message(id: "2", topic: "b", from: .agent, ts: 300, text: "two"),
@@ -144,8 +147,7 @@ final class ListingTests: XCTestCase {
         XCTAssertEqual(summary.unread, state.unread("c"))
         XCTAssertEqual(summary.unread, 1)
         XCTAssertFalse(summary.queued)
-        // Set beside the engine, as this state's chats are.
-        state.topics["c"]?.read = 3
+        state.markRead("c", upto: 3)
         summary = ChatSummary(state, topic: "c")
         XCTAssertEqual(summary.unread, 0)
         state.droppedQueues["c"] = [MessageQueue.Item(id: "q", text: "later")]

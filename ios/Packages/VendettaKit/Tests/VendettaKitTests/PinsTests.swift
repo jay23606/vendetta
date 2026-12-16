@@ -94,7 +94,7 @@ final class PinsTests: XCTestCase {
         pins.set(agent: "a", pinned: true)
         pins.set(agent: "b", pinned: true)
         pins.set(agent: "a", pinned: true)
-        XCTAssertEqual(pins.agents, ["b", "a"])
+        XCTAssertEqual(pins.agents, ["a", "b"], "pinned again, it stays where it is")
         pins.set(agent: "b", pinned: false)
         XCTAssertEqual(pins.agents, ["a"])
         pins.set(project: "x", pinned: true)

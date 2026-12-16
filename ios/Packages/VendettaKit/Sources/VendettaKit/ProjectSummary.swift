@@ -62,11 +62,11 @@ public struct ProjectSummary: Equatable, Sendable, Identifiable {
     }
 
     /// Every project, in the tree's order, the server's. `tree` should list
-    /// exited chats, so they count. Each counts its section's chats as the list
-    /// shows them, each once (`Tree.once`): a member beneath a manager in another
-    /// project counts with its manager, not in its own project too.
+    /// exited chats, so they count, and each chat once (`Listing.tree(once:)`):
+    /// a member beneath a manager in another project counts with its manager,
+    /// not in its own project too.
     public static func list(tree: Tree, history: [HistoryEntry]) -> [ProjectSummary] {
-        tree.once().sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
+        tree.sections.map { ProjectSummary(name: $0.title, topics: $0.topics, history: history) }
     }
 }
 
@@ -85,14 +85,5 @@ extension TreeSection {
         var section = self
         section.rows = Self.nested(treeMatching(rows: rows, titles: topics.map(\.title), query: query), topics: topics, managers: managers)
         return section
-    }
-}
-
-/// Unread messages over several chats, as a project row, a team, or the app
-/// badge counts them: a muted chat notifies no one, so it adds nothing. Its
-/// own row still shows its own count.
-public enum UnreadTotal {
-    public static func of(_ chats: [(unread: Int, muted: Bool)]) -> Int {
-        chats.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) }
     }
 }

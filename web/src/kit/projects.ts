@@ -75,10 +75,11 @@ export function projectSummaries(state: ChatState, tree: Tree, history: readonly
 
 /**
  * Every project home lists, in the server's order (docs/app-protocol.md, Chat
- * list), each section with every chat it has, exited ones included.
+ * list), each section with every chat it has, exited ones included, each chat
+ * once across the list.
  */
 export function homeTree(state: ChatState): Tree {
-  return chatTree(state, "", true);
+  return chatTree(state, "", true, { once: true });
 }
 
 /** Whether a name holds the query, any case; an empty query holds every name. */

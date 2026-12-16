@@ -773,15 +773,9 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.search("h"), [])
     }
 
-    func testASearchSnippetIsPlainAndShowsALateMatch() throws {
-        var hit = try XCTUnwrap(loaded().search("HELLO").first)
-        hit.message.text = "## Plan\n\n**Release notes** need `git push`"
-        XCTAssertEqual(hit.snippet("release"), "Plan Release notes need git push")
-        hit.message.text = String(repeating: "word ", count: 30) + "the needle is here " + String(repeating: "tail ", count: 40)
-        let late = hit.snippet("needle")
-        XCTAssertTrue(late.hasPrefix("…"), late)
-        XCTAssertTrue(late.contains("the needle is here"), late)
-        XCTAssertLessThanOrEqual(late.count, 141)
+    func testASearchSnippetIsTheKits() throws {
+        let hit = try XCTUnwrap(loaded().search("HELLO").first)
+        XCTAssertTrue(hit.snippet.localizedCaseInsensitiveContains("hello"), hit.snippet)
     }
 
     func testStatePersistsAsJSONAndStartsOverFromAnotherFormat() throws {

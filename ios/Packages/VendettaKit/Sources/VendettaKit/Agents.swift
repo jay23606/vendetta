@@ -642,21 +642,21 @@ public struct Pins: Equatable, Sendable {
     public func pinned(project: String) -> Bool { projects.contains(project) }
     public func pinned(agent topic: String) -> Bool { agents.contains(topic) }
 
-    /// Pins or unpins a chat's agent, as the server does: a new pin goes last.
+    var kit: KitPinned { KitPinned(agents: agents, projects: projects) }
+
+    init(_ kit: KitPinned) { self.init(agents: kit.agents, projects: kit.projects) }
+
+    /// Pins or unpins a chat's agent, as the server does (the kit's rule): a
+    /// new pin goes last, one pinned already stays where it is.
     public mutating func set(agent topic: String, pinned: Bool) {
-        agents.removeAll { $0 == topic }
-        if pinned { agents.append(topic) }
+        self = Pins(pinsWithAgent(pins: kit, topic: topic, pinned: pinned))
     }
 
-    /// Pins or unpins a project, as the server does: before the pinned
-    /// project `before`, else last; a pinned one named again with `before`
-    /// moves there, to the end when `before` names no other pinned project.
+    /// Pins or unpins a project, as the server does (the kit's rule): before
+    /// the pinned project `before`, else last; a pinned one named again with
+    /// `before` moves there, to the end when `before` names no other pinned project.
     public mutating func set(project: String, pinned: Bool, before: String? = nil) {
-        guard pinned else { return projects.removeAll { $0 == project } }
-        if projects.contains(project) && before == nil { return }
-        projects.removeAll { $0 == project }
-        let at = before.flatMap { name in projects.firstIndex(of: name) } ?? projects.count
-        projects.insert(project, at: at)
+        self = Pins(pinsWithProject(pins: kit, project: project, pinned: pinned, before: before))
     }
 }
 

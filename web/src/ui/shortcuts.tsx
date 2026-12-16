@@ -9,7 +9,7 @@ import { sandboxDown, stateLabel, topicPlace, unreachableWorker, type Topic } fr
 import { chatNextWaiting } from "../kit/rust";
 import { groupTitle } from "../kit/sharing";
 import { type HistoryEntry, historyMatches, shownEntry, unmutedFirst } from "../kit/support";
-import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable, snippet } from "../kit/search";
+import { type MessageResults, type SearchScope, INITIAL_SCOPE, NO_MESSAGES, SCOPES, findsMessages, findsTitles, searchMessages, searchPrompt, searchable } from "../kit/search";
 import { type SwitcherEntry, chatVisit, projectVisit, rankSwitcher } from "../kit/switcher";
 import { above, foldTeams } from "../kit/teams";
 import { relative } from "../kit/time";
@@ -640,7 +640,7 @@ function Switcher({ onClose, onConfirm }: { onClose: () => void; onConfirm: (c: 
                     <span className="switcher__title">{hit.topic && state.topics[hit.topic]?.master ? "Master" : chat.displayName(state, hit.topic)}</span>
                     <span className="switcher__where small muted">
                       <TeamTags topic={hit.topic} className="line-tag" />
-                      {highlight(snippet(hit.message.text || hit.message.transcript || "", found.query), found.query)}
+                      {highlight(hit.snippet, found.query)}
                     </span>
                   </span>
                   <span className="switcher__state small num">{relative(hit.message.ts)}</span>

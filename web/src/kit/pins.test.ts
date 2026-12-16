@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import fixture from "../../../fixtures/kit/pins.json";
+import { pinMoved } from "./chatState";
 import { projectMove, withPin } from "./support";
+import type * as Wire from "./wire";
 
 const none = { agents: [], projects: [] };
 
@@ -30,5 +33,12 @@ describe("the pins as the worker changes them", () => {
     expect(projectMove(["a", "b", "c"], ["b", "c", "a"])).toEqual({ project: "a", before: "a" });
     expect(projectMove(["a", "b", "c"], ["b", "a", "c"])).toEqual({ project: "b", before: "a" });
     expect(projectMove(["a", "b", "c", "d"], ["a", "c", "d", "b"])).toEqual({ project: "b", before: "b" });
+  });
+});
+
+describe("fixtures/kit/pins.json, as the kit and iOS replay it", () => {
+  it("changes the pins and moves a pinned row at once", () => {
+    for (const c of fixture.pins) expect(withPin(c.from, c.change as Parameters<typeof withPin>[1]), c.name).toEqual(c.to);
+    for (const c of fixture.moved) expect(pinMoved(c.list as Wire.ChatList, c.topic, c.pinned, c.band as Wire.ListBand), c.name).toEqual(c.shown);
   });
 });

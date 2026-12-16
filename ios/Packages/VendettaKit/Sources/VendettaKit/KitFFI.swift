@@ -643,6 +643,11 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func markRead(topic: String?, upto: UInt64)  -> KitReport
     
     /**
+     * The chats Mark as Read would mark: of `among`, or every chat.
+     */
+    func markable(among: [String]?)  -> [String]
+    
+    /**
      * Every open question and approval the command feed covers, newest first.
      */
     func priorityCards()  -> [PriorityCard]
@@ -682,10 +687,36 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func saveMeta()  -> String
     
     /**
+     * Messages a search finds, ranked: with `scoped`, only `topic`'s chat
+     * (none: the root chat).
+     */
+    func searchMessages(query: String, scoped: Bool, topic: String?, limit: UInt32)  -> [KitSearchHit]
+    
+    /**
      * The prose a message the chat shows reads aloud, by its ID or a
      * running turn's response's `id~index`.
      */
     func spokenText(topic: String?, id: String, toolCalls: Bool)  -> String
+    
+    /**
+     * Unread across the chats that notify.
+     */
+    func totalUnread()  -> UInt32
+    
+    /**
+     * A chat's unread messages, as the badge counts them.
+     */
+    func unread(topic: String?)  -> UInt32
+    
+    /**
+     * Every chat's unread count, those with any, in one call.
+     */
+    func unreadCounts()  -> [KitUnread]
+    
+    /**
+     * The marker that marks a chat read, when its newest agent message is past the current one.
+     */
+    func unreadUpto(topic: String?)  -> UInt64?
     
     /**
      * Inserts or replaces messages an app made, as frames' messages are.
@@ -935,6 +966,17 @@ open func markRead(topic: String?, upto: UInt64) -> KitReport  {
 }
     
     /**
+     * The chats Mark as Read would mark: of `among`, or every chat.
+     */
+open func markable(among: [String]?) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_markable(self.uniffiClonePointer(),
+        FfiConverterOptionSequenceString.lower(among),$0
+    )
+})
+}
+    
+    /**
      * Every open question and approval the command feed covers, newest first.
      */
 open func priorityCards() -> [PriorityCard]  {
@@ -1026,6 +1068,21 @@ open func saveMeta() -> String  {
 }
     
     /**
+     * Messages a search finds, ranked: with `scoped`, only `topic`'s chat
+     * (none: the root chat).
+     */
+open func searchMessages(query: String, scoped: Bool, topic: String?, limit: UInt32) -> [KitSearchHit]  {
+    return try!  FfiConverterSequenceTypeKitSearchHit.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_search_messages(self.uniffiClonePointer(),
+        FfiConverterString.lower(query),
+        FfiConverterBool.lower(scoped),
+        FfiConverterOptionString.lower(topic),
+        FfiConverterUInt32.lower(limit),$0
+    )
+})
+}
+    
+    /**
      * The prose a message the chat shows reads aloud, by its ID or a
      * running turn's response's `id~index`.
      */
@@ -1035,6 +1092,48 @@ open func spokenText(topic: String?, id: String, toolCalls: Bool) -> String  {
         FfiConverterOptionString.lower(topic),
         FfiConverterString.lower(id),
         FfiConverterBool.lower(toolCalls),$0
+    )
+})
+}
+    
+    /**
+     * Unread across the chats that notify.
+     */
+open func totalUnread() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_total_unread(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * A chat's unread messages, as the badge counts them.
+     */
+open func unread(topic: String?) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_unread(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(topic),$0
+    )
+})
+}
+    
+    /**
+     * Every chat's unread count, those with any, in one call.
+     */
+open func unreadCounts() -> [KitUnread]  {
+    return try!  FfiConverterSequenceTypeKitUnread.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_unread_counts(self.uniffiClonePointer(),$0
+    )
+})
+}
+    
+    /**
+     * The marker that marks a chat read, when its newest agent message is past the current one.
+     */
+open func unreadUpto(topic: String?) -> UInt64?  {
+    return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_unread_upto(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(topic),$0
     )
 })
 }
@@ -9280,53 +9379,42 @@ public func FfiConverterTypeKitScheduleWords_lower(_ value: KitScheduleWords) ->
 
 
 /**
- * What a search reads of a chat, for [`list_search`].
+ * A message a search found.
  */
-public struct KitSearchChat {
-    public var topic: String
-    public var title: String
+public struct KitSearchHit {
+    public var topic: String?
+    public var id: String
     /**
-     * Where it runs (`place::full`), empty when unnamed.
+     * Its text around the query, plain, as the list previews it.
      */
-    public var place: String
-    /**
-     * Its project's name.
-     */
-    public var project: String
+    public var snippet: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(topic: String, title: String, 
+    public init(topic: String?, id: String, 
         /**
-         * Where it runs (`place::full`), empty when unnamed.
-         */place: String, 
-        /**
-         * Its project's name.
-         */project: String) {
+         * Its text around the query, plain, as the list previews it.
+         */snippet: String) {
         self.topic = topic
-        self.title = title
-        self.place = place
-        self.project = project
+        self.id = id
+        self.snippet = snippet
     }
 }
 
 #if compiler(>=6)
-extension KitSearchChat: Sendable {}
+extension KitSearchHit: Sendable {}
 #endif
 
 
-extension KitSearchChat: Equatable, Hashable {
-    public static func ==(lhs: KitSearchChat, rhs: KitSearchChat) -> Bool {
+extension KitSearchHit: Equatable, Hashable {
+    public static func ==(lhs: KitSearchHit, rhs: KitSearchHit) -> Bool {
         if lhs.topic != rhs.topic {
             return false
         }
-        if lhs.title != rhs.title {
+        if lhs.id != rhs.id {
             return false
         }
-        if lhs.place != rhs.place {
-            return false
-        }
-        if lhs.project != rhs.project {
+        if lhs.snippet != rhs.snippet {
             return false
         }
         return true
@@ -9334,9 +9422,8 @@ extension KitSearchChat: Equatable, Hashable {
 
     public func hash(into hasher: inout Hasher) {
         hasher.combine(topic)
-        hasher.combine(title)
-        hasher.combine(place)
-        hasher.combine(project)
+        hasher.combine(id)
+        hasher.combine(snippet)
     }
 }
 
@@ -9345,22 +9432,20 @@ extension KitSearchChat: Equatable, Hashable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeKitSearchChat: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitSearchChat {
+public struct FfiConverterTypeKitSearchHit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitSearchHit {
         return
-            try KitSearchChat(
-                topic: FfiConverterString.read(from: &buf), 
-                title: FfiConverterString.read(from: &buf), 
-                place: FfiConverterString.read(from: &buf), 
-                project: FfiConverterString.read(from: &buf)
+            try KitSearchHit(
+                topic: FfiConverterOptionString.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf), 
+                snippet: FfiConverterString.read(from: &buf)
         )
     }
 
-    public static func write(_ value: KitSearchChat, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.topic, into: &buf)
-        FfiConverterString.write(value.title, into: &buf)
-        FfiConverterString.write(value.place, into: &buf)
-        FfiConverterString.write(value.project, into: &buf)
+    public static func write(_ value: KitSearchHit, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.topic, into: &buf)
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.snippet, into: &buf)
     }
 }
 
@@ -9368,15 +9453,15 @@ public struct FfiConverterTypeKitSearchChat: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeKitSearchChat_lift(_ buf: RustBuffer) throws -> KitSearchChat {
-    return try FfiConverterTypeKitSearchChat.lift(buf)
+public func FfiConverterTypeKitSearchHit_lift(_ buf: RustBuffer) throws -> KitSearchHit {
+    return try FfiConverterTypeKitSearchHit.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeKitSearchChat_lower(_ value: KitSearchChat) -> RustBuffer {
-    return FfiConverterTypeKitSearchChat.lower(value)
+public func FfiConverterTypeKitSearchHit_lower(_ value: KitSearchHit) -> RustBuffer {
+    return FfiConverterTypeKitSearchHit.lower(value)
 }
 
 
@@ -10711,79 +10796,6 @@ public func FfiConverterTypeKitTopic_lower(_ value: KitTopic) -> RustBuffer {
 }
 
 
-/**
- * A chat's project group, for [`list_shown`].
- */
-public struct KitTopicGroup {
-    public var topic: String
-    public var group: String?
-
-    // Default memberwise initializers are never public by default, so we
-    // declare one manually.
-    public init(topic: String, group: String?) {
-        self.topic = topic
-        self.group = group
-    }
-}
-
-#if compiler(>=6)
-extension KitTopicGroup: Sendable {}
-#endif
-
-
-extension KitTopicGroup: Equatable, Hashable {
-    public static func ==(lhs: KitTopicGroup, rhs: KitTopicGroup) -> Bool {
-        if lhs.topic != rhs.topic {
-            return false
-        }
-        if lhs.group != rhs.group {
-            return false
-        }
-        return true
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(topic)
-        hasher.combine(group)
-    }
-}
-
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public struct FfiConverterTypeKitTopicGroup: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitTopicGroup {
-        return
-            try KitTopicGroup(
-                topic: FfiConverterString.read(from: &buf), 
-                group: FfiConverterOptionString.read(from: &buf)
-        )
-    }
-
-    public static func write(_ value: KitTopicGroup, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.topic, into: &buf)
-        FfiConverterOptionString.write(value.group, into: &buf)
-    }
-}
-
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTopicGroup_lift(_ buf: RustBuffer) throws -> KitTopicGroup {
-    return try FfiConverterTypeKitTopicGroup.lift(buf)
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-public func FfiConverterTypeKitTopicGroup_lower(_ value: KitTopicGroup) -> RustBuffer {
-    return FfiConverterTypeKitTopicGroup.lower(value)
-}
-
-
 public struct KitTrack {
     public var id: String
     public var fileName: String
@@ -11011,6 +11023,79 @@ public func FfiConverterTypeKitTreeRow_lower(_ value: KitTreeRow) -> RustBuffer 
 
 
 /**
+ * A chat's unread count.
+ */
+public struct KitUnread {
+    public var topic: String
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(topic: String, count: UInt32) {
+        self.topic = topic
+        self.count = count
+    }
+}
+
+#if compiler(>=6)
+extension KitUnread: Sendable {}
+#endif
+
+
+extension KitUnread: Equatable, Hashable {
+    public static func ==(lhs: KitUnread, rhs: KitUnread) -> Bool {
+        if lhs.topic != rhs.topic {
+            return false
+        }
+        if lhs.count != rhs.count {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(topic)
+        hasher.combine(count)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitUnread: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitUnread {
+        return
+            try KitUnread(
+                topic: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitUnread, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.topic, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitUnread_lift(_ buf: RustBuffer) throws -> KitUnread {
+    return try FfiConverterTypeKitUnread.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitUnread_lower(_ value: KitUnread) -> RustBuffer {
+    return FfiConverterTypeKitUnread.lower(value)
+}
+
+
+/**
  * What uploads may be, in bytes and milliseconds.
  */
 public struct KitUploadLimits {
@@ -11126,6 +11211,256 @@ public func FfiConverterTypeKitUploadLimits_lift(_ buf: RustBuffer) throws -> Ki
 #endif
 public func FfiConverterTypeKitUploadLimits_lower(_ value: KitUploadLimits) -> RustBuffer {
     return FfiConverterTypeKitUploadLimits.lower(value)
+}
+
+
+/**
+ * What the list view reads of a chat (`list_view::ViewChat`).
+ */
+public struct KitViewChat {
+    public var topic: String
+    public var title: String
+    /**
+     * Where it runs (`place::full`), empty when unnamed.
+     */
+    public var place: String
+    /**
+     * Its project's name, as its section is titled.
+     */
+    public var project: String
+    public var group: String?
+    public var exited: Bool
+    /**
+     * A new agent's start, or a resume this device asked for.
+     */
+    public var starting: Bool
+    public var muted: Bool
+    public var unread: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(topic: String, title: String, 
+        /**
+         * Where it runs (`place::full`), empty when unnamed.
+         */place: String, 
+        /**
+         * Its project's name, as its section is titled.
+         */project: String, group: String?, exited: Bool, 
+        /**
+         * A new agent's start, or a resume this device asked for.
+         */starting: Bool, muted: Bool, unread: UInt32) {
+        self.topic = topic
+        self.title = title
+        self.place = place
+        self.project = project
+        self.group = group
+        self.exited = exited
+        self.starting = starting
+        self.muted = muted
+        self.unread = unread
+    }
+}
+
+#if compiler(>=6)
+extension KitViewChat: Sendable {}
+#endif
+
+
+extension KitViewChat: Equatable, Hashable {
+    public static func ==(lhs: KitViewChat, rhs: KitViewChat) -> Bool {
+        if lhs.topic != rhs.topic {
+            return false
+        }
+        if lhs.title != rhs.title {
+            return false
+        }
+        if lhs.place != rhs.place {
+            return false
+        }
+        if lhs.project != rhs.project {
+            return false
+        }
+        if lhs.group != rhs.group {
+            return false
+        }
+        if lhs.exited != rhs.exited {
+            return false
+        }
+        if lhs.starting != rhs.starting {
+            return false
+        }
+        if lhs.muted != rhs.muted {
+            return false
+        }
+        if lhs.unread != rhs.unread {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(topic)
+        hasher.combine(title)
+        hasher.combine(place)
+        hasher.combine(project)
+        hasher.combine(group)
+        hasher.combine(exited)
+        hasher.combine(starting)
+        hasher.combine(muted)
+        hasher.combine(unread)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitViewChat: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitViewChat {
+        return
+            try KitViewChat(
+                topic: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                place: FfiConverterString.read(from: &buf), 
+                project: FfiConverterString.read(from: &buf), 
+                group: FfiConverterOptionString.read(from: &buf), 
+                exited: FfiConverterBool.read(from: &buf), 
+                starting: FfiConverterBool.read(from: &buf), 
+                muted: FfiConverterBool.read(from: &buf), 
+                unread: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitViewChat, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.topic, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.place, into: &buf)
+        FfiConverterString.write(value.project, into: &buf)
+        FfiConverterOptionString.write(value.group, into: &buf)
+        FfiConverterBool.write(value.exited, into: &buf)
+        FfiConverterBool.write(value.starting, into: &buf)
+        FfiConverterBool.write(value.muted, into: &buf)
+        FfiConverterUInt32.write(value.unread, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitViewChat_lift(_ buf: RustBuffer) throws -> KitViewChat {
+    return try FfiConverterTypeKitViewChat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitViewChat_lower(_ value: KitViewChat) -> RustBuffer {
+    return FfiConverterTypeKitViewChat.lower(value)
+}
+
+
+/**
+ * How a view shows the list (`list_view::ViewOptions`).
+ */
+public struct KitViewOptions {
+    public var query: String
+    public var exited: Bool
+    /**
+     * Only these sections, by ID, as a project's page shows its own.
+     */
+    public var sections: [String]?
+    public var once: Bool
+    public var dropEmpty: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(query: String, exited: Bool, 
+        /**
+         * Only these sections, by ID, as a project's page shows its own.
+         */sections: [String]?, once: Bool, dropEmpty: Bool) {
+        self.query = query
+        self.exited = exited
+        self.sections = sections
+        self.once = once
+        self.dropEmpty = dropEmpty
+    }
+}
+
+#if compiler(>=6)
+extension KitViewOptions: Sendable {}
+#endif
+
+
+extension KitViewOptions: Equatable, Hashable {
+    public static func ==(lhs: KitViewOptions, rhs: KitViewOptions) -> Bool {
+        if lhs.query != rhs.query {
+            return false
+        }
+        if lhs.exited != rhs.exited {
+            return false
+        }
+        if lhs.sections != rhs.sections {
+            return false
+        }
+        if lhs.once != rhs.once {
+            return false
+        }
+        if lhs.dropEmpty != rhs.dropEmpty {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(query)
+        hasher.combine(exited)
+        hasher.combine(sections)
+        hasher.combine(once)
+        hasher.combine(dropEmpty)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitViewOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitViewOptions {
+        return
+            try KitViewOptions(
+                query: FfiConverterString.read(from: &buf), 
+                exited: FfiConverterBool.read(from: &buf), 
+                sections: FfiConverterOptionSequenceString.read(from: &buf), 
+                once: FfiConverterBool.read(from: &buf), 
+                dropEmpty: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitViewOptions, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.query, into: &buf)
+        FfiConverterBool.write(value.exited, into: &buf)
+        FfiConverterOptionSequenceString.write(value.sections, into: &buf)
+        FfiConverterBool.write(value.once, into: &buf)
+        FfiConverterBool.write(value.dropEmpty, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitViewOptions_lift(_ buf: RustBuffer) throws -> KitViewOptions {
+    return try FfiConverterTypeKitViewOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitViewOptions_lower(_ value: KitViewOptions) -> RustBuffer {
+    return FfiConverterTypeKitViewOptions.lower(value)
 }
 
 
@@ -16075,23 +16410,23 @@ fileprivate struct FfiConverterSequenceTypeKitRow: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeKitSearchChat: FfiConverterRustBuffer {
-    typealias SwiftType = [KitSearchChat]
+fileprivate struct FfiConverterSequenceTypeKitSearchHit: FfiConverterRustBuffer {
+    typealias SwiftType = [KitSearchHit]
 
-    public static func write(_ value: [KitSearchChat], into buf: inout [UInt8]) {
+    public static func write(_ value: [KitSearchHit], into buf: inout [UInt8]) {
         let len = Int32(value.count)
         writeInt(&buf, len)
         for item in value {
-            FfiConverterTypeKitSearchChat.write(item, into: &buf)
+            FfiConverterTypeKitSearchHit.write(item, into: &buf)
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitSearchChat] {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitSearchHit] {
         let len: Int32 = try readInt(&buf)
-        var seq = [KitSearchChat]()
+        var seq = [KitSearchHit]()
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeKitSearchChat.read(from: &buf))
+            seq.append(try FfiConverterTypeKitSearchHit.read(from: &buf))
         }
         return seq
     }
@@ -16225,31 +16560,6 @@ fileprivate struct FfiConverterSequenceTypeKitTopic: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeKitTopicGroup: FfiConverterRustBuffer {
-    typealias SwiftType = [KitTopicGroup]
-
-    public static func write(_ value: [KitTopicGroup], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterTypeKitTopicGroup.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitTopicGroup] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [KitTopicGroup]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeKitTopicGroup.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterSequenceTypeKitTrack: FfiConverterRustBuffer {
     typealias SwiftType = [KitTrack]
 
@@ -16292,6 +16602,56 @@ fileprivate struct FfiConverterSequenceTypeKitTreeRow: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeKitTreeRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitUnread: FfiConverterRustBuffer {
+    typealias SwiftType = [KitUnread]
+
+    public static func write(_ value: [KitUnread], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitUnread.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitUnread] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitUnread]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitUnread.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeKitViewChat: FfiConverterRustBuffer {
+    typealias SwiftType = [KitViewChat]
+
+    public static func write(_ value: [KitViewChat], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeKitViewChat.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [KitViewChat] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [KitViewChat]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeKitViewChat.read(from: &buf))
         }
         return seq
     }
@@ -17250,6 +17610,19 @@ public func listMoved(list: KitChatList, topics: [String]) -> KitChatList  {
 })
 }
 /**
+ * The list as a pin or unpin of `topic` shows it before the server's comes back.
+ */
+public func listPinMoved(list: KitChatList, topic: String, pinned: Bool, band: KitBand) -> KitChatList  {
+    return try!  FfiConverterTypeKitChatList_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_list_pin_moved(
+        FfiConverterTypeKitChatList_lower(list),
+        FfiConverterString.lower(topic),
+        FfiConverterBool.lower(pinned),
+        FfiConverterTypeKitBand_lower(band),$0
+    )
+})
+}
+/**
  * What Mark all as read covers: the Master, every row, then `everyone` else.
  */
 public func listReadAll(list: KitChatList, everyone: [String]) -> [String]  {
@@ -17273,35 +17646,6 @@ public func listReadCovers(list: KitChatList, chats: [String], projects: [String
 })
 }
 /**
- * The list as a search shows it: on home by title, place, or project name,
- * on a project's page (`home` false) by title; each row's managers and a
- * matching row's team kept.
- */
-public func listSearch(list: KitChatList, chats: [KitSearchChat], query: String, home: Bool) -> KitChatList  {
-    return try!  FfiConverterTypeKitChatList_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_list_search(
-        FfiConverterTypeKitChatList_lower(list),
-        FfiConverterSequenceTypeKitSearchChat.lower(chats),
-        FfiConverterString.lower(query),
-        FfiConverterBool.lower(home),$0
-    )
-})
-}
-/**
- * The list with `hidden` chats hidden (docs/app-protocol.md, Chat list):
- * rows beneath them move up, a chat shows once among moved rows, and every
- * section stays.
- */
-public func listShown(list: KitChatList, hidden: [String], groups: [KitTopicGroup]) -> KitChatList  {
-    return try!  FfiConverterTypeKitChatList_lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_list_shown(
-        FfiConverterTypeKitChatList_lower(list),
-        FfiConverterSequenceString.lower(hidden),
-        FfiConverterSequenceTypeKitTopicGroup.lower(groups),$0
-    )
-})
-}
-/**
  * The rows a reorder may move the row at `at` among, by index, itself
  * included: of its depth beneath the same row, in its band.
  */
@@ -17310,6 +17654,19 @@ public func listSiblings(rows: [KitSiblingRow], at: UInt32) -> [UInt32]  {
     uniffi_vendetta_kit_fn_func_list_siblings(
         FfiConverterSequenceTypeKitSiblingRow.lower(rows),
         FfiConverterUInt32.lower(at),$0
+    )
+})
+}
+/**
+ * The list as a view shows it: hidden chats, a project's section, a
+ * search, and each chat once, as the kit decides them.
+ */
+public func listView(list: KitChatList, chats: [KitViewChat], options: KitViewOptions) -> KitChatList  {
+    return try!  FfiConverterTypeKitChatList_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_list_view(
+        FfiConverterTypeKitChatList_lower(list),
+        FfiConverterSequenceTypeKitViewChat.lower(chats),
+        FfiConverterTypeKitViewOptions_lower(options),$0
     )
 })
 }
@@ -17901,6 +18258,31 @@ public func photoRemoved(text: String, removed: UInt32) -> String  {
 })
 }
 /**
+ * The pins after pinning or unpinning an agent, as the server makes them.
+ */
+public func pinsWithAgent(pins: KitPinned, topic: String, pinned: Bool) -> KitPinned  {
+    return try!  FfiConverterTypeKitPinned_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_pins_with_agent(
+        FfiConverterTypeKitPinned_lower(pins),
+        FfiConverterString.lower(topic),
+        FfiConverterBool.lower(pinned),$0
+    )
+})
+}
+/**
+ * The pins after pinning, moving, or unpinning a project, as the server makes them.
+ */
+public func pinsWithProject(pins: KitPinned, project: String, pinned: Bool, before: String?) -> KitPinned  {
+    return try!  FfiConverterTypeKitPinned_lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_pins_with_project(
+        FfiConverterTypeKitPinned_lower(pins),
+        FfiConverterString.lower(project),
+        FfiConverterBool.lower(pinned),
+        FfiConverterOptionString.lower(before),$0
+    )
+})
+}
+/**
  * The place a chat's header and details show, and search matches:
  * `arch`, `arch · sandbox home`, `sandbox home`; none as [`short`].
  */
@@ -17982,18 +18364,6 @@ public func questionShowsButtons(hasButtons: Bool, answerable: String?, shared: 
         FfiConverterOptionString.lower(answerable),
         FfiConverterOptionBool.lower(shared),
         FfiConverterBool.lower(approval),$0
-    )
-})
-}
-/**
- * Found messages' order: unmuted chats' first, each newest first, at most `limit`.
- */
-public func rankHits(times: [Int64], muted: [Bool], limit: UInt32) -> [UInt32]  {
-    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_rank_hits(
-        FfiConverterSequenceInt64.lower(times),
-        FfiConverterSequenceBool.lower(muted),
-        FfiConverterUInt32.lower(limit),$0
     )
 })
 }
@@ -19058,19 +19428,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_list_moved() != 56665) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_list_pin_moved() != 4444) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_list_read_all() != 40754) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_list_read_covers() != 4141) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_list_search() != 34467) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_list_shown() != 56663) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vendetta_kit_checksum_func_list_siblings() != 44457) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_list_view() != 30660) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_logins_models() != 61550) {
@@ -19253,6 +19623,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_photo_removed() != 862) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_pins_with_agent() != 11065) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_pins_with_project() != 56620) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_place_full() != 14217) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19272,9 +19648,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_question_shows_buttons() != 38639) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_rank_hits() != 16571) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_request_busy_pause() != 43112) {
@@ -19580,6 +19953,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_chatengine_mark_read() != 36439) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_markable() != 52950) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_method_chatengine_priority_cards() != 57887) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -19604,7 +19980,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_chatengine_save_meta() != 36359) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_search_messages() != 23143) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_method_chatengine_spoken_text() != 61353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_total_unread() != 49204) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_unread() != 61715) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_unread_counts() != 34247) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_unread_upto() != 40845) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_upsert() != 55923) {

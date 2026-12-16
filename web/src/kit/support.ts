@@ -291,23 +291,13 @@ export interface Pins {
 export type PinChange = { agent: string; pinned: boolean } | { project: string; pinned: boolean; before?: string };
 
 /**
- * The pins after `change`, as the worker makes them (docs/protocol.md, `set_pin`): an agent
- * pins at the end; a project before the pinned project `before` names, else at the end, and a
- * pinned one named again moves only when given `before`. Unpinning drops it.
+ * The pins after `change`, as the server makes them (docs/protocol.md, `set_pin`), as the shared
+ * kit works them out; the same object when nothing changes.
  */
 export function withPin(pins: Pinned, change: PinChange): Pinned {
-  if ("agent" in change) {
-    const agents = pins.agents.filter((id) => id !== change.agent);
-    if (!change.pinned) return agents.length === pins.agents.length ? pins : { ...pins, agents };
-    return pins.agents.includes(change.agent) ? pins : { ...pins, agents: [...agents, change.agent] };
-  }
-  const listed = pins.projects.includes(change.project);
-  if (!change.pinned) return listed ? { ...pins, projects: pins.projects.filter((p) => p !== change.project) } : pins;
-  if (listed && change.before === undefined) return pins;
-  const projects = pins.projects.filter((p) => p !== change.project);
-  const at = change.before === undefined ? -1 : projects.indexOf(change.before);
-  projects.splice(at < 0 ? projects.length : at, 0, change.project);
-  return { ...pins, projects };
+  const next = JSON.parse(kit.pinsWith(JSON.stringify({ pins, change }))) as Pinned;
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+  return same(next.agents, pins.agents) && same(next.projects, pins.projects) ? pins : next;
 }
 
 /** The `projects` `pin` that moves one project from where `from` lists it to where `to` does: before the one after it there, or its own name for the end. */

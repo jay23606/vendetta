@@ -318,14 +318,13 @@ private struct ChatsTabView: View, Equatable {
         let listing = model.homeListing
         let searching = ChatState.searchable(query)
         let titles = !searching || scope.findsTitles
-        let unfiltered = listing.tree(exited: true, starting: model.resumingTopics)
+        // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
+        let unfiltered = listing.tree(exited: true, starting: model.resumingTopics, once: true)
         // All agents (live and exited) in the server's order; status dot distinguishes them.
         let tree = ((searching && titles)
-            ? listing.tree(filter: query, exited: true, starting: model.resumingTopics)
+            ? listing.tree(filter: query, exited: true, starting: model.resumingTopics, once: true, dropEmpty: true)
             : unfiltered)
             .withStatuses(groups: listing.groups)
-            // Each chat once: a member beneath a manager elsewhere leaves its own project's top level.
-            .once(dropEmpty: searching && titles)
         if searching && scope.findsMessages && !found.hits.isEmpty {
             Section("Messages") {
                 ForEach(found.hits) { hit in
@@ -1502,6 +1501,7 @@ private struct HomeLayoutKey: Equatable {
         var group: String?
         var managers: [String]
         var exited: Bool
+        var muted: Bool
         var master: Bool
     }
 
@@ -1517,7 +1517,7 @@ private struct HomeLayoutKey: Equatable {
         self.unreadExited = listing.unreadExited
         self.groupCount = listing.groups.count
         self.rows = listing.topics.values
-            .map { Row(id: $0.id, group: $0.group, managers: $0.managers, exited: $0.state == .exited, master: $0.master) }
+            .map { Row(id: $0.id, group: $0.group, managers: $0.managers, exited: $0.state == .exited, muted: $0.muted, master: $0.master) }
             .sorted { $0.id < $1.id }
     }
 }
@@ -2923,7 +2923,7 @@ struct SearchHitRow: View {
     }
 
     var highlighted: AttributedString {
-        let text = hit.snippet(query)
+        let text = hit.snippet
         var value = AttributedString(text)
         if let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]),
             let start = AttributedString.Index(range.lowerBound, within: value),
