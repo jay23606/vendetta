@@ -252,7 +252,10 @@ enum HomePlaces {
 final class ListScrollBox {
     weak var scrollView: UIScrollView?
     var hidden = false {
-        didSet { apply() }
+        didSet {
+            guard hidden != oldValue else { return }
+            apply()
+        }
     }
 
     func attach(_ view: UIScrollView) {
@@ -308,7 +311,6 @@ struct HistoryList: View {
     @Environment(AppModel.self) private var model
     var query: String
     @Binding var tab: HomeTab
-    @Binding var loaded: Bool
     @State private var resuming: HistoryEntry?
     @State private var deleting: AgentDeletion?
 
@@ -320,7 +322,7 @@ struct HistoryList: View {
         List {
             HomeTabs(tab: $tab)
                 .quietListRows()
-            if !loaded && model.history.isEmpty {
+            if !model.historyLoaded && model.history.isEmpty {
                 Section { ForEach(0..<5, id: \.self) { _ in SkeletonRow() } }.quietListRows()
             } else if let error = model.historyError, model.history.isEmpty {
                 ContentUnavailableView("History Unavailable", systemImage: "clock.badge.exclamationmark", description: Text(error))
@@ -355,14 +357,12 @@ struct HistoryList: View {
         .environment(\.defaultMinListRowHeight, 0)  // The tabs row is as tall as its switch.
         .refreshable {
             await model.refreshHistory()
-            loaded = true
         }
         .task(id: model.link == .online) {
             // Opened before the connection, as at launch, it waits for it; once loaded,
             // pull-to-refresh and historySoon keep it current without refetching on every flip.
-            guard model.link == .online, !loaded || model.historyError != nil else { return }
+            guard model.link == .online, !model.historyLoaded || model.historyError != nil else { return }
             await model.refreshHistory()
-            loaded = true
         }
         // The board gives each project its colour; read it when one shown has none.
         .task(id: "\(model.link == .online)|\(projects)") { await model.readColors(for: projects) }

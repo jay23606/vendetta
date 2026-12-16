@@ -35,16 +35,17 @@ list() {
 # Pin from the chat's menu, then the list.
 pin() {
   to "openurl vendetta://project/vendetta"
-  until_has topic-t-lead
+  until_has project-view
+  until_has topic-t-boss
   look before$theme
-  to "openurl vendetta://topic/t-lead"
+  to "openurl vendetta://topic/t-boss"
   until_has chat-actions
   to "tapid chat-actions"
   wait_for grep -qF "id=menu-Pin"
   look menu$theme; to "shot $out/menu$theme.png; tapid menu-Pin"
   to "openurl vendetta://project/vendetta"
   until_has project-view
-  wait_for grep -q "id=topic-t-lead\b"
+  wait_for sh -c 'a=$(grep -n "id=topic-t-boss\b" "$0" | head -1 | cut -d: -f1); b=$(grep -n "id=topic-t-lead\b" "$0" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]'
   look pinned$theme; to "shot $out/pinned$theme.png"
 }
 # CASES picks some: list pin.
@@ -60,8 +61,8 @@ cases_done
 ran() { [[ " $cases " == *" $1 "* ]]; }
 ran list && check above "list$theme" topic-t-docs topic-t-running
 ran list && check above "project$theme" topic-t-docs topic-t-running
-ran pin && check above "before$theme" topic-t-boss topic-t-lead
+ran pin && check above "before$theme" topic-t-lead topic-t-boss
 ran pin && check menu_has "menu$theme" Pin
-ran pin && check above "pinned$theme" topic-t-lead topic-t-boss
+ran pin && check above "pinned$theme" topic-t-boss topic-t-lead
 if [ -n "${SHOTS:-}" ]; then mkdir -p "$SHOTS" && cp "$out"/*.png "$SHOTS"/; fi
 exit $failed
