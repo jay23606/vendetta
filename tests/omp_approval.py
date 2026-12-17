@@ -186,7 +186,12 @@ def main():
         finally:
             if control is not None:
                 control.close()
+            # omp writes its session and settings into the temporary folder until it exits:
+            # its removal waits for every pane's process, which the server's end hangs up.
+            panes = [int(pid) for pid in tmux('list-panes', '-a', '-F', '#{pane_pid}').split()]
             subprocess.run(['tmux', '-S', tmux_socket, 'kill-server'], capture_output=True)
+            wait(lambda: not any(Path(f'/proc/{pid}').exists() for pid in panes),
+                 lambda: f'omp outlived its tmux server: {panes}', timeout=20)
             server.shutdown()
 
 
