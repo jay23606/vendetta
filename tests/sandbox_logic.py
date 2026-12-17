@@ -106,9 +106,15 @@ def fresh_proxy(worker, client, name):
     assert stopped, 'no Claude proxy under the owned worker'
     environ = dict(line.split('=', 1) for line in
                    Path(f'/proc/{stopped}/environ').read_text().split('\0') if '=' in line)
-    saved = Path(environ['XDG_STATE_HOME']) / 'vendetta' / 'claude-proxy-policy.json'
-    saved.unlink(missing_ok=True)
+    state = Path(environ['XDG_STATE_HOME']) / 'vendetta'
+    (state / 'claude-proxy-policy.json').unlink(missing_ok=True)
+    # A SIGTERM its worker did not send leaves it serving its sockets until a successor takes
+    # them (the handover); once it waits for one, a second SIGTERM ends it.
     os.kill(stopped, signal.SIGTERM)
+    wait(lambda: (state / 'h-cp.sock').exists() or not Path(f'/proc/{stopped}').exists(),
+         'the Claude proxy to wait for a successor', timeout=30)
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(stopped, signal.SIGTERM)
     wait(lambda: proxy_pid(worker) not in (None, stopped), 'the Claude proxy to restart', timeout=60)
 
     def serving():
