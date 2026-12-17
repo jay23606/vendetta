@@ -141,7 +141,7 @@ describe("a new agent's logins", () => {
     expect(omp[1].logins).toEqual([]);
   });
   it("says where a running agent takes them", () => {
-    expect(loginsLine([{ provider: "claude", source: "coordinator" }, { provider: "codex", source: "own" }])).toBe("Claude: Coordinator · ChatGPT: This worker");
+    expect(loginsLine([{ provider: "claude", source: "coordinator" }, { provider: "codex", source: "own" }])).toBe("Claude: Coordinator · Codex: This worker");
     expect(loginsLine([])).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 // The strip above the composer that lists the subagents a chat's agent has working, and the sheet each opens.
 import { useEffect, useMemo, useState } from "react";
-import { type Subagent, elapsedText, subagentLine, subagentStatus, subagentsLabel, toolText } from "../kit/models";
+import { type Subagent, elapsedText, subagentLine, subagentsLabel, toolText } from "../kit/models";
+import { subagentStatus } from "../kit/words";
 import { Dialog, RuledRow, RuledTable, cx } from "./common";
 
 /** Rows the strip shows before "+N more". */

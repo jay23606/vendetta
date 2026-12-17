@@ -1114,16 +1114,6 @@ export function StepTimeline({ steps, className }: { steps: QuietStep[]; classNa
   );
 }
 
-/** How long ago, as Linear writes it: `now`, `2m`, `3h`, `1d`, `2w`. */
-export function age(at: number, now = Date.now()): string {
-  const s = Math.max(0, (now - at) / 1000);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
-  if (s < 604_800) return `${Math.floor(s / 86_400)}d`;
-  return `${Math.floor(s / 604_800)}w`;
-}
-
 /**
  * A chat row's host or sandbox icon at the row's right-most end; named on hover and for assistive tech.
  */

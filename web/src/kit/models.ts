@@ -235,11 +235,6 @@ export function subagentsLabel(count: number): string {
   return `${count} ${count === 1 ? "subagent" : "subagents"} working`;
 }
 
-/** A subagent's status in words. */
-export function subagentStatus(status: Wire.SubagentStatus): string {
-  return status === "waiting" ? "Waiting" : status === "pending" ? "Pending" : "Running";
-}
-
 /** A subagent's second line: its type, model, and what it is doing, those it has. */
 export function subagentLine(subagent: Subagent): string {
   const tool = subagentTool(subagent);

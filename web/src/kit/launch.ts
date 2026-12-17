@@ -1,4 +1,5 @@
 // What a new agent starts with: its provider's model and effort, and the project it starts in.
+import { loginName, loginSource } from "./words";
 import type { ProjectGroup, Topic } from "./models";
 import { createArgs } from "./places";
 import * as kit from "./rust";
@@ -81,22 +82,12 @@ function parsePlacement(value: unknown): { placement: NonNullable<Wire.LaunchOpt
   return Object.keys(placement).length ? { placement } : undefined;
 }
 
-/** How a login provider reads: "Claude", "ChatGPT", "Google". */
-export function loginName(provider: Wire.LoginProvider): string {
-  return provider === "google" ? "Google" : provider === "codex" ? "ChatGPT" : provider === "native" ? "Its own" : "Claude";
-}
-
-/** Where a login comes from, as the apps say it. */
-export function sourceName(source: Wire.LoginSource): string {
-  return source === "coordinator" ? "Coordinator" : "This worker";
-}
-
 export const sameLogin = (a: Login | undefined, b: Login | undefined): boolean => !!a && !!b && a.provider === b.provider && a.source === b.source;
 
-/** An agent's logins as `info` gives them: "Claude: Coordinator · ChatGPT: This worker". */
+/** An agent's logins as `info` gives them: "Claude: Coordinator · Codex: This worker". */
 export function loginsLine(logins: readonly Wire.AgentLogin[] | undefined): string | undefined {
   if (!logins?.length) return undefined;
-  return logins.map((login) => `${loginName(login.provider)}: ${sourceName(login.source)}`).join(" · ");
+  return logins.map((login) => `${loginName(login.provider)}: ${loginSource(login.source)}`).join(" · ");
 }
 
 /** A model and effort as the wire carries them, keeping only the parts named. */

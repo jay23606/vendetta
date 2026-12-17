@@ -1,8 +1,9 @@
+import { subagentStatus } from "./words";
 import { describe, expect, it } from "vitest";
 import { EMOJI_SECTIONS, avatarArgs, base64Payload, lastEmoji, squareCrop } from "./avatar";
 import * as chat from "./chatState";
 import { served } from "../test/served";
-import { type Message, type ToolCall, currentTool, fromWire, isFinal, latestLine, rowMessages, subagentLine, subagentStatus, subagentTool, subagentsLabel, toolText } from "./models";
+import { type Message, type ToolCall, currentTool, fromWire, isFinal, latestLine, rowMessages, subagentLine, subagentTool, subagentsLabel, toolText } from "./models";
 import turn from "../../../fixtures/kit/turn.json";
 import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
@@ -704,7 +705,7 @@ describe("subagents", () => {
     expect(subagentsLabel(3)).toBe("3 subagents working");
     expect(subagentStatus("running")).toBe("Running");
     expect(subagentStatus("waiting")).toBe("Waiting");
-    expect(subagentStatus("pending")).toBe("Pending");
+    expect(subagentStatus("pending")).toBe("Starting");
     expect(subagentTool(explore)).toEqual({ name: "Read", detail: "web/src/ui/Composer.tsx" });
     expect(subagentTool({ ...explore, tools: [{ name: "Grep", done: true }] })).toEqual({ name: "Grep", done: true });
     expect(subagentTool(waiting)).toBeUndefined();
