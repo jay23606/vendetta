@@ -42,7 +42,8 @@ describe("pinned pages", () => {
     expect(pinOf(pins, { id: "b4", fileName: "other.html" })).toBeUndefined();
     expect(pinOf(undefined, { id: "b2", fileName: "2026-10-31-log.html" })).toBeUndefined();
     expect(newestFirst(pins).map((pin) => pin.page)).toEqual(["unnamed", "2026-10-31-log"]);
-    expect(pageName({ fileName: "2026-10-31-log.HTML" })).toBe("2026-10-31-log");
+    expect(pinOf(pins, { id: "b3", fileName: "renamed.html" })?.page).toBe("unnamed");
+    expect(pageName({ fileName: "2026-10-31-log.html" })).toBe("2026-10-31-log");
   });
 
   it("titles a page by its <title>, or else its file name made readable", () => {
@@ -179,6 +180,8 @@ describe("page links", () => {
     expect(pageLinkTarget("file:///home/me/.local/state/vendetta/pages/2026-10-31-log.html")).toEqual({ name: "2026-10-31-log", web: false });
     expect(pageLinkTarget("file:///home/me/notes.txt")).toBeUndefined();
     expect(pageLinkTarget("https://example.com/docs")).toBeUndefined();
+    expect(pageLinkTarget("https://example.com/docs?page=2")).toBeUndefined();
+    expect(pageLinkTarget("https://arch.ts.net:8743/?page=log.html")).toEqual({ name: "log", web: true, origin: "https://arch.ts.net:8743" });
     expect(pageLinkTarget("mailto:me@example.com")).toBeUndefined();
   });
 

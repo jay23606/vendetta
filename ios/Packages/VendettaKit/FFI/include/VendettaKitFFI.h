@@ -1988,9 +1988,29 @@ RustBuffer uniffi_vendetta_kit_fn_func_overview_task_due(int8_t overdue, int8_t 
 RustBuffer uniffi_vendetta_kit_fn_func_overview_when(int64_t ms, int64_t now_ms, int64_t offset_ms, int64_t now_offset_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_LINK_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_LINK_NAME
+RustBuffer uniffi_vendetta_kit_fn_func_page_link_name(RustBuffer href, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_OPENED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_OPENED
+RustBuffer uniffi_vendetta_kit_fn_func_page_opened(RustBuffer name, RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_PIN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_PIN
+RustBuffer uniffi_vendetta_kit_fn_func_page_pin(RustBuffer pins, RustBuffer blob, RustBuffer file_name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_REPLY
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_REPLY
 RustBuffer uniffi_vendetta_kit_fn_func_page_reply(RustBuffer replies, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_TITLE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_TITLE
+RustBuffer uniffi_vendetta_kit_fn_func_page_title(RustBuffer html, RustBuffer file_name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_PAGE_WAITING_TEXT
@@ -2197,6 +2217,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_row_looks(RustBuffer rows, RustCallStatus
 RustBuffer uniffi_vendetta_kit_fn_func_save_as_app_draft(RustBuffer title, RustBuffer page, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SCHEDULE_CONFIG
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SCHEDULE_CONFIG
+RustBuffer uniffi_vendetta_kit_fn_func_schedule_config(RustBuffer draft, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SCHEDULE_RUN_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_SCHEDULE_RUN_LABEL
 RustBuffer uniffi_vendetta_kit_fn_func_schedule_run_label(RustBuffer status, RustCallStatus *_Nonnull out_status
@@ -2387,6 +2412,11 @@ RustBuffer uniffi_vendetta_kit_fn_func_task_order(RustBuffer tasks, RustCallStat
 RustBuffer uniffi_vendetta_kit_fn_func_task_priority_label(RustBuffer priority, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_SECTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_SECTIONS
+RustBuffer uniffi_vendetta_kit_fn_func_task_sections(RustBuffer tasks, double now_ms, int8_t by_project, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_STATUS_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_TASK_STATUS_LABEL
 RustBuffer uniffi_vendetta_kit_fn_func_task_status_label(RustBuffer status, RustCallStatus *_Nonnull out_status
@@ -2472,6 +2502,71 @@ int8_t uniffi_vendetta_kit_fn_func_tree_title_matches(RustBuffer title, RustBuff
 RustBuffer uniffi_vendetta_kit_fn_func_ui_apply(RustBuffer page, RustBuffer patch, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_ASK
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_ASK
+RustBuffer uniffi_vendetta_kit_fn_func_ui_ask(RustBuffer ask_value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_ASK_CONTEXT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_ASK_CONTEXT
+RustBuffer uniffi_vendetta_kit_fn_func_ui_ask_context(RustBuffer fields, RustBuffer typed, RustBuffer switches, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_CONTRIBUTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_CONTRIBUTIONS
+RustBuffer uniffi_vendetta_kit_fn_func_ui_contributions(RustBuffer list, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_FILE_TREE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_FILE_TREE
+RustBuffer uniffi_vendetta_kit_fn_func_ui_file_tree(RustBuffer entries, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_HUNKS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_HUNKS
+RustBuffer uniffi_vendetta_kit_fn_func_ui_hunks(RustBuffer nodes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_LAYOUT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_LAYOUT
+RustBuffer uniffi_vendetta_kit_fn_func_ui_layout(RustBuffer page, RustBuffer filter, int8_t wide, int8_t own_back, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_NOTE
+RustBuffer uniffi_vendetta_kit_fn_func_ui_mark_note(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_PICK
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_PICK
+RustBuffer uniffi_vendetta_kit_fn_func_ui_mark_pick(RustBuffer editing, RustBuffer drafts, RustBuffer node, uint32_t line, RustBuffer gesture, RustBuffer from, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_PLACE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_PLACE
+RustBuffer uniffi_vendetta_kit_fn_func_ui_mark_place(RustBuffer node, RustBuffer key, RustBuffer file, RustBuffer line, RustBuffer end_line, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_WHERE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARK_WHERE
+RustBuffer uniffi_vendetta_kit_fn_func_ui_mark_where(RustBuffer node, RustBuffer line, RustBuffer end_line, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARKS_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_MARKS_PROBLEM
+RustBuffer uniffi_vendetta_kit_fn_func_ui_marks_problem(RustBuffer drafts, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_ON
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_ON
+RustBuffer uniffi_vendetta_kit_fn_func_ui_on(RustBuffer on_value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_PAGE_LINK
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_PAGE_LINK
+RustBuffer uniffi_vendetta_kit_fn_func_ui_page_link(RustBuffer href, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_PAGE_PREVIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_PAGE_PREVIEW
 RustBuffer uniffi_vendetta_kit_fn_func_ui_page_preview(RustBuffer node, RustCallStatus *_Nonnull out_status
@@ -2486,6 +2581,16 @@ RustBuffer uniffi_vendetta_kit_fn_func_ui_page_view(RustBuffer route, RustCallSt
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_PREVIEW_WIDTH
 uint32_t uniffi_vendetta_kit_fn_func_ui_preview_width(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_READ_NODES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_READ_NODES
+RustBuffer uniffi_vendetta_kit_fn_func_ui_read_nodes(RustBuffer nodes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_STATUS
+RustBuffer uniffi_vendetta_kit_fn_func_ui_status(RustBuffer status_value, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_UI_VISIBLE
@@ -3683,9 +3788,33 @@ uint16_t uniffi_vendetta_kit_checksum_func_overview_when(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_LINK_NAME
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_LINK_NAME
+uint16_t uniffi_vendetta_kit_checksum_func_page_link_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_OPENED
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_OPENED
+uint16_t uniffi_vendetta_kit_checksum_func_page_opened(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_PIN
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_PIN
+uint16_t uniffi_vendetta_kit_checksum_func_page_pin(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_REPLY
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_REPLY
 uint16_t uniffi_vendetta_kit_checksum_func_page_reply(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_TITLE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_PAGE_TITLE
+uint16_t uniffi_vendetta_kit_checksum_func_page_title(void
     
 );
 #endif
@@ -3929,6 +4058,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_save_as_app_draft(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SCHEDULE_CONFIG
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SCHEDULE_CONFIG
+uint16_t uniffi_vendetta_kit_checksum_func_schedule_config(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SCHEDULE_RUN_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_SCHEDULE_RUN_LABEL
 uint16_t uniffi_vendetta_kit_checksum_func_schedule_run_label(void
@@ -4157,6 +4292,12 @@ uint16_t uniffi_vendetta_kit_checksum_func_task_priority_label(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TASK_SECTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TASK_SECTIONS
+uint16_t uniffi_vendetta_kit_checksum_func_task_sections(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TASK_STATUS_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_TASK_STATUS_LABEL
 uint16_t uniffi_vendetta_kit_checksum_func_task_status_label(void
@@ -4259,6 +4400,84 @@ uint16_t uniffi_vendetta_kit_checksum_func_ui_apply(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_ASK
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_ASK
+uint16_t uniffi_vendetta_kit_checksum_func_ui_ask(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_ASK_CONTEXT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_ASK_CONTEXT
+uint16_t uniffi_vendetta_kit_checksum_func_ui_ask_context(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_CONTRIBUTIONS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_CONTRIBUTIONS
+uint16_t uniffi_vendetta_kit_checksum_func_ui_contributions(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_FILE_TREE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_FILE_TREE
+uint16_t uniffi_vendetta_kit_checksum_func_ui_file_tree(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_HUNKS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_HUNKS
+uint16_t uniffi_vendetta_kit_checksum_func_ui_hunks(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_LAYOUT
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_LAYOUT
+uint16_t uniffi_vendetta_kit_checksum_func_ui_layout(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_NOTE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_NOTE
+uint16_t uniffi_vendetta_kit_checksum_func_ui_mark_note(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_PICK
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_PICK
+uint16_t uniffi_vendetta_kit_checksum_func_ui_mark_pick(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_PLACE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_PLACE
+uint16_t uniffi_vendetta_kit_checksum_func_ui_mark_place(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_WHERE
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARK_WHERE
+uint16_t uniffi_vendetta_kit_checksum_func_ui_mark_where(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARKS_PROBLEM
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_MARKS_PROBLEM
+uint16_t uniffi_vendetta_kit_checksum_func_ui_marks_problem(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_ON
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_ON
+uint16_t uniffi_vendetta_kit_checksum_func_ui_on(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_PAGE_LINK
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_PAGE_LINK
+uint16_t uniffi_vendetta_kit_checksum_func_ui_page_link(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_PAGE_PREVIEW
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_PAGE_PREVIEW
 uint16_t uniffi_vendetta_kit_checksum_func_ui_page_preview(void
@@ -4274,6 +4493,18 @@ uint16_t uniffi_vendetta_kit_checksum_func_ui_page_view(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_PREVIEW_WIDTH
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_PREVIEW_WIDTH
 uint16_t uniffi_vendetta_kit_checksum_func_ui_preview_width(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_READ_NODES
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_READ_NODES
+uint16_t uniffi_vendetta_kit_checksum_func_ui_read_nodes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_UI_STATUS
+uint16_t uniffi_vendetta_kit_checksum_func_ui_status(void
     
 );
 #endif

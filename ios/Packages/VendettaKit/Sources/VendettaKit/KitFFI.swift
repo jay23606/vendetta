@@ -25507,10 +25507,54 @@ public func overviewWhen(ms: Int64, nowMs: Int64, offsetMs: Int64, nowOffsetMs: 
     )
 })
 }
+/**
+ * [`link_name`].
+ */
+public func pageLinkName(href: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_page_link_name(
+        FfiConverterString.lower(href),$0
+    )
+})
+}
+/**
+ * [`opened`] over JSON: `{blob, title, topic}`, or `null`.
+ */
+public func pageOpened(name: String, value: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_page_opened(
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(value),$0
+    )
+})
+}
+/**
+ * [`pin_of`] over JSON: the pin's place among `pins`, or nothing.
+ */
+public func pagePin(pins: String, blob: String, fileName: String) -> UInt32?  {
+    return try!  FfiConverterOptionUInt32.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_page_pin(
+        FfiConverterString.lower(pins),
+        FfiConverterString.lower(blob),
+        FfiConverterString.lower(fileName),$0
+    )
+})
+}
 public func pageReply(replies: [KitReplyFacts]) -> KitPageReply  {
     return try!  FfiConverterTypeKitPageReply_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_page_reply(
         FfiConverterSequenceTypeKitReplyFacts.lower(replies),$0
+    )
+})
+}
+/**
+ * [`title`].
+ */
+public func pageTitle(html: String, fileName: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_page_title(
+        FfiConverterString.lower(html),
+        FfiConverterString.lower(fileName),$0
     )
 })
 }
@@ -25933,6 +25977,16 @@ public func saveAsAppDraft(title: String, page: String) -> String  {
 })
 }
 /**
+ * [`config`] over JSON.
+ */
+public func scheduleConfig(draft: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_schedule_config(
+        FfiConverterString.lower(draft),$0
+    )
+})
+}
+/**
  * A run's outcome in words. A sent prompt is not the agent finishing the work.
  */
 public func scheduleRunLabel(status: String) -> String  {
@@ -26301,6 +26355,18 @@ public func taskPriorityLabel(priority: String) -> String  {
     )
 })
 }
+/**
+ * [`sections`] over JSON.
+ */
+public func taskSections(tasks: String, nowMs: Double, byProject: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_task_sections(
+        FfiConverterString.lower(tasks),
+        FfiConverterDouble.lower(nowMs),
+        FfiConverterBool.lower(byProject),$0
+    )
+})
+}
 public func taskStatusLabel(status: String) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_task_status_label(
@@ -26485,6 +26551,155 @@ public func uiApply(page: String, patch: String) -> String  {
 })
 }
 /**
+ * [`ask`], or `null`.
+ */
+public func uiAsk(askValue: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_ask(
+        FfiConverterString.lower(askValue),$0
+    )
+})
+}
+/**
+ * [`ask_context`] for an ask's fields as [`ask`] read them, the typed text (`{ID: text}`) and
+ * switches (`{ID: bool}`): the context, or `null`.
+ */
+public func uiAskContext(fields: String, typed: String, switches: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_ask_context(
+        FfiConverterString.lower(fields),
+        FfiConverterString.lower(typed),
+        FfiConverterString.lower(switches),$0
+    )
+})
+}
+/**
+ * [`contributions`] of a `ui` frame's `contributions`.
+ */
+public func uiContributions(list: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_contributions(
+        FfiConverterString.lower(list),$0
+    )
+})
+}
+/**
+ * [`tree`] of a file tree's entries.
+ */
+public func uiFileTree(entries: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_file_tree(
+        FfiConverterString.lower(entries),$0
+    )
+})
+}
+/**
+ * [`hunks`] of a file's `diff_hunk` nodes, in order.
+ */
+public func uiHunks(nodes: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_hunks(
+        FfiConverterString.lower(nodes),$0
+    )
+})
+}
+/**
+ * [`layout`] over JSON, as the apps call it.
+ */
+public func uiLayout(page: String, filter: String, wide: Bool, ownBack: Bool) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_layout(
+        FfiConverterString.lower(page),
+        FfiConverterString.lower(filter),
+        FfiConverterBool.lower(wide),
+        FfiConverterBool.lower(ownBack),$0
+    )
+})
+}
+/**
+ * [`note`]: the note kept, or nothing.
+ */
+public func uiMarkNote(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_mark_note(
+        FfiConverterString.lower(text),$0
+    )
+})
+}
+/**
+ * [`pick`] over JSON: the place being marked (or `null`), the drafts held,
+ * and the gesture's name; `{place}`, `{edit: ID}`, or `"clear"`.
+ */
+public func uiMarkPick(editing: String, drafts: String, node: String, line: UInt32, gesture: String, from: UInt32?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_mark_pick(
+        FfiConverterString.lower(editing),
+        FfiConverterString.lower(drafts),
+        FfiConverterString.lower(node),
+        FfiConverterUInt32.lower(line),
+        FfiConverterString.lower(gesture),
+        FfiConverterOptionUInt32.lower(from),$0
+    )
+})
+}
+/**
+ * [`place_words`] of a draft: its node, the node's key, and its file node (or `null`).
+ */
+public func uiMarkPlace(node: String, key: String, file: String, line: UInt32?, endLine: UInt32?) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_mark_place(
+        FfiConverterString.lower(node),
+        FfiConverterString.lower(key),
+        FfiConverterString.lower(file),
+        FfiConverterOptionUInt32.lower(line),
+        FfiConverterOptionUInt32.lower(endLine),$0
+    )
+})
+}
+/**
+ * Where a mark is in its node's labels: `new 42`, `new 42 to new 44`;
+ * nothing for the node itself or a node without `mark`.
+ */
+public func uiMarkWhere(node: String, line: UInt32?, endLine: UInt32?) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_mark_where(
+        FfiConverterString.lower(node),
+        FfiConverterOptionUInt32.lower(line),
+        FfiConverterOptionUInt32.lower(endLine),$0
+    )
+})
+}
+/**
+ * Why these drafts can't go yet, else nothing: the server's limits.
+ */
+public func uiMarksProblem(drafts: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_marks_problem(
+        FfiConverterString.lower(drafts),$0
+    )
+})
+}
+/**
+ * [`on`]: the click as the plugin writes it, or `null`.
+ */
+public func uiOn(onValue: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_on(
+        FfiConverterString.lower(onValue),$0
+    )
+})
+}
+/**
+ * [`page_link`]: `{plugin, page}`, or `null`.
+ */
+public func uiPageLink(href: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_page_link(
+        FfiConverterString.lower(href),$0
+    )
+})
+}
+/**
  * The page a `page_preview` node draws, the node as JSON; none for another kind.
  */
 public func uiPagePreview(node: String) -> KitPagePreview?  {
@@ -26511,6 +26726,27 @@ public func uiPageView(route: String) -> KitPageView?  {
 public func uiPreviewWidth() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_ui_preview_width($0
+    )
+})
+}
+/**
+ * Each of `{KEY: node}` read for drawing, by key; nothing for a node that
+ * is `null` (one a patch removes).
+ */
+public func uiReadNodes(nodes: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_read_nodes(
+        FfiConverterString.lower(nodes),$0
+    )
+})
+}
+/**
+ * [`status`] of a contribution's `status`, or `null`.
+ */
+public func uiStatus(statusValue: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_func_ui_status(
+        FfiConverterString.lower(statusValue),$0
     )
 })
 }
@@ -27208,7 +27444,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_overview_when() != 8842) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_page_link_name() != 46390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_page_opened() != 41005) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_page_pin() != 18025) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_page_reply() != 2735) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_page_title() != 11495) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_page_waiting_text() != 25356) {
@@ -27331,6 +27579,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_save_as_app_draft() != 26834) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_schedule_config() != 21631) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_schedule_run_label() != 20746) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -27445,6 +27696,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_task_priority_label() != 29117) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_task_sections() != 62597) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_task_status_label() != 30359) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -27496,6 +27750,45 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_ui_apply() != 4790) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vendetta_kit_checksum_func_ui_ask() != 40533) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_ask_context() != 10673) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_contributions() != 20104) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_file_tree() != 55497) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_hunks() != 10189) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_layout() != 44368) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_mark_note() != 6324) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_mark_pick() != 17631) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_mark_place() != 47941) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_mark_where() != 5269) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_marks_problem() != 25004) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_on() != 53227) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_page_link() != 41531) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vendetta_kit_checksum_func_ui_page_preview() != 49938) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -27503,6 +27796,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_ui_preview_width() != 24371) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_read_nodes() != 60763) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_func_ui_status() != 24215) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_ui_visible() != 45154) {

@@ -106,8 +106,9 @@ final class PlannerTests: XCTestCase {
             PersonalTask(id: "d", hash: "h", title: "Done", status: .done, projectIds: ["xdealer"]),
             PersonalTask(id: "e", hash: "h", title: "Ads", projectIds: ["xdealer"]),
         ])
-        let groups = list.grouped(at: date("2026-10-25T09:00:00Z"))
+        let groups = list.sections(byProject: true, at: date("2026-10-25T09:00:00Z"))
         XCTAssertEqual(groups.map(\.project), [nil, "vendetta", "xdealer"])
+        XCTAssertEqual(groups.map(\.title), ["Personal", "vendetta", "xdealer"])
         XCTAssertEqual(groups[2].tasks.map(\.id), ["e", "d", "a"])
         XCTAssertEqual(list.count(in: "xdealer"), 2, "done tasks don't count")
         XCTAssertEqual(list.count(in: "dot"), 0)

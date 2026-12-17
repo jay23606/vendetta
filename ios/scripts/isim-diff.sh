@@ -99,8 +99,9 @@ check says picker-r2 "r3 is newer"
 check has branch diff-views
 check has branch diff-file-f:0
 check has branch diff-line-h:0:0-0
-# The headerless part goes on from the hunk before it: its first line is old 52, new 55.
-continues() { grep -A14 'id=diff-line-h:0:1-0$' "$out/branch.txt" | grep -q 'text=55$'; }
+# The headerless part goes on from the hunk before it: its first line is old 52, new 55 (the
+# iPad nests the line deeper than the phone).
+continues() { grep -A30 'id=diff-line-h:0:1-0$' "$out/branch.txt" | grep -q 'text=55$'; }
 check continues
 check has branch diff-thread-t:0
 check has branch diff-thread-t:1

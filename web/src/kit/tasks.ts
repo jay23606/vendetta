@@ -139,14 +139,36 @@ export function ordered(list: TaskList, now = new Date()): PersonalTask[] {
   return Array.from(order, (i) => tasks[i]);
 }
 
-/** Tasks by project: personal ones first, then projects by name, each ordered. */
-export function grouped(list: TaskList, now = new Date()): { project?: string; tasks: PersonalTask[] }[] {
-  const all = ordered(list, now);
-  const projects = [...new Set(all.flatMap((t) => (t.projectIds[0] ? [t.projectIds[0]] : [])))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-  return [undefined, ...projects].flatMap((project) => {
-    const tasks = all.filter((t) => t.projectIds[0] === project);
-    return tasks.length ? [{ project, tasks }] : [];
-  });
+/** A section of the task list: its label, the project it is, and its tasks in order. */
+export interface TaskSection {
+  title: string;
+  project?: string;
+  personal: boolean;
+  tasks: PersonalTask[];
+}
+
+/**
+ * The list's sections, by the kit. Every task (`byProject`): personal first, then
+ * projects by name, snoozed ones apart. One project's: Overdue, Upcoming (Later
+ * after overdue ones), Anytime, Snoozed. Times go as instants, read here in the hub's zones.
+ */
+export function taskSections(tasks: readonly PersonalTask[], byProject: boolean, now = new Date()): TaskSection[] {
+  const facts = tasks.map((t) => ({
+    deadline_end_ms: (t.deadline && hubEnd(t.deadline)?.getTime()) ?? null,
+    start_ms: (t.scheduled && hubStart(t.scheduled)?.getTime()) ?? null,
+    snoozed_until_ms: t.snoozedUntil?.getTime() ?? null,
+    priority: t.priority,
+    title: t.title,
+    project: t.projectIds[0] ?? null,
+  }));
+  const read = JSON.parse(kit.taskSections(JSON.stringify(facts), now.getTime(), byProject)) as { title: string; project?: string; personal: boolean; tasks: number[] }[];
+  return read.map((s) => ({ title: s.title, ...(s.project !== undefined ? { project: s.project } : {}), personal: s.personal, tasks: s.tasks.map((i) => tasks[i]) }));
+}
+
+/** The next moment the sections change on their own: the first deadline to pass or snooze to end after `now`. */
+export function nextBoundary(tasks: readonly PersonalTask[], now = new Date()): Date | undefined {
+  const times = tasks.flatMap((t) => [t.deadline && hubEnd(t.deadline), t.snoozedUntil]).filter((d): d is Date => !!d && d > now);
+  return times.length ? new Date(Math.min(...times.map((d) => d.getTime()))) : undefined;
 }
 
 /** Open tasks filed under a project. */
@@ -215,6 +237,17 @@ export interface AgendaEntry {
   carriedFrom?: HubTime;
 }
 
+/** Titles in code-point order, as iOS ties the agenda's entries: no locale, case apart. */
+function byCodePoint(a: string, b: string): number {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0)! - y[i].codePointAt(0)!;
+    if (d) return d;
+  }
+  return x.length - y.length;
+}
+
 /** The tasks on the day containing `day` in the hub's zone: whole-day dates first, then timed. */
 export function agenda(list: TaskList, day: Date, now = new Date()): AgendaEntry[] {
   const zone = validZone(list.timezone) ? list.timezone : localZone();
@@ -248,7 +281,7 @@ export function agenda(list: TaskList, day: Date, now = new Date()): AgendaEntry
     if (!a.time && b.time) return -1;
     if (a.time && !b.time) return 1;
     if (a.time && b.time && a.time.getTime() !== b.time.getTime()) return a.time.getTime() - b.time.getTime();
-    return a.task.title.localeCompare(b.task.title);
+    return byCodePoint(a.task.title, b.task.title);
   });
 }
 

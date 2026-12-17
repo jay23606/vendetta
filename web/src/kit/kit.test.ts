@@ -11,7 +11,7 @@ import { lastReply, teamBadge, todoShare } from "./ui";
 import { parseRuns, parseStatus, scheduleConfig, target } from "./schedules";
 import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
-import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, grouped, ordered, parseTaskList } from "./tasks";
+import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
 import type * as Wire from "./wire";
 import { engineTopic } from "../test/topic";
 import { setKnownHarnesses } from "./harnesses";
@@ -454,6 +454,12 @@ describe("tasks and schedules", () => {
     expect(agenda(list, new Date("2026-10-22T09:00:00Z"), now).map((e) => e.id)).toEqual(["c-deadline"]);
   });
 
+  it("ties a day's entries by title in code-point order, as iOS does", () => {
+    const day = (id: string, title: string) => ({ id, hash: "h", title, status: "open", priority: "normal", deadline: { date: "2026-10-26", zone: "UTC" } });
+    const tied = parseTaskList({ available: true, timezone: "UTC", tasks: [day("1", "beta"), day("2", "Zeta"), day("3", "alpha"), day("4", "Émile"), day("5", "😀 late")] });
+    expect(agenda(tied, new Date("2026-10-26T09:00:00Z"), now).map((e) => e.task.title)).toEqual(["Zeta", "alpha", "beta", "Émile", "😀 late"]);
+  });
+
   it("snoozes without touching dates and names the version", () => {
     const args = changeArgs(changeSnooze(list.tasks[1], new Date("2026-10-26T06:00:00.500Z")));
     expect(args.patch).toEqual({ snoozed_until: "2026-10-26T06:00:00Z" });
@@ -554,7 +560,7 @@ describe("projects and mentions", () => {
 
   it("groups tasks by project with personal first, and counts open ones", () => {
     const list = { available: true, timezone: "UTC", pending: 0, tasks: [task("a", "Leads", ["xdealer"]), task("b", "Milk"), task("c", "Ship", ["vendetta"]), task("d", "Done", ["xdealer"], "done"), task("e", "Ads", ["xdealer"])] };
-    expect(grouped(list).map((g) => g.project)).toEqual([undefined, "vendetta", "xdealer"]);
+    expect(taskSections(list.tasks, true).map((g) => [g.title, g.project, g.personal])).toEqual([["Personal", undefined, true], ["vendetta", "vendetta", false], ["xdealer", "xdealer", false]]);
     expect(countIn(list, "xdealer")).toBe(2);
     expect(countIn(list, "dot")).toBe(0);
     const parsed = parseTaskList({ available: true, timezone: "UTC", tasks: [{ id: "x", hash: "h", title: "Call", project_ids: ["xdealer"] }] });

@@ -10,29 +10,28 @@ import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffec
 import { flushSync } from "react-dom";
 import {
   type DiffLine,
-  type HunkStart,
+  type HunkRead,
   type PageMarkDraft,
   type TreeRow,
-  type UiMark,
   type UiNode,
   type UiPage,
   PAGE_NOTE_MAX,
   chatOf,
   childrenOf,
-  hunkLines,
   isLazy,
   keptPageMarks,
-  knownOn,
   markOf,
-  markRange,
+  markNote,
+  markPlace,
   markWhere,
   marksKey,
   nodeActions,
   pageMarksOf,
   pageMarksProblem,
-  splitRows,
+  pickMark,
+  readHunks,
+  readOf,
   treeEntries,
-  treeFiles,
   treeRows,
 } from "../../kit/ui";
 import { readLocal, writeLocal } from "../../model/storage";
@@ -144,12 +143,7 @@ function fileOf(page: UiPage, key: string): UiNode | undefined {
 }
 
 /** A draft's place in words: its file and lines. */
-function placeOf(page: UiPage, draft: Place): string {
-  const mark = markOf(page.nodes[draft.node]);
-  const file = fileOf(page, draft.node);
-  const where = mark ? markWhere(mark, draft.line, draft.endLine) : undefined;
-  return [text(file?.path) || mark?.item || draft.node, where ?? "Whole file"].join(" · ");
-}
+const placeOf = (page: UiPage, draft: Place): string => markPlace(page.nodes[draft.node], draft.node, fileOf(page, draft.node), draft.line, draft.endLine);
 
 /** Holds a page's mark drafts and draws its tray; a page without marks gets its children alone. */
 export function PageMarks({ plugin, pageId, page, children }: { plugin: string; pageId: string; page: UiPage; children: React.ReactNode }) {
@@ -192,31 +186,34 @@ export function PageMarks({ plugin, pageId, page, children }: { plugin: string; 
   const marks = useMemo<Marks>(() => {
     if (!enabled) return NO_MARKS;
     const lineMark = (node: string) => markOf(page.nodes[node]);
+    const edit = (id: string) => {
+      const d = kept.marks.find((m) => m.id === id);
+      if (d) setEditing({ id, node: d.node, line: d.line, endLine: d.endLine });
+    };
     return {
       enabled,
       drafts: kept.marks,
       editing,
       pick: (node, line, extend) => {
         if (!lineMark(node)) return;
-        if (extend && editing && !editing.id && editing.node === node && editing.line !== undefined) {
-          setEditing({ node, ...markRange(editing.line, line) });
-          return;
-        }
-        drag.current = { node, from: line };
-        setEditing({ node, line });
+        // Shared with the phone's tap: here a press starts afresh (a drag may follow) and shift extends.
+        const got = pickMark(editing, kept.marks, node, line, extend ? "extend" : "press");
+        if (got === "clear") return setEditing(undefined);
+        if ("edit" in got) return edit(got.edit);
+        if (!extend) drag.current = { node, from: line };
+        setEditing(got.place);
       },
       dragTo: (node, line) => {
         const d = drag.current;
         if (!d || d.node !== node) return;
-        setEditing({ node, ...markRange(d.from, line) });
+        const got = pickMark(editing, kept.marks, node, line, "drag", d.from);
+        if (typeof got === "object" && "place" in got) setEditing(got.place);
       },
       markNode: (node) => lineMark(node) && setEditing({ node }),
-      edit: (id) => {
-        const d = kept.marks.find((m) => m.id === id);
-        if (d) setEditing({ id, node: d.node, line: d.line, endLine: d.endLine });
-      },
-      save: (note) => {
-        if (!editing) return;
+      edit,
+      save: (typed) => {
+        const note = markNote(typed);
+        if (!editing || !note) return;
         const place = { node: editing.node, ...(editing.line !== undefined ? { line: editing.line } : {}), ...(editing.endLine !== undefined ? { endLine: editing.endLine } : {}) };
         setKept((k) => ({
           ...k,
@@ -241,7 +238,7 @@ export function PageMarks({ plugin, pageId, page, children }: { plugin: string; 
     const wire = pageMarksOf(plugin, pageId, kept.marks);
     const shown = wire.map((m) => {
       const mark = markOf(page.nodes[m.node])!;
-      const where = markWhere(mark, m.line, m.end_line);
+      const where = markWhere(page.nodes[m.node], m.line, m.end_line);
       return { number: m.number, plugin, page: pageId, item: mark.item, ...(where ? { where } : {}), note: m.note };
     });
     void store.sendPageMarks(topic, kept.text, wire, shown).then((outcome) => {
@@ -320,14 +317,14 @@ function MarksTray({ page, kept, onText, onSend }: { page: UiPage; kept: Kept; o
 }
 
 /** Where a note is written: under the lines or the file it marks. */
-function NoteComposer({ mark, place }: { mark: UiMark; place: Place & { id?: string } }) {
+function NoteComposer({ node, place }: { node: UiNode; place: Place & { id?: string } }) {
   const marks = useMarks();
   const draft = place.id ? marks.drafts.find((d) => d.id === place.id) : undefined;
   const [note, setNote] = useState(draft?.note ?? "");
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   const number = place.id ? marks.numberOf(place.id) : marks.drafts.length + 1;
-  const where = markWhere(mark, place.line, place.endLine);
+  const where = markWhere(node, place.line, place.endLine);
   const ok = !!note.trim();
   return (
     <div className="ui-note" role="group" aria-label={`Mark ${number}`} onPointerDown={(e) => e.stopPropagation()}>
@@ -348,7 +345,7 @@ function NoteComposer({ mark, place }: { mark: UiMark; place: Place & { id?: str
               marks.cancel();
             } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ok) {
               e.preventDefault();
-              marks.save(note.trim());
+              marks.save(note);
             }
           }}
         />
@@ -362,7 +359,7 @@ function NoteComposer({ mark, place }: { mark: UiMark; place: Place & { id?: str
           <Button size="sm" variant="ghost" onClick={marks.cancel}>
             Cancel
           </Button>
-          <Button size="sm" variant="primary" disabled={!ok} onClick={() => marks.save(note.trim())}>
+          <Button size="sm" variant="primary" disabled={!ok} onClick={() => marks.save(note)}>
             {place.id ? "Save" : "Add mark"}
           </Button>
         </div>
@@ -478,7 +475,7 @@ export function FileTreeNode({ node }: { node: UiNode }) {
   const parts = (Array.isArray(node.parts) ? node.parts : []).map((key) => host.page.nodes[String(key)]);
   const held = useRef<{ node: UiNode; parts: (UiNode | undefined)[]; rows: TreeRow[] } | undefined>(undefined);
   const same = held.current && held.current.node === node && held.current.parts.length === parts.length && held.current.parts.every((p, i) => p === parts[i]);
-  if (!same) held.current = { node, parts, rows: treeRows(treeFiles(treeEntries(host.page, node))) };
+  if (!same) held.current = { node, parts, rows: treeRows(treeEntries(host.page, node)) };
   const rows = held.current!.rows;
   const now = useRef({ page: host.page, opened });
   now.current = { page: host.page, opened };
@@ -554,7 +551,7 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
   const opened = useContext(OpenFiles);
   const open = opened.isOpen(k, node);
   const mark = markOf(node);
-  const on = knownOn(node.on);
+  const on = readOf(node).on;
   const path = text(node.path);
   const status = statusOf(node.status);
   const reason = REASON[text(node.reason)];
@@ -566,6 +563,7 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
   const lazy = isLazy(node) && !hunks.length;
   const [load, setLoad] = useState<"idle" | "loading" | "failed">("idle");
   const section = useRef<HTMLElement>(null);
+  const read = useRef<{ nodes: readonly UiNode[]; reads: HunkRead[] } | undefined>(undefined);
   // On a long page, a file far from the screen holds its room until it nears it.
   const near = useNear(section, !host.eager || (lazy && open));
   const drawn = host.eager || near;
@@ -601,7 +599,9 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
   if (!drawn)
     return <section ref={section} className={cx("ui-file is-far", !open && "is-collapsed")} id={domId(k)} data-node={k} aria-label={path} style={{ height: fileHeight(host.page, node, open) }} />;
   // A headerless hunk continues the one before it: its numbers go on from there.
-  let from: HunkStart | undefined;
+  const hunkNodes = hunks.map((key) => host.page.nodes[key]);
+  read.current = { nodes: hunkNodes, reads: readHunks(hunkNodes, read.current) };
+  const reads = read.current.reads;
   return (
     <section ref={section} className={cx("ui-file", !open && "is-collapsed")} id={domId(k)} data-node={k} aria-label={path}>
       <header className="ui-file__head">
@@ -638,25 +638,21 @@ export function DiffFileNode({ k, node }: { k: string; node: UiNode }) {
           </button>
         )}
       </header>
-      {composing && marks.editing!.line === undefined && <NoteComposer key={marks.editing!.id ?? "new"} mark={mark} place={marks.editing!} />}
+      {composing && marks.editing!.line === undefined && <NoteComposer key={marks.editing!.id ?? "new"} node={node} place={marks.editing!} />}
       {loose.map((key) => (
         <ThreadNode key={key} node={host.page.nodes[key]} />
       ))}
       {open && (
         <div className="ui-file__body">
-          {hunks.map((key) => {
+          {hunks.map((key, i) => {
             const hunk = host.page.nodes[key];
-            const continued = !text(hunk.header) && from !== undefined;
-            const start = from;
-            from = nextStart(hunk, from);
             return (
               <Hunk
                 key={key}
                 k={key}
                 node={hunk}
-                fromOld={start?.old}
-                fromNew={start?.new}
-                continued={continued}
+                read={reads[i]}
+                continued={!text(hunk.header) && i > 0}
                 split={host.split}
                 eager={host.eager}
                 markable={marks.enabled && !!markOf(hunk)}
@@ -715,17 +711,6 @@ function FileAction({ k, label, item }: { k: string; label: string; item: number
   );
 }
 
-/** Where the hunk after this one starts, should it continue it. */
-function nextStart(node: UiNode, from: HunkStart | undefined): HunkStart {
-  let old = typeof node.old_start === "number" ? node.old_start : (from?.old ?? 1);
-  let now = typeof node.new_start === "number" ? node.new_start : (from?.new ?? 1);
-  for (const entry of Array.isArray(node.lines) ? node.lines : []) {
-    if (!Array.isArray(entry)) continue;
-    if (entry[0] === " " || entry[0] === "-") old++;
-    if (entry[0] === " " || entry[0] === "+") now++;
-  }
-  return { old, new: now };
-}
 
 // MARK: Hunks
 
@@ -747,9 +732,8 @@ interface ThreadAt {
 interface HunkProps {
   k: string;
   node: UiNode;
-  /** Where a part that continues a hunk starts numbering. */
-  fromOld?: number;
-  fromNew?: number;
+  /** Its lines numbered, and side by side, read with the file's other hunks. */
+  read: HunkRead;
   continued: boolean;
   split: boolean;
   /** Draw at once rather than when near the screen. */
@@ -769,8 +753,7 @@ const samePlace = (a: HunkProps["editing"], b: HunkProps["editing"]) => a === b 
 const hunkEqual = (a: HunkProps, b: HunkProps) =>
   a.k === b.k &&
   a.node === b.node &&
-  a.fromOld === b.fromOld &&
-  a.fromNew === b.fromNew &&
+  a.read === b.read &&
   a.continued === b.continued &&
   a.split === b.split &&
   a.eager === b.eager &&
@@ -793,12 +776,12 @@ const HUNK_HEAD_PX = 26;
 const FILE_HEAD_PX = 42;
 const THREAD_PX = 96;
 
-const Hunk = memo(function Hunk({ k, node, fromOld, fromNew, continued, split, eager, markable, editing, pins, threads, actions }: HunkProps) {
+const Hunk = memo(function Hunk({ k, node, read, continued, split, eager, markable, editing, pins, threads, actions }: HunkProps) {
   const box = useRef<HTMLDivElement>(null);
   const near = useNear(box, !eager);
   const drawn = eager || near;
-  const lines = useMemo(() => hunkLines(node, fromOld !== undefined && fromNew !== undefined ? { old: fromOld, new: fromNew } : undefined).lines, [node, fromOld, fromNew]);
-  const rows = useMemo(() => (split ? splitRows(lines) : undefined), [split, lines]);
+  const lines = read.lines;
+  const rows = split ? read.split : undefined;
   const header = text(node.header);
   const height = (rows?.length ?? lines.length) * LINE_PX + threads.length * THREAD_PX;
   const mark = markOf(node);
@@ -823,7 +806,7 @@ const Hunk = memo(function Hunk({ k, node, fromOld, fromNew, continued, split, e
         {here.map((thread) => (
           <ThreadNode key={thread.key} node={thread.node} />
         ))}
-        {composing && <NoteComposer key={editing.id ?? "new"} mark={mark} place={editing} />}
+        {composing && <NoteComposer key={editing.id ?? "new"} node={node} place={editing} />}
       </div>
     );
   };
@@ -844,7 +827,7 @@ const Hunk = memo(function Hunk({ k, node, fromOld, fromNew, continued, split, e
       </span>
     );
     if (!markable || !mark) return <span className="ui-line__nums">{numbers}</span>;
-    const label = mark.labels[line.index] ?? `line ${line.index + 1}`;
+    const label = line.label ?? `line ${line.index + 1}`;
     return (
       <button
         type="button"
@@ -855,14 +838,12 @@ const Hunk = memo(function Hunk({ k, node, fromOld, fromNew, continued, split, e
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           e.preventDefault();
-          if (state.pin && !e.shiftKey) return actions.edit(state.pin.id);
           actions.pick(k, line.index, e.shiftKey);
         }}
         onPointerEnter={(e) => e.buttons === 1 && actions.dragTo(k, line.index)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" && e.key !== " ") return;
           e.preventDefault();
-          if (state.pin && !e.shiftKey) return actions.edit(state.pin.id);
           actions.pick(k, line.index, e.shiftKey);
         }}
       >

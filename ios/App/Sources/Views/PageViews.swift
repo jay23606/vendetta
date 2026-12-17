@@ -79,12 +79,7 @@ struct PageCard: View {
     }
 
     /// "2026-10-25-tcp-handshake" reads as "Tcp handshake".
-    static func title(_ name: String) -> String {
-        let words = name.replacingOccurrences(of: #"\.html$"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"^\d{4}-\d{2}-\d{2}-"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
-        return words.prefix(1).uppercased() + words.dropFirst()
-    }
+    static func title(_ name: String) -> String { PageLink.title(name) }
 }
 
 /// Pin to Chat, or Unpin, for a page's menu.
