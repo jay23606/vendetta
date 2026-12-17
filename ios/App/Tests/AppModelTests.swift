@@ -805,13 +805,14 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(root.first { $0.timer != nil }?.alertSource, "From shortcuts")
         // The owner's own prompt and a team update right after it are runs of their own.
         model.send(text: "Hold off until the tests are green", topic: "t-lead")
-        let mine = try XCTUnwrap(model.state.messages["t-lead"]?.last { $0.isOwn })
         MockSocket.live?.emitMessage(
             topic: "t-lead", from: "owner", text: "Deploy is green.",
             extra: ["origin": ["kind": "worker", "name": "Team update"]])
         let arrived = { model.state.messages["t-lead"]?.last { $0.text == "Deploy is green." } }
         _ = await wait { arrived() != nil }
         let next = try XCTUnwrap(arrived())
+        // As Vendetta took it: its copy replaces the one sent.
+        let mine = try XCTUnwrap(model.state.messages["t-lead"]?.last { $0.isOwn && $0.text == "Hold off until the tests are green" })
         let looks = model.rows("t-lead", options).looks
         XCTAssertEqual(looks[mine.id]?.last, true)
         XCTAssertEqual(looks[next.id]?.first, true)

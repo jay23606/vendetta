@@ -1109,6 +1109,41 @@ final class ChatScrollTests: XCTestCase {
         if Locale.current.identifier.hasPrefix("en") { XCTAssertTrue(text.string.contains("Dec"), text.string) }
         let style = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         XCTAssertEqual(style?.alignment, .center)
+        // SwiftUI's sits centred in a row as wide as the chat, as the rows place it.
+        let width: CGFloat = 390
+        let row = VStack(spacing: 2) {
+            DayHeader(date: date)
+            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+        }
+        .frame(width: width)
+        .background(Color.white)
+        let host = UIHostingController(rootView: row)
+        host.view.frame = CGRect(x: 0, y: 0, width: width, height: 80)
+        host.view.layoutIfNeeded()
+        let image = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        let inked = inkedColumns(image)
+        XCTAssertFalse(inked.isEmpty, "the header draws")
+        if let first = inked.first, let last = inked.last {
+            // Within a glyph's side bearings of the middle; left-aligned it would sit far off.
+            XCTAssertEqual((CGFloat(first + last) / 2) / image.scale, width / 2, accuracy: 10)
+        }
+    }
+
+    /// The columns of `image` holding anything darker than its white background.
+    private func inkedColumns(_ image: UIImage) -> [Int] {
+        guard let cg = image.cgImage, let data = cg.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return [] }
+        let step = cg.bitsPerPixel / 8
+        var columns: [Int] = []
+        for x in 0..<cg.width {
+            let dark = (0..<cg.height).contains { y in
+                let at = y * cg.bytesPerRow + x * step
+                return Int(bytes[at]) + Int(bytes[at + 1]) + Int(bytes[at + 2]) < 600
+            }
+            if dark { columns.append(x) }
+        }
+        return columns
     }
 
     /// `ChatBubble.Row` accepts common text rows (including Markdown tools, tables, cards, and
