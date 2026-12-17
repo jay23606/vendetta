@@ -51,7 +51,7 @@ fn answer(method: &str) -> Option<Reply> {
 
 /// A connect burst of reads, more than run at once against a slow worker,
 /// all get their replies; a project another person shares is a group here
-/// before it has any agent, named for its sharer; and people, sharing,
+/// before it has any agent, named for its sharer and whether they answer; and people, sharing,
 /// sandbox, host, share, job, and worker requests are refused.
 #[test]
 fn a_connect_burst_answers_and_a_shared_project_is_a_group() {
@@ -94,6 +94,8 @@ fn a_connect_burst_answers_and_a_shared_project_is_a_group() {
         f["type"] == "group" && f["group"]["name"] == "qa-hello"
     });
     assert_eq!(group["group"]["shared_by"], "Test", "{group}");
+    // No chat there yet: whether Test answers comes from the share.
+    assert_eq!(group["group"]["shared_state"], "linked", "{group}");
 
     for (kind, action) in [
         ("people", "list"),

@@ -70,7 +70,15 @@ fn opened(file: &Value) -> (tempfile::TempDir, Arc<Hub>) {
     let mut app = App::with_hub(hub.clone(), Arc::new(AtomicBool::new(false)));
     Transport::arrange_group(&mut app, CHATS, vendetta_protocol::CHATS, false, true).unwrap();
     let shared = crate::shared_project("ana", "atlas-sandbox");
-    hub.lock().received_group(&shared, "Ana").unwrap();
+    hub.lock()
+        .received_group(
+            &shared,
+            wire::SharedFrom {
+                by: "Ana".into(),
+                state: wire::PeerState::Linked,
+            },
+        )
+        .unwrap();
     (directory, hub)
 }
 
@@ -143,6 +151,8 @@ fn a_person_s_sidebar_lists_one_master_chats_and_the_shared_project() {
     assert_eq!(groups.len(), 2, "{snapshot}");
     assert_eq!(groups[0]["name"], vendetta_protocol::CHATS);
     assert_eq!(groups[1]["shared_by"], "Ana");
+    // No chat of its own says whether Ana answers: the share does.
+    assert_eq!(groups[1]["shared_state"], "linked");
     // The marks and groups are kept: opened again, nothing comes back.
     drop(state);
     let saved: Value =
@@ -220,4 +230,34 @@ fn the_owner_deletes_a_person_s_failed_starts() {
             .iter()
             .all(|(_, rows)| rows.iter().all(|row| !STARTS.contains(&row.as_str())))
     );
+}
+
+/// A received project with no chat yet follows its share: its sharer out of
+/// reach, its group says so, and each device hears it.
+#[test]
+fn a_received_project_with_no_chat_follows_its_share_s_state() {
+    let (_directory, hub) = opened(&person_file());
+    let shared = crate::shared_project("ana", "atlas-sandbox");
+    let mut state = hub.lock();
+    let group = |state: &State| {
+        let snapshot = state.snapshot_json();
+        snapshot["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["shared_by"] == "Ana")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(group(&state)["shared_state"], "linked");
+    state
+        .received_group(
+            &shared,
+            wire::SharedFrom {
+                by: "Ana".into(),
+                state: wire::PeerState::Unreachable,
+            },
+        )
+        .unwrap();
+    assert_eq!(group(&state)["shared_state"], "unreachable");
 }

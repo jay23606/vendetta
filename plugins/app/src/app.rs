@@ -350,8 +350,9 @@ pub(crate) struct State {
     /// Each chat another person shares with this one.
     shared: HashMap<String, wire::SharedFrom>,
     /// Who shares each received project (`PERSON` and project, as
-    /// `shared_project` names it) while the share lasts, for its group.
-    received: HashMap<String, String>,
+    /// `shared_project` names it) and whether they answer, while the share
+    /// lasts, for its group.
+    received: HashMap<String, wire::SharedFrom>,
     /// Who sees each chat this person shares.
     shares: HashMap<String, Vec<wire::ShareTo>>,
     /// The anchor of the final reply each chat is being sent, until the next

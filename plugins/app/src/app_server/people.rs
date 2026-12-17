@@ -66,7 +66,13 @@ fn received(shared: &Shared, shares: &Value) {
             continue;
         };
         let key = crate::shared_project(person, project);
-        if let Err(error) = hub.received_group(&key, share["by"].as_str().unwrap_or(person)) {
+        let from = wire::SharedFrom {
+            by: share["by"].as_str().unwrap_or(person).to_owned(),
+            // The worker names it on every share; one it cannot read takes no input.
+            state: serde_json::from_value(share["state"].clone())
+                .unwrap_or(wire::PeerState::Unreachable),
+        };
+        if let Err(error) = hub.received_group(&key, from) {
             eprintln!("app: no group for a received project: {error:#}");
         }
         current.insert(key);

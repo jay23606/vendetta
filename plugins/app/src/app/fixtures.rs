@@ -100,6 +100,7 @@ fn groups() -> Vec<Group> {
         id: "g1".into(),
         name: "vendetta".into(),
         shared_by: None,
+        shared_state: None,
         sandbox: None,
         project_id: None,
     }]

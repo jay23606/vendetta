@@ -1199,6 +1199,10 @@ pub struct Group {
     /// A project another person shares: their display name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_by: Option<String>,
+    /// A project another person shares: whether their worker answers, from
+    /// its chats or, with none yet, from the share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_state: Option<PeerState>,
     /// The project's sandbox, when it is a sandbox project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<AgentSandbox>,

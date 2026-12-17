@@ -1172,6 +1172,13 @@ public struct WireMessageCopy: Codable, Equatable, Sendable {
 	}
 }
 
+/// Whether another person's worker answers.
+public enum WirePeerState: String, Codable, Equatable, Sendable {
+	case linked
+	/// What it shows is the last it reported, and it takes no input.
+	case unreachable
+}
+
 /// Whether a project sandbox can be reached (docs/sandboxes.md).
 public enum WireSandboxState: String, Codable, Equatable, Sendable {
 	case running
@@ -1202,6 +1209,9 @@ public struct WireGroup: Codable, Equatable, Sendable {
 	public let name: String
 	/// A project another person shares: their display name.
 	public let shared_by: String?
+	/// A project another person shares: whether their worker answers, from
+	/// its chats or, with none yet, from the share.
+	public let shared_state: WirePeerState?
 	/// The project's sandbox, when it is a sandbox project.
 	public let sandbox: WireAgentSandbox?
 	/// The project record this group is (`agents projects`' `id`), by which
@@ -1209,20 +1219,14 @@ public struct WireGroup: Codable, Equatable, Sendable {
 	/// ids are theirs.
 	public let project_id: String?
 
-	public init(id: String, name: String, shared_by: String?, sandbox: WireAgentSandbox?, project_id: String?) {
+	public init(id: String, name: String, shared_by: String?, shared_state: WirePeerState?, sandbox: WireAgentSandbox?, project_id: String?) {
 		self.id = id
 		self.name = name
 		self.shared_by = shared_by
+		self.shared_state = shared_state
 		self.sandbox = sandbox
 		self.project_id = project_id
 	}
-}
-
-/// Whether another person's worker answers.
-public enum WirePeerState: String, Codable, Equatable, Sendable {
-	case linked
-	/// What it shows is the last it reported, and it takes no input.
-	case unreachable
 }
 
 /// A project another person shares with this one, in full.
