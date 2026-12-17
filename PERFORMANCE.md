@@ -161,19 +161,27 @@ subscribed connections idle:
 
 Link pipes, each a proxied Claude or git connection, held two threads on each end for their
 whole life and a `pipe connect` thread to join one. One `link pipes` thread per link now waits on
-every pipe's socket in an edge-triggered poller, copies each as it is ready and the window lets,
-and connects and writes the header under the same deadline; it ends with the last pipe
-(`crates/link/src/pipes.rs`). Interleaved, main → after:
+every pipe's socket in an edge-triggered poller, copies each as it is ready and the window lets
+(a turn yields after two windows), and connects and writes the header under the same deadline
+(`crates/link/src/pipes.rs`). It outlives its last pipe by `PIPES_LINGER` (10 s): a cold thread
+per request cost a 4 MiB request about 1 ms. Oneshot arming, copying off the pipe's lock and
+waking the reader at half a window were each measured slower and dropped. Interleaved, main →
+after:
 
 - `tests/coordinator_proxies.py`, three pairs: peak threads under 24 connections of 4 MiB at once,
-  worker 153–154 → 106–107, coordinator 99–100 → 52–53; their throughput 514–538 → 550–605 MiB/s.
-  One 32 MiB request 347–459 → 413–460 MiB/s; one 4 MiB request 33–38 → 38–42 ms. CPU seconds
-  and worker anon/PSS unchanged within noise.
+  worker 151–152 → 104–105, coordinator 99 → 52; their throughput 562–623 → 580–637 MiB/s.
+  1 KiB and 64 KiB requests one at a time p50 25.08–25.10 ms both, a streamed answer's first
+  byte p50 19.6–24.9 → 19.4–19.7 ms: the proxy listener's 25 ms accept poll sets these (#560).
+  One 4 MiB request 33–40 → 39–40 ms; 20 of them one at a time p50 24.1–25.1 → 30.1–42.1 ms, p99
+  34–43 → 48–50 ms, a gap the in-process benches below don't show.
+- `crates/base/src/link/mod.rs` `pipe_requests_bench` (release, two links in one process, the
+  coordinator's join): request p50/p99 1 KiB 136–163/239–269 → 89–98/122–154 µs, 64 KiB
+  199–232/281–324 → 143–165/198–237 µs, 4 MiB 4.7–4.9/6.2–8.1 → 3.8–4.6/4.8–5.9 ms.
 - `crates/link/tests/pipe_bench.rs` (release, both ends in one process), three pairs: 128 pipes
-  open, 512 → 2 threads; echoing all at once 739–783 → 661–728 MiB/s at 4.6–5.1 → 2.8–3.0 CPU
-  s/GiB and 202–214 → 125–132 MB anon; one pipe 999–1087 → 944–1050 MiB/s; 64-byte round
-  trip p50 47–65 → 48–51 µs. All pipes' encoding now runs on one thread per end, so the
-  128-pipe aggregate is that thread's; a real link's one WebSocket thread is slower still.
+  open, 512 → 2 threads; echoing all at once 777–844 → 706–760 MiB/s at ~5 → ~2.7 CPU s/GiB and
+  ~210 → ~125 MB anon; one pipe 771–819 → 831–997 MiB/s; 4 MiB requests p50 5.1 → 3.8–4.9 ms;
+  64-byte round trip unchanged. All pipes' encoding runs on one thread per end, so the 128-pipe
+  aggregate is that thread's.
 
 Pool threads serve any connection, so a connection's memory spread over every arena and, at eight
 arenas, the threads waited on each other's malloc lock: `--probe 6` made 1.7–5.4 M futex calls a
