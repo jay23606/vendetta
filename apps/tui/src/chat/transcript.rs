@@ -426,15 +426,25 @@ impl Drawing<'_> {
             return;
         }
         if rows::is_resolved_question(message) {
-            let run = thread.map_or(std::slice::from_ref(message), |t| t.run.as_slice());
-            let ending = thread.map_or(rows::Ending::Resolved, |t| t.ending);
-            let lines = cards::resolved_question(run, ending, open, self.width);
+            let lone;
+            let thread = match thread {
+                Some(thread) => thread,
+                None => {
+                    lone = rows::QuestionThread {
+                        id: message.id.clone(),
+                        run: vec![message.clone()],
+                        ending: rows::Ending::Resolved,
+                        receipt: None,
+                    };
+                    &lone
+                }
+            };
+            let lines = cards::resolved_question(thread, open, self.width);
             self.lines.extend(lines);
             return;
         }
         if let Some(answered) = &message.answered {
-            let run = thread.map(|t| t.run.as_slice());
-            let lines = cards::answered_card(answered, run, open, self.width);
+            let lines = cards::answered_card(answered, thread, open, self.width);
             self.lines.extend(lines);
             return;
         }
