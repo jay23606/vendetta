@@ -29,9 +29,12 @@ pub enum Refusal {
     AgentTerminal { pid: u32 },
     /// Nothing that draws its terminal was found.
     UnknownTerminal,
-    /// The configured tmux server draws its terminal, and no running
-    /// terminal plugin lists its panes to judge it by.
+    /// The configured tmux server draws its terminal, and its terminal
+    /// plugin, configured to run, does not answer.
     HostNotAnswering,
+    /// The configured tmux server draws its terminal, and its plugin lists
+    /// no pane it matches.
+    UnlistedPane,
     /// Over ssh from this host, from an `ssh` process not found.
     LocalSsh,
     /// An in-process control: the worker acting for itself.
@@ -80,6 +83,10 @@ impl fmt::Display for Refusal {
             Self::HostNotAnswering => write!(
                 f,
                 "its terminal is a tmux pane, and Vendetta's terminal plugin for that tmux server is not answering, so whether a client of yours shows it cannot be told; try again shortly, or use {ELSEWHERE}"
+            ),
+            Self::UnlistedPane => write!(
+                f,
+                "its terminal is a pane of your tmux server that matches none of the panes Vendetta lists, as when the process that opened the pane has ended while another still runs in it; run it from a new pane, or use {ELSEWHERE}"
             ),
             Self::LocalSsh => write!(
                 f,
@@ -133,12 +140,17 @@ fn agent_among_with(
 const LISTENER_BY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The refusal for a terminal `holders` hold that no listed pane matched,
-/// when the configured tmux server is among them.
+/// when the configured tmux server is among them and its plugin is
+/// configured to run: none when it is not, and the pane is judged by its
+/// holder, as a terminal outside every host is.
 fn unlisted_tmux_pane(
     terminals: &Terminals,
     holders: &[u32],
     processes: &Processes,
 ) -> Option<Refusal> {
+    if !crate::agents::terminal::expected(vendetta_terminal::TMUX) {
+        return None;
+    }
     let configured = match listener(terminals.socket()) {
         Ok(Some(server)) => holders.contains(&server),
         Ok(None) => false,
@@ -149,7 +161,18 @@ fn unlisted_tmux_pane(
                 .is_some_and(|(_, name)| name.starts_with("tmux"))
         }),
     };
-    configured.then_some(Refusal::HostNotAnswering)
+    if !configured {
+        return None;
+    }
+    let answering = terminals
+        .backends()
+        .iter()
+        .any(|backend| backend.kind() == vendetta_terminal::TMUX);
+    Some(if answering {
+        Refusal::UnlistedPane
+    } else {
+        Refusal::HostNotAnswering
+    })
 }
 
 /// The process listening on `socket`, as the kernel recorded it when it
