@@ -175,7 +175,7 @@ describe("chat state", () => {
     const [again] = chat.apply(chat.emptyState(), { ...snapshot, messages: [{ ...sent, outcome: "rejected", reason: "Busy." }] });
     expect(again.messages.t1.at(-1)).toMatchObject({ delivery: "rejected", reason: "Busy." });
     // Only a refusal has one.
-    expect(fromWire({ ...sent, outcome: "accepted", reason: "stale" }).reason).toBeUndefined();
+    expect(fromWire({ ...sent, outcome: "accepted", reason: "stale" })!.reason).toBeUndefined();
   });
 
   it("replaces the placeholder when the echo arrives before sent", () => {
@@ -333,7 +333,7 @@ describe("messages", () => {
       extras: [],
       submits_on_pick: true,
     };
-    const message = fromWire(wire({ id: "1", from: "agent", format: "question", text: "Question 1 of 1", question: card, buttons: [[{ text: "1", data: "q:a:0:pick-0:0" }]] }));
+    const message = fromWire(wire({ id: "1", from: "agent", format: "question", text: "Question 1 of 1", question: card, buttons: [[{ text: "1", data: "q:a:0:pick-0:0" }]] }))!;
     const shown = questionCard(message)!;
     expect(shown.options[0].button).toEqual({ text: "1", data: "q:a:0:pick-0:0" });
     expect(shown.submitsOnPick).toBe(true);
@@ -392,7 +392,7 @@ describe("messages", () => {
     const rows = drawn.rows;
     expect(rows.map((row) => row.id)).toEqual(["1", "responses-2~0", "3", "4", "responses-5"]);
     expect(rowMessages(rows[1]).map((m) => m.text)).toEqual(["First look", "Then a fix"]);
-    expect(latestLine({ ...fromWire(live), text: "Reading the **logs**\n\n> Checking `cache` keys\n>\n" })).toBe("Checking cache keys");
+    expect(latestLine({ ...fromWire(live)!, text: "Reading the **logs**\n\n> Checking `cache` keys\n>\n" })).toBe("Checking cache keys");
   });
 
   it("takes a pairing link or a code in one field, as iOS does", () => {

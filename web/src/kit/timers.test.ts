@@ -29,7 +29,7 @@ describe("timers", () => {
     expect(parseTimer({ id: "a1", ends_ms: 1000, state: "paused" })).toBeUndefined();
     expect(parseTimer({ ends_ms: 1000, state: "done" })).toBeUndefined();
     expect(parseTimer(null)).toBeUndefined();
-    expect(fromWire(timer("running", 5000)).timer).toEqual({ id: "alert-7", endsMs: 5000, state: "running" });
+    expect(fromWire(timer("running", 5000))!.timer).toEqual({ id: "alert-7", endsMs: 5000, state: "running" });
   });
 
   it("counts down in m:ss, h:mm:ss from an hour, rounding up to the end", () => {
@@ -71,7 +71,7 @@ describe("timers", () => {
   it("measures a timer's minute from when it was due, and never rings from a snapshot", () => {
     const now = Date.now();
     // Set long ago, due just now: it sounds.
-    const fresh = fromWire(timer("done", now - 5_000, { alert: "bell", ts: now - 3_600_000 }));
+    const fresh = fromWire(timer("done", now - 5_000, { alert: "bell", ts: now - 3_600_000 }))!;
     expect(soundFor(fresh, now)).toBe("bell");
     // Due two minutes ago, as after the phone slept: it does not.
     expect(soundFor({ ...fresh, timer: { ...fresh.timer!, endsMs: now - 120_000 } }, now)).toBeUndefined();

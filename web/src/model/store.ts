@@ -2011,7 +2011,7 @@ export class AppStore {
       this.inspection = { ...request, failed: typeof frame.message === "string" ? frame.message : "Not sent" };
     } else if (frame.type === "message" && request.command) {
       const message = fromWire(frame.message as Wire.Message);
-      if (message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command || isBlank(message)) return;
+      if (!message || message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command || isBlank(message)) return;
       // Only the exact snapshot reply; anything else stays an ordinary message.
       if (!message.text.startsWith(TERMINAL_PREFIX)) return;
       this.suppressed.add(message.id);

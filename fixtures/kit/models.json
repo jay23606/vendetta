@@ -477,7 +477,8 @@
     "154",
     "155",
     "156",
-    "157"
+    "157",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -496,7 +497,8 @@
     "160",
     "161",
     "162",
-    "163"
+    "163",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -517,7 +519,8 @@
     "160",
     "161",
     "162",
-    "163"
+    "163",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -529,7 +532,8 @@
     "160",
     "161",
     "162",
-    "163"
+    "163",
+    "164"
    ],
    "turnStart": 1700000500000,
    "turnStartEarly": 1600000000000
@@ -7165,6 +7169,113 @@
      "topic": "7"
     }
    }
+  },
+  {
+   "blobs": [],
+   "displayed": [
+    {
+     "alert": null,
+     "anchor": null,
+     "blobs": 0,
+     "buttonRows": 0,
+     "delivery": null,
+     "format": "plain",
+     "from": "agent",
+     "history": null,
+     "id": "164",
+     "interrupted": null,
+     "isThinking": null,
+     "kind": "text",
+     "marked": null,
+     "marks": null,
+     "origin": null,
+     "page": null,
+     "reason": null,
+     "receipt": null,
+     "responses": null,
+     "spoken": null,
+     "step": null,
+     "text": "   \n",
+     "thinking": null,
+     "timer": null,
+     "transcript": null
+    }
+   ],
+   "final": false,
+   "imagesOnly": false,
+   "inBetween": false,
+   "isBlank": true,
+   "isOwn": false,
+   "latestLine": "",
+   "liveAlert": null,
+   "mayBeSpoken": true,
+   "media": [],
+   "message": {
+    "alert": null,
+    "anchor": null,
+    "blobs": 0,
+    "buttonRows": 0,
+    "delivery": null,
+    "format": "plain",
+    "from": "agent",
+    "history": null,
+    "id": "164",
+    "interrupted": null,
+    "isThinking": null,
+    "kind": "text",
+    "marked": null,
+    "marks": null,
+    "origin": null,
+    "page": null,
+    "reason": null,
+    "receipt": null,
+    "responses": null,
+    "spoken": null,
+    "step": null,
+    "text": "   \n",
+    "thinking": null,
+    "timer": null,
+    "transcript": null
+   },
+   "offersSendAgain": false,
+   "onlyThought": false,
+   "preview": "",
+   "resendText": null,
+   "rowPreview": {
+    "approval": "",
+    "exited": "",
+    "idle": "",
+    "limited": "",
+    "question": "",
+    "running": "",
+    "starting": "",
+    "team_working": "",
+    "unknown": ""
+   },
+   "spokenText": "",
+   "status": false,
+   "wire": {
+    "format": "plain",
+    "from": "agent",
+    "id": "164",
+    "kind": "text",
+    "rev": 0,
+    "text": "   \n",
+    "ts": 1700002000000
+   }
+  },
+  {
+   "wire": {
+    "alert": "klaxon",
+    "format": "plain",
+    "from": "agent",
+    "id": "165",
+    "kind": "text",
+    "rev": 0,
+    "text": "Ring",
+    "ts": 1700002060000
+   },
+   "message": null
   }
  ],
  "timer": [

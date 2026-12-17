@@ -56,7 +56,13 @@ fn messages_read_and_derive_as_on_ios() {
     let now_ms = 1_700_000_030_000;
     for case in fixture["messages"].as_array().unwrap() {
         let id = &case["wire"]["id"];
-        let message = Message::from_json(case["wire"].clone()).expect("a message");
+        // A message the kit can't read, such as one with an alert sound it
+        // doesn't know, is dropped: the fixture records it without a message.
+        let Some(message) = Message::from_json(case["wire"].clone()) else {
+            assert_eq!(case["message"], Value::Null, "{id} is read");
+            continue;
+        };
+        assert_ne!(case["message"], Value::Null, "{id} is dropped");
         assert_eq!(view(&message), swift(case["message"].clone()), "{id}");
         let rows: serde_json::Map<String, Value> = AgentState::ALL
             .iter()
@@ -105,13 +111,25 @@ fn messages_read_and_derive_as_on_ios() {
 }
 
 #[test]
+fn an_unknown_alert_sound_drops_its_message() {
+    let fixture = fixture();
+    let case = fixture["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["wire"]["alert"] == "klaxon")
+        .expect("a case with an unknown alert sound");
+    assert!(Message::from_json(case["wire"].clone()).is_none());
+}
+
+#[test]
 fn lists_time_turns_as_on_ios() {
     let fixture = fixture();
     let all: Vec<Message> = fixture["messages"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|case| Message::from_json(case["wire"].clone()).unwrap())
+        .filter_map(|case| Message::from_json(case["wire"].clone()))
         .collect();
     for case in fixture["lists"].as_array().unwrap() {
         let ids: Vec<&str> = case["ids"]

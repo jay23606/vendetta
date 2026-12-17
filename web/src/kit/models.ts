@@ -428,11 +428,10 @@ export type Answered = Wire.Answered;
 /** How a question menu ended: answered or cancelled here, or resolved otherwise, as in the agent's terminal. */
 export type Resolution = "answered" | "cancelled" | "resolved";
 
-/** A message frame's payload as the kit's engine reads it. */
-export function fromWire(message: Wire.Message): Message {
+/** A message frame's payload as the kit's engine reads it; none when the kit can't read it (an alert sound it doesn't know), as the engine drops it. */
+export function fromWire(message: Wire.Message): Message | undefined {
   const read = messageFromWire(JSON.stringify(message));
-  if (read === undefined) throw new Error("Not a message");
-  return JSON.parse(read) as Message;
+  return read === undefined ? undefined : (JSON.parse(read) as Message);
 }
 
 /** Who sent an owner-side message in the owner's place. */

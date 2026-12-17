@@ -54,8 +54,10 @@ describe("pinned pages", () => {
 
 describe("messages from pages and alerts", () => {
   it("keeps a message's page and alert, as the kit reads them", () => {
-    expect(fromWire(wire({ id: "1", from: "owner", text: "3 sets", page: "Training log" })).page).toBe("Training log");
-    expect(fromWire(wire({ id: "3", from: "agent", text: "Next set", alert: "alarm" })).alert).toBe("alarm");
+    expect(fromWire(wire({ id: "1", from: "owner", text: "3 sets", page: "Training log" }))!.page).toBe("Training log");
+    expect(fromWire(wire({ id: "3", from: "agent", text: "Next set", alert: "alarm" }))!.alert).toBe("alarm");
+    // An alert sound the kit doesn't know: the message isn't read, as the engine drops it.
+    expect(fromWire(wire({ id: "4", from: "agent", text: "Ring", alert: "klaxon" as Wire.AlertSound }))).toBeUndefined();
   });
 
   it("shows a page's message as sending, from that page, until the server echoes it", () => {
@@ -78,7 +80,7 @@ describe("messages from pages and alerts", () => {
 
   it("sounds an agent's alert only when it is at most a minute old", () => {
     const now = 1_000_000;
-    const alert = fromWire(wire({ id: "9", from: "agent", ts: now - 5_000, text: "Next set", alert: "chime" }));
+    const alert = fromWire(wire({ id: "9", from: "agent", ts: now - 5_000, text: "Next set", alert: "chime" }))!;
     expect(soundFor(alert, now)).toBe("chime");
     expect(soundFor({ ...alert, ts: now - 60_000 }, now)).toBe("chime");
     expect(soundFor({ ...alert, ts: now - 60_001 }, now)).toBeUndefined();

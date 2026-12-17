@@ -35,9 +35,9 @@ const promptWire = (id: string) => wire({ id, topic: "t1", from: "agent", ts: Nu
 const replyWire = (id: string, to: string, text: string) => wire({ id, topic: "t1", from: "owner", ts: Number(id), text, reply_to: to, outcome: "accepted" });
 const receiptWire = (id: string, answered: Wire.Answered) => wire({ id, topic: "t1", from: "agent", ts: Number(id), text: answered.cancelled ? "Question cancelled." : "Question answered.\n…", answered });
 const finalWire = (id: string) => wire({ id, topic: "t1", from: "agent", ts: Number(id), text: "Done.", format: "markdown" });
-const target = (resolved = true) => fromWire(targetWire(resolved));
-const receipt = (id: string, answered: Wire.Answered) => fromWire(receiptWire(id, answered));
-const final = (id: string) => fromWire(finalWire(id));
+const target = (resolved = true) => fromWire(targetWire(resolved))!;
+const receipt = (id: string, answered: Wire.Answered) => fromWire(receiptWire(id, answered))!;
+const final = (id: string) => fromWire(finalWire(id))!;
 /** The chat of these messages as the kit folds its questions. */
 const grouped = (messages: Wire.Message[]): Message[] => chat.questions(engineState(messages), "t1", 1000);
 const answer: Wire.Answered = {
@@ -51,14 +51,14 @@ const answer: Wire.Answered = {
 describe("answers", () => {
   it("reads the answer the agent took", () => {
     expect(receipt("20", answer).answered).toEqual(answer);
-    expect(fromWire(wire({ id: "21", from: "agent", text: "plain" })).answered).toBeUndefined();
+    expect(fromWire(wire({ id: "21", from: "agent", text: "plain" }))!.answered).toBeUndefined();
   });
 });
 
 describe("buttons", () => {
   it("show for questions in a shared chat while the sharer answers, never for its approvals", () => {
     const question = target(false);
-    const approval = fromWire(wire({ id: "30", topic: "t1", from: "agent", text: "Approval needed", approval: { tool: "Bash", title: "Push" }, buttons: [[{ text: "Allow once", data: "a:1" }, { text: "Deny", data: "a:2", role: "cancel" }]] }));
+    const approval = fromWire(wire({ id: "30", topic: "t1", from: "agent", text: "Approval needed", approval: { tool: "Bash", title: "Push" }, buttons: [[{ text: "Allow once", data: "a:1" }, { text: "Deny", data: "a:2", role: "cancel" }]] }))!;
     const linked: Wire.SharedFrom = { by: "Ana", state: "linked" };
     expect(showsButtons(question, undefined)).toBe(true);
     expect(showsButtons(approval, undefined)).toBe(true);
