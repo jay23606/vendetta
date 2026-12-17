@@ -8,9 +8,11 @@ import UIKit
 extension AppModel {
     // MARK: Agents
 
-    /// Whether a project runs in a sandbox, as its group says.
+    /// Whether a project runs in a sandbox, as its group or its record says.
     func isSandboxProject(_ name: String) -> Bool {
+        // By its chats' sandbox, or with none yet, by its record starting in one.
         listing.groups.values.contains { $0.name == name && $0.sandbox != nil }
+            || record(name).map { record in record.places.first { $0.place == record.defaultPlace }?.kind == .sandbox } ?? false
     }
 
     /// Whether to speak of panes and Agents windows for a project: only for

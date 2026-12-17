@@ -145,3 +145,22 @@ extension AppModelTests {
         XCTAssertEqual(group.shared?.state, .unreachable)
     }
 }
+
+/// A sandbox project with no chat yet is known by its record starting in its sandbox, so a new
+/// agent there takes no login: its sandbox's Sharing grants them.
+extension AppModelTests {
+    func testASandboxProjectWithNoChatIsKnownByItsRecord() async throws {
+        setenv("MUX_FLEET_PLACES", "1", 1)
+        addTeardownBlock { unsetenv("MUX_FLEET_PLACES") }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjects()
+        XCTAssertFalse(model.isSandboxProject("shop"), "it starts on gpu-box")
+        let shop = try XCTUnwrap(model.record("shop"))
+        let set = await model.setProject(shop, defaultPlace: "shop")
+        XCTAssertTrue(set)
+        XCTAssertFalse(model.listing.groups.values.contains { $0.name == "shop" && $0.sandbox != nil }, "no chat says so")
+        XCTAssertTrue(model.isSandboxProject("shop"))
+    }
+}
