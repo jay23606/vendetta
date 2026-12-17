@@ -185,23 +185,13 @@ interface BodyProps extends CardProps {
 }
 
 function TopicAgentCard({ topic, ...props }: CardProps & { topic: Topic }) {
-  const chatActions = useChatActions(topic, props.agent.title, props.onConfirm, {
-    interrupt: topic.state === "running",
-    open: () => openChat(topic.id),
-  });
+  // A chat row's menu, as the kit gives it; the card's own items go around it.
+  const chatActions = useChatActions(topic, props.agent.title, props.onConfirm);
   return <AgentCardBody {...props} topic={topic} chatMenuItems={chatActions.items} chatDialogs={chatActions.dialogs} />;
 }
 
 function PlainAgentCard(props: CardProps) {
   return <AgentCardBody {...props} />;
-}
-
-/** Inserts extra overview items cleanly before the first menu separator. */
-function withOverviewItems(base: readonly MenuItem[], extra: readonly MenuItem[]): MenuItem[] {
-  if (!extra.length) return [...base];
-  const split = base.indexOf(separator);
-  if (split < 0) return [...base, separator, ...extra];
-  return [...base.slice(0, split), ...extra, ...base.slice(split)];
 }
 
 function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocus, onConfirm, onAnswered, onAction, onNewAgent, topic, chatMenuItems, chatDialogs }: BodyProps) {
@@ -260,35 +250,36 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
         (ended && fullReply.fromMessagesOrPeek)),
   );
 
+  // The card's own items, then its chat's menu, then its project's: as iOS's card.
   const cardExtras: MenuItem[] = [
+    ...(agent.topic ? [{ label: "Open Chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
     ...(canReplyInline ? [{ label: "Reply…", icon: <CornerDownLeft size={15} />, onSelect: () => setReplying(true) }] : []),
     ...(canExpandReply ? [{ label: replyExpanded ? "Hide full reply" : "Read latest reply", icon: replyExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />, onSelect: () => setReplyExpanded((v) => !v) }] : []),
     ...(ended && agent.id && !resuming ? [{ label: "Resume", icon: <RotateCcw size={15} />, onSelect: resume }] : []),
     ...actions.map((a) => ({ label: a.label, icon: <UiIcon icon={a.icon} size={15} />, onSelect: () => onAction(a) })),
-    ...(agent.project ? [
-      { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
-      ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
-    ] : []),
   ];
-
+  const projectItems: MenuItem[] = agent.project
+    ? [
+        { label: "Open project", icon: <Folder size={15} />, onSelect: () => store.show({ kind: "project", project: agent.project }) },
+        ...(onNewAgent ? [{ label: `New agent in ${agent.project}`, icon: <FolderPlus size={15} />, onSelect: () => onNewAgent(agent.project) }] : []),
+      ]
+    : [];
+  const deleteItems: MenuItem[] = ended && (agent.conversation_key || agent.id)
+    ? [
+        {
+          label: "Delete conversation",
+          icon: <Trash2 size={15} />,
+          danger: true,
+          onSelect: () => onConfirm(deleteConfirmation([{ conversationKey: agent.conversation_key || agent.id, title: agent.title }])),
+        },
+      ]
+    : [];
+  const sections = (chatItems: readonly MenuItem[] | undefined): MenuItem[] =>
+    [cardExtras, chatItems ? [...chatItems] : [], projectItems, chatItems ? [] : deleteItems]
+      .filter((section) => section.length > 0)
+      .flatMap((section, index) => (index > 0 ? [separator, ...section] : section));
   // A chat's menu is built only when it opens; it always has items.
-  const items = (): MenuItem[] => chatMenuItems
-    ? withOverviewItems(chatMenuItems(), cardExtras)
-    : [
-        ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
-        ...cardExtras,
-        ...(ended && (agent.conversation_key || agent.id)
-          ? [
-              separator,
-              {
-                label: "Delete conversation",
-                icon: <Trash2 size={15} />,
-                danger: true,
-                onSelect: () => onConfirm(deleteConfirmation([{ conversationKey: agent.conversation_key || agent.id, title: agent.title }])),
-              },
-            ]
-          : []),
-      ];
+  const items = (): MenuItem[] => sections(chatMenuItems?.());
   const hasItems = !!chatMenuItems || items().length > 0;
 
   let line: React.ReactNode = null;

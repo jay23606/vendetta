@@ -46,13 +46,15 @@ test("shows the overview at home and opens what it lists", async () => {
 
 test("acts on an agent from its card's menu as from its chat row", async () => {
   const { user } = await openApp();
-  // A right click offers its chat actions (including Open chat, View terminal, Mute, Pin, Rename, Restart agent, Stop agent, Open project).
+  // A right click offers the card's items, its chat row's menu, then its project's.
   await user.pointer({ keys: "[MouseRight]", target: await waitFor(() => overview().getByRole("group", { name: "Web client parity" })) });
   await waitFor(() => {
     const names = screen.getAllByRole("menuitem").map((el) => el.textContent?.trim());
-    for (const label of ["Open Chat", "Interrupt", "Pin", "Mute", "Rename…", "View Terminal", "Restart", "Stop Agent", "Open project"]) {
+    for (const label of ["Open Chat", "Pin", "Mute", "Rename…", "View Terminal", "Restart", "Stop Agent", "Open project"]) {
       expect(names).toContain(label);
     }
+    expect(names.indexOf("Open Chat")).toBeLessThan(names.indexOf("Pin"));
+    expect(names.indexOf("Stop Agent")).toBeLessThan(names.indexOf("Open project"));
   });
   await user.click(screen.getByRole("menuitem", { name: "Stop Agent" }));
   await user.click(await waitFor(() => within(screen.getByRole("dialog")).getByRole("button", { name: "Stop agent" })));
