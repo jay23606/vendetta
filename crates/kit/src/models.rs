@@ -938,15 +938,12 @@ pub fn turn_start(messages: &[Message], started: Option<i64>, seen_ms: i64) -> i
 #[cfg_attr(feature = "ffi", uniffi::export)]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = elapsedText))]
 pub fn elapsed_text(seconds: f64) -> String {
-    let total = if seconds > 0.0 { seconds as i64 } else { 0 };
-    let (hours, minutes, rest) = (total / 3600, total % 3600 / 60, total % 60);
-    if hours > 0 {
-        format!("{hours}h {minutes}m")
-    } else if minutes > 0 {
-        format!("{minutes}m {rest}s")
+    let ms = if seconds > 0.0 {
+        (seconds * 1000.0) as i64
     } else {
-        format!("{rest}s")
-    }
+        0
+    };
+    crate::words::fill(&crate::words::elapsed_shapes(), ms)
 }
 
 /// A timer's clock: `m:ss`, or `h:mm:ss` from an hour.

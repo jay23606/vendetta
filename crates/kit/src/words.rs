@@ -35,15 +35,27 @@ pub fn tokens(count: i64) -> String {
     }
 }
 
-/// A file's size as the apps show it beside its name: "512 B", "1.5 KB", "3.2 MB".
+/// A file's size as the apps show it beside its name, in thousands as
+/// Apple's file sizes count: "512 bytes", "12 KB", "1.5 MB", "2.25 GB".
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_file_size"))]
 pub fn file_size(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", bytes as f64 / KB)
+    match bytes {
+        0 => "Zero KB".to_owned(),
+        1 => "1 byte".to_owned(),
+        n if n < 1000 => format!("{n} bytes"),
+        n if n < 999_500 => format!("{} KB", (n as f64 / 1e3).round()),
+        n if n < 999_950_000 => format!("{} MB", trimmed(n as f64 / 1e6, 1)),
+        n => format!("{} GB", trimmed(n as f64 / 1e9, 2)),
+    }
+}
+
+/// `value` to at most `decimals` places, without trailing zeros: 1.50 is "1.5".
+fn trimmed(value: f64, decimals: usize) -> String {
+    let text = fixed(value, decimals);
+    if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
     } else {
-        format!("{:.1} MB", bytes as f64 / KB / KB)
+        text
     }
 }
 
@@ -73,22 +85,138 @@ pub fn countdown(at_ms: i64, now_ms: i64) -> String {
     format!("{minutes}m")
 }
 
-/// How long ago, briefly: "now", "5m", "3h", "2d"; nothing when the time is unknown.
+/// One stretch of a span's words: spans from `from_ms` up to `until_ms`
+/// read as `template`, its `{w}`, `{d}`, `{h}`, `{m}`, and `{s}` filled with
+/// whole weeks, days, hours, minutes, and seconds, the largest first and each
+/// smaller one what is left (`fill`). An app keeps a kind's stretches and
+/// fills them as its clock ticks, asking the kit nothing.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct SpanShape {
+    pub from_ms: i64,
+    pub until_ms: Option<i64>,
+    pub template: String,
+}
+
+const SECOND: i64 = 1000;
+const MINUTE: i64 = 60 * SECOND;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+const WEEK: i64 = 7 * DAY;
+
+/// The units a template names, largest first.
+pub const UNITS: [(&str, i64); 5] = [
+    ("{w}", WEEK),
+    ("{d}", DAY),
+    ("{h}", HOUR),
+    ("{m}", MINUTE),
+    ("{s}", SECOND),
+];
+
+fn shapes(stretches: &[(i64, &str)]) -> Vec<SpanShape> {
+    stretches
+        .iter()
+        .enumerate()
+        .map(|(at, (from, template))| SpanShape {
+            from_ms: *from,
+            until_ms: stretches.get(at + 1).map(|(next, _)| *next),
+            template: (*template).to_owned(),
+        })
+        .collect()
+}
+
+/// How long ago, briefly: "now", "5m", "3h", "2d", "1w".
+pub fn ago_shapes() -> Vec<SpanShape> {
+    shapes(&[
+        (i64::MIN, "now"),
+        (MINUTE, "{m}m"),
+        (HOUR, "{h}h"),
+        (DAY, "{d}d"),
+        (WEEK, "{w}w"),
+    ])
+}
+
+/// How long until auto-delete: days, hours under a day, minutes under an
+/// hour, each rounded down, and "Deletes soon" once due.
+pub fn deletes_shapes() -> Vec<SpanShape> {
+    shapes(&[
+        (i64::MIN, "Deletes soon"),
+        (MINUTE, "Deletes in {m}m"),
+        (HOUR, "Deletes in {h}h"),
+        (DAY, "Deletes in {d}d"),
+    ])
+}
+
+/// How long an agent's status has gone unreported, from `ago`'s stretches.
+pub fn stale_shapes() -> Vec<SpanShape> {
+    ago_shapes()
+        .into_iter()
+        .map(|shape| SpanShape {
+            template: match shape.template.as_str() {
+                "now" => "Status stale".to_owned(),
+                span => format!("Status stale for {span}"),
+            },
+            ..shape
+        })
+        .collect()
+}
+
+/// How long a running turn has taken: "12s", "1m 20s", "1h 3m".
+pub fn elapsed_shapes() -> Vec<SpanShape> {
+    shapes(&[
+        (i64::MIN, "{s}s"),
+        (MINUTE, "{m}m {s}s"),
+        (HOUR, "{h}h {m}m"),
+    ])
+}
+
+/// Each kind's stretches, for an app to keep: asked once.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct SpanShapes {
+    pub ago: Vec<SpanShape>,
+    pub deletes_in: Vec<SpanShape>,
+    pub stale_for: Vec<SpanShape>,
+    pub elapsed: Vec<SpanShape>,
+}
+
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_span_shapes"))]
+pub fn span_shapes() -> SpanShapes {
+    SpanShapes {
+        ago: ago_shapes(),
+        deletes_in: deletes_shapes(),
+        stale_for: stale_shapes(),
+        elapsed: elapsed_shapes(),
+    }
+}
+
+/// `span_ms` in the words of the stretch it falls in; a negative span counts as none.
+pub fn fill(shapes: &[SpanShape], span_ms: i64) -> String {
+    let Some(shape) = shapes
+        .iter()
+        .find(|s| span_ms >= s.from_ms && s.until_ms.is_none_or(|until| span_ms < until))
+    else {
+        return String::new();
+    };
+    let mut rest = span_ms.max(0);
+    let mut text = shape.template.clone();
+    for (key, unit) in UNITS {
+        if text.contains(key) {
+            let whole = rest / unit;
+            rest -= whole * unit;
+            text = text.replace(key, &whole.to_string());
+        }
+    }
+    text
+}
+
+/// How long ago, briefly: "now", "5m", "3h", "2d", "1w"; nothing when the time is unknown.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_ago"))]
 pub fn ago(ms: i64, now_ms: i64) -> String {
     if ms <= 0 {
         return String::new();
     }
-    let seconds = (now_ms - ms).max(0) / 1000;
-    if seconds < 60 {
-        "now".to_owned()
-    } else if seconds < 3600 {
-        format!("{}m", seconds / 60)
-    } else if seconds < 86_400 {
-        format!("{}h", seconds / 3600)
-    } else {
-        format!("{}d", seconds / 86_400)
-    }
+    fill(&ago_shapes(), now_ms - ms)
 }
 
 /// When auto-delete removes a stopped conversation, as its row says it: in
@@ -96,26 +224,17 @@ pub fn ago(ms: i64, now_ms: i64) -> String {
 /// "Deletes soon" once due.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_deletes_in"))]
 pub fn deletes_in(deletes_ms: i64, now_ms: i64) -> String {
-    let whole = ((deletes_ms - now_ms) as f64 / 60_000.0).floor() as i64;
-    if whole < 1 {
-        "Deletes soon".to_owned()
-    } else if whole < 60 {
-        format!("Deletes in {whole}m")
-    } else if whole < 1440 {
-        format!("Deletes in {}h", whole / 60)
-    } else {
-        format!("Deletes in {}d", whole / 1440)
-    }
+    fill(&deletes_shapes(), deletes_ms - now_ms)
 }
 
 /// How long an agent's status has gone unreported, as its chat says it:
 /// "Status stale for 3h", from when it last was.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_stale_for"))]
 pub fn stale_for(stale_ms: i64, now_ms: i64) -> String {
-    match ago(stale_ms, now_ms).as_str() {
-        "" | "now" => "Status stale".to_owned(),
-        span => format!("Status stale for {span}"),
+    if stale_ms <= 0 {
+        return "Status stale".to_owned();
     }
+    fill(&stale_shapes(), now_ms - stale_ms)
 }
 
 /// When a limited agent's usage limit resets, as its chat says it: "Resets
@@ -180,4 +299,41 @@ pub fn plan_name(plan: &str) -> String {
         .map(capitalized)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// How a login provider reads: "Claude", "Codex", "Google", "Its own".
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_name"))]
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginName))]
+pub fn login_name(provider: &str) -> String {
+    match provider {
+        "codex" => "Codex",
+        "google" => "Google",
+        "native" => "Its own",
+        _ => "Claude",
+    }
+    .to_owned()
+}
+
+/// Where a login comes from, as the apps say it.
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_login_source"))]
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsLoginSource))]
+pub fn login_source(source: &str) -> String {
+    if source == "coordinator" {
+        "Coordinator"
+    } else {
+        "This worker"
+    }
+    .to_owned()
+}
+
+/// A subagent's status, as the strip and its sheet word it.
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_subagent_status"))]
+#[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = wordsSubagentStatus))]
+pub fn subagent_status(status: &str) -> String {
+    match status {
+        "pending" => "Starting",
+        "waiting" => "Waiting",
+        _ => "Running",
+    }
+    .to_owned()
 }

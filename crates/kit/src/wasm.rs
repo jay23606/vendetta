@@ -305,6 +305,11 @@ pub fn words_countdown(at_ms: f64, now_ms: f64) -> String {
     crate::words::countdown(at_ms as i64, now_ms as i64)
 }
 
+#[wasm_bindgen(js_name = wordsFileSize)]
+pub fn words_file_size(bytes: f64) -> String {
+    crate::words::file_size(bytes.max(0.0) as u64)
+}
+
 #[wasm_bindgen(js_name = wordsAgo)]
 pub fn words_ago(ms: f64, now_ms: f64) -> String {
     crate::words::ago(ms as i64, now_ms as i64)
