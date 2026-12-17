@@ -192,7 +192,7 @@ fn bench() {
     let elapsed = started.elapsed().as_secs_f64();
     println!(
         "BENCH many {open} pipes: {:.0} MiB/s echoed, cpu {:.2} s/GiB, pipe threads {} for {open} open, RssAnon under load {} KiB",
-        (open * each >> 20) as f64 / elapsed,
+        ((open * each) >> 20) as f64 / elapsed,
         (cpu() - spent) / ((open * each * 2) as f64 / (1u64 << 30) as f64),
         open_threads.saturating_sub(idle + open),
         rss_during,

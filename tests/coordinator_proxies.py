@@ -141,16 +141,41 @@ def own_proxies(pid):
 
 def measure(label, pids, work=None, seconds=1.0):
     before = {name: usage(pid) for name, pid in pids.items()}
+    peak = {name: 0 for name in pids}
+    done = threading.Event()
+
+    def sample():
+        # The most threads each tree had while the work ran: its pipes' end with it.
+        while not done.wait(0.02):
+            for name, pid in pids.items():
+                peak[name] = max(peak[name], usage(pid)[2])
+    sampler = threading.Thread(target=sample)
+    sampler.start()
     started = time.monotonic()
     if work:
         work()
     else:
         time.sleep(seconds)  # sleep-ok: the idle window measured
     elapsed = time.monotonic() - started
+    done.set()
+    sampler.join()
     for name, pid in pids.items():
         cpu, rss, threads = usage(pid)
+        anon, pss = memory(pid)
         print(f'MEASURE {label}: {name} cpu {100 * (cpu - before[name][0]) / elapsed:.1f}% '
-              f'over {elapsed:.1f} s, rss {rss:.1f} MiB, threads {threads}')
+              f'over {elapsed:.1f} s, rss {rss:.1f} MiB, anon {anon:.1f} MiB, pss {pss:.1f} MiB, '
+              f'threads {threads}, at most {peak[name]}')
+
+
+def memory(pid):
+    """RssAnon and PSS in MiB of `pid` alone, its own memory without its children's."""
+    anon = pss = 0
+    with contextlib.suppress(OSError, StopIteration):
+        status = Path(f'/proc/{pid}/status').read_text()
+        anon = int(next(line.split()[1] for line in status.splitlines() if line.startswith('RssAnon'))) / 1024
+        rollup = Path(f'/proc/{pid}/smaps_rollup').read_text()
+        pss = int(next(line.split()[1] for line in rollup.splitlines() if line.startswith('Pss:'))) / 1024
+    return anon, pss
 
 
 def main():
@@ -416,12 +441,35 @@ upstream = "http://127.0.0.1:{git_host.server_address[1]}"
                 for thread in threads:
                     thread.join()
             assert results == [200] * 120, results
-        for size in (0, 64 * 1024, 300 * 1024, 4 * 1024 * 1024):
+        for size in (0, 64 * 1024, 300 * 1024, 4 * 1024 * 1024, 32 * 1024 * 1024):
             body = b'{"pad":"' + b'x' * size + b'"}'
             started = time.monotonic()
             code, _ = count_tokens(claude_socket, body)
             assert code == 200, code
-            print(f'MEASURE one request of {size // 1024} KiB: {1000 * (time.monotonic() - started):.0f} ms')
+            took = time.monotonic() - started
+            print(f'MEASURE one request of {size // 1024} KiB: {1000 * took:.0f} ms'
+                  + (f', {size / took / 2**20:.0f} MiB/s' if size >= 2**20 else ''))
+
+        def large():
+            results = []
+            body = b'{"pad":"' + b'x' * (4 * 1024 * 1024) + b'"}'
+
+            def one():
+                try:
+                    results.append(count_tokens(claude_socket, body)[0])
+                except (OSError, http.client.HTTPException) as error:
+                    results.append(repr(error))
+            started = time.monotonic()
+            threads = [threading.Thread(target=one) for _ in range(24)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            took = time.monotonic() - started
+            assert results == [200] * 24, results
+            print(f'MEASURE 24 requests of 4 MiB at once: {1000 * took:.0f} ms, {24 * 4 / took:.0f} MiB/s')
+        measure('joined, 24 requests of 4 MiB at once', {'worker': worker.pid, 'coordinator': coordinator_pid},
+                work=large)
         measure('joined, idle', {'worker': worker.pid, 'coordinator': coordinator_pid})
         for pid in tree(coordinator_pid)[1:]:
             with contextlib.suppress(OSError):
