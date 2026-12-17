@@ -381,7 +381,7 @@ fn a_stuck_subscriber_holds_up_no_other_and_its_answers_still_go() {
     let answering = {
         let stuck = stuck.clone();
         thread::spawn(move || {
-            let mut buf = Vec::new();
+            let mut buf = Reply::default();
             conduit::respond(&stuck, &mut buf, 7, Ok(json!({"ok": true}))).unwrap();
         })
     };
@@ -1115,7 +1115,7 @@ fn an_oversized_reply_becomes_an_error_instead_of_closing_the_connection() {
     let (left, right) = UnixStream::pair().unwrap();
     let writer: Writer = Conduit::new(&left, &Arc::new(Outgoing::default())).unwrap();
     let huge = json!({"data": "a".repeat(vendetta_protocol::MAX_FRAME)});
-    let mut buf = Vec::new();
+    let mut buf = Reply::default();
     respond(&writer, &mut buf, 7, Ok(huge)).unwrap();
     respond(&writer, &mut buf, 8, Ok(json!({"small": true}))).unwrap();
     drop(writer);

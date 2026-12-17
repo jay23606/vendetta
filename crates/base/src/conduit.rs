@@ -386,20 +386,40 @@ fn unread(error: anyhow::Error) -> anyhow::Error {
 /// with each connection that ever read one.
 const REPLY_KEPT: usize = 16 * 1024;
 
-/// Lets go of a buffer a long answer grew.
-fn keep_small(buf: &mut Vec<u8>) {
-    if buf.capacity() > REPLY_KEPT {
-        *buf = Vec::with_capacity(4096);
+/// A connection's buffer for its answers, and how long its last one was: a
+/// long answer grows it, which it gives back once written, and the next
+/// answer starts at that length rather than doubling up to it again.
+#[derive(Default)]
+pub struct Reply {
+    buf: Vec<u8>,
+    last: usize,
+}
+
+impl Reply {
+    /// The buffer to write the next answer into, sized as the last one.
+    fn start(&mut self) -> &mut Vec<u8> {
+        self.buf.clear();
+        self.buf.reserve(self.last);
+        &mut self.buf
+    }
+
+    /// The answer was written: a buffer it grew past [`REPLY_KEPT`] goes.
+    fn written(&mut self) {
+        self.last = self.buf.len();
+        if self.buf.capacity() > REPLY_KEPT {
+            self.buf = Vec::new();
+        }
     }
 }
 
 /// One answer, serialized into `buf` and written whole.
 pub fn respond(
     conduit: &Arc<Conduit>,
-    buf: &mut Vec<u8>,
+    reply: &mut Reply,
     id: u64,
     result: Result<Value>,
 ) -> Result<()> {
+    let buf = reply.start();
     let written = conduit.answer(|stream| {
         vendetta_protocol::write_response(
             stream,
@@ -409,17 +429,18 @@ pub fn respond(
             "Control response exceeds the frame limit",
         )
     });
-    keep_small(buf);
+    reply.written();
     written
 }
 
 /// One answer whose result is already JSON text.
 pub fn respond_raw(
     conduit: &Arc<Conduit>,
-    buf: &mut Vec<u8>,
+    reply: &mut Reply,
     id: u64,
     raw_result: &str,
 ) -> Result<()> {
+    let buf = reply.start();
     let written = conduit.answer(|stream| {
         vendetta_protocol::write_raw_response(
             stream,
@@ -429,6 +450,63 @@ pub fn respond_raw(
             "Control response exceeds the frame limit",
         )
     });
-    keep_small(buf);
+    reply.written();
     written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::BufReader;
+
+    /// An answer past 16 KiB, kept as text or not, leaves the connection no
+    /// buffer of its size; the next answer starts at its length, and every answer
+    /// arrives whole.
+    #[test]
+    fn a_long_answer_leaves_its_buffer_behind_but_not_its_length() {
+        let (left, right) = UnixStream::pair().unwrap();
+        // Read as they are written: the pair holds less than the answers.
+        let read = std::thread::spawn(move || {
+            let mut reader = BufReader::new(right);
+            let mut results = Vec::new();
+            while let Some(frame) = vendetta_protocol::read_frame(&mut reader).unwrap() {
+                let Frame::Response { id, result, .. } = frame else {
+                    panic!("only answers");
+                };
+                results.push((id, result.unwrap()));
+            }
+            results
+        });
+        let conduit = Conduit::new(&left, &Arc::new(Outgoing::default())).unwrap();
+        let long = "x".repeat(40 * 1024);
+        let mut reply = Reply::default();
+        respond(&conduit, &mut reply, 1, Ok(json!({"text": long}))).unwrap();
+        assert!(
+            reply.buf.capacity() <= REPLY_KEPT,
+            "{}",
+            reply.buf.capacity()
+        );
+        assert!(reply.last > long.len());
+        let last = reply.last;
+        assert!(reply.start().capacity() >= last, "sized as the last answer");
+        respond_raw(&conduit, &mut reply, 2, &format!("{{\"text\":\"{long}\"}}")).unwrap();
+        assert!(
+            reply.buf.capacity() <= REPLY_KEPT,
+            "{}",
+            reply.buf.capacity()
+        );
+        respond(&conduit, &mut reply, 3, Ok(json!("short"))).unwrap();
+        assert!(reply.buf.capacity() <= REPLY_KEPT);
+        drop((conduit, left));
+        let results = read.join().unwrap();
+        assert_eq!(
+            results,
+            [
+                (1, json!({"text": long})),
+                (2, json!({"text": long})),
+                (3, json!("short"))
+            ]
+        );
+    }
 }

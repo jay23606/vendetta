@@ -19,7 +19,7 @@ use std::{
 };
 use vendetta_agents::agents::owner::Gate;
 use vendetta_base::{
-    conduit::{Conduit, Outgoing, respond},
+    conduit::{Conduit, Outgoing, Reply, respond},
     park::{self, Frames, Park},
 };
 use vendetta_protocol::{
@@ -89,7 +89,7 @@ impl Clients {
                     pid,
                 },
             },
-            buf: Vec::with_capacity(4096),
+            buf: Reply::default(),
             open: self.open.clone(),
         });
         Ok(())
@@ -103,7 +103,7 @@ pub(super) struct Client {
     coordinator: Arc<Coordinator>,
     subscribers: Arc<Subscribers>,
     kind: Kind,
-    buf: Vec<u8>,
+    buf: Reply,
     open: Arc<AtomicUsize>,
 }
 

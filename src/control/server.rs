@@ -32,7 +32,7 @@ use vendetta_protocol::{
     Caller, CallerKind, Dictation, Event, Frame, Hello, PROTOCOL, Subscribe, Topic, Welcome,
 };
 
-use vendetta_base::conduit::{Conduit, Outgoing, QUEUE, respond, respond_raw};
+use vendetta_base::conduit::{Conduit, Outgoing, QUEUE, Reply, respond, respond_raw};
 use vendetta_base::park::{self, Frames};
 
 /// How many notifications the HUD can show.
@@ -1059,7 +1059,7 @@ impl Connection {
         };
         let context = self.context.clone();
         let writer = &self.writer;
-        let mut reply_buf = Vec::with_capacity(4096);
+        let mut reply_buf = Reply::default();
         let Frame::Request { id, method, params } = frame else {
             bail!("Control connection must start with a request");
         };
@@ -1285,8 +1285,7 @@ fn serve_coordinator_secrets(
             "{method} is not served to the coordinator's {name}"
         )),
     };
-    let mut buf = Vec::new();
-    respond(writer, &mut buf, id, result)
+    respond(writer, &mut Reply::default(), id, result)
 }
 
 /// Serves `stream` on this thread until it ends, as a test does: as the
@@ -1399,7 +1398,7 @@ struct Session {
     connection: u64,
     /// Who asks, for the load log: its plugin's name, else its program's.
     caller: &'static str,
-    reply_buf: Vec<u8>,
+    reply_buf: Reply,
     /// Its key among the hub's subscribers, once it subscribed.
     subscription: Option<u64>,
     /// A relayed plugin's name, whose health goes with the connection.
@@ -1482,7 +1481,7 @@ impl Session {
             coordinator,
             connection: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
             caller,
-            reply_buf: Vec::with_capacity(4096),
+            reply_buf: Reply::default(),
             subscription: None,
             forget,
             reporter,
