@@ -143,11 +143,11 @@ unlinked people's endpoints all at once within 300 ms, and none once the worker 
 An idle connection, subscriber, channel or listener holds no thread of its own: it waits in a
 poller, and a thread takes it only while there is work. `control-poll` parks the control
 socket's connections between requests and hands a ready one to the `control-connection` pool
-(`src/control/server/park.rs`), which starts at most 8 threads at once and more only for a job
+(`crates/base/src/park.rs`), which starts at most 8 threads at once and more only for a job
 that waited 2 ms, so a long call holds up nothing and a burst starts no crowd (glibc keeps the
 stacks of threads that ended). A thread that answered waits 2 ms for the next request before
 it parks the connection: back to back calls pay no hand-off. One `control-subscriber` thread
-writes every connection's events without blocking (`conduit.rs`); a slow reader gets `resync`,
+writes every connection's events without blocking (`crates/base/src/conduit.rs`); a slow reader gets `resync`,
 and stalls nobody else. A coordinator link reads all its channels on one `link channels`
 thread, and the mirrored proxy sockets share one `proxy accept` thread. Bench, 100 more
 subscribed connections idle:

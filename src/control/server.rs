@@ -32,10 +32,8 @@ use vendetta_protocol::{
     Caller, CallerKind, Dictation, Event, Frame, Hello, PROTOCOL, Subscribe, Topic, Welcome,
 };
 
-mod conduit;
-mod park;
-
-use conduit::{Conduit, Outgoing, QUEUE, respond, respond_raw};
+use vendetta_base::conduit::{self, Conduit, Outgoing, QUEUE, respond, respond_raw};
+use vendetta_base::park;
 
 /// How many notifications the HUD can show.
 const NOTIFICATIONS: usize = 100;
@@ -792,7 +790,7 @@ impl Server {
                 .spawn(move || list_order::list_loop(&tmux_socket, &hub, &stop))?;
         }
         let outgoing = Arc::new(Outgoing::default());
-        let writer = outgoing.start()?;
+        let writer = outgoing.start("control-subscriber")?;
         let context = Arc::new(Shared {
             tmux_socket,
             hub: hub.clone(),
@@ -808,6 +806,7 @@ impl Server {
             POOL_WARM,
             POOL_QUICK,
             vendetta_protocol::timer("CONTROL_POOL_GROW", POOL_GROW_AFTER),
+            usize::MAX,
         );
         let park = park::Park::new(pool.clone(), IDLE_RELEASE)?;
         let poller = {
@@ -1320,7 +1319,7 @@ fn serve_as(
     coordinator: bool,
 ) -> Result<()> {
     let outgoing = Arc::new(Outgoing::default());
-    let _writer = outgoing.start()?;
+    let _writer = outgoing.start("control-subscriber")?;
     let context = Arc::new(Shared {
         tmux_socket: tmux_socket.to_path_buf(),
         hub: hub.clone(),

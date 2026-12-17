@@ -4,6 +4,7 @@
 
 #![warn(unreachable_pub)]
 
+pub mod conduit;
 pub mod config;
 pub mod enrollment;
 pub mod file_wake;
@@ -13,6 +14,7 @@ pub mod install;
 pub mod link;
 pub mod listing;
 pub mod logins;
+pub mod park;
 pub mod peer;
 pub mod placement;
 pub mod project_identity;

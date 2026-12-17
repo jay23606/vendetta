@@ -1,19 +1,20 @@
 //! Connections waiting for their next request, parked in one poller, and the
 //! pool of threads that answer them: a connection holds a thread only while
 //! it is answered, one at a time, in order. The pool grows while every
-//! thread is busy, so a long call never holds up another connection.
+//! thread is busy, so a long call never holds up another connection. The
+//! worker's control socket and the coordinator serve their connections here.
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     os::fd::BorrowedFd,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock, Weak},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
 use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 
 /// A parked connection's side of the bargain.
-pub(super) trait Connection: Send + 'static {
+pub trait Connection: Send + 'static {
     /// The descriptor that becomes readable with its next request or end.
     fn fd(&self) -> BorrowedFd<'_>;
     /// Answers what it has to read, leaving nothing read but unanswered:
@@ -21,6 +22,11 @@ pub(super) trait Connection: Send + 'static {
     fn serve(&mut self) -> bool;
     /// It waited `idle` with no request: it lets go of what it kept.
     fn idle(&mut self);
+    /// When it is served again though nothing came: a connection with work
+    /// of its own on a clock (pings, what changed since it last looked).
+    fn due(&self) -> Option<Instant> {
+        None
+    }
     /// It ended, or the server stops: its last word.
     fn end(self);
 }
@@ -32,13 +38,14 @@ thread_local! {
     static FINISHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Threads that run jobs, as many as are busy plus a few kept warm.
+/// Threads that run jobs, as many as are busy plus a few kept warm, and at
+/// most `most`.
 /// Hand-written for what the pool crates lack: a job can go back to the
 /// thread that ran its connection last (`run_on`), keeping the connection's
 /// memory in one malloc arena; growth is held back, 8 threads at once and
 /// then one each 2 ms while a job waits (a burst otherwise started 77); and a
 /// thread finishing a job counts as free (`finishing`).
-pub(super) struct Pool {
+pub struct Pool {
     name: &'static str,
     state: Mutex<PoolState>,
     /// How long an unneeded thread waits for a job before it ends.
@@ -50,6 +57,11 @@ pub(super) struct Pool {
     /// starts ([`Self::grow`]), so a burst of quick jobs starts no crowd.
     quick: usize,
     grow_after: Duration,
+    /// Threads at most: past them a job waits for one to come free.
+    most: usize,
+    /// Wakes the poller that grows the pool ([`Park::run`]), for a job
+    /// queued from outside it ([`Self::run`]).
+    waker: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -75,12 +87,13 @@ struct PoolState {
 const SPAWN_RETRY: Duration = Duration::from_secs(1);
 
 impl Pool {
-    pub(super) fn new(
+    pub fn new(
         name: &'static str,
         keep: Duration,
         warm: usize,
         quick: usize,
         grow_after: Duration,
+        most: usize,
     ) -> Arc<Self> {
         Arc::new(Self {
             name,
@@ -89,11 +102,13 @@ impl Pool {
             warm,
             quick,
             grow_after,
+            most,
+            waker: OnceLock::new(),
         })
     }
 
     /// Runs `job` on `on` when that thread is idle, else as [`Self::run`].
-    pub(super) fn run_on(self: &Arc<Self>, job: Job, on: Option<ThreadId>) {
+    pub fn run_on(self: &Arc<Self>, job: Job, on: Option<ThreadId>) {
         let mut state = self.state.lock().unwrap();
         if let Some(id) = on
             && let Some(at) = state.sleepers.iter().position(|t| t.id() == id)
@@ -107,11 +122,15 @@ impl Pool {
     }
 
     /// Runs `job` on an idle thread, or a new one while fewer than `quick`
-    /// run; else it waits for [`Self::grow`].
-    #[cfg(test)]
-    pub(super) fn run(self: &Arc<Self>, job: Job) {
+    /// run; else it waits for [`Self::grow`], whose poller it wakes.
+    pub fn run(self: &Arc<Self>, job: Job) {
         let mut state = self.state.lock().unwrap();
         self.queue(&mut state, job);
+        let waits = state.jobs.len() > state.sleepers.len() + state.finishing;
+        drop(state);
+        if waits && let Some(wake) = self.waker.get() {
+            wake();
+        }
     }
 
     fn queue(self: &Arc<Self>, state: &mut PoolState, job: Job) {
@@ -123,7 +142,7 @@ impl Pool {
             return;
         }
         state.threads.retain(|thread| !thread.is_finished());
-        if state.threads.len() < self.quick {
+        if state.threads.len() < self.quick.min(self.most) {
             self.spawn(state);
         }
     }
@@ -147,7 +166,7 @@ impl Pool {
             // No thread to be had: an idle one takes it once free, and
             // none is tried for a while.
             Err(error) => {
-                eprintln!("Control: no thread for a connection: {error}");
+                eprintln!("{}: no thread for a job: {error}", self.name);
                 state.no_threads_until = Some(now + SPAWN_RETRY);
                 false
             }
@@ -158,11 +177,18 @@ impl Pool {
     /// thread busy, one each `grow_after`: a long call never holds up the
     /// jobs behind it for long, and a burst of quick ones starts few. When
     /// to look again, while any job waits.
-    pub(super) fn grow(self: &Arc<Self>) -> Option<Instant> {
+    pub fn grow(self: &Arc<Self>) -> Option<Instant> {
         let mut state = self.state.lock().unwrap();
         let now = Instant::now();
         let free = state.sleepers.len() + state.finishing;
         let waiting = state.jobs.get(free).map(|(_, queued)| *queued)?;
+        if self.most != usize::MAX {
+            state.threads.retain(|thread| !thread.is_finished());
+            // At the most: a thread that comes free takes the job.
+            if state.threads.len() >= self.most {
+                return None;
+            }
+        }
         let due = (waiting + self.grow_after)
             .max(state.grown.map_or(now, |at| at + self.grow_after))
             .max(state.no_threads_until.unwrap_or(now));
@@ -225,22 +251,21 @@ impl Pool {
 
     /// Says, from a job, that it is all but done: what it does still takes
     /// no time worth another thread.
-    pub(super) fn finishing(&self) {
+    pub fn finishing(&self) {
         if !FINISHING.replace(true) {
             self.state.lock().unwrap().finishing += 1;
         }
     }
 
     /// Threads alive now.
-    #[cfg(test)]
-    pub(super) fn threads(&self) -> usize {
+    pub fn threads(&self) -> usize {
         let state = self.state.lock().unwrap();
         state.threads.iter().filter(|t| !t.is_finished()).count()
     }
 
     /// Ends idle threads, and waits for busy ones but those `left(thread)`
     /// names, which end on their own.
-    pub(super) fn end(&self, left: impl Fn(ThreadId) -> bool) {
+    pub fn end(&self, left: impl Fn(ThreadId) -> bool) {
         let threads = {
             let mut state = self.state.lock().unwrap();
             state.stop = true;
@@ -261,7 +286,7 @@ impl Pool {
 }
 
 /// Where connections wait for their next request.
-pub(super) struct Park<C: Connection> {
+pub struct Park<C: Connection> {
     poller: Poller,
     parked: Mutex<Parked<C>>,
     pool: Arc<Pool>,
@@ -291,24 +316,33 @@ struct Slot<C> {
 }
 
 impl<C: Connection> Park<C> {
-    pub(super) fn new(pool: Arc<Pool>, idle_after: Duration) -> std::io::Result<Arc<Self>> {
+    pub fn new(pool: Arc<Pool>, idle_after: Duration) -> std::io::Result<Arc<Self>> {
         let poller = Poller::new()?;
-        Ok(Arc::new(Self {
-            poller,
-            parked: Mutex::new(Parked {
-                closed: false,
-                next: 0,
-                waiting: HashMap::new(),
-                out: HashSet::new(),
-                deadline: None,
-            }),
-            pool,
-            idle_after,
+        Ok(Arc::new_cyclic(|park: &Weak<Self>| {
+            let park = park.clone();
+            // The first park of a pool grows it for jobs run from outside.
+            let _ = pool.waker.set(Box::new(move || {
+                if let Some(park) = park.upgrade() {
+                    park.poke();
+                }
+            }));
+            Self {
+                poller,
+                parked: Mutex::new(Parked {
+                    closed: false,
+                    next: 0,
+                    waiting: HashMap::new(),
+                    out: HashSet::new(),
+                    deadline: None,
+                }),
+                pool,
+                idle_after,
+            }
         }))
     }
 
     /// Parks a new connection until its first request.
-    pub(super) fn add(self: &Arc<Self>, connection: C) {
+    pub fn add(self: &Arc<Self>, connection: C) {
         let mut parked = self.parked.lock().unwrap();
         if parked.closed {
             drop(parked);
@@ -338,7 +372,7 @@ impl<C: Connection> Park<C> {
     }
 
     /// Answers connections as their requests come, until [`Self::close`].
-    pub(super) fn run(self: &Arc<Self>) {
+    pub fn run(self: &Arc<Self>) {
         let mut events = Events::new();
         loop {
             let wait = {
@@ -349,8 +383,7 @@ impl<C: Connection> Park<C> {
                 parked.deadline = parked
                     .waiting
                     .values()
-                    .filter(|slot| !slot.released)
-                    .map(|slot| slot.since + self.idle_after)
+                    .filter_map(|slot| slot.wake(self.idle_after))
                     .min();
                 let grow = self.pool.grow();
                 parked
@@ -374,6 +407,18 @@ impl<C: Connection> Park<C> {
                 }
             }
             let now = Instant::now();
+            let due: Vec<u64> = parked
+                .waiting
+                .iter()
+                .filter(|(_, slot)| slot.connection.due().is_some_and(|due| now >= due))
+                .map(|(key, _)| *key)
+                .collect();
+            for key in due {
+                if let Some(slot) = parked.waiting.remove(&key) {
+                    parked.out.insert(key);
+                    self.dispatch(key, slot, true);
+                }
+            }
             let idle: Vec<u64> = parked
                 .waiting
                 .iter()
@@ -469,26 +514,40 @@ impl<C: Connection> Park<C> {
 
     /// Stops [`Self::run`]: waiting connections end, and those being
     /// answered end once answered.
-    pub(super) fn close(&self) {
+    pub fn close(&self) {
         self.parked.lock().unwrap().closed = true;
         self.poke();
     }
 
     /// Connections open now, waiting or being answered.
-    #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         let parked = self.parked.lock().unwrap();
         parked.waiting.len() + parked.out.len()
     }
 }
 
-/// When the waiting connection `key` lets go of what it kept, unless it did.
-fn slot_deadline<C>(parked: &Parked<C>, key: u64, idle_after: Duration) -> Option<Instant> {
+impl<C: Connection> Slot<C> {
+    /// When it is next taken though nothing came: it lets go of what it
+    /// kept, unless it did, or it is due.
+    fn wake(&self, idle_after: Duration) -> Option<Instant> {
+        let idle = (!self.released).then(|| self.since + idle_after);
+        match (idle, self.connection.due()) {
+            (Some(idle), Some(due)) => Some(idle.min(due)),
+            (idle, due) => idle.or(due),
+        }
+    }
+}
+
+/// When the waiting connection `key` is next taken though nothing came.
+fn slot_deadline<C: Connection>(
+    parked: &Parked<C>,
+    key: u64,
+    idle_after: Duration,
+) -> Option<Instant> {
     parked
         .waiting
         .get(&key)
-        .filter(|slot| !slot.released)
-        .map(|slot| slot.since + idle_after)
+        .and_then(|slot| slot.wake(idle_after))
 }
 
 /// Its next request, or its end, which reads as readable too.
@@ -550,6 +609,7 @@ mod tests {
             1,
             2,
             Duration::from_millis(20),
+            usize::MAX,
         );
         let park = Park::new(pool.clone(), idle).unwrap();
         let poller = {
