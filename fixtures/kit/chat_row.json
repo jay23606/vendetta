@@ -47,13 +47,23 @@
       "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Running" }
     },
     {
-      "name": "a header's force stop",
+      "name": "a row's force stop reads as stopping",
       "facts": { "state": "running", "busy": { "force_stopping": true, "restarting": true } },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Running" }
+    },
+    {
+      "name": "a header's force stop",
+      "facts": { "state": "running", "header": true, "busy": { "force_stopping": true, "restarting": true } },
       "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Force stopping" }, "spoken": "Running" }
     },
     {
-      "name": "a header's interrupt",
+      "name": "a row leaves interrupting out",
       "facts": { "state": "running", "busy": { "interrupting": true, "renaming": true } },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Renaming" }, "spoken": "Running" }
+    },
+    {
+      "name": "a header's interrupt",
+      "facts": { "state": "running", "header": true, "busy": { "interrupting": true, "renaming": true } },
       "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Interrupting" }, "spoken": "Running" }
     },
     {

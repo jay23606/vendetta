@@ -36,10 +36,10 @@ pub fn tone(state: AgentState) -> Tone {
 pub struct Busy {
     pub deleting: bool,
     pub stopping: bool,
-    /// A chat header's alone: a row reads it as stopping.
+    /// A header names it; a row reads it as stopping.
     pub force_stopping: bool,
     pub restarting: bool,
-    /// A chat header's alone.
+    /// A header's alone: a row leaves it out.
     pub interrupting: bool,
     pub renaming: bool,
     pub muting: bool,
@@ -65,6 +65,8 @@ pub struct RowFacts {
     /// Its declared agent failed to start, and why.
     pub failed: Option<String>,
     pub busy: Busy,
+    /// Drawn in a chat's header rather than its row.
+    pub header: bool,
 }
 
 /// After the title.
@@ -113,13 +115,13 @@ pub fn look(facts: &RowFacts) -> RowLook {
     } else {
         let label = if busy.deleting {
             Some("Deleting")
-        } else if busy.stopping {
+        } else if busy.stopping || busy.force_stopping && !facts.header {
             Some("Stopping")
         } else if busy.force_stopping {
             Some("Force stopping")
         } else if busy.restarting {
             Some("Restarting")
-        } else if busy.interrupting {
+        } else if busy.interrupting && facts.header {
             Some("Interrupting")
         } else if busy.renaming {
             Some("Renaming")

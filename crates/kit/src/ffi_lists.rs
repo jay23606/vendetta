@@ -382,6 +382,8 @@ pub struct KitRowFacts {
     pub renaming: bool,
     pub muting: bool,
     pub keeping: bool,
+    /// Drawn in a chat's header rather than its row.
+    pub header: bool,
 }
 
 /// `chat_row::RowLook`; `mark` is "start", "failed" or "busy", with its label.
@@ -423,6 +425,7 @@ pub fn row_looks(rows: Vec<KitRowFacts>) -> Vec<KitRowLook> {
                     muting: f.muting,
                     keeping: f.keeping,
                 },
+                header: f.header,
             };
             let look = chat_row::look(&facts);
             let (mark, mark_label) = match look.mark {
