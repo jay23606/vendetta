@@ -549,7 +549,10 @@ mod tests {
             let expected: Vec<Vec<String>> =
                 serde_json::from_value(case["sections"].clone()).unwrap();
             // The bar's one flag agrees with the bar it stands for.
-            if case["menu"].as_str() == Some("bar") && !c.root && c.pending.is_empty() {
+            if case["menu"].as_str() == Some("bar")
+                && !c.root
+                && !c.pending.iter().any(|p| p == "restart")
+            {
                 let offered = shown
                     .iter()
                     .flatten()
