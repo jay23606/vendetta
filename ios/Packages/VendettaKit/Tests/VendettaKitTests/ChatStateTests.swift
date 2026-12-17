@@ -659,6 +659,39 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(state.rows("t1", options).looks["101"]?.first, true)
     }
 
+    /// Where the clock jumps at midnight, as Santiago's does in September, that
+    /// day starts at 01:00 and every later day at midnight again, worked out
+    /// forward from older messages or back from newer ones.
+    func testDaysStartAtMidnightAgainAfterAClockChangeAtMidnight() throws {
+        let santiago = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = santiago
+        func ms(_ day: Int, _ hour: Int, _ minute: Int) -> Double {
+            let date = calendar.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour, minute: minute))!
+            return (date.timeIntervalSince1970 * 1000).rounded()
+        }
+        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false, zone: santiago.identifier)
+        func days(_ batches: [[Double]]) -> [Bool] {
+            var state = ChatState()
+            _ = state.apply(snapshot(messages: []))
+            var seq = 5
+            for batch in batches {
+                for ts in batch {
+                    seq += 1
+                    _ = state.apply(messageEvent(seq, [
+                        "id": .string(String(seq)), "topic": "t1", "from": "owner", "ts": .number(ts), "text": "Hi",
+                    ]))
+                }
+                _ = state.rows("t1", options)
+            }
+            return state.rows("t1", options).days
+        }
+        // Forward: from Saturday the 5th across the jump into Sunday the 6th, to Monday.
+        XCTAssertEqual(days([[ms(5, 23, 30)], [ms(6, 1, 30), ms(7, 0, 30)]]), [true, true, true])
+        // Back: a day after the jump first, then older days across it.
+        XCTAssertEqual(days([[ms(9, 0, 30)], [ms(1, 12, 0), ms(6, 1, 30), ms(7, 0, 30)]]), [true, true, true, true])
+    }
+
     func testThinkingResponsesAreMarkedAndNeverSpokenOrPreviewed() {
         var state = loaded()
         _ = state.apply(messageEvent(6, [

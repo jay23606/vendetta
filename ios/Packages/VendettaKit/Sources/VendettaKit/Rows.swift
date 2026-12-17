@@ -59,15 +59,18 @@ final class DayStarts: @unchecked Sendable {
                 self.zone = zone
                 starts = [ms(calendar.startOfDay(for: date(oldest)))]
             }
+            // Each day's own start, stepped to from inside the next or previous day: a day
+            // whose clock jumps at midnight starts at 01:00, and the days around it at 00:00.
+            let hour: Int64 = 3_600_000
             var earlier: [Int64] = []
             var first = starts[0]
-            while first > oldest, let day = calendar.date(byAdding: .day, value: -1, to: date(first)) {
-                first = ms(day)
+            while first > oldest {
+                first = ms(calendar.startOfDay(for: date(first - 12 * hour)))
                 earlier.append(first)
             }
             if !earlier.isEmpty { starts = earlier.reversed() + starts }
-            while let last = starts.last, last <= newest, let day = calendar.date(byAdding: .day, value: 1, to: date(last)) {
-                starts.append(ms(day))
+            while let last = starts.last, last <= newest {
+                starts.append(ms(calendar.startOfDay(for: date(last + 36 * hour))))
             }
             let from = max(0, starts.partitioningIndex { $0 > oldest } - 1)
             let to = min(starts.count, starts.partitioningIndex { $0 > newest } + 1)

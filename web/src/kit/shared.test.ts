@@ -310,4 +310,14 @@ describe("a chat's days", () => {
     expect(starts).toEqual([at(2026, 9, 24, 0), at(2026, 9, 25, 0), at(2026, 9, 26, 0), at(2026, 9, 27, 0)]);
     expect(chat.dayStarts([])).toEqual([]);
   });
+
+  it("start at midnight again after a clock change at midnight, worked out forward or back", () => {
+    const at = (d: number, h: number) => new Date(2026, 8, d, h, 30).getTime();
+    const day = (d: number) => new Date(2026, 8, d).getTime();
+    const message = (ts: number) => ({ ts }) as Message;
+    expect(chat.dayStarts([message(at(5, 23)), message(at(7, 0))])).toEqual([day(5), day(6), day(7), day(8)]);
+    chat.dayStarts([message(at(20, 0))]);
+    expect(chat.dayStarts([message(at(5, 23)), message(at(7, 0))])).toEqual([day(5), day(6), day(7), day(8)]);
+    for (const d of [5, 7, 8]) expect(new Date(day(d)).getHours()).toBe(0);
+  });
 });

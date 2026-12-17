@@ -314,6 +314,87 @@
      "edited": false
     }
    ]
+  },
+  {
+   "name": "a day whose clock jumps at midnight starts at 01:00, and the next at midnight again",
+   "dayStarts": [
+    1788580800000,
+    1788667200000,
+    1788750000000,
+    1788836400000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1788665400000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Late"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1788669000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "First hour of the jump day"
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1788751800000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Just past the next midnight"
+    }
+   ],
+   "days": [
+    true,
+    true,
+    true
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "3",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    }
+   ]
   }
  ]
 }
