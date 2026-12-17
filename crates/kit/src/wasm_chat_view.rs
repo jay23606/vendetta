@@ -2,17 +2,60 @@
 //! ([`crate::chat_menu`]), its arguments and answer as JSON, and a message read
 //! from its wire JSON, the running turn's start, and the current tool.
 use crate::chat_menu;
+use crate::models::{AgentState, Topic};
 use crate::wasm_chat::WebChatEngine;
+use serde::Deserialize;
 use std::collections::HashMap;
+use vendetta_app_wire as wire;
 use wasm_bindgen::prelude::*;
 
+/// What the menus read of a chat as the web holds it (`wasm_chat::topic`'s JSON).
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct WebTopic {
+    state: String,
+    master: bool,
+    manager: bool,
+    managers: Vec<String>,
+    muted: bool,
+    kept: bool,
+    ephemeral: bool,
+    stopping_ms: Option<i64>,
+    stale_build: Option<wire::StaleBuild>,
+    declared: Option<wire::Declared>,
+    shared: Option<wire::SharedFrom>,
+    start: Option<wire::Start>,
+}
+
+/// The menus' [`chat_menu::Chat`] of a chat's web JSON; none for the root chat.
+fn menu_chat(topic: Option<&str>) -> chat_menu::Chat {
+    let Some(t) = topic.and_then(|json| serde_json::from_str::<WebTopic>(json).ok()) else {
+        return chat_menu::Chat::default();
+    };
+    chat_menu::Chat::of(&Topic {
+        state: AgentState::parse(&t.state),
+        master: t.master,
+        manager: t.manager,
+        managers: t.managers,
+        muted: t.muted,
+        kept: t.kept,
+        ephemeral: t.ephemeral,
+        stopping_ms: t.stopping_ms,
+        stale_build: t.stale_build,
+        declared: t.declared,
+        shared: t.shared,
+        start: t.start,
+        ..Topic::default()
+    })
+}
+
 /// A chat's menu as JSON sections of `{action, title, destructive, enabled,
-/// badge}`, from its [`chat_menu::Chat`] and [`chat_menu::Context`] as JSON
-/// and `names`, its managers' titles by chat.
+/// badge}`, from the chat's web JSON (none for the root chat), its
+/// [`chat_menu::Context`] as JSON, and `names`, its managers' titles by chat.
 /// `kind` is `row` (the default), `bar`, or `swipes` (leading, then trailing).
 #[wasm_bindgen(js_name = chatMenu)]
-pub fn chat_menu(kind: &str, chat: &str, context: &str, names: &str) -> String {
-    let chat: chat_menu::Chat = serde_json::from_str(chat).unwrap_or_default();
+pub fn chat_menu(kind: &str, topic: Option<String>, context: &str, names: &str) -> String {
+    let chat = menu_chat(topic.as_deref());
     let context: chat_menu::Context = serde_json::from_str(context).unwrap_or_default();
     let names: HashMap<String, String> = serde_json::from_str(names).unwrap_or_default();
     let sections = match kind {
@@ -21,6 +64,13 @@ pub fn chat_menu(kind: &str, chat: &str, context: &str, names: &str) -> String {
         _ => chat_menu::menu(&chat, &context, &|id| names.get(id).cloned()),
     };
     serde_json::to_string(&sections).unwrap_or_default()
+}
+
+/// The manager whose team Remove from Manager leaves a chat, given as its web
+/// JSON, drawn beneath `under` ([`chat_menu::leaving`]); none for every team.
+#[wasm_bindgen(js_name = chatLeaving)]
+pub fn chat_leaving(topic: &str, under: Option<String>) -> Option<String> {
+    chat_menu::leaving(&menu_chat(Some(topic)), under.as_deref()).map(str::to_owned)
 }
 
 /// A message frame's payload as the engine reads it, as the web's `Message`

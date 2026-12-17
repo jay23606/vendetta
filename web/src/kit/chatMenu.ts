@@ -2,7 +2,7 @@
 // on a chat row, in the overview, and on the board, where its window's menu puts the chat and a voice note first;
 // in the open chat's bar; and as a row's swipe actions.
 import * as kit from "./rust";
-import { type Topic, startable } from "./models";
+import type { Topic } from "./models";
 
 /** One of a chat's actions; a toggle names what it does now (`unpin`, `unmute`, …). */
 export type ChatAction =
@@ -83,32 +83,17 @@ export interface ChatMenuContext {
 /** Which menu: a row's (the default), the open chat's bar, or a row's swipes (leading, then trailing). */
 export type ChatMenuKind = "row" | "bar" | "swipes";
 
-/**
- * The chat's menu in sections, a rule between each; `managers` are its managers' chats, `names` their titles.
- */
-export function chatMenu(
-  topic: Topic | undefined,
-  context: ChatMenuContext,
-  managers: string[] = topic?.managers ?? [],
-  names: Record<string, string> = {},
-  kind: ChatMenuKind = "row",
-): ChatMenuItem[][] {
-  const chat = !topic ? {} : {
-    master: topic.master,
-    manager: topic.manager,
-    managers,
-    muted: topic.muted,
-    kept: topic.kept,
-    ephemeral: topic.ephemeral,
-    declared: !!topic.declared,
-    startable: startable(topic.declared),
-    starting: !!topic.start,
-    retry: topic.start?.phase === "failed" && !!topic.start.retry,
-    running: topic.state === "running",
-    exited: topic.state === "exited",
-    shared: topic.shared ? topic.shared.state === "linked" : null,
-    stopping: topic.stoppingMs !== undefined,
-    update: !!topic.staleBuild,
-  };
-  return JSON.parse(kit.chatMenu(kind, JSON.stringify(chat), JSON.stringify(context), JSON.stringify(names))) as ChatMenuItem[][];
+/** The chat's menu in sections, a rule between each, as the kit reads the chat (none for the root chat); `names` are its managers' titles. */
+export function chatMenu(topic: Topic | undefined, context: ChatMenuContext, names: Record<string, string> = {}, kind: ChatMenuKind = "row"): ChatMenuItem[][] {
+  return JSON.parse(kit.chatMenu(kind, topic && JSON.stringify(topic), JSON.stringify(context), JSON.stringify(names))) as ChatMenuItem[][];
+}
+
+/** The manager whose team Remove from Manager leaves, for a row drawn beneath `under`: that one, else its only one; none for every team. */
+export function chatLeaving(topic: Topic, under: string | undefined): string | undefined {
+  return kit.chatLeaving(JSON.stringify(topic), under) ?? undefined;
+}
+
+/** Whether the open chat's bar offers Restart now: the owner's own agent, live, in reach, not starting or stopping. */
+export function restartOffered(topic: Topic, unreachable: boolean): boolean {
+  return chatMenu(topic, { unreachable }, {}, "bar").some((section) => section.some((item) => item.action === "restart" && item.enabled));
 }

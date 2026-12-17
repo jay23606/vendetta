@@ -17,7 +17,8 @@ import { ProgressList } from "./Progress";
 import { TeamView } from "./TeamView";
 import { UsagePanel } from "./Usage";
 import { InspectorChanges } from "./InspectorChanges";
-import { forceStopConfirmation, restartAgent, restartable, useStopControl } from "./chatActions";
+import { forceStopConfirmation, restartAgent, useStopControl } from "./chatActions";
+import { restartOffered } from "../kit/chatMenu";
 
 /** A read-only copy of an agent's terminal screen. */
 export function TerminalView({ text }: { text: string }) {
@@ -192,7 +193,7 @@ export function Inspector({ topic }: { topic?: string }) {
             Voice
           </Button>
         )}
-        {restartable(info, away) && (
+        {restartOffered(info, away) && (
           <Button size="sm" icon={<RefreshCw size={15} />} busy={restarting} onClick={() => void restartAgent(topic!, setConfirm)}>
             Restart
           </Button>

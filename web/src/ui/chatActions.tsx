@@ -1,7 +1,7 @@
 // What an agent's chat offers wherever it shows (row, chat, overview, canvas): its menu's actions and the confirmations they ask.
 import { AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, Hand, ImageIcon, Gauge, MailOpen, MessageSquareText, Mic, MoreHorizontal, OctagonX, Pencil, Pin, PinOff, Play, RefreshCw, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserRoundMinus, UsersRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type ChatAction, type ChatMenuItem, chatMenu } from "../kit/chatMenu";
+import { type ChatAction, type ChatMenuItem, chatLeaving, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
 import * as chat from "../kit/chatState";
 import { resumeNote } from "../kit/launch";
@@ -97,9 +97,6 @@ export async function restartAgent(topic: string, onConfirm: (c: Confirmation) =
   if (outcome.kind === "failed" && restartOffersForce(outcome.message)) onConfirm(forceRestartConfirmation(topic));
 }
 
-/** Whether a chat's agent is live for Restart: running here, not starting or stopping, and the owner's own. */
-export const restartable = (topic: Topic | undefined, away: boolean): topic is Topic => !!topic && topic.state !== "exited" && !topic.start && !topic.shared && !away && topic.stoppingMs === undefined;
-
 /** "Claude 2.1.330 · update available" while a chat's agent runs an older build of its harness. */
 export function useUpdateLabel(topic: Topic | undefined): string | undefined {
   const build = topic?.staleBuild;
@@ -108,15 +105,6 @@ export function useUpdateLabel(topic: Topic | undefined): string | undefined {
   const provider = topic?.provider ?? historyProvider;
   return provider ? updateLabel(providerName(provider), build.running) : "Update available";
 }
-
-/** The Restart item of a chat's menus; shows update detail when a newer harness build is installed. */
-export const restartItem = (topic: string, restarting: boolean, onConfirm: (c: Confirmation) => void, update?: string): MenuItem => ({
-  label: update ? "Restart · update available" : "Restart agent",
-  icon: <RefreshCw size={15} />,
-  badge: update ? "1" : undefined,
-  disabled: restarting,
-  onSelect: () => void restartAgent(topic, onConfirm),
-});
 
 /** A chat's Stop control now, as the kit words it from `stoppingMs`; drawn again each time its label changes. */
 export function useStopControl(stoppingMs: number | undefined): StopControl {
@@ -248,10 +236,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
   /** Changing what a manager's agents run on. */
   const [teamChoices, setTeamChoices] = useState(false);
   const closeTeamChoices = useCallback(() => setTeamChoices(false), []);
-  const managers = useApp((s) => managersOf(s.state, topic.id).join("\n"));
-  const managerList = managers ? managers.split("\n") : [];
-  // Beneath one of its managers, a row leaves that one; with one manager, that one; elsewhere, every team.
-  const leaving = under && managerList.includes(under) ? under : managerList.length === 1 ? managerList[0] : undefined;
+  const leaving = useMemo(() => chatLeaving(topic, under), [topic, under]);
   const leavingName = useApp((s) => (leaving ? s.state.topics[leaving]?.title ?? "" : ""));
   const icons: Partial<Record<ChatAction, ReactNode>> = {
     open: <MessageSquareText size={15} />,
@@ -366,7 +351,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ...(deleting ? (["delete"] as const) : []),
   ];
   const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), unreachable: away, pinned, under, pending };
-  const sections = chatMenu(topic, context, managerList, leaving && leavingName ? { [leaving]: leavingName } : {});
+  const sections = chatMenu(topic, context, leaving && leavingName ? { [leaving]: leavingName } : {});
   // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
   const swipe = ({ action, title: label, destructive }: ChatMenuItem): SwipeAction => {
     const icon = swipeIcons[action];
@@ -385,7 +370,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     }
   };
   // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
-  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, unread: unreadCount > 0, voice: voiceOn && !!allows(topic.shared, "send") }, managerList, {}, "swipes");
+  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, unread: unreadCount > 0, voice: voiceOn && !!allows(topic.shared, "send") }, {}, "swipes");
   const swipes = { leading: leadingSwipes.map(swipe), trailing: trailingSwipes.map(swipe) };
   const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
   // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.

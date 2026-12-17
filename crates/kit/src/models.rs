@@ -8,7 +8,7 @@ use vendetta_app_wire as wire;
 pub use wire::{BlobRef as Blob, Kind, Sender, TextFormat as Format};
 
 /// A chat's state as the app shows it; one the app does not know is `Unknown`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
     Running,
@@ -20,6 +20,7 @@ pub enum AgentState {
     TeamWorking,
     /// Its turn ended on its provider's usage limit, until that resets.
     Limited,
+    #[default]
     Unknown,
     Exited,
 }
@@ -139,7 +140,7 @@ pub enum Picture {
 }
 
 /// An agent chat.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Topic {
     pub id: String,
     pub title: String,

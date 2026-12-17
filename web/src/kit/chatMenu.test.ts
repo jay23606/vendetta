@@ -1,6 +1,6 @@
 // The kit decides the menu (fixtures/kit/chat_menu.json); these check what web passes it from a Topic.
 import { describe, expect, it } from "vitest";
-import { chatMenu } from "./chatMenu";
+import { chatLeaving, chatMenu, restartOffered } from "./chatMenu";
 import { engineTopic } from "../test/topic";
 import type * as Wire from "./wire";
 
@@ -12,7 +12,7 @@ describe("a chat's menu from its topic", () => {
     expect(actions(topic({ muted: true, kept: true, ephemeral: true, manager: true }), { pinned: true, voice: true })).toEqual([
       ["voiceNote", "unpin", "unmute", "unkeep", "notEphemeral", "usage", "terminal", "rename", "picture", "managers", "teamChoices", "stopManaging", "restart", "stop", "delete"],
     ]);
-    const running = chatMenu(topic({ state: "running", managers: ["lead"] }), { interrupt: true, under: "lead" }, ["lead"], { lead: "Lead" });
+    const running = chatMenu(topic({ state: "running", managers: ["lead"] }), { interrupt: true, under: "lead" }, { lead: "Lead" });
     expect(running[0]).toEqual([{ action: "interrupt", title: "Interrupt", destructive: false, enabled: true, badge: null }]);
     expect(running[1].find((i) => i.action === "removeFromManager")?.title).toBe("Remove from Lead’s Team");
   });
@@ -23,5 +23,17 @@ describe("a chat's menu from its topic", () => {
     expect(actions(topic({ shared: { by: "Ana", state: "unreachable" } }), { voice: true })).toEqual([["mute", "usage", "terminal"]]);
     const restart = chatMenu(topic({ state: "running", stopping_ms: 1, stale_build: { running: "1" } }), {})[0].find((i) => i.action === "restart");
     expect(restart).toMatchObject({ title: "Restart · Update Available", badge: "1", enabled: false });
+  });
+
+  it("leaves the team it is drawn beneath, else its only one, and offers Restart as the bar does", () => {
+    const member = topic({ managers: ["a", "b"] });
+    expect(chatLeaving(member, "b")).toBe("b");
+    expect(chatLeaving(member, undefined)).toBeUndefined();
+    expect(chatLeaving(topic({ managers: ["a"] }), undefined)).toBe("a");
+    expect(restartOffered(topic({ state: "running" }), false)).toBe(true);
+    expect(restartOffered(topic({ state: "running" }), true)).toBe(false);
+    expect(restartOffered(topic({ state: "running", stopping_ms: 1 }), false)).toBe(false);
+    expect(restartOffered(topic({ state: "exited" }), false)).toBe(false);
+    expect(restartOffered(topic({ state: "running", shared: { by: "Ana", state: "linked" } }), false)).toBe(false);
   });
 });

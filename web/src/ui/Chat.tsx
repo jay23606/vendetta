@@ -625,7 +625,6 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const barSections = chatMenu(
     info,
     { voiceMode: voiceOn, unread: unreadCount > 0 || (!!topic && !!info?.manager && store.hasUnread({ chats: [topic] })), unreachable: !!away, pinned: agentPinned, root: !topic, folds: foldResponses, pending: barPending },
-    undefined,
     {},
     "bar",
   );
