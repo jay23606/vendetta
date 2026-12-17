@@ -211,7 +211,6 @@ pub fn fill(shapes: &[SpanShape], span_ms: i64) -> String {
 }
 
 /// How long ago, briefly: "now", "5m", "3h", "2d", "1w"; nothing when the time is unknown.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_ago"))]
 pub fn ago(ms: i64, now_ms: i64) -> String {
     if ms <= 0 {
         return String::new();
@@ -222,14 +221,12 @@ pub fn ago(ms: i64, now_ms: i64) -> String {
 /// When auto-delete removes a stopped conversation, as its row says it: in
 /// days, hours under a day, minutes under an hour, each rounded down, and
 /// "Deletes soon" once due.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_deletes_in"))]
 pub fn deletes_in(deletes_ms: i64, now_ms: i64) -> String {
     fill(&deletes_shapes(), deletes_ms - now_ms)
 }
 
 /// How long an agent's status has gone unreported, as its chat says it:
 /// "Status stale for 3h", from when it last was.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_stale_for"))]
 pub fn stale_for(stale_ms: i64, now_ms: i64) -> String {
     if stale_ms <= 0 {
         return "Status stale".to_owned();

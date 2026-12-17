@@ -963,7 +963,6 @@ pub fn turn_start(messages: &[Message], started: Option<i64>, seen_ms: i64) -> i
 }
 
 /// A running turn's elapsed time: "12s", "1m 20s", "1h 3m".
-#[cfg_attr(feature = "ffi", uniffi::export)]
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = elapsedText))]
 pub fn elapsed_text(seconds: f64) -> String {
     let ms = if seconds > 0.0 {

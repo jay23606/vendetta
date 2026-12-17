@@ -65,8 +65,8 @@ pub fn answerable_note(answerable: &str) -> Option<String> {
 /// Whether a question's or approval's buttons show, from its wire `answerable`
 /// JSON (none when it has none) and the chat's share: `linked` in another
 /// person's chat, none in one's own.
-#[cfg_attr(feature = "wasm", wasm_bindgen(js_name = questionShowsButtons))]
-#[cfg_attr(feature = "ffi", uniffi::export)]
+#[cfg(feature = "wasm")]
+#[wasm_bindgen(js_name = questionShowsButtons)]
 pub fn question_shows_buttons(
     has_buttons: bool,
     answerable: Option<String>,
