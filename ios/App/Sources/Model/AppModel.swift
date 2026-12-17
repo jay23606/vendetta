@@ -193,6 +193,14 @@ final class ChatFeed {
         if self.look != look { self.look = look }
     }
 
+    /// The chat's row menu, swipes and Stop, as the kit lists them: plain values
+    /// its row draws, worked out when the chat or what its menu reads changes.
+    private(set) var menu = RowMenu()
+
+    func show(_ menu: RowMenu) {
+        if self.menu != menu { self.menu = menu }
+    }
+
     /// The home list shows this chat as it now is.
     func showHome() {
         if homeUnread != unread { homeUnread = unread }
@@ -308,6 +316,8 @@ final class AppModel {
             lateListing = nil
             if !homeCovered && homeListing != listing { homeListing = listing }
             placeDeclared()
+            // Pins, managers' names and voice are in every row's menu.
+            refreshMenus(feeds.keys)
         }
     }
     /// The home list's snapshot: held still while covered on a phone so background
@@ -590,7 +600,7 @@ final class AppModel {
     /// Chats whose agent is being restarted, until the server answers.
     var restarting: Set<String> = [] { didSet { busyChanged(oldValue, restarting) } }
     /// Chats whose agent's turn is being interrupted, until the server answers.
-    var interrupting: Set<String> = []
+    var interrupting: Set<String> = [] { didSet { refreshMenus(oldValue.symmetricDifference(interrupting)) } }
     /// Turns this device interrupted, by chat: when. The server adds nothing
     /// to the chat; it shows the mark until a message newer than that comes.
     var interrupted: [String: Date] = [:]
@@ -634,7 +644,7 @@ final class AppModel {
     /// A voice call, while it is on.
     private(set) var voiceCall: VoiceCall?
     /// `features.voice_conversation`: voice mode starts a call.
-    private(set) var voiceConversation = false
+    private(set) var voiceConversation = false { didSet { if voiceConversation != oldValue { refreshMenus(feeds.keys) } } }
     /// `features.worker_outdated`: the worker still runs a binary an install
     /// replaced, so every screen asks for a restart.
     private(set) var workerOutdated = false
@@ -868,8 +878,9 @@ final class AppModel {
     /// their chat, the unread count the home list shows, their worker's reach, and the owner's
     /// changes on their way.
     private func refreshLooks(_ ids: some Sequence<String>) {
+        let chats = Array(ids)
         var changed: [(ChatFeed, RowLook.Facts)] = []
-        for id in ids {
+        for id in chats {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             var facts = RowLook.Facts(topic)
             // One this device just resumed is starting, as the trees draw it.
@@ -887,6 +898,33 @@ final class AppModel {
             changed.append((feed, facts))
         }
         for ((feed, _), look) in zip(changed, RowLook.looks(changed.map(\.1))) { feed.show(look) }
+        refreshMenus(chats)
+    }
+
+    /// What each row's menu was last worked out from, so only rows whose facts changed go to the kit.
+    @ObservationIgnored private var menuFacts: [String: RowMenu.Facts] = [:]
+
+    /// Works out the menus, swipes and Stop of chats `ids` and their managers
+    /// again, for those whose facts changed: the chat, its unread, its worker's
+    /// reach, its pin, voice, its managers' names, and the owner's changes on
+    /// their way.
+    func refreshMenus(_ ids: some Sequence<String>) {
+        var all = Set(ids)
+        for id in Array(all) { all.formUnion(feeds[id]?.topic?.managers ?? []) }
+        for id in all {
+            guard let feed = feeds[id], let topic = feed.topic else { continue }
+            let facts = RowMenu.Facts(
+                topic: topic, unread: feed.homeUnread > 0, marked: hasUnread(chats: [id]),
+                away: unreachableWorker(topic) != nil, pinned: pins.pinned(agent: id), voice: listing.transcription,
+                voiceMode: voiceModeOn,
+                names: Dictionary(
+                    topic.managers.compactMap { manager in listing.topics[manager].map { (manager, $0.title) } },
+                    uniquingKeysWith: { first, _ in first }),
+                pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : []))
+            guard menuFacts[id] != facts else { continue }
+            menuFacts[id] = facts
+            feed.show(RowMenu(facts))
+        }
     }
 
     /// An owner's change went out or was answered for some chats: their rows' marks.
@@ -3008,4 +3046,66 @@ final class SystemPathSource: PathSource {
 struct ShownWorker: Equatable {
     var name: String
     var icon: String?
+}
+
+/// A chat row's menu, swipe actions and Stop as the kit lists them, worked out
+/// with the chat's model when what they read changes: the row draws these
+/// values and asks the kit for nothing.
+struct RowMenu: Equatable {
+    /// What the kit decides them from.
+    struct Facts: Equatable {
+        var topic: Topic
+        /// The home list counts it unread: the Read swipe.
+        var unread: Bool
+        /// Mark as Read has something to mark, its team's chats included.
+        var marked: Bool
+        var away: Bool
+        var pinned: Bool
+        var voice: Bool
+        var voiceMode: Bool
+        /// Its managers' titles, by ID.
+        var names: [String: String]
+        var pending: [ChatAction]
+    }
+
+    /// Leading, then trailing.
+    var swipes: [[ChatMenuItem]] = [[], []]
+    /// The row's menu in sections, by the manager it is drawn beneath; nil where none.
+    var sections: [String?: [[ChatMenuItem]]] = [:]
+    /// Stop's label and whether it acts, as it reads unless the agent is stopping.
+    var stop: StopShown?
+
+    init() {}
+
+    init(_ facts: Facts) {
+        let topic = facts.topic
+        swipes = ChatAction.items(.swipes, for: topic, unread: facts.unread, unreachable: facts.away, pinned: facts.pinned)
+        for under in [nil] + topic.managers.map(Optional.some) {
+            sections[under] = ChatAction.items(
+                for: topic, voice: facts.voice, voiceMode: facts.voiceMode, unread: facts.marked, unreachable: facts.away,
+                pinned: facts.pinned, under: under, names: facts.names, pending: facts.pending)
+        }
+        stop = StopShown(stopControl(topic))
+    }
+
+    /// The menu of the row drawn beneath `under`.
+    func sections(under: String?) -> [[ChatMenuItem]] { sections[under] ?? sections[nil] ?? [] }
+}
+
+/// The kit's Stop control, as a row draws it.
+struct StopShown: Equatable {
+    /// `stop`, `stopping`, or `force_stop`.
+    var phase: String
+    var label: String
+    var acts: Bool
+    var destructive: Bool
+    var symbol: String
+
+    init(_ control: KitStopControl) {
+        phase = control.phase
+        label = control.label
+        acts = control.action != nil
+        destructive = control.destructive
+        symbol = StopControlSymbol.of(control)
+    }
 }

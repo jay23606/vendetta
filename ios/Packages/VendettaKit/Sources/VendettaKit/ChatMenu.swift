@@ -85,8 +85,6 @@ extension ChatAction {
     public var title: String { Self.titles[self] ?? "" }
     private static let titles = Dictionary(uniqueKeysWithValues: allCases.map { ($0, chatActionTitle(action: $0.rawValue)) })
 
-    /// How many menus `items` asked the kit for: a row drawn again asks for none.
-    nonisolated(unsafe) public static var worked = 0
 
     /// Menus by what decides them: SwiftUI builds a row's swipes and menu with the
     /// row, so each is asked of the kit only when its chat or context changes.
@@ -111,6 +109,7 @@ extension ChatAction {
         voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
         names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
     ) -> [[ChatMenuItem]] {
+        KitCalls.count += 1
         let chat = topic.map { topic in KitMenuChat(
             master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
             kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,
@@ -131,7 +130,6 @@ extension ChatAction {
         menusLock.lock()
         defer { menusLock.unlock() }
         if let menu = menus[key] { return menu }
-        worked += 1
         let menu = chatMenu(kind: kind.kit, chat: chat, context: context, names: names).map { section in
             section.compactMap { item in
                 ChatAction(rawValue: item.action).map {
@@ -157,4 +155,11 @@ extension ChatAction {
             unreachable: unreachable, pinned: pinned
         ).map { $0.map(\.action) }
     }
+}
+
+/// Calls of the wrappers a chat row could reach the kit through, answered
+/// from a cache or not: its menus and swipes, Stop, and references. Tests
+/// count them while a list draws.
+public enum KitCalls {
+    nonisolated(unsafe) public static var count = 0
 }

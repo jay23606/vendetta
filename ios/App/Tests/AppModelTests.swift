@@ -721,9 +721,10 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.path, [.settings])
     }
 
-    /// SwiftUI builds a row's menu and swipe actions with the row: each is asked
-    /// of the kit once, and drawing the list again asks for none.
-    func testListedChatsAskForNoMenuUntilOpened() async throws {
+    /// SwiftUI builds a row's menu and swipe actions with the row: they come
+    /// worked out with the chat's model, and drawing the list asks the kit
+    /// for nothing.
+    func testListedChatsAskTheKitNothingAsTheyDraw() async throws {
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
@@ -742,12 +743,14 @@ final class AppModelTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             }
         }
-        let before = ChatAction.worked
+        let before = KitCalls.count
         draw()
-        let first = ChatAction.worked - before
-        XCTAssertLessThanOrEqual(first, 2 * topics.count, "a row's menu and its swipes, once each")
+        XCTAssertEqual(KitCalls.count - before, 0, "menus, swipes and Stop come with the chats' models")
         draw()
-        XCTAssertEqual(ChatAction.worked - before, first)
+        XCTAssertEqual(KitCalls.count - before, 0)
+        // A row's menu is the kit's, as its chat's model holds it.
+        let lead = try XCTUnwrap(topics.first { $0.id == "t-lead" })
+        XCTAssertEqual(model.feed(lead.id).menu.sections(under: nil), ChatAction.items(for: lead, voice: model.listing.transcription, voiceMode: model.voiceModeOn, unread: model.hasUnread(chats: [lead.id]), pinned: model.pins.pinned(agent: lead.id)))
     }
 
     /// The open chat's rows stay worked out while the list's peek at the same

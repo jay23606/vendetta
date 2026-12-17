@@ -292,5 +292,6 @@ public struct StopWording: Equatable, Sendable {
 /// "Stopping 0:07" with no action while its agent runs on after the Stop,
 /// then Force stop. Phase `stop` is worded by `StopWording`.
 public func stopControl(_ topic: Topic?, now: Date = Date()) -> KitStopControl {
-    stopControl(stoppingMs: topic?.stoppingMs, nowMs: Int64(now.timeIntervalSince1970 * 1000))
+    KitCalls.count += 1
+    return stopControl(stoppingMs: topic?.stoppingMs, nowMs: Int64(now.timeIntervalSince1970 * 1000))
 }

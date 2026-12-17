@@ -1507,7 +1507,6 @@ struct ChatActions: ViewModifier {
     var topic: Topic
     var title: String
     var stop: (Topic) -> Void
-    var interrupt = false
     var placement = Placement.row
     /// With `.requests`, the action to carry out; it is cleared as it starts, so it never runs twice.
     var request: Binding<ChatActionRequest?>? = nil
@@ -1516,8 +1515,8 @@ struct ChatActions: ViewModifier {
     var under: String? = nil
     /// The owner pinned its agent: Unpin in place of Pin.
     var pinned = false
-    /// Now, ticking only while its agent is stopping, so Stop's label counts.
-    @State private var now = Date()
+    /// Stop as it reads now, ticking only while its agent is stopping, so its label counts.
+    @State private var stopping: StopShown?
 
     func body(content: Content) -> some View {
         Group {
@@ -1527,7 +1526,7 @@ struct ChatActions: ViewModifier {
             case .requests: content
             }
         }
-        .modifier(ActiveStopTicker(stoppingMs: topic.stoppingMs, now: $now))
+        .modifier(ActiveStopTicker(stoppingMs: topic.stoppingMs, control: $stopping))
         .onChange(of: request?.wrappedValue?.id, initial: true) {
             guard let chosen = request?.wrappedValue else { return }
             request?.wrappedValue = nil
@@ -1535,11 +1534,23 @@ struct ChatActions: ViewModifier {
         }
     }
 
+    /// The chat's menu, swipes and Stop, worked out with its model; Stop as it reads now while stopping.
+    private var menu: RowMenu {
+        var menu = model.feed(topic.id).menu
+        if let stopping, topic.stoppingMs != nil { menu.stop = stopping }
+        return menu
+    }
+
     private func row(_ content: Content) -> some View {
+        let menu = menu
         return content
-            // The kit's swipe actions, worked out only as the row is swiped.
-            .swipeActions(edge: .leading) { ChatSwipes(leading: true, topic: topic, pinned: pinned, now: now, perform: perform, stop: stop) }
-            .swipeActions(edge: .trailing) { ChatSwipes(leading: false, topic: topic, pinned: pinned, now: now, perform: perform, stop: stop) }
+            // The kit's swipe actions, as the chat's model holds them.
+            .swipeActions(edge: .leading) {
+                ChatSwipes(items: menu.swipes[0], stopShown: menu.stop, perform: perform, stop: { stop(topic) })
+            }
+            .swipeActions(edge: .trailing) {
+                ChatSwipes(items: menu.swipes[1], stopShown: menu.stop, perform: perform, stop: { stop(topic) })
+            }
             .contextMenu {
                 items
             } preview: {
@@ -1547,11 +1558,12 @@ struct ChatActions: ViewModifier {
             }
     }
 
-    /// The kit's menu, Interrupt first where the terminal shows, so it never moves; drawn only as it opens.
+    /// The kit's menu, as the chat's model holds it.
     private var items: some View {
-        ChatMenuSections(
-            topic: topic, interrupt: interrupt, under: under, pinned: pinned, row: placement == .row, now: now,
-            perform: perform)
+        let menu = menu
+        return ChatMenuSections(
+            topic: topic, sections: menu.sections(under: under), stopShown: menu.stop, under: under,
+            row: placement == .row, perform: perform)
     }
 
     /// Carries out a chosen action; stopping and deleting ask first.
@@ -1594,35 +1606,30 @@ struct ChatActions: ViewModifier {
     }
 }
 
-/// A row's swipe actions on one edge, as the kit lists them; worked out only
-/// as the row is swiped, never as it draws.
+/// A row's swipe actions on one edge, as the chat's model holds them.
 private struct ChatSwipes: View {
-    @Environment(AppModel.self) private var model
-    var leading: Bool
-    var topic: Topic
-    var pinned: Bool
-    var now: Date
+    var items: [ChatMenuItem]
+    var stopShown: StopShown?
     var perform: (ChatAction) -> Void
-    var stop: (Topic) -> Void
+    var stop: () -> Void
 
     var body: some View {
-        let sides = ChatAction.items(
-            .swipes, for: topic, unread: model.feed(topic.id).homeUnread > 0,
-            unreachable: model.unreachableWorker(topic) != nil, pinned: pinned)
-        ForEach(sides[leading ? 0 : 1], id: \.action) { item in
+        ForEach(items, id: \.action) { item in
             switch item.action {
             case .read:
                 Button { perform(.read) } label: { Label(item.title, systemImage: "envelope.open") }.tint(.blue)
             case .delete:
                 Button { perform(.delete) } label: { Label(item.title, systemImage: "trash") }.tint(.red)
             case .stop, .pause:
-                let control = stopControl(topic, now: now)
-                Button { stop(topic) } label: {
-                    control.phase != "stop" ? Label(control.label, systemImage: StopControlSymbol.of(control))
-                        : Label(item.title, systemImage: item.action == .pause ? "pause.circle" : "stop.circle")
+                Button { stop() } label: {
+                    if let stopShown, stopShown.phase != "stop" {
+                        Label(stopShown.label, systemImage: stopShown.symbol)
+                    } else {
+                        Label(item.title, systemImage: item.action == .pause ? "pause.circle" : "stop.circle")
+                    }
                 }
-                .tint(control.destructive ? .red : .gray)
-                .disabled(control.action == nil)
+                .tint(stopShown?.destructive == true ? .red : .gray)
+                .disabled(stopShown?.acts == false)
             case .pin, .unpin:
                 Button { perform(item.action) } label: { Label(item.title, systemImage: item.action.symbol) }.tint(.orange)
             case .voiceNote:
@@ -1640,42 +1647,32 @@ private struct ChatSwipes: View {
     }
 }
 
-/// A chat's menu as the kit lists it, in sections with a rule between each, the
-/// plugins' items before the last; computed only as the menu opens, never as
-/// its row draws.
+/// A chat's menu in sections with a rule between each, the plugins' items
+/// before the last, as the chat's model holds it.
 private struct ChatMenuSections: View {
     @Environment(AppModel.self) private var model
     var topic: Topic
-    var interrupt: Bool
+    var sections: [[ChatMenuItem]]
+    var stopShown: StopShown?
     var under: String?
-    var pinned: Bool
     /// On a chat row: a member's Open Manager items after the first section.
     var row: Bool
-    var now: Date
     var perform: (ChatAction) -> Void
 
     var body: some View {
         let away = model.unreachableWorker(topic) != nil
-        let names = Dictionary(
-            topic.managers.compactMap { id in model.listing.topics[id].map { (id, $0.title) } }, uniquingKeysWith: { a, _ in a })
-        let pending: [ChatAction] =
-            (model.interrupting.contains(topic.id) ? [.interrupt] : []) + (model.restarting.contains(topic.id) ? [.restart] : [])
-        let sections = ChatAction.items(
-            for: topic, interrupt: interrupt, voice: model.listing.transcription, voiceMode: model.voiceModeOn,
-            unread: model.hasUnread(chats: [topic.id]), unreachable: away, pinned: pinned, under: under, names: names,
-            pending: pending)
         ForEach(Array(sections.enumerated()), id: \.offset) { index, section in
             if index > 0 { Divider() }
             if index == sections.count - 1 && !away {
                 PluginMenuItems(topic: topic.id, live: topic.state != .exited, trailing: true)
             }
             ForEach(section, id: \.self) { item in
-                if item.action == .stop || item.action == .pause, case let control = stopControl(topic, now: now), control.phase != "stop" {
+                if item.action == .stop || item.action == .pause, let stopShown, stopShown.phase != "stop" {
                     // Stopping counts, then Force stop, which asks first as Stop does.
-                    Button(role: control.destructive ? .destructive : nil) { perform(item.action) } label: {
-                        Label(control.label, systemImage: StopControlSymbol.of(control))
+                    Button(role: stopShown.destructive ? .destructive : nil) { perform(item.action) } label: {
+                        Label(stopShown.label, systemImage: stopShown.symbol)
                     }
-                    .disabled(control.action == nil)
+                    .disabled(!stopShown.acts)
                 } else {
                     Button(role: item.destructive ? .destructive : nil) { perform(item.action) } label: {
                         Label(item.title, systemImage: item.action.symbol)
@@ -1688,13 +1685,22 @@ private struct ChatMenuSections: View {
     }
 }
 
+/// Works out a row's Stop again while its agent is stopping, each time its
+/// label changes, off the draw; the chat's model holds it otherwise.
 private struct ActiveStopTicker: ViewModifier {
     var stoppingMs: Int64?
-    @Binding var now: Date
+    @Binding var control: StopShown?
 
     func body(content: Content) -> some View {
-        if stoppingMs != nil {
-            content.modifier(StopTicker(stoppingMs: stoppingMs, now: $now))
+        if let stoppingMs {
+            content.task(id: stoppingMs) {
+                while !Task.isCancelled {
+                    let now = stopControl(stoppingMs: stoppingMs, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                    control = StopShown(now)
+                    guard let wait = now.redrawInMs else { return }
+                    try? await Task.sleep(for: .milliseconds(max(wait, 20)))
+                }
+            }
         } else {
             content
         }

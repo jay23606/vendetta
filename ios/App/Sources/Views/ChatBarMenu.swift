@@ -2,8 +2,8 @@ import SwiftUI
 import VendettaKit
 
 /// The open chat's ⋯ menu as the kit lists it (`ChatAction.items(.bar, …)`),
-/// in sections with a rule between each: worked out only as the menu opens,
-/// never as the chat draws.
+/// in sections with a rule between each: SwiftUI builds it with the chat's
+/// bar, and the kit is asked once per state (`ChatAction.items` keeps each).
 struct ChatBarMenuItems: View {
     @Environment(AppModel.self) private var model
     let topic: String?
