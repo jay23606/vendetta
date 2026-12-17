@@ -1031,6 +1031,7 @@ impl WorkerClient for FakeWorkerClient {
                 out
             }
             "read_agent_history" => Ok(json!({"supported": false, "messages": []})),
+            "prompts" => Ok(json!({"prompts": []})),
             other => bail!("unexpected RPC in FakeWorker: {other}"),
         }
     }
