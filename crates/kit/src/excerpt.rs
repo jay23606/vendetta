@@ -3,6 +3,7 @@
 //! limit in characters.
 use crate::markdown::Block;
 use serde::Serialize;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// What a block counts toward the limit, in characters.
 pub fn length(block: &Block) -> usize {
@@ -35,13 +36,21 @@ pub const TRANSCRIPT_LIMIT: usize = 280;
 pub const TRANSCRIPT_SLACK: usize = 60;
 
 /// Plain text as it shows collapsed: its first `limit` characters and "…",
-/// once it runs more than `slack` past them.
+/// once it runs more than `slack` past them. Characters count as Unicode
+/// scalars, and the cut steps back to the start of the letter or emoji it
+/// would split.
 pub fn short(text: &str, limit: usize, slack: usize) -> Option<String> {
     text.char_indices().nth(limit + slack).map(|_| {
         let end = text
             .char_indices()
             .nth(limit)
             .map_or(text.len(), |(at, _)| at);
+        let end = text
+            .grapheme_indices(true)
+            .map(|(at, _)| at)
+            .take_while(|&at| at <= end)
+            .last()
+            .unwrap_or(0);
         format!("{}…", &text[..end])
     })
 }
@@ -168,6 +177,23 @@ mod tests {
                 "{}",
                 case["name"]
             );
+        }
+    }
+
+    /// Every case in `fixtures/kit/excerpt.json`'s `short`: plain text cut
+    /// collapsed, never through a letter or emoji.
+    #[test]
+    fn plain_text_cuts_where_listed() {
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/excerpt.json");
+        let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for case in fixture["short"].as_array().unwrap() {
+            let got = short(
+                case["text"].as_str().unwrap(),
+                case["limit"].as_u64().unwrap() as usize,
+                case["slack"].as_u64().unwrap() as usize,
+            );
+            assert_eq!(got.as_deref(), case["short"].as_str(), "{}", case["name"]);
         }
     }
 

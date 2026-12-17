@@ -9,5 +9,12 @@
     {"name": "tail keeps the end", "lengths": [300, 200, 100, 100], "limit": 250, "tail": true, "shown": {"start": 2, "end": 4, "collapsible": true}},
     {"name": "just past the slack", "lengths": [301], "limit": 100, "shown": {"start": 0, "end": 1, "collapsible": true}},
     {"name": "exactly the slack", "lengths": [150, 150], "limit": 100, "shown": {"start": 0, "end": 2, "collapsible": false}}
+  ],
+  "short": [
+    {"name": "under the limit and slack stays whole", "text": "abcdefghijxxxxx", "limit": 10, "slack": 5, "short": null},
+    {"name": "past the slack cuts at the limit", "text": "abcdefghijxxxxxxxxxxxxxxxxxxxx", "limit": 10, "slack": 5, "short": "abcdefghij…"},
+    {"name": "a family emoji at the cut goes whole", "text": "abcdefgh👨‍👩‍👧xxxxxxxxxxxxxxxxxxxx", "limit": 10, "slack": 5, "short": "abcdefgh…"},
+    {"name": "a flag at the cut goes whole", "text": "abcdefghi🇧🇬xxxxxxxxxxxxxxxxxxxx", "limit": 10, "slack": 5, "short": "abcdefghi…"},
+    {"name": "a combining accent at the cut takes its letter", "text": "abcdefghiéxxxxxxxxxxxxxxxxxxxx", "limit": 10, "slack": 5, "short": "abcdefghi…"}
   ]
 }
