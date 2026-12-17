@@ -5,9 +5,8 @@ Two checkouts of a two-crate project, compiled with the real rustc through
 tests/fixtures/rustc-wrapper:
 - a check or build the other checkout already made is copied, with its warning and its dep-info
   naming this checkout's files, rustc never run; a copied test binary runs;
-- an edited file, a changed variable the crate read, or a changed crate of ours it links compiles
-  again; a third-party crate (sources under CARGO_HOME) counts by its file name, cargo's unit hash,
-  as its contents differ between checkouts;
+- an edited file, a changed variable the crate read, or a changed crate it links compiles again,
+  a third-party one built to other bytes too;
 - a variable naming the checkout (CARGO_MANIFEST_DIR) is any checkout's in a check, and this
   checkout's own in a build;
 - a compile another checkout holds the lock of waits for it and copies its result;
@@ -158,18 +157,18 @@ def main():
         assert waiting.wait(timeout=60) == 0, waiting.stderr.read()
         assert hit() and log()[-1]['cwd'] == str(b) and log()[-1]['waited'] > 0, log()[-1]
 
-        # A third-party crate, built in each checkout (as sccache does) to other bytes under one
-        # unit name: what links it is copied all the same.
+        # A third-party crate built to other bytes in each checkout (its crate hash differs, as a
+        # build script's output folder built in does) is another crate: what links it compiles again,
+        # as a copy made against the other's would not load (E0460).
         for where, metadata in ((a, 'one'), (b, 'two')):
             (where / 'target/reg').mkdir(parents=True)
             subprocess.run(['rustc', '--crate-name', 'reg', '--edition', '2021', '--crate-type', 'lib',
                             '--emit=dep-info,metadata,link', '-C', f'metadata={metadata}', '-C', 'extra-filename=-r',
                             '--out-dir', str(where / 'target/reg'), str(registry)], check=True, timeout=120)
-        assert (a / 'target/reg/libreg-r.rlib').read_bytes() != (b / 'target/reg/libreg-r.rlib').read_bytes()
         compile(a, 'uses')
         assert not hit()
         compile(b, 'uses')
-        assert hit()
+        assert not hit()
 
         # With the cache off nothing is kept.
         lines = len(log())
