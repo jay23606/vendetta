@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{TcpStream, ToSocketAddrs},
-    os::{fd::AsRawFd, unix::net::UnixStream},
+    os::unix::net::UnixStream,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -159,18 +159,14 @@ pub fn pending(reader: &BufReader<UnixStream>) -> bool {
     if !reader.buffer().is_empty() {
         return true;
     }
-    let mut byte = 0u8;
-    // SAFETY: recv writes at most one byte into `byte`; MSG_PEEK leaves it
-    // in the socket and MSG_DONTWAIT never blocks.
-    let peeked = unsafe {
-        libc::recv(
-            reader.get_ref().as_raw_fd(),
-            (&raw mut byte).cast(),
-            1,
-            libc::MSG_PEEK | libc::MSG_DONTWAIT,
-        )
-    };
-    peeked > 0
+    // Peeked, it stays in the socket; never waits.
+    let mut byte = [0u8; 1];
+    rustix::net::recv(
+        reader.get_ref(),
+        &mut byte,
+        rustix::net::RecvFlags::PEEK | rustix::net::RecvFlags::DONTWAIT,
+    )
+    .is_ok_and(|(read, _)| read > 0)
 }
 
 /// [`read_head`], returning `Ok(None)` when `stop` says so before a request
