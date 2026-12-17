@@ -178,6 +178,8 @@ pub struct SpanShapes {
     pub deletes_in: Vec<SpanShape>,
     pub stale_for: Vec<SpanShape>,
     pub elapsed: Vec<SpanShape>,
+    /// The time since background work's turn ended, after `background_head`.
+    pub background: Vec<SpanShape>,
 }
 
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_span_shapes"))]
@@ -187,6 +189,7 @@ pub fn span_shapes() -> SpanShapes {
         deletes_in: deletes_shapes(),
         stale_for: stale_shapes(),
         elapsed: elapsed_shapes(),
+        background: background_shapes(),
     }
 }
 
@@ -261,20 +264,38 @@ pub fn limit_resets(resets_ms: Option<i64>, now_ms: i64) -> String {
 /// Background work keeping an agent's ended turn running, as its chat says
 /// it in place of a turn's timer: "Background · 2 jobs · 12m", the time since
 /// the turn ended ("just now" under a minute); "Background" when unknown.
-#[cfg_attr(feature = "ffi", uniffi::export(name = "words_background"))]
 pub fn background(jobs: u32, since_ms: Option<i64>, now_ms: i64) -> String {
-    let mut words = "Background".to_owned();
-    match jobs {
-        0 => {}
-        1 => words.push_str(" · 1 job"),
-        n => words.push_str(&format!(" · {n} jobs")),
-    }
-    match since_ms.map(|since| ago(since, now_ms)).as_deref() {
-        None | Some("") => {}
-        Some("now") => words.push_str(" · just now"),
-        Some(span) => words.push_str(&format!(" · {span}")),
+    let mut words = background_head(jobs);
+    if let Some(since) = since_ms.filter(|since| *since > 0) {
+        words.push_str(" · ");
+        words.push_str(&fill(&background_shapes(), now_ms - since));
     }
     words
+}
+
+/// Background work's line before its time: "Background · 2 jobs".
+#[cfg_attr(feature = "ffi", uniffi::export(name = "words_background_head"))]
+pub fn background_head(jobs: u32) -> String {
+    match jobs {
+        0 => "Background".to_owned(),
+        1 => "Background · 1 job".to_owned(),
+        n => format!("Background · {n} jobs"),
+    }
+}
+
+/// The time since background work's turn ended: `ago`'s stretches, "just now" under a minute.
+pub fn background_shapes() -> Vec<SpanShape> {
+    ago_shapes()
+        .into_iter()
+        .map(|shape| SpanShape {
+            template: if shape.template == "now" {
+                "just now".to_owned()
+            } else {
+                shape.template
+            },
+            ..shape
+        })
+        .collect()
 }
 
 /// A harness's name as it declares it; an id it does not know as itself, and
