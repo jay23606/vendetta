@@ -25743,16 +25743,6 @@ public func declaredStateLabel(state: String) -> String  {
 })
 }
 /**
- * A running turn's elapsed time: "12s", "1m 20s", "1h 3m".
- */
-public func elapsedText(seconds: Double) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_elapsed_text(
-        FfiConverterDouble.lower(seconds),$0
-    )
-})
-}
-/**
  * A file need's tag and what a screen reader says of it: `trust`, `invalid`, or `approval`.
  */
 public func fileNeedWords(need: String) -> [String]  {
@@ -26964,21 +26954,6 @@ public func pushCleared(topic: String?, message: String?, clearTopic: String?, u
 })
 }
 /**
- * Whether a question's or approval's buttons show, from its wire `answerable`
- * JSON (none when it has none) and the chat's share: `linked` in another
- * person's chat, none in one's own.
- */
-public func questionShowsButtons(hasButtons: Bool, answerable: String?, shared: Bool?, approval: Bool) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_question_shows_buttons(
-        FfiConverterBool.lower(hasButtons),
-        FfiConverterOptionString.lower(answerable),
-        FfiConverterOptionBool.lower(shared),
-        FfiConverterBool.lower(approval),$0
-    )
-})
-}
-/**
  * Hits by their indexes as searches list them (`switcher::rank_hits`):
  * unmuted chats' first, each newest first, at most `limit`.
  */
@@ -28110,17 +28085,6 @@ public func withoutToolCalls(text: String) -> String  {
 })
 }
 /**
- * How long ago, briefly: "now", "5m", "3h", "2d", "1w"; nothing when the time is unknown.
- */
-public func wordsAgo(ms: Int64, nowMs: Int64) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_ago(
-        FfiConverterInt64.lower(ms),
-        FfiConverterInt64.lower(nowMs),$0
-    )
-})
-}
-/**
  * Background work keeping an agent's ended turn running, as its chat says
  * it in place of a turn's timer: "Background · 2 jobs · 12m", the time since
  * the turn ended ("just now" under a minute); "Background" when unknown.
@@ -28141,19 +28105,6 @@ public func wordsCountdown(atMs: Int64, nowMs: Int64) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_words_countdown(
         FfiConverterInt64.lower(atMs),
-        FfiConverterInt64.lower(nowMs),$0
-    )
-})
-}
-/**
- * When auto-delete removes a stopped conversation, as its row says it: in
- * days, hours under a day, minutes under an hour, each rounded down, and
- * "Deletes soon" once due.
- */
-public func wordsDeletesIn(deletesMs: Int64, nowMs: Int64) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_deletes_in(
-        FfiConverterInt64.lower(deletesMs),
         FfiConverterInt64.lower(nowMs),$0
     )
 })
@@ -28226,18 +28177,6 @@ public func wordsProviderName(harnesses: String, provider: String) -> String  {
 public func wordsSpanShapes() -> SpanShapes  {
     return try!  FfiConverterTypeSpanShapes_lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_words_span_shapes($0
-    )
-})
-}
-/**
- * How long an agent's status has gone unreported, as its chat says it:
- * "Status stale for 3h", from when it last was.
- */
-public func wordsStaleFor(staleMs: Int64, nowMs: Int64) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_stale_for(
-        FfiConverterInt64.lower(staleMs),
-        FfiConverterInt64.lower(nowMs),$0
     )
 })
 }
@@ -28390,9 +28329,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_declared_state_label() != 24059) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_elapsed_text() != 27733) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_file_need_words() != 31858) {
@@ -28764,9 +28700,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_push_cleared() != 33519) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_question_shows_buttons() != 38639) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vendetta_kit_checksum_func_rank_hits() != 63746) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -29103,16 +29036,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_without_tool_calls() != 48362) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_words_ago() != 23637) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vendetta_kit_checksum_func_words_background() != 14937) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_countdown() != 46240) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_words_deletes_in() != 20129) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_file_size() != 24424) {
@@ -29134,9 +29061,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_span_shapes() != 44682) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_words_stale_for() != 26695) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_subagent_status() != 37187) {

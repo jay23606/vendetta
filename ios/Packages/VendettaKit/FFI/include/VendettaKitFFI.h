@@ -1495,11 +1495,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_declared_setup(RustBuffer provider, RustB
 RustBuffer uniffi_vendetta_kit_fn_func_declared_state_label(RustBuffer state, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ELAPSED_TEXT
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_ELAPSED_TEXT
-RustBuffer uniffi_vendetta_kit_fn_func_elapsed_text(double seconds, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_FILE_NEED_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_FILE_NEED_WORDS
 RustBuffer uniffi_vendetta_kit_fn_func_file_need_words(RustBuffer need, RustCallStatus *_Nonnull out_status
@@ -2126,11 +2121,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_project_summaries(RustBuffer sections, Ru
 int8_t uniffi_vendetta_kit_fn_func_push_cleared(RustBuffer topic, RustBuffer message, RustBuffer clear_topic, RustBuffer upto, RustBuffer clear_message, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUESTION_SHOWS_BUTTONS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_QUESTION_SHOWS_BUTTONS
-int8_t uniffi_vendetta_kit_fn_func_question_shows_buttons(int8_t has_buttons, RustBuffer answerable, RustBuffer shared, int8_t approval, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_RANK_HITS
 RustBuffer uniffi_vendetta_kit_fn_func_rank_hits(RustBuffer times, RustBuffer muted, uint32_t limit, RustCallStatus *_Nonnull out_status
@@ -2696,11 +2686,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_voice_time_left(double elapsed, double li
 RustBuffer uniffi_vendetta_kit_fn_func_without_tool_calls(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_AGO
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_AGO
-RustBuffer uniffi_vendetta_kit_fn_func_words_ago(int64_t ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_BACKGROUND
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_BACKGROUND
 RustBuffer uniffi_vendetta_kit_fn_func_words_background(uint32_t jobs, RustBuffer since_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
@@ -2709,11 +2694,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_words_background(uint32_t jobs, RustBuffe
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_COUNTDOWN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_COUNTDOWN
 RustBuffer uniffi_vendetta_kit_fn_func_words_countdown(int64_t at_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_DELETES_IN
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_DELETES_IN
-RustBuffer uniffi_vendetta_kit_fn_func_words_deletes_in(int64_t deletes_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_FILE_SIZE
@@ -2750,11 +2730,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_words_provider_name(RustBuffer harnesses,
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SPAN_SHAPES
 RustBuffer uniffi_vendetta_kit_fn_func_words_span_shapes(RustCallStatus *_Nonnull out_status
     
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_STALE_FOR
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_STALE_FOR
-RustBuffer uniffi_vendetta_kit_fn_func_words_stale_for(int64_t stale_ms, int64_t now_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_WORDS_SUBAGENT_STATUS
@@ -3234,12 +3209,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_declared_setup(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_DECLARED_STATE_LABEL
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_DECLARED_STATE_LABEL
 uint16_t uniffi_vendetta_kit_checksum_func_declared_state_label(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ELAPSED_TEXT
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_ELAPSED_TEXT
-uint16_t uniffi_vendetta_kit_checksum_func_elapsed_text(void
     
 );
 #endif
@@ -3981,12 +3950,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_push_cleared(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUESTION_SHOWS_BUTTONS
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_QUESTION_SHOWS_BUTTONS
-uint16_t uniffi_vendetta_kit_checksum_func_question_shows_buttons(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_RANK_HITS
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_RANK_HITS
 uint16_t uniffi_vendetta_kit_checksum_func_rank_hits(void
@@ -4659,12 +4622,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_without_tool_calls(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_AGO
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_AGO
-uint16_t uniffi_vendetta_kit_checksum_func_words_ago(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_BACKGROUND
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_BACKGROUND
 uint16_t uniffi_vendetta_kit_checksum_func_words_background(void
@@ -4674,12 +4631,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_words_background(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_COUNTDOWN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_COUNTDOWN
 uint16_t uniffi_vendetta_kit_checksum_func_words_countdown(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_DELETES_IN
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_DELETES_IN
-uint16_t uniffi_vendetta_kit_checksum_func_words_deletes_in(void
     
 );
 #endif
@@ -4722,12 +4673,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_words_provider_name(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_SPAN_SHAPES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_SPAN_SHAPES
 uint16_t uniffi_vendetta_kit_checksum_func_words_span_shapes(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_STALE_FOR
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_WORDS_STALE_FOR
-uint16_t uniffi_vendetta_kit_checksum_func_words_stale_for(void
     
 );
 #endif
