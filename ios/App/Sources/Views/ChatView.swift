@@ -1099,9 +1099,6 @@ struct ChatTitle: View {
             .accessibilityIdentifier("chat-title")
     }
 
-    /// The chat's avatar as its row draws it (state ring, harness chip, dimmed while muted),
-    /// its name, and its host; below, its state, and a manager's team by state.
-    @ViewBuilder
     /// The change on its way to the chat, worded as its row's mark where the kit words it.
     private func busy(_ topic: String) -> String? {
         let words = RowLook.words
@@ -1115,6 +1112,9 @@ struct ChatTitle: View {
         return nil
     }
 
+    /// The chat's avatar as its row draws it (state ring, harness chip, dimmed while muted),
+    /// its name, and its host; below, its state, and a manager's team by state.
+    @ViewBuilder
     private func chatTitle(_ title: String) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
