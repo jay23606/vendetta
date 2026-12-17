@@ -836,7 +836,7 @@ struct ChatView: View {
             },
             listen: { [model, showToolCalls] message in
                 let text = model.state.spokenText(message, toolCalls: showToolCalls)
-                if !model.speaker.speak(message, text: text) { model.toast = .init(text: "Nothing to read aloud") }
+                if !model.speaker.speak(message, text: text, server: model.state.narrationText(message)) { model.toast = .init(text: "Nothing to read aloud") }
             },
             open: { [model, topic] url, refs in
                 if let link = PageMarks.link(url) {
