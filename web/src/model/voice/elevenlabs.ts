@@ -9,8 +9,6 @@ export const KIND = "elevenlabs-websocket";
 
 /** The text a nudge sends ElevenLabs. */
 export const nudgeText = (nonce: string) => kit.nudgeText(nonce);
-/** A transcript of a nudge, which nobody said. */
-export const isNudge = (text: string) => kit.isNudge(text);
 
 /** What ElevenLabs' socket reports. */
 export interface SocketEvents {
