@@ -310,6 +310,12 @@ pub fn words_file_size(bytes: f64) -> String {
     crate::words::file_size(bytes.max(0.0) as u64)
 }
 
+/// `words::span_shapes` as JSON, for the web to keep and fill as its clock ticks.
+#[wasm_bindgen(js_name = wordsSpanShapes)]
+pub fn words_span_shapes() -> String {
+    serde_json::to_string(&crate::words::span_shapes()).unwrap_or_default()
+}
+
 #[wasm_bindgen(js_name = wordsAgo)]
 pub fn words_ago(ms: f64, now_ms: f64) -> String {
     crate::words::ago(ms as i64, now_ms as i64)
