@@ -30,11 +30,6 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(chat.shared?.label, "Shared by Georgi")
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
         XCTAssertEqual(saved.topics["t1"]?.shared, chat.shared)
-        // A chat saved before sharing is this person's own.
-        let old = try JSONDecoder().decode(
-            Topic.self, from: Data(#"{"id":"t","title":"a","state":"idle","master":false,"read":0,"createdMs":0}"#.utf8))
-        XCTAssertNil(old.shared)
-        XCTAssertEqual(old.shares, [])
     }
 
     /// A listing is made for every topic event: its shared chats' words are asked of

@@ -215,8 +215,10 @@ final class ProjectFilesTests: XCTestCase {
         let topic = Topic(wire: wire)
         XCTAssertEqual(topic.declared?.id, "api")
         XCTAssertNil(topic.declared?.stateLabel)
-        let saved = try JSONDecoder().decode(Topic.self, from: JSONEncoder().encode(topic))
-        XCTAssertEqual(saved.declared, topic.declared)
+        var state = ChatState()
+        _ = state.apply(["type": "topic", "seq": 1, "topic": fields])
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(saved.topics["t"]?.declared, topic.declared)
     }
 
     /// A file's schedule is read-only, with the file it comes from.

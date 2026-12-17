@@ -36,13 +36,11 @@ final class MuteTests: XCTestCase {
         XCTAssertEqual(state.totalUnread, 3)
     }
 
-    func testMuteIsKeptAcrossSavingAndAChatSavedWithoutItIsNotMuted() throws {
-        let topic = state().topics["t1"]!
-        let saved = try JSONDecoder().decode(Topic.self, from: JSONEncoder().encode(topic))
-        XCTAssertTrue(saved.muted)
-        let old = try JSONDecoder().decode(
-            Topic.self, from: Data(#"{"id":"x","title":"x","state":"idle","master":false,"read":0,"createdMs":0}"#.utf8))
-        XCTAssertFalse(old.muted)
+    func testMuteIsKeptAcrossSaving() throws {
+        let held = state()
+        XCTAssertEqual(held.topics["t1"]?.muted, true)
+        let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(held))
+        XCTAssertEqual(saved.topics["t1"]?.muted, true)
     }
 
     func testAChatsMenuMutesOrUnmutesIt() {

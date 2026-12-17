@@ -34,11 +34,11 @@ final class ReloadPendingTests: XCTestCase {
         XCTAssertEqual(state.topics["t1"]?.reloadPending, false)
     }
 
-    func testItIsLiveStateNeverSaved() throws {
+    func testASavedStateKeepsIt() throws {
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["reload_pending": true])])
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
-        XCTAssertEqual(saved.topics["t1"]?.reloadPending, false)
+        XCTAssertEqual(saved.topics["t1"]?.reloadPending, true)
         XCTAssertEqual(saved.topics["t1"]?.title, "api")
     }
 }

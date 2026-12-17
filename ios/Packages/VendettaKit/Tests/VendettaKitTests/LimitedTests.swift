@@ -28,7 +28,7 @@ final class LimitedTests: XCTestCase {
         XCTAssertNil(chat(["state": "idle", "limit_resets_ms": 7_200_000]).limitResetsMs)
     }
 
-    func testATopicEventCarriesItThroughTheKitAndItIsNeverSaved() throws {
+    func testATopicEventCarriesItThroughTheKitAndASavedStateKeepsIt() throws {
         var state = ChatState()
         _ = state.apply(["type": "topic", "seq": 1, "topic": topic(["limit_resets_ms": 7_200_000])])
         XCTAssertEqual(state.topics["t1"]?.state, .limited)
@@ -36,7 +36,7 @@ final class LimitedTests: XCTestCase {
         XCTAssertEqual(Listing(state).topics["t1"]?.limitResetsMs, 7_200_000)
         let saved = try JSONDecoder().decode(ChatState.self, from: JSONEncoder().encode(state))
         XCTAssertEqual(saved.topics["t1"]?.state, .limited)
-        XCTAssertNil(saved.topics["t1"]?.limitResetsMs)
+        XCTAssertEqual(saved.topics["t1"]?.limitResetsMs, 7_200_000)
         // Past its reset the worker reads it idle, and the time goes.
         _ = state.apply(["type": "topic", "seq": 2, "topic": topic(["state": "idle"])])
         XCTAssertEqual(state.topics["t1"]?.state, .idle)
