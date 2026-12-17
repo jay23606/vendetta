@@ -96,7 +96,8 @@ final class ChatFeed {
     /// showed, so the hidden list never redraws for other chats' messages.
     private(set) var homeUnread: Int
     private(set) var homeMarkable: Bool
-    /// What its row shows, as the kit decides it (`AppModel.refreshLooks`), from what the home list shows.
+    /// What its row shows, as the kit decides it (`AppModel.refreshLooks`): its chat as it is now,
+    /// with the unread count the home list shows (`homeUnread`).
     private(set) var look: RowLook
     private(set) var queue: MessageQueue?
     private(set) var dropped: [MessageQueue.Item]?
@@ -947,13 +948,13 @@ final class AppModel {
         for id in chat.topics.keys where feeds[id] == nil { feeds[id] = ChatFeed(topic: id, state: chat) }
         if feeds[ChatState.rootKey] == nil { feeds[ChatState.rootKey] = ChatFeed(topic: nil, state: chat) }
         let every = changes.queues || changes.dropped
-        var shown: [String] = []
+        var updated: [String] = []
         for (key, feed) in feeds where every || changes.chats.contains(key) || changes.topics.contains(key) || key == ChatState.rootKey {
-            let home = !homeCovered || isViewing(feed.id)
-            feed.update(chat, messages: changes.chats.contains(key), home: home)
-            if home { shown.append(key) }
+            feed.update(chat, messages: changes.chats.contains(key), home: !homeCovered || isViewing(feed.id))
+            updated.append(key)
         }
-        refreshLooks(shown)
+        // Every screen's rows, a pushed project's too: their unread is the home list's (`homeUnread`).
+        refreshLooks(updated)
         if !changes.topics.isEmpty || changes.groups || changes.list { covers = [:] }
         if changed {
             let next = stays ? listing : Listing(chat, list: heldList)

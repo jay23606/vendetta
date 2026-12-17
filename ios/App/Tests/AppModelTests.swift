@@ -2644,6 +2644,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(free)
     }
 
+    /// A screen pushed over the home list from launch, as a project's on a phone, still
+    /// draws each row as its chat is: its state, and the home list's unread count.
+    func testRowsLookAsTheirChatsWhileTheHomeListIsCovered() async throws {
+        let model = model()
+        model.homeCovered = true
+        model.start()
+        let synced = await wait { model.synced && !model.listing.topics.isEmpty }
+        XCTAssertTrue(synced)
+        var unread = 0
+        for (id, topic) in model.listing.topics {
+            let feed = model.feed(id)
+            XCTAssertEqual(feed.look.state, topic.state, id)
+            XCTAssertEqual(feed.look.unread, feed.homeUnread > 0, id)
+            if feed.homeUnread > 0 { unread += 1 }
+        }
+        XCTAssertGreaterThan(unread, 0, "the mock's chats hold unread messages")
+    }
+
     /// Project files arrive on connecting and follow each decision: a trust of a
     /// file edited since it was shown is refused and the files read again; then
     /// trusting, approving, and starting each change what the app shows.
