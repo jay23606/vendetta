@@ -332,7 +332,7 @@ fn a_shared_project_is_its_own_group_with_its_sharer_and_its_chats_say_who_share
         .collect();
     assert!(
         groups.contains(
-            &json!({"id": group, "name": "groceries", "shared_by": "Georgi",
+            &json!({"id": group, "name": "groceries", "shared_by": "Georgi", "shared_state": "linked",
         "sandbox": {"name": "groceries", "state": "running"}})
         ),
         "{groups:?}"
