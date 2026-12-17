@@ -384,7 +384,8 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
         return { label, icon, onSelect: () => run(action) };
     }
   };
-  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, voice: voiceOn && !!allows(topic.shared, "send") }, managerList, {}, "swipes");
+  // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
+  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, unread: unreadCount > 0, voice: voiceOn && !!allows(topic.shared, "send") }, managerList, {}, "swipes");
   const swipes = { leading: leadingSwipes.map(swipe), trailing: trailingSwipes.map(swipe) };
   const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
   // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
