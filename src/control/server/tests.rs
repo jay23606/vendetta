@@ -2162,4 +2162,18 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
     *listed.lock().unwrap() = Some((pid, true));
     let (_, answer) = ask("configured");
     assert!(answer.starts_with("granted "), "{answer}");
+
+    // The configured socket's file removed while its server runs on: its
+    // plugin lists nothing, and a new connection's caller is refused.
+    *listed.lock().unwrap() = None;
+    let moved = directory.path().join("tmux.sock.moved");
+    fs::rename(&tmux_socket, &moved).unwrap();
+    let (_, answer) = ask("socketless");
+    // Back, so the test's own server is killed at its end.
+    fs::rename(&moved, &tmux_socket).unwrap();
+    assert!(
+        answer.contains("owner_only")
+            && answer.contains("no tmux server listens on the socket Vendetta is configured for"),
+        "{answer}"
+    );
 }

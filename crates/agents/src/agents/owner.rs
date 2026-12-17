@@ -35,6 +35,9 @@ pub enum Refusal {
     /// The configured tmux server draws its terminal, and its plugin lists
     /// no pane it matches.
     UnlistedPane,
+    /// A tmux server draws its terminal, and none listens on the configured
+    /// tmux socket, as when its file was removed while the server runs on.
+    NoTmuxListening,
     /// Over ssh from this host, from an `ssh` process not found.
     LocalSsh,
     /// An in-process control: the worker acting for itself.
@@ -83,6 +86,10 @@ impl fmt::Display for Refusal {
             Self::HostNotAnswering => write!(
                 f,
                 "its terminal is a tmux pane, and Vendetta's terminal plugin for that tmux server is not answering, so whether a client of yours shows it cannot be told; try again shortly, or use {ELSEWHERE}"
+            ),
+            Self::NoTmuxListening => write!(
+                f,
+                "its terminal is a tmux pane, and no tmux server listens on the socket Vendetta is configured for, as when that socket's file was removed while its server runs on, so whether a client of yours shows the pane cannot be told; restart that tmux server, or use {ELSEWHERE}"
             ),
             Self::UnlistedPane => write!(
                 f,
@@ -151,15 +158,20 @@ fn unlisted_tmux_pane(
     if !crate::agents::terminal::expected(vendetta_terminal::TMUX) {
         return None;
     }
-    let configured = match listener(terminals.socket()) {
-        Ok(Some(server)) => holders.contains(&server),
-        Ok(None) => false,
-        // Where its listener cannot be told, any tmux server is taken for it.
-        Err(_) => holders.iter().any(|holder| {
+    let held_by_tmux = || {
+        holders.iter().any(|holder| {
             processes
                 .get(holder)
                 .is_some_and(|(_, name)| name.starts_with("tmux"))
-        }),
+        })
+    };
+    let configured = match listener(terminals.socket()) {
+        Ok(Some(server)) => holders.contains(&server),
+        // Nothing listens on the configured socket: its server may run on with
+        // the file removed, which its plugin cannot reach either.
+        Ok(None) => return held_by_tmux().then_some(Refusal::NoTmuxListening),
+        // Where its listener cannot be told, any tmux server is taken for it.
+        Err(_) => held_by_tmux(),
     };
     if !configured {
         return None;
@@ -177,7 +189,7 @@ fn unlisted_tmux_pane(
 
 /// The process listening on `socket`, as the kernel recorded it when it
 /// listened, whatever path or namespace it bound in; none when nothing
-/// listens there.
+/// listens there, or the file is gone.
 fn listener(socket: &Path) -> std::io::Result<Option<u32>> {
     let deadline = std::time::Instant::now() + LISTENER_BY;
     match vendetta_protocol::bounded::connect(socket, deadline) {
