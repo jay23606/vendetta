@@ -3685,6 +3685,19 @@ mod tests {
             }
         }
 
+        /// Group turns in the loop's saved state: a turn leaves it when the loop retires it.
+        fn persisted_turns(&self) -> usize {
+            std::fs::read(self._tmp.path().join("state/state.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .map(|state| {
+                    state["active_turns"]
+                        .as_object()
+                        .map_or(0, |turns| turns.len())
+                })
+                .unwrap_or(usize::MAX)
+        }
+
         fn emit_event(&self, seq: u64, event: Event) {
             let writer = self.ctrl_state.lock().feed_writer.clone();
             if let Some(writer) = writer {
@@ -4476,8 +4489,13 @@ mod tests {
         {
             thread::sleep(Duration::from_millis(15));
         }
-        // sleep-ok: wait past finishing_turn_grace (80ms) so the empty turn retires before the owner reply.
-        thread::sleep(Duration::from_millis(120));
+        // The owner reply comes once the loop has retired the empty turn: until then, a message
+        // is a late reply to the group, however long ago the agent went idle.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.persisted_turns() != 0 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(harness.persisted_turns(), 0, "empty group turn must retire");
 
         // Next, owner sends a private prompt and agent replies; it must NOT leak to the group,
         // and a follow-up group prompt must NOT be blocked as busy.
