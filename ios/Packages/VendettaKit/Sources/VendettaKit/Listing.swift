@@ -50,7 +50,9 @@ public struct Listing: Equatable, Sendable {
         topics = state.topics.mapValues(Self.listed)
         groups = state.groups
         activity = state.topics.mapValues(state.activity)
-        unreadExited = Set(state.unreadCounts().keys.filter { state.topics[$0]?.state == .exited })
+        // Asked of the exited chats alone: a listing is made for every topic event. A muted one
+        // stays hidden whatever it holds (the kit's `list_view`), so it is not asked about.
+        unreadExited = Set(state.topics.values.filter { $0.state == .exited && !$0.muted && state.unread($0.id) > 0 }.map(\.id))
         personalHub = state.personalHub
         transcription = state.transcription
         admin = state.admin
