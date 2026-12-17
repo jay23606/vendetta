@@ -2314,7 +2314,15 @@ export class AppStore {
 
   /** Whether Mark as Read for these would mark anything. */
   hasUnread(targets: { chats?: string[]; projects?: string[] }): boolean {
-    return chat.markable(this.state, chat.readCovers(this.state, targets.chats, targets.projects)).length > 0;
+    const key = `${targets.chats?.join("\n") ?? ""}\t${targets.projects?.join("\n") ?? ""}`;
+    let known = unreadFor.get(this.state);
+    if (!known) unreadFor.set(this.state, (known = new Map()));
+    let has = known.get(key);
+    if (has === undefined) {
+      has = chat.markable(this.state, chat.readCovers(this.state, targets.chats, targets.projects)).length > 0;
+      known.set(key, has);
+    }
+    return has;
   }
 
   /**
@@ -2328,7 +2336,9 @@ export class AppStore {
 
   /** How many chats have anything unread: what Mark all as read would mark. */
   unreadChats(): number {
-    return chat.markable(this.state).length;
+    let count = unreadChatsOf.get(this.state);
+    if (count === undefined) unreadChatsOf.set(this.state, (count = chat.markable(this.state).length));
+    return count;
   }
 
   /** Mark all as read: every chat with anything unread, teams and shared chats included, in one `read`. */
@@ -2911,6 +2921,10 @@ for (const slice of [AgentsSlice, PagesSlice, SchedulesSlice, SharingSlice, UiSl
     if (name !== "constructor") Object.defineProperty(AppStore.prototype, name, Object.getOwnPropertyDescriptor(slice.prototype, name)!);
   }
 }
+
+/** What Mark as Read would mark, by state: menus and buttons ask on every render. */
+const unreadFor = new WeakMap<chat.ChatState, Map<string, boolean>>();
+const unreadChatsOf = new WeakMap<chat.ChatState, number>();
 
 export const store = new AppStore();
 
