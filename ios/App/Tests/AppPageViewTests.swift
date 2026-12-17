@@ -135,16 +135,19 @@ extension AppModelTests {
     }
 
     @MainActor
-    func testAPreviewsPictureIsKeptByItsBlobLightAndDarkApart() {
+    func testAPreviewsPictureIsKeptByItsBlobShapeLightAndDarkApart() {
         let pictures = PreviewPictures()
         let image = UIImage()
-        XCTAssertNil(pictures.image(page: "preview-vendetta-table", dark: false))
-        pictures.took(image, page: "preview-vendetta-table", blob: "b1", dark: false, complete: true)
-        XCTAssertTrue(pictures.image(page: "preview-vendetta-table", dark: false) === image)
-        XCTAssertNil(pictures.image(page: "preview-vendetta-table", dark: true), "dark is drawn on its own")
-        XCTAssertTrue(pictures.image(blob: "b1", dark: false) === image)
+        let card = 4.0 / 3.0, phone = 390.0 / 844.0
+        XCTAssertNil(pictures.image(page: "preview-vendetta-table", aspect: card, dark: false))
+        pictures.took(image, page: "preview-vendetta-table", blob: "b1", aspect: card, dark: false, complete: true)
+        XCTAssertTrue(pictures.image(page: "preview-vendetta-table", aspect: card, dark: false) === image)
+        XCTAssertNil(pictures.image(page: "preview-vendetta-table", aspect: card, dark: true), "dark is drawn on its own")
+        // A picture is cut to its box: a box of another shape draws its own.
+        XCTAssertNil(pictures.image(page: "preview-vendetta-table", aspect: phone, dark: false), "another shape is drawn on its own")
+        XCTAssertTrue(pictures.image(blob: "b1", aspect: card, dark: false) === image)
         // The page published again: its new blob has no picture yet.
-        XCTAssertNil(pictures.image(blob: "b2", dark: false))
+        XCTAssertNil(pictures.image(blob: "b2", aspect: card, dark: false))
     }
 
     /// A picture taken before its page had the state it asked for (a slow phone, the cut-off)
@@ -156,16 +159,16 @@ extension AppModelTests {
         let page = "preview-vendetta-checklist"
         for n in 1...PreviewPictures.tries {
             XCTAssertFalse(pictures.givenUp(page: page, dark: false), "try \(n) still draws")
-            pictures.took(image, page: page, blob: "b1", dark: false, complete: false)
-            XCTAssertNil(pictures.image(page: page, dark: false), "a blank picture is not kept")
-            XCTAssertNil(pictures.image(blob: "b1", dark: false))
+            pictures.took(image, page: page, blob: "b1", aspect: 1, dark: false, complete: false)
+            XCTAssertNil(pictures.image(page: page, aspect: 1, dark: false), "a blank picture is not kept")
+            XCTAssertNil(pictures.image(blob: "b1", aspect: 1, dark: false))
         }
         XCTAssertTrue(pictures.givenUp(page: page, dark: false), "then the icon")
         XCTAssertFalse(pictures.givenUp(page: page, dark: true), "dark draws on its own")
         XCTAssertFalse(pictures.givenUp(page: "preview-vendetta-board", dark: false))
         // A whole picture after all: kept, and the blank tries forgotten.
-        pictures.took(image, page: page, blob: "b1", dark: false, complete: true)
-        XCTAssertTrue(pictures.image(page: page, dark: false) === image)
+        pictures.took(image, page: page, blob: "b1", aspect: 1, dark: false, complete: true)
+        XCTAssertTrue(pictures.image(page: page, aspect: 1, dark: false) === image)
         XCTAssertFalse(pictures.givenUp(page: page, dark: false))
     }
 
