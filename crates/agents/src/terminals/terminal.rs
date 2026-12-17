@@ -122,12 +122,9 @@ pub trait Terminal: Send + Sync {
     /// A pane's visible screen with its text attributes.
     fn screen(&self, pane: &Pane) -> Result<Screen>;
 
-    /// An opaque record of the clients currently showing the pane and their
-    /// last input; empty when none does.
-    fn pane_viewers(&self, pane: &Pane) -> Result<String>;
-
-    /// An opaque revision that changes whenever someone types into the pane.
-    fn input_revision(&self, server: &str, pane: &str) -> Result<String>;
+    /// An opaque record that changes whenever someone types into pane `id`
+    /// of `server` or the clients showing `pane`, or their last input, change.
+    fn input_activity(&self, server: &str, id: &str, pane: &Pane) -> Result<String>;
 
     /// An opaque fingerprint of every pane's input revision.
     fn input_revisions(&self) -> String;
@@ -258,12 +255,8 @@ impl Terminal for Terminals {
         self.0.screen(pane)
     }
 
-    fn pane_viewers(&self, pane: &Pane) -> Result<String> {
-        self.0.pane_viewers(pane)
-    }
-
-    fn input_revision(&self, server: &str, pane: &str) -> Result<String> {
-        self.0.input_revision(server, pane)
+    fn input_activity(&self, server: &str, id: &str, pane: &Pane) -> Result<String> {
+        self.0.input_activity(server, id, pane)
     }
 
     fn input_revisions(&self) -> String {

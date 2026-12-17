@@ -310,7 +310,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
         })
         .flatten();
     if let Some((identities, mut values)) = cached {
-        control.unplaced.clear();
+        control.unplaced = Default::default();
         for (identity, value) in identities.into_iter().zip(&mut values) {
             let id = control.handle(identity);
             if let Some(obj) = value.as_object_mut() {
@@ -335,7 +335,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
                         "window_name":pane.window_name}));
         }
     }
-    for pane in &panes {
+    for pane in panes.iter() {
         if pane.dead {
             continue;
         }
@@ -364,7 +364,7 @@ fn list_agents(control: &mut Control, _name: &str, arguments: Value) -> Result<V
             agents.push(described);
         }
     }
-    for found in std::mem::take(&mut control.unplaced) {
+    for found in std::mem::take(&mut control.unplaced).iter() {
         let identity = Control::identity_with(None, &found.agent, pid_info.as_deref());
         if identity.start.is_empty() {
             continue;

@@ -288,8 +288,8 @@ impl Judge {
             requested: crate::agents::lifecycle::list(&crate::agents::lifecycle::directory())
                 .map(|requests| {
                     requests
-                        .into_iter()
-                        .map(|request| request.conversation_key)
+                        .iter()
+                        .map(|request| request.conversation_key.clone())
                         .collect()
                 })
                 .map_err(|error| format!("Deletion requests: {error:#}")),

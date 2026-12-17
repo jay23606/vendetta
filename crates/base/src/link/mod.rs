@@ -6,6 +6,7 @@
 //! (`proxies.rs`), windowed as `vendetta_link::pipes` carries them.
 //! One thread owns the WebSocket ([`drive`]); everything else queues lines.
 
+mod forward;
 pub mod wire;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -100,6 +101,14 @@ pub struct Link {
     /// Written whenever a line is queued, so [`drive`] sends it at once
     /// rather than at its next look up from the socket.
     wake: (UnixStream, UnixStream),
+    /// The local streams of its channels, read by one thread.
+    forwards: Arc<forward::Forwards>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.forwards.poke();
+    }
 }
 
 impl Link {
@@ -143,6 +152,7 @@ impl Link {
                     )
                 },
                 wake,
+                forwards: Arc::new(forward::Forwards::new().expect("a link's channel reader")),
             }),
             Lines { lines, queued },
         )
@@ -371,7 +381,7 @@ impl Link {
         let pipes = self.pipes.clone();
         let spawned = vendetta_instance::Builder::new()
             .name("pipe connect".into())
-            .spawn(move || match UnixStream::connect(&path) {
+            .spawn(move || match pipe_connect(&path) {
                 Ok(stream) => pipes.start(s, stream),
                 Err(error) => pipes.shut(s, Some(error.to_string()), true),
             });
@@ -390,12 +400,18 @@ impl Link {
         let pipes = self.pipes.clone();
         let spawned = vendetta_instance::Builder::new()
             .name("pipe connect".into())
-            .spawn(move || match UnixStream::connect(&path) {
-                Ok(mut stream) => match stream.write_all(&header) {
-                    Ok(()) => pipes.start(s, stream),
+            .spawn(move || {
+                let deadline = Instant::now() + pipe_wait();
+                let joined =
+                    vendetta_protocol::bounded::connect(&path, deadline).and_then(|stream| {
+                        vendetta_protocol::bounded::Within::new(&stream, deadline)
+                            .write_all(&header)?;
+                        Ok(stream)
+                    });
+                match joined {
+                    Ok(stream) => pipes.start(s, stream),
                     Err(error) => pipes.shut(s, Some(error.to_string()), true),
-                },
-                Err(error) => pipes.shut(s, Some(error.to_string()), true),
+                }
             });
         if spawned.is_err() {
             self.pipes.shut(s, Some("Could not connect".into()), true);
@@ -513,32 +529,15 @@ impl Link {
             self.channels.reuse(c);
             return Err(error);
         }
-        let link = self.clone();
-        vendetta_instance::Builder::new()
-            .name("coordinator stream".into())
-            .spawn(move || link.forward_opened(c, generation, reader))?;
-        Ok(near)
-    }
-
-    /// Copies an opened stream's frames to the peer; at its end, closes the channel.
-    fn forward_opened(&self, c: u32, generation: u64, stream: UnixStream) {
-        let mut reader = BufReader::new(stream);
-        while let Ok(Some(frame)) = vendetta_link::read_line(&mut reader) {
-            if self
-                .send_bytes(vendetta_link::frame_line(c, &frame))
-                .is_err()
-            {
-                break;
-            }
-        }
-        // Still this stream's: this end ends it. Gone, or the number another
-        // stream's since: the peer or the link ended it first.
-        let mut streams = self.streams.lock().unwrap();
-        if streams.get(&c).is_some_and(|(at, _)| *at == generation) {
-            streams.remove(&c);
-            drop(streams);
+        if let Err(error) = self
+            .forwards
+            .add(self, forward::Kind::Opened { c, generation }, reader)
+        {
+            self.streams.lock().unwrap().remove(&c);
             let _ = self.send(&Line::Close { c });
+            return Err(error.into());
         }
+        Ok(near)
     }
 
     /// One line from the peer; the link's own lines go back to the caller.
@@ -642,10 +641,11 @@ impl Link {
         stream.set_write_timeout(Some(LOCAL_WRITE))?;
         let reader = stream.try_clone()?;
         served.insert(c, stream);
-        let link = self.clone();
-        vendetta_instance::Builder::new()
-            .name("coordinator channel".into())
-            .spawn(move || link.forward(c, reader))?;
+        if let Err(error) = self.forwards.add(self, forward::Kind::Served { c }, reader) {
+            served.remove(&c);
+            self.channels.ended(c);
+            return Err(error.into());
+        }
         Ok(())
     }
 
@@ -670,31 +670,6 @@ impl Link {
         {
             let _ = stream.shutdown(std::net::Shutdown::Both);
         }
-    }
-
-    /// Copies a served channel's local frames to the peer, then says it closed.
-    fn forward(&self, c: u32, stream: UnixStream) {
-        let mut reader = BufReader::new(stream);
-        let error = loop {
-            match vendetta_link::read_line(&mut reader) {
-                Ok(Some(frame)) => {
-                    if self
-                        .send_bytes(vendetta_link::frame_line(c, &frame))
-                        .is_err()
-                    {
-                        break None;
-                    }
-                }
-                Ok(None) => break None,
-                Err(error) => break Some(format!("{error:#}")),
-            }
-        };
-        {
-            let mut served = self.served.lock().unwrap();
-            served.remove(&c);
-            self.channels.ended(c);
-        }
-        let _ = self.send(&Line::Closed { c, error });
     }
 }
 
@@ -986,6 +961,17 @@ pub fn schedules(method: &str, params: Value) -> Result<Value> {
     ask(&link, method, params, SCHEDULE_TIME)
 }
 
+/// How long joining a pipe to its local socket may take: a server whose
+/// backlog is full, or that stopped reading, holds no thread longer.
+fn pipe_wait() -> Duration {
+    vendetta_protocol::deadline("PIPE_CONNECT", Duration::from_secs(10))
+}
+
+/// Connects a pipe to its local socket by [`pipe_wait`].
+fn pipe_connect(path: &std::path::Path) -> std::io::Result<UnixStream> {
+    vendetta_protocol::bounded::connect(path, Instant::now() + pipe_wait())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1016,6 +1002,63 @@ mod tests {
                 let _ = events.send(event);
             }),
         )
+    }
+
+    /// This process's threads named `name`.
+    fn threads_named(name: &str) -> usize {
+        std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
+            .filter(|comm| comm.trim_end() == name)
+            .count()
+    }
+
+    #[test]
+    fn one_thread_per_link_reads_every_channel_and_ends_with_them() {
+        let (to_worker, _worker_events) = mpsc::sync_channel(8);
+        let (to_coordinator, _coordinator_events) = mpsc::sync_channel(8);
+        let (worker, worker_out) = end(Side::Dialer, "worker", to_worker);
+        let (coordinator, coordinator_out) = end(Side::Listener, "coordinator", to_coordinator);
+        pump(worker_out, coordinator.clone());
+        pump(coordinator_out, worker.clone());
+        let mut streams = Vec::new();
+        for _ in 0..20 {
+            let stream = coordinator.open_stream().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            streams.push((BufReader::new(stream.try_clone().unwrap()), stream));
+        }
+        // Each asks in turn, and again, answered on its own channel.
+        for round in 0..2 {
+            for (index, (reader, writer)) in streams.iter_mut().enumerate() {
+                let id = (round * 100 + index) as u64;
+                let frame = Frame::Request {
+                    id,
+                    method: "hello".into(),
+                    params: json!({}),
+                };
+                vendetta_protocol::write_frame(writer, &frame).unwrap();
+                let Some(Frame::Response { id: answered, .. }) =
+                    vendetta_protocol::read_frame(reader).unwrap()
+                else {
+                    panic!("no response");
+                };
+                assert_eq!(answered, id);
+            }
+        }
+        // The worker's end serves 20 channels, the coordinator's has 20 streams: one reader each.
+        assert_eq!(threads_named("link channels"), 2);
+        drop(streams);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while threads_named("link channels") > 0 {
+            assert!(
+                Instant::now() < deadline,
+                "the readers outlived their channels"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(coordinator.streams.lock().unwrap().is_empty());
     }
 
     #[test]

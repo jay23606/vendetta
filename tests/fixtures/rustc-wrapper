@@ -2,12 +2,26 @@
 # tests/fixtures/rustc-wrapper RUSTC ARGS...: the RUSTC_WRAPPER tests/slot gives cargo.
 #
 # Our crates (incremental: cargo runs them in the checkout) go to tests/fixtures/crate_cache.py,
-# which compiles them with the checkout at one fixed path and shares their type checks between
-# checkouts. Everything else goes to VENDETTA_SCCACHE (the shared sccache server) as it is.
+# which compiles them with the checkout at one fixed path and shares their compiles between
+# checkouts. Everything else goes to VENDETTA_SCCACHE (the shared sccache server).
+#
+# A dependency with a build script (OUT_DIR set) whose output folder is in a checkout of this
+# repository compiles with that checkout's path read as the fixed path (--remap-path-prefix): a
+# file it includes from OUT_DIR names the checkout, which would give the crate another crate hash,
+# and its dependents other bytes, in every checkout, and crate_cache.py, which keys a compile by
+# the crates it links, would share nothing above it. The dep-info keeps the real paths.
 for arg in "$@"; do
   case $arg in
     incremental=*|-Cincremental=*) exec python3 -I "$(dirname "$0")/crate_cache.py" "$@" ;;
   esac
 done
+fixed=${VENDETTA_FIXED_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/vendetta/checkout}
+case ${OUT_DIR:-} in
+  */target/*)
+    root=${OUT_DIR%%/target/*}
+    if [ "$fixed" != 0 ] && [ -x "$root/tests/fixtures/rustc-wrapper" ]; then
+      set -- "$@" "--remap-path-prefix=$root=$fixed"
+    fi ;;
+esac
 [ -n "${VENDETTA_SCCACHE:-}" ] && exec "$VENDETTA_SCCACHE" "$@"
 exec "$@"

@@ -117,6 +117,25 @@ impl Supervision {
         }
     }
 
+    /// [`Self::harness_plugin`] of process `pid` started at `start`.
+    pub fn harness_plugin_as(&self, pid: u32, start: &str) -> Option<(String, String)> {
+        let (name, manifest) = self.supervised_as(pid, start)?;
+        manifest.harness.then(|| (name, start.to_owned()))
+    }
+
+    /// [`Self::supervised`] of process `pid` started at `start`, as read
+    /// when it connected.
+    pub fn supervised_as(&self, pid: u32, start: &str) -> Option<Supervised> {
+        if start.is_empty() {
+            return None;
+        }
+        self.trusted
+            .lock()
+            .unwrap()
+            .get(&(pid, start.to_owned()))
+            .cloned()
+    }
+
     /// A live supervised peer that serves a harness: its name and start time.
     pub fn harness_plugin(&self, pid: u32) -> Option<(String, String)> {
         let start = vendetta_protocol::process::process_start(pid);

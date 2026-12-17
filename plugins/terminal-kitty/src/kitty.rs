@@ -417,8 +417,8 @@ impl Backend for Kitty {
         })
     }
 
-    fn pane_viewers(&self, pane: &TerminalRef) -> Result<String> {
-        let (instance, window) = self.window_of(pane)?;
+    fn input_activity(&self, _server: &str, pane: &str, shown: &TerminalRef) -> Result<String> {
+        let (instance, window) = self.window_of(shown)?;
         // Kitty reports no typing; focus is the most it can say someone is there.
         let viewed = self.listing(&instance)?.iter().any(|os| {
             os.is_focused
@@ -430,19 +430,18 @@ impl Backend for Kitty {
                             .any(|found| found.id == window && found.is_focused)
                 })
         });
-        Ok(if viewed {
-            format!("focused {window}")
-        } else {
-            String::new()
-        })
-    }
-
-    fn input_revision(&self, _server: &str, pane: &str) -> Result<String> {
-        let revisions = self
+        let revision = self
             .revisions
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        Ok(revisions.get(pane).map(u64::to_string).unwrap_or_default())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(pane)
+            .map(u64::to_string)
+            .unwrap_or_default();
+        Ok(if viewed {
+            format!("{revision};focused {window}")
+        } else {
+            format!("{revision};")
+        })
     }
 
     fn input_revisions(&self) -> String {

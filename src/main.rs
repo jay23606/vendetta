@@ -447,10 +447,17 @@ fn configure(path: Option<PathBuf>) -> Result<vendetta_base::config::Config> {
 }
 
 fn main() -> Result<()> {
-    vendetta_protocol::few_arenas();
+    let (config_path, words) = command_words(std::env::args().skip(1));
+    // The worker serves control calls on many threads at once: more arenas.
+    let worker =
+        words.first().is_some_and(|w| w == "notify") && words.get(1).is_some_and(|w| w == "run");
+    vendetta_protocol::few_arenas(if worker {
+        vendetta_protocol::WORKER_ARENAS
+    } else {
+        vendetta_protocol::ARENAS
+    });
     control::methods::install_handles();
     vendetta_projects::above::install();
-    let (config_path, words) = command_words(std::env::args().skip(1));
     // Plugin commands under their own heading; an unreadable config lists none.
     let listing = plugin_listing(words.first().map(String::as_str));
     let listed = listing.then(|| plugin_commands(config_path).ok()).flatten();

@@ -89,7 +89,7 @@ pub fn main<T: DeserializeOwned>(
     validate: fn(&T, &Master) -> Result<()>,
     start: fn(T, Master, &Serving) -> Result<Runtime>,
 ) {
-    vendetta_protocol::few_arenas();
+    vendetta_protocol::few_arenas(vendetta_protocol::ARENAS);
     let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
     let command = Cli::command()
         .name(leak(format!("vendetta-{plugin}")))
