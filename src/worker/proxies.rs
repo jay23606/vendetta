@@ -37,7 +37,6 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_base::link::wire::Folder;
-use vendetta_base::poller::{Event, Events, PollMode, Poller};
 use vendetta_base::proxies::HOST;
 use vendetta_base::proxies::{
     AGY_SOCKET, CLAUDE_PLUGIN, CLAUDE_SOCKET, CODEX_SOCKET, GIT_PLUGIN, GITCONFIG, claude, dir,
@@ -45,6 +44,7 @@ use vendetta_base::proxies::{
 };
 use vendetta_base::proxies::{FILE, coordinator_dir};
 use vendetta_coordinator::coordinator::proxies::{is_git, valid_file, valid_socket};
+use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 use vendetta_protocol::rpc::coordinator::Proxies;
 
 /// The mirrored sockets, kept so they stay across a restart while unlinked.

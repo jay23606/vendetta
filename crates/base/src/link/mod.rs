@@ -378,16 +378,7 @@ impl Link {
         if let Err(error) = accepted {
             return refuse(format!("{error:#}"));
         }
-        let pipes = self.pipes.clone();
-        let spawned = vendetta_instance::Builder::new()
-            .name("pipe connect".into())
-            .spawn(move || match pipe_connect(&path) {
-                Ok(stream) => pipes.start(s, stream),
-                Err(error) => pipes.shut(s, Some(error.to_string()), true),
-            });
-        if spawned.is_err() {
-            self.pipes.shut(s, Some("Could not connect".into()), true);
-        }
+        self.pipes.join(s, path, Vec::new());
     }
 
     /// The peer's pipe `s`, accepted at once, then joined to the local
@@ -397,25 +388,7 @@ impl Link {
         if let Err(error) = self.pipes.accept(s) {
             return self.refuse_pipe(s, &format!("{error:#}"));
         }
-        let pipes = self.pipes.clone();
-        let spawned = vendetta_instance::Builder::new()
-            .name("pipe connect".into())
-            .spawn(move || {
-                let deadline = Instant::now() + pipe_wait();
-                let joined =
-                    vendetta_protocol::bounded::connect(&path, deadline).and_then(|stream| {
-                        vendetta_protocol::bounded::Within::new(&stream, deadline)
-                            .write_all(&header)?;
-                        Ok(stream)
-                    });
-                match joined {
-                    Ok(stream) => pipes.start(s, stream),
-                    Err(error) => pipes.shut(s, Some(error.to_string()), true),
-                }
-            });
-        if spawned.is_err() {
-            self.pipes.shut(s, Some("Could not connect".into()), true);
-        }
+        self.pipes.join(s, path, header);
     }
 
     /// The peer's pipe `s`, joined to `stream`, a local end this side made.
@@ -959,17 +932,6 @@ pub fn schedules(method: &str, params: Value) -> Result<Value> {
         )
     })?;
     ask(&link, method, params, SCHEDULE_TIME)
-}
-
-/// How long joining a pipe to its local socket may take: a server whose
-/// backlog is full, or that stopped reading, holds no thread longer.
-fn pipe_wait() -> Duration {
-    vendetta_protocol::deadline("PIPE_CONNECT", Duration::from_secs(10))
-}
-
-/// Connects a pipe to its local socket by [`pipe_wait`].
-fn pipe_connect(path: &std::path::Path) -> std::io::Result<UnixStream> {
-    vendetta_protocol::bounded::connect(path, Instant::now() + pipe_wait())
 }
 
 #[cfg(test)]

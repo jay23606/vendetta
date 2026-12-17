@@ -286,18 +286,7 @@ impl Conn {
         if let Err(error) = self.pipes.accept(s) {
             return refuse(&format!("{error:#}"));
         }
-        let pipes = self.pipes.clone();
-        let spawned = vendetta_instance::Builder::new()
-            .name("pipe connect".into())
-            .spawn(
-                move || match std::os::unix::net::UnixStream::connect(&path) {
-                    Ok(stream) => pipes.start(s, stream),
-                    Err(error) => pipes.shut(s, Some(error.to_string()), true),
-                },
-            );
-        if spawned.is_err() {
-            self.pipes.shut(s, Some("Could not connect".into()), true);
-        }
+        self.pipes.join(s, path, Vec::new());
     }
 
     fn op(&self, op: Op) -> Result<Value> {

@@ -19,7 +19,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use vendetta_base::poller::{Event as Interest, Events, PollMode, Poller};
+use vendetta_protocol::poller::{Event as Interest, Events, PollMode, Poller};
 use vendetta_protocol::{Event, Frame, bounded::Within};
 
 /// Events queued for one connection at most; past it, its reader gets one

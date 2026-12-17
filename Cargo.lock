@@ -4347,7 +4347,6 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "libc",
- "polling",
  "regex",
  "rustix",
  "schemars",
@@ -4846,10 +4845,12 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "libc",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
  "vendetta-instance",
+ "vendetta-protocol",
 ]
 
 [[package]]
@@ -5008,6 +5009,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "libc",
+ "polling",
  "rustix",
  "schemars",
  "serde",

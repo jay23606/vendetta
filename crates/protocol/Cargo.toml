@@ -12,6 +12,7 @@ test-hooks = []
 [dependencies]
 anyhow.workspace = true
 libc.workspace = true
+polling.workspace = true
 rustix.workspace = true
 vendetta-credentials = { path = "../credentials" }
 vendetta-instance = { path = "../instance" }
