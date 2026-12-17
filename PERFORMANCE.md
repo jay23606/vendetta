@@ -159,6 +159,22 @@ subscribed connections idle:
   CPU with 5 agents running (5.5–6.9 → 6.0–6.4%), a state change reaching the app (41–50 →
   43–46 ms median).
 
+Link pipes, each a proxied Claude or git connection, held two threads on each end for their
+whole life and a `pipe connect` thread to join one. One `link pipes` thread per link now waits on
+every pipe's socket in an edge-triggered poller, copies each as it is ready and the window lets,
+and connects and writes the header under the same deadline; it ends with the last pipe
+(`crates/link/src/pipes.rs`). Interleaved, main → after:
+
+- `tests/coordinator_proxies.py`, three pairs: peak threads under 24 connections of 4 MiB at once,
+  worker 153–154 → 106–107, coordinator 99–100 → 52–53; their throughput 514–538 → 550–605 MiB/s.
+  One 32 MiB request 347–459 → 413–460 MiB/s; one 4 MiB request 33–38 → 38–42 ms. CPU seconds
+  and worker anon/PSS unchanged within noise.
+- `crates/link/tests/pipe_bench.rs` (release, both ends in one process), three pairs: 128 pipes
+  open, 512 → 2 threads; echoing all at once 739–783 → 661–728 MiB/s at 4.6–5.1 → 2.8–3.0 CPU
+  s/GiB and 202–214 → 125–132 MB anon; one pipe 999–1087 → 944–1050 MiB/s; 64-byte round
+  trip p50 47–65 → 48–51 µs. All pipes' encoding now runs on one thread per end, so the
+  128-pipe aggregate is that thread's; a real link's one WebSocket thread is slower still.
+
 Pool threads serve any connection, so a connection's memory spread over every arena and, at eight
 arenas, the threads waited on each other's malloc lock: `--probe 6` made 1.7–5.4 M futex calls a
 run against base's 0.27–0.42 M, nearly all in a burst when the agents started, and `list_history`
