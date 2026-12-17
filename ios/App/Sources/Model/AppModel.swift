@@ -1005,6 +1005,7 @@ final class AppModel {
     func refreshMenus(_ ids: some Sequence<String>) {
         var all = Set(ids)
         for id in Array(all) { all.formUnion(feeds[id]?.topic?.managers ?? []) }
+        var changed: [(ChatFeed, RowMenu.Facts)] = []
         for id in all {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             let facts = RowMenu.Facts(
@@ -1017,8 +1018,16 @@ final class AppModel {
                 pending: (interrupting.contains(id) ? [.interrupt] : []) + (restarting.contains(id) ? [.restart] : []))
             guard menuFacts[id] != facts else { continue }
             menuFacts[id] = facts
-            feed.show(RowMenu(facts))
-            tickStop(id, since: topic.stoppingMs)
+            changed.append((feed, facts))
+        }
+        guard !changed.isEmpty else { return }
+        // One crossing for every chat whose facts changed.
+        let menus = Dictionary(
+            chat.rowMenus(changed.map { $0.1.ask }).map { ($0.topic, $0) }, uniquingKeysWith: { first, _ in first })
+        for (feed, facts) in changed {
+            guard let id = feed.id, let kit = menus[id] else { continue }
+            feed.show(RowMenu(kit))
+            tickStop(id, since: facts.topic.stoppingMs)
         }
     }
 
@@ -3207,26 +3216,29 @@ struct RowMenu: Equatable {
         /// Its managers' titles, by ID.
         var names: [String: String]
         var pending: [ChatAction]
+
+        var ask: KitRowMenuAsk {
+            KitRowMenuAsk(
+                topic: topic.id, unread: unread, marked: marked, away: away, pinned: pinned, voice: voice, voiceMode: voiceMode,
+                names: names, pending: pending.map(\.rawValue))
+        }
     }
 
     /// Leading, then trailing.
     var swipes: [[ChatMenuItem]] = [[], []]
     /// The row's menu in sections, by the manager it is drawn beneath; nil where none.
     var sections: [String?: [[ChatMenuItem]]] = [:]
-    /// Stop's label and whether it acts, as it reads unless the agent is stopping.
+    /// Stop's label and whether it acts, while the agent is stopping; nil reads as Stop.
     var stop: StopShown?
 
     init() {}
 
-    init(_ facts: Facts) {
-        let topic = facts.topic
-        swipes = ChatAction.items(.swipes, for: topic, unread: facts.unread, unreachable: facts.away, pinned: facts.pinned)
-        for under in [nil] + topic.managers.map(Optional.some) {
-            sections[under] = ChatAction.items(
-                for: topic, voice: facts.voice, voiceMode: facts.voiceMode, unread: facts.marked, unreachable: facts.away,
-                pinned: facts.pinned, under: under, names: facts.names, pending: facts.pending)
-        }
-        stop = StopShown(stopControl(topic))
+    /// The kit's row menu, as the row draws it.
+    init(_ kit: KitRowMenu) {
+        let swipes = ChatMenuItem.sections(kit.swipes)
+        self.swipes = swipes.count == 2 ? swipes : [[], []]
+        for menu in kit.menus { sections[menu.under] = ChatMenuItem.sections(menu.sections) }
+        stop = kit.stop.map(StopShown.init)
     }
 
     /// The menu of the row drawn beneath `under`.

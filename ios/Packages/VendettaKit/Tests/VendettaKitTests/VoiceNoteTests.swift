@@ -110,7 +110,7 @@ final class VoiceFeatureTests: XCTestCase {
 final class VoiceMenuTests: XCTestCase {
     /// Where Vendetta transcribes nothing, no menu offers a voice note.
     func testMenusOfferNoVoiceNoteWithoutTranscription() {
-        let chat = Topic(id: "t", title: "Fix", state: .running)
+        let chat = engineTopic("t", "Fix", "running")
         XCTAssertTrue(ChatAction.menu(for: chat, interrupt: false).joined().contains(.voiceNote))
         XCTAssertFalse(ChatAction.menu(for: chat, interrupt: false, voice: false).joined().contains(.voiceNote))
         XCTAssertEqual(ChatAction.menu(for: chat, interrupt: true, open: true, voice: false).first, [.open])

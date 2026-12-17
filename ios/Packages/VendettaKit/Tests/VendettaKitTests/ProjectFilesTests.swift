@@ -180,8 +180,8 @@ final class ProjectFilesTests: XCTestCase {
     /// A declared agent is never renamed or moved between teams here; its stop
     /// is Pause, and Start shows while it is paused or failed.
     func testDeclaredAgentsMenusOfferOnlyWhatTheWorkerTakes() {
-        var topic = Topic(id: "a", title: "API", state: .idle, manager: true, managers: ["lead"])
-        topic.declared = WireDeclared(folder: "/src/shop", id: "api", paused: false, idle_stopped: false, failed: nil)
+        let declared: JSON = ["folder": "/src/shop", "id": "api", "paused": false, "idle_stopped": false]
+        var topic = engineTopic("a", "API", "idle", ["manager": true, "managers": ["lead"], "declared": declared])
         var actions = ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }
         XCTAssertFalse(actions.contains(.rename))
         XCTAssertFalse(actions.contains(.removeFromManager))
@@ -191,14 +191,16 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertTrue(actions.contains(.pause))
         XCTAssertTrue(actions.contains(.teamChoices))
         XCTAssertTrue(actions.contains(.delete))
-        topic.state = .exited
-        topic.declared = WireDeclared(folder: "/src/shop", id: "api", paused: false, idle_stopped: false, failed: "start_uncertain")
+        topic = engineTopic(
+            "a", "API", "exited",
+            ["manager": true, "managers": ["lead"],
+             "declared": ["folder": "/src/shop", "id": "api", "paused": false, "idle_stopped": false, "failed": "start_uncertain"]])
         actions = ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }
         XCTAssertTrue(actions.contains(.start))
         XCTAssertFalse(actions.contains(.pause))
         XCTAssertEqual(topic.declared?.stateLabel, "Failed · start uncertain")
         XCTAssertEqual(StopWording(topic).verb, "Pause")
-        topic.declared = nil
+        topic = engineTopic("a", "API", "exited", ["manager": true, "managers": ["lead"]])
         XCTAssertEqual(StopWording(topic).button, "Stop Agent")
         XCTAssertTrue(ChatAction.menu(for: topic, interrupt: false).flatMap { $0 }.contains(.rename))
     }

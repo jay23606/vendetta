@@ -327,6 +327,9 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     public var fleetKey: String?
     /// Its harness provider ID (`claude`, `codex`, `omp`, …).
     public var provider: String?
+    /// What its menus read of it, as the kit reads the engine's chat
+    /// (`chat_menu::Chat::of`); nothing for a chat the engine does not hold.
+    public internal(set) var menu: KitMenuChat = .unknown
 
     enum CodingKeys: String, CodingKey {
         case id, title, state, group, master, manager, managers, read, createdMs, picture, pins, muted, kept, ephemeral, deletesMs

@@ -335,9 +335,15 @@ final class ChatStateTests: XCTestCase {
     /// it, as Stop Managing would, only takes it out, so that waits until it
     /// heads no team. Nobody manages a manager above it.
     func testASubManagersMenuAndCycles() {
-        var state = team()
-        state.topics["t2"]?.manager = true
-        state.topics["lead"]?.managers = ["t2"]
+        var state = ChatState()
+        _ = state.apply(
+            snapshot(
+                topics: [
+                    topic("lead", "lead", "idle", group: "g1", manager: true, managers: ["t2"]),
+                    topic("t1", "tests", "running", group: "g1", managers: ["lead"]),
+                    topic("t2", "docs", "approval", group: "g1", manager: true),
+                    topic("tm", "Master", "idle", group: "g9", master: true),
+                ], messages: [], list: Self.teamList))
         let actions = ChatAction.menu(for: state.topics["lead"]!, interrupt: false).flatMap { $0 }
         XCTAssertTrue(actions.contains(.removeFromManager))
         XCTAssertTrue(actions.contains(.teamChoices))

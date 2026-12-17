@@ -16,7 +16,7 @@ final class SharingTests: XCTestCase {
         return .object(topic)
     }
 
-    func chat(_ fields: [String: JSON] = [:]) -> Topic { Topic(wire: try! topic(fields).decode(WireTopic.self)) }
+    func chat(_ fields: [String: JSON] = [:]) -> Topic { engineTopic(topic(fields)) }
 
     func shared(_ state: String = "linked") -> JSON { ["by": "Georgi", "state": .string(state)] }
 

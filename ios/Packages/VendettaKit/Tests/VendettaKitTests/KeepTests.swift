@@ -26,7 +26,7 @@ final class KeepTests: XCTestCase {
         return try! JSON.object(entry).decode(WireHistoryEntry.self)
     }
 
-    func chat(_ fields: [String: JSON] = [:]) -> Topic { Topic(wire: try! topic(fields).decode(WireTopic.self)) }
+    func chat(_ fields: [String: JSON] = [:]) -> Topic { engineTopic(topic(fields)) }
 
     func testAChatCarriesItsKeepAndWhenAStoppedOneIsDeleted() throws {
         let going = chat(["deletes_ms": .number(Double(nowMs + 50 * hour))])
@@ -169,7 +169,7 @@ final class KeepTests: XCTestCase {
         let kept = ChatAction.menu(for: chat(["kept": true, "ephemeral": false]), interrupt: false).joined()
         XCTAssertTrue(kept.contains(.unkeep))
         XCTAssertFalse(kept.contains(.keep))
-        let master = Topic(id: "m", title: "Master", state: .idle, master: true)
+        let master = engineTopic("m", "Master", "idle", ["master": true])
         let actions = ChatAction.menu(for: master, interrupt: true).joined()
         XCTAssertFalse(actions.contains(.keep) || actions.contains(.unkeep))
         // Right after Mute, as on the web.

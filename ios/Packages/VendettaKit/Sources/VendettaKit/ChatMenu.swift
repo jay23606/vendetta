@@ -49,6 +49,14 @@ public enum ChatAction: String, CaseIterable, Sendable {
     case plugins
 }
 
+extension KitMenuChat {
+    /// A chat the engine does not hold, or the root chat: nothing known of it.
+    public static let unknown = KitMenuChat(
+        master: false, manager: false, managers: [], muted: false, kept: false, ephemeral: false, declared: false,
+        startable: false, starting: false, retry: false, running: false, exited: false, shared: nil, stopping: false,
+        update: false)
+}
+
 /// One item of a chat's menu, as the kit words it.
 public struct ChatMenuItem: Hashable, Sendable {
     public let action: ChatAction
@@ -60,6 +68,21 @@ public struct ChatMenuItem: Hashable, Sendable {
     public let badge: String?
     /// A toggle's state: Show In-Between Responses.
     public let checked: Bool?
+}
+
+extension ChatMenuItem {
+    /// The kit's sections, as the actions this app knows.
+    public static func sections(_ kit: [[KitMenuItem]]) -> [[ChatMenuItem]] {
+        kit.map { section in
+            section.compactMap { item in
+                ChatAction(rawValue: item.action).map {
+                    ChatMenuItem(
+                        action: $0, title: item.title, destructive: item.destructive, enabled: item.enabled, badge: item.badge,
+                        checked: item.checked)
+                }
+            }
+        }
+    }
 }
 
 /// Which of a chat's menus the kit lists.
@@ -109,18 +132,7 @@ extension ChatAction {
         voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
         names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
     ) -> [[ChatMenuItem]] {
-        let chat = topic.map { topic in KitMenuChat(
-            master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
-            kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,
-            startable: topic.declared?.startable == true, starting: topic.starting,
-            retry: topic.start?.phase == .failed && topic.start?.retry == true,
-            running: topic.state == .running, exited: topic.state == .exited,
-            shared: topic.shared.map { $0.state == .linked }, stopping: topic.stoppingMs != nil,
-            update: topic.staleBuild != nil)
-        } ?? KitMenuChat(
-            master: false, manager: false, managers: [], muted: false, kept: false, ephemeral: false, declared: false,
-            startable: false, starting: false, retry: false, running: false, exited: false, shared: nil, stopping: false,
-            update: false)
+        let chat = topic?.menu ?? .unknown
         let context = KitMenuContext(
             window: open, interrupt: interrupt, voice: voice, voiceMode: voiceMode, unread: unread,
             unreachable: unreachable, pinned: pinned, under: under, pending: pending.map(\.rawValue), root: topic == nil,
@@ -129,15 +141,7 @@ extension ChatAction {
         menusLock.lock()
         defer { menusLock.unlock() }
         if let menu = menus[key] { return menu }
-        let menu = chatMenu(kind: kind.kit, chat: chat, context: context, names: names).map { section in
-            section.compactMap { item in
-                ChatAction(rawValue: item.action).map {
-                    ChatMenuItem(
-                        action: $0, title: item.title, destructive: item.destructive, enabled: item.enabled, badge: item.badge,
-                        checked: item.checked)
-                }
-            }
-        }
+        let menu = ChatMenuItem.sections(chatMenu(kind: kind.kit, chat: chat, context: context, names: names))
         // Chats and their states come and go: start over well before it grows.
         if menus.count > 2_000 { menus.removeAll() }
         menus[key] = menu
@@ -153,5 +157,13 @@ extension ChatAction {
             for: topic, interrupt: interrupt, open: open, voice: voice, voiceMode: voiceMode, unread: unread,
             unreachable: unreachable, pinned: pinned
         ).map { $0.map(\.action) }
+    }
+}
+
+extension ChatState {
+    /// Rows' menus, swipes, and Stop while stopping, for every asked chat the
+    /// engine holds, in one crossing (`ChatEngine.row_menus`).
+    public func rowMenus(_ asks: [KitRowMenuAsk], now: Date = Date()) -> [KitRowMenu] {
+        asks.isEmpty ? [] : engine.engine.rowMenus(asks: asks, nowMs: Int64(now.timeIntervalSince1970 * 1000))
     }
 }

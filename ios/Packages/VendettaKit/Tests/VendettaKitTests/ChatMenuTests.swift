@@ -3,9 +3,27 @@ import XCTest
 @testable import VendettaKit
 
 // What a menu holds is the kit's (fixtures/kit/chat_menu.json); these check the Swift side reads it.
+
+/// A chat as the engine holds it, from its wire JSON: its menus read it as the
+/// kit does (`KitTopic.menu`), never as Swift would.
+func engineTopic(_ topic: JSON) -> Topic {
+    var state = ChatState()
+    _ = state.apply([
+        "type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": [:], "groups": [], "topics": [topic],
+        "messages": [], "root_read": "0", "queues": [],
+    ])
+    return state.topics[topic["id"].string ?? ""]!
+}
+
+/// The same, from a few of its wire fields.
+func engineTopic(_ id: String, _ title: String, _ state: String, _ fields: [String: JSON] = [:]) -> Topic {
+    guard case .object(var object) = topic(id, title, state) else { fatalError() }
+    for (key, value) in fields { object[key] = value }
+    return engineTopic(.object(object))
+}
 final class ChatMenuTests: XCTestCase {
     func testTheKitsMenuReadsAsActionsWithTheirTitlesAndStates() {
-        let running = Topic(id: "t", title: "Fix", state: .running)
+        let running = engineTopic("t", "Fix", "running")
         XCTAssertEqual(
             ChatAction.menu(for: running, interrupt: true, open: true),
             [[.open, .voiceNote], [.interrupt],
@@ -20,7 +38,7 @@ final class ChatMenuTests: XCTestCase {
     }
 
     func testTheKitsSwipesAndBarMenuRead() {
-        let idle = Topic(id: "t", title: "Fix", state: .idle)
+        let idle = engineTopic("t", "Fix", "idle")
         let sides = ChatAction.items(.swipes, for: idle, unread: true, pinned: true)
         XCTAssertEqual(sides.map { $0.map(\.action) }, [[.read], [.delete, .stop, .unpin, .voiceNote]])
         XCTAssertEqual(sides[1].map(\.title), ["Delete", "Stop", "Unpin", "Voice Note"])
