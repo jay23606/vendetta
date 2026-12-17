@@ -218,23 +218,24 @@ The coordinator runs on a Raspberry Pi, so a thread per linked worker, client, c
 (`coordinator worker`, `coordinator client`, `coordinator fleet`, `coordinator call`) is what
 it spent most memory on as a fleet grew. It now uses the worker's park and conduit
 (`crates/base/src/{park,conduit}.rs`): clients wait in `coord-poll-cli`, the channels workers
-open in `coord-poll-fleet` (`base::link::Calls`), links in `coord-poll-link`; calls run on
-`coord-call`, capped at 64, links on `coord-link`, so a call waiting on a worker never holds up
-the link that brings its answer. A link's loop is `base::link::Driver`, a pass at a time: its
+open in `coord-poll-fleet` (`base::link::Calls`), links in `coord-poll-link`, each on its socket
+and its wake fd. Three pools: `coord-link` serves links and reads the channels, `coord-cli`
+clients, and `coord-call`, capped at 64, the channels' calls, so calls stuck on one worker hold
+up no other worker nor any client. A link's loop is `base::link::Driver`, a pass at a time: its
 socket never blocks, lines queued on a quiet link go out on the poller, and every link ticks on
 one 500 ms clock, so a round of ticks wakes one thread. Its own app and ntfy relays keep a thread
 each (`coord-relay`). `tests/coordinator_bench.py --workers 3 --clients 20 --idle 60 --calls 40`,
 three interleaved pairs, base → after:
 
-- Threads 30 → 12 (21 clients and 3 links held one each); 16 `list_workers` at once grow
-  `coord-call` to 16 for 10 s.
-- `list_workers` (a fan-out to 3 workers) median 24.0–26.0 → 12.9–13.0 ms; a worker's `live`
-  read through the coordinator 31.9–32.0 → 19.1–19.9 ms: a link no longer waits out a 5 ms read
-  timeout after each message. 16 at once 19.7–20.1 → 12.1–17.0 ms.
-- Idle CPU 0.07–0.08 → 0.07–0.08% of a core; RssAnon 5.7–5.8 → 5.7–5.9 MB.
-- CPU under the calls 0.25–0.31 → 0.31–0.37 s (~150 µs a fan-out call on this PC): a link's
-  event wakes the poller, then a pool thread, where it woke its own thread once. Answering a
-  channel's last request on the thread that read it, and sending on the poller, did not move it.
+- Threads 30 → 13 (21 clients and 3 links held one each); 16 `list_workers` at once grow
+  `coord-cli` for 10 s.
+- `list_workers` (a fan-out to 3 workers) median 24.0–26.0 → 13.0–13.8 ms; a worker's `live`
+  read through the coordinator 31.6–33.9 → 18.9–20.0 ms: a link no longer waits out a 5 ms read
+  timeout after each message. 16 at once 19.4–21.1 → 10.7–13.9 ms.
+- Idle CPU 0.07–0.10 → 0.08–0.10% of a core; RssAnon 5.7–5.8 → 5.9 MB.
+- CPU under the calls 0.27–0.34 → 0.37–0.41 s (~200 µs a fan-out call on this PC): a link's
+  event wakes the poller, then a pool thread, and a channel's call a thread of the call pool,
+  where each woke its own thread once.
 - The worker, on the moved park and conduit, is unchanged: `tests/server_bench.py --probe 6`,
   three interleaved pairs, idle CPU 21.0–24.4 → 22.0–25.3% of a core, `list_agents` p50
   1.8–2.2 → 1.9–2.2 ms, `list_history` p50 8.6–10.6 → 9.1–10.6 ms, anon PSS within noise.
