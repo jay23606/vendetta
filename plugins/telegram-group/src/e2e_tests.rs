@@ -1197,6 +1197,7 @@ impl TestHarness {
                 Instant::now() < deadline,
                 "timed out waiting for the loop's saved state: {label}: {saved}"
             );
+            // sleep-ok: the loop's saved state is a file it writes, with no event to wait on
             thread::sleep(Duration::from_millis(5));
         }
     }
