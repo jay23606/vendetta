@@ -97,6 +97,8 @@ export class CommandLine {
   readonly words = new Transcriber();
   readonly ticker = new Ticker();
   pending?: PendingAnswer;
+  /** The newest card not set aside, by message; none while every card waits aside, back on the call. */
+  shownCard?: string;
   private readonly line = new kit.CommandLine(testMs("APPROVAL_CANCEL", CommandLine.cancelMs));
   private countdown?: ReturnType<typeof setInterval>;
   private closed = false;
@@ -116,6 +118,13 @@ export class CommandLine {
     let since = 0;
     for (const list of Object.values(this.host.state().messages)) for (const m of list) if (m.ts > since) since = m.ts;
     this.line.start(since, priorityCardsJson(this.host.state()));
+    this.refresh();
+  }
+
+  /** Back to the call: the cards now waiting step aside until a new one comes. */
+  setAside() {
+    this.line.setAside();
+    this.refresh();
   }
 
   /** After every frame: new cards are announced; an answer whose card went (answered elsewhere) is dropped. */
@@ -219,6 +228,9 @@ export class CommandLine {
     if (this.closed) return;
     const json = this.line.pending();
     const was = this.pending;
+    const shown = this.line.shownCard() ?? undefined;
+    const moved = shown !== this.shownCard;
+    this.shownCard = shown;
     if (json === undefined) {
       this.pending = undefined;
       clearInterval(this.countdown);
@@ -228,7 +240,7 @@ export class CommandLine {
       this.pending = { card: p.card, allow: p.allow, left: p.leftMs, total: p.totalMs, reading: p.reading, readId: p.readId };
       if (this.countdown === undefined) this.runCountdown();
     }
-    if (was !== this.pending) this.host.changed();
+    if (was !== this.pending || moved) this.host.changed();
   }
 
   private runCountdown() {

@@ -416,11 +416,6 @@ pub fn nudge_text(nonce: &str) -> String {
     call::nudge_text(nonce)
 }
 
-#[wasm_bindgen(js_name = isNudge)]
-pub fn is_nudge(text: &str) -> bool {
-    call::is_nudge(text)
-}
-
 /// The limit a recording takes: the server's last word, else the standard.
 #[wasm_bindgen(js_name = voiceLimit)]
 pub fn voice_limit(server: Option<f64>) -> u32 {

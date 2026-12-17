@@ -376,3 +376,8 @@ export function defaultProject(projects: readonly LaunchProject[], from?: string
   if (from !== undefined) return projects.find((p) => p.name === from);
   return projects.find((p) => p.chats) ?? projects.find((p) => !p.by) ?? projects[0];
 }
+
+/** What Delete asks of these chats, by title: "Delete Release?", and what goes and what stays. */
+export function deletionWords(titles: readonly string[]): { question: string; message: string } {
+  return JSON.parse(kit.launchDeletionWords(JSON.stringify(titles))) as { question: string; message: string };
+}

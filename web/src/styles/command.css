@@ -309,11 +309,33 @@
   max-height: 45%;
   overflow-y: auto;
 }
+.priority__top {
+  position: relative;
+}
 .priority__head {
   margin: 0;
   color: var(--q-muted);
   font-size: var(--q-meta);
   font-weight: 500;
+}
+/* Beside the count, never adding to its height. */
+.priority__aside {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  padding: 2px var(--space-2xs);
+  font-size: var(--q-meta);
+  border: 0;
+  border-radius: var(--q-inset-radius);
+  background: none;
+  color: var(--q-ink-2);
+  font-family: inherit;
+  cursor: pointer;
+}
+.priority__aside:hover {
+  background: var(--q-paper-3);
+  color: var(--q-ink);
 }
 .priority-card {
   display: grid;

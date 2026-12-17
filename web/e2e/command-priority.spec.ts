@@ -136,6 +136,22 @@ test("what waits shows pinned atop the Master; a new approval comes after a tone
   await expect(deploy).toHaveCount(0);
 });
 
+test("Back to call sets the waiting cards aside until a new one comes, as on iOS", async ({ page }) => {
+  await owner(page);
+  await open(page, "#/");
+  await enter(page);
+  await expect(card(page, "Release notes")).toBeVisible();
+  if (process.env.COMMAND_SHOTS) await page.locator(".priority").screenshot({ path: `${process.env.COMMAND_SHOTS}/command-cards.png` });
+  await page.getByRole("button", { name: "Back to call" }).click();
+  await expect(page.getByTestId("priority-card")).toHaveCount(0);
+  if (process.env.COMMAND_SHOTS) await page.screenshot({ path: `${process.env.COMMAND_SHOTS}/command-aside.png` });
+  // A new one brings them all back.
+  await fetch(`${MOCK}/command-approval?topic=t4`);
+  await expect(card(page, "Checkout copy")).toContainText("./deploy.sh --env staging");
+  await expect(card(page, "Release notes")).toBeVisible();
+  await expect(page.locator(".priority__head")).toHaveText("3 need you");
+});
+
 test("allow by voice is read back, counts down, and goes from this device as the button does", async ({ page }) => {
   test.setTimeout(60_000);
   await owner(page, { APPROVAL_CANCEL_MS: 4000 });

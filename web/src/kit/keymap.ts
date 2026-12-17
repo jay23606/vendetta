@@ -159,8 +159,18 @@ export function label(binding: string, mac: boolean): string {
 
 /** A binding as a key hint beside its control: "⌥⇧1" on a Mac, "Alt+Shift+1" elsewhere. */
 export function hint(binding: string, mac: boolean): string {
-  return kit.keymapHint(binding, mac);
+  const key = `${mac}|${binding}`;
+  let shown = hints.get(key);
+  if (shown === undefined) {
+    if (hints.size >= 256) hints.clear();
+    shown = kit.keymapHint(binding, mac);
+    hints.set(key, shown);
+  }
+  return shown;
 }
+
+/** Hints by binding: controls draw them on every render. */
+const hints = new Map<string, string>();
 
 /** The owner's own keys, by action or plugin screen: an empty list unbinds it. Only those that differ from the defaults are kept. */
 export type Overrides = Partial<Record<BindingId, string[]>>;

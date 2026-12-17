@@ -72,10 +72,8 @@ export function isResolvedMenu(message: Message): boolean {
 /** A page of a resolved question as it was last shown, with the owner's replies while it showed. */
 export type AskedPage = NonNullable<Message["questionAsked"]>[number];
 
-/** A resolved menu's questions, as the kit chose them for its thread (crates/kit/src/asked.rs); a lone menu, its own card. */
+/** A resolved menu's questions and titles, as the kit chose them for its thread (crates/kit/src/asked.rs); a lone menu, its own card and the kit's title for it. */
 export function askedOf(message: Message): { asked: AskedPage[]; titles: string[] } {
-  if (message.questionAsked) return { asked: message.questionAsked, titles: message.questionTitles ?? [] };
-  const page = message.question;
-  const title = page?.prompt.split("\n").map((line) => line.trim()).find((line) => line) ?? "";
-  return { asked: page ? [{ page, replies: [] }] : [], titles: title ? [title] : [] };
+  const asked = message.questionAsked ?? (message.question ? [{ page: message.question, replies: [] }] : []);
+  return { asked, titles: message.questionTitles ?? [] };
 }

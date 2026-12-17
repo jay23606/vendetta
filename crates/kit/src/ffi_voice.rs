@@ -431,11 +431,6 @@ pub fn nudge_text(nonce: String) -> String {
     call::nudge_text(&nonce)
 }
 
-#[uniffi::export]
-pub fn is_nudge(text: String) -> bool {
-    call::is_nudge(&text)
-}
-
 /// What ending a call this way says; none for an ending the owner chose or heard.
 #[uniffi::export]
 pub fn voice_call_ending(reason: String) -> Option<String> {

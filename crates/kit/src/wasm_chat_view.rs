@@ -66,6 +66,13 @@ pub fn chat_menu(kind: &str, topic: Option<String>, context: &str, names: &str) 
     serde_json::to_string(&sections).unwrap_or_default()
 }
 
+/// Whether the open chat's bar offers Restart now, from the chat's web JSON
+/// ([`chat_menu::restart_offered`]).
+#[wasm_bindgen(js_name = chatRestartOffered)]
+pub fn chat_restart_offered(topic: &str, unreachable: bool) -> bool {
+    chat_menu::restart_offered(&menu_chat(Some(topic)), unreachable)
+}
+
 /// The manager whose team Remove from Manager leaves a chat, given as its web
 /// JSON, drawn beneath `under` ([`chat_menu::leaving`]); none for every team.
 #[wasm_bindgen(js_name = chatLeaving)]

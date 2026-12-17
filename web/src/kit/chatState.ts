@@ -596,14 +596,23 @@ export function readAll(state: ChatState): string[] {
   return kit.listReadAll(JSON.stringify({ list: state.list, everyone: Object.keys(state.topics).sort() }));
 }
 
-/** Every chat with unread messages and how many, in one call. */
+/** Each state's counts, asked of its engine once. */
+const unreadOf = new WeakMap<ChatState, Record<string, number>>();
+
+/** Every chat with unread messages and how many: one call per state, however many rows read it. */
 export function unreadCounts(state: ChatState): Record<string, number> {
-  const engine = engines.get(state);
-  return engine ? (JSON.parse(engine.unreadCounts()) as Record<string, number>) : {};
+  let counts = unreadOf.get(state);
+  if (!counts) {
+    const engine = engines.get(state);
+    counts = engine ? (JSON.parse(engine.unreadCounts()) as Record<string, number>) : {};
+    unreadOf.set(state, counts);
+  }
+  return counts;
 }
 
-/** The agent's live messages past the read marker, as the engine counts them. */
+/** The agent's live messages past the read marker, as the engine counts them; a listed chat's read from the state's counts. */
 export function unread(state: ChatState, topic?: string): number {
+  if (topic !== undefined && state.topics[topic]) return unreadCounts(state)[topic] ?? 0;
   return engines.get(state)?.unread(topic) ?? 0;
 }
 

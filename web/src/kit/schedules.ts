@@ -210,6 +210,11 @@ export function parsePreview(value: unknown): TimingPreview {
   return { next: parseInstant(json.next_run), description: str(json.description) };
 }
 
+/** Whom each run of a target prompts, in words: "Resume one". */
+export function targetLabel(target: ScheduleTarget): string {
+  return kit.scheduleTargetLabel(target === "resume" ? "session" : target);
+}
+
 /** The harnesses a target can start or prompt: `new` the launchable ones, `reuse` those that also keep transcripts, `resume` every one. */
 export function targetProviders(target: ScheduleTarget): string[] {
   return kit.scheduleTargetProviders(knownHarnesses(), target === "resume" ? "session" : target);

@@ -95,5 +95,5 @@ export function chatLeaving(topic: Topic, under: string | undefined): string | u
 
 /** Whether the open chat's bar offers Restart now: the owner's own agent, live, in reach, not starting or stopping. */
 export function restartOffered(topic: Topic, unreachable: boolean): boolean {
-  return chatMenu(topic, { unreachable }, {}, "bar").some((section) => section.some((item) => item.action === "restart" && item.enabled));
+  return kit.chatRestartOffered(JSON.stringify(topic), unreachable);
 }

@@ -65,6 +65,8 @@ test("declutters header and rows and keeps live+exited unified", async () => {
   expect(head.querySelector("p > .state-dot")).toBeNull();
   expect(head.querySelector("p .provider-icon")).toBeNull();
   expect(head.querySelector("p .q-counts")).not.toBeNull();
+  // Read aloud as the kit reads a team: "1 running, 1 starting", no ellipsis.
+  expect(head.querySelector("p .q-counts")?.getAttribute("aria-label")).toMatch(/^\d+ [a-z ]+(, \d+ [a-z ]+)*$/);
   expect(head.querySelector(".chat__state")?.textContent).toBe("Question waiting");
 
   // Manager with team working + pending update: green ring + "1" badge on More button.

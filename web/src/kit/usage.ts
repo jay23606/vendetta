@@ -228,8 +228,22 @@ export function planName(plan: string): string {
 
 /** A harness's declared name; an id no harness has as itself. */
 export function providerName(provider: string): string {
-  return kit.wordsProviderName(knownHarnesses(), provider.trim());
+  const harnesses = knownHarnesses();
+  if (harnesses !== namesOf) {
+    names.clear();
+    namesOf = harnesses;
+  }
+  let name = names.get(provider);
+  if (name === undefined) {
+    name = kit.wordsProviderName(harnesses, provider.trim());
+    names.set(provider, name);
+  }
+  return name;
 }
+
+/** Harness names by id, kept while the harnesses known stay the same: rows draw them often. */
+const names = new Map<string, string>();
+let namesOf = "";
 
 /** Who serves the model, as the harness names its vendor; else the
  * declared name of the harness whose usage it is. */

@@ -179,7 +179,8 @@ export const AgentCard = memo(function AgentCard(props: CardProps) {
 
 interface BodyProps extends CardProps {
   topic?: Topic;
-  chatMenuItems?: readonly MenuItem[];
+  /** Builds the chat's menu, when it opens. */
+  chatMenuItems?: () => readonly MenuItem[];
   chatDialogs?: React.ReactNode;
 }
 
@@ -270,8 +271,9 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
     ] : []),
   ];
 
-  const items: MenuItem[] = chatMenuItems
-    ? withOverviewItems(chatMenuItems, cardExtras)
+  // A chat's menu is built only when it opens; it always has items.
+  const items = (): MenuItem[] => chatMenuItems
+    ? withOverviewItems(chatMenuItems(), cardExtras)
     : [
         ...(agent.topic ? [{ label: "Open chat", icon: <MessageSquareText size={15} />, onSelect: () => openChat(agent.topic) }] : []),
         ...cardExtras,
@@ -287,6 +289,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
             ]
           : []),
       ];
+  const hasItems = !!chatMenuItems || items().length > 0;
 
   let line: React.ReactNode = null;
   if (state === "question") {
@@ -355,10 +358,10 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
         if ((event.target as Element).closest("button, a, input, form, .dash-reply, .menu-layer")) return;
         onFocus(cardKey);
         if (agent.topic) openChat(agent.topic);
-        else if (items.length) menu.fromContext(event);
+        else if (hasItems) menu.fromContext(event);
       }}
-      onContextMenu={items.length ? menu.fromContext : undefined}
-      onPointerDown={items.length ? menu.fromHold : undefined}
+      onContextMenu={hasItems ? menu.fromContext : undefined}
+      onPointerDown={hasItems ? menu.fromHold : undefined}
     >
       <div className="dash-card__head">
         <StateGlyph state={state} size={10} />
@@ -374,7 +377,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
           </span>
         )}
         <Age ms={agent.updated_ms} />
-        {items.length > 0 && (
+        {hasItems && (
           <button type="button" className="icon-button dash-card__more" onClick={menu.fromButton} aria-label={`Actions for ${agent.title}`} aria-haspopup="menu">
             <MoreHorizontal size={15} />
           </button>
@@ -467,7 +470,7 @@ function AgentCardBody({ agent, cardKey, lane, answers, actions, focused, onFocu
         </form>
       )}
       {answers && <Answers agent={agent} onPressed={collapse} />}
-      {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} />}
+      {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} />}
       {chatDialogs}
     </div>
   );

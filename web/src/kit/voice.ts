@@ -13,6 +13,11 @@ export function timeLeft(elapsed: number, limit: number): number | undefined {
   return kit.voiceTimeLeft(elapsed, limit);
 }
 
+/** The recorder's time left, as it shows it: "0:42 left". */
+export function leftLabel(seconds: number): string {
+  return kit.voiceLeftLabel(seconds);
+}
+
 /** An owner's voice note kept on this device until Vendetta accepts it or the owner discards it. */
 export interface KeptVoice {
   /** The send's client ID. */

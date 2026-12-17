@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type ChatAction, type ChatMenuItem, chatLeaving, chatMenu } from "../kit/chatMenu";
 import { useChatMenuItems, withPluginItems } from "./plugin/slots";
 import * as chat from "../kit/chatState";
-import { resumeNote } from "../kit/launch";
+import { deletionWords, resumeNote } from "../kit/launch";
 import { type StopControl, stopControl } from "../kit/stop";
 import { forceRestartPrompt, restartOffersForce, updateLabel } from "../kit/restart";
 import { providerName } from "../kit/usage";
@@ -19,7 +19,7 @@ import { useHint } from "./shortcuts";
 import { QuickVoiceNote } from "./Composer";
 import { MessageRow } from "./MessageRow";
 import { TeamChoicesDialog } from "./TeamChoices";
-import { type SwipeAction } from "./touch";
+import { type SwipeAction, type SwipeSet } from "./touch";
 import { UsageDialog } from "./Usage";
 import { allows } from "../kit/sharing";
 
@@ -133,18 +133,11 @@ export function stopItem(topic: string, control: StopControl, stop: MenuItem, fo
   return { label: control.label, icon: <OctagonX size={15} />, danger: true, disabled: forcing, onSelect: () => onConfirm(forceStopConfirmation(topic)) };
 }
 
-/** What a deletion takes, as iOS says it; for several chats, in the plural. */
-export const DELETE_MESSAGE = "This deletes the chat and its history in Vendetta, with its Telegram topics and Discord channels. Files on disk stay.";
-export const DELETE_SEVERAL_MESSAGE = "This deletes the chats and their history in Vendetta, with their Telegram topics and Discord channels. Files on disk stay.";
-
 /** Asks once, where Delete was chosen, then deletes: no chat opens, nothing is sent into one. */
-export const deleteConfirmation = (targets: DeleteTarget[]): Confirmation => ({
-  title: targets.length === 1 ? `Delete ${targets[0].title}?` : `Delete ${targets.length} Chats?`,
-  message: targets.length === 1 ? DELETE_MESSAGE : DELETE_SEVERAL_MESSAGE,
-  confirm: "Delete",
-  danger: true,
-  onConfirm: () => void store.deleteAgents(targets),
-});
+export const deleteConfirmation = (targets: DeleteTarget[]): Confirmation => {
+  const words = deletionWords(targets.map((t) => t.title));
+  return { title: words.question, message: words.message, confirm: "Delete", danger: true, onConfirm: () => void store.deleteAgents(targets) };
+};
 
 /** A chat as a deletion's target. */
 export const chatTarget = (topic: string): DeleteTarget => ({ topic, title: chat.displayName(store.state, topic) });
@@ -202,6 +195,17 @@ export const resumeConfirmation = (entry: HistoryEntry): Confirmation => ({
   onConfirm: () => store.resumeAgent(entry),
 });
 
+
+/** A swipe action's icon, bigger than a menu's. */
+const SWIPE_ICONS: Partial<Record<ChatAction, ReactNode>> = {
+  read: <MailOpen size={18} />,
+  delete: <Trash2 size={18} />,
+  stop: <StopCircle size={18} />,
+  pause: <StopCircle size={18} />,
+  pin: <Pin size={18} />,
+  unpin: <PinOff size={18} />,
+  voiceNote: <Mic size={18} />,
+};
 
 /**
  * A chat's actions wherever it is listed: a voice note button, the actions
@@ -271,15 +275,6 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     pause: <StopCircle size={15} />,
     stop: <StopCircle size={15} />,
     delete: <Trash2 size={15} />,
-  };
-  const swipeIcons: Partial<Record<ChatAction, ReactNode>> = {
-    read: <MailOpen size={18} />,
-    delete: <Trash2 size={18} />,
-    stop: <StopCircle size={18} />,
-    pause: <StopCircle size={18} />,
-    pin: <Pin size={18} />,
-    unpin: <PinOff size={18} />,
-    voiceNote: <Mic size={18} />,
   };
   const run = (action: ChatAction) => {
     switch (action) {
@@ -355,31 +350,47 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ...(stopping ? (["stop"] as const) : []),
     ...(deleting ? (["delete"] as const) : []),
   ];
-  const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), unreachable: away, pinned, under, pending };
-  const sections = chatMenu(topic, context, leaving && leavingName ? { [leaving]: leavingName } : {});
-  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
-  const swipe = ({ action, title: label, destructive }: ChatMenuItem): SwipeAction => {
-    const icon = swipeIcons[action];
-    switch (action) {
-      case "read":
-        return { label, icon, onSelect: () => store.markRead(topic.id) };
-      case "stop":
-      case "pause":
-        if (control.phase === "stopping") return { label: control.label, icon, onSelect: () => {} };
-        if (control.phase !== "stop") return { label: control.label, icon: <OctagonX size={18} />, tone: "danger", onSelect: () => !forcing && onConfirm(forceStopConfirmation(topic.id)) };
-        return { label, icon, onSelect: () => !stopping && onConfirm(stopConfirmation(topic)) };
-      case "delete":
-        return { label, icon, tone: destructive ? "danger" : undefined, onSelect: () => !deleting && onConfirm(deleteConfirmation([chatTarget(topic.id)])) };
-      default:
-        return { label, icon, onSelect: () => run(action) };
-    }
+  const hasOpen = !!open;
+  const controlPhase = control.phase;
+  const controlLabel = control.label;
+  const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unreachable: away, pinned, under, pending };
+  // Built only when they open: the menu on a click, a right-click or a held press; the swipes when a swipe starts.
+  const items = (): MenuItem[] => {
+    const unread = unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] }));
+    const sections = chatMenu(topic, { ...context, unread }, leaving && leavingName ? { [leaving]: leavingName } : {});
+    const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
+    // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
+    return away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
   };
-  // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
-  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, unread: unreadCount > 0, voice: voiceOn && !!allows(topic.shared, "send") }, {}, "swipes");
-  const swipes = { leading: leadingSwipes.map(swipe), trailing: trailingSwipes.map(swipe) };
-  const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
-  // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
-  const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
+  // Called when a swipe action is chosen, as the row is now: kept apart from what the swipes show.
+  const now = useRef({ run, onConfirm });
+  now.current = { run, onConfirm };
+  const pendingKey = pending.join(" ");
+  // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
+  // A new builder only when what the swipes show changes: an open row builds them again only then.
+  const swipes = useCallback((): SwipeSet => {
+    const confirm = (c: Confirmation) => now.current.onConfirm(c);
+    const swipe = ({ action, title: label, destructive }: ChatMenuItem): SwipeAction => {
+      const icon = SWIPE_ICONS[action];
+      switch (action) {
+        case "read":
+          return { label, icon, onSelect: () => store.markRead(topic.id) };
+        case "stop":
+        case "pause":
+          if (controlPhase === "stopping") return { label: controlLabel, icon, onSelect: () => {} };
+          if (controlPhase !== "stop") return { label: controlLabel, icon: <OctagonX size={18} />, tone: "danger", onSelect: () => !forcing && confirm(forceStopConfirmation(topic.id)) };
+          return { label, icon, onSelect: () => !stopping && confirm(stopConfirmation(topic)) };
+        case "delete":
+          return { label, icon, tone: destructive ? "danger" : undefined, onSelect: () => !deleting && confirm(deleteConfirmation([chatTarget(topic.id)])) };
+        default:
+          return { label, icon, onSelect: () => now.current.run(action) };
+      }
+    };
+    // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
+    const context = { window: hasOpen, interrupt, voice: voiceOn && !!allows(topic.shared, "send"), voiceMode: voiceOn, unreachable: away, pinned, under, pending: pendingKey ? (pendingKey.split(" ") as ChatAction[]) : [], unread: unreadCount > 0 };
+    const [leading, trailing] = chatMenu(topic, context, {}, "swipes");
+    return { leading: leading.map(swipe), trailing: trailing.map(swipe) };
+  }, [topic, controlPhase, controlLabel, forcing, stopping, deleting, hasOpen, interrupt, voiceOn, away, pinned, under, pendingKey, unreadCount]);
   return {
     swipes,
     items,
@@ -409,7 +420,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ),
     layers: (
       <>
-        {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} side={<ChatPreview topic={topic.id} />} />}
+        {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} side={<ChatPreview topic={topic.id} />} />}
         {recording && <QuickVoiceNote topic={topic.id} title={title} onClose={closeRecording} />}
         {picture && <ChatPictureDialog topic={topic.id} onClose={closePicture} />}
         {usage && <UsageDialog topic={topic.id} onClose={closeUsage} />}

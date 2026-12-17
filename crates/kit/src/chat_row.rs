@@ -221,6 +221,8 @@ pub struct TeamFold {
     pub counts: Vec<(AgentState, u32)>,
     /// Folded, how many hidden members need the owner.
     pub waiting: u32,
+    /// Its members by state, read aloud: "2 running, 1 starting".
+    pub spoken: String,
 }
 
 pub fn team_fold(members: &[AgentState], folded: bool) -> TeamFold {
@@ -257,6 +259,7 @@ pub fn team_fold(members: &[AgentState], folded: bool) -> TeamFold {
             Vec::new()
         },
         waiting,
+        spoken: spoken(&counts(members.iter().copied())),
     }
 }
 
@@ -364,6 +367,12 @@ mod tests {
                     .iter()
                     .map(|c| c.as_str().unwrap().to_string())
                     .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                fold.spoken,
+                case["spoken"].as_str().unwrap(),
+                "{}",
+                case["name"]
             );
         }
     }

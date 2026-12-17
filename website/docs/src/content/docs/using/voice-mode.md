@@ -165,7 +165,7 @@ The screen shows the Master's latest reply large and earlier ones smaller above.
 
 ### Questions and approvals
 
-Every open question and approval the feed covers shows as a card pinned at the top until answered, with **Open** for its chat. A new one plays a tone and is read at once, after you finish speaking. An approval card has **Allow once** and **Deny** (<kbd>A</kbd> and <kbd>D</kbd> while only one waits). Say "allow" or "deny": the app reads it back ("Allowing Bash: git push… for Release notes") and sends your answer 3 seconds later unless you say "cancel" or press **Cancel**. It answers the agent open beside the Master, else the only one waiting; with several, say the agent's name. The Master never answers approvals; on the iPhone a question or approval takes the screen with its answers, and **Back to call** sets it aside.
+Every open question and approval the feed covers shows as a card pinned at the top until answered, with **Open** for its chat. A new one plays a tone and is read at once, after you finish speaking. An approval card has **Allow once** and **Deny** (<kbd>A</kbd> and <kbd>D</kbd> while only one waits). Say "allow" or "deny": the app reads it back ("Allowing Bash: git push… for Release notes") and sends your answer 3 seconds later unless you say "cancel" or press **Cancel**. It answers the agent open beside the Master, else the only one waiting; with several, say the agent's name. The Master never answers approvals. **Back to call** sets the waiting cards aside until a new one comes; on the iPhone a question or approval takes the screen with its answers.
 
 ### Words it handles itself
 

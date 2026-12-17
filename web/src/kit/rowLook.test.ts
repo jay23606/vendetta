@@ -14,7 +14,7 @@ describe("a manager's team strip", () => {
   for (const t of fixture.teams) {
     it(t.name, () => {
       const words = teamWords(t.members as AgentState[], t.folded);
-      expect([words.summary, words.action]).toEqual([t.summary, t.action]);
+      expect([words.summary, words.action, words.spoken]).toEqual([t.summary, t.action, t.spoken]);
       expect(words.counts.map(([s, n]) => `${n} ${s}`)).toEqual(t.counts);
     });
   }

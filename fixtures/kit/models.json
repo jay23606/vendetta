@@ -7544,5 +7544,113 @@
     "title": "Drawn"
    }
   }
+ ],
+ "answered": [
+  {
+   "name": "a blank header goes; the question is trimmed",
+   "wire": {
+    "cancelled": false,
+    "items": [
+     {
+      "header": " ",
+      "question": "  Where first?\n",
+      "choices": [
+       "Staging"
+      ]
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": false,
+    "items": [
+     {
+      "question": "Where first?",
+      "choices": [
+       "Staging"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "an empty choice goes; the rest are trimmed",
+   "wire": {
+    "cancelled": false,
+    "items": [
+     {
+      "header": "Target",
+      "question": "Where?",
+      "choices": [
+       "",
+       " Staging ",
+       "\t"
+      ]
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": false,
+    "items": [
+     {
+      "header": "Target",
+      "question": "Where?",
+      "choices": [
+       "Staging"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "a typed answer of only spaces goes, leaving nothing picked",
+   "wire": {
+    "cancelled": false,
+    "items": [
+     {
+      "question": "Why?",
+      "custom": "   ",
+      "note": " because "
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": false,
+    "items": [
+     {
+      "question": "Why?",
+      "note": "because"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cancelled, its typed answer and note go",
+   "wire": {
+    "cancelled": true,
+    "items": [
+     {
+      "header": "Scope",
+      "question": "Which parts?",
+      "choices": [
+       "All"
+      ],
+      "custom": "web only",
+      "note": "soon"
+     }
+    ]
+   },
+   "shown": {
+    "cancelled": true,
+    "items": [
+     {
+      "header": "Scope",
+      "question": "Which parts?",
+      "choices": [
+       "All"
+      ]
+     }
+    ]
+   }
+  }
  ]
 }

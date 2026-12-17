@@ -715,6 +715,49 @@
       }
     },
     {
+      "name": "bar: while its Stop is on its way, Restart stays, disabled",
+      "menu": "bar",
+      "chat": {
+        "running": true,
+        "stopping": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "restart",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "restart": {
+          "enabled": false
+        },
+        "stop": {
+          "enabled": true
+        }
+      }
+    },
+    {
       "name": "bar: an update leads, interrupt waits for a turn",
       "menu": "bar",
       "chat": {

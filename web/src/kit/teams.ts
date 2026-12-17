@@ -128,8 +128,18 @@ export function isManager(topic: Pick<Topic, "manager" | "master"> | undefined):
 
 /** A name cut to `length` characters, ending in `…` when cut, as the kit cuts team tags. */
 export function clip(name: string, length = MEMBER_TAG_LENGTH): string {
-  return teamShortened(name, length);
+  const key = `${length}|${name}`;
+  let clipped = clips.get(key);
+  if (clipped === undefined) {
+    if (clips.size >= 1024) clips.clear();
+    clipped = teamShortened(name, length);
+    clips.set(key, clipped);
+  }
+  return clipped;
 }
+
+/** Tags by name and length: rows draw them often. */
+const clips = new Map<string, string>();
 
 /** What a member's tag reads after its glyph, as the kit words it: `also`, the first two managers, then `+N`. */
 export function memberNames(names: string[], also: boolean, length = MEMBER_TAG_LENGTH): string {

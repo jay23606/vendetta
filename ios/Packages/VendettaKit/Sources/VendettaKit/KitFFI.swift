@@ -22358,30 +22358,6 @@ fileprivate struct FfiConverterOptionTypeCardButton: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterOptionTypeHeardWord: FfiConverterRustBuffer {
-    typealias SwiftType = HeardWord?
-
-    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
-        guard let value = value else {
-            writeInt(&buf, Int8(0))
-            return
-        }
-        writeInt(&buf, Int8(1))
-        FfiConverterTypeHeardWord.write(value, into: &buf)
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
-        switch try readInt(&buf) as Int8 {
-        case 0: return nil
-        case 1: return try FfiConverterTypeHeardWord.read(from: &buf)
-        default: throw UniffiInternalError.unexpectedOptionalTag
-        }
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
 fileprivate struct FfiConverterOptionTypeKitCarryMoves: FfiConverterRustBuffer {
     typealias SwiftType = KitCarryMoves?
 
@@ -25666,28 +25642,6 @@ public func commandAgentLines(markdown: String) -> [AgentLine]  {
     )
 })
 }
-public func commandHeard(text: String) -> HeardWord?  {
-    return try!  FfiConverterOptionTypeHeardWord.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_command_heard(
-        FfiConverterString.lower(text),$0
-    )
-})
-}
-public func commandNormalize(text: String) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_command_normalize(
-        FfiConverterString.lower(text),$0
-    )
-})
-}
-public func commandReadBack(card: PriorityCard, allow: Bool) -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_command_read_back(
-        FfiConverterTypePriorityCard_lower(card),
-        FfiConverterBool.lower(allow),$0
-    )
-})
-}
 /**
  * While muted, whether what was said was "unmute" on its own.
  */
@@ -25894,13 +25848,6 @@ public func instantStamp(ms: Int64) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_func_instant_stamp(
         FfiConverterInt64.lower(ms),$0
-    )
-})
-}
-public func isNudge(text: String) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_is_nudge(
-        FfiConverterString.lower(text),$0
     )
 })
 }
@@ -28415,15 +28362,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_command_agent_lines() != 57845) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_command_heard() != 51727) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_command_normalize() != 19933) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_command_read_back() != 29034) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_vendetta_kit_checksum_func_command_unmutes() != 45695) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -28485,9 +28423,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_instant_stamp() != 48715) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_vendetta_kit_checksum_func_is_nudge() != 45638) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_kept_voice_expired() != 25749) {
