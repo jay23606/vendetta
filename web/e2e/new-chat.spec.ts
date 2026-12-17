@@ -118,7 +118,7 @@ test("a manager takes a voice note as its request, shown in its chat", async ({ 
     expect.objectContaining({ manager: true, attachments: [expect.objectContaining({ kind: "voice" })] }),
   ]);
   expect((await launches())[0]).not.toHaveProperty("task");
-  await page.getByRole("link", { name: /^New manager/ }).first().click();
+  await page.getByRole("link", { name: /New manager$/ }).first().click();
   await expect(page.locator(".message--owner .audio")).toBeVisible({ timeout: 15_000 });
 });
 

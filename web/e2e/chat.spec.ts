@@ -155,7 +155,7 @@ test("a project's + opens the new chat screen on that project, and its menu find
   expect(await options.count()).toBeGreaterThan(10);
   await expect(screen.getByRole("option", { name: /^acme-art\.shop/ })).toHaveAttribute("aria-selected", "true");
   // A search finds any project.
-  await screen.getByRole("textbox", { name: "Find a project" }).fill("garden");
+  await screen.getByRole("textbox", { name: "Find a project" }).fill("planner");
   await expect(options).toHaveText([/^garden-planner/]);
   await options.first().click();
   await expect(project).toHaveAccessibleName("Project: garden-planner");

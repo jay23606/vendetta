@@ -123,8 +123,10 @@ test("progress and the reply are spoken while and after the agent works, each af
     expect(sent.at - Math.max(playedUntil, spokeUntil - 700)).toBeGreaterThanOrEqual(450);
     expect(sent.nonce).toMatch(/^[0-9a-f]{32}$/);
   }
-  const nudged = frames.filter((f) => f.type === "voice_provider").map((f) => f.event as { kind: string; nonce: string });
-  expect(nudged.map((e) => e.kind)).toEqual(["nudged", "nudged", "nudged"]);
+  // The last nudge's frame to the worker may follow the reply it brought.
+  const nudges = () => frames.filter((f) => f.type === "voice_provider").map((f) => f.event as { kind: string; nonce: string });
+  await expect.poll(() => nudges().map((e) => e.kind)).toEqual(["nudged", "nudged", "nudged"]);
+  const nudged = nudges();
   expect(nudged.map((e) => e.nonce)).toEqual(all.filter((e) => e.kind === "user_message").map((e) => e.nonce));
   await expect(panel).toContainText("All forty tests pass.");
   // The reply is in the chat; the brain's words and the nudges are not.
@@ -155,7 +157,8 @@ test("a nudge waits while the owner speaks", async ({ page }) => {
   test.setTimeout(60_000);
   const { panel } = await startCall(page, { said: ["Let me think about the next step out loud for a while."], progress: [], reply: null });
   await speak(page, 3);
-  await expect.poll(() => entries("speech"), { timeout: 5000 }).toHaveLength(1);
+  // Due once the call hears the owner: speech is heard after a quarter second of it.
+  await expect(panel).toHaveAttribute("data-phase", "hearing", { timeout: 5000 });
   await fetch(`${MOCK}/voice-nudge?text=${encodeURIComponent("It finished the build.")}`);
   await expect.poll(async () => (await entries("spoken")).map((e) => e.text), { timeout: 20_000 }).toContain("It finished the build.");
   const all = await log();

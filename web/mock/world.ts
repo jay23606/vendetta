@@ -546,12 +546,13 @@ pageBlob(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Stre
 :root{color-scheme:light dark}body{margin:0;padding:20px;font:15px/1.45 system-ui,sans-serif}h1{font-size:20px;margin:0 0 12px}
 label{display:flex;gap:8px;align-items:center;min-height:36px}button{font:inherit;min-height:40px;padding:0 16px;margin-top:8px}
 </style></head><body><h1>Cool-down stretches</h1>
-<label><input type="checkbox" id="hips"> Hips, 60 seconds a side</label>
+<label><input type="checkbox" id="hips" disabled> Hips, 60 seconds a side</label>
 <button id="done">Done</button><p id="status" role="status"></p>
 <script>
 const box = document.getElementById("hips");
 const say = (text) => (document.getElementById("status").textContent = text);
-vendetta.state.load().then((saved) => (box.checked = !!saved?.hips));
+// The box waits for what was saved, so a tick before it loads is not lost.
+vendetta.state.load().then((saved) => (box.checked = !!saved?.hips)).finally(() => (box.disabled = false));
 box.addEventListener("change", () => vendetta.state.save({ hips: box.checked }).then(() => say("Saved"), (e) => say("Not saved: " + e.message)));
 document.getElementById("done").addEventListener("click", () => vendetta.send("Stretches done").then(() => say("Sent"), (e) => say("Not sent: " + e.message)));
 </script></body></html>`, "2026-10-31-stretches.html");
@@ -625,6 +626,9 @@ export const PROJECTS = [
   { name: "recipes", cwd: "/home/me/notes/recipes" },
   { name: "bike-telemetry", cwd: "/home/me/projects/bike-telemetry" },
   { name: "docs-site", cwd: "/home/me/projects/docs-site" },
+  // The sandbox projects' records, as the worker lists them: their sandbox their place.
+  { name: "groceries", cwd: "/home/me/projects/groceries", sandbox: true },
+  { name: "garden", cwd: "/home/me/projects/garden", sandbox: true },
 ];
 
 /** A harness's logo as the app plugin serves it: its provider crate's SVGs as blobs named by content

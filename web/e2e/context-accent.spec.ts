@@ -2,7 +2,6 @@
 // project accent, which reads on the page, in light and dark. Which colour a chat takes, and the
 // setting: src/ui/context-accent.test.tsx.
 import { type Page, expect } from "@playwright/test";
-import { contrast } from "../src/kit/colors";
 import { open, test } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -12,6 +11,15 @@ const hex = (css: string) => {
   const n = css.match(/[\d.]+/g)!.slice(0, 3).map(Number);
   const bytes = css.startsWith("color(") ? n.map((v) => Math.round(v * 255)) : n;
   return "#" + bytes.map((v) => v.toString(16).padStart(2, "0")).join("");
+};
+/** WCAG contrast ratio of two `#rrggbb` colours, 1 to 21. */
+const contrast = (a: string, b: string) => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
 const context = (page: Page) => page.evaluate(() => document.documentElement.dataset.context ?? null);
 

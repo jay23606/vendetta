@@ -4,6 +4,14 @@
 import { type BrowserContext, type Page, type Worker, expect } from "@playwright/test";
 import { online, test } from "./helpers";
 
+/** What these tests use of the service worker's global scope (the WebWorker lib's, which the DOM lib leaves out). */
+interface WorkerScope extends EventTarget {
+  registration: ServiceWorkerRegistration;
+  clients: { matchAll(options?: ClientQueryOptions): Promise<object[]> };
+  PushEvent: new (type: string, init: { data: string }) => Event;
+  NotificationEvent: new (type: string, init: { notification: Notification }) => Event;
+}
+
 const MOCK = `http://127.0.0.1:${Number(process.env.E2E_MOCK_PORT) || 8798}`;
 
 /** PushManager over a stand-in subscription, as a browser with a push service gives it. */
@@ -77,7 +85,7 @@ test("push notifications subscribe with the server's key and again on each conne
 /** The worker sees every tab as out of front, as when the browser is behind another app. */
 async function inBackground(worker: Worker) {
   await worker.evaluate(() => {
-    const clients = (self as unknown as ServiceWorkerGlobalScope).clients;
+    const clients = (self as unknown as WorkerScope).clients;
     const matchAll = clients.matchAll.bind(clients);
     clients.matchAll = (async (options?: ClientQueryOptions) =>
       (await matchAll(options)).map(
@@ -100,9 +108,9 @@ test("the service worker shows a push and its click opens the chat", async ({ pa
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   // A tab in front shows it in the page: the browser shows nothing.
   const inFront = await worker.evaluate(async () => {
-    const sw = self as unknown as ServiceWorkerGlobalScope;
+    const sw = self as unknown as WorkerScope;
     const data = JSON.stringify({ title: "Build", body: "Done.", topic: "t1", message: "100", question: false, alert: null, badge: 2 });
-    sw.dispatchEvent(new PushEvent("push", { data }));
+    sw.dispatchEvent(new sw.PushEvent("push", { data }));
     // sleep-ok: a window in which no notification may be shown.
     await new Promise((resolve) => setTimeout(resolve, 500));
     return (await sw.registration.getNotifications()).length;
@@ -110,9 +118,9 @@ test("the service worker shows a push and its click opens the chat", async ({ pa
   expect(inFront).toBe(0);
   await inBackground(worker);
   const shown = await worker.evaluate(async () => {
-    const sw = self as unknown as ServiceWorkerGlobalScope;
+    const sw = self as unknown as WorkerScope;
     const data = JSON.stringify({ title: "Build", body: "Done.", topic: "t1", message: "101", question: false, alert: null, badge: 2 });
-    sw.dispatchEvent(new PushEvent("push", { data }));
+    sw.dispatchEvent(new sw.PushEvent("push", { data }));
     for (let i = 0; i < 50; i++) {
       const notifications = await sw.registration.getNotifications();
       if (notifications.length) return notifications.map((n) => ({ title: n.title, body: n.body, tag: n.tag, data: n.data }));
@@ -123,9 +131,9 @@ test("the service worker shows a push and its click opens the chat", async ({ pa
   expect(shown).toEqual([{ title: "Build", body: "Done.", tag: "vendetta-t1", data: { topic: "t1", fleetKey: null, message: "101" } }]);
 
   await worker.evaluate(async () => {
-    const sw = self as unknown as ServiceWorkerGlobalScope;
+    const sw = self as unknown as WorkerScope;
     const [notification] = await sw.registration.getNotifications();
-    sw.dispatchEvent(new NotificationEvent("notificationclick", { notification }));
+    sw.dispatchEvent(new sw.NotificationEvent("notificationclick", { notification }));
   });
   await expect(page).toHaveURL(/#\/topic\/t1$/);
   await expect(page.getByRole("main", { name: "Settings" })).toBeHidden();
@@ -140,14 +148,14 @@ test("an alert push's click opens the agent's chat, and a root-chat alert's the 
   // The server's pushes: an agent's alert titled as its chat, a root-chat alert as its source.
   const click = (notice: Record<string, unknown>) =>
     worker.evaluate(async (notice) => {
-      const sw = self as unknown as ServiceWorkerGlobalScope;
+      const sw = self as unknown as WorkerScope;
       for (const old of await sw.registration.getNotifications()) old.close();
-      sw.dispatchEvent(new PushEvent("push", { data: JSON.stringify(notice) }));
+      sw.dispatchEvent(new sw.PushEvent("push", { data: JSON.stringify(notice) }));
       for (let i = 0; i < 50; i++) {
         const [notification] = await sw.registration.getNotifications();
         if (notification) {
           const shown = { title: notification.title, data: notification.data, interaction: notification.requireInteraction };
-          sw.dispatchEvent(new NotificationEvent("notificationclick", { notification }));
+          sw.dispatchEvent(new sw.NotificationEvent("notificationclick", { notification }));
           return shown;
         }
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -164,12 +172,12 @@ test("an alert push's click opens the agent's chat, and a root-chat alert's the 
 /** Shows `notice` as the worker would, then clicks it. */
 async function showAndClick(worker: Worker, notice: Record<string, unknown>) {
   await worker.evaluate(async (notice) => {
-    const sw = self as unknown as ServiceWorkerGlobalScope;
+    const sw = self as unknown as WorkerScope;
     for (const old of await sw.registration.getNotifications()) old.close();
-    sw.dispatchEvent(new PushEvent("push", { data: JSON.stringify(notice) }));
+    sw.dispatchEvent(new sw.PushEvent("push", { data: JSON.stringify(notice) }));
     for (let i = 0; i < 50; i++) {
       const [notification] = await sw.registration.getNotifications();
-      if (notification) return sw.dispatchEvent(new NotificationEvent("notificationclick", { notification }));
+      if (notification) return sw.dispatchEvent(new sw.NotificationEvent("notificationclick", { notification }));
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }, notice);
