@@ -32,6 +32,34 @@ final class ListingTests: XCTestCase {
         return state
     }
 
+    /// A listing is made for every topic event: once warm, making one asks the
+    /// kit nothing however many chats there are, working with tools or not.
+    func testListingsOverTopicEventsAskTheKitNothingOnceWarm() {
+        var state = ChatState()
+        var seq = 0
+        func event(_ topic: JSON) {
+            seq += 1
+            _ = state.apply(["type": "topic", "seq": .number(Double(seq)), "topic": topic])
+        }
+        for index in 0..<60 { event(Bench.topic(index, state: index % 3 == 0 ? "running" : "idle", tools: index % 3 == 0 ? 2 : 0)) }
+        _ = Listing(state)
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        var asked = 0
+        for round in 0..<30 {
+            KitCalls.counting = false
+            let index = round % 60
+            event(Bench.topic(index, state: round % 2 == 0 ? "running" : "idle", tools: round % 2 == 0 ? 3 : 0))
+            KitCalls.counting = true
+            let before = KitCalls.count
+            let listing = Listing(state)
+            asked += KitCalls.count - before
+            XCTAssertEqual(listing.topics.count, 60)
+            XCTAssertTrue(listing.topics.values.allSatisfy { $0.tools.isEmpty && $0.currentTool == nil })
+        }
+        XCTAssertEqual(asked, 0, "a listing asked the kit")
+    }
+
     /// A turn's end, a new chat, or one gone has History read again; a
     /// change that keeps every chat's state does not.
     func testHistoryMovesWithAChatsState() {

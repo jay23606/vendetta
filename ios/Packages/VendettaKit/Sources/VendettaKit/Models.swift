@@ -189,7 +189,7 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
     }
 
     private static func current(_ tools: [ToolCall]) -> ToolCall? {
-        subagentTool(tools: tools.map(\.kit)).map(ToolCall.init(kit:))
+        tools.isEmpty ? nil : subagentTool(tools: tools.map(\.kit)).map(ToolCall.init(kit:))
     }
 
     public init(wire: WireSubagent) {
@@ -384,7 +384,9 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     }
 
     private static func current(_ state: AgentState, _ tools: [ToolCall]) -> CurrentTool? {
-        topicTool(state: state.rawValue, tools: tools.map(\.kit))
+        // With no calls there is none to pick: not asked, as a listing empties every chat's.
+        if tools.isEmpty { return nil }
+        return topicTool(state: state.rawValue, tools: tools.map(\.kit))
             .map { CurrentTool(call: ToolCall(kit: $0.call), others: Int($0.others)) }
     }
 
