@@ -19,8 +19,10 @@ The worker (`src/worker/`), its control socket (`src/control/server.rs`), plugin
 - Secrets: a plugin is never the owner; it approves secrets only by its live manifest (`approves_secrets`, shipped binary alone). The owner passes by the terminal gate alone (`Control::terminal_owner_check`). Values pass only in a call's answer, never a file, event, log, or error. `crates/secrets` reaches the worker only through what is passed to `Secrets::new`.
 - A plugin's manifest (`SHIPPED` for Vendetta's own, the table's otherwise) decides what it is: roles (`exposes`, `proxies`, `serves_apps`, `harness`, `approves_secrets`), `host_only`, `on_demand`, `live_keys`. The core names a plugin nowhere else. `crates/plugins` takes the `[plugins]` tables, never the worker's `Config`.
 - State and runtime record folders stay 0700 (`keep_state_private`, `records_directory`).
+- A new socket exchange ends by one deadline through `vendetta_protocol::bounded` (`Within`, `connect`, `CutOff`): a socket timeout alone restarts on every byte a trickling peer sends.
 - Plugin commands: built-ins first; a clash is reported and never registered.
 - The core and clients name no task plugin; they find the `tasks` service in `services {}`.
+- Control connections wait for requests parked in one poller (`src/control/server/park.rs`) and hold a `control-connection` pool thread only while answered; the pool grows, so a long call blocks no other connection. Events go out from one `control-subscriber` thread that never waits on a reader (`conduit.rs`): write a connection's frames only through its `Conduit`. A coordinator link reads its channels' streams on one `link channels` thread; mirrored proxy sockets share one `proxy accept` thread.
 - Personal Hub: each adapter call starts the hub's program, so `gate.rs` skips passes while what it reads is unchanged (a minute at most).
 
 ## Config reload

@@ -747,8 +747,12 @@ fn observe(dir: &Path, observation: &Entry) {
     }
 }
 fn expired(modified: std::time::SystemTime) -> bool {
-    modified
-        .elapsed()
+    expired_at(modified, std::time::SystemTime::now())
+}
+
+/// [`expired`] as of `now`: a listing reads the clock once, not per file.
+fn expired_at(modified: std::time::SystemTime, now: std::time::SystemTime) -> bool {
+    now.duration_since(modified)
         .is_ok_and(|age| age.as_millis() >= MAX_AGE_MS as u128)
 }
 
@@ -885,10 +889,9 @@ pub fn recorded(key: &str) -> Vec<Entry> {
 }
 
 fn recorded_in(dir: &Path, key: &str, now: i64) -> Vec<Entry> {
-    load_newest(dir, now, usize::MAX, Window::Any)
-        .into_iter()
-        .filter(|entry| crate::agents::lifecycle::conversation(entry) == key)
-        .collect()
+    load_newest_where(dir, now, usize::MAX, Window::Any, |entry| {
+        entry.is_conversation(key)
+    })
 }
 
 /// The history folder's journals, with their metadata. One listing serves
@@ -907,6 +910,17 @@ fn journal_files(dir: &Path) -> Option<Vec<(PathBuf, fs::Metadata)>> {
 }
 
 fn load_newest(dir: &Path, now: i64, journals: usize, window: Window) -> Vec<Entry> {
+    load_newest_where(dir, now, journals, window, |_| true)
+}
+
+/// [`load_newest`]'s entries that `keep` keeps, the others never copied.
+fn load_newest_where(
+    dir: &Path,
+    now: i64,
+    journals: usize,
+    window: Window,
+    mut keep: impl FnMut(&Entry) -> bool,
+) -> Vec<Entry> {
     let Some(files) = journal_files(dir) else {
         return vec![];
     };
@@ -926,12 +940,13 @@ fn load_newest(dir: &Path, now: i64, journals: usize, window: Window) -> Vec<Ent
     }
     let removed: std::collections::HashSet<_> =
         removed.into_iter().map(|entry| entry.agent).collect();
+    let clock = std::time::SystemTime::now();
     let mut files: Vec<_> = files
         .into_iter()
         .filter_map(|(path, metadata)| {
             let extension = path.extension()?;
             let modified = metadata.modified().ok()?;
-            if expired(modified) {
+            if expired_at(modified, clock) {
                 match window {
                     Window::Week => {
                         if cleanup_lock.is_some() {
@@ -961,12 +976,14 @@ fn load_newest(dir: &Path, now: i64, journals: usize, window: Window) -> Vec<Ent
     );
     let mut entries: Vec<_> = journals
         .iter()
-        .flat_map(|entries| entries.iter().rev().cloned())
+        .flat_map(|entries| entries.iter().rev())
         .filter(|entry| window == Window::Any || entry.updated_ms >= now - MAX_AGE_MS)
         // Without its start time an observation names no process; its
         // process's own records hold the conversation.
         .filter(|entry| !entry.process_start.is_empty())
-        .filter(|entry| !removed.contains(&entry.agent_key()))
+        .filter(|entry| removed.is_empty() || !removed.contains(&entry.agent_key()))
+        .filter(|entry| keep(entry))
+        .cloned()
         .collect();
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_ms));
     entries
@@ -976,13 +993,15 @@ pub(crate) fn session_profile_marker(provider: &str, session_id: &str) -> Option
     if session_id.is_empty() {
         return None;
     }
-    load(&directory(), chrono::Utc::now().timestamp_millis())
-        .into_iter()
-        .find_map(|entry| {
-            (entry.provider == provider && entry.session_id == session_id)
-                .then_some(entry.session_profile_id)
-                .flatten()
-        })
+    load_newest_where(
+        &directory(),
+        chrono::Utc::now().timestamp_millis(),
+        LISTED_JOURNALS,
+        Window::Week,
+        |entry| entry.provider == provider && entry.session_id == session_id,
+    )
+    .into_iter()
+    .find_map(|entry| entry.session_profile_id)
 }
 
 pub fn session_file(
@@ -1028,9 +1047,9 @@ fn session_file_from(
             && !entry.session_file.is_empty()
     };
     own_session_file(directory, provider, pid, process_start, now, &exact).or_else(|| {
-        load(directory, now)
+        load_newest_where(directory, now, LISTED_JOURNALS, Window::Week, exact)
             .into_iter()
-            .find(|entry| exact(entry))
+            .next()
             .map(|entry| PathBuf::from(entry.session_file))
     })
 }
@@ -1056,10 +1075,15 @@ fn own_session_file(
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.ends_with(&suffix))
     };
+    let clock = std::time::SystemTime::now();
     journal_files(directory)?
         .into_iter()
         .filter(|(path, _)| named(path))
-        .filter(|(_, metadata)| metadata.modified().is_ok_and(|modified| !expired(modified)))
+        .filter(|(_, metadata)| {
+            metadata
+                .modified()
+                .is_ok_and(|modified| !expired_at(modified, clock))
+        })
         .filter_map(|(path, _)| fs::read(path).ok())
         .filter_map(|raw| serde_json::from_slice::<Vec<Entry>>(&raw).ok())
         .flatten()
@@ -1301,24 +1325,31 @@ fn refresh_journals(
     // Filter to requested conversations before deletion checks and expensive
     // per-entry transcript title recovery (`recover_title`).
     if let Some(keys) = only_conversations {
-        live.retain(|entry| keys.contains(&crate::agents::lifecycle::conversation(entry).as_str()));
+        live.retain(|entry| keys.iter().any(|key| entry.is_conversation(key)));
     }
     // Permanent explicit-deletion receipts outlive bounded observation journals.
     // Do not hide a newly running replacement from local process discovery.
     if let Some(parent) = dir.parent()
         && let Ok(requests) = crate::agents::lifecycle::list(&parent.join("notifications"))
     {
-        live.retain(|entry| {
-            !entry.exited
-                || !requests.iter().any(|request| {
-                    matches!(
-                        request.state,
-                        crate::agents::lifecycle::State::Ready
-                            | crate::agents::lifecycle::State::Uncertain
-                            | crate::agents::lifecycle::State::Deleted
-                    ) && request.conversation_key == crate::agents::lifecycle::conversation(entry)
-                })
-        });
+        let deleted: std::collections::HashSet<&str> = requests
+            .iter()
+            .filter(|request| {
+                matches!(
+                    request.state,
+                    crate::agents::lifecycle::State::Ready
+                        | crate::agents::lifecycle::State::Uncertain
+                        | crate::agents::lifecycle::State::Deleted
+                )
+            })
+            .map(|request| request.conversation_key.as_str())
+            .collect();
+        if !deleted.is_empty() {
+            live.retain(|entry| {
+                !entry.exited
+                    || !deleted.contains(crate::agents::lifecycle::conversation(entry).as_str())
+            });
+        }
     }
     live.truncate(limit);
     // An exited session that never wrote the transcript it resumes from is no conversation.

@@ -204,6 +204,17 @@ impl Entry {
         self.in_sandbox(key)
     }
 
+    /// Whether [`Self::conversation`] is `key`, with no key built for an
+    /// entry whose session, or process start, the key does not hold.
+    pub fn is_conversation(&self, key: &str) -> bool {
+        let telltale = if self.session_id.is_empty() {
+            &self.process_start
+        } else {
+            &self.session_id
+        };
+        (telltale.is_empty() || key.contains(telltale.as_str())) && self.conversation() == key
+    }
+
     /// The process key; a sandbox's entry's, wrapped with its name.
     pub fn process(&self) -> String {
         let key = crate::process_key(&self.boot, &self.provider, self.pid, &self.process_start);
@@ -229,5 +240,29 @@ impl Entry {
             (None, Some(id)) => crate::worker_key(id, &key).unwrap_or(key),
             (None, None) => key,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(session_id: &str) -> Entry {
+        serde_json::from_value(serde_json::json!({
+            "boot": "b", "server": "", "pane": "", "tmux_session": "", "provider": "claude",
+            "pid": 7, "process_start": "70", "session_id": session_id, "state": "idle",
+            "updated_ms": 1, "title": "", "project": "", "tab": "",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_conversation_is_matched_without_building_keys_that_cannot_match() {
+        for session in ["s1", ""] {
+            let one = entry(session);
+            assert!(one.is_conversation(&one.conversation()));
+            assert!(!one.is_conversation(&entry("s2").conversation()));
+        }
+        assert!(!entry("").is_conversation(&entry("s1").conversation()));
     }
 }

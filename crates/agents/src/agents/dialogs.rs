@@ -813,10 +813,7 @@ mod tests {
             fn screen(&self, _: &Pane) -> Result<crate::terminals::terminal::Screen> {
                 unreachable!()
             }
-            fn pane_viewers(&self, _: &Pane) -> Result<String> {
-                unreachable!()
-            }
-            fn input_revision(&self, _: &str, _: &str) -> Result<String> {
+            fn input_activity(&self, _: &str, _: &str, _: &Pane) -> Result<String> {
                 unreachable!()
             }
             fn input_revisions(&self) -> String {

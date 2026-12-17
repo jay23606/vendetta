@@ -126,11 +126,28 @@ pub struct Settings {
 #[derive(Default)]
 struct Inventory {
     checked: Option<Instant>,
-    remotes: Vec<Arc<dyn Backend>>,
+    remotes: Vec<Arc<crate::rpc::Remote>>,
     /// Each terminal's last panes, so a terminal restarting reads as unavailable,
     /// not as its agents having moved or ended.
     panes: HashMap<String, (Instant, Vec<crate::Pane>)>,
     server_key: Option<(Instant, String)>,
+}
+
+/// The inventory of the terminals of tmux server `socket`, shared while
+/// any holds it.
+fn shared_inventory(socket: &Path) -> Arc<Mutex<Inventory>> {
+    type Shared = HashMap<PathBuf, std::sync::Weak<Mutex<Inventory>>>;
+    vendetta_instance::instance_local! {
+        static SHARED: Mutex<Shared> = Mutex::new(HashMap::new());
+    }
+    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(inventory) = shared.get(socket).and_then(std::sync::Weak::upgrade) {
+        return inventory;
+    }
+    shared.retain(|_, inventory| inventory.strong_count() > 0);
+    let inventory = Arc::default();
+    shared.insert(socket.to_owned(), Arc::downgrade(&inventory));
+    inventory
 }
 
 /// How often the terminal sockets are rechecked.
@@ -145,9 +162,17 @@ const PANES_OUTLIVE: Duration = Duration::from_secs(30);
 
 impl Terminals {
     pub fn new(socket: PathBuf, settings: Settings) -> Self {
+        // Every connection's terminals of one server share what was found of
+        // them: one discovery a second and one kept connection each, not one
+        // per caller.
+        let inventory = if settings.discover {
+            shared_inventory(&socket)
+        } else {
+            Arc::default()
+        };
         Self {
             socket,
-            inventory: Arc::default(),
+            inventory,
             preferred: None,
             settings: Arc::new(settings),
         }
@@ -174,20 +199,27 @@ impl Terminals {
             .unwrap_or_else(PoisonError::into_inner);
         if inventory.checked.is_none_or(|at| at.elapsed() >= DISCOVERY) {
             // A unit test must never reach the terminals the owner is running.
-            inventory.remotes = self
-                .settings
-                .discover
-                .then(crate::rpc::Remote::discover)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|remote| remote.kind() != crate::TMUX || serves(remote, &self.socket))
-                .map(|remote| Arc::new(remote) as Arc<dyn Backend>)
-                .collect();
+            inventory.remotes = if self.settings.discover {
+                crate::rpc::Remote::discover(&inventory.remotes)
+            } else {
+                Vec::new()
+            }
+            .into_iter()
+            .filter(|(remote, fresh)| {
+                !fresh || remote.kind() != crate::TMUX || serves(remote, &self.socket)
+            })
+            .map(|(remote, _)| remote)
+            .collect();
             inventory.checked = Some(Instant::now());
             inventory.server_key = None;
         }
         let mut backends: Vec<Arc<dyn Backend>> = self.settings.local.clone();
-        backends.extend(inventory.remotes.iter().cloned());
+        backends.extend(
+            inventory
+                .remotes
+                .iter()
+                .map(|remote| remote.clone() as Arc<dyn Backend>),
+        );
         backends
     }
 
@@ -682,13 +714,11 @@ impl Terminals {
         self.screen_at(&pane.location())
     }
 
-    pub fn pane_viewers<A>(&self, pane: &Pane<A>) -> Result<String> {
-        self.terminal_of(&pane.server)?
-            .pane_viewers(&pane.location())
-    }
-
-    pub fn input_revision(&self, server: &str, pane: &str) -> Result<String> {
-        self.terminal_of(server)?.input_revision(server, pane)
+    /// What changes when someone types into pane `id` of `server` or who
+    /// shows `pane` changes: one ask of its terminal.
+    pub fn input_activity<A>(&self, server: &str, id: &str, pane: &Pane<A>) -> Result<String> {
+        self.terminal_of(server)?
+            .input_activity(server, id, &pane.location())
     }
 
     pub fn input_revisions(&self) -> String {

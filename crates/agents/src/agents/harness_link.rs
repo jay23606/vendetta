@@ -25,6 +25,10 @@ pub enum HarnessLink {
     Relayed(Through<Relay>),
 }
 
+/// What a relayed call waits past its own deadline: the worker holding it
+/// while the harness's plugin starts ([`STARTING`]), and the way there and back.
+const RELAY_SLACK: Duration = STARTING.saturating_add(Duration::from_secs(5));
+
 /// Carries a call through the worker that serves the harness.
 pub struct Relay(String);
 
@@ -34,9 +38,11 @@ impl Exchange for Relay {
             &vendetta_protocol::socket_path()?,
             "harness-relay",
         )?;
-        worker.call(
+        // The worker answers by the call's own deadline, or says it could not.
+        worker.call_timeout(
             "harness_call",
             serde_json::json!({"harness": self.0, "request": request}),
+            request.limits().deadline + RELAY_SLACK,
         )
     }
 }

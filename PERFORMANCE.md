@@ -126,19 +126,91 @@ The worker, scheduler, and plugins exit when a loop's `Heartbeat` stays quiet pa
 such a loop has a timeout below that limit, and a pass does a bounded amount of work: page large
 reads, cap batch sizes, and move slow calls to their own connection or thread.
 
+A socket timeout restarts on every byte, so a peer trickling one a second holds a call for good:
+a socket exchange ends by one deadline (`vendetta_protocol::bounded::Within`, which waits in
+`poll` and moves bytes without blocking). It costs one `poll` per read or write; on the bench
+(`--history 1100 --processes 1500 --claude-records 12 --counts`) per-call counts stayed equal
+and the worker 2.20 → 2.10% of a core idle, 7.55 → 6.80% with 5 running, within noise.
+
 A stop waits for the changes under way, never for a read (`reads_recent_scan`): the stop ends the
 read's connection, so its answer has no one to reach. A read the stop itself set off, such as the
 app's `people_overview` as its links dropped, held every worker restart about 10 s; a held stop
 logs each call it waits on and the calls that call makes in turn. `people_overview` also probes
 unlinked people's endpoints all at once within 300 ms, and none once the worker stops.
 
+## A thread per job under way, not per connection
+
+An idle connection, subscriber, channel or listener holds no thread of its own: it waits in a
+poller, and a thread takes it only while there is work. `control-poll` parks the control
+socket's connections between requests and hands a ready one to the `control-connection` pool
+(`src/control/server/park.rs`), which starts at most 8 threads at once and more only for a job
+that waited 2 ms, so a long call holds up nothing and a burst starts no crowd (glibc keeps the
+stacks of threads that ended). A thread that answered waits 2 ms for the next request before
+it parks the connection: back to back calls pay no hand-off. One `control-subscriber` thread
+writes every connection's events without blocking (`conduit.rs`); a slow reader gets `resync`,
+and stalls nobody else. A coordinator link reads all its channels on one `link channels`
+thread, and the mirrored proxy sockets share one `proxy accept` thread. Bench, 100 more
+subscribed connections idle:
+
+- Worker threads 71 → 271 before, 49 → 49 after; PSS 185–210 → 25–61 KB a connection, and
+  once they closed, 79.4–81.0 → 66.6–68.8 MB. Live, the owner's worker ran ~255 threads, 83 of
+  them connections and subscribers.
+- Unchanged within noise: control-method medians (`list_agents` 1.1–1.4 → 1.2 ms), the worker's
+  CPU with 5 agents running (5.5–6.9 → 6.0–6.4%), a state change reaching the app (41–50 →
+  43–46 ms median).
+
+Pool threads serve any connection, so a connection's memory spread over every arena and, at eight
+arenas, the threads waited on each other's malloc lock: `--probe 6` made 1.7–5.4 M futex calls a
+run against base's 0.27–0.42 M, nearly all in a burst when the agents started, and `list_history`
+p99 rose to 22–48 ms. A warm floor of 8 threads made it worse (8.2 M). Twelve arenas end the wait;
+handing a connection back to the thread that answered it last, when that one is idle, keeps its
+memory in one arena (without it, worker anon PSS rose 8–16 MB). Interleaved pairs, `--history
+1100 --processes 1500 --claude-records 12`, base → after:
+
+- `--probe 6`, six pairs: futex calls 0.22–0.34 → 0.16–0.27 M a run; worker CPU with 5 running
+  23.2–25.6 → 24.4–26.5% of a core; anon PSS with 5 running 48.0–52.1 → 49.3–58.4 MB.
+- `list_history` p99, median of the six, idle 15.6 → 16.9 ms, 5 running 16.3 → 19.8 ms; p50 with 5
+  running 7.8–8.4 → 8.1–8.7 ms. `list_agents` p99 idle 9.1 → 6.6 ms, 5 running 7.6 → 7.3 ms.
+  `teams` (the hand-off alone) p50 0.11–0.18 → 0.14–0.17 ms.
+- `--probe 1`, three pairs of ~1,060 calls a method: `list_history` p99 idle 17.7/11.9/17.9 →
+  13.4/13.6/15.9 ms, 5 running 18.3/14.1/17.4 → 15.2/16.4/14.3 ms; `list_agents` p99 idle
+  8.9/8.5/8.4 → 7.7/6.9/6.8 ms.
+- What the extra `list_history` time under `--probe 6` is not: lock waits (futex below base), the
+  hand-off (~30 µs), thread starts (36 a run against base's 77), the arena count (base with twelve
+  keeps its memory and faults), page faults (a 4 MB trim threshold cut them sixfold, p99 unchanged).
+  Keeping idle threads 120 s, or giving each busy connection a thread of its own, made it worse.
+- 100 more subscribed connections: threads 71 → 271 before, 42 → 42 after; PSS 219 → 66 KB a
+  connection, 83.0 → 66.5 MB once they closed.
+
 ## Allocate less on hot paths
 
-Every process with a heartbeat uses two glibc arenas (`few_arenas`, `M_ARENA_MAX=2`), splitting
-the malloc lock without letting per-thread arenas bloat RSS (arena max 1 → 2: bench 5-running
-`vendetta` CPU 9.47 → 8.17%, +1.1 MB anon heap; concurrent readers 27.2 → 25.0 ms). Still, a
-thread that allocates in a tight loop makes others sharing that arena wait (#349): reuse buffers
-in loops; avoid building large intermediate collections per call.
+The worker uses twelve glibc arenas, every other process four (`few_arenas`, `WORKER_ARENAS`,
+`ARENAS`): enough that threads serving control calls at once rarely share a malloc lock, few
+enough that per-thread arenas don't bloat RSS. Four arenas, under `server_bench.py --history 1100
+--processes 1500 --claude-records 12 --live-mix --listers 10 --probe 6`: ~220,000 futex waits a
+second on the worker's arena locks (`__lll_lock_wait_private` under malloc and free); eight:
+~12,000–20,000. Two interleaved pairs, 120 s windows, 5 running: worker CPU 52.5/60.3 → 42.5/42.0%
+of a core, `list_history` p99 34.6/40.6 → 20.4/17.9 ms, `list_agents` p99 4.7/5.9 → 3.9/3.2 ms,
+worker PSS 96.4/101.5 → 100.4/99.9 MB, the whole tree's (worker and plugins) 146.2/151.2 →
+150.9/149.9 MB. The plugins at eight: PSS 49.8/49.7 → 50.5/50.0 MB, CPU unchanged (the app plugin
+1.1%), so they keep four.
+Lighter (`--probe 1`): CPU 31.6 → 27.4%, `list_history` p99 33.6 → 14.8 ms, worker PSS 82.9 → 89.0 MB.
+Sixteen arenas saved ~1.5 points more for +18 MB; glibc's default (8 per core) +12 MB. jemalloc,
+preloaded, cut CPU to ~41% but cost +40 MB tuned (+350 MB untuned), and tcmalloc +28 MB for less:
+no allocator swap. Still, a thread that allocates in a tight loop makes others sharing its arena
+wait (#349): reuse buffers in loops; avoid building large intermediate collections per call.
+
+The worker's sampling allocator (`vendetta_protocol::heap::Sampled`) sits on every allocation and
+free. Its fast path touches one thread-local counter per allocation and one bit of an 8 KB filter
+per free; all else waits for a sample. Alloc+free of small blocks, one thread: glibc 3.8 ns,
+sampled 6.3 → 5.1 ns (8 threads: 0.64 ns, 1.14 → 0.92 ns).
+
+- History listings read the clock once per listing (it was once per journal, 6% of a busy
+  connection's time), filter entries before copying them, and match a conversation key
+  without building one per entry (`Entry::is_conversation`); a reused scan's panes and the
+  deletion listing are shared (`Arc`), not copied per call. Bench, `--readers 30` beside the
+  app: `list_history` 15.9 → 8.6 ms; control connections 6.3 → 4.0% of a core with agents
+  running, 3.1 → 1.6% idle; the worker 10.6 → 8.2%.
 
 ## Read through the coordinator only what another worker changed
 
@@ -163,12 +235,30 @@ kept two parsed copies per open page; now it keeps text and a hash per node: RSS
 CPU 2.67 → 1.11% (`tests/app_pages_bench.py`). Parse what you read, keep what you pass along as
 text.
 
+- A whole `list_history` (~245 KB after fleet and people merges) was rebuilt as values and
+  serialized on every call. A connection keeps the text it sent for 2 s while no listing event,
+  state change, or scan says otherwise (`Control::read_wire`): subscribed, 4 reads/s, 6.2–8.6 →
+  0.8–1.1 ms a call, worker 4.8–5.5 → 2.7–3.2% of a core idle (`server_bench --history-readers 4`).
+
 ## Spawn and connect less
 
 - Each machine's link ran `docker exec` (~38 MB RSS a process); it now talks to the engine's
   API socket.
 - Coordinator relays ran as 11 helper processes (~115 MB RSS); they now run in the worker.
 - Harness plugins start only when their program is on `PATH`.
+- Each harness or terminal call connected to its plugin anew: a connect, a peer check, a
+  `/proc` read and a thread in the plugin. Calls now take a kept connection
+  (`vendetta_protocol::idle`, at most 4 kept 20 s), and every control connection's terminals of
+  one tmux server share one inventory (`crates/terminal/src/client.rs`, `shared_inventory`),
+  rediscovered once a second without a new hello while a kept connection stands. Bench
+  (`--readers 30`, owner's flags): connects 204 → 0 a minute idle; `idle_agent_status` 4 → 0
+  connects and 7.6 → 4.6 ms; the harness plugin 1.45 → 0.93% of a core with agents running.
+- A control peer's start time is read once as it connects; every privileged check read
+  `/proc/PID/stat` again to look the peer up among supervised plugins.
+- An idle check ran two tmux clients, one for the pane's input revision and one for its
+  viewers; one terminal call (`input_activity`) now asks both in one tmux command queue: 2 → 1
+  per `idle_agent_status`, 3.1 → 1.8 ms, the terminal plugin 3.2 → 2.0% of a core idle under
+  `--readers 30`. `server_bench --counts` counts tmux clients per idle minute and per read.
 
 ## Measuring
 
@@ -179,7 +269,8 @@ text.
   or more for CPU windows. `--strace THREAD` counts a thread's syscalls; `--perf THREAD`
   samples it (itest build). Compare a base build with a change in the same load, interleaved.
 - The worker logs `Load over N s: …` once a minute while any count moved: list order
-  recomputes and reads, and calls asked of and answered for the fleet, per method and a second.
+  recomputes and reads, calls asked of and answered for the fleet, per method and a second,
+  and the 12 busiest control methods served, by the plugin or program that asked.
 - Per thread on a live process: read `/proc/PID/task/TID/stat` ticks over 20–30 s for CPU, and
   `sudo strace -c -p TID` for syscall counts. Attribute calls to a method by the last request
   read on that connection's thread.
