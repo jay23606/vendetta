@@ -1,5 +1,4 @@
 import { describe, expect, it, test } from "vitest";
-import type { Topic } from "./models";
 import { choiceOffered, loginsLine, choiceSummary, defaultProject, parseChoiceChange, idleWords, choiceArgs, defaultLabel, keepChoice, launchKey, launchNote, launchPlace, launchProjects, launchWhere, sharedProjects, CHATS_PROJECT, resumeNote, modelProblem, parseHarnesses, parseLaunchOptions, parseTeamChoices, projectTeam, providerChoices, rankProjects, sameChoice, sandboxProvider, shortPath, modelName, suggests, teamArg, teamChoice, teamChoiceArgs, withHarnesses } from "./launch";
 
 const harness = (id: string, efforts: string[], capabilities: string[] = []) => ({ id, name: id, capabilities: ["launch", ...capabilities], efforts, launchable: true, running: true });
@@ -238,12 +237,11 @@ describe("launchProjects", () => {
   });
   it("offers a project another person shares, named by its group, while their Vendetta is linked", () => {
     const groups = {
-      g7: { id: "g7", name: "qa-hello", sharedBy: "Test" },
-      g8: { id: "g8", name: "trip", sharedBy: "Boris" },
+      g7: { id: "g7", name: "qa-hello", sharedBy: "Test", sharedState: "linked" as const },
+      g8: { id: "g8", name: "trip", sharedBy: "Boris", sharedState: "unreachable" as const },
       g9: { id: "g9", name: "mine" },
     };
-    const topic = (id: string, group: string, state: "linked" | "unreachable") => ({ id, title: id, state: "idle", group, shared: { by: "x", state } }) as unknown as Topic;
-    const shared = sharedProjects(groups, { a: topic("a", "g7", "linked"), b: topic("b", "g8", "unreachable") });
+    const shared = sharedProjects(groups);
     expect(shared).toEqual([{ id: "g7", name: "qa-hello", sharedBy: "Test" }]);
     const offered = launchProjects([{ name: "qa-hello", cwd: "/home/qa1/projects/qa-hello" }], shared);
     expect(offered).toEqual([

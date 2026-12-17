@@ -3,7 +3,7 @@ import { ArrowLeftRight, Users } from "lucide-react";
 import type { ProjectGroup } from "../kit/models";
 import { type SharedFrom, inputBlocked } from "../kit/sharing";
 import * as kit from "../kit/rust";
-import { store, useApp } from "../model/store";
+import { store } from "../model/store";
 import { cx } from "./common";
 
 /** A chat or project another person shares: two people and their name, as iOS shows it, dimmed while their Vendetta is out of reach. */
@@ -24,7 +24,7 @@ export function SharedMark({ shared, className }: { shared?: SharedFrom; classNa
  * sharer's mark beside it. `title` is its key in the list.
  */
 export function ProjectName({ title, group, className }: { title: string; group?: ProjectGroup; className?: string }) {
-  const state = useSharedState(group);
+  const state = sharedStateOf(group);
   return (
     <>
       <span className={className}>{group?.sharedBy ? group.name : title}</span>
@@ -45,18 +45,18 @@ export function SharedInputLine({ shared }: { shared: SharedFrom }) {
   );
 }
 
-/** Whether a shared project's sharer is in reach, as its chats last said. */
-function useSharedState(group?: { id: string; sharedBy?: string }): SharedFrom["state"] | undefined {
-  return useApp((s) => (group?.sharedBy ? Object.values(s.state.topics).find((t) => t.group === group.id && t.shared)?.shared?.state : undefined));
+/** Whether a shared project's sharer is in reach, as its group says. */
+function sharedStateOf(group?: { id: string; sharedBy?: string; sharedState?: SharedFrom["state"] }): SharedFrom["state"] | undefined {
+  return group?.sharedBy ? group.sharedState : undefined;
 }
 
 /**
  * How a project's New agent or + behaves: one's own opens the usual dialog
  * (`own`); a shared one starts an agent at the sharer's while their Vendetta is
- * linked (`start`), and offers nothing while it is out of reach or not known yet.
+ * linked (`start`), and offers nothing while it is out of reach.
  */
-export function useSharedStart(group?: { id: string; name: string; sharedBy?: string }): { own: true } | { own: false; start?: () => void } {
-  const state = useSharedState(group);
+export function useSharedStart(group?: { id: string; name: string; sharedBy?: string; sharedState?: SharedFrom["state"] }): { own: true } | { own: false; start?: () => void } {
+  const state = sharedStateOf(group);
   if (!group?.sharedBy) return { own: true };
   if (state !== "linked") return { own: false };
   return { own: false, start: () => void store.createAgent({ project: group.name, cwd: "", group: group.id }) };

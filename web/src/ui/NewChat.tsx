@@ -30,8 +30,7 @@ const DRAFT = "newChatDraft";
 export function NewChat({ project: from, draft, inTeam, onClose }: { project?: string; draft?: string; inTeam?: string; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
   const groups = useApp((s) => s.state.groups);
-  const topics = useApp((s) => s.state.topics);
-  const shared = useMemo(() => sharedProjects(groups, topics), [groups, topics]);
+  const shared = useMemo(() => sharedProjects(groups), [groups]);
   const projects = useMemo(() => (listed || shared.length ? launchProjects(listed ?? [], shared) : undefined), [listed, shared]);
   const options = useApp((s) => s.launchOptions);
   const online = useApp((s) => s.link.kind === "online");

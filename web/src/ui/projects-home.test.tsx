@@ -43,3 +43,14 @@ test("New agent from a project Vendetta knows no folder for picks none, never an
   await waitFor(() => expect(picker()).toHaveTextContent(/^Choose a project$/));
   expect(picker()).toHaveAccessibleName("Project: none");
 });
+
+test("a project shared with this person before any chat ran there starts an agent at the sharer's from +, until they go out of reach", async () => {
+  const { user } = await openApp("#/", { before: () => mock("/sharing?on") });
+  const group = () => within(document.querySelector<HTMLElement>(".sidebar")!).getByRole("region", { name: "qa-hello · Ana" });
+  const start = () => within(group()).queryByRole("button", { name: "Start an agent in qa-hello · Ana" });
+  await waitFor(() => expect(start()).toBeInTheDocument());
+  await user.click(start()!);
+  await poll(launched, (l) => expect(l.map((x) => x.group)).toEqual(["g-peer-ana-qa-hello"]));
+  await mock("/sharing/peer?name=ana&state=unreachable");
+  await waitFor(() => expect(start()).not.toBeInTheDocument());
+});

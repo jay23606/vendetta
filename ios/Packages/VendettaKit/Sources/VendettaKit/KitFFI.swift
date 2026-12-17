@@ -11226,6 +11226,10 @@ public struct KitProjectGroup {
     public var id: String
     public var name: String
     public var sharedBy: String?
+    /**
+     * Whether a shared project's sharer answers: `linked` or `unreachable`.
+     */
+    public var sharedState: String?
     public var sandbox: String?
     /**
      * The project record it is; none for another person's shared project.
@@ -11234,13 +11238,17 @@ public struct KitProjectGroup {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, sharedBy: String?, sandbox: String?, 
+    public init(id: String, name: String, sharedBy: String?, 
+        /**
+         * Whether a shared project's sharer answers: `linked` or `unreachable`.
+         */sharedState: String?, sandbox: String?, 
         /**
          * The project record it is; none for another person's shared project.
          */projectId: String?) {
         self.id = id
         self.name = name
         self.sharedBy = sharedBy
+        self.sharedState = sharedState
         self.sandbox = sandbox
         self.projectId = projectId
     }
@@ -11262,6 +11270,9 @@ extension KitProjectGroup: Equatable, Hashable {
         if lhs.sharedBy != rhs.sharedBy {
             return false
         }
+        if lhs.sharedState != rhs.sharedState {
+            return false
+        }
         if lhs.sandbox != rhs.sandbox {
             return false
         }
@@ -11275,6 +11286,7 @@ extension KitProjectGroup: Equatable, Hashable {
         hasher.combine(id)
         hasher.combine(name)
         hasher.combine(sharedBy)
+        hasher.combine(sharedState)
         hasher.combine(sandbox)
         hasher.combine(projectId)
     }
@@ -11292,6 +11304,7 @@ public struct FfiConverterTypeKitProjectGroup: FfiConverterRustBuffer {
                 id: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 sharedBy: FfiConverterOptionString.read(from: &buf), 
+                sharedState: FfiConverterOptionString.read(from: &buf), 
                 sandbox: FfiConverterOptionString.read(from: &buf), 
                 projectId: FfiConverterOptionString.read(from: &buf)
         )
@@ -11301,6 +11314,7 @@ public struct FfiConverterTypeKitProjectGroup: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterOptionString.write(value.sharedBy, into: &buf)
+        FfiConverterOptionString.write(value.sharedState, into: &buf)
         FfiConverterOptionString.write(value.sandbox, into: &buf)
         FfiConverterOptionString.write(value.projectId, into: &buf)
     }
