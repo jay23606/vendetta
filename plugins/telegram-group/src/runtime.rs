@@ -4534,6 +4534,23 @@ mod tests {
         assert_eq!(texts, vec![json!("part one"), json!("part two")]);
     }
 
+    /// The agent runs the group's turn, and the loop has seen it running.
+    fn seen_running(harness: &TestHarness, seq: u64) {
+        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
+        harness.emit_event(seq, Event::Agents);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline
+            && harness.persisted_state()["active_turns"]["conv-1"]["seen_busy"] != true
+        {
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(
+            harness.persisted_state()["active_turns"]["conv-1"]["seen_busy"],
+            true,
+            "the loop must see the agent running"
+        );
+    }
+
     /// A group turn that ran and went idle without a reply, within its finishing grace.
     fn quiet_group_turn_in_grace(transcript: Option<Vec<Value>>) -> TestHarness {
         quiet_group_turn_in_grace_with(
@@ -4582,16 +4599,9 @@ mod tests {
         {
             thread::sleep(Duration::from_millis(15));
         }
-        for (seq, state) in [(1, "running"), (2, "input")] {
-            let polls = harness.ctrl_state.lock().list_agents_calls;
-            harness.ctrl_state.lock().agents = vec![sample_agent(state, false)];
-            harness.emit_event(seq, Event::Agents);
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline && harness.ctrl_state.lock().list_agents_calls == polls
-            {
-                thread::sleep(Duration::from_millis(15));
-            }
-        }
+        seen_running(&harness, 1);
+        harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
+        harness.emit_event(2, Event::Agents);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline
             && harness.persisted_state()["active_turns"]["conv-1"]["idle_since_ms"].is_null()
@@ -5147,25 +5157,9 @@ mod tests {
         }
 
         // Agent runs the group turn (`Running`), then finishes (`Input`) with NO text reply.
-        let polls_before_running = harness.ctrl_state.lock().list_agents_calls;
-        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
-        harness.emit_event(1, Event::Agents);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && harness.ctrl_state.lock().list_agents_calls == polls_before_running
-        {
-            thread::sleep(Duration::from_millis(15));
-        }
-
-        let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
+        seen_running(&harness, 1);
         harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
         harness.emit_event(2, Event::Agents);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && harness.ctrl_state.lock().list_agents_calls == polls_before_idle
-        {
-            thread::sleep(Duration::from_millis(15));
-        }
         // The owner reply comes once the loop has retired the empty turn: until then, a message
         // is a late reply to the group, however long ago the agent went idle.
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -6275,15 +6269,7 @@ mod tests {
         }
 
         // Group turn runs (`Running`), then finishes (`Input`) with no reply yet (enters FINISHING_TURN_GRACE).
-        let polls_before_running = harness.ctrl_state.lock().list_agents_calls;
-        harness.ctrl_state.lock().agents = vec![sample_agent("running", false)];
-        harness.emit_event(1, Event::Agents);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < deadline
-            && harness.ctrl_state.lock().list_agents_calls == polls_before_running
-        {
-            thread::sleep(Duration::from_millis(15));
-        }
+        seen_running(&harness, 1);
 
         let polls_before_idle = harness.ctrl_state.lock().list_agents_calls;
         harness.ctrl_state.lock().agents = vec![sample_agent("input", false)];
