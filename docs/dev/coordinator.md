@@ -68,9 +68,13 @@ and every call in flight turns uncertain. So:
 - An unread write stays in the socket buffer while the loop reads on; nothing more is queued until it drains.
 - It wakes on the socket and a wake fd every queued line writes, so a line goes out at once.
 - The coordinator holds no thread per connection: clients (`clients.rs`), links, and the channels
-  workers open (`base::link::Calls`) wait in pollers (`base::park`). Calls run on a pool capped at
-  `CALLS`; links on a pool of their own, so a call waiting on a worker never holds up the link
-  that brings its answer.
+  workers open (`base::link::Calls`) wait in pollers (`base::park`), a link on its socket and its
+  wake fd, no poller nested in another. Three pools (`serve::Pools`): links, which also read the
+  channels and answer their `hello`, so a call waiting on a worker never holds up the link that
+  brings its answer; clients; and the channels' calls, capped at `CALLS`, so calls stuck on one
+  worker hold up no other worker nor any client.
+- Links due on the clock are served together on one thread; a turn that runs past `ROUND_TURN`
+  brings another thread for the rest.
 - Writes to a channel's local stream time out after `LOCAL_WRITE`, ending that channel, never the link.
 - Queued output is bounded by `QUEUED` lines and `QUEUED_BYTES`; past either, the link closes.
 

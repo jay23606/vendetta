@@ -954,19 +954,23 @@ pub type Handler = dyn Fn(&str, Value) -> Result<Value> + Send + Sync;
 
 /// Channels the peer opened that this end answers in-process, as a control
 /// socket would: each the far end of what [`Accept`] returns. A channel
-/// waits for its next request in one poller, holding no thread; each
-/// request is answered on its own thread of the pool, so a slow fan-out
-/// holds up nothing behind it.
+/// waits for its next request in one poller, holding no thread; a thread of
+/// the `read` pool reads it and answers `hello`, and each other request is
+/// answered on its own thread of the `calls` pool, so a slow fan-out holds
+/// up nothing behind it. Only the calls count to that pool's cap: a full
+/// one never stops another channel being read, or its `hello` answered.
 pub struct Calls {
     park: Arc<Park<Served>>,
     pool: Arc<Pool>,
 }
 
 impl Calls {
-    /// Starts the poller, a thread named `name`, whose channels `pool`
-    /// reads and answers.
-    pub fn start(name: &str, pool: Arc<Pool>) -> std::io::Result<Arc<Self>> {
-        let park = Park::new(pool.clone(), NEVER_IDLE)?;
+    /// Starts the poller, a thread named `name`, whose channels `read`
+    /// reads and `calls` answers.
+    pub fn start(name: &str, read: Arc<Pool>, calls: Arc<Pool>) -> std::io::Result<Arc<Self>> {
+        let park = Park::new(read, NEVER_IDLE)?;
+        park.grows(calls.clone());
+        let pool = calls;
         {
             let park = park.clone();
             vendetta_instance::Builder::new()
@@ -1025,38 +1029,34 @@ impl park::Connection for Served {
         self.reader.get_ref().as_fd()
     }
 
-    /// Reads what it has: the last request it answers itself, each one
-    /// before it on a thread of the pool's, so none waits on another.
+    /// Reads what it has: `hello` it answers itself, each other request
+    /// on a thread of the calls pool, so none waits on another.
     fn serve(&mut self) -> bool {
-        let mut last: Option<Job> = None;
-        let open = loop {
+        loop {
             let frame = match vendetta_protocol::read_frame(&mut self.reader) {
                 Ok(Some(frame)) => frame,
-                Ok(None) | Err(_) => break false,
+                Ok(None) | Err(_) => return false,
             };
             if let Frame::Request { id, method, params } = frame {
-                let (handle, writer) = (self.handle.clone(), self.writer.clone());
-                let answer: Job = Box::new(move || {
-                    let result = if method == "hello" {
-                        Ok(json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": ""}))
-                    } else {
-                        handle(&method, params)
-                    };
+                let writer = self.writer.clone();
+                let answer = move |result| {
                     let frame = Frame::response(id, result, "The answer is too large");
                     let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
-                });
-                if let Some(earlier) = last.replace(answer) {
-                    self.pool.run(earlier);
+                };
+                if method == "hello" {
+                    answer(Ok(
+                        json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": ""}),
+                    ));
+                } else {
+                    let handle = self.handle.clone();
+                    let call: Job = Box::new(move || answer(handle(&method, params)));
+                    self.pool.run(call);
                 }
             }
             if self.reader.buffer().is_empty() && !park::readable_now(self.fd()) {
-                break true;
+                return true;
             }
-        };
-        if let Some(answer) = last {
-            answer();
         }
-        open
     }
 
     fn idle(&mut self) {}
@@ -1139,18 +1139,28 @@ mod tests {
 
     /// Channels served in-process, as the coordinator serves them.
     fn calls() -> Arc<Calls> {
-        let pool = |name| {
+        capped_calls(16)
+    }
+
+    /// [`calls`], answering `most` calls at once.
+    fn capped_calls(most: usize) -> Arc<Calls> {
+        let pool = |name, most| {
             Pool::new(
                 name,
                 Duration::from_secs(1),
                 0,
                 4,
                 Duration::from_millis(2),
-                16,
+                most,
                 false,
             )
         };
-        Calls::start("test calls", pool("test answering")).unwrap()
+        Calls::start(
+            "test calls",
+            pool("test reading", usize::MAX),
+            pool("test answering", most),
+        )
+        .unwrap()
     }
 
     fn end(side: Side, name: &'static str, events: SyncSender<Event>) -> (Arc<Link>, Lines) {
@@ -1180,57 +1190,84 @@ mod tests {
             .count()
     }
 
-    #[test]
-    fn idle_channels_hold_no_thread_and_a_slow_call_holds_up_none_behind_it() {
-        let calls = calls();
+    /// A request frame, as a channel's peer writes it.
+    fn request(id: u64, method: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let request = Frame::Request {
+            id,
+            method: method.into(),
+            params: json!({}),
+        };
+        vendetta_protocol::write_frame(&mut bytes, &request).unwrap();
+        bytes
+    }
+
+    /// The next answer on `stream`: its id and the method it answered.
+    fn answer(stream: &mut BufReader<UnixStream>) -> (u64, Value) {
+        match vendetta_protocol::read_frame(stream).unwrap() {
+            Some(Frame::Response { id, result, .. }) => {
+                let result = result.unwrap();
+                (id, result.get("method").cloned().unwrap_or(result))
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// A channel to `calls`, whose reads give up after 10 s.
+    fn channel(calls: &Calls, handle: &Arc<Handler>) -> BufReader<UnixStream> {
+        let (near, far) = UnixStream::pair().unwrap();
+        near.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        calls.serve(far, handle.clone()).unwrap();
+        BufReader::new(near)
+    }
+
+    /// A handler whose `slow` calls wait to be released (10 s at most).
+    fn held() -> (Arc<Handler>, mpsc::Sender<()>) {
         let (release, released) = mpsc::channel::<()>();
         let released = Arc::new(Mutex::new(released));
         let handle: Arc<Handler> = Arc::new(move |method: &str, _| {
             if method == "slow" {
-                let _ = released.lock().unwrap().recv();
+                let waited = released
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10));
+                anyhow::ensure!(waited.is_ok(), "never released");
             }
             Ok(json!({"method": method}))
         });
-        let call = |stream: &mut BufReader<UnixStream>, id: u64, method: &str| {
-            let request = Frame::Request {
-                id,
-                method: method.into(),
-                params: json!({}),
-            };
-            vendetta_protocol::write_frame(stream.get_mut(), &request).unwrap();
-        };
-        let answer =
-            |stream: &mut BufReader<UnixStream>| match vendetta_protocol::read_frame(stream)
-                .unwrap()
-            {
-                Some(Frame::Response { id, result, .. }) => (id, result.unwrap()["method"].clone()),
-                other => panic!("unexpected {other:?}"),
-            };
-        let mut channels: Vec<_> = (0..50)
-            .map(|_| {
-                let (near, far) = UnixStream::pair().unwrap();
-                calls.serve(far, handle.clone()).unwrap();
-                BufReader::new(near)
-            })
-            .collect();
+        (handle, release)
+    }
+
+    #[test]
+    fn idle_channels_hold_no_thread_and_a_slow_call_holds_up_none_behind_it() {
+        let calls = calls();
+        let (handle, release) = held();
+        let mut channels: Vec<_> = (0..50).map(|_| channel(&calls, &handle)).collect();
         for channel in &mut channels {
-            call(channel, 1, "quick");
+            channel.get_mut().write_all(&request(1, "quick")).unwrap();
             assert_eq!(answer(channel), (1, json!("quick")));
         }
-        // Two slow calls, one on a channel that asks again behind it: the
-        // quick ones are answered while they wait.
-        call(&mut channels[0], 2, "slow");
-        call(&mut channels[0], 3, "quick");
-        call(&mut channels[1], 2, "slow");
+        // Two slow calls, one on a channel that asks again behind it, in
+        // one write: the quick ones are answered while they wait.
+        let both = [request(2, "slow"), request(3, "quick")].concat();
+        channels[0].get_mut().write_all(&both).unwrap();
+        channels[1]
+            .get_mut()
+            .write_all(&request(2, "slow"))
+            .unwrap();
         assert_eq!(answer(&mut channels[0]), (3, json!("quick")));
-        call(&mut channels[2], 2, "quick");
+        channels[2]
+            .get_mut()
+            .write_all(&request(2, "quick"))
+            .unwrap();
         assert_eq!(answer(&mut channels[2]), (2, json!("quick")));
         release.send(()).unwrap();
         release.send(()).unwrap();
         assert_eq!(answer(&mut channels[0]), (2, json!("slow")));
         assert_eq!(answer(&mut channels[1]), (2, json!("slow")));
         // 50 idle channels: the poller and a few threads, never one each.
-        let threads = threads_named("test answering");
+        let threads = threads_named("test answering") + threads_named("test reading");
         assert!(threads <= 8, "{threads} threads for 50 idle channels");
         assert_eq!(calls.len(), 50);
         drop(channels);
@@ -1238,6 +1275,36 @@ mod tests {
         while !calls.is_empty() {
             assert!(Instant::now() < deadline, "the channels never ended");
             std::thread::sleep(Duration::from_millis(10));
+        }
+        calls.close();
+    }
+
+    #[test]
+    fn a_full_calls_pool_still_reads_every_channel_and_answers_hello() {
+        let calls = capped_calls(2);
+        let (handle, release) = held();
+        let mut channels: Vec<_> = (0..3).map(|_| channel(&calls, &handle)).collect();
+        // Two slow calls fill the pool; a third call waits for one.
+        for channel in &mut channels[..2] {
+            channel.get_mut().write_all(&request(1, "slow")).unwrap();
+        }
+        channels[2]
+            .get_mut()
+            .write_all(&request(1, "quick"))
+            .unwrap();
+        // Another channel's hello is read and answered all the same.
+        let mut late = channel(&calls, &handle);
+        late.get_mut().write_all(&request(1, "hello")).unwrap();
+        let (id, hello) = answer(&mut late);
+        assert_eq!(
+            (id, &hello["protocol"]),
+            (1, &json!(vendetta_protocol::PROTOCOL))
+        );
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(answer(&mut channels[2]), (1, json!("quick")));
+        for channel in &mut channels[..2] {
+            assert_eq!(answer(channel), (1, json!("slow")));
         }
         calls.close();
     }

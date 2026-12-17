@@ -4,8 +4,8 @@
 //! it stays open, pinged both ways, until it ends, goes silent, or the worker
 //! is removed. Everything a connection says is untrusted until its token checks.
 //! No connection holds a thread while it waits: clients, links, and the
-//! channels workers open are parked in pollers and served from two pools,
-//! one for links, one, capped, for clients and the channels' calls.
+//! channels workers open are parked in pollers and served from three pools
+//! ([`Pools`]).
 
 use super::{
     Line, Own,
@@ -54,10 +54,8 @@ const MAX_CONTROL: usize = 64;
 const MAX_LINKS: usize = 256;
 /// How often a link looks at its worker's proxy folders.
 pub(super) const FOLDERS: Duration = Duration::from_secs(1);
-/// Calls answered at once at most, a link's channels' and clients': past
-/// them a call waits for one to end. Links never wait on calls: theirs is
-/// a pool of its own, so a call waiting on a worker never holds up the link
-/// that brings its answer.
+/// Calls on the channels workers open answered at once at most: past them
+/// a call waits for one to end.
 const CALLS: usize = 64;
 /// How long a pool's thread no job needs waits before it ends.
 const POOL_KEEP: Duration = Duration::from_secs(10);
@@ -69,6 +67,40 @@ const POOL_QUICK: usize = 4;
 const POOL_GROW_AFTER: Duration = Duration::from_millis(2);
 /// A parked connection never lets go of anything for being idle.
 const NEVER_IDLE: Duration = Duration::from_secs(365 * 24 * 3600);
+
+/// The coordinator's threads, as many as are busy plus one kept warm each.
+/// Links have a pool of their own, which also reads the channels workers
+/// open and answers their `hello`: a call waiting on a worker never holds up
+/// the link that brings its answer. Clients have theirs, and the channels'
+/// calls theirs, capped: calls stuck on one slow worker hold up neither
+/// another worker's link and channels nor any client.
+struct Pools {
+    links: Arc<Pool>,
+    clients: Arc<Pool>,
+    calls: Arc<Pool>,
+}
+
+impl Pools {
+    /// Answering `calls` of the channels' calls at once at most.
+    fn new(calls: usize) -> Self {
+        let pool = |name, most| {
+            Pool::new(
+                name,
+                POOL_KEEP,
+                POOL_WARM,
+                POOL_QUICK,
+                vendetta_protocol::timer("COORDINATOR_POOL_GROW", POOL_GROW_AFTER),
+                most,
+                false,
+            )
+        };
+        Self {
+            links: pool("coord-link", usize::MAX),
+            clients: pool("coord-cli", usize::MAX),
+            calls: pool("coord-call", calls),
+        }
+    }
+}
 
 pub struct SuspendedPipeEntry {
     pub pipe: vendetta_link::pipes::SuspendedPipe,
@@ -170,19 +202,8 @@ pub fn serve() -> Result<()> {
         .with_context(|| format!("Listen on {}", config.coordinator.listen))?;
     let address = listener.local_addr()?;
     let subscribers = Arc::new(Subscribers::default());
-    let pool = |name, most| {
-        Pool::new(
-            name,
-            POOL_KEEP,
-            POOL_WARM,
-            POOL_QUICK,
-            vendetta_protocol::timer("COORDINATOR_POOL_GROW", POOL_GROW_AFTER),
-            most,
-            false,
-        )
-    };
-    let (links_pool, calls_pool) = (pool("coord-link", usize::MAX), pool("coord-call", CALLS));
-    let calls = Calls::start("coord-poll-fleet", calls_pool.clone())?;
+    let pools = Pools::new(CALLS);
+    let calls = Calls::start("coord-poll-fleet", pools.links.clone(), pools.calls.clone())?;
     let coordinator = Arc::new(Coordinator {
         registry: Registry::open(
             state.join("workers.json"),
@@ -227,12 +248,12 @@ pub fn serve() -> Result<()> {
     let outgoing = Arc::new(Outgoing::default());
     outgoing.start("coord-events")?;
     let clients = Arc::new(Clients {
-        park: Park::new(calls_pool, NEVER_IDLE)?,
+        park: Park::new(pools.clients, NEVER_IDLE)?,
         outgoing,
         subscribers,
         open: Arc::default(),
     });
-    let links = Park::new(links_pool.clone(), NEVER_IDLE)?;
+    let (links_pool, links) = (pools.links.clone(), Park::new(pools.links, NEVER_IDLE)?);
     for (name, run) in [
         ("coord-poll-cli", {
             let park = clients.park.clone();
@@ -1104,5 +1125,109 @@ fn handover_on_stop(coordinator: &Coordinator) {
         &raw,
     ) {
         eprintln!("Coordinator handover: {error:#}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::fd::{AsFd, BorrowedFd};
+    use std::sync::mpsc;
+    use vendetta_base::{link::Handler, park::Connection};
+    use vendetta_protocol::Frame;
+
+    /// A client answering each line with itself, as a control call is.
+    struct Echo(BufReader<UnixStream>);
+
+    impl Connection for Echo {
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.0.get_ref().as_fd()
+        }
+        fn serve(&mut self) -> bool {
+            let mut line = String::new();
+            matches!(self.0.read_line(&mut line), Ok(1..))
+                && self.0.get_mut().write_all(line.as_bytes()).is_ok()
+        }
+        fn idle(&mut self) {}
+        fn end(self) {}
+    }
+
+    fn request(id: u64, method: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let frame = Frame::Request {
+            id,
+            method: method.into(),
+            params: json!({}),
+        };
+        vendetta_protocol::write_frame(&mut bytes, &frame).unwrap();
+        bytes
+    }
+
+    fn answer(stream: &mut BufReader<UnixStream>) -> (u64, Value) {
+        match vendetta_protocol::read_frame(stream).unwrap() {
+            Some(Frame::Response { id, result, .. }) => (id, result.unwrap()),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn calls_stuck_on_one_worker_hold_up_no_client_nor_another_workers_hello() {
+        let pools = Pools::new(2);
+        let calls = Calls::start("test-fleet", pools.links.clone(), pools.calls.clone()).unwrap();
+        let clients = Park::new(pools.clients.clone(), NEVER_IDLE).unwrap();
+        let poller = {
+            let clients = clients.clone();
+            thread::spawn(move || clients.run())
+        };
+        let (release, released) = mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let stuck: Arc<Handler> = Arc::new(move |_: &str, _| {
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+            Ok(json!("late"))
+        });
+        let channel = || {
+            let (near, far) = UnixStream::pair().unwrap();
+            near.set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            calls.serve(far, stuck.clone()).unwrap();
+            BufReader::new(near)
+        };
+        // One worker's calls fill the pool.
+        let mut slow: Vec<_> = (0..2).map(|_| channel()).collect();
+        for channel in &mut slow {
+            channel
+                .get_mut()
+                .write_all(&request(1, "fleet_slow"))
+                .unwrap();
+        }
+        // Another worker's hello, and a client's call, are answered.
+        let mut other = channel();
+        other.get_mut().write_all(&request(1, "hello")).unwrap();
+        let (id, hello) = answer(&mut other);
+        assert_eq!(
+            (id, &hello["protocol"]),
+            (1, &json!(vendetta_protocol::PROTOCOL))
+        );
+        let (mut client, far) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        clients.add(Echo(BufReader::new(far)));
+        client.write_all(b"list_workers\n").unwrap();
+        let mut line = String::new();
+        BufReader::new(&client).read_line(&mut line).unwrap();
+        assert_eq!(line, "list_workers\n");
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        for channel in &mut slow {
+            assert_eq!(answer(channel), (1, json!("late")));
+        }
+        calls.close();
+        clients.close();
+        poller.join().unwrap();
     }
 }
