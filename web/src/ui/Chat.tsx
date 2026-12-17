@@ -1,6 +1,6 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
-import { busyWords } from "../kit/rowLook";
+import { type RowFacts, rowLook } from "../kit/rowLook";
 import { MailOpen, Pin as PinIcon, PinOff, UsersRound, ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
@@ -140,9 +140,26 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     const declared = topic ? s.state.topics[topic]?.declared : undefined;
     return !!declared && s.fileBusy.has(`${declared.folder} agent:${declared.id}`);
   });
-  // A Stop the agent outlived reads as stopping too, until it exits.
-  const words = busyWords();
-  const busy = useApp((s) => (!topic ? undefined : s.stopping.has(topic) || s.state.topics[topic]?.stoppingMs !== undefined ? words.stopping : s.forceStopping.has(topic) ? words.forceStopping : s.restarting.has(topic) ? words.restarting : s.interrupting.has(topic) ? words.interrupting : s.renaming.has(topic) ? words.renaming : s.muting.has(topic) ? words.muting(!!s.state.topics[topic]?.muted) : s.keeping.has(topic) ? words.keeping(!!s.state.topics[topic]?.kept) : undefined));
+  // What is on its way, as the kit marks it in a header; a Stop the agent outlived reads as stopping too, until it exits.
+  const busyFacts = useApp((s) => {
+    const info = topic ? s.state.topics[topic] : undefined;
+    if (!topic || !info) return "";
+    const busy = {
+      deleting: s.deleting.has(topic),
+      stopping: s.stopping.has(topic) || info.stoppingMs !== undefined,
+      force_stopping: s.forceStopping.has(topic),
+      restarting: s.restarting.has(topic),
+      interrupting: s.interrupting.has(topic),
+      renaming: s.renaming.has(topic),
+      muting: s.muting.has(topic),
+      keeping: s.keeping.has(topic),
+    };
+    return JSON.stringify({ state: "idle", header: true, muted: !!info.muted, kept: !!info.kept, busy });
+  });
+  const busyMark = busyFacts ? rowLook(JSON.parse(busyFacts) as RowFacts).mark : null;
+  const busy = busyMark?.kind === "busy" ? busyMark.label : undefined;
+  const mutingThis = useApp((s) => !!topic && s.muting.has(topic));
+  const keepingThis = useApp((s) => !!topic && s.keeping.has(topic));
   const ephemeraling = useApp((s) => !!topic && s.ephemeraling.has(topic));
   const interrupting = useApp((s) => !!topic && s.interrupting.has(topic));
   const stopRequested = useApp((s) => !!topic && s.stopping.has(topic));
@@ -611,8 +628,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   const agentPinned = useApp((s) => !!topic && s.state.pinned.agents.includes(topic));
   const barPending: ChatAction[] = [
     ...(interrupting ? (["interrupt"] as const) : []),
-    ...(busy === words.muting(false) || busy === words.muting(true) ? (["mute"] as const) : []),
-    ...(busy === words.keeping(false) || busy === words.keeping(true) ? (["keep"] as const) : []),
+    ...(mutingThis ? (["mute"] as const) : []),
+    ...(keepingThis ? (["keep"] as const) : []),
     ...(ephemeraling ? (["ephemeral"] as const) : []),
     ...(starting ? (["start"] as const) : []),
     ...(restarting ? (["restart"] as const) : []),

@@ -152,7 +152,9 @@ export const TopicRow = memo(function TopicRow({
   const unreadCount = useApp((s) => chat.unread(s.state, topic.id));
   // What it shows, as the kit decides it from the chat and what is on its way to it.
   const deleting = useApp((s) => s.deleting.has(topic.id));
-  const stopping = useApp((s) => s.stopping.has(topic.id) || s.forceStopping.has(topic.id)) || topic.stoppingMs !== undefined;
+  const stopping = useApp((s) => s.stopping.has(topic.id)) || topic.stoppingMs !== undefined;
+  const force_stopping = useApp((s) => s.forceStopping.has(topic.id));
+  const interrupting = useApp((s) => s.interrupting.has(topic.id));
   const restarting = useApp((s) => s.restarting.has(topic.id));
   const renaming = useApp((s) => s.renaming.has(topic.id));
   const muting = useApp((s) => s.muting.has(topic.id));
@@ -167,7 +169,7 @@ export const TopicRow = memo(function TopicRow({
     unread: unreadCount,
     starting: !!topic.start,
     ...(topic.declared?.failed ? { failed: topic.declared.failed } : {}),
-    busy: { deleting, stopping, restarting, renaming, muting, keeping },
+    busy: { deleting, stopping, force_stopping, restarting, interrupting, renaming, muting, keeping },
   });
   const selecting = useApp((s) => !!s.selection) && !!onPick && !topic.master;
   const checked = useApp((s) => !!s.selection?.includes(topic.id));

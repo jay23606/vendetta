@@ -14,6 +14,8 @@ export interface RowFacts {
   starting?: boolean;
   failed?: string;
   busy?: { deleting?: boolean; stopping?: boolean; force_stopping?: boolean; restarting?: boolean; interrupting?: boolean; renaming?: boolean; muting?: boolean; keeping?: boolean };
+  /** Drawn in a chat's header: a force stop and an interrupt show; a row reads a force stop as stopping. */
+  header?: boolean;
 }
 
 export type Tone = "live" | "ready" | "ask" | "alarm" | "limit" | "quiet";
@@ -50,7 +52,6 @@ export function rowLook(facts: RowFacts): RowLook {
 export interface BusyWords {
   deleting: string;
   stopping: string;
-  /** A chat header's alone, as `interrupting`. */
   forceStopping: string;
   restarting: string;
   interrupting: string;
@@ -67,7 +68,7 @@ let words: BusyWords | undefined;
 export function busyWords(): BusyWords {
   if (words) return words;
   const label = (busy: RowFacts["busy"], held: Pick<RowFacts, "muted" | "kept"> = {}) => {
-    const mark = rowLook({ state: "idle", ...held, busy }).mark;
+    const mark = rowLook({ state: "idle", header: true, ...held, busy }).mark;
     return mark?.kind === "busy" ? mark.label : "";
   };
   const [muting, unmuting] = [label({ muting: true }), label({ muting: true }, { muted: true })];
