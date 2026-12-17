@@ -216,6 +216,8 @@ struct HistoryInputs {
     mutes: Arc<vendetta_agents::agents::mutes::Mutes>,
     kept: Arc<vendetta_agents::agents::kept::Kept>,
     resumed: usize,
+    /// The Master's project, which marks its conversations.
+    master: Option<&'static str>,
 }
 
 impl PartialEq for HistoryInputs {
@@ -228,6 +230,7 @@ impl PartialEq for HistoryInputs {
             && Arc::ptr_eq(&self.mutes, &other.mutes)
             && Arc::ptr_eq(&self.kept, &other.kept)
             && self.resumed == other.resumed
+            && self.master == other.master
     }
 }
 
@@ -5123,6 +5126,7 @@ impl Control {
             mutes: vendetta_agents::agents::mutes::current(),
             kept: vendetta_agents::agents::kept::current(),
             resumed: self.resumed.len(),
+            master: self.master_project(),
         };
         let scan = self.recent_scan(recent_read()).map(|scan| scan.id);
         if let Some(kept) = &self.history_reply
