@@ -87,7 +87,7 @@ test("a message swiped right stays put; a press held on it offers Reply", async 
 const row = (page: Page, title: string) => page.locator(".sidebar .row", { hasText: title });
 const actionsOf = (target: Locator) => target.locator(".swipe__action");
 
-test("a chat row swiped right shows Read, and left Delete, Stop, and Voice Note, as on iOS", async ({ page }) => {
+test("a chat row swiped right shows Read, and left Delete, Stop, Pin and Voice Note, as on iOS", async ({ page }) => {
   await open(page);
   const checkout = row(page, "Checkout copy");
   await expect(checkout.locator(".badge")).toHaveText("2");
@@ -97,7 +97,7 @@ test("a chat row swiped right shows Read, and left Delete, Stop, and Voice Note,
   await page.touchscreen.tap(200, 20);
   await expect(actionsOf(checkout)).toHaveCount(0);
   await swipeOn(page, checkout, -160);
-  await expect(actionsOf(checkout)).toHaveText(["Delete", "Stop", "Voice Note"]);
+  await expect(actionsOf(checkout)).toHaveText(["Delete", "Stop", "Pin", "Voice Note"]);
   // The first is at the screen's edge.
   const boxes = await actionsOf(checkout).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
   expect(boxes[0]).toBeGreaterThan(boxes[1]);
