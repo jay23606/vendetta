@@ -16528,10 +16528,13 @@ public struct MessageLook {
     public var latest: LatestLine?
     /**
      * A question that takes no more answers: what it asked (`asked::title`),
-     * and how it can still be answered or why not, for its card when no
-     * thread stands for it.
+     * for its card when no thread stands for it.
      */
     public var asked: String?
+    /**
+     * A question's: how it can still be answered or why not, once it takes
+     * no answer from here (`approval::answerable_note`).
+     */
     public var askedNote: String?
     /**
      * Its buttons show, to whom `sharing::allows` lets take this action
@@ -16568,9 +16571,12 @@ public struct MessageLook {
          */latest: LatestLine?, 
         /**
          * A question that takes no more answers: what it asked (`asked::title`),
-         * and how it can still be answered or why not, for its card when no
-         * thread stands for it.
-         */asked: String?, askedNote: String?, 
+         * for its card when no thread stands for it.
+         */asked: String?, 
+        /**
+         * A question's: how it can still be answered or why not, once it takes
+         * no answer from here (`approval::answerable_note`).
+         */askedNote: String?, 
         /**
          * Its buttons show, to whom `sharing::allows` lets take this action
          * (`approve` or `answer`): none when it has none or takes no answer from
@@ -18057,14 +18063,22 @@ public struct SpanShapes {
     public var deletesIn: [SpanShape]
     public var staleFor: [SpanShape]
     public var elapsed: [SpanShape]
+    /**
+     * The time since background work's turn ended, after `background_head`.
+     */
+    public var background: [SpanShape]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(ago: [SpanShape], deletesIn: [SpanShape], staleFor: [SpanShape], elapsed: [SpanShape]) {
+    public init(ago: [SpanShape], deletesIn: [SpanShape], staleFor: [SpanShape], elapsed: [SpanShape], 
+        /**
+         * The time since background work's turn ended, after `background_head`.
+         */background: [SpanShape]) {
         self.ago = ago
         self.deletesIn = deletesIn
         self.staleFor = staleFor
         self.elapsed = elapsed
+        self.background = background
     }
 }
 
@@ -18087,6 +18101,9 @@ extension SpanShapes: Equatable, Hashable {
         if lhs.elapsed != rhs.elapsed {
             return false
         }
+        if lhs.background != rhs.background {
+            return false
+        }
         return true
     }
 
@@ -18095,6 +18112,7 @@ extension SpanShapes: Equatable, Hashable {
         hasher.combine(deletesIn)
         hasher.combine(staleFor)
         hasher.combine(elapsed)
+        hasher.combine(background)
     }
 }
 
@@ -18110,7 +18128,8 @@ public struct FfiConverterTypeSpanShapes: FfiConverterRustBuffer {
                 ago: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
                 deletesIn: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
                 staleFor: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
-                elapsed: FfiConverterSequenceTypeSpanShape.read(from: &buf)
+                elapsed: FfiConverterSequenceTypeSpanShape.read(from: &buf), 
+                background: FfiConverterSequenceTypeSpanShape.read(from: &buf)
         )
     }
 
@@ -18119,6 +18138,7 @@ public struct FfiConverterTypeSpanShapes: FfiConverterRustBuffer {
         FfiConverterSequenceTypeSpanShape.write(value.deletesIn, into: &buf)
         FfiConverterSequenceTypeSpanShape.write(value.staleFor, into: &buf)
         FfiConverterSequenceTypeSpanShape.write(value.elapsed, into: &buf)
+        FfiConverterSequenceTypeSpanShape.write(value.background, into: &buf)
     }
 }
 
@@ -28085,16 +28105,12 @@ public func withoutToolCalls(text: String) -> String  {
 })
 }
 /**
- * Background work keeping an agent's ended turn running, as its chat says
- * it in place of a turn's timer: "Background · 2 jobs · 12m", the time since
- * the turn ended ("just now" under a minute); "Background" when unknown.
+ * Background work's line before its time: "Background · 2 jobs".
  */
-public func wordsBackground(jobs: UInt32, sinceMs: Int64?, nowMs: Int64) -> String  {
+public func wordsBackgroundHead(jobs: UInt32) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_vendetta_kit_fn_func_words_background(
-        FfiConverterUInt32.lower(jobs),
-        FfiConverterOptionInt64.lower(sinceMs),
-        FfiConverterInt64.lower(nowMs),$0
+    uniffi_vendetta_kit_fn_func_words_background_head(
+        FfiConverterUInt32.lower(jobs),$0
     )
 })
 }
@@ -29036,7 +29052,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_func_without_tool_calls() != 48362) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_func_words_background() != 14937) {
+    if (uniffi_vendetta_kit_checksum_func_words_background_head() != 23785) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_func_words_countdown() != 46240) {
