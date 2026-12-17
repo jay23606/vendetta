@@ -18,8 +18,10 @@ on:
         default: ''
 permissions:
   contents: read
+# One run per branch: a group holds one waiting run, so a shared one let each branch's dispatch
+# cancel another branch's waiting run.
 concurrency:
-  group: nightly
+  group: nightly-${{ github.ref }}
   cancel-in-progress: false
 env:
   CARGO_TERM_COLOR: always
