@@ -430,6 +430,34 @@ pub struct Message {
     pub rev: u64,
 }
 
+/// An answer the agent took, as its card shows it: each text trimmed; blank
+/// headers, choices and typed answers dropped; a cancelled question's typed
+/// answer and note dropped too.
+pub fn answered(answer: wire::Answered) -> wire::Answered {
+    fn text(value: Option<String>) -> Option<String> {
+        value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+    }
+    let cancelled = answer.cancelled;
+    wire::Answered {
+        cancelled,
+        items: answer
+            .items
+            .into_iter()
+            .map(|item| wire::AnsweredItem {
+                header: text(item.header),
+                question: item.question.trim().to_owned(),
+                choices: item
+                    .choices
+                    .into_iter()
+                    .filter_map(|c| text(Some(c)))
+                    .collect(),
+                custom: if cancelled { None } else { text(item.custom) },
+                note: if cancelled { None } else { text(item.note) },
+            })
+            .collect(),
+    }
+}
+
 fn some_vec<T>(list: Vec<T>) -> Option<Vec<T>> {
     (!list.is_empty()).then_some(list)
 }
@@ -495,7 +523,7 @@ impl Message {
             progress_update: message.progress_update,
             progress_item: message.progress_item,
             question: message.question,
-            answered: message.answered,
+            answered: message.answered.map(answered),
             approval: message.approval,
             secret: message.secret,
             links: some_vec(message.links),

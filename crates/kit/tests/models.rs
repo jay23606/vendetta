@@ -328,3 +328,13 @@ fn a_drawn_picture_reads_apart_from_a_set_one() {
         Some(models::Picture::Image("avatar-1".into()))
     );
 }
+
+#[test]
+fn answers_read_as_their_cards_show_them() {
+    for case in fixture()["answered"].as_array().unwrap() {
+        let wire: vendetta_app_wire::Answered =
+            serde_json::from_value(case["wire"].clone()).unwrap();
+        let shown = models::answered(wire);
+        assert_eq!(json!(shown), case["shown"], "{}", case["name"]);
+    }
+}
