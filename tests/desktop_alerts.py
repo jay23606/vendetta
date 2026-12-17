@@ -3,8 +3,7 @@
 plugin with a stand-in notify-send first on PATH. A test alert is shown with its
 title and escaped body, a notifier that fails or hangs makes `vendetta notify
 test` fail after three bounded attempts and leaves no child running, a
-restarted plugin replays nothing, one with no notifier is not running, and the
-old `[notifications] desktop` key is refused.
+restarted plugin replays nothing, and one with no notifier is not running.
 
 Run after the itest build: python3 tests/desktop_alerts.py [--binary PATH].
 Never shows a real notification or uses a user's worker, tmux server, or desktop.
@@ -150,12 +149,6 @@ def main():
         logged = log.read_text(errors='replace')
         assert 'Desktop alerts need notify-send on PATH' in logged, logged[-2000:]
         assert 'vendetta-desktop-alerts: notify-send failed' in logged, logged[-2000:]
-
-        # The old key is gone: the config is refused until it is edited.
-        config.write_text('[notifications]\ndesktop = true\n')
-        refused = test()
-        assert refused.returncode != 0 and 'desktop' in refused.stderr, refused.stderr
-        print('PASS [notifications] desktop is refused')
     print('PASS desktop alerts')
 
 

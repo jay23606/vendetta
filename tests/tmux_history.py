@@ -723,8 +723,16 @@ with tempfile.TemporaryDirectory(prefix="vendetta-smoke-") as temp:
         search_history("RestoreCase1Task")
         wait_for(lambda: "(exited)" in screen(), "restored process did not return to exited history")
         press("Enter")
-        relaunched = wait_for(lambda: launches()[5] if len(launches()) > 5 else None,
-                              "sparse hook lost the saved omp resume metadata")
+        try:
+            relaunched = wait_for(lambda: launches()[5] if len(launches()) > 5 else None,
+                                  "sparse hook lost the saved omp resume metadata")
+        except AssertionError as error:
+            # Which live agent holds the conversation, if one does.
+            held = [(a.get("pid"), a.get("provider"), a.get("session_id"), a.get("pane"), a.get("state"))
+                    for a in services.call("list_agents")["agents"]]
+            stat = Path(f'/proc/{prior_omp["pid"]}/stat')
+            raise AssertionError(f"{error}\nlive agents {held}\nkilled omp {prior_omp['pid']}: "
+                                 f"{stat.read_text() if stat.exists() else 'gone'}") from None
         assert relaunched["provider"] == "omp"
         assert_native_launch(relaunched, "omp", ["--resume", str(transcript)])
         assert relaunched["fixture_env"] == inherited_env, "later explicit overrides replaced the saved launch"

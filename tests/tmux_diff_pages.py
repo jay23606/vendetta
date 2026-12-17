@@ -206,8 +206,11 @@ with tempfile.TemporaryDirectory(prefix='vt-dp-') as temp:
                       tab='agents', cwd=str(project), session_file='')
         (vendetta_state / f'{pid}.json').write_text(json.dumps(record))
         control = owned_worker.Control(ENV, 'diff-pages-test')
+        # Listed with its record's session: found before it, its conversation key is its process
+        # key, and a change opened then belongs to no conversation the overview shows.
         agent = wait_for(lambda: next((a for a in control.call('list_agents')['agents']
-                                       if a.get('pid') == pid), None), 'the fixture agent listed')
+                                       if a.get('pid') == pid and a.get('session_id') == record['session_id']),
+                                      None), 'the fixture agent listed with its session')
         wait_for(lambda: any(c['plugin'] == 'diff' and c['slot'] == 'chat_menu'
                              for c in control.call('ui_contributions')['contributions']),
                  'the diff plugin serving its pages')

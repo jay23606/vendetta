@@ -190,7 +190,11 @@ def main():
                     except AssertionError:
                         pass
                     entries = [e for e in agents('history')['value']['entries'] if e['conversation_key'] == conversation]
-                    raise AssertionError(f'the message was refused: {frame}; then {after}; history {entries}')
+                    # The chat names no cause; the CLI's resume of the same conversation does.
+                    again = subprocess.run([str(binary), 'agent', 'send', conversation, 'Owned diagnosis.'],
+                                           env=env, capture_output=True, text=True, timeout=60)
+                    raise AssertionError(f'the message was refused: {frame}; then {after}; history {entries}; '
+                                         f'the CLI\'s resume: {again.returncode} {again.stdout} {again.stderr}')
                 return (frame['type'] == 'message' and frame['message'].get('topic') == chat
                         and frame['message']['from'] == 'agent'
                         and 'Owned resumed reply.' in frame['message']['text'])
