@@ -40,7 +40,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = b'crate-cache 2\0'
+VERSION = b'crate-cache 3\0'
 ROOT = '\0ROOT\0'
 FIXED = '\0FIXED\0'
 FICLONE = 0x40049409
