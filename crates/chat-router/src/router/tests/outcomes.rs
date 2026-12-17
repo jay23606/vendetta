@@ -431,6 +431,7 @@ fn accepted_native_queue_photo_and_voice_react_to_current_owner_message() {
         }
         router.tick().unwrap();
         router.tick().unwrap();
+        settle_voice(&mut router).unwrap();
         assert_eq!(
             harness.lock().acknowledgments,
             [(

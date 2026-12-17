@@ -378,6 +378,7 @@ fn voice_reply_includes_transcription_and_literal_current_message_once() {
     }
     router.tick().unwrap();
     router.tick().unwrap();
+    settle_voice(&mut router).unwrap();
     let sent = mutations(&harness);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "send_message");
@@ -451,6 +452,7 @@ fn voice_reply_failures_never_send_the_current_message_without_context() {
         }
         let _ = router.tick();
         let _ = router.tick();
+        let _ = settle_voice(&mut router);
         assert!(mutations(&harness).is_empty(), "{failure}");
         assert_eq!(harness.lock().transcriptions, 1, "{failure}");
     }
@@ -467,6 +469,7 @@ fn voice_prompts_target_topics_or_unique_master_without_command_parsing() {
         }
         router.tick().unwrap();
         router.tick().unwrap();
+        settle_voice(&mut router).unwrap();
         assert_eq!(
             mutations(&harness),
             vec![(
@@ -595,6 +598,7 @@ fn voice_revalidates_process_conversation_and_native_question_after_transcriptio
             vec![changed]
         });
         let _ = router.tick();
+        let _ = settle_voice(&mut router);
         assert_eq!(harness.lock().transcriptions, 1, "{race}");
         assert!(mutations(&harness).is_empty(), "{race}");
     }
@@ -617,6 +621,7 @@ fn failed_or_invalid_voice_transcription_never_submits_or_replays() {
         harness.lock().fail_transcription = failure == "service";
         router.tick().unwrap();
         router.tick().unwrap();
+        settle_voice(&mut router).unwrap();
         assert!(mutations(&harness).is_empty(), "{failure}");
         assert_eq!(harness.lock().voice_downloads, 1, "{failure}");
         assert_eq!(
