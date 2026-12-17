@@ -41,15 +41,16 @@ pub struct KeptVoiceNote {
 }
 
 /// Which kept notes go: all but the newest `KEPT_COUNT`, and any older than
-/// `KEPT_AGE_MS`. Of two recorded at the same moment, the lower ID is newer.
+/// `KEPT_AGE_MS`. `notes` come in the order kept: of two recorded in the same
+/// millisecond, the one kept later is newer.
 pub fn expired(notes: &[KeptVoiceNote], now_ms: i64) -> Vec<String> {
-    let mut ordered: Vec<&KeptVoiceNote> = notes.iter().collect();
-    ordered.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then_with(|| a.id.cmp(&b.id)));
+    let mut ordered: Vec<(usize, &KeptVoiceNote)> = notes.iter().enumerate().collect();
+    ordered.sort_by(|(i, a), (j, b)| b.at_ms.cmp(&a.at_ms).then(j.cmp(i)));
     ordered
         .into_iter()
         .enumerate()
-        .filter(|(rank, note)| *rank >= KEPT_COUNT || now_ms - note.at_ms > KEPT_AGE_MS)
-        .map(|(_, note)| note.id.clone())
+        .filter(|(rank, (_, note))| *rank >= KEPT_COUNT || now_ms - note.at_ms > KEPT_AGE_MS)
+        .map(|(_, (_, note))| note.id.clone())
         .collect()
 }
 

@@ -27,9 +27,12 @@ public enum VoiceLimit {
 /// after a failure, bounded to the newest few, kept a week at most.
 public enum KeptVoice {
     /// Which kept notes go: all but the newest 20, and any older than a week.
+    /// The kit takes them in the order kept, so they go to it by when each was
+    /// saved, to the file system's precision, and as given where that ties.
     public static func expired(_ notes: [(id: String, saved: Date)], now: Date) -> [String] {
         let ms = { (date: Date) in Int64((date.timeIntervalSince1970 * 1000).rounded()) }
-        return keptVoiceExpired(notes: notes.map { KeptVoiceNote(id: $0.id, atMs: ms($0.saved)) }, nowMs: ms(now))
+        let kept = notes.enumerated().sorted { ($0.element.saved, $0.offset) < ($1.element.saved, $1.offset) }
+        return keptVoiceExpired(notes: kept.map { KeptVoiceNote(id: $0.element.id, atMs: ms($0.element.saved)) }, nowMs: ms(now))
     }
 
     /// The blobs of owner voice notes that `events` settled, as `state` has

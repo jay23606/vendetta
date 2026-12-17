@@ -196,7 +196,7 @@
    ]
   },
   {
-   "name": "of notes at the same moment the lower ID is newer",
+   "name": "of notes from the same millisecond, the first kept goes first",
    "now": 8640000000,
    "notes": [
     {
@@ -285,7 +285,7 @@
     }
    ],
    "expired": [
-    "c20"
+    "c00"
    ]
   },
   {

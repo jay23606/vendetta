@@ -37,9 +37,9 @@ describe("kept voice notes", () => {
     expect(kept).toHaveLength(KEPT_VOICE_COUNT);
     expect(kept[0].clientId).toBe("c0");
     expect(dropped.map((n) => n.clientId)).toEqual(["c20", "c21", "c22", "c23", "c24"]);
-    // Of notes kept at the same moment, the lower ID counts as newer.
+    // Of notes from the same millisecond, the first kept goes first.
     const same = Array.from({ length: 21 }, (_, i) => note(i, 0));
-    expect(boundKept(same, now).dropped.map((n) => n.clientId)).toEqual(["c9"]);
+    expect(boundKept(same, now).dropped.map((n) => n.clientId)).toEqual(["c0"]);
   });
 
   it("forgets notes older than 7 days, however few", () => {

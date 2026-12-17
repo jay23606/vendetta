@@ -27,7 +27,7 @@ export interface KeptVoice {
   at: number;
 }
 
-/** The kept notes within the bounds (the newest 20, a week at most), in the order given, and those to forget. */
+/** The kept notes within the bounds (the newest 20, a week at most), in the order given, and those to forget. `kept` comes in the order kept. */
 export function boundKept(kept: readonly KeptVoice[], now: number): { kept: KeptVoice[]; dropped: KeptVoice[] } {
   const gone = new Set(kit.keptVoiceExpired(JSON.stringify(kept.map((note) => ({ id: note.clientId, at_ms: note.at }))), now));
   return { kept: kept.filter((note) => !gone.has(note.clientId)), dropped: kept.filter((note) => gone.has(note.clientId)) };
