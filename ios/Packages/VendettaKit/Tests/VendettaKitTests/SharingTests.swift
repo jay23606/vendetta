@@ -37,6 +37,66 @@ final class SharingTests: XCTestCase {
         XCTAssertEqual(old.shares, [])
     }
 
+    /// A listing is made for every topic event: its shared chats' words are asked of
+    /// the kit once for each sharer and state and each list of names, not with each
+    /// event. The rest of a listing asks what it asks of the same chats unshared.
+    func testListingsOverTopicEventsAskTheKitNothingWhileSharingStays() throws {
+        var withSharing = ChatState()
+        var plain = ChatState()
+        var seq = 0
+        let shares: JSON = [["id": "s1", "name": "Ana"], ["id": "s2", "name": "Ben"]]
+        let sharing: [String: [String: JSON]] = [
+            "t1": ["shared": shared()], "t2": ["shares": shares], "t3": ["shared": shared("unreachable")],
+        ]
+        func event(_ id: String, _ fields: [String: JSON] = [:]) {
+            seq += 1
+            for own in [true, false] {
+                var fields = fields.merging(["sandbox": groceries]) { a, _ in a }
+                if own { fields.merge(sharing[id] ?? [:]) { _, b in b } }
+                var topic = topic(fields).object ?? [:]
+                topic["id"] = .string(id)
+                let frame: JSON = ["type": "topic", "seq": .number(Double(seq)), "topic": .object(topic)]
+                if own { _ = withSharing.apply(frame) } else { _ = plain.apply(frame) }
+            }
+        }
+        for id in ["t1", "t2", "t3"] { event(id) }
+        let warm = Listing(withSharing)
+        _ = Listing(plain)
+        XCTAssertEqual(warm.sharing["t2"]?.with, "Shared with Ana and Ben")
+        XCTAssertNotNil(warm.sharing["t3"]?.note)
+        XCTAssertNil(warm.sharing["t1"]?.note)
+
+        func asked(_ state: ChatState) -> (Int, Listing) {
+            KitCalls.counting = true
+            defer { KitCalls.counting = false }
+            let before = KitCalls.count
+            let listing = Listing(state)
+            return (KitCalls.count - before, listing)
+        }
+        var extra = 0
+        for i in 0..<30 {
+            // Titles and states change; the sharing doesn't.
+            let working: JSON = i % 2 == 0 ? "running" : "idle"
+            event("t1", ["title": .string("List \(i)"), "state": working])
+            event("t2", ["state": working])
+            let (sharedCalls, listing) = asked(withSharing)
+            let (plainCalls, _) = asked(plain)
+            extra += sharedCalls - plainCalls
+            XCTAssertEqual(listing.sharing, warm.sharing)
+        }
+        XCTAssertEqual(extra, 0, "a listing asked the kit for sharing that didn't change")
+        // New names are asked once.
+        seq += 1
+        var changed = topic(["sandbox": groceries, "shares": [["id": "s3", "name": "Cleo"]]]).object ?? [:]
+        changed["id"] = "t2"
+        _ = withSharing.apply(["type": "topic", "seq": .number(Double(seq)), "topic": .object(changed)])
+        _ = plain.apply(["type": "topic", "seq": .number(Double(seq)), "topic": .object(changed.merging(["shares": []]) { _, b in b })])
+        let (sharedCalls, listing) = asked(withSharing)
+        let (plainCalls, _) = asked(plain)
+        XCTAssertEqual(listing.sharing["t2"]?.with, "Shared with Cleo")
+        XCTAssertGreaterThan(sharedCalls, plainCalls)
+    }
+
     func testAGivenChatListsWhoSeesIt() {
         let one = chat(["sandbox": groceries, "shares": [["id": "s1", "name": "Ana"]]])
         XCTAssertEqual(sharedWith(one.shares), "Shared with Ana")

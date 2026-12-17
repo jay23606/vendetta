@@ -66,8 +66,7 @@ public struct Listing: Equatable, Sendable {
         pins = state.pins
         tags = Self.tagWords(topics)
         for topic in topics.values where topic.shared != nil || !topic.shares.isEmpty {
-            sharing[topic.id] = SharingWords(
-                with: sharedWith(topic.shares), note: topic.shared?.stateNote, spoken: topic.shared?.accessibilityLabel)
+            sharing[topic.id] = SharingWords.of(topic)
         }
     }
 
@@ -248,4 +247,27 @@ public struct SharingWords: Equatable, Sendable {
     public var note: String?
     /// What VoiceOver reads of who shared it.
     public var spoken: String?
+
+    /// A chat's sharing words, asked of the kit once for each sharer and
+    /// state and each list of names: a listing is made for every topic event.
+    static func of(_ topic: Topic) -> SharingWords {
+        let key = Key(by: topic.shared?.by, linked: topic.shared?.state == .linked, names: topic.shares.map(\.name))
+        if let words = lock.withLock({ said[key] }) { return words }
+        let words = SharingWords(
+            with: sharedWith(topic.shares), note: topic.shared?.stateNote, spoken: topic.shared?.accessibilityLabel)
+        lock.withLock {
+            // Sharing comes and goes: start over well before it grows.
+            if said.count > 2_000 { said.removeAll() }
+            said[key] = words
+        }
+        return words
+    }
+
+    private struct Key: Hashable {
+        var by: String?
+        var linked: Bool
+        var names: [String]
+    }
+    nonisolated(unsafe) private static var said: [Key: SharingWords] = [:]
+    private static let lock = NSLock()
 }
