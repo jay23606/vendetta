@@ -261,7 +261,7 @@ note = "The worker's and messaging's costs under an owned load, on the itest bui
 run = "python3 tests/coordinator_bench.py"
 tier = "nightly"
 paths = []
-note = "What a coordinator link costs a lone worker's listings, on an owned coordinator and worker, after cargo build --profile itest --locked; run before and after a change to the fleet route."
+note = "What a coordinator costs a fleet: latency of reads through it and of fan-outs, CPU under calls and idle, threads, RssAnon and PSS, on an owned coordinator and workers, after cargo build --profile itest --locked; --coordinator BINARY compares builds, run before and after a change to the fleet route."
 
 [[test]]
 run = "python3 tests/list_order_burst.py"
