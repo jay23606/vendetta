@@ -1101,8 +1101,24 @@ extension Quiet {
 enum ManagerColor {
     /// The board colour a manager's chat id picks, apart from its project's.
     static func index(key: String, projectColor: UInt32?) -> UInt32 {
-        VendettaKit.managerColor(chat: key, project: projectColor)
+        let picked = Picked(key: key, project: projectColor)
+        if let known = lock.withLock({ known[picked] }) { return known }
+        let index = VendettaKit.managerColor(chat: key, project: projectColor)
+        lock.withLock {
+            if known.count >= 1000 { known.removeAll() }
+            known[picked] = index
+        }
+        return index
     }
+
+    private struct Picked: Hashable {
+        var key: String
+        var project: UInt32?
+    }
+
+    /// Each manager's colour as asked: every manager's avatar asks as it draws.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: [Picked: UInt32] = [:]
 }
 
 /// A project's mark beside its name: a short bar in its colour, grey while

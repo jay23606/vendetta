@@ -368,7 +368,7 @@ private struct ChatsTabView: View, Equatable {
                         ForEach(Array(lines.enumerated()), id: \.element.id) { at, line in
                             let team = filtered ? nil : TeamFold(row: line.row, folded: folds.contains(line.row.id), teams: section.teams) { fold(line.row.id) }
                             chatRow(
-                                line.topic, depth: line.depth, ancestors: line.ancestors, team: team, row: line.row,
+                                line.topic, depth: line.depth, ancestors: line.ancestors, team: team,
                                 siblings: moves ? { TreeSection.siblings(lines, at: at) } : nil)
                         }
                         if section.rows.count > limit {
@@ -488,7 +488,7 @@ private struct ChatsTabView: View, Equatable {
     }
 
     private func chatRow(
-        _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil, row: TreeRow? = nil,
+        _ topic: Topic, depth: Int = 0, ancestors: [String] = [], team: TeamFold? = nil,
         siblings: (() -> [String])? = nil
     ) -> some View {
         let choice = selecting
@@ -503,7 +503,7 @@ private struct ChatsTabView: View, Equatable {
             : nil
         return ChatListRow(
             topic: topic, title: topic.title, depth: depth, ancestors: ancestors, team: team, choice: choice,
-            pinned: row?.pinned == true, siblings: siblings
+            siblings: siblings
         ) { stopping = $0 }
     }
 
@@ -904,8 +904,6 @@ struct ChatListRow: View {
     /// A manager's team, which the row folds and unfolds.
     var team: TeamFold? = nil
     var choice: Choice? = nil
-    /// The owner pinned its agent: its menu unpins it.
-    var pinned = false
     /// The rows a drag may move it among, itself included, read when a drag starts; nil when it
     /// does not move, as while choosing or searching.
     var siblings: (() -> [String])? = nil
@@ -916,7 +914,7 @@ struct ChatListRow: View {
             .modifier(TeamFoldActions(team: team))
         if choice == nil {
             content(row)
-                .modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last, pinned: pinned))
+                .modifier(ChatActions(topic: topic, title: title, stop: stop, under: ancestors.last))
         } else {
             content(row)
         }
@@ -1513,10 +1511,6 @@ struct ChatActions: ViewModifier {
     /// The manager the chat is drawn beneath: Remove from Manager takes it out
     /// of that team alone. Elsewhere it leaves every team.
     var under: String? = nil
-    /// The owner pinned its agent: Unpin in place of Pin.
-    var pinned = false
-    /// Stop as it reads now, ticking only while its agent is stopping, so its label counts.
-    @State private var stopping: StopShown?
 
     func body(content: Content) -> some View {
         Group {
@@ -1526,7 +1520,6 @@ struct ChatActions: ViewModifier {
             case .requests: content
             }
         }
-        .modifier(ActiveStopTicker(stoppingMs: topic.stoppingMs, control: $stopping))
         .onChange(of: request?.wrappedValue?.id, initial: true) {
             guard let chosen = request?.wrappedValue else { return }
             request?.wrappedValue = nil
@@ -1534,12 +1527,8 @@ struct ChatActions: ViewModifier {
         }
     }
 
-    /// The chat's menu, swipes and Stop, worked out with its model; Stop as it reads now while stopping.
-    private var menu: RowMenu {
-        var menu = model.feed(topic.id).menu
-        if let stopping, topic.stoppingMs != nil { menu.stop = stopping }
-        return menu
-    }
+    /// The chat's menu, swipes and Stop, worked out with its model; Stop counts there while stopping.
+    private var menu: RowMenu { model.feed(topic.id).menu }
 
     private func row(_ content: Content) -> some View {
         let menu = menu
@@ -1681,28 +1670,6 @@ private struct ChatMenuSections: View {
                 }
             }
             if index == 0 && row { ManagerMenuItems(topic: topic, under: under) }
-        }
-    }
-}
-
-/// Works out a row's Stop again while its agent is stopping, each time its
-/// label changes, off the draw; the chat's model holds it otherwise.
-private struct ActiveStopTicker: ViewModifier {
-    var stoppingMs: Int64?
-    @Binding var control: StopShown?
-
-    func body(content: Content) -> some View {
-        if let stoppingMs {
-            content.task(id: stoppingMs) {
-                while !Task.isCancelled {
-                    let now = stopControl(stoppingMs: stoppingMs, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
-                    control = StopShown(now)
-                    guard let wait = now.redrawInMs else { return }
-                    try? await Task.sleep(for: .milliseconds(max(wait, 20)))
-                }
-            }
-        } else {
-            content
         }
     }
 }

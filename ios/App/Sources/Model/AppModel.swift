@@ -416,7 +416,10 @@ final class AppModel {
     private(set) var link: LinkState = .idle
     /// The worker serving directly while the coordinator does not answer; nil on the paired server.
     private(set) var direct: KitWorker? {
-        didSet { if direct != oldValue { refreshLooks(feeds.keys) } }
+        didSet {
+            forgetReach()
+            if direct != oldValue { refreshLooks(feeds.keys) }
+        }
     }
     /// The chats run on more than one worker (one naming none counts as one), as the web
     /// counts them: only then do chats name their worker.
@@ -426,7 +429,10 @@ final class AppModel {
     /// Whether the coordinator hears each of its workers, by id, as its latest list says;
     /// a chat on one it does not hear is out of reach.
     private(set) var workerLinks: [String: Bool] = [:] {
-        didSet { if workerLinks != oldValue { refreshLooks(feeds.keys) } }
+        didSet {
+            forgetReach()
+            if workerLinks != oldValue { refreshLooks(feeds.keys) }
+        }
     }
     /// The coordinator's workers with their OS and icon, as its latest list gives them, kept
     /// between runs so icons draw before the first snapshot; empty off a coordinator.
@@ -434,11 +440,35 @@ final class AppModel {
     /// The worker the app is paired with, on a worker's pairing (`self_worker`): it never falls
     /// back, and every other worker's chat is read-only.
     private(set) var pairedWorker: String? {
-        didSet { if pairedWorker != oldValue { refreshLooks(feeds.keys) } }
+        didSet {
+            forgetReach()
+            if pairedWorker != oldValue { refreshLooks(feeds.keys) }
+        }
     }
     /// The paired server's endpoints, the session's.
     @ObservationIgnored private var endpoints: KitEndpoints? {
-        didSet { refreshLooks(feeds.keys) }
+        didSet {
+            forgetReach()
+            refreshLooks(feeds.keys)
+        }
+    }
+    /// What the endpoints say of the worker serving directly and of each worker's reach, as
+    /// rows ask while they draw: kept until the endpoints, the direct worker, the pairing or
+    /// the coordinator's links change.
+    @ObservationIgnored private var directWorker: String??
+    @ObservationIgnored private var reach: [String: Bool] = [:]
+
+    private func forgetReach() {
+        directWorker = nil
+        reach = [:]
+    }
+
+    /// The worker serving directly, as the endpoints say.
+    private var directId: String? {
+        if let known = directWorker { return known }
+        let id = endpoints?.direct()?.id
+        directWorker = .some(id)
+        return id
     }
     private(set) var server: URL?
     private(set) var hasCredentials = false
@@ -959,7 +989,37 @@ final class AppModel {
             guard menuFacts[id] != facts else { continue }
             menuFacts[id] = facts
             feed.show(RowMenu(facts))
+            tickStop(id, since: topic.stoppingMs)
         }
+    }
+
+    /// Each stopping chat's ticker, by chat, with the Stop it ticks from.
+    @ObservationIgnored private var stopTicks: [String: (since: Int64, task: Task<Void, Never>)] = [:]
+
+    /// While a chat's agent is stopping, its row's Stop counts ("Stopping 0:07",
+    /// then Force stop): worked out off the main thread each time its label
+    /// changes, so no row asks the kit as it draws.
+    private func tickStop(_ id: String, since stoppingMs: Int64?) {
+        guard stopTicks[id]?.since != stoppingMs else { return }
+        stopTicks.removeValue(forKey: id)?.task.cancel()
+        guard let stoppingMs else { return }
+        let task = Task.detached(priority: .utility) { [weak self] in
+            while !Task.isCancelled {
+                let control = stopControl(stoppingMs: stoppingMs, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                let shown = StopShown(control)
+                await self?.showStop(shown, for: id)
+                guard let wait = control.redrawInMs else { return }
+                try? await Task.sleep(for: .milliseconds(max(wait, 20)))
+            }
+        }
+        stopTicks[id] = (stoppingMs, task)
+    }
+
+    private func showStop(_ shown: StopShown, for id: String) {
+        guard let feed = feeds[id], feed.topic?.stoppingMs != nil, feed.menu.stop != shown else { return }
+        var menu = feed.menu
+        menu.stop = shown
+        feed.show(menu)
     }
 
     /// An owner's change went out or was answered for some chats: their rows' marks.
@@ -1270,7 +1330,12 @@ final class AppModel {
         _ = pairedWorker
         guard let topic, let worker = worker(of: topic) else { return nil }
         _ = workerLinks[worker.id]
-        guard endpoints?.workerUnreachable(worker: worker.id) == true else { return nil }
+        let unreachable = reach[worker.id] ?? {
+            let unreachable = endpoints?.workerUnreachable(worker: worker.id) == true
+            reach[worker.id] = unreachable
+            return unreachable
+        }()
+        guard unreachable else { return nil }
         return WireTopicWorker(id: worker.id, name: Self.displayName(worker, names: knownWorkerNames))
     }
 
@@ -1279,7 +1344,7 @@ final class AppModel {
     /// not `direct`, which follows a moment later, so the note never words the other cause.
     var unreachableDirect: Bool {
         _ = direct
-        return endpoints?.direct() != nil
+        return directId != nil
     }
 
     /// The note in a read-only chat's composer's place, naming its worker, worded for why
@@ -1364,7 +1429,7 @@ final class AppModel {
     /// The worker `topic` runs on: as its endpoint names it, else, direct to a worker,
     /// the other worker the coordinator named it by (never the direct one, whose own it is).
     func worker(of topic: Topic) -> WireTopicWorker? {
-        Self.worker(of: topic, direct: endpoints?.direct()?.id, fleet: fleetWorkers)
+        Self.worker(of: topic, direct: directId, fleet: fleetWorkers)
     }
 
     static func worker(of topic: Topic, direct: String?, fleet: [String: WireTopicWorker]) -> WireTopicWorker? {
@@ -1374,6 +1439,7 @@ final class AppModel {
     }
 
     private func endpointChanged(_ worker: KitWorker?, _ endpoints: KitEndpoints) {
+        forgetReach()
         UserDefaults.standard.set(endpoints.save(), forKey: Self.endpointsKey)
         guard direct != worker else { return }
         // Each endpoint gives a chat its own id: the chats as they were, until the
@@ -2602,6 +2668,7 @@ final class AppModel {
             if away > 5, let session {
                 // The coordinator was not tried while away: that is no silence to fall back on.
                 endpoints?.resumed(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                forgetReach()
                 Task { await session.reconnect() }
             } else {
                 reconnectNow()

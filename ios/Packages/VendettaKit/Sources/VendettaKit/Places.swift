@@ -91,11 +91,9 @@ public struct AgentPlace: Equatable, Sendable {
 
     /// The place of an agent on `worker` in `sandbox`; nil when neither is named.
     public init?(worker: String?, sandbox: String?, icon: String? = nil) {
-        guard let short = placeShort(worker: worker, sandbox: sandbox),
-            let full = placeFull(worker: worker, sandbox: sandbox)
-        else { return nil }
-        self.short = short
-        self.full = full
+        guard let words = Self.words(worker: worker, sandbox: sandbox) else { return nil }
+        short = words.short
+        full = words.full
         self.sandbox = sandbox?.isEmpty == false
         sandboxName = self.sandbox ? sandbox : nil
         self.icon = worker == nil ? nil : icon
@@ -103,6 +101,28 @@ public struct AgentPlace: Equatable, Sendable {
 
     /// An SF Symbol: a box for a sandbox, a rack for a host.
     public var symbol: String { sandbox ? "shippingbox" : "server.rack" }
+
+    private struct Named: Hashable {
+        var worker: String?
+        var sandbox: String?
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var said: [Named: (short: String, full: String)?] = [:]
+
+    /// The kit's words for a place, asked once for each: every row asks as it draws.
+    private static func words(worker: String?, sandbox: String?) -> (short: String, full: String)? {
+        let named = Named(worker: worker, sandbox: sandbox)
+        if let known = lock.withLock({ said[named] }) { return known }
+        let words = placeShort(worker: worker, sandbox: sandbox).flatMap { short in
+            placeFull(worker: worker, sandbox: sandbox).map { (short: short, full: $0) }
+        }
+        lock.withLock {
+            if said.count >= 1000 { said.removeAll() }
+            said[named] = .some(words)
+        }
+        return words
+    }
 }
 
 extension Topic {

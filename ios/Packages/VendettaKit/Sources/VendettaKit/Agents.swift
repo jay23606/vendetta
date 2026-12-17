@@ -351,12 +351,14 @@ public enum KnownHarnesses {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var list: [WireHarness] = []
     nonisolated(unsafe) private static var text = "[]"
+    /// Each harness's name as asked, until the list changes: every row's avatar asks as it draws.
+    nonisolated(unsafe) private static var names: [String: String] = [:]
 
     public static var current: [WireHarness] {
         get { lock.withLock { list } }
         set {
             let json = (try? JSONEncoder().encode(newValue)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-            lock.withLock { (list, text) = (newValue, json) }
+            lock.withLock { (list, text, names) = (newValue, json, [:]) }
         }
     }
 
@@ -365,7 +367,12 @@ public enum KnownHarnesses {
 
     /// A harness's declared name; an id no harness has, as itself.
     public static func name(_ id: String) -> String {
-        wordsProviderName(harnesses: json, provider: id)
+        if let known = lock.withLock({ names[id] }) { return known }
+        let from = lock.withLock { text }
+        let name = wordsProviderName(harnesses: from, provider: id)
+        // Kept only while the list it came from is the one held.
+        lock.withLock { if text == from { names[id] = name } }
+        return name
     }
 }
 
@@ -763,7 +770,7 @@ public struct AgentInfo: Decodable, Equatable, Sendable {
 
     /// The declared name of the harness whose usage it is.
     public var providerName: String {
-        wordsProviderName(harnesses: KnownHarnesses.json, provider: provider ?? "")
+        KnownHarnesses.name(provider ?? "")
     }
 
     /// Who serves the model, as the harness names its vendor; else the

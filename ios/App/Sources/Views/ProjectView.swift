@@ -205,7 +205,7 @@ struct ProjectView: View {
         } else {
             ChatListRow(
                 topic: line.topic, title: line.topic.title, depth: line.depth, ancestors: line.ancestors, team: fold,
-                pinned: line.row.pinned, siblings: siblings
+                siblings: siblings
             ) {
                 stopping = $0
             }

@@ -754,36 +754,65 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.path, [.settings])
     }
 
-    /// SwiftUI builds a row's menu and swipe actions with the row: they come
-    /// worked out with the chat's model, and drawing the list asks the kit
-    /// for nothing.
+    /// The list's rows, a team's members beneath their manager and a stopping
+    /// agent among them, ask the kit for nothing as they draw: menus, swipes
+    /// and Stop come with the chats' models, and what else a row reads of the
+    /// kit (places, harness names, manager colours, workers' reach) is asked
+    /// once for each value. `KitCalls` counts every call the main thread
+    /// makes into the kit, where the generated bindings cross into Rust.
     func testListedChatsAskTheKitNothingAsTheyDraw() async throws {
+        let member = "t-approval"
+        MockSocket.stoppingSince[member] = (Date().timeIntervalSince1970 * 1000).rounded()
+        defer { MockSocket.stoppingSince = [:] }
         let model = model()
         model.start()
         _ = await wait { model.isOnline && model.synced }
         let topics = model.listing.topics.values.sorted { $0.id < $1.id }
         XCTAssertGreaterThan(topics.count, 5)
-        func draw() {
+        XCTAssertNotNil(model.state.topics[member]?.stoppingMs)
+        XCTAssertEqual(model.state.topics[member]?.managers.first, "t-lead")
+        let ticked = await wait { model.feed(member).menu.stop?.phase == "stopping" }
+        XCTAssertTrue(ticked, "a stopping agent's row counts its Stop")
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        // The counter counts: a call the main thread makes is seen.
+        let counting = KitCalls.count
+        _ = model.state.quote(member, id: "none")
+        XCTAssertGreaterThan(KitCalls.count, counting)
+        func draw() -> Int {
+            let start = KitCalls.count
             let list = List(topics, id: \.id) { topic in
-                Text(topic.title).modifier(ChatActions(topic: topic, title: topic.title, stop: { _ in }))
+                ChatListRow(
+                    topic: topic, title: topic.title, depth: topic.managers.isEmpty ? 0 : 1,
+                    ancestors: Array(topic.managers.prefix(1)), siblings: { [topic.id] }
+                ) { _ in }
             }
-            let host = UIHostingController(rootView: list.environment(model).environment(AudioPlayback()))
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            let host = UIHostingController(rootView: NavigationStack { list }.environment(model).environment(AudioPlayback()))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844 * 4))
             window.rootViewController = host
             window.makeKeyAndVisible()
             for _ in 0..<4 {
                 host.view.layoutIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
             }
+            return KitCalls.count - start
         }
-        let before = KitCalls.count
-        draw()
-        XCTAssertEqual(KitCalls.count - before, 0, "menus, swipes and Stop come with the chats' models")
-        draw()
-        XCTAssertEqual(KitCalls.count - before, 0)
-        // A row's menu is the kit's, as its chat's model holds it.
+        // The first draw asks once for each value not yet known and fetches the
+        // logos it shows; that, and the model's own work after sync, settle first.
+        _ = draw()
+        var quiet = 0
+        for _ in 0..<40 where quiet < 3 {
+            let start = KitCalls.count
+            try await Task.sleep(nanoseconds: 50_000_000)
+            quiet = KitCalls.count == start ? quiet + 1 : 0
+        }
+        XCTAssertEqual(quiet, 3, "the model settles")
+        XCTAssertEqual(draw(), 0, "rows, menus, swipes and Stop come with the chats' models")
+        XCTAssertEqual(draw(), 0)
+        // A row's menu is the kit's, as its chat's model holds it, its member's sections per manager.
         let lead = try XCTUnwrap(topics.first { $0.id == "t-lead" })
         XCTAssertEqual(model.feed(lead.id).menu.sections(under: nil), ChatAction.items(for: lead, voice: model.listing.transcription, voiceMode: model.voiceModeOn, unread: model.hasUnread(chats: [lead.id]), pinned: model.pins.pinned(agent: lead.id)))
+        XCTAssertFalse(model.feed(member).menu.sections(under: "t-lead").isEmpty)
     }
 
     /// The open chat's rows stay worked out while the list's peek at the same
