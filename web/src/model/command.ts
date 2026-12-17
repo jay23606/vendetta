@@ -1,6 +1,5 @@
 // Command mode: an open line to the Master. What its replies' agent lines are
-// and what of a reply is read aloud (both the kit's, crates/kit/src/command.rs),
-// and the device's `command` state.
+// (the kit's, crates/kit/src/command.rs), and the device's `command` state.
 import * as kit from "../kit/rust";
 
 /** The conversation a paragraph or list item names when its whole content is one link to it, with no reply anchor. */
@@ -16,11 +15,6 @@ export function agentLineLabel(text: string): string | undefined {
 /** The agent lines of a reply's Markdown, as written: each paragraph or list item that is one. */
 export function agentLines(markdown: string): string[] {
   return (JSON.parse(kit.commandAgentLines(markdown)) as { text: string }[]).map((line) => line.text);
-}
-
-/** What of a reply is read aloud: its speakable text without its agent lines, which show as rows. */
-export function withoutAgentLines(markdown: string, spoken: string): string {
-  return kit.commandWithoutAgentLines(markdown, spoken);
 }
 
 /** The `command` request this device sends: on, and the agent open beside the Master. */

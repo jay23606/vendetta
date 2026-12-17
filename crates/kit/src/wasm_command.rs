@@ -38,11 +38,6 @@ pub fn command_agent_lines(markdown: &str) -> String {
     json(&command::agent_lines(markdown))
 }
 
-#[wasm_bindgen(js_name = commandWithoutAgentLines)]
-pub fn command_without_agent_lines(markdown: &str, spoken: &str) -> String {
-    command::without_agent_lines(markdown, spoken, None)
-}
-
 fn cards(text: &str) -> Vec<PriorityCard> {
     serde_json::from_str::<Vec<serde_json::Value>>(text)
         .unwrap_or_default()
