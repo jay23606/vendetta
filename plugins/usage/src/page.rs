@@ -716,7 +716,6 @@ pub mod tests {
 
     #[test]
     fn usage_fixtures_match_current_builder() {
-        let _tz = std::env::var("TZ");
         let snap = sample_snapshot();
         let page = build(&snap, snap.as_of_ms);
         let empty = build(
