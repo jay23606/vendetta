@@ -492,6 +492,10 @@ impl VoiceMode {
         if ok && !current {
             // Cancelled while it started: the cancel found nothing open.
             self.out.push(VoiceModeAction::CancelMic);
+            if self.phase == VoiceModePhase::Speaking && self.options.barge_in {
+                // The cancel took the listening for the owner over a reading with it.
+                self.out.push(VoiceModeAction::Monitor { on: true });
+            }
         }
         match why {
             Mic::Listen => {

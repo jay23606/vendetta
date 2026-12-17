@@ -487,6 +487,33 @@ fn a_microphone_start_cancelled_while_it_started_is_cancelled_again() {
 }
 
 #[test]
+fn a_stale_start_cancelled_during_a_reading_listens_for_the_owner_again() {
+    let options = VoiceModeOptions {
+        continuous: true,
+        barge_in: true,
+        ..Default::default()
+    };
+    let mut line = Line::new(options.clone());
+    let mut voice = VoiceMode::new(Some(TOPIC.into()), options);
+    let attempt = mic_attempt(&voice.start(&line.chat, 0.0));
+    line.reply("Deploy finished.");
+    let reading = voice.update(&line.chat);
+    assert!(
+        reading.contains(&VoiceModeAction::Monitor { on: true }),
+        "{reading:?}"
+    );
+    assert_eq!(voice.phase(), VoiceModePhase::Speaking);
+    let actions = voice.mic_started(attempt, true, false);
+    let cancel = actions
+        .iter()
+        .position(|a| *a == VoiceModeAction::CancelMic);
+    let monitor = actions
+        .iter()
+        .position(|a| *a == VoiceModeAction::Monitor { on: true });
+    assert!(cancel.is_some() && monitor > cancel, "{actions:?}");
+}
+
+#[test]
 fn a_stale_start_leaves_a_newer_pending_one_to_settle_the_microphone() {
     let options = VoiceModeOptions {
         listen_muted: true,
