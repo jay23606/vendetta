@@ -178,13 +178,11 @@ pub fn serve() -> Result<()> {
             POOL_QUICK,
             vendetta_protocol::timer("COORDINATOR_POOL_GROW", POOL_GROW_AFTER),
             most,
+            false,
         )
     };
-    let (links_pool, calls_pool) = (
-        pool("coordinator link", usize::MAX),
-        pool("coordinator call", CALLS),
-    );
-    let calls = Calls::start("coordinator fleet", links_pool.clone(), calls_pool.clone())?;
+    let (links_pool, calls_pool) = (pool("coord-link", usize::MAX), pool("coord-call", CALLS));
+    let calls = Calls::start("coord-poll-fleet", links_pool.clone(), calls_pool.clone())?;
     let coordinator = Arc::new(Coordinator {
         registry: Registry::open(
             state.join("workers.json"),
@@ -227,7 +225,7 @@ pub fn serve() -> Result<()> {
     });
     adopt_handover(&coordinator);
     let outgoing = Arc::new(Outgoing::default());
-    outgoing.start("coordinator events")?;
+    outgoing.start("coord-events")?;
     let clients = Arc::new(Clients {
         park: Park::new(calls_pool, NEVER_IDLE)?,
         outgoing,
@@ -236,11 +234,11 @@ pub fn serve() -> Result<()> {
     });
     let links = Park::new(links_pool.clone(), NEVER_IDLE)?;
     for (name, run) in [
-        ("coordinator poll", {
+        ("coord-poll-cli", {
             let park = clients.park.clone();
             Box::new(move || park.run()) as Box<dyn FnOnce() + Send>
         }),
-        ("coordinator links", {
+        ("coord-poll-link", {
             let park = links.clone();
             Box::new(move || park.run())
         }),
@@ -258,7 +256,7 @@ pub fn serve() -> Result<()> {
     {
         let coordinator = coordinator.clone();
         vendetta_instance::Builder::new()
-            .name("coordinator accept".into())
+            .name("coord-accept".into())
             .spawn(move || accept_links(listener, coordinator, links_pool, links))?;
     }
     {
@@ -438,7 +436,7 @@ fn accept_control(listener: UnixListener, coordinator: Arc<Coordinator>, clients
                 (coordinator.clone(), plugin.clone(), clients.open.clone());
             open.fetch_add(1, Ordering::AcqRel);
             let spawned = vendetta_instance::Builder::new()
-                .name("coordinator relay".into())
+                .name("coord-relay".into())
                 .spawn({
                     let open = open.clone();
                     move || {

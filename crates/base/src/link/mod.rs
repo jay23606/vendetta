@@ -1109,6 +1109,7 @@ mod tests {
                 4,
                 Duration::from_millis(2),
                 16,
+                false,
             )
         };
         Calls::start("test calls", pool("test reading"), pool("test answering")).unwrap()
@@ -1139,6 +1140,68 @@ mod tests {
             .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
             .filter(|comm| comm.trim_end() == name)
             .count()
+    }
+
+    #[test]
+    fn idle_channels_hold_no_thread_and_a_slow_call_holds_up_none_behind_it() {
+        let calls = calls();
+        let (release, released) = mpsc::channel::<()>();
+        let released = Arc::new(Mutex::new(released));
+        let handle: Arc<Handler> = Arc::new(move |method: &str, _| {
+            if method == "slow" {
+                let _ = released.lock().unwrap().recv();
+            }
+            Ok(json!({"method": method}))
+        });
+        let call = |stream: &mut BufReader<UnixStream>, id: u64, method: &str| {
+            let request = Frame::Request {
+                id,
+                method: method.into(),
+                params: json!({}),
+            };
+            vendetta_protocol::write_frame(stream.get_mut(), &request).unwrap();
+        };
+        let answer =
+            |stream: &mut BufReader<UnixStream>| match vendetta_protocol::read_frame(stream)
+                .unwrap()
+            {
+                Some(Frame::Response { id, result, .. }) => (id, result.unwrap()["method"].clone()),
+                other => panic!("unexpected {other:?}"),
+            };
+        let mut channels: Vec<_> = (0..50)
+            .map(|_| {
+                let (near, far) = UnixStream::pair().unwrap();
+                calls.serve(far, handle.clone()).unwrap();
+                BufReader::new(near)
+            })
+            .collect();
+        for channel in &mut channels {
+            call(channel, 1, "quick");
+            assert_eq!(answer(channel), (1, json!("quick")));
+        }
+        // Two slow calls, one on a channel that asks again behind it: the
+        // quick ones are answered while they wait.
+        call(&mut channels[0], 2, "slow");
+        call(&mut channels[0], 3, "quick");
+        call(&mut channels[1], 2, "slow");
+        assert_eq!(answer(&mut channels[0]), (3, json!("quick")));
+        call(&mut channels[2], 2, "quick");
+        assert_eq!(answer(&mut channels[2]), (2, json!("quick")));
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(answer(&mut channels[0]), (2, json!("slow")));
+        assert_eq!(answer(&mut channels[1]), (2, json!("slow")));
+        // 50 idle channels: the poller and a few threads, never one each.
+        let threads = threads_named("test reading") + threads_named("test answering");
+        assert!(threads <= 8, "{threads} threads for 50 idle channels");
+        assert_eq!(calls.len(), 50);
+        drop(channels);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !calls.is_empty() {
+            assert!(Instant::now() < deadline, "the channels never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        calls.close();
     }
 
     #[test]

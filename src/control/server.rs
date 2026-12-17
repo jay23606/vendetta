@@ -807,6 +807,7 @@ impl Server {
             POOL_QUICK,
             vendetta_protocol::timer("CONTROL_POOL_GROW", POOL_GROW_AFTER),
             usize::MAX,
+            true,
         );
         let park = park::Park::new(pool.clone(), IDLE_RELEASE)?;
         let poller = {

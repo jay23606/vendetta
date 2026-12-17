@@ -59,6 +59,11 @@ pub struct Pool {
     grow_after: Duration,
     /// Threads at most: past them a job waits for one to come free.
     most: usize,
+    /// A connection goes back to the thread that ran it last
+    /// ([`Self::run_on`]), and a job wakes the longest idle thread. Else a
+    /// job wakes the thread idle the shortest, so the threads a burst
+    /// started end while a few connections keep one or two busy.
+    pinned: bool,
     /// Wakes the poller that grows the pool ([`Park::run`]), for a job
     /// queued from outside it ([`Self::run`]).
     waker: OnceLock<Box<dyn Fn() + Send + Sync>>,
@@ -94,6 +99,7 @@ impl Pool {
         quick: usize,
         grow_after: Duration,
         most: usize,
+        pinned: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
             name,
@@ -103,6 +109,7 @@ impl Pool {
             quick,
             grow_after,
             most,
+            pinned,
             waker: OnceLock::new(),
         })
     }
@@ -110,7 +117,7 @@ impl Pool {
     /// Runs `job` on `on` when that thread is idle, else as [`Self::run`].
     pub fn run_on(self: &Arc<Self>, job: Job, on: Option<ThreadId>) {
         let mut state = self.state.lock().unwrap();
-        if let Some(id) = on
+        if let Some(id) = on.filter(|_| self.pinned)
             && let Some(at) = state.sleepers.iter().position(|t| t.id() == id)
             && let Some(sleeper) = state.sleepers.remove(at)
         {
@@ -136,7 +143,12 @@ impl Pool {
     fn queue(self: &Arc<Self>, state: &mut PoolState, job: Job) {
         state.jobs.push_back((job, Instant::now()));
         if state.jobs.len() <= state.sleepers.len() + state.finishing {
-            if let Some(sleeper) = state.sleepers.pop_front() {
+            let sleeper = if self.pinned {
+                state.sleepers.pop_front()
+            } else {
+                state.sleepers.pop_back()
+            };
+            if let Some(sleeper) = sleeper {
                 sleeper.unpark();
             }
             return;
@@ -639,6 +651,7 @@ mod tests {
             2,
             Duration::from_millis(20),
             usize::MAX,
+            true,
         );
         let park = Park::new(pool.clone(), idle).unwrap();
         let poller = {
@@ -756,6 +769,105 @@ mod tests {
         park.close();
         poller.join().unwrap();
         assert_eq!(ended.load(Ordering::Acquire), 1);
+        pool.end(|_| false);
+    }
+
+    #[test]
+    fn a_capped_pool_runs_jobs_from_outside_on_its_most_threads() {
+        let pool = Pool::new(
+            "test-capped",
+            Duration::from_millis(200),
+            0,
+            1,
+            Duration::from_millis(2),
+            3,
+            false,
+        );
+        // Its park grows it for jobs run from outside, as a link's calls are.
+        let (park, poller) = {
+            let park: Arc<Park<Echo>> = Park::new(pool.clone(), Duration::from_secs(60)).unwrap();
+            let poller = {
+                let park = park.clone();
+                thread::spawn(move || park.run())
+            };
+            (park, poller)
+        };
+        let (done, finished) = std::sync::mpsc::channel();
+        let busy = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        for _ in 0..12 {
+            let (done, busy, most) = (done.clone(), busy.clone(), most.clone());
+            pool.run(Box::new(move || {
+                let now = busy.fetch_add(1, Ordering::AcqRel) + 1;
+                most.fetch_max(now, Ordering::AcqRel);
+                thread::sleep(Duration::from_millis(30));
+                busy.fetch_sub(1, Ordering::AcqRel);
+                done.send(()).unwrap();
+            }));
+        }
+        for _ in 0..12 {
+            finished.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        assert_eq!(most.load(Ordering::Acquire), 3);
+        assert!(pool.threads() <= 3, "{} threads", pool.threads());
+        park.close();
+        poller.join().unwrap();
+        pool.end(|_| false);
+    }
+
+    /// Counts its turns: due each 50 ms though nothing comes.
+    struct Ticking {
+        stream: UnixStream,
+        turns: Arc<AtomicUsize>,
+        next: Instant,
+    }
+
+    impl Connection for Ticking {
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.stream.as_fd()
+        }
+        fn serve(&mut self) -> bool {
+            self.turns.fetch_add(1, Ordering::AcqRel);
+            self.next = Instant::now() + Duration::from_millis(50);
+            true
+        }
+        fn idle(&mut self) {}
+        fn due(&self) -> Option<Instant> {
+            Some(self.next)
+        }
+        fn end(self) {}
+    }
+
+    #[test]
+    fn a_due_connection_is_served_on_its_clock() {
+        let pool = Pool::new(
+            "test-due",
+            Duration::from_millis(200),
+            1,
+            2,
+            Duration::from_millis(20),
+            usize::MAX,
+            false,
+        );
+        let park = Park::new(pool.clone(), Duration::from_secs(60)).unwrap();
+        let poller = {
+            let park = park.clone();
+            thread::spawn(move || park.run())
+        };
+        let (_near, far) = UnixStream::pair().unwrap();
+        let turns = Arc::new(AtomicUsize::new(0));
+        park.add(Ticking {
+            stream: far,
+            turns: turns.clone(),
+            next: Instant::now() + Duration::from_millis(50),
+        });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while turns.load(Ordering::Acquire) < 4 {
+            assert!(Instant::now() < deadline, "never due");
+            thread::sleep(Duration::from_millis(10));
+        }
+        park.close();
+        poller.join().unwrap();
         pool.end(|_| false);
     }
 

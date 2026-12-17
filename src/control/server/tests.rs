@@ -1551,6 +1551,7 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
             1,
             Duration::from_millis(20),
             usize::MAX,
+            true,
         );
         pool.run(Box::new(move || {
             let _call = UnderWay::begin(connection, method, pid);
