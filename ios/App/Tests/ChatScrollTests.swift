@@ -1112,6 +1112,19 @@ final class ChatScrollTests: XCTestCase {
                 id: "m\(i)", topic: "t-lead", from: i % 2 == 0 ? .owner : .agent, ts: Int64(100 + i), kind: .text,
                 text: String(repeating: "Line \(i) of a reply about scrolling. ", count: 6), format: .markdown))
         }
+        // A question its agent takes no answer to from here: its card says why.
+        let asked = try XCTUnwrap(Message(json: [
+            "id": "q1", "topic": "t-lead", "from": "agent", "ts": 150, "kind": "text", "format": "question",
+            "text": "Question 1 of 1\nWhich backend?",
+            "question": [
+                "step": 1, "steps": 1, "review": false, "prompt": "Which backend?", "multi": false, "freeform": false,
+                "options": [["number": 1, "label": "SQLite", "recommended": true, "selected": false, "data": "q:1"]],
+                "actions": [], "extras": [], "submits_on_pick": false,
+                "answerable": ["by": "message", "reason": "exited"],
+            ],
+            "buttons": [[["text": "1", "data": "q:1"]]],
+        ]))
+        messages.append(asked)
         messages.append(try approval("a1", 200, "cargo test"))
         messages.append(try approval("a2", 201, "cargo build"))
         let run: [Message] = (0..<8).map { i in
@@ -1127,8 +1140,9 @@ final class ChatScrollTests: XCTestCase {
         let looks = state.rows("t-lead", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: true)).looks
         XCTAssertNotNil(looks["a1"]?.approval, "the approval's card comes with its look")
         XCTAssertNotNil(looks["s7"]?.latest, "the folded run's newest line comes with its look")
+        XCTAssertNotNil(looks["q1"]?.askedNote, "why a question takes no answer here comes with its look")
 
-        let rows: [ChatRow] = messages.prefix(14).map { .message($0) } + [.responses(run)]
+        let rows: [ChatRow] = messages.prefix(15).map { .message($0) } + [.responses(run)]
         let items = rows.map { row -> ChatItem in
             var look = ChatView.RowLook(row: ChatView.steady(row))
             look.first = true

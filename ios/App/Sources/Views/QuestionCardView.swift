@@ -12,6 +12,8 @@ struct QuestionCardView: View {
     /// Whether its buttons show (`MessageLook.showsButtons`); without them its
     /// options show but take no answer from here.
     var buttons = true
+    /// Why it takes no answer here, as its look says it (`MessageLook.askedNote`).
+    var note: String? = nil
     @State private var pending: String?
     /// Multi-select ticks the router has acknowledged only with a toast; it
     /// keeps its buttons live instead of redrawing the card.
@@ -61,7 +63,7 @@ struct QuestionCardView: View {
             if buttons && !card.actions.isEmpty {
                 FlowButtons(buttons: card.actions, busy: pending != nil) { tap($0) }
             }
-            if !buttons, let note = Approvals.note(message.question?.answerable) {
+            if !buttons, let note {
                 ApprovalNote(text: note)
             }
         }
