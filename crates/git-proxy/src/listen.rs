@@ -411,12 +411,18 @@ pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListen
                 continue;
             }
             Err(error) => {
-                // Out of descriptors, say: the queued connection raises no
-                // new edge, so it is tried again after a while.
+                // Out of descriptors, say: tried again after a while, which a
+                // connection arriving does not cut short, so the log gets a
+                // line a while at most. Stopping does.
                 eprintln!("{}: {id} accept: {error}", crate::program());
-                signals
-                    .poller
-                    .wait(&mut events, Some(Duration::from_millis(200)));
+                let until = std::time::Instant::now() + ACCEPT_AGAIN;
+                while !signals.stop.load(Ordering::Acquire) {
+                    let left = until.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    signals.poller.wait(&mut events, Some(left));
+                }
                 continue;
             }
         };
@@ -511,6 +517,9 @@ pub struct Limits {
 }
 
 pub const REFUSED_FOR: u64 = 3600 * 1000;
+
+/// How long a listener waits after an accept fails before it tries again.
+const ACCEPT_AGAIN: Duration = Duration::from_millis(200);
 
 #[cfg(test)]
 mod tests {
