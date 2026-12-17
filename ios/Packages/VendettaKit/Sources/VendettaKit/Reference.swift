@@ -15,6 +15,29 @@ extension Reference {
     public init?(_ url: URL) { self.init(link: url.absoluteString) }
 
     public var link: String { referenceLink(reference: self) }
+
+    /// A link's reference, asked of the kit once per link: views that draw
+    /// the same links again, such as a Progress item's, read it from here.
+    public static func of(link: String) -> Reference? {
+        ReferenceLinks.shared.reference(link)
+    }
+}
+
+/// References by their link, as the kit parsed them.
+final class ReferenceLinks: @unchecked Sendable {
+    static let shared = ReferenceLinks()
+    private let lock = NSLock()
+    private var parsed: [String: Reference?] = [:]
+
+    func reference(_ link: String) -> Reference? {
+        if let known = lock.withLock({ parsed[link] }) { return known }
+        let reference = Reference(link: link)
+        lock.withLock {
+            if parsed.count >= 1_000 { parsed.removeAll() }
+            parsed[link] = .some(reference)
+        }
+        return reference
+    }
 }
 
 extension ChatState {

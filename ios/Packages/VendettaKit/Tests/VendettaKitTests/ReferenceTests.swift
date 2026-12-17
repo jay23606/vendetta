@@ -64,6 +64,11 @@ final class ReferenceTests: XCTestCase {
         XCTAssertEqual(reply?.hash, conversation)
         XCTAssertEqual(reply?.anchor, "00ff00ff00ff00ff")
         XCTAssertEqual(reply?.link, "vendetta://conversation/\(conversation)/reply/00ff00ff00ff00ff")
+        // Read by link, as Progress items draw them: the same reference, and none for another link, each time.
+        for _ in 0..<2 {
+            XCTAssertEqual(Reference.of(link: "vendetta://conversation/\(conversation)"), Reference.named(hash: conversation))
+            XCTAssertNil(Reference.of(link: "https://example.com"))
+        }
         for bad in [
             "vendetta://conversation/abc", "vendetta://topic/\(conversation)", "https://conversation/\(conversation)",
             "vendetta://conversation/\(conversation)/reply", "vendetta://conversation/\(conversation)/reply/xyz",

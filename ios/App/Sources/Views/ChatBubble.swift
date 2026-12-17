@@ -456,7 +456,7 @@ enum ChatBubble {
             return line
         }
         var links: [StepLink] = []
-        if let link = item.link, let url = URL(string: link.link), let reference = Reference(url) {
+        if let link = item.link, let url = URL(string: link.link), let reference = Reference.of(link: link.link) {
             let chat = link.topic.flatMap { row.names[$0] } ?? "Agent"
             links.append(StepLink(
                 title: title(reference.anchor == nil ? "bubble.left" : "arrowshape.turn.up.left", link.anchor == nil ? chat : "Reply in \(chat)"),

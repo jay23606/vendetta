@@ -207,7 +207,7 @@ struct ProgressItemRow: View {
                     .accessibilityLabel("\(item.text), \(item.status.spoken)")
                 if item.link != nil || item.change != nil {
                     HStack(spacing: 12) {
-                        if let link = item.link, let url = URL(string: link.link), let reference = Reference(url) {
+                        if let link = item.link, let reference = Reference.of(link: link.link) {
                             Button {
                                 Haptics.select()
                                 if let openReference { openReference(reference, [link]) } else {
