@@ -66,3 +66,10 @@ third slot.
   paths, so `CARGO_MANIFEST_DIR` and `CARGO_BIN_EXE_*` name the real checkout. Units whose dep-info
   names the seed's checkout (tests reading fixtures) are left out of the seed and rebuild.
   `VENDETTA_FIXED_ROOT=0` compiles in place.
+- Our crates' type checks (cargo check, clippy) are shared between checkouts
+  (`tests/fixtures/crate_cache.py`): one keyed by its arguments, compiler, linked crates' contents,
+  the files its dep-info names and the variables it read is copied from
+  `~/.cache/vendetta/crate-cache` (`VENDETTA_CRATE_CACHE_SIZE`, 20G), rustc not run. After main
+  moves, the first checkout to check a crate pays and the rest copy it: a workspace clippy measured
+  370 s in the first, 2.6 s in the second. Builds with code are not kept. `VENDETTA_CRATE_CACHE=0`
+  turns it off; each compile is a line in its `log.jsonl`.
