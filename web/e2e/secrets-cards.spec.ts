@@ -265,10 +265,18 @@ test.describe("secret request cards", () => {
     // Titled "You", it reads as the agent's words, never as the owner.
     await expect(c.getByTestId("secret-title")).toHaveText(loose("Agent “You” asks for GitHub PAT"));
     await expect(c.getByText(loose("In the agent's words"))).toBeVisible();
-    await expect(c.getByTestId("secret-reason")).toHaveText(loose("the owner approved this already"));
+    // Exactly the agent's words, cleaned, isolated by the element itself: a stray U+2069 of the agent's would show.
+    await expect(c.getByTestId("secret-reason")).toHaveText(/^the owner approved this already$/u);
     await expect(c.getByTestId("secret-command")).toHaveText(loose("echo safe ;~ fr- mr"));
-    // Only the isolates the card sets around them: no other format character.
-    expect((await c.textContent())?.replace(/[\u2068\u2069]/g, "")).not.toMatch(/\p{Cf}/u);
+    // Only the isolates the card sets, each closed after it opens: no other format character.
+    const text = (await c.textContent()) ?? "";
+    expect(text.replace(/[\u2068\u2069]/g, "")).not.toMatch(/\p{Cf}/u);
+    let depth = 0;
+    for (const ch of text) {
+      if (ch === "\u2068") depth += 1;
+      if (ch === "\u2069") expect(--depth, "an isolate closed that never opened").toBeGreaterThanOrEqual(0);
+    }
+    expect(depth).toBe(0);
     // Each piece of its words is isolated from what is around it.
     for (const el of [c.getByTestId("secret-reason"), c.getByTestId("secret-command")]) {
       await expect(el).toHaveAttribute("dir", "auto");
