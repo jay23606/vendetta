@@ -116,7 +116,7 @@ pub fn look(facts: &RowFacts) -> RowLook {
         } else if busy.renaming {
             Some("Renaming")
         } else if busy.muting {
-            Some("Muting")
+            Some(if facts.muted { "Unmuting" } else { "Muting" })
         } else if busy.keeping {
             Some(if facts.kept {
                 "No longer keeping"

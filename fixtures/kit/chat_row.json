@@ -57,6 +57,11 @@
       "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Muting" }, "spoken": "Ready" }
     },
     {
+      "name": "muting a muted chat unmutes it",
+      "facts": { "state": "idle", "muted": true, "busy": { "muting": true } },
+      "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Unmuting" }, "spoken": "Ready, muted" }
+    },
+    {
       "name": "keeping a kept chat lets it go",
       "facts": { "state": "idle", "kept": true, "busy": { "keeping": true } },
       "look": { "state": "idle", "tone": "ready", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "No longer keeping" }, "spoken": "Ready" }
