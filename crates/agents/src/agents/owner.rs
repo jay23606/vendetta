@@ -260,20 +260,28 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
         return Err(Refusal::Agent { pid, provider });
     }
     let tty = vendetta_protocol::process::controlling_terminal(pid).ok_or(Refusal::NoTerminal)?;
+    let began = std::time::Instant::now();
+    let listed = || -> Vec<PaneTerminal> {
+        terminals
+            .panes::<()>()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|pane| PaneTerminal {
+                tty: vendetta_protocol::process::controlling_terminal(pane.pid),
+                server: processes.get(&pane.pid).map_or(0, |(parent, _)| *parent),
+                id: pane.id,
+                window: pane.window,
+            })
+            .collect()
+    };
+    let mut panes = listed();
     // A pane of a terminal the shared inventory has not found yet would read
-    // as a terminal outside every host, judged by its holder alone.
-    terminals.rediscover();
-    let panes: Vec<PaneTerminal> = terminals
-        .panes::<()>()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|pane| PaneTerminal {
-            tty: vendetta_protocol::process::controlling_terminal(pane.pid),
-            server: processes.get(&pane.pid).map_or(0, |(parent, _)| *parent),
-            id: pane.id,
-            window: pane.window,
-        })
-        .collect();
+    // as a terminal outside every host: unless the caller's is a listed pane,
+    // the terminals are found again, once for every check begun before.
+    if !panes.iter().any(|pane| pane.tty == Some(tty)) {
+        terminals.rediscover_since(began);
+        panes = listed();
+    }
     match shown(
         tty,
         &panes,

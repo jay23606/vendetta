@@ -336,6 +336,16 @@ pub struct Remote {
     path: PathBuf,
     hello: Hello,
     idle: vendetta_protocol::idle::Idle,
+    /// Its socket file as it answered its hello: a restarted terminal binds a new one.
+    file: Option<(u64, u64)>,
+    /// When it last answered a call whole.
+    answered: std::sync::Mutex<Instant>,
+}
+
+/// A socket file's device and inode.
+fn file_of(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()))
 }
 
 /// How long a connection to a terminal is kept between calls.
@@ -346,13 +356,28 @@ const KEPT_MOST: usize = 4;
 impl Remote {
     /// The terminal serving `path`, if it answers.
     pub fn connect(path: &Path) -> Result<Self> {
+        Self::connect_within(path, TIMEOUT)
+    }
+
+    /// [`Remote::connect`], answered within `timeout`.
+    fn connect_within(path: &Path, timeout: Duration) -> Result<Self> {
+        let file = file_of(path);
         let idle = vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT);
-        let hello = call_on(path, &idle, &Request::Hello, TIMEOUT)?;
+        let hello = call_on(path, &idle, &Request::Hello, timeout)?;
         Ok(Self {
             path: path.to_owned(),
             hello,
             idle,
+            file,
+            answered: std::sync::Mutex::new(Instant::now()),
         })
+    }
+
+    /// Its server key, answered by `deadline`.
+    pub fn server_key_by(&self, deadline: Instant) -> Result<String> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        anyhow::ensure!(!left.is_zero(), "The terminal was not asked in time");
+        self.call_within(&Request::ServerKey, left)
     }
 
     /// How many connections it keeps now.
@@ -363,8 +388,9 @@ impl Remote {
     /// The terminals serving this user's directory. A socket no one answers is a
     /// terminal that is not running. One of `known` at the same socket whose
     /// kept connection still stands is the same process serving it: it is
-    /// kept, not asked its hello again. The others are new, with `fresh` true.
-    pub fn discover(known: &[Arc<Self>]) -> Vec<(Arc<Self>, bool)> {
+    /// kept, not asked its hello again. The others are new, with `fresh` true;
+    /// one whose hello is not answered by `deadline` is not found this time.
+    pub fn discover(known: &[Arc<Self>], deadline: Instant) -> Vec<(Arc<Self>, bool)> {
         let (Ok(directory), Ok(control)) =
             (terminals_directory(), vendetta_protocol::socket_path())
         else {
@@ -392,7 +418,11 @@ impl Remote {
                 {
                     return Some((kept.clone(), false));
                 }
-                Self::connect(&path)
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return None;
+                }
+                Self::connect_within(&path, left)
                     .ok()
                     .map(|remote| (Arc::new(remote), true))
             })
@@ -401,10 +431,19 @@ impl Remote {
         terminals
     }
 
-    /// Whether a connection it keeps still stands: the process that answered
-    /// its hello serves its socket still.
+    /// Whether the process that answered its hello serves its socket still:
+    /// the same socket file, and a kept connection still sound or a call
+    /// answered lately, as one that is lent out while it is being asked is.
     fn standing(&self) -> bool {
-        self.idle.any_sound()
+        self.file.is_some()
+            && file_of(&self.path) == self.file
+            && (self.idle.any_sound()
+                || self
+                    .answered
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .elapsed()
+                    < KEPT)
     }
 
     fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
@@ -412,7 +451,9 @@ impl Remote {
     }
 
     fn call_within<T: DeserializeOwned>(&self, request: &Request, timeout: Duration) -> Result<T> {
-        call_on(&self.path, &self.idle, request, timeout)
+        let answer = call_on(&self.path, &self.idle, request, timeout)?;
+        *self.answered.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        Ok(answer)
     }
 }
 
@@ -808,6 +849,22 @@ mod tests {
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
         assert_eq!(remote.kept(), 1);
         assert!(remote.standing());
+    }
+
+    #[test]
+    fn a_terminal_stands_while_its_connection_is_lent_and_not_once_restarted() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("fake.sock");
+        let _accepted = terminal(&path);
+        let remote = Remote::connect(&path).unwrap();
+        // Its one kept connection out on a call: it answered lately.
+        let lent = remote.idle.take().unwrap();
+        assert!(remote.standing());
+        remote.idle.give(lent);
+        // Restarted: another process binds a new socket file at the path.
+        fs::remove_file(&path).unwrap();
+        let _restarted = terminal(&path);
+        assert!(!remote.standing());
     }
 
     #[test]

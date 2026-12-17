@@ -69,8 +69,8 @@ pub fn resolve_socket(socket: Option<PathBuf>) -> Result<PathBuf> {
 
 /// Whether a tmux terminal serves the server at `socket`. A process names one tmux
 /// server and never acts on another; a terminal that cannot say serves none.
-fn serves(remote: &crate::rpc::Remote, socket: &Path) -> bool {
-    let Ok(key) = remote.server_key() else {
+fn serves(remote: &crate::rpc::Remote, socket: &Path, deadline: Instant) -> bool {
+    let Ok(key) = remote.server_key_by(deadline) else {
         return false;
     };
     let address = crate::server_parts(&key).map_or(key.as_str(), |(address, ..)| address);
@@ -102,6 +102,7 @@ fn while_starting<T>(
 pub struct Terminals {
     socket: PathBuf,
     inventory: Arc<Mutex<Inventory>>,
+    discovery: Arc<Discovery>,
     /// Where a launch with no place to follow goes, if not `[launch] terminal`.
     preferred: Option<String>,
     settings: Arc<Settings>,
@@ -135,23 +136,45 @@ struct Inventory {
 
 /// The inventory of the terminals of tmux server `socket`, shared while
 /// any holds it.
-fn shared_inventory(socket: &Path) -> Arc<Mutex<Inventory>> {
-    type Shared = HashMap<PathBuf, std::sync::Weak<Mutex<Inventory>>>;
+fn shared_inventory(socket: &Path) -> (Arc<Mutex<Inventory>>, Arc<Discovery>) {
+    type Shared = HashMap<
+        PathBuf,
+        (
+            std::sync::Weak<Mutex<Inventory>>,
+            std::sync::Weak<Discovery>,
+        ),
+    >;
     vendetta_instance::instance_local! {
         static SHARED: Mutex<Shared> = Mutex::new(HashMap::new());
     }
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(inventory) = shared.get(socket).and_then(std::sync::Weak::upgrade) {
-        return inventory;
+    if let Some((inventory, discovery)) = shared.get(socket)
+        && let (Some(inventory), Some(discovery)) = (inventory.upgrade(), discovery.upgrade())
+    {
+        return (inventory, discovery);
     }
-    shared.retain(|_, inventory| inventory.strong_count() > 0);
-    let inventory = Arc::default();
-    shared.insert(socket.to_owned(), Arc::downgrade(&inventory));
-    inventory
+    shared.retain(|_, (inventory, _)| inventory.strong_count() > 0);
+    let (inventory, discovery) = (Arc::default(), Arc::default());
+    shared.insert(
+        socket.to_owned(),
+        (Arc::downgrade(&inventory), Arc::downgrade(&discovery)),
+    );
+    (inventory, discovery)
 }
+
+/// One discovery at a time of a shared inventory, held while it runs, with
+/// when the last one finished started.
+#[derive(Default)]
+struct Discovery(Mutex<Option<Instant>>);
 
 /// How often the terminal sockets are rechecked.
 const DISCOVERY: Duration = Duration::from_secs(1);
+/// The most one discovery takes, however many sockets there are and however
+/// slowly they answer: those not answered by then are not found this time.
+/// Two seconds, or `VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS` in a test.
+fn discovery_by() -> Duration {
+    vendetta_protocol::deadline("TERMINAL_DISCOVERY_BY", Duration::from_secs(2))
+}
 /// How long a launch waits for a configured terminal that is still starting:
 /// a worker just started, or its terminal plugin restarting.
 const STARTING: Duration = Duration::from_secs(15);
@@ -165,14 +188,15 @@ impl Terminals {
         // Every connection's terminals of one server share what was found of
         // them: one discovery a second and one kept connection each, not one
         // per caller.
-        let inventory = if settings.discover {
+        let (inventory, discovery) = if settings.discover {
             shared_inventory(&socket)
         } else {
-            Arc::default()
+            Default::default()
         };
         Self {
             socket,
             inventory,
+            discovery,
             preferred: None,
             settings: Arc::new(settings),
         }
@@ -191,31 +215,45 @@ impl Terminals {
         }
     }
 
-    /// Every running terminal.
+    /// Every running terminal. A discovery a second finds them: one never
+    /// made, or asked for anew, is waited for; a due one under way on another
+    /// thread is not, and what was found last stands meanwhile.
     pub fn backends(&self) -> Vec<Arc<dyn Backend>> {
-        let mut inventory = self
+        let checked = self
             .inventory
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if inventory.checked.is_none_or(|at| at.elapsed() >= DISCOVERY) {
-            // A unit test must never reach the terminals the owner is running.
-            inventory.remotes = if self.settings.discover {
-                crate::rpc::Remote::discover(&inventory.remotes)
-            } else {
-                Vec::new()
+            .unwrap_or_else(PoisonError::into_inner)
+            .checked;
+        match checked {
+            None => {
+                let last = self
+                    .discovery
+                    .0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                // Another thread's, finished while this one waited, stands.
+                if self
+                    .inventory
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .checked
+                    .is_none()
+                {
+                    self.discover(last);
+                }
             }
-            .into_iter()
-            .filter(|(remote, fresh)| {
-                !fresh || remote.kind() != crate::TMUX || serves(remote, &self.socket)
-            })
-            .map(|(remote, _)| remote)
-            .collect();
-            inventory.checked = Some(Instant::now());
-            inventory.server_key = None;
+            Some(at) if at.elapsed() >= DISCOVERY => {
+                if let Ok(last) = self.discovery.0.try_lock() {
+                    self.discover(last);
+                }
+            }
+            Some(_) => {}
         }
         let mut backends: Vec<Arc<dyn Backend>> = self.settings.local.clone();
         backends.extend(
-            inventory
+            self.inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
                 .remotes
                 .iter()
                 .map(|remote| remote.clone() as Arc<dyn Backend>),
@@ -223,15 +261,55 @@ impl Terminals {
         backends
     }
 
-    /// Finds the running terminals again at the next read, not up to
-    /// [`DISCOVERY`] later: the inventory is shared, so one found before a
-    /// terminal started would otherwise miss it, and its panes, for that long.
-    /// For what must judge a terminal as it is now, such as who the owner is.
-    pub fn rediscover(&self) {
-        self.inventory
+    /// Finds the running terminals again unless a discovery started at or
+    /// after `since` has finished, waiting for one under way: the inventory is
+    /// shared, so one found before a terminal started would otherwise miss it,
+    /// and its panes, for up to [`DISCOVERY`]. For what must judge a terminal
+    /// as it is now, such as who the owner is. Takes [`discovery_by`] at most,
+    /// twice when one under way is waited for.
+    pub fn rediscover_since(&self, since: Instant) {
+        let last = self
+            .discovery
+            .0
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .checked = None;
+            .unwrap_or_else(PoisonError::into_inner);
+        if last.is_none_or(|started| started < since) {
+            self.discover(last);
+        }
+    }
+
+    /// One discovery, `last` held throughout; the inventory is locked only to
+    /// read what was known and to store what was found, never while a
+    /// terminal is asked.
+    fn discover(&self, mut last: std::sync::MutexGuard<'_, Option<Instant>>) {
+        let started = Instant::now();
+        let deadline = started + discovery_by();
+        // A unit test must never reach the terminals the owner is running.
+        let found: Vec<_> = if self.settings.discover {
+            let known = self
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remotes
+                .clone();
+            crate::rpc::Remote::discover(&known, deadline)
+                .into_iter()
+                .filter(|(remote, fresh)| {
+                    !fresh || remote.kind() != crate::TMUX || serves(remote, &self.socket, deadline)
+                })
+                .map(|(remote, _)| remote)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut inventory = self
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        inventory.remotes = found;
+        inventory.checked = Some(started);
+        inventory.server_key = None;
+        *last = Some(started);
     }
 
     fn default_kind(&self) -> String {
@@ -802,6 +880,80 @@ impl Terminals {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_that_never_answers_holds_one_discovery_to_its_deadline_and_no_reader() {
+        use std::{fs, os::unix::fs::DirBuilderExt};
+        let directory = tempfile::tempdir().unwrap();
+        let instance = vendetta_instance::Instance::new("hung terminal");
+        for (variable, folder) in [("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state")] {
+            let folder = directory.path().join(folder);
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .recursive(true)
+                .create(&folder)
+                .unwrap();
+            instance.set_var(variable, folder);
+        }
+        instance.set_var("VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS", "300");
+        let _entered = instance.enter();
+        let by = discovery_by();
+        assert_eq!(by, Duration::from_millis(300));
+        // Accepts into its backlog, never reads: every hello waits out its deadline.
+        let socket = crate::rpc::shared_socket("hung").unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(socket.parent().unwrap())
+            .unwrap();
+        let _hung = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let terminals = Terminals::new(
+            directory.path().join("tmux.sock"),
+            Settings {
+                default_kind: Box::new(|| crate::TMUX.to_owned()),
+                raise: Box::new(|_| {}),
+                discover: true,
+                expected: Box::new(|_| false),
+                local: Vec::new(),
+            },
+        );
+        // The first discovery is waited for, to its deadline and no longer.
+        let started = Instant::now();
+        assert!(terminals.backends().is_empty());
+        let took = started.elapsed();
+        assert!(took >= by && took < by * 2, "{took:?}");
+
+        // One under way on another thread holds no reader whose is due.
+        terminals
+            .inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .checked = Some(Instant::now() - by);
+        let discovering = terminals.clone();
+        let other = vendetta_instance::spawn(move || {
+            discovering.rediscover_since(Instant::now());
+            discovering.backends().len()
+        });
+        let waited = Instant::now();
+        while terminals.discovery.0.try_lock().is_ok() {
+            assert!(waited.elapsed() < by, "the other thread never discovered");
+            std::thread::yield_now();
+        }
+        let read = Instant::now();
+        assert!(terminals.backends().is_empty());
+        assert!(read.elapsed() < by / 2, "{:?}", read.elapsed());
+        assert_eq!(other.join().unwrap(), 0);
+
+        // A check begun before the last discovery started asks for another;
+        // one begun after it finished started does not.
+        let began = Instant::now();
+        let asked = Instant::now();
+        terminals.rediscover_since(began);
+        assert!(asked.elapsed() >= by);
+        let asked = Instant::now();
+        terminals.rediscover_since(began);
+        assert!(asked.elapsed() < by / 2, "{:?}", asked.elapsed());
+    }
 
     #[test]
     fn a_launch_waits_only_for_a_terminal_that_is_configured_and_starting() {
