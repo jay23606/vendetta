@@ -699,6 +699,12 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func pushOpen(topic: String?, fleetKey: String?)  -> PushOpen
     
     /**
+     * What a reply's quote shows of a shown message, and who wrote it
+     * (`row_look::quote`, `row_look::sender_name`).
+     */
+    func quote(topic: String?, id: String)  -> KitQuote?
+    
+    /**
      * The message a reply's anchor names in a chat (`references::reply`).
      */
     func referenceReply(topic: String?, anchor: String)  -> String?
@@ -1075,6 +1081,19 @@ open func pushOpen(topic: String?, fleetKey: String?) -> PushOpen  {
     uniffi_vendetta_kit_fn_method_chatengine_push_open(self.uniffiClonePointer(),
         FfiConverterOptionString.lower(topic),
         FfiConverterOptionString.lower(fleetKey),$0
+    )
+})
+}
+    
+    /**
+     * What a reply's quote shows of a shown message, and who wrote it
+     * (`row_look::quote`, `row_look::sender_name`).
+     */
+open func quote(topic: String?, id: String) -> KitQuote?  {
+    return try!  FfiConverterOptionTypeKitQuote.lift(try! rustCall() {
+    uniffi_vendetta_kit_fn_method_chatengine_quote(self.uniffiClonePointer(),
+        FfiConverterOptionString.lower(topic),
+        FfiConverterString.lower(id),$0
     )
 })
 }
@@ -11493,6 +11512,79 @@ public func FfiConverterTypeKitQueueItem_lower(_ value: KitQueueItem) -> RustBuf
 
 
 /**
+ * A reply's quote: what it shows of the message, and who wrote it.
+ */
+public struct KitQuote {
+    public var text: String
+    public var from: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, from: String) {
+        self.text = text
+        self.from = from
+    }
+}
+
+#if compiler(>=6)
+extension KitQuote: Sendable {}
+#endif
+
+
+extension KitQuote: Equatable, Hashable {
+    public static func ==(lhs: KitQuote, rhs: KitQuote) -> Bool {
+        if lhs.text != rhs.text {
+            return false
+        }
+        if lhs.from != rhs.from {
+            return false
+        }
+        return true
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(text)
+        hasher.combine(from)
+    }
+}
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeKitQuote: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> KitQuote {
+        return
+            try KitQuote(
+                text: FfiConverterString.read(from: &buf), 
+                from: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: KitQuote, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterString.write(value.from, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitQuote_lift(_ buf: RustBuffer) throws -> KitQuote {
+    return try FfiConverterTypeKitQuote.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeKitQuote_lower(_ value: KitQuote) -> RustBuffer {
+    return FfiConverterTypeKitQuote.lower(value)
+}
+
+
+/**
  * A span of text in UTF-8 bytes, `[start, end)`.
  */
 public struct KitRange {
@@ -21554,6 +21646,30 @@ fileprivate struct FfiConverterOptionTypeKitPlacementVerdict: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeKitQuote: FfiConverterRustBuffer {
+    typealias SwiftType = KitQuote?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeKitQuote.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeKitQuote.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeKitRange: FfiConverterRustBuffer {
     typealias SwiftType = KitRange?
 
@@ -27539,6 +27655,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_push_open() != 48794) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vendetta_kit_checksum_method_chatengine_quote() != 57266) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_reference_reply() != 33436) {
