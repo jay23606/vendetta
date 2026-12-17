@@ -5640,8 +5640,29 @@ mod tests {
         thread::spawn(move || {
             for idx in 0..4 {
                 let (mut stream, _) = listener.accept().unwrap();
+                // The whole request: closing with part of it unread resets the connection,
+                // which can drop the answer before the client reads it.
+                let mut request = Vec::new();
                 let mut buf = [0u8; 4096];
-                let _ = stream.read(&mut buf);
+                loop {
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request);
+                    let complete = text.find("\r\n\r\n").is_some_and(|end| {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        request.len() >= end + 4 + length
+                    });
+                    if n == 0 || complete {
+                        break;
+                    }
+                }
                 let (ct, body): (&str, Vec<u8>) = match idx {
                     0 => (
                         "application/json",
