@@ -441,7 +441,7 @@ fn app_pushes_are_suppressed_while_the_topic_is_open() {
     hub.lock().push = vec![sender];
     router.tick().unwrap();
     let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
-    hub.lock().foreground.insert(1, Some(topic));
+    hub.lock().set_foreground(1, true, Some(topic));
     harness.lock().batches.insert(
         Some("baseline".into()),
         batch("next", &[("m1", "visible reply")], false),
@@ -1941,7 +1941,7 @@ fn app_alerts_fired_after_start_sound_once_in_the_chat_that_set_them() {
     assert!(app_alerts(&hub).is_empty());
 
     // A device in the foreground plays it live; the others get the push.
-    hub.lock().foreground.insert(1, Some(topic.clone()));
+    hub.lock().set_foreground(1, true, Some(topic.clone()));
     hub.lock().devices.insert(1, "watching".into());
     harness.lock().alerts = vec![
         fired(7, "Back to work", "chime", None),

@@ -78,13 +78,15 @@ struct VendettaApp: App {
                 }
         }
         .onChange(of: phase) { _, phase in
-            // Inactive comes between the two, as on the way back from the lock
-            // screen; it neither leaves nor returns.
-            switch phase {
-            case .active: model.setForeground(true)
-            case .background: model.setForeground(false)
-            default: break
-            }
+            model.setForeground(Self.isForeground(phase))
+        }
+    }
+
+    static func isForeground(_ phase: ScenePhase) -> Bool {
+        switch phase {
+        case .active: true
+        case .inactive, .background: false
+        @unknown default: false
         }
     }
 }

@@ -678,6 +678,7 @@ final class AppModel {
     /// Settings' switch for the status activity, mirrored to the server.
     private(set) var liveStatusOn = UserDefaults.standard.object(forKey: LiveActivities.statusKey) as? Bool ?? true
     @ObservationIgnored private(set) var foreground = true
+    @ObservationIgnored private var presenceRenewal: Task<Void, Never>?
     /// When the app last left the foreground.
     @ObservationIgnored private var backgrounded: Date?
     /// The count the app icon shows, set only when it changes.
@@ -2413,7 +2414,16 @@ final class AppModel {
     func setForeground(_ value: Bool) {
         foreground = value
         sendPresence()
+        presenceRenewal?.cancel()
+        presenceRenewal = nil
         if value {
+            presenceRenewal = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    guard !Task.isCancelled, let self, self.foreground else { return }
+                    self.sendPresence()
+                }
+            }
             // Away long enough to be suspended, the link is likely dead without
             // knowing it: replace it at once instead of waiting for it to fail.
             let away = backgrounded.map { Date().timeIntervalSince($0) } ?? 0

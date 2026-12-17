@@ -221,7 +221,7 @@ fn app_flagged_team_update_and_owner_prompt_push_while_foreground_home_suppresse
     assert_eq!(push.body, "Flagged manager reply.");
 
     // Case 3: any connected device on Home (`foreground` -> `None`) suppresses pushes.
-    hub.lock().foreground.insert(1, None);
+    hub.lock().set_foreground(1, true, None);
     harness.lock().batches.insert(
         Some("c1".into()),
         batch("c2", &[("m2", "Suppressed while Home foreground.")], false),
@@ -231,18 +231,21 @@ fn app_flagged_team_update_and_owner_prompt_push_while_foreground_home_suppresse
         receiver.try_recv().is_err(),
         "foreground Home connection suppresses push"
     );
-    hub.lock().foreground.remove(&1);
 
-    // Case 2: once foreground clears, an unquieted reply pushes again.
+    // An expired foreground claim no longer suppresses pushes.
+    let expired =
+        std::time::Instant::now() - crate::app::FOREGROUND_TTL - std::time::Duration::from_secs(1);
+    hub.lock().set_foreground_at(1, true, None, expired);
     harness.lock().batches.insert(
         Some("c2".into()),
-        batch("c3", &[("m3", "After foreground leaves.")], false),
+        batch("c3", &[("m3", "After foreground expires.")], false),
     );
     router.tick().unwrap();
     let push = receiver
         .try_recv()
-        .expect("reply pushes when no device is foreground");
-    assert_eq!(push.body, "After foreground leaves.");
+        .expect("reply pushes once foreground claim expires");
+    assert_eq!(push.body, "After foreground expires.");
+    assert!(hub.lock().foreground.is_empty(), "expired claim pruned");
 }
 
 #[test]

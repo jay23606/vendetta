@@ -215,6 +215,7 @@ pub(super) fn notify_alerting(state: &mut State, message: &wire::Message, alerti
         eprintln!("App push skipped for topic {chat}: chat is muted");
         return;
     }
+    state.prune_foreground(std::time::Instant::now());
     // An alert reaches every device not in the foreground, where the app
     // plays it as it arrives; anything else waits while any device looks.
     let mut except: Vec<String> = if message.alert.is_some() {
@@ -226,7 +227,7 @@ pub(super) fn notify_alerting(state: &mut State, message: &wire::Message, alerti
     } else if state
         .foreground
         .values()
-        .any(|viewing| viewing.is_none() || *viewing == topic)
+        .any(|claim| claim.topic.is_none() || claim.topic == topic)
     {
         eprintln!("App push skipped for topic {chat}: a device is in the foreground");
         return;
@@ -323,11 +324,12 @@ pub(super) fn notify_note(state: &mut State, message: &wire::Message, author: &s
         return;
     }
     let topic = message.topic.clone();
+    state.prune_foreground(std::time::Instant::now());
     if topic.as_ref().is_some_and(|id| state.muted.contains(id))
         || state
             .foreground
             .values()
-            .any(|viewing| viewing.is_none() || *viewing == topic)
+            .any(|claim| claim.topic.is_none() || claim.topic == topic)
     {
         return;
     }

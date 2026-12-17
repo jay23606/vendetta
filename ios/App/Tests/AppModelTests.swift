@@ -3517,6 +3517,33 @@ extension AppModelTests {
         XCTAssertFalse(model.historyLoaded)
         XCTAssertNil(model.historyProvider(for: topic))
     }
+
+    func testScenePhaseAndForegroundPresence() async throws {
+        XCTAssertTrue(VendettaApp.isForeground(.active))
+        XCTAssertFalse(VendettaApp.isForeground(.inactive))
+        XCTAssertFalse(VendettaApp.isForeground(.background))
+
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        MockSocket.presences.removeAll()
+
+        model.setForeground(false)
+        XCTAssertFalse(model.foreground)
+        let bg = await wait {
+            MockSocket.presences.contains { $0["foreground"].bool == false }
+        }
+        XCTAssertTrue(bg)
+
+        MockSocket.presences.removeAll()
+        model.setForeground(true)
+        XCTAssertTrue(model.foreground)
+        let fg = await wait {
+            MockSocket.presences.contains { $0["foreground"].bool == true }
+        }
+        XCTAssertTrue(fg)
+        model.setForeground(false)
+    }
 }
 
 
