@@ -115,18 +115,6 @@ enum Quiet {
         static let chipRadius: CGFloat = 6
     }
 
-    /// How long ago, as Linear writes it: `now`, `2m`, `3h`, `1d`, `2w`.
-    static func age(_ date: Date, now: Date = .now) -> String {
-        let seconds = max(0, now.timeIntervalSince(date))
-        switch seconds {
-        case ..<60: return "now"
-        case ..<3600: return "\(Int(seconds / 60))m"
-        case ..<86_400: return "\(Int(seconds / 3600))h"
-        case ..<604_800: return "\(Int(seconds / 86_400))d"
-        default: return "\(Int(seconds / 604_800))w"
-        }
-    }
-
     // MARK: Motion
 
     /// Expanding in place, cross-fades, and list changes: 150 ms ease-out, none with Reduce Motion.

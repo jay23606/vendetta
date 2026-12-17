@@ -147,8 +147,12 @@ extension ToolCall {
 /// A subagent working for a chat's agent, as its harness lists it: live
 /// state, never saved.
 public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
-    public enum Status: String, Sendable {
+    public enum Status: String, CaseIterable, Sendable {
         case pending, running, waiting
+
+        /// As the strip and the sheet word it, the kit's words, asked once for each.
+        public var label: String { Self.labels[self] ?? rawValue }
+        private static let labels = Dictionary(uniqueKeysWithValues: allCases.map { ($0, wordsSubagentStatus(status: $0.rawValue)) })
     }
     public var id: String
     /// Its task, as the call that started it described it.

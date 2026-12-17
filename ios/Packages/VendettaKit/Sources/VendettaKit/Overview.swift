@@ -11,7 +11,7 @@ public enum Overview {
 
     /// How long ago, briefly; nothing when the time is unknown.
     public static func ago(_ ms: Int64, now: Date = Date()) -> String {
-        wordsAgo(ms: ms, nowMs: Int64(now.timeIntervalSince1970 * 1000))
+        Spans.ago(ms, now: now)
     }
 
     /// A coming time: the hour today, else its day too, and how soon.

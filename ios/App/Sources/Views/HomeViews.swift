@@ -482,7 +482,7 @@ struct HistoryRow: View {
                     // An agent still starting has no activity yet.
                     if entry.updated.timeIntervalSince1970 > 0 {
                         TimelineView(.periodic(from: .now, by: 60)) { context in
-                            Text(Quiet.age(entry.updated, now: context.date))
+                            Text(Spans.ago(entry.updated, now: context.date))
                                 .font(Quiet.Fonts.time).foregroundStyle(Quiet.faint).fixedSize()
                         }
                     }

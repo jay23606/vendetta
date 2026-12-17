@@ -1205,7 +1205,7 @@ struct UiThread: View {
                             Text(item["who"] == "agent" ? "Agent" : "You").font(Quiet.Fonts.meta.weight(.semibold))
                                 .foregroundStyle(Quiet.ink2)
                             if let ms = item["time"].number {
-                                Text(Quiet.age(Date(timeIntervalSince1970: ms / 1000))).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
+                                Text(Spans.ago(Date(timeIntervalSince1970: ms / 1000))).font(Quiet.Fonts.time).foregroundStyle(Quiet.faint)
                             }
                         }
                         Text(text).font(Quiet.Fonts.rowSecondary).foregroundStyle(Quiet.ink)

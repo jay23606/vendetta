@@ -462,21 +462,6 @@ public struct LaunchOptions: Equatable, Sendable {
     }
 }
 
-/// How a login reads: "Claude", "Codex", "Google".
-public func loginName(_ provider: WireLoginProvider) -> String {
-    switch provider {
-    case .claude: "Claude"
-    case .codex: "Codex"
-    case .google: "Google"
-    case .native: "Its own"
-    }
-}
-
-/// Where a login comes from, as the apps say it.
-public func loginSourceName(_ source: WireLoginSource) -> String {
-    source == .coordinator ? "Coordinator" : "This worker"
-}
-
 /// The model and effort chosen for a new agent; nil leaves the provider's own.
 public struct LaunchPick: Equatable, Sendable {
     public var model: String?
@@ -771,7 +756,7 @@ public struct AgentInfo: Decodable, Equatable, Sendable {
     /// worker"; nil when it reports none.
     public var loginsLine: String? {
         guard let logins, !logins.isEmpty else { return nil }
-        return logins.map { "\(loginName($0.provider)): \(loginSourceName($0.source))" }.joined(separator: " · ")
+        return logins.map { "\(wordsLoginName(provider: $0.provider.rawValue)): \(wordsLoginSource(source: $0.source.rawValue))" }.joined(separator: " · ")
     }
 
     /// The declared name of the harness whose usage it is.
@@ -802,7 +787,7 @@ public struct AgentInfo: Decodable, Equatable, Sendable {
 /// How long an agent's status has gone unreported, as its chat says it:
 /// "Status stale for 3h"; nil while it is reported.
 public func staleFor(_ staleMs: Int64?, now: Date = Date()) -> String? {
-    staleMs.map { wordsStaleFor(staleMs: $0, nowMs: Int64(now.timeIntervalSince1970 * 1000)) }
+    staleMs.map { Spans.staleFor($0, now: now) }
 }
 
 /// When a limited agent's usage limit resets, as its chat says it: "Resets
@@ -830,5 +815,5 @@ public func limitedLine(_ resetsMs: Int64?, now: Date = Date()) -> String {
 /// days, in hours under a day, in minutes under an hour, each rounded down,
 /// and "Deletes soon" once due; nil without a time.
 public func deletesIn(_ deletesMs: Int64?, now: Date = Date()) -> String? {
-    deletesMs.map { wordsDeletesIn(deletesMs: $0, nowMs: Int64(now.timeIntervalSince1970 * 1000)) }
+    deletesMs.map { Spans.deletesIn($0, now: now) }
 }

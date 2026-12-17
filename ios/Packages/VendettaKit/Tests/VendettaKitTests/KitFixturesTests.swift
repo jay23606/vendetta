@@ -12,6 +12,32 @@ final class KitFixturesTests: XCTestCase {
         return try JSON.parse(String(contentsOf: url, encoding: .utf8))
     }
 
+    /// Spans filled in Swift as clocks tick read as the kit words them (fixtures/kit/people.json).
+    func testSpansFilledHereReadAsTheKitsWords() throws {
+        let people = try fixture("people")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let nowMs: Int64 = 1_700_000_000_000
+        let times = people["times"].array ?? []
+        XCTAssertFalse(times.isEmpty)
+        for item in times {
+            let delta = Int64(item["delta"].number ?? 0)
+            XCTAssertEqual(Spans.ago(nowMs - delta, now: now), item["ago"].string, "\(delta)")
+            XCTAssertEqual(Spans.deletesIn(nowMs + delta, now: now), item["deletes"].string, "\(delta)")
+        }
+        for item in people["stale"].array ?? [] {
+            let delta = Int64(item["delta"].number ?? 0)
+            XCTAssertEqual(Spans.staleFor(nowMs - delta, now: now), item["text"].string, "\(delta)")
+        }
+        for item in people["elapsed"].array ?? [] {
+            let ms = item["ms"].number ?? 0
+            XCTAssertEqual(Spans.elapsed(ms / 1000), item["text"].string, "\(ms)")
+        }
+        for item in people["sizes"].array ?? [] {
+            let blob = Blob(id: "b", mime: "application/pdf", size: Int(item["bytes"].number ?? 0))
+            XCTAssertEqual(blob.sizeText, item["text"].string)
+        }
+    }
+
     func testLeavesResponsesWithoutTheirToolCalls() throws {
         let cases = try fixture("tool_calls").array ?? []
         XCTAssertFalse(cases.isEmpty)

@@ -662,7 +662,7 @@ struct DocumentLabel: View {
             Image(systemName: "doc.fill").font(.title2)
             VStack(alignment: .leading) {
                 Text(blob.fileName ?? "Document").font(.subheadline.weight(.medium)).lineLimit(1)
-                Text(ByteCountFormatter.string(fromByteCount: Int64(blob.size), countStyle: .file))
+                Text(blob.sizeText)
                     .font(.caption).opacity(0.7)
             }
             if loading { ProgressView().controlSize(.small) }

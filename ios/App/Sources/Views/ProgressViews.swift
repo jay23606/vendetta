@@ -412,15 +412,6 @@ struct ProgressItemQuote: View {
 // MARK: Subagents
 
 extension Subagent.Status {
-    /// As the strip and the sheet word it.
-    var label: String {
-        switch self {
-        case .pending: "Starting"
-        case .running: "Running"
-        case .waiting: "Waiting"
-        }
-    }
-
     var tone: Color {
         switch self {
         case .pending: Quiet.muted
