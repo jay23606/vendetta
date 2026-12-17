@@ -70,6 +70,107 @@ both! {
 }
 
 both! {
+    fn a_task_notification_is_hidden_input_unless_it_follows_a_call_of_the_same_turn() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let notification = |id: &str, call: Option<&str>| {
+            let call = call.map_or(String::new(), |call| {
+                format!("<tool-use-id>{call}</tool-use-id>\n")
+            });
+            claude_record(
+                dir.path(),
+                id,
+                "user",
+                "",
+                json!(format!(
+                    "<task-notification>\n<task-id>b1</task-id>\n{call}<status>completed</status>\n<summary>PRIVATE_TASK_SUMMARY</summary>\n</task-notification>"
+                )),
+            )
+        };
+        let reply = |id: &str, text: &str| {
+            claude_record(
+                dir.path(),
+                id,
+                "assistant",
+                "end_turn",
+                json!([{"type": "text", "text": text}]),
+            )
+        };
+        let records = [
+            claude_record(dir.path(), "first", "user", "", json!("start the job")),
+            claude_record(
+                dir.path(),
+                "call",
+                "assistant",
+                "tool_use",
+                json!([{"type": "tool_use", "id": "toolu_job", "name": "Bash",
+                        "input": {"command": "job", "run_in_background": true}}]),
+            ),
+            reply("started", "Started."),
+            // Follows a call of the turn it ends: the same turn.
+            notification("done", Some("toolu_job")),
+            reply("done-reply", "The job finished."),
+            // Follows a call this transcript doesn't show.
+            notification("elsewhere", Some("toolu_elsewhere")),
+            reply("elsewhere-reply", "Another job finished."),
+            claude_record(dir.path(), "second", "user", "", json!("next")),
+            // Follows a call of an earlier turn.
+            notification("late", Some("toolu_job")),
+            reply("late-reply", "Late."),
+            // Names no call.
+            notification("event", None),
+        ];
+        for record in &records {
+            writeln!(file, "{record}").unwrap();
+        }
+        let shown = history("claude", CLAUDE_SESSION, Some(&path), 20, false)
+            .unwrap()
+            .unwrap();
+        assert!(
+            shown
+                .iter()
+                .all(|entry| !entry.hidden && !entry.text.contains("PRIVATE_TASK_SUMMARY"))
+        );
+        let with_hidden = history_of(
+            "claude",
+            CLAUDE_SESSION,
+            Some(&path),
+            20,
+            HistoryContent {
+                responses: false,
+                reasoning: false,
+                hidden: true,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let order: Vec<_> = with_hidden
+            .iter()
+            .map(|entry| match (entry.owner, entry.hidden) {
+                (true, true) => "hidden".to_owned(),
+                (true, false) => format!("prompt {}", entry.text),
+                (false, _) => entry.text.clone(),
+            })
+            .collect();
+        // After the file's own first prompt.
+        assert_eq!(
+            order[1..],
+            [
+                "prompt start the job",
+                "Started.",
+                "The job finished.",
+                "hidden",
+                "Another job finished.",
+                "prompt next",
+                "hidden",
+                "Late.",
+                "hidden",
+            ]
+        );
+    }
+}
+
+both! {
     fn history_lists_prompts_and_finals_without_tool_text_or_wrappers() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());

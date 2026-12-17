@@ -43,7 +43,7 @@ pub struct HistoryEntry {
     /// A final reply's reference anchor, over all its text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,
-    /// The owner's input history shows no prompt for, such as a slash command: no text.
+    /// Input history shows no prompt for, such as a slash command: no text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
 }

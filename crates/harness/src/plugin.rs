@@ -130,6 +130,16 @@ impl Capabilities {
 /// One agent provider. Implementations are unit structs registered once in
 /// the core's registry; every method is a plain dispatch, so hot paths pay a
 /// virtual call and no allocation beyond what the method itself returns.
+/// Input a record holds that history shows no prompt for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HiddenInput {
+    /// The owner's, such as a slash command logged as markup.
+    Owner,
+    /// The harness's own, opening a turn to follow up a tool call: the call's ID where it
+    /// names one. A finished background task's notification is one.
+    FollowUp(Option<String>),
+}
+
 pub trait Plugin: Send + Sync {
     /// Its declared id.
     fn id(&self) -> &'static str;
@@ -488,10 +498,11 @@ pub trait Plugin: Send + Sync {
         None
     }
 
-    /// The owner's input in a record history shows no prompt for: a slash command it
-    /// logs as markup of its own. Shown as an entry with no text when history asks.
-    fn hidden_input(&self, _value: &Value) -> bool {
-        false
+    /// Input in a record history shows no prompt for. Shown as an entry with no text when
+    /// history asks, except a follow-up of a call made since the last prompt shown: that
+    /// continues the same turn.
+    fn hidden_input(&self, _value: &Value) -> Option<HiddenInput> {
+        None
     }
 
     /// The record of a prompt it logs, when it logs each in several.

@@ -591,8 +591,9 @@ pub struct ReadAgentHistory {
     /// Also the agent's readable thinking, each block an entry of its own.
     #[serde(default)]
     pub reasoning: bool,
-    /// Also the owner's input history shows no prompt for, such as a slash command typed to
-    /// Claude: an owner entry with no text, `hidden: true`.
+    /// Also input that starts a turn history shows no prompt for: a slash command typed to
+    /// Claude, or a background task's notification that doesn't follow up a tool call made
+    /// since the last prompt. An owner entry with no text, `hidden: true`.
     #[serde(default, skip_serializing_if = "off")]
     pub hidden: bool,
 }
@@ -630,7 +631,7 @@ pub struct HistoryMessage {
     /// schedule's run. Others are known by the worker's `prompts` listing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
-    /// The owner's input history shows no prompt for, asked with `hidden`: no text.
+    /// Input history shows no prompt for, asked with `hidden`: no text.
     #[serde(default, skip_serializing_if = "off")]
     pub hidden: bool,
 }

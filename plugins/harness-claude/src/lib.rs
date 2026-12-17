@@ -22,9 +22,10 @@ use std::{
     time::{Duration, Instant},
 };
 use vendetta_harness::{
-    Command, MAX_IMAGE_BASE64_BYTES, MAX_IMAGE_BYTES, MAX_IMAGES, Message, ParseContext, Plugin,
-    ProgressBlocks, Reported, ResumeTarget, SessionLayout, TurnEvent, Unattended, UsageRecords,
-    complete_line, header_identity, owned, resume_from_file, session_metadata, wire::AccountLimits,
+    Command, HiddenInput, MAX_IMAGE_BASE64_BYTES, MAX_IMAGE_BYTES, MAX_IMAGES, Message,
+    ParseContext, Plugin, ProgressBlocks, Reported, ResumeTarget, SessionLayout, TurnEvent,
+    Unattended, UsageRecords, complete_line, header_identity, owned, resume_from_file,
+    session_metadata, wire::AccountLimits,
 };
 use vendetta_protocol::{
     Capability, Declaration, Detect, HarnessIcon, Logo, MAX_MESSAGE_ID_BYTES, MessageImage,
@@ -424,8 +425,11 @@ impl Plugin for Claude {
         reminder_content(value)
     }
 
-    fn hidden_input(&self, value: &Value) -> bool {
-        slash_command(value)
+    fn hidden_input(&self, value: &Value) -> Option<HiddenInput> {
+        if slash_command(value) {
+            return Some(HiddenInput::Owner);
+        }
+        task_notification(value).map(HiddenInput::FollowUp)
     }
 
     fn is_final_record(&self, value: &Value) -> bool {
@@ -850,6 +854,19 @@ fn slash_command(value: &Value) -> bool {
                     .split_once("<command-name>/")
                     .is_some_and(|(_, rest)| rest.contains("</command-name>"))
         })
+}
+
+/// A finished background task's notification, which opens a turn of its own: the ID of
+/// the tool call that started the task, where it names one (a monitor's events don't).
+fn task_notification(value: &Value) -> Option<Option<String>> {
+    let text = reminder_content(value)?.as_str()?.trim_start();
+    let body = text.strip_prefix("<task-notification>")?;
+    Some(
+        body.split_once("<tool-use-id>")
+            .and_then(|(_, rest)| rest.split_once("</tool-use-id>"))
+            .map(|(id, _)| id.trim().to_owned())
+            .filter(|id| !id.is_empty()),
+    )
 }
 
 fn reminder_content(value: &Value) -> Option<&Value> {
