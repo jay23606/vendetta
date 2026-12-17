@@ -411,16 +411,25 @@ impl Terminals {
     }
 
     /// Where process `pid` is shown, for its hook's record; a process in no
-    /// terminal asks nothing of them.
+    /// terminal asks nothing of them. Its caller only asks for a process whose
+    /// environment names a terminal: one the shared inventory has not found
+    /// yet, as one just started, is looked for again before it reads as none.
     pub fn placement(
         &self,
         pid: u32,
         start: &str,
         terminal: &[String],
     ) -> Option<crate::Placement> {
-        self.backends()
-            .iter()
-            .find_map(|backend| backend.placement(pid, start, terminal).ok().flatten())
+        let began = Instant::now();
+        let ask = || {
+            self.backends()
+                .iter()
+                .find_map(|backend| backend.placement(pid, start, terminal).ok().flatten())
+        };
+        ask().or_else(|| {
+            self.rediscover_since(began);
+            ask()
+        })
     }
 
     pub fn type_into(&self, pin: &Pin, what: &Typed) -> Result<()> {

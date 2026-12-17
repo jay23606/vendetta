@@ -287,10 +287,16 @@ def main():
             assert any(text.endswith('Owned Telegram running steer.')
                        and text.count('Owned Telegram running steer.') == 1
                        for text in steer_text), 'Running steer was lost or duplicated'
-            all_live = call('list_agents')['agents']
-            live = [agent for agent in all_live if agent['project'] == project]
             # The worker restored after the smoke has no [master.start], so it marks no
             # Master: the one the smoke's worker started is the agent in Chats in its folder.
+            # It lists its tmux agents once its terminal plugin serves the restarted tmux
+            # server again: listings never wait for a terminal still starting.
+            def master_listed():
+                agents = call('list_agents')['agents']
+                return any(agent['project'] == owned_worker.CHATS
+                           and agent.get('cwd') == str(master_folder) for agent in agents) and agents
+            all_live = wait_for(master_listed, 'The restored worker did not list the Master again')
+            live = [agent for agent in all_live if agent['project'] == project]
             masters = [agent for agent in all_live
                        if agent['project'] == owned_worker.CHATS and agent.get('cwd') == str(master_folder)]
             assert len(masters) == 1, [(a['project'], a.get('cwd'), a.get('master')) for a in all_live]
