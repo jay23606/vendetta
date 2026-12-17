@@ -182,6 +182,8 @@ pub struct SpanShapes {
     pub background: Vec<SpanShape>,
     /// Background work's heads by its count of jobs (`background_heads`).
     pub background_heads: Vec<String>,
+    /// A chat's Stop control as it counts (`stop::stop_shapes`).
+    pub stop: crate::stop::KitStopShapes,
 }
 
 #[cfg_attr(feature = "ffi", uniffi::export(name = "words_span_shapes"))]
@@ -193,6 +195,7 @@ pub fn span_shapes() -> SpanShapes {
         elapsed: elapsed_shapes(),
         background: background_shapes(),
         background_heads: background_heads(),
+        stop: crate::stop::stop_shapes(),
     }
 }
 

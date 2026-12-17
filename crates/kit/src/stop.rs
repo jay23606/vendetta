@@ -21,35 +21,52 @@ pub struct KitStopControl {
     pub redraw_in_ms: Option<i64>,
 }
 
+/// The Stop control's shapes, for an app to fill as its clock ticks: Stop;
+/// Stopping, its label a template (`{m}` whole minutes, `{ss}` the seconds
+/// past them, two digits); and Force stop from `force_after_ms` on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct KitStopShapes {
+    pub stop: KitStopControl,
+    pub stopping: KitStopControl,
+    pub force: KitStopControl,
+    pub force_after_ms: i64,
+}
+
+pub fn stop_shapes() -> KitStopShapes {
+    let control = |phase: &str, label: &str, action: Option<&str>, destructive| KitStopControl {
+        phase: phase.to_owned(),
+        label: label.to_owned(),
+        action: action.map(str::to_owned),
+        destructive,
+        redraw_in_ms: None,
+    };
+    KitStopShapes {
+        stop: control("stop", "Stop", Some("stop"), false),
+        stopping: control("stopping", "Stopping {m}:{ss}", None, false),
+        force: control("force_stop", "Force stop", Some("force_stop"), true),
+        force_after_ms: FORCE_STOP_AFTER_MS,
+    }
+}
+
 /// The control for a chat whose `stopping_ms` is as given, at `now_ms`.
 pub fn stop_control(stopping_ms: Option<i64>, now_ms: i64) -> KitStopControl {
+    let shapes = stop_shapes();
     let Some(since) = stopping_ms else {
-        return KitStopControl {
-            phase: "stop".to_owned(),
-            label: "Stop".to_owned(),
-            action: Some("stop".to_owned()),
-            destructive: false,
-            redraw_in_ms: None,
-        };
+        return shapes.stop;
     };
     let elapsed = (now_ms - since).max(0);
-    if elapsed >= FORCE_STOP_AFTER_MS {
-        return KitStopControl {
-            phase: "force_stop".to_owned(),
-            label: "Force stop".to_owned(),
-            action: Some("force_stop".to_owned()),
-            destructive: true,
-            redraw_in_ms: None,
-        };
+    if elapsed >= shapes.force_after_ms {
+        return shapes.force;
     }
     let seconds = elapsed / 1000;
-    KitStopControl {
-        phase: "stopping".to_owned(),
-        label: format!("Stopping {}:{:02}", seconds / 60, seconds % 60),
-        action: None,
-        destructive: false,
-        redraw_in_ms: Some(1000 - elapsed % 1000),
-    }
+    let mut stopping = shapes.stopping;
+    stopping.label = stopping
+        .label
+        .replace("{m}", &(seconds / 60).to_string())
+        .replace("{ss}", &format!("{:02}", seconds % 60));
+    stopping.redraw_in_ms = Some(1000 - elapsed % 1000);
+    stopping
 }
 
 #[cfg(test)]
