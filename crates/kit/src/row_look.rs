@@ -3,6 +3,7 @@
 //! message it replies to, how its text collapses, and its footer. Worked out
 //! with the chat's rows (`rows::chat_rows`), when its messages change; the
 //! apps draw it.
+use crate::approval::ApprovalCard;
 use crate::excerpt;
 use crate::models::{Delivery, Format, Message, Sender, origin_label};
 use crate::rows::{ChatRows, is_resolved_question, same_run};
@@ -64,6 +65,50 @@ pub struct MessageLook {
     pub footer: bool,
     /// "edited" shows in its footer.
     pub edited: bool,
+    /// A permission dialog's card (`approval::card`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<ApprovalCard>,
+    /// The newest line of the folded run it ends, as the run's row shows it while the turn works.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest: Option<LatestLine>,
+    /// A question that takes no more answers: what it asked (`asked::title`),
+    /// and how it can still be answered or why not, for its card when no
+    /// thread stands for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked_note: Option<String>,
+}
+
+/// A folded run's newest line: a tool call as its tool and what it was given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+#[serde(rename_all = "camelCase")]
+pub struct LatestLine {
+    pub text: String,
+    pub tool: Option<String>,
+    pub detail: Option<String>,
+}
+
+impl LatestLine {
+    pub fn of(message: &Message) -> LatestLine {
+        let text = crate::models::latest_line(
+            message
+                .responses
+                .as_ref()
+                .and_then(|r| r.last())
+                .unwrap_or(&message.text),
+        );
+        let call = text
+            .contains('\u{23FA}')
+            .then(|| crate::markdown::tool_call(&text))
+            .flatten();
+        let (tool, detail) = match call {
+            Some((name, detail)) => (Some(name), detail),
+            None => (None, None),
+        };
+        LatestLine { text, tool, detail }
+    }
 }
 
 /// A time's day, by the reader's local day starts (ms, ascending), as the
@@ -119,7 +164,7 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
         );
     }
     let mut ids: Option<HashMap<&str, &Message>> = None;
-    drawn
+    let mut looks: Vec<MessageLook> = drawn
         .shown
         .iter()
         .zip(runs)
@@ -131,14 +176,28 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
             });
             look(message, target, first, last)
         })
-        .collect()
+        .collect();
+    for row in drawn.rows.iter().filter(|row| row.folded) {
+        if let Some(&at) = row.messages.last() {
+            looks[at].latest = Some(LatestLine::of(&drawn.shown[at]));
+        }
+    }
+    looks
 }
 
 /// One message's row, `target` the message it replies to.
 pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool) -> MessageLook {
     let owner = message.from == Sender::Owner;
+    let kind = kind(message);
+    let resolved = (kind == RowKind::Resolved)
+        .then_some(message.question.as_ref())
+        .flatten();
     MessageLook {
-        kind: kind(message),
+        kind,
+        approval: message.approval.as_ref().map(crate::approval::card),
+        latest: None,
+        asked: resolved.map(crate::asked::title),
+        asked_note: resolved.and_then(|q| crate::approval::answerable_note(q.answerable.as_ref())),
         first,
         last,
         quote: target.map(quote),

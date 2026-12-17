@@ -1,5 +1,5 @@
 {
- "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\". Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
+ "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\", an approval's card, the newest line of a folded run it ends, and a lone resolved question's title and note. Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
  "cases": [
   {
    "name": "a day of replies, runs, an origin card and an alert",
@@ -393,6 +393,256 @@
      "short": null,
      "footer": true,
      "edited": false
+    }
+   ]
+  },
+  {
+   "name": "a folded run's newest line, an approval's card, and a lone resolved question's title",
+   "dayStarts": [
+    1699920000000,
+    1700006400000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Run the tests"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000060000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Looking at it\n\n⏺ Read(src/a.rs)\n\n⏺ Bash(cargo test)\n\nAll pass.",
+     "responses": [
+      "Looking at it\n\n⏺ Read(src/a.rs)",
+      "⏺ Bash(cargo test)",
+      "All pass."
+     ]
+    },
+    {
+     "id": "2b",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000090000,
+     "from": "agent",
+     "format": "markdown",
+     "text": "Checking\n\n⏺ Bash(cargo test --all)",
+     "responses": [
+      "Checking",
+      "⏺ Bash(cargo test --all)"
+     ],
+     "step": true
+    },
+    {
+     "id": "3",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000120000,
+     "from": "agent",
+     "format": "plain",
+     "text": "Bash",
+     "approval": {
+      "tool": "Bash",
+      "title": "List all call/request sites and topics",
+      "code": "cd ~/projects/vendetta-wt/tui-split &&\nF=(src/ui.rs src/ui/*.rs)\nF=(${F:#*tests.rs})\nrg -U -o --no-filename 'call\\(\"[a-z_]+\"' \"${F[@]}\" |\n  sort |\n  uniq -c",
+      "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval."
+     }
+    },
+    {
+     "id": "4",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1700000180000,
+     "from": "agent",
+     "format": "question",
+     "text": "Colour\nWhich colour?",
+     "buttons": [],
+     "question": {
+      "review": false,
+      "prompt": "Colour\nWhich colour?",
+      "multi": false,
+      "freeform": false,
+      "options": [
+       {
+        "data": "o1",
+        "label": "One",
+        "number": 1,
+        "recommended": false,
+        "selected": false
+       }
+      ],
+      "actions": [],
+      "extras": [],
+      "submits_on_pick": true,
+      "resolved": true,
+      "answerable": {
+       "by": "message"
+      }
+     }
+    }
+   ],
+   "days": [
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "looks": [
+    {
+     "collapse": null,
+     "edited": false,
+     "first": true,
+     "footer": true,
+     "id": "1",
+     "kind": "bubble",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "2~0",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "2~1",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": true,
+     "id": "2~2",
+     "kind": "bubble",
+     "last": true,
+     "latest": {
+      "detail": null,
+      "text": "All pass.",
+      "tool": null
+     },
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": true,
+     "footer": false,
+     "id": "2",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "approval": {
+      "code": "cd ~/projects/vendetta-wt/tui-split &&\nF=(src/ui.rs src/ui/*.rs)\nF=(${F:#*tests.rs})\nrg -U -o --no-filename 'call\\(\"[a-z_]+\"' \"${F[@]}\" |\n  sort |\n  uniq -c",
+      "code_folded": "cd ~/projects/vendetta-wt/tui-split &&\nF=(src/ui.rs src/ui/*.rs)\nF=(${F:#*tests.rs})\nrg -U -o --no-filename 'call\\(\"[a-z_]+\"' \"${F[@]}\" |",
+      "diff": [],
+      "diff_folded": 0,
+      "kind": "terminal",
+      "note": null,
+      "open": true,
+      "outcome": null,
+      "path": null,
+      "reason": "This command could not be checked for dangerous rm operations: the shell may read it differently than it was parsed. This requires explicit approval.",
+      "title": "List all call/request sites and topics",
+      "tool": "Bash"
+     },
+     "collapse": null,
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "3",
+     "kind": "approval",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "asked": "Colour",
+     "askedNote": "The agent exited. Send a message to continue its conversation.",
+     "collapse": null,
+     "edited": false,
+     "first": false,
+     "footer": true,
+     "id": "4",
+     "kind": "resolved",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": false,
+     "id": "2b~0",
+     "kind": "bubble",
+     "last": false,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": false,
+     "footer": true,
+     "id": "2b~1",
+     "kind": "bubble",
+     "last": true,
+     "latest": {
+      "detail": "cargo test --all",
+      "text": "⏺ Bash(cargo test --all)",
+      "tool": "Bash"
+     },
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
+    },
+    {
+     "collapse": "start",
+     "edited": false,
+     "first": true,
+     "footer": true,
+     "id": "2b",
+     "kind": "bubble",
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "short": null
     }
    ]
   }
