@@ -1387,3 +1387,13 @@ describe("persistence scheduling", () => {
     }
   });
 });
+
+describe("reading a chat's terminal", () => {
+  it("skips a message frame without its message while it waits for the reply", () => {
+    const { store, receive } = connected();
+    store.inspect("t1");
+    receive({ type: "sent", client_id: store.inspection!.clientId, id: 5 });
+    expect(() => receive({ type: "message", seq: 2, topic: "t1" })).not.toThrow();
+    expect(store.inspection?.reply).toBeUndefined();
+  });
+});

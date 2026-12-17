@@ -1369,6 +1369,8 @@ export class AppStore {
       const message = chat.findLocal(this.state, client);
       if (message && PASSED_ON.has(message.delivery ?? "")) this.letGo(client, message.blobs.length);
     }
+    // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
+    if (frame.type === "welcome") this.fetchAgain();
     this.reconcileKept();
     this.marks.settle();
     if (frame.type === "snapshot") this.marks.prune();
@@ -1376,8 +1378,6 @@ export class AppStore {
     for (const effect of effects) {
       switch (effect.type) {
         case "connected":
-          // What failed while a worker restarted or the relay moved stays failed until a reconnect (or a new blob ID).
-          this.fetchAgain();
           // Each connection names this browser's subscription again, as the iPhone app sends its token.
           void this.syncPush();
           break;
@@ -2023,6 +2023,7 @@ export class AppStore {
     } else if (frame.type === "send_failed" && frame.client_id === request.clientId) {
       this.inspection = { ...request, failed: typeof frame.message === "string" ? frame.message : "Not sent" };
     } else if (frame.type === "message" && request.command) {
+      if (!frame.message) return;
       const message = fromWire(frame.message as Wire.Message);
       if (!message || message.from !== "agent" || message.topic !== request.topic || Number(message.id) <= request.command || isBlank(message)) return;
       // Only the exact snapshot reply; anything else stays an ordinary message.
