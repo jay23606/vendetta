@@ -237,9 +237,11 @@ three interleaved pairs, base → after:
   event wakes the poller, then a pool thread, and a channel's call a thread of the call pool,
   where each woke its own thread once.
 - The worker, on the moved park and conduit, is unchanged: `tests/server_bench.py --probe 6`,
-  three interleaved pairs, idle CPU 21.0–24.4 → 22.0–25.3% of a core, `list_agents` p50
-  1.8–2.2 → 1.9–2.2 ms, `list_history` p50 8.6–10.6 → 9.1–10.6 ms, anon PSS within noise.
-- The coordinator builds for `aarch64-unknown-linux-gnu` (`cargo zigbuild`).
+  three interleaved pairs, idle CPU 19.4–23.2 → 20.0–22.7% of a core, `list_agents` p50
+  1.6–2.0 → 1.6–1.9 ms, `list_history` p50 8.2–10.2 → 8.7–9.9 ms, anon PSS 48.5–54.1 →
+  47.8–53.5 MB.
+- The coordinator builds for `aarch64-unknown-linux-gnu` (`cargo zigbuild`), and checks for
+  `aarch64-apple-darwin`.
 
 ## Allocate less on hot paths
 
