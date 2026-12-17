@@ -1754,6 +1754,108 @@ fn a_client_stopped_or_trickling_inside_a_frame_loses_its_connection_and_thread(
     }
 }
 
+/// This test binary running test `name` alone, its output not captured.
+fn this_test(name: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command.args(["--exact", name, "--test-threads=1", "--nocapture"]);
+    command
+}
+
+/// Runs test `name` again in a process of its own, with `marker` set, and
+/// asserts it passed: there no other test serves the harnesses in process,
+/// so the worker discovers terminals as it does running.
+fn alone(name: &str, marker: &str) {
+    let output = this_test(name)
+        .env(marker, "1")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}{stderr}"
+    );
+}
+
+/// A worker's instance with its folders in `directory`, whose terminal
+/// discovery finds only terminals started there.
+fn discovering_instance(directory: &Path, name: &str) -> Arc<vendetta_instance::Instance> {
+    use std::os::unix::fs::DirBuilderExt;
+    assert!(!vendetta_base::harnesses::in_process());
+    let instance = vendetta_instance::Instance::new(name);
+    for (variable, folder) in [
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_RUNTIME_DIR", "run"),
+    ] {
+        let folder = directory.join(folder);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(&folder)
+            .unwrap();
+        instance.set_var(variable, folder);
+    }
+    instance
+}
+
+/// A terminal plugin, in the calling thread's instance, listing one pane
+/// whose process is `pid`, in a window a client shows when `shown`.
+fn fake_terminal(pid: u32, shown: bool) {
+    use std::io::{BufRead, Write};
+    use std::os::unix::fs::DirBuilderExt;
+    let socket = vendetta_terminal::rpc::shared_socket("fake").unwrap();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(socket.parent().unwrap())
+        .unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let pane = json!({
+        "server": "fake:1", "session": "$1", "session_name": "late", "managed_project": null,
+        "attached": shown, "activity": 0, "window": "@2", "window_index": 2,
+        "window_name": "late", "window_active": shown, "id": "%3", "index": 0,
+        "active": true, "pid": pid, "command": "caller", "title": "", "cwd": "/",
+        "dead": false,
+    });
+    // A client whose process is this test's, which runs under no agent of this worker's.
+    let viewports = if shown {
+        json!([{
+            "id": "/dev/pts/fake", "pid": std::process::id(), "pane": "%3", "session": "$1",
+            "session_name": "late", "window": "@2", "activity": 0, "width": 80, "height": 24,
+            "terminal": "fake", "pane_tty": "",
+        }])
+    } else {
+        json!([])
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let (pane, viewports) = (pane.clone(), viewports.clone());
+            std::thread::spawn(move || {
+                let mut writer = stream.try_clone().unwrap();
+                for line in std::io::BufReader::new(stream).lines() {
+                    let Ok(line) = line else { return };
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let answer = match request["method"].as_str() {
+                        Some("hello") => json!({"ok": {"kind": "fake", "persistent": false}}),
+                        Some("panes") => json!({"ok": [pane]}),
+                        Some("viewports") => json!({"ok": viewports}),
+                        _ => json!({"error": "not in this terminal"}),
+                    };
+                    let mut text = serde_json::to_vec(&answer).unwrap();
+                    text.push(b'\n');
+                    if writer.write_all(&text).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+}
+
 /// Set in the process [`an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts`]
 /// runs again as the worker, discovering terminals as a worker does.
 const LATE_TERMINAL_WORKER: &str = "VENDETTA_TEST_LATE_TERMINAL_WORKER";
@@ -1762,17 +1864,9 @@ const LATE_TERMINAL_CALLER: &str = "VENDETTA_TEST_LATE_TERMINAL_CALLER";
 
 #[test]
 fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() {
-    use std::io::{BufRead, Write};
+    use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::fs::DirBuilderExt;
     const NAME: &str = "control::server::tests::an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts";
-    let again = |env: (&str, &Path)| {
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command
-            .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
-            .env(env.0, env.1);
-        command
-    };
     if let Some(path) = std::env::var_os(LATE_TERMINAL_CALLER) {
         // The caller: in a pane of the late terminal, it calls once told to.
         let mut go = String::new();
@@ -1792,38 +1886,11 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
         return;
     }
     if std::env::var_os(LATE_TERMINAL_WORKER).is_none() {
-        // A process of its own, where no other test serves the harnesses in
-        // process: there the worker discovers terminals as it does running.
-        let output = again((LATE_TERMINAL_WORKER, Path::new("1")))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-        let (stdout, stderr) = (
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
-        );
-        assert!(
-            output.status.success() && stdout.contains("1 passed"),
-            "{stdout}{stderr}"
-        );
+        alone(NAME, LATE_TERMINAL_WORKER);
         return;
     }
-    assert!(!vendetta_base::harnesses::in_process());
     let directory = vendetta_layers_testing::tempdir().unwrap();
-    let instance = vendetta_instance::Instance::new("late terminal");
-    for (variable, folder) in [
-        ("XDG_STATE_HOME", "state"),
-        ("XDG_CONFIG_HOME", "config"),
-        ("XDG_RUNTIME_DIR", "run"),
-    ] {
-        let folder = directory.path().join(folder);
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(&folder)
-            .unwrap();
-        instance.set_var(variable, folder);
-    }
+    let instance = discovering_instance(directory.path(), "late terminal");
     let _entered = instance.enter();
     let (server_directory, server) = server();
 
@@ -1843,7 +1910,8 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
     // SAFETY: both were just opened, and nothing else owns them.
     let (_main, side) = unsafe { (OwnedFd::from_raw_fd(main), OwnedFd::from_raw_fd(side)) };
     let side_fd = side.as_raw_fd();
-    let mut command = again((LATE_TERMINAL_CALLER, server.path()));
+    let mut command = this_test(NAME);
+    command.env(LATE_TERMINAL_CALLER, server.path());
     command
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -1870,43 +1938,7 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
     assert!(early.panes().unwrap().is_empty());
 
     // Now a terminal starts with the caller's pane in a window no client shows.
-    let socket = vendetta_terminal::rpc::shared_socket("fake").unwrap();
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .recursive(true)
-        .create(socket.parent().unwrap())
-        .unwrap();
-    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-    let pane = json!({
-        "server": "fake:1", "session": "$1", "session_name": "hidden", "managed_project": null,
-        "attached": false, "activity": 0, "window": "@2", "window_index": 2,
-        "window_name": "hidden", "window_active": false, "id": "%3", "index": 0,
-        "active": true, "pid": caller.id(), "command": "caller", "title": "", "cwd": "/",
-        "dead": false,
-    });
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let pane = pane.clone();
-            std::thread::spawn(move || {
-                let mut writer = stream.try_clone().unwrap();
-                for line in BufReader::new(stream).lines() {
-                    let Ok(line) = line else { return };
-                    let request: Value = serde_json::from_str(&line).unwrap();
-                    let answer = match request["method"].as_str() {
-                        Some("hello") => json!({"ok": {"kind": "fake", "persistent": false}}),
-                        Some("panes") => json!({"ok": [pane]}),
-                        Some("viewports") => json!({"ok": []}),
-                        _ => json!({"error": "not in this terminal"}),
-                    };
-                    let mut text = serde_json::to_vec(&answer).unwrap();
-                    text.push(b'\n');
-                    if writer.write_all(&text).is_err() {
-                        return;
-                    }
-                }
-            });
-        }
-    });
+    fake_terminal(caller.id(), false);
 
     caller.stdin.take().unwrap().write_all(b"go\n").unwrap();
     let output = caller.wait_with_output().unwrap();
@@ -1920,4 +1952,131 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
         "{answer}"
     );
     drop(early);
+}
+
+/// A test's own tmux server, at its socket, killed when dropped.
+struct TmuxServer(PathBuf);
+
+impl TmuxServer {
+    fn run(&self, args: &[&str]) {
+        let status = std::process::Command::new("tmux")
+            .arg("-S")
+            .arg(&self.0)
+            .args(args)
+            .env_remove("TMUX")
+            .status()
+            .unwrap();
+        assert!(status.success(), "tmux {args:?}");
+    }
+}
+
+impl Drop for TmuxServer {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("tmux")
+            .arg("-S")
+            .arg(&self.0)
+            .arg("kill-server")
+            .status();
+    }
+}
+
+/// Set in the process [`an_owner_call_from_a_tmux_pane_while_its_plugin_is_down_is_refused_until_it_answers`]
+/// runs again as the worker.
+const PLUGIN_DOWN_WORKER: &str = "VENDETTA_TEST_PLUGIN_DOWN_WORKER";
+/// Set in its caller: the control socket to call.
+const PLUGIN_DOWN_CALLER: &str = "VENDETTA_TEST_PLUGIN_DOWN_CALLER";
+/// Set in its caller: where it reports its answers, one a line.
+const PLUGIN_DOWN_REPORT: &str = "VENDETTA_TEST_PLUGIN_DOWN_REPORT";
+
+#[test]
+fn an_owner_call_from_a_tmux_pane_while_its_plugin_is_down_is_refused_until_it_answers() {
+    use std::io::{BufRead, Write};
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+    const NAME: &str = "control::server::tests::an_owner_call_from_a_tmux_pane_while_its_plugin_is_down_is_refused_until_it_answers";
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+    let trust = || json!({"project_id": "local:host:0000000000000000", "trusted": false});
+    if let Some(path) = std::env::var_os(PLUGIN_DOWN_CALLER) {
+        // The caller, in a detached tmux window: it calls, reports, waits to
+        // be told to call again on the same connection, and reports again.
+        let report = UnixStream::connect(std::env::var_os(PLUGIN_DOWN_REPORT).unwrap()).unwrap();
+        let mut told = BufReader::new(report.try_clone().unwrap());
+        let client = Client::connect(Path::new(&path), "plugin-down-caller").unwrap();
+        for call in 0..2 {
+            if call > 0 {
+                let mut go = String::new();
+                told.read_line(&mut go).unwrap();
+            }
+            let answer = match client.call("trust_project", trust()) {
+                Ok(value) => format!("granted {value}"),
+                Err(error) => format!("{error:#}").replace('\n', " "),
+            };
+            writeln!(&report, "{} {answer}", std::process::id()).unwrap();
+        }
+        return;
+    }
+    if std::env::var_os(PLUGIN_DOWN_WORKER).is_none() {
+        alone(NAME, PLUGIN_DOWN_WORKER);
+        return;
+    }
+    let directory = vendetta_layers_testing::tempdir().unwrap();
+    let instance = discovering_instance(directory.path(), "plugin down");
+    let _entered = instance.enter();
+    // The configured tmux server runs; no terminal plugin serves it.
+    let tmux_socket = directory.path().join("tmux.sock");
+    let server = Server::bind(
+        directory.path().join("control/test.sock"),
+        tmux_socket.clone(),
+        Supervision::default(),
+    )
+    .unwrap();
+    let tmux = TmuxServer(tmux_socket);
+    tmux.run(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        "home",
+        "-x",
+        "80",
+        "-y",
+        "24",
+    ]);
+
+    let report_path = directory.path().join("report.sock");
+    let report = UnixListener::bind(&report_path).unwrap();
+    let (streams, stream) = mpsc::channel();
+    let (lines, line) = mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok((connection, _)) = report.accept() else {
+            return;
+        };
+        let _ = streams.send(connection.try_clone().unwrap());
+        for answer in BufReader::new(connection).lines().map_while(Result::ok) {
+            let _ = lines.send(answer);
+        }
+    });
+    let caller = format!(
+        "env {PLUGIN_DOWN_CALLER}={} {PLUGIN_DOWN_REPORT}={} {} --exact {NAME} --test-threads=1 --nocapture",
+        server.path().display(),
+        report_path.display(),
+        std::env::current_exe().unwrap().display(),
+    );
+    tmux.run(&["new-window", "-d", "-t", "home:", &caller]);
+    let told = stream.recv_timeout(WAIT).expect("the caller reported");
+    let answer = line.recv_timeout(WAIT).expect("the caller answered");
+    let (pid, answer) = answer.split_once(' ').unwrap();
+    assert!(
+        answer.contains("owner_only")
+            && answer.contains("terminal plugin for that tmux server is not answering"),
+        "{answer}"
+    );
+
+    // Its plugin back, listing the pane in a window a client shows: the same
+    // connection's next call is the owner's.
+    fake_terminal(pid.parse().unwrap(), true);
+    writeln!(&told, "go").unwrap();
+    let answer = line.recv_timeout(WAIT).expect("the caller answered again");
+    assert!(answer.contains(" granted "), "{answer}");
 }

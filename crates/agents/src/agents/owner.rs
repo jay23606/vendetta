@@ -29,6 +29,9 @@ pub enum Refusal {
     AgentTerminal { pid: u32 },
     /// Nothing that draws its terminal was found.
     UnknownTerminal,
+    /// The configured tmux server draws its terminal, and no running
+    /// terminal plugin lists its panes to judge it by.
+    HostNotAnswering,
     /// Over ssh from this host, from an `ssh` process not found.
     LocalSsh,
     /// An in-process control: the worker acting for itself.
@@ -73,6 +76,10 @@ impl fmt::Display for Refusal {
             Self::UnknownTerminal => write!(
                 f,
                 "no terminal or multiplexer could be found drawing its terminal; run it from a terminal you can see, or use {ELSEWHERE}"
+            ),
+            Self::HostNotAnswering => write!(
+                f,
+                "its terminal is a tmux pane, and Vendetta's terminal plugin for that tmux server is not answering, so whether a client of yours shows it cannot be told; try again shortly, or use {ELSEWHERE}"
             ),
             Self::LocalSsh => write!(
                 f,
@@ -134,14 +141,17 @@ pub struct PaneTerminal {
 /// Rule 2: whether terminal `tty` shows to a person. A host's pane must be
 /// in a tab a viewport whose process `owner_client` accepts shows (only that
 /// pane, when it zooms); a terminal a host's server draws but no pane is,
-/// a popup, needs such a viewport of that server; any other terminal needs
-/// every process holding it (`holders`, asked only then) to be no agent's.
+/// a popup, needs such a viewport of that server; one the configured tmux
+/// server (`configured_server`) draws while no pane of it is listed is
+/// refused until its plugin answers; any other terminal needs every process
+/// holding it (`holders`, asked only then) to be no agent's.
 pub fn shown(
     tty: u64,
     panes: &[PaneTerminal],
     viewports: &[Viewport],
     holders: impl FnOnce() -> Vec<u32>,
     owner_client: impl Fn(u32) -> bool,
+    configured_server: impl Fn(u32) -> bool,
 ) -> Result<(), Refusal> {
     let viewers = || {
         viewports
@@ -172,6 +182,11 @@ pub fn shown(
             })
             .then_some(())
             .ok_or(Refusal::NoViewer);
+    }
+    // A pane of the configured tmux server no terminal plugin lists: its
+    // plugin is down or restarting, and what shows the pane is unknown.
+    if holders.iter().any(|holder| configured_server(*holder)) {
+        return Err(Refusal::HostNotAnswering);
     }
     match holders.iter().find(|holder| !owner_client(**holder)) {
         Some(pid) => Err(Refusal::AgentTerminal { pid: *pid }),
@@ -265,6 +280,16 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
         &terminals.viewports(),
         || vendetta_protocol::process::terminal_holders(pid),
         |pid| pid > 1 && agent_among(pid, &processes).is_none(),
+        |holder| {
+            vendetta_protocol::process::listens_on(holder, terminals.socket()).unwrap_or_else(
+                // Where the listener cannot be told, any tmux server is taken for it.
+                || {
+                    processes
+                        .get(&holder)
+                        .is_some_and(|(_, name)| name == "tmux")
+                },
+            )
+        },
     ) {
         Err(Refusal::UnknownTerminal) => over_ssh(
             vendetta_protocol::process::ssh_client(pid),
@@ -329,6 +354,8 @@ mod tests {
     }
 
     const AGENT: u32 = 666;
+    /// The configured tmux server, whose plugin lists none of `panes`.
+    const CONFIGURED_TMUX: u32 = 50;
     const OWNER_CLIENT: u32 = 30;
 
     fn owner_client(pid: u32) -> bool {
@@ -336,7 +363,14 @@ mod tests {
     }
 
     fn check(tty: u64, viewports: &[Viewport], holders: Vec<u32>) -> Result<(), Refusal> {
-        shown(tty, &panes(), viewports, || holders, owner_client)
+        shown(
+            tty,
+            &panes(),
+            viewports,
+            || holders,
+            owner_client,
+            |pid| pid == CONFIGURED_TMUX,
+        )
     }
 
     #[test]
@@ -385,6 +419,22 @@ mod tests {
         // A client of another server does not show this one's popups.
         let kitty = [viewport(2001, "t:20_1", "k:20_1", false)];
         assert_eq!(check(150, &kitty, vec![10]), Err(Refusal::NoViewer));
+    }
+
+    #[test]
+    fn a_pane_of_the_configured_tmux_no_plugin_lists_is_refused_until_it_answers() {
+        // Its plugin down: no pane of it listed, shown or not.
+        let shown = [viewport(OWNER_CLIENT, "@1", "%1", false)];
+        assert_eq!(
+            check(500, &shown, vec![CONFIGURED_TMUX]),
+            Err(Refusal::HostNotAnswering)
+        );
+        assert_eq!(
+            check(500, &[], vec![CONFIGURED_TMUX]),
+            Err(Refusal::HostNotAnswering)
+        );
+        // Another tmux server, or a terminal, outside every host is still its holder's.
+        assert_eq!(check(500, &[], vec![400]), Ok(()));
     }
 
     #[test]

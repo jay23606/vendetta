@@ -97,6 +97,13 @@ pub fn terminal_holders(pid: u32) -> Vec<u32> {
     imp::terminal_holders(pid)
 }
 
+/// Whether `pid` listens on the Unix socket at `socket`, as a tmux server
+/// does on its own; `None` when that cannot be told, as on macOS, or of a
+/// process whose descriptors are not this user's to read.
+pub fn listens_on(pid: u32, socket: &std::path::Path) -> Option<bool> {
+    imp::listens_on(pid, socket)
+}
+
 /// Where the ssh connection that made a process's terminal session comes
 /// from, as `sshd` set it up.
 #[derive(Clone, Debug, PartialEq, Eq)]

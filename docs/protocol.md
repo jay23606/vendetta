@@ -39,7 +39,8 @@ the peer's pid and start time from `SO_PEERCRED`, never a request field:
   made (`ssh -t`): from another host it is the owner's, and from this one only when
   the `ssh` process that connected passes these rules itself. A process with no terminal
   (`tmux run-shell -b`, `setsid`, cron, a timer), a pane in a detached window, session,
-  or background Kitty tab, and a terminal an agent draws are not. Checked at a
+  or background Kitty tab, and a terminal an agent draws are not; nor is a pane of the
+  configured tmux server while its terminal plugin is not answering, until it answers. Checked at a
   connection's first owner call and kept once granted; a refused connection is checked
   again at its next, so a chooser opened in a hidden window works once shown. A refusal
   starts `owner_only:` and says why and what to do. Changes to trust, deletions, teams,
