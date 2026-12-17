@@ -41,24 +41,31 @@ use crate::agent_toasts::{self, AgentToast, ToastSubject};
 use crate::launch::{self, DeletionWords, KitLaunchPick, PlaceView};
 
 /// A project as the new chat and its pickers show it: its folder as people
-/// read it, and each of its places, asked once as the project changes.
+/// read it, each of its places, and whether starting there asks where,
+/// asked once as the project changes.
 #[derive(uniffi::Record)]
 pub struct KitSessionView {
     pub short_path: String,
     pub places: Vec<PlaceView>,
+    /// A tap on it in the new-agent dialog picks a place first (`offers_places`).
+    pub offers_places: bool,
+    /// A new agent there picks a place (`picks_place`).
+    pub picks_place: bool,
 }
 
-/// `places` is the project's wire JSON list, `chats` whether it is Chats.
+/// `project` is a `launch::LaunchProject` as JSON.
 #[uniffi::export]
-pub fn launch_session_view(cwd: &str, places: &str, project: &str, chats: bool) -> KitSessionView {
-    let places: Vec<vendetta_app_wire::ProjectPlace> =
-        serde_json::from_str(places).unwrap_or_default();
+pub fn launch_session_view(project: &str) -> KitSessionView {
+    let project: launch::LaunchProject = serde_json::from_str(project).unwrap_or_default();
     KitSessionView {
-        short_path: launch::short_path(cwd),
-        places: places
+        short_path: launch::short_path(&project.cwd),
+        places: project
+            .places
             .iter()
-            .map(|place| launch::place_view(place, project, chats))
+            .map(|place| launch::place_view(place, &project.name, project.chats))
             .collect(),
+        offers_places: project.offers_places(),
+        picks_place: project.picks_place(),
     }
 }
 
