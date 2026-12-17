@@ -99,9 +99,19 @@ IMAGE_NAME = 'debian-13-genericcloud-amd64.qcow2'
 PATH = 'PATH=$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/usr/bin:/bin'
 # ssh -t passes on this terminal's TERM: the VM's is a plain one, so Kitty is never found.
 TERMINAL = 'export TERM=xterm-256color'
-CORE = ['vendetta', 'vendetta-harness-codex', 'vendetta-harness-claude', 'vendetta-harness-agy',
-        'vendetta-harness-opencode', 'vendetta-harness-omp', 'vendetta-desktop-alerts', 'vendetta-scopes',
-        'vendetta-diff', 'vendetta-apps', 'vendetta-resources', 'vendetta-master-autostart']
+def core_binaries():
+    """The core group's binaries (integrations/plugins.txt), which every install holds."""
+    group, core = None, []
+    for line in (ROOT / 'integrations/plugins.txt').read_text().splitlines():
+        words = line.split()
+        if words[:1] == ['group']:
+            group = words[1]
+        elif group == 'core' and words[:1] == ['bin']:
+            core.append(words[1])
+    return core
+
+
+CORE = core_binaries()
 DEFAULTS = ['vendetta-app', 'vendetta-pictures', 'vendetta-telegram', 'vendetta-tui', 'vendetta-dashboard', 'vendetta-speech',
             'vendetta-dictation', 'vendetta-shortcuts', 'vendetta-terminal-tmux']
 
