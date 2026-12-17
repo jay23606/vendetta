@@ -12,10 +12,7 @@ use std::{
 
 #[test]
 fn settings_schema_is_current() {
-    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-        "diff",
-        env!("CARGO_MANIFEST_DIR"),
-    );
+    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("diff");
 }
 
 /// What the stand-in worker serves and what the plugin sent it.

@@ -360,7 +360,8 @@ mod tests {
     /// referred to is left to load.
     #[test]
     fn every_shipped_app_assembles_whole() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../marketplace");
+        let dir = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../marketplace");
         let folders = crate::manifest::read_folders(&dir).unwrap();
         assert!(!folders.is_empty());
         for folder in folders {

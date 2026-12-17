@@ -7,11 +7,7 @@ use std::{os::unix::fs::PermissionsExt, path::Path};
 
 macro_rules! guest_file {
     ($name:literal) => {
-        include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../integrations/sandbox/guest/",
-            $name
-        ))
+        include_str!(concat!("../../../../../integrations/sandbox/guest/", $name))
     };
 }
 

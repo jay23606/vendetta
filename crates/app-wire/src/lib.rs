@@ -3182,7 +3182,7 @@ mod tests {
             ]),
             ..Default::default()
         };
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../..");
         let outputs = [
             (
                 root.join("web/src/kit/wire.ts"),

@@ -127,8 +127,5 @@ fn trust_is_keyed_on_the_real_path() {
 
 #[test]
 fn settings_schema_is_current() {
-    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-        "harness-claude",
-        env!("CARGO_MANIFEST_DIR"),
-    );
+    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("harness-claude");
 }

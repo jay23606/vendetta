@@ -149,10 +149,7 @@ mod tests {
 
     #[test]
     fn settings_schema_is_current() {
-        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-            "voice-elevenlabs",
-            env!("CARGO_MANIFEST_DIR"),
-        );
+        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("voice-elevenlabs");
     }
 
     const BASE: &str = "token = { env = 'KEY' }\nvoice = 'JBFqnCBsd6RMkjVDRZzb'\n";
