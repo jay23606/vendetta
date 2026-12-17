@@ -97,16 +97,18 @@ extension AppModelTests {
         XCTAssertTrue(note.isHistory)
         // A note is a run of its own, apart from the owner's prompts around it.
         let prompt = try XCTUnwrap(model.state.messages["ts1"]?.first { $0.isOwn })
-        XCTAssertFalse(ChatView.sameRun(prompt, note))
+        let looks = model.rows("ts1", RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)).looks
+        let look = try XCTUnwrap(looks[note.id])
+        XCTAssertTrue(look.first && look.last)
         // Drawn as the note card.
-        let row = MessageRow(message: note, latest: false, running: false, reply: { _ in }, open: { _ in })
+        let row = MessageRow(message: note, look: look, latest: false, running: false, reply: { _ in }, open: { _ in })
         let host = UIHostingController(rootView: row.environment(model))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
         window.rootViewController = host
         window.makeKeyAndVisible()
         host.view.layoutIfNeeded()
         XCTAssertGreaterThan(host.view.sizeThatFits(CGSize(width: 390, height: 1000)).height, 20)
-        XCTAssertEqual(MessageRow.card(note), .note)
-        XCTAssertNotEqual(MessageRow.card(prompt), .note)
+        XCTAssertEqual(look.kind, .note)
+        XCTAssertNotEqual(looks[prompt.id]?.kind, .note)
     }
 }

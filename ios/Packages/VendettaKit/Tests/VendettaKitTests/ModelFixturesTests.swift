@@ -38,7 +38,7 @@ final class ModelFixturesTests: XCTestCase {
             guard let m = Message(json: w) else { cases.append(["wire": w, "message": .null]); continue }
             messages.append(m)
             cases.append([
-                "wire": w, "message": view(m), "preview": .string(m.preview),
+                "wire": w, "message": view(m), "preview": .string(preview(w) ?? ""),
                 "latestLine": .string(m.latestLine), "isBlank": .bool(m.isBlank),
                 "final": .bool(m.isFinal),
                 "liveAlert": s(m.liveAlert(at: now)?.rawValue),

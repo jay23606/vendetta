@@ -207,19 +207,20 @@ final class VideoDecodingTests: XCTestCase {
 
 final class SpokenTests: XCTestCase {
     func testASpokenReplyIsContentAndDecodes() throws {
-        let message = try XCTUnwrap(Message(json: JSON.parse("""
+        let json = try JSON.parse("""
             {"id":"9","topic":"42","from":"owner","ts":9,"kind":"text","text":"","format":"plain","reply_to":"1",
              "marks":[{"number":1,"blob":"m-a","note":"","at_ms":10}],
              "spoken":[{"mark":1,"blob":{"id":"b-v1","mime":"audio/mp4","size":2000,"duration":3},"transcript":"slower here"},
                        {"blob":{"id":"b-v2","mime":"audio/mp4","size":3000,"duration":4}}]}
-            """)))
+            """)
+        let message = try XCTUnwrap(Message(json: json))
         XCTAssertFalse(message.isBlank)
         let spoken = try XCTUnwrap(message.spoken)
         XCTAssertEqual(spoken[0].mark, 1)
         XCTAssertEqual(spoken[0].transcript, "slower here")
         XCTAssertEqual(spoken[1].mark, nil)
         XCTAssertEqual(spoken[1].blob?.duration, 4)
-        XCTAssertEqual(message.preview, "Voice message")
+        XCTAssertEqual(preview(json), "Voice message")
     }
 
     func testTranscriptionFeatureIsKept() throws {

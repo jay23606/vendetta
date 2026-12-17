@@ -977,6 +977,7 @@ final class ChatScrollTests: XCTestCase {
 
         var unfolded = false
         var expanded = false
+        let looks = kitLooks([mOrigin] + mFolded + [mTable, mLong, mProgressCard, mProgressUpdate, mReply])
 
         func makeItems() -> [ChatItem] {
             let rows: [(ChatRow, Bool, Bool)] = [
@@ -994,10 +995,8 @@ final class ChatScrollTests: XCTestCase {
                 look.first = true
                 look.last = true
                 look.open = isOpen
-                if case .message(let m) = row {
-                    if isCollapsed { look.collapsed.insert(m.id) }
-                    if m.replyTo == "r-table" { look.targets[m.id] = mTable }
-                }
+                for m in row.messages { look.looks[m.id] = looks[m.id] }
+                if case .message(let m) = row, isCollapsed { look.collapsed.insert(m.id) }
                 return ChatItem(id: row.id, revision: ChatView.revision(row, look), look: .row(look))
             }
         }
@@ -1008,8 +1007,8 @@ final class ChatScrollTests: XCTestCase {
             case .message(let message):
                 return AnyView(
                     MessageRow(
-                        message: message, target: look.targets[message.id], latest: false, running: false,
-                        lastInRun: look.last, reply: { _ in }, open: { _ in },
+                        message: message, look: look.looks[message.id]!, latest: false, running: false,
+                        reply: { _ in }, open: { _ in },
                         toggle: { }, collapsed: look.collapsed.contains(message.id)
                     )
                     .padding(.horizontal, 12)
@@ -1022,7 +1021,7 @@ final class ChatScrollTests: XCTestCase {
                             .padding(.top, 8)
                         if look.open {
                             ForEach(run) { m in
-                                MessageRow(message: m, latest: false, running: false, reply: { _ in }, open: { _ in })
+                                MessageRow(message: m, look: look.looks[m.id]!, latest: false, running: false, reply: { _ in }, open: { _ in })
                             }
                         }
                     }
@@ -1107,24 +1106,26 @@ final class ChatScrollTests: XCTestCase {
     func testNativeBubbleRowsEligibilityHidingToolsAndColorScheme() {
         let image = Message(id: "img", topic: "t", from: .agent, ts: 1, kind: .image, text: "")
         XCTAssertNil(ChatBubble.Row(
-            message: image, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: image, look: kitLooks([image])[image.id]!, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, sender: nil))
 
         let progress = Message(id: "prog", topic: "t", from: .agent, ts: 2, kind: .text, text: "Working", format: .progress)
+        let progressLook = kitLooks([progress])[progress.id]!
         XCTAssertNil(ChatBubble.Row(
-            message: progress, quote: nil, day: nil, first: true, last: true, collapsed: false, active: true,
+            message: progress, look: progressLook, day: nil, collapsed: false, active: true,
             hidesToolCalls: false, sender: nil))
         XCTAssertNotNil(ChatBubble.Row(
-            message: progress, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: progress, look: progressLook, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, sender: nil))
 
         let toolText = "Checking\n\n⏺ Read(ios/App/Sources/Views/ChatBubble.swift)\n⏺ Bash(cargo test -p vendetta-kit)\n\n```swift\nlet ok = true\n```"
         let msg = Message(id: "m-tools", topic: "t", from: .agent, ts: 3, kind: .text, text: toolText, format: .markdown)
+        let msgLook = kitLooks([msg])[msg.id]!
         let light = ChatBubble.Row(
-            message: msg, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: msg, look: msgLook, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, dark: false, sender: nil)
         let dark = ChatBubble.Row(
-            message: msg, quote: nil, day: nil, first: true, last: true, collapsed: false, active: false,
+            message: msg, look: msgLook, day: nil, collapsed: false, active: false,
             hidesToolCalls: false, dark: true, sender: nil)
         XCTAssertNotNil(light)
         XCTAssertNotNil(dark)
@@ -1148,6 +1149,7 @@ final class ChatScrollTests: XCTestCase {
         var look = ChatView.RowLook(row: .message(msg))
         look.first = true
         look.last = true
+        look.looks[msg.id] = msgLook
         let items = [ChatItem(id: msg.id, revision: ChatView.revision(.message(msg), look), look: .row(look))]
         var env = EnvironmentValues()
         env.hidesToolCalls = false
@@ -1157,7 +1159,7 @@ final class ChatScrollTests: XCTestCase {
         func native(_ item: ChatItem) -> ChatBubble.Row? {
             guard case .row(let l) = item.look, case .message(let m) = l.row else { return nil }
             return ChatBubble.Row(
-                message: m, quote: nil, day: l.day, first: l.first, last: l.last, collapsed: false,
+                message: m, look: l.looks[m.id]!, day: l.day, collapsed: false,
                 active: false, hidesToolCalls: env.hidesToolCalls, dark: env.colorScheme == .dark, sender: nil)
         }
 
@@ -1235,21 +1237,22 @@ final class ChatScrollTests: XCTestCase {
             reply: { _ in }, read: { _ in }, toggle: { _ in }, think: { _ in },
             listen: { _ in }, open: { _, _ in false }, chat: { _ in }, replyItem: { _ in })
 
+        let looks = kitLooks(messages)
         func makeItems() -> [ChatItem] {
-            messages.enumerated().map { idx, m in
+            messages.map { m in
                 var look = ChatView.RowLook(row: .message(m))
                 look.first = true
                 look.last = true
                 if m.origin != nil && openOrigin.contains(m.id) { look.collapsed.insert(m.id) }
                 if m.origin == nil && collapsed.contains(m.id) { look.collapsed.insert(m.id) }
-                if idx > 0, m.replyTo == messages[idx - 1].id { look.targets[m.id] = messages[idx - 1] }
+                look.looks[m.id] = looks[m.id]
                 return ChatItem(id: m.id, revision: ChatView.revision(.message(m), look), look: .row(look))
             }
         }
         func native(_ item: ChatItem) -> ChatBubble.Row? {
             guard case .row(let l) = item.look, case .message(let m) = l.row else { return nil }
             return ChatBubble.Row(
-                message: m, quote: l.targets[m.id], day: l.day, first: l.first, last: l.last,
+                message: m, look: l.looks[m.id]!, day: l.day,
                 collapsed: l.collapsed.contains(m.id), active: false, hidesToolCalls: env.hidesToolCalls,
                 dark: env.colorScheme == .dark, sender: m.origin?.topic)
         }
@@ -1294,4 +1297,11 @@ private final class ChatScrollTestAsyncBox {
 private struct ChatScrollTestAsyncView: View {
     let box: ChatScrollTestAsyncBox
     var body: some View { Color.blue.frame(height: box.height) }
+}
+
+/// The kit's looks for messages as one chat shows them.
+func kitLooks(_ messages: [Message]) -> [String: MessageLook] {
+    var state = ChatState()
+    _ = state.upsert(contentsOf: messages)
+    return state.rows(messages.first?.topic, RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: false)).looks
 }

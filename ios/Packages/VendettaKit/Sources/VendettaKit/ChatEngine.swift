@@ -244,6 +244,12 @@ extension ChatState {
         engine.engine.rowPreview(topic: topic, state: state.rawValue)
     }
 
+    /// A shown message's one-line preview, as a quote or a notification
+    /// shows it; nil when the chat doesn't hold it.
+    public func preview(_ topic: String?, id: String) -> String? {
+        engine.engine.preview(topic: topic, id: id)
+    }
+
     /// The prose a message the chat shows reads aloud: a running turn's
     /// response without its tool lines while the chat hides them.
     public func spokenText(_ message: Message, toolCalls: Bool = true) -> String {
@@ -488,7 +494,6 @@ struct Pack {
         message.isThinking = bool() ? true : nil
         message.step = bool() ? true : nil
         message.isBlank = bool()
-        message.preview = str()
         return message
     }
 }

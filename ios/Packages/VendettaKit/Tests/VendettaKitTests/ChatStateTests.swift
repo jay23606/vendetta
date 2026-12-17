@@ -5,6 +5,9 @@ import XCTest
 func frame(_ text: String) -> JSON { try! JSON.parse(text) }
 
 /// A wire message with the fields every message has.
+/// A wire message's one-line preview, as the kit works it out.
+func preview(_ json: JSON) -> String? { messagePreview(json: json.serialized()) }
+
 func wire(_ fields: [String: JSON]) -> JSON {
     var object: [String: JSON] = ["ts": 0, "kind": "text", "text": "", "format": "plain"]
     for (key, value) in fields { object[key] = value }
@@ -382,12 +385,12 @@ final class ChatStateTests: XCTestCase {
             "blobs": [["id": "b1", "mime": "audio/mp4", "size": 3]],
         ]
         _ = state.apply(messageEvent(6, voice))
-        XCTAssertEqual(state.find("t1", id: "300")?.preview, "Voice message")
+        XCTAssertEqual(state.preview("t1", id: "300"), "Voice message")
         var edited = voice
         edited["transcript"] = "Fix the cache"
         _ = state.apply(messageEvent(7, edited, type: "edit"))
         XCTAssertEqual(state.find("t1", id: "300")?.transcript, "Fix the cache")
-        XCTAssertEqual(state.find("t1", id: "300")?.preview, "🎤 Fix the cache")
+        XCTAssertEqual(state.preview("t1", id: "300"), "🎤 Fix the cache")
         XCTAssertEqual(state.search("cache").map(\.message.id), ["300"])
     }
 
@@ -648,14 +651,14 @@ final class ChatStateTests: XCTestCase {
         XCTAssertEqual(turn.status?.id, "300")
         XCTAssertEqual(state.spokenText(rows[1]), "")
         XCTAssertFalse(state.spokenText(progress).contains("Weighing"))
-        XCTAssertEqual(progress.preview, "Second reply")
-        let thought = Message(json: wire([
+        XCTAssertEqual(state.preview("t1", id: "300"), "Second reply")
+        let thoughtWire = wire([
             "id": "200", "topic": "t1", "from": "agent", "ts": 2, "format": "progress",
             "responses": ["Only thinking"], "thinking": [0], "history": true,
-        ]))!
-        XCTAssertEqual(thought.preview, "Thinking…")
+        ])
+        let thought = Message(json: thoughtWire)!
+        XCTAssertEqual(preview(thoughtWire), "Thinking…")
         XCTAssertEqual(drawn([thought], topic: "t1").shown.first?.isThinking, true)
-        XCTAssertEqual(drawn([thought], topic: "t1").shown.first?.preview, "Thinking…")
     }
 
     func testTurnThatOnlyThoughtReadsThinkingOnlyWhileRunning() {
@@ -832,13 +835,13 @@ final class ChatStateTests: XCTestCase {
     }
 
     func testBlobsDecodeForImagesAndAlbums() {
-        let image = Message(
-            json: wire([
-                "id": "1", "topic": "t1", "from": "agent", "ts": 1, "kind": "image",
-                "blobs": [["id": "b1", "mime": "image/png", "size": 10, "width": 40, "height": 20]],
-            ]))!
+        let imageWire = wire([
+            "id": "1", "topic": "t1", "from": "agent", "ts": 1, "kind": "image",
+            "blobs": [["id": "b1", "mime": "image/png", "size": 10, "width": 40, "height": 20]],
+        ])
+        let image = Message(json: imageWire)!
         XCTAssertEqual(image.blobs.first?.aspectRatio, 2)
-        XCTAssertEqual(image.preview, "Photo")
+        XCTAssertEqual(preview(imageWire), "Photo")
         let album = Message(
             json: wire([
                 "id": "2", "topic": "t1", "from": "owner", "ts": 1, "kind": "album",
@@ -930,10 +933,12 @@ final class FixtureTests: XCTestCase {
 
 /// The spoken reply is `speech`; `audio` is an agent's audio file.
 final class SpeechAndAudioKindTests: XCTestCase {
+    var state = ChatState()
+
     func messages(_ fixture: String) throws -> [Message] {
         let file = FixtureTests.directory.appendingPathComponent(fixture)
         let json = try JSON.parse(String(contentsOf: file, encoding: .utf8))
-        var state = ChatState()
+        state = ChatState()
         for frame in json["frames"].array ?? [] { _ = state.apply(frame) }
         return state.messages.values.flatMap { $0 }
     }
@@ -941,7 +946,7 @@ final class SpeechAndAudioKindTests: XCTestCase {
     func testTheFixturesSpeechIsTheSpokenReplyAndItsAudioAFile() throws {
         let all = try messages("media.json")
         let speech = try XCTUnwrap(all.first { $0.kind == .speech })
-        XCTAssertEqual(speech.preview, "Spoken reply")
+        XCTAssertEqual(state.preview(speech.topic, id: speech.id), "Spoken reply")
         XCTAssertFalse(speech.blobs.first?.isAudioFile ?? true, "fetched with blob, as before")
         let audio = try XCTUnwrap(all.first { $0.kind == .audio })
         XCTAssertEqual(audio.text, "soft")
@@ -950,7 +955,7 @@ final class SpeechAndAudioKindTests: XCTestCase {
         XCTAssertTrue(blob.isAudioFile)
         XCTAssertTrue(blob.isMarkable)
         XCTAssertFalse(blob.isMedia, "never in the gallery")
-        XCTAssertEqual(audio.preview, "whoosh-1.wav")
+        XCTAssertEqual(state.preview(audio.topic, id: audio.id), "whoosh-1.wav")
         XCTAssertNotNil(blob.durationMs)
     }
 }

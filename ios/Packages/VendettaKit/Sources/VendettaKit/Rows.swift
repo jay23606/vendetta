@@ -22,7 +22,8 @@ public struct RowsOptions: Equatable, Sendable {
     var kit: KitRowsOptions {
         KitRowsOptions(
             rows: UInt32(clamping: rows), showThinking: showThinking, showToolCalls: showToolCalls,
-            foldResponses: foldResponses, running: running)
+            foldResponses: foldResponses, running: running,
+            dayOffsetMs: Int64(TimeZone.current.secondsFromGMT()) * 1000)
     }
 }
 
@@ -43,12 +44,18 @@ public struct ChatRows: Equatable, Sendable {
     public var interrupted: Set<String>
     /// The running turn's folded run.
     public var working: Int?
+    /// What each shown message's row shows, by its ID, as the kit decides it (`row_look`).
+    public var looks: [String: MessageLook]
+    /// Each row starts a day, the row before it ending on another.
+    public var days: [Bool]
 
     init(kit: KitChatRows) {
         start = Int(kit.start)
         earlier = kit.earlier
         let shown = Pack.messages(kit.shown)
         self.shown = shown
+        looks = Dictionary(zip(shown.map(\.id), kit.looks), uniquingKeysWith: { first, _ in first })
+        days = kit.rows.map(\.day)
         rows = kit.rows.map { row in
             row.folded ? .responses(row.messages.map { shown[Int($0)] }) : .message(shown[Int(row.messages[0])])
         }

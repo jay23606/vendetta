@@ -210,7 +210,7 @@ final class DiffUITests: XCTestCase {
         let message = try XCTUnwrap(state.messages["42"]?.first)
         XCTAssertEqual(message.pageMarks?.map(\.number), [1, 2])
         XCTAssertEqual(message.pageMarks?.first?.where, "new 42 to new 44")
-        XCTAssertEqual(message.preview, "2 marks")
+        XCTAssertEqual(state.preview("42", id: "m1"), "2 marks")
         XCTAssertFalse(message.isBlank)
         // The app's own placeholder carries them too, until Vendetta's copy replaces it.
         _ = state.addOutgoing(clientId: "c-1", topic: "42", text: "Look", pageMarks: message.pageMarks)

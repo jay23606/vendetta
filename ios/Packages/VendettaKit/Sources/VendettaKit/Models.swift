@@ -735,8 +735,6 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// A text message without text, media, or buttons; a timer or an alert
     /// shows without text.
     public var isBlank = false
-    /// A one-line preview for lists and notifications.
-    public var preview = ""
     public var isHistory: Bool { history == true }
 
     /// The sound an agent's alert makes when it arrives live at `now`: within

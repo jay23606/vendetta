@@ -134,6 +134,14 @@ pub fn message_from_json(json: String) -> Option<Vec<u8>> {
     crate::models::Message::from_json(value).map(|m| crate::ffi_chat::pack([&m]))
 }
 
+/// A wire message's one-line preview; none when it doesn't parse.
+#[uniffi::export]
+pub fn message_preview(json: String) -> Option<String> {
+    let mut value = serde_json::from_str(&json).ok()?;
+    crate::chat::strip_nulls(&mut value);
+    crate::models::Message::from_json(value).map(|m| m.preview())
+}
+
 /// What an agent state reads as: "Ready", "Question waiting".
 #[uniffi::export]
 pub fn agent_state_label(state: String) -> String {
@@ -285,6 +293,11 @@ impl ChatEngine {
     /// The message a reply's anchor names in a chat (`references::reply`).
     pub fn reference_reply(&self, topic: Option<String>, anchor: String) -> Option<String> {
         self.with(|chat| crate::references::reply(&chat.state, topic.as_deref(), &anchor))
+    }
+
+    /// A shown message's one-line preview, as a quote or a notification shows it.
+    pub fn preview(&self, topic: Option<String>, id: String) -> Option<String> {
+        self.with(|chat| chat.shown(topic.as_deref(), &id).map(|m| m.preview()))
     }
 }
 

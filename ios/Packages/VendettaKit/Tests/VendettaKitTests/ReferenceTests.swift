@@ -74,16 +74,16 @@ final class ReferenceTests: XCTestCase {
     }
 
     func testMessagesCarryTheirAnchorAndReferences() {
-        let message = Message(
-            json: wire([
-                "id": "1", "topic": "t", "from": "agent", "format": "markdown",
-                "text": .string("[Done](vendetta://conversation/\(conversation))"),
-                "anchor": "00ff00ff00ff00ff",
-                "refs": [["link": .string("vendetta://conversation/\(conversation)"), "topic": "t2"]],
-            ]))
+        let json = wire([
+            "id": "1", "topic": "t", "from": "agent", "format": "markdown",
+            "text": .string("[Done](vendetta://conversation/\(conversation))"),
+            "anchor": "00ff00ff00ff00ff",
+            "refs": [["link": .string("vendetta://conversation/\(conversation)"), "topic": "t2"]],
+        ])
+        let message = Message(json: json)
         XCTAssertEqual(message?.anchor, "00ff00ff00ff00ff")
         // Lists preview a link by its label.
-        XCTAssertEqual(message?.preview, "Done")
+        XCTAssertEqual(preview(json), "Done")
         XCTAssertEqual(message?.refs, [WireRef(link: "vendetta://conversation/\(conversation)", topic: "t2", anchor: nil)])
     }
 

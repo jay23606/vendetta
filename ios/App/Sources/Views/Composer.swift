@@ -7,6 +7,8 @@ struct Composer: View {
     @Environment(AppModel.self) private var model
     let topic: String?
     @Binding var replyTo: Message?
+    /// The quoted message's preview, worked out when it changes.
+    @State private var replyQuote = "Message"
     /// A Progress item replied to instead, as the strip and cards offer.
     @Binding var replyItem: ProgressReply?
     @State private var text = ""
@@ -77,7 +79,7 @@ struct Composer: View {
             if ruled { Hairline() }
             if let replyTo {
                 HStack {
-                    ReplyQuote(message: replyTo)
+                    ReplyQuote(text: replyQuote)
                     Spacer()
                     Button {
                         self.replyTo = nil
@@ -214,6 +216,9 @@ struct Composer: View {
             .environment(model)
         }
         .onChange(of: replyTo?.id) { _, id in if id != nil { focused = true } }
+        .onChange(of: replyTo?.id, initial: true) { _, _ in
+            replyQuote = replyTo.flatMap { model.state.preview($0.topic, id: $0.id) }.flatMap { $0.isEmpty ? nil : $0 } ?? "Message"
+        }
         .onChange(of: replyItem) { _, item in if item != nil { focused = true } }
         .onAppear {
             if text.isEmpty { text = model.draft(topic) }

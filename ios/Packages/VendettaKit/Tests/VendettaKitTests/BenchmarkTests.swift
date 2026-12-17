@@ -303,7 +303,7 @@ final class BenchmarkTests: XCTestCase {
         Bench.time("unread+latest for 150 rows") {
             for topic in state.topics.values {
                 _ = state.unread(topic.id)
-                _ = state.latest(topic.id)?.preview
+                _ = state.rowPreview(topic.id, state: topic.state)
             }
         }
         let tree = state.tree()

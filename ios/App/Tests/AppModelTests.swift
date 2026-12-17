@@ -742,12 +742,13 @@ final class AppModelTests: XCTestCase {
         let root = model.state.messages[ChatState.rootKey] ?? []
         let alert = try XCTUnwrap(root.first { $0.alert != nil && $0.timer == nil })
         XCTAssertEqual(alert.alertSource, "From bambu-watch-p1p")
-        XCTAssertEqual(MessageRow.card(alert), .other)
+        let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)
+        XCTAssertEqual(model.rows(nil, options).looks[alert.id]?.kind, .alert)
         XCTAssertEqual(root.first { $0.timer != nil }?.alertSource, "From shortcuts")
         // The owner's own prompt right after is its own run.
         model.send(text: "Hold off until the tests are green", topic: "t-lead")
         let mine = try XCTUnwrap(model.state.messages["t-lead"]?.last { $0.isOwn })
-        XCTAssertFalse(ChatView.sameRun(update, mine))
+        XCTAssertEqual(model.rows("t-lead", options).looks[mine.id]?.first, true)
         // Resend shows only for the owner's dropped prompts; this one never has a receipt.
         XCTAssertNil(model.state.messages["t-lead"]?.first { $0.id == update.id }?.receipt)
     }

@@ -388,8 +388,8 @@ struct ChatView: View {
         var latest: String?
         /// The agent works: its newest message shows so.
         var running = false
-        /// The messages the row's messages reply to, by replying message.
-        var targets: [String: Message] = [:]
+        /// How its messages draw, by message, as the kit decides it.
+        var looks: [String: MessageLook] = [:]
         var thread: QuestionThread?
         var place: GroupPlace = .none
         /// Its messages collapsed.
@@ -440,13 +440,7 @@ struct ChatView: View {
             layout(of: message, into: &hasher)
             hasher.combine(look.collapsed.contains(message.id))
             hasher.combine(message.progress == nil ? [] : look.replies.sorted())
-            if let target = look.targets[message.id] {
-                hasher.combine(target.id)
-                hasher.combine(target.revision)
-                layout(of: target, into: &hasher)
-            } else {
-                hasher.combine(0)
-            }
+            hasher.combine(look.looks[message.id])
         }
         hasher.combine(look.day)
         hasher.combine(look.first)
@@ -608,7 +602,6 @@ struct ChatView: View {
         if messages.isEmpty, let empty = emptyKind(away: away, starting: starting) {
             items.append(ChatItem(id: "~empty", look: .line(empty)))
         }
-        let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Approvals in a row share one panel.
         let places = Approvals.places(rows.map { row in
             if case .message(let message) = row { message.approval != nil } else { false }
@@ -623,13 +616,11 @@ struct ChatView: View {
         for (index, row) in rows.enumerated() {
             let start = row.messages[0]
             var look = RowLook(row: Self.steady(row))
-            if index == 0 || !Calendar.current.isDate(rows[index - 1].messages.last!.date, inSameDayAs: start.date) {
-                look.day = start.date
-            }
+            if drawn.days[index] { look.day = start.date }
             let ids = row.messages.map(\.id)
             if case .message = row {
-                look.first = index == 0 || !Self.sameRun(rows[index - 1], row)
-                look.last = index == rows.count - 1 || !Self.sameRun(row, rows[index + 1])
+                look.first = drawn.looks[start.id]?.first ?? true
+                look.last = drawn.looks[start.id]?.last ?? true
                 look.thread = drawn.threads[start.id]
                 look.place = places[index]
             } else {
@@ -641,7 +632,7 @@ struct ChatView: View {
                 look.running = running
             }
             for message in row.messages {
-                if let reply = message.replyTo, let target = byId[reply] { look.targets[message.id] = target }
+                look.looks[message.id] = drawn.looks[message.id]
                 if collapsed.contains(message.id) { look.collapsed.insert(message.id) }
                 if let progress = message.progress, let plan, plan.id == progress.id {
                     for phase in progress.phases {
@@ -743,7 +734,7 @@ struct ChatView: View {
             if let day = look.day { DayHeader(date: day) }
             switch look.row {
             case .message(let message):
-                messageRow(message, look, first: look.first, last: look.last)
+                messageRow(message, look, first: look.first)
             case .responses(let run):
                 let id = look.row.id
                 FoldedResponses(run: run, active: look.active, open: look.open) {
@@ -755,8 +746,7 @@ struct ChatView: View {
                 .padding(.top, 8)
                 if look.open {
                     ForEach(Array(run.enumerated()), id: \.element.id) { offset, message in
-                        let last = offset == run.count - 1 || !Self.sameRun(message, run[offset + 1])
-                        messageRow(message, look, first: false, last: last)
+                        messageRow(message, look, first: false)
                     }
                 }
             }
@@ -765,11 +755,15 @@ struct ChatView: View {
         }
     }
 
-    private func messageRow(_ message: Message, _ look: RowLook, first: Bool, last: Bool) -> some View {
+    @ViewBuilder private func messageRow(_ message: Message, _ look: RowLook, first: Bool) -> some View {
+        if let drawn = look.looks[message.id] { messageRow(message, drawn, look, first: first) }
+    }
+
+    private func messageRow(_ message: Message, _ drawn: MessageLook, _ look: RowLook, first: Bool) -> some View {
         MessageRow(
-            message: message, target: look.targets[message.id],
+            message: message, look: drawn,
             latest: message.id == look.latest, running: message.id == look.latest && look.running,
-            lastInRun: last, reply: { replyTo = $0 }, open: { reading = $0 },
+            reply: { replyTo = $0 }, open: { reading = $0 },
             toggle: { toggleCollapsed(message.id) }, thread: look.thread, place: look.place,
             collapsed: look.collapsed.contains(message.id), shared: look.shared,
             readOnly: look.readOnly, speaking: look.speaking == message.id
@@ -803,11 +797,12 @@ struct ChatView: View {
     /// a reference, or the speaker, with no question thread around it.
     func native(_ item: ChatItem) -> ChatBubble.Row? {
         guard case .row(let look) = item.look, case .message(let message) = look.row, look.match != message.id,
-            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil
+            look.highlighted != message.id, !look.marked, look.speaking != message.id, look.thread == nil,
+            let drawn = look.looks[message.id]
         else { return nil }
         let sender = message.origin?.topic.flatMap { model.listing.topics[$0] != nil ? $0 : nil }
         return ChatBubble.Row(
-            message: message, quote: look.targets[message.id], day: look.day, first: look.first, last: look.last,
+            message: message, look: drawn, day: look.day,
             collapsed: look.collapsed.contains(message.id), active: message.id == look.latest && look.running,
             hidesToolCalls: !showToolCalls, dark: colorScheme == .dark, sender: sender, replies: look.replies, names: names(message))
     }
@@ -1202,20 +1197,6 @@ extension ChatView {
         guard model.hasOlder(topic), !model.loadingOlder(topic) else { return }
         withTransaction(transaction) { shown = total + Self.page }
         model.loadOlder(topic)
-    }
-    /// A folded run stands alone.
-    static func sameRun(_ a: ChatRow, _ b: ChatRow) -> Bool {
-        guard case .message(let a) = a, case .message(let b) = b else { return false }
-        return sameRun(a, b)
-    }
-
-    /// Consecutive messages from one sender, a few minutes apart, on one day.
-    static func sameRun(_ a: Message, _ b: Message) -> Bool {
-        // A prompt someone else sent starts its own run, apart from the owner's;
-        // a note is apart from both, and from notes by someone else.
-        a.from == b.from && a.origin == b.origin && a.note?.by == b.note?.by && abs(b.ts - a.ts) < 5 * 60 * 1000
-            && Calendar.current.isDate(a.date, inSameDayAs: b.date)
-            && a.format != .progress && b.format != .progress
     }
 }
 

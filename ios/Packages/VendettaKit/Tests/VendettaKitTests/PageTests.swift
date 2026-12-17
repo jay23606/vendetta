@@ -137,11 +137,11 @@ final class PageTests: XCTestCase {
     }
 
     func testAlertsComeFromTheWire() throws {
-        let message = try XCTUnwrap(
-            Message(json: wire(["id": "1", "topic": "t1", "from": "agent", "ts": 1_000_000, "text": "Start set 3", "alert": "alarm"])))
+        let alarm = wire(["id": "1", "topic": "t1", "from": "agent", "ts": 1_000_000, "text": "Start set 3", "alert": "alarm"])
+        let message = try XCTUnwrap(Message(json: alarm))
         XCTAssertEqual(message.alert, .alarm)
         XCTAssertEqual(message.alert?.file, "alert-alarm")
-        XCTAssertEqual(message.preview, "🔔 Start set 3")
+        XCTAssertEqual(preview(alarm), "🔔 Start set 3")
         XCTAssertNil(try XCTUnwrap(Message(json: wire(["id": "2", "from": "agent", "text": "plain"]))).alert)
     }
 
@@ -239,10 +239,10 @@ final class TimerTests: XCTestCase {
         let message = try XCTUnwrap(Message(json: wire(timer("1", "running", ends: 1_090_000))))
         XCTAssertEqual(message.timer, AgentTimer(id: "a1", endsMs: 1_090_000, state: .running))
         XCTAssertNil(message.alert)
-        XCTAssertEqual(message.preview, "⏱ Rest before set 4")
+        XCTAssertEqual(preview(wire(timer("1", "running", ends: 1_090_000))), "⏱ Rest before set 4")
         let done = try XCTUnwrap(Message(json: wire(timer("1", "done", ends: 1_090_000, alert: "chime"))))
         XCTAssertEqual(done.timer?.state, .done)
-        XCTAssertEqual(done.preview, "🔔 Rest before set 4")
+        XCTAssertEqual(preview(wire(timer("1", "done", ends: 1_090_000, alert: "chime"))), "🔔 Rest before set 4")
         // A timer without text still shows.
         var untitled = timer("2", "running", ends: 1_090_000)
         untitled["text"] = ""

@@ -55,7 +55,7 @@ final class KitFixturesTests: XCTestCase {
         XCTAssertFalse(cases.isEmpty)
         for item in cases {
             let message = try XCTUnwrap(Message(json: item["wire"]))
-            XCTAssertEqual(message.preview, item["preview"].string, message.id)
+            XCTAssertEqual(preview(item["wire"]), item["preview"].string, message.id)
         }
     }
 

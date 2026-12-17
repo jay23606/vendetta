@@ -840,7 +840,11 @@ struct ChatPreview: View {
 
     var body: some View {
         let feed = model.feed(topic)
-        let messages = Array(feed.messages.suffix(Self.count))
+        // Worked out once its messages change, kept with the chat's own rows.
+        let drawn = feed.rows(RowsOptions(rows: Self.count, showThinking: true, showToolCalls: true, foldResponses: false)) {
+            model.rows(topic, $0)
+        }
+        let messages = drawn.shown
         VStack(spacing: 0) {
             Text(feed.title)
                 .font(.headline)
@@ -857,12 +861,11 @@ struct ChatPreview: View {
                     // Anchored to the bottom whatever height the menu allows: the newest show.
                     ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                            let last = index == messages.count - 1 || !ChatView.sameRun(message, messages[index + 1])
-                            MessageRow(
-                                message: message, latest: false, running: false, lastInRun: last,
-                                reply: { _ in }, open: { _ in })
-                                .padding(.top, index == 0 || !ChatView.sameRun(messages[index - 1], message) ? 8 : 0)
+                        ForEach(messages) { message in
+                            if let look = drawn.looks[message.id] {
+                                MessageRow(message: message, look: look, latest: false, running: false, reply: { _ in }, open: { _ in })
+                                    .padding(.top, look.first ? 8 : 0)
+                            }
                         }
                     }
                     .padding(.horizontal, 12)

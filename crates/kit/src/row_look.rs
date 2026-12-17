@@ -57,8 +57,8 @@ pub struct MessageLook {
     pub quote: Option<String>,
     pub quote_from: Option<String>,
     pub collapse: Option<Collapse>,
-    /// Plain or styled text, or a voice message's transcript, as it shows
-    /// collapsed, when it is long enough to collapse.
+    /// Its text other than Markdown, or a voice message's or spoken reply's transcript, as it
+    /// shows collapsed, when it is long enough to collapse.
     pub short: Option<String>,
     /// Its time, delivery and receipt show under it.
     pub footer: bool,
@@ -149,13 +149,14 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
             _ => None,
         },
         short: match message.format {
-            Format::Plain | Format::Styled if message.kind != wire::Kind::Voice => {
-                excerpt::short(&message.text, excerpt::LIMIT, excerpt::SLACK)
+            _ if matches!(message.kind, wire::Kind::Voice | wire::Kind::Speech) => {
+                message.transcript.as_deref().and_then(|t| {
+                    excerpt::short(t, excerpt::TRANSCRIPT_LIMIT, excerpt::TRANSCRIPT_SLACK)
+                })
             }
-            _ if message.kind == wire::Kind::Voice => message.transcript.as_deref().and_then(|t| {
-                excerpt::short(t, excerpt::TRANSCRIPT_LIMIT, excerpt::TRANSCRIPT_SLACK)
-            }),
-            _ => None,
+            // Markdown cuts at its blocks (`excerpt::cuts`).
+            Format::Markdown | Format::Progress => None,
+            _ => excerpt::short(&message.text, excerpt::LIMIT, excerpt::SLACK),
         },
         // A prompt that needs the owner, or that the owner took back, shows
         // its mark wherever it is in a run.
