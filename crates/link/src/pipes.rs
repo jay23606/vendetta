@@ -62,6 +62,10 @@ pub struct Pipes {
     /// Keys for the poller, one per pipe.
     keys: AtomicUsize,
     poll: Poll,
+    /// How long the pipes' thread waits for another pipe once the last one
+    /// ended: a burst of requests keeps one warm thread, whose stack, buffers
+    /// and allocator arena a new one would start cold.
+    linger: Duration,
 }
 
 /// A resumable pipe suspended across a link restart, with its local socket
@@ -220,6 +224,10 @@ impl Pipes {
 
     /// Pipes taking at most `most` open at once; both ends of a link take the same.
     pub fn with_most(side: Side, send: Sender, most: usize) -> Arc<Self> {
+        Self::lingering(side, send, most, linger())
+    }
+
+    fn lingering(side: Side, send: Sender, most: usize, linger: Duration) -> Arc<Self> {
         Arc::new(Self {
             side,
             send,
@@ -232,6 +240,7 @@ impl Pipes {
                 state: Mutex::default(),
                 dirty: Mutex::default(),
             },
+            linger,
         })
     }
 
@@ -810,8 +819,14 @@ impl Pipes {
         let mut events = Events::new();
         let mut buffer = vec![0u8; CHUNK];
         let mut out = Vec::new();
+        // Since when no pipe is driven or joining.
+        let mut idle: Option<Instant> = None;
         loop {
-            let wait = self.next_join();
+            let left = idle.map(|since| self.linger.saturating_sub(since.elapsed()));
+            let wait = match (self.next_join(), left) {
+                (Some(join), Some(left)) => Some(join.min(left)),
+                (join, left) => join.or(left),
+            };
             self.poll.poller.wait(&mut events, wait);
             for event in events.iter() {
                 let (stream, joining) = {
@@ -845,10 +860,15 @@ impl Pipes {
                 self.join_step(key);
             }
             let mut polled = self.poll.state.lock().unwrap();
-            if polled.driven.is_empty() && polled.joining.is_empty() {
-                // Nothing driven: what is left in `dirty` was shut since,
-                // and no pipe is pushed again until one is driven.
-                self.poll.dirty.lock().unwrap().clear();
+            if !polled.driven.is_empty() || !polled.joining.is_empty() {
+                idle = None;
+                continue;
+            }
+            // Nothing driven: what is left in `dirty` was shut since, and no
+            // pipe is pushed again until one is driven.
+            self.poll.dirty.lock().unwrap().clear();
+            let since = *idle.get_or_insert_with(Instant::now);
+            if since.elapsed() >= self.linger {
                 polled.running = false;
                 return;
             }
@@ -1079,6 +1099,11 @@ impl Pipes {
     }
 }
 
+/// How long the pipes' thread outlives its last pipe.
+fn linger() -> Duration {
+    vendetta_protocol::deadline("PIPES_LINGER", Duration::from_secs(10))
+}
+
 /// How long joining a pipe to its local socket may take: a server whose
 /// backlog is full, or that stopped reading, holds it no longer.
 pub fn join_wait() -> Duration {
@@ -1158,12 +1183,17 @@ mod tests {
     }
 
     fn pair() -> Pair {
+        // Their threads end with their last pipe, as these tests check.
+        pair_lingering(Duration::ZERO)
+    }
+
+    fn pair_lingering(linger: Duration) -> Pair {
         let cut = Arc::new(AtomicBool::new(false));
         let held = Arc::new(AtomicUsize::new(0));
         let (to_far, far_lines) = wire(cut.clone());
         let (to_near, near_lines) = wire(cut.clone());
-        let near = Pipes::new(Side::Dialer, to_far);
-        let far = Pipes::new(Side::Listener, to_near);
+        let near = Pipes::lingering(Side::Dialer, to_far, MAX_PIPES, linger);
+        let far = Pipes::lingering(Side::Listener, to_near, MAX_PIPES, linger);
         deliver(far_lines, far.clone(), held.clone());
         deliver(near_lines, near.clone(), held.clone());
         Pair {
@@ -1672,6 +1702,34 @@ mod tests {
             ends.near.is_empty() && ends.far.is_empty()
         });
         ended();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_threads_outlive_the_last_pipe_for_the_next_then_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = echo(dir.path());
+        let linger = Duration::from_secs(2);
+        let ends = pair_lingering(linger);
+        let ping = || {
+            let client = connect(&ends, &server);
+            (&client).write_all(b"ping").unwrap();
+            client.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut answer = Vec::new();
+            (&client).read_to_end(&mut answer).unwrap();
+            assert_eq!(answer, b"ping");
+            wait_until("pipes removed", || {
+                ends.near.is_empty() && ends.far.is_empty()
+            });
+        };
+        ping();
+        let ended = Instant::now();
+        // The next request finds both threads waiting, and starts no others.
+        assert_eq!(threads("link pipes"), 2);
+        ping();
+        assert_eq!(threads("link pipes"), 2);
+        wait_until("the threads ended", || threads("link pipes") == 0);
+        assert!(ended.elapsed() >= linger);
     }
 
     #[test]
