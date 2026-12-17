@@ -2801,6 +2801,7 @@ impl Control {
         );
         let live = self.listed_with_fleet("list_agents", json!({}))?;
         let history = self.listed_with_fleet("list_history", json!({"limit": 2000}))?;
+        let mut pairs: Vec<(String, String)> = Vec::new();
         let mut conversations: Vec<String> = Vec::new();
         let mut unmute_extra: Vec<String> = Vec::new();
         for key in keys {
@@ -2808,6 +2809,7 @@ impl Control {
                 .or_else(|| conversation_of(key, &history["entries"]))
                 .transpose()?
                 .with_context(|| format!("Unknown agent {key}"))?;
+            pairs.push((key.clone(), conversation.clone()));
             if !conversations.contains(&conversation) {
                 conversations.push(conversation.clone());
             }
@@ -2821,13 +2823,7 @@ impl Control {
         }
         if let Some(caller) = self.launcher().filter(|_| !self.supervised_caller()) {
             let teams = vendetta_agents::agents::teams::current();
-            for (index, key) in conversations.iter().enumerate() {
-                let raw = keys.get(index).map(String::as_str);
-                ensure!(
-                    teams.manages(&caller, key) || raw.is_some_and(|k| teams.manages(&caller, k)),
-                    "An agent may mute or unmute only members of its own team"
-                );
-            }
+            Self::ensure_manages_all(&teams, &caller, &pairs)?;
         } else {
             self.require_owner_or_worker("mute_agents")?;
         }
@@ -2848,6 +2844,22 @@ impl Control {
                 muted,
             },
         )?)
+    }
+
+    /// Verifies `caller` manages every `(raw_key, conversation)` pair without
+    /// misaligning raw keys when multiple process keys resolve to one conversation.
+    fn ensure_manages_all(
+        teams: &vendetta_agents::agents::teams::Teams,
+        caller: &str,
+        pairs: &[(String, String)],
+    ) -> Result<()> {
+        for (raw, conversation) in pairs {
+            ensure!(
+                teams.manages(caller, conversation) || teams.manages(caller, raw),
+                "An agent may mute or unmute only members of its own team"
+            );
+        }
+        Ok(())
     }
 
     /// Keys to clear when unmuting `key` (resolved to `conversation`): both the

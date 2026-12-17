@@ -77,7 +77,7 @@ struct VendettaApp: App {
                     }
                 }
         }
-        .onChange(of: phase) { _, phase in
+        .onChange(of: phase, initial: true) { _, phase in
             model.setForeground(Self.isForeground(phase))
         }
     }

@@ -42,6 +42,26 @@ fn unmuting_clears_both_conversation_and_process_keys() {
 }
 
 #[test]
+fn mute_checks_raw_key_alignment_when_two_process_keys_share_one_conversation() {
+    let mut teams = vendetta_agents::agents::teams::Teams::default();
+    teams
+        .assign("lead", &["c1".to_owned(), "p2".to_owned()])
+        .unwrap();
+    let pairs = vec![
+        ("p1".to_owned(), "c1".to_owned()),
+        ("p1-dup".to_owned(), "c1".to_owned()),
+        ("p2".to_owned(), "c2".to_owned()),
+    ];
+    assert!(Control::ensure_manages_all(&teams, "lead", &pairs).is_ok());
+    let outsider = vec![
+        ("p1".to_owned(), "c1".to_owned()),
+        ("p1-dup".to_owned(), "c1".to_owned()),
+        ("p3".to_owned(), "c3".to_owned()),
+    ];
+    assert!(Control::ensure_manages_all(&teams, "lead", &outsider).is_err());
+}
+
+#[test]
 fn a_name_is_one_line_and_only_a_harness_naming_at_launch_takes_it_as_arguments() {
     vendetta_layers_testing::serve();
     use vendetta_layers_testing::BRIDGED;

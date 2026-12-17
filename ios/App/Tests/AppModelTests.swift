@@ -3544,6 +3544,21 @@ extension AppModelTests {
         XCTAssertTrue(fg)
         model.setForeground(false)
     }
+
+    func testColdLaunchStartsPresenceRenewalWhenOnline() async throws {
+        let model = model()
+        model.presenceRenewalInterval = .milliseconds(50)
+        MockSocket.presences.removeAll()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        // Even without setForeground(true) or scenePhase changing, .online with
+        // foreground == true starts the renewal loop so claims don't expire after 90 s.
+        let renewed = await wait(2) {
+            MockSocket.presences.filter { $0["foreground"].bool == true }.count >= 2
+        }
+        XCTAssertTrue(renewed, "cold launch must renew foreground presence while online")
+        model.setForeground(false)
+    }
 }
 
 
