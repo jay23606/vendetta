@@ -1124,7 +1124,7 @@ struct ChatTitle: View {
                     : model.interrupting.contains(topic) ? "Interrupting"
                     : model.renaming.contains(topic) ? "Renaming"
                     : model.muting.contains(topic) ? (info?.muted == true ? "Unmuting" : "Muting")
-                    : model.keeping.contains(topic) ? (info?.kept == true ? "No longer keeping" : "Keeping") : nil
+                    : model.keeping.contains(topic) ? RowLook.words.keeping(kept: info?.kept == true) : nil
                 {
                     Spinner(color: .secondary, lineWidth: 1.5).frame(width: 11, height: 11)
                         .accessibilityLabel(busy)
