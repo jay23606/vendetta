@@ -331,7 +331,7 @@ Options:
 
 ```text
 Prints the `read_agent_history` answer as JSON:
-{messages: [{anchor, key, origin: {conversation_key, kind, name, via: {kind, name}}, owner, response, text, thinking, ts_ms}], supported}
+{messages: [{anchor, hidden, key, origin: {conversation_key, kind, name, via: {kind, name}}, owner, response, text, thinking, ts_ms}], supported}
 Each agent and final reply also has `link`, which opens it in the owner's apps.
 ```
 
