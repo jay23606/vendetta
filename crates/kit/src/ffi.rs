@@ -48,6 +48,14 @@ pub fn start_view(start: String, now_ms: i64) -> Option<crate::start::KitStartVi
     Some(crate::start::start_view(&start, now_ms))
 }
 
+/// Every view of the wire `Start`, as JSON, as time passes (`start::start_views`).
+#[uniffi::export]
+pub fn start_views(start: String) -> Vec<crate::start::KitTimedStart> {
+    serde_json::from_str(&start)
+        .map(|start| crate::start::start_views(&start))
+        .unwrap_or_default()
+}
+
 /// One tool-call line's tool and what it was given.
 #[derive(uniffi::Record)]
 pub struct ToolCallParts {
