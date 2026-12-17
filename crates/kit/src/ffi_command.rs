@@ -62,24 +62,22 @@ impl ChatEngine {
         })
     }
 
-    /// What of a message is read aloud, or shown large: `spoken` (else its
-    /// speakable text) without the agent lines its Markdown shows as rows,
-    /// those `only` names or all.
+    /// What of a message is shown large: its speakable text without the
+    /// agent lines its Markdown shows as rows, those `only` names or all.
     pub fn command_spoken(
         &self,
         topic: Option<String>,
         id: String,
-        spoken: Option<String>,
         only: Option<Vec<String>>,
     ) -> String {
         self.with(|chat| {
             // A running turn's response is `id~index`: its turn's Markdown.
             let own = id.split('~').next().unwrap_or(&id);
             let Some(message) = chat.find(topic.as_deref(), own) else {
-                return spoken.unwrap_or_default();
+                return String::new();
             };
             let markdown = command::markdown_of(message);
-            let spoken = spoken.unwrap_or_else(|| chat.spoken_text(topic.as_deref(), &id, true));
+            let spoken = chat.spoken_text(topic.as_deref(), &id, true);
             command::without_agent_lines(&markdown, &spoken, only.as_deref())
         })
     }

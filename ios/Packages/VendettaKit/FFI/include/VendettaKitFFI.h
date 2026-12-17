@@ -289,7 +289,7 @@ RustBuffer uniffi_vendetta_kit_fn_method_chatengine_command_agent_lines(void*_No
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_COMMAND_SPOKEN
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_COMMAND_SPOKEN
-RustBuffer uniffi_vendetta_kit_fn_method_chatengine_command_spoken(void*_Nonnull ptr, RustBuffer topic, RustBuffer id, RustBuffer spoken, RustBuffer only, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vendetta_kit_fn_method_chatengine_command_spoken(void*_Nonnull ptr, RustBuffer topic, RustBuffer id, RustBuffer only, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_METHOD_CHATENGINE_COPY

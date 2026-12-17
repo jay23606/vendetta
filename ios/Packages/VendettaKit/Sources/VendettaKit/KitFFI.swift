@@ -607,11 +607,10 @@ public protocol ChatEngineProtocol: AnyObject, Sendable {
     func commandAgentLines(topic: String?, id: String)  -> [AgentLine]
     
     /**
-     * What of a message is read aloud, or shown large: `spoken` (else its
-     * speakable text) without the agent lines its Markdown shows as rows,
-     * those `only` names or all.
+     * What of a message is shown large: its speakable text without the
+     * agent lines its Markdown shows as rows, those `only` names or all.
      */
-    func commandSpoken(topic: String?, id: String, spoken: String?, only: [String]?)  -> String
+    func commandSpoken(topic: String?, id: String, only: [String]?)  -> String
     
     /**
      * Another engine holding the same state, for a copy that goes its own way.
@@ -854,16 +853,14 @@ open func commandAgentLines(topic: String?, id: String) -> [AgentLine]  {
 }
     
     /**
-     * What of a message is read aloud, or shown large: `spoken` (else its
-     * speakable text) without the agent lines its Markdown shows as rows,
-     * those `only` names or all.
+     * What of a message is shown large: its speakable text without the
+     * agent lines its Markdown shows as rows, those `only` names or all.
      */
-open func commandSpoken(topic: String?, id: String, spoken: String?, only: [String]?) -> String  {
+open func commandSpoken(topic: String?, id: String, only: [String]?) -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vendetta_kit_fn_method_chatengine_command_spoken(self.uniffiClonePointer(),
         FfiConverterOptionString.lower(topic),
         FfiConverterString.lower(id),
-        FfiConverterOptionString.lower(spoken),
         FfiConverterOptionSequenceString.lower(only),$0
     )
 })
@@ -25150,7 +25147,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vendetta_kit_checksum_method_chatengine_command_agent_lines() != 60626) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vendetta_kit_checksum_method_chatengine_command_spoken() != 41274) {
+    if (uniffi_vendetta_kit_checksum_method_chatengine_command_spoken() != 3115) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vendetta_kit_checksum_method_chatengine_copy() != 59869) {

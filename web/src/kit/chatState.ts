@@ -668,11 +668,6 @@ export function commandMarkdown(state: ChatState, message: Pick<Message, "topic"
   return engines.get(state)?.commandMarkdown(message.topic, message.id) ?? message.text;
 }
 
-/** What of a message command mode reads aloud: `spoken` without the agent lines its Markdown shows as rows. */
-export function commandSpoken(state: ChatState, message: Pick<Message, "topic" | "id">, spoken: string): string {
-  return engines.get(state)?.commandSpoken(message.topic, message.id, spoken) ?? spoken;
-}
-
 /** Command mode's priority cards, as `crates/kit/src/command.rs` gives them, in JSON. */
 export function priorityCardsJson(state: ChatState): string {
   return engines.get(state)?.priorityCards() ?? "[]";

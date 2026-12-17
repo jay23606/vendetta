@@ -10,11 +10,10 @@ extension ChatState {
         engine.engine.commandAgentLines(topic: message.topic, id: message.id)
     }
 
-    /// What of a message is read aloud, or shown large: `spoken` (else its
-    /// speakable text) without the agent lines its Markdown shows as rows,
-    /// those `only` names or all.
-    public func commandSpoken(_ message: Message, spoken: String? = nil, only: [String]? = nil) -> String {
-        engine.engine.commandSpoken(topic: message.topic, id: message.id, spoken: spoken, only: only)
+    /// What of a message is shown large: its speakable text without the
+    /// agent lines its Markdown shows as rows, those `only` names or all.
+    public func commandSpoken(_ message: Message, only: [String]? = nil) -> String {
+        engine.engine.commandSpoken(topic: message.topic, id: message.id, only: only)
     }
 }
 
