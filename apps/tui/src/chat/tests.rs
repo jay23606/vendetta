@@ -2397,3 +2397,51 @@ fn agent_actions_toast_in_the_kits_words() {
     assert_eq!(sent["args"], json!({"topics": ["t2"], "manager": "t1"}));
     assert!(shows(&mut view, "Removed from Lead's team"));
 }
+
+/// The colour a menu entry's label is drawn in.
+fn label_colour(view: &mut ChatView, label: &str) -> ratatui::style::Color {
+    let icons = IconSet::detect(vendetta_protocol::Icons::Text);
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 40)).unwrap();
+    terminal
+        .draw(|frame| view.draw(frame, frame.area(), &icons, false, None))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    for y in 0..40 {
+        let row: String = (0..100).map(|x| buffer[(x, y)].symbol()).collect();
+        if let Some(at) = row.find(&format!(" {label} ")) {
+            let x = row[..at + 1].chars().count() as u16;
+            return buffer[(x, y)].fg;
+        }
+    }
+    panic!("{label} not drawn");
+}
+
+#[test]
+fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t1");
+    pick(&mut view, "Stop Agent");
+    assert!(matches!(view.dialog, Some(Dialog::Stop { .. })));
+    press(&mut view, KeyCode::Char('y'));
+    // The stop is on its way, and has reached the agent, which runs on:
+    // Stop and Restart are dimmed, the rest are not.
+    view.model
+        .chat
+        .state
+        .topics
+        .get_mut("t1")
+        .unwrap()
+        .stopping_ms = Some(super::now_ms());
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    let shown = drawn(&mut view, 100, 40);
+    assert!(shown.iter().any(|r| r.contains(" Restart ")), "{shown:#?}");
+    assert_eq!(label_colour(&mut view, "Restart"), crate::dialog::MUTED);
+    assert_eq!(label_colour(&mut view, "Stop Agent"), crate::dialog::MUTED);
+    assert_eq!(label_colour(&mut view, "Mute"), crate::dialog::FG);
+    // Picked, it does nothing and the menu stays.
+    view.chat_menu = None;
+    view.model.outbox.clear();
+    pick(&mut view, "Restart");
+    assert!(view.dialog.is_none() && view.chat_menu.is_some());
+    assert!(view.model.outbox.is_empty());
+}

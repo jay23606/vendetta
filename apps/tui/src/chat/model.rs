@@ -1032,6 +1032,28 @@ impl Model {
         busy
     }
 
+    /// The chat menu's actions on their way to the chat, chosen again only
+    /// once answered (`chat_menu::Context::pending`).
+    pub(crate) fn pending_actions(&self, topic: &str) -> Vec<String> {
+        let mut pending: Vec<String> = Vec::new();
+        for request in self.requests.values() {
+            let action = match &request.kind {
+                Pending::Delete(t) if t == topic => "delete",
+                Pending::Stop(t) | Pending::ForceStop(t) if t == topic => "stop",
+                Pending::Interrupt(t) if t == topic => "interrupt",
+                Pending::Agent(t, action, _) if t == topic => match action.as_str() {
+                    "start_declared" => "start",
+                    action => action,
+                },
+                _ => continue,
+            };
+            if !pending.iter().any(|p| p == action) {
+                pending.push(action.to_owned());
+            }
+        }
+        pending
+    }
+
     /// A plugin's `chat_menu` item, for this chat.
     pub(crate) fn plugin_action(&mut self, topic: &str, plugin: &str, node: &str) {
         self.request(

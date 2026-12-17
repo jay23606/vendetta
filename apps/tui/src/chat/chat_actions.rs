@@ -43,6 +43,9 @@ pub(crate) enum Act {
 pub(crate) struct Entry {
     pub label: String,
     pub act: Act,
+    /// Chosen now: an entry the kit disables (Restart while a Stop is on its
+    /// way, an action already on its way) is dimmed and does nothing.
+    pub enabled: bool,
 }
 
 /// The open menu: its chat, its entries, `at` highlighted.
@@ -54,13 +57,15 @@ pub(crate) struct Menu {
 }
 
 /// What the chat is beyond its topic, for its menu.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct About {
     pub unread: bool,
     /// Its worker is out of reach.
     pub unreachable: bool,
     /// The owner pinned it.
     pub pinned: bool,
+    /// Its actions on their way to the server.
+    pub pending: Vec<String>,
 }
 
 /// The chat's entries, in the apps' order; `title_of` names another chat.
@@ -75,11 +80,13 @@ pub(crate) fn entries(
         unread: about.unread,
         unreachable: about.unreachable,
         pinned: about.pinned,
+        pending: about.pending,
         ..chat_menu::Context::default()
     };
     let mut out = vec![Entry {
         label: "Search in chat".into(),
         act: Act::Find,
+        enabled: true,
     }];
     // Sections are rules in the apps' menus; this one lists by number.
     for item in chat_menu::menu(&chat_menu::Chat::of(topic), &context, title_of)
@@ -87,8 +94,10 @@ pub(crate) fn entries(
         .flatten()
     {
         let act = match item.action {
-            // Interrupt ends a turn only while there is one.
+            // Interrupt shows only while there is a turn to end, keeping
+            // the other entries' digits.
             "interrupt" if item.enabled => Act::Interrupt,
+            "interrupt" => continue,
             "mute" => Act::Mute(true),
             "unmute" => Act::Mute(false),
             "keep" => Act::Keep(true),
@@ -116,6 +125,7 @@ pub(crate) fn entries(
         out.push(Entry {
             label: item.title,
             act,
+            enabled: item.enabled,
         });
     }
     // The plugins' items, for a live agent, an ended one, or both.
@@ -136,6 +146,7 @@ pub(crate) fn entries(
                     entry["plugin"].as_str()?.to_owned(),
                     entry["id"].as_str()?.to_owned(),
                 ),
+                enabled: true,
             })
         });
     // Before stop and delete, as the apps put them.
@@ -168,6 +179,7 @@ impl ChatView {
             unread: self.model.unread(&topic.id) > 0,
             unreachable: self.model.unreachable(&topic).is_some(),
             pinned: self.model.pinned(&topic.id),
+            pending: self.model.pending_actions(&topic.id),
         };
         self.chat_menu = Some(Menu {
             entries: entries(&topic, about, &self.model.contributions, &|id| {
@@ -220,7 +232,13 @@ impl ChatView {
         let Some(index) = picked else {
             return Outcome::Stay;
         };
-        let menu = self.chat_menu.take().expect("open");
+        let mut menu = self.chat_menu.take().expect("open");
+        // One the kit disables now stays highlighted and does nothing.
+        if menu.entries.get(index).is_some_and(|e| !e.enabled) {
+            menu.at = index;
+            self.chat_menu = Some(menu);
+            return Outcome::Stay;
+        }
         let Some(entry) = menu.entries.into_iter().nth(index) else {
             return Outcome::Stay;
         };
