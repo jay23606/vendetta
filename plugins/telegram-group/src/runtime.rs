@@ -39,7 +39,8 @@ use vendetta_protocol::{
         Request as RpcRequest,
         agents::{HistoryListing, ListAgents, ListHistory},
         conversation::{
-            AgentMessage, HistoryMessage, ReadAgentHistory, ReadAgentMessages, ReadFinal,
+            AgentHistory, AgentMessage, HistoryMessage, ReadAgentHistory, ReadAgentMessages,
+            ReadFinal,
         },
         launch::ResumeAgent,
         plugins::{Delivery as PromptDelivery, ListPrompts, PluginPrompt, PromptState},
@@ -2106,21 +2107,33 @@ fn reply_anchors(entries: &[HistoryMessage]) -> HashSet<String> {
         .collect()
 }
 
+/// An agent's prompts and final replies, with entries for input that shows no prompt. A
+/// worker too old to know them, in a sandbox or on another host, is read without.
+fn read_history(client: &dyn WorkerClient, agent_id: &str, limit: usize) -> Result<AgentHistory> {
+    let read = |hidden| {
+        worker_request(
+            client,
+            &ReadAgentHistory {
+                id: agent_id.to_owned(),
+                limit: Some(limit),
+                responses: false,
+                reasoning: false,
+                hidden,
+            },
+            RPC_TIMEOUT,
+        )
+    };
+    match read(true) {
+        Err(err) if format!("{err:#}").contains("unknown field `hidden`") => read(false),
+        read => read,
+    }
+}
+
 /// The newest prompt the transcript shows, read just before the group's prompt is sent.
 fn prompt_before(client: &dyn WorkerClient, agent_id: &str) -> Option<PromptBefore> {
-    let history = worker_request(
-        client,
-        &ReadAgentHistory {
-            id: agent_id.to_owned(),
-            limit: Some(HISTORY_READS[0]),
-            responses: false,
-            reasoning: false,
-            hidden: true,
-        },
-        RPC_TIMEOUT,
-    )
-    .ok()
-    .filter(|history| history.supported)?;
+    let history = read_history(client, agent_id, HISTORY_READS[0])
+        .ok()
+        .filter(|history| history.supported)?;
     match history.messages.iter().rev().find(|entry| is_prompt(entry)) {
         Some(entry) => Some(PromptBefore::Key(entry.key)),
         None if history.messages.len() < HISTORY_READS[0] => Some(PromptBefore::None),
@@ -2268,17 +2281,7 @@ fn group_replies(
     for (round, limit) in HISTORY_READS.into_iter().enumerate() {
         heartbeat.beat();
         let last = round + 1 == HISTORY_READS.len();
-        let history = match worker_request(
-            feed,
-            &ReadAgentHistory {
-                id: agent_id.to_owned(),
-                limit: Some(limit),
-                responses: false,
-                reasoning: false,
-                hidden: true,
-            },
-            RPC_TIMEOUT,
-        ) {
+        let history = match read_history(feed, agent_id, limit) {
             Ok(history) => history,
             Err(err) => {
                 eprintln!("vendetta-telegram-group: read_agent_history error: {err:#}");
@@ -3686,6 +3689,8 @@ mod tests {
         escape_prompts: bool,
         /// `read_agent_history` calls that fail before one answers.
         history_errors: usize,
+        /// `read_agent_history` refuses `hidden`, as a worker from before it does.
+        history_refuses_hidden: bool,
         /// The `limit` of each `read_agent_history` call.
         history_limits: Vec<Value>,
         /// When each `read_agent_history` call came.
@@ -3861,6 +3866,12 @@ mod tests {
                                     guard.history_errors -= 1;
                                     Err(anyhow::anyhow!(
                                         "Exact transcript is temporarily unavailable"
+                                    ))
+                                } else if guard.history_refuses_hidden
+                                    && params.get("hidden").is_some()
+                                {
+                                    Err(anyhow::anyhow!(
+                                        "unknown field `hidden`, expected one of `id`, `limit`, `responses`, `reasoning`"
                                     ))
                                 } else {
                                     // Entries for input with no prompt to show come only when
@@ -5160,6 +5171,20 @@ mod tests {
     fn replies_wait_out_an_unreadable_transcript_and_then_reach_the_group() {
         let harness = quiet_group_turn_in_grace(Some(Vec::new()));
         harness.ctrl_state.lock().history_errors = 2;
+        assert_eq!(late_reply_sent(harness), vec![json!("late group reply")]);
+    }
+
+    #[test]
+    fn replies_reach_the_group_from_a_worker_that_refuses_hidden_entries() {
+        let harness = quiet_group_turn_in_grace_with(
+            MockControlState {
+                transcript: Some(Vec::new()),
+                history_refuses_hidden: true,
+                ..Default::default()
+            },
+            "@grp_bot quiet task",
+            Duration::from_millis(20),
+        );
         assert_eq!(late_reply_sent(harness), vec![json!("late group reply")]);
     }
 
