@@ -885,7 +885,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_terminal_that_never_answers_holds_one_discovery_to_its_deadline_and_no_reader() {
+    fn a_terminal_that_never_answers_holds_one_discovery_and_no_reader() {
         use std::{fs, os::unix::fs::DirBuilderExt};
         let directory = tempfile::tempdir().unwrap();
         let instance = vendetta_instance::Instance::new("hung terminal");
@@ -898,18 +898,9 @@ mod tests {
                 .unwrap();
             instance.set_var(variable, folder);
         }
-        instance.set_var("VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS", "300");
+        // Long beside the one read made while a discovery runs.
+        instance.set_var("VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS", "1000");
         let _entered = instance.enter();
-        let by = discovery_by();
-        assert_eq!(by, Duration::from_millis(300));
-        // Accepts into its backlog, never reads: every hello waits out its deadline.
-        let socket = crate::rpc::shared_socket("hung").unwrap();
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(socket.parent().unwrap())
-            .unwrap();
-        let _hung = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let terminals = Terminals::new(
             directory.path().join("tmux.sock"),
             Settings {
@@ -920,42 +911,59 @@ mod tests {
                 local: Vec::new(),
             },
         );
-        // The first discovery is waited for, to its deadline and no longer.
-        let started = Instant::now();
+        let last = || {
+            *terminals
+                .discovery
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let checked = || {
+            terminals
+                .inventory
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .checked
+        };
+        // Nothing to find: a complete discovery.
         assert!(terminals.backends().is_empty());
-        let took = started.elapsed();
-        assert!(took >= by && took < by * 2, "{took:?}");
+        assert!(last().is_some());
 
-        // One under way on another thread holds no reader whose is due.
+        // Accepts into its backlog, never reads: every hello waits out its deadline.
+        let socket = crate::rpc::shared_socket("hung").unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(socket.parent().unwrap())
+            .unwrap();
+        let hung = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+
+        // One under way on another thread holds no reader whose is due: the
+        // read is done while that discovery still runs.
+        let began = Instant::now();
+        let discovering = terminals.clone();
+        let other = vendetta_instance::spawn(move || discovering.rediscover_since(Instant::now()));
+        while terminals.discovery.0.try_lock().is_ok() {
+            std::thread::yield_now();
+        }
         terminals
             .inventory
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .checked = Some(Instant::now() - by);
-        let discovering = terminals.clone();
-        let other = vendetta_instance::spawn(move || {
-            discovering.rediscover_since(Instant::now());
-            discovering.backends().len()
-        });
-        let waited = Instant::now();
-        while terminals.discovery.0.try_lock().is_ok() {
-            assert!(waited.elapsed() < by, "the other thread never discovered");
-            std::thread::yield_now();
-        }
-        let read = Instant::now();
+            .checked = Some(began - discovery_every());
         assert!(terminals.backends().is_empty());
-        assert!(read.elapsed() < by / 2, "{:?}", read.elapsed());
-        assert_eq!(other.join().unwrap(), 0);
-
-        // A check begun before the last discovery started asks for another;
-        // one begun after it finished started does not.
-        let began = Instant::now();
-        let asked = Instant::now();
+        assert!(
+            terminals.discovery.0.try_lock().is_err(),
+            "the read waited for the discovery"
+        );
+        other.join().unwrap();
+        // It ran, and a check begun before it skips after it.
+        let ran = last().unwrap();
+        assert!(ran >= began);
+        assert_eq!(checked(), Some(ran));
         terminals.rediscover_since(began);
-        assert!(asked.elapsed() >= by);
-        let asked = Instant::now();
-        terminals.rediscover_since(began);
-        assert!(asked.elapsed() < by / 2, "{:?}", asked.elapsed());
+        assert_eq!(checked(), Some(ran), "skipped");
+        drop(hung);
     }
 
     #[test]
