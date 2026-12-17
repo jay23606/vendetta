@@ -167,8 +167,11 @@ fn shared_inventory(socket: &Path) -> (Arc<Mutex<Inventory>>, Arc<Discovery>) {
 #[derive(Default)]
 struct Discovery(Mutex<Option<Instant>>);
 
-/// How often the terminal sockets are rechecked.
-const DISCOVERY: Duration = Duration::from_secs(1);
+/// How often the terminal sockets are rechecked: a second, or
+/// `VENDETTA_TEST_TERMINAL_DISCOVERY_MS` in a test.
+fn discovery_every() -> Duration {
+    vendetta_protocol::timer("TERMINAL_DISCOVERY", Duration::from_secs(1))
+}
 /// The most one discovery takes, however many sockets there are and however
 /// slowly they answer: those not answered by then are not found this time.
 /// Two seconds, or `VENDETTA_TEST_TERMINAL_DISCOVERY_BY_MS` in a test.
@@ -242,7 +245,7 @@ impl Terminals {
                     self.discover(last);
                 }
             }
-            Some(at) if at.elapsed() >= DISCOVERY => {
+            Some(at) if at.elapsed() >= discovery_every() => {
                 if let Ok(last) = self.discovery.0.try_lock() {
                     self.discover(last);
                 }
@@ -264,7 +267,7 @@ impl Terminals {
     /// Finds the running terminals again unless a discovery started at or
     /// after `since` has finished, waiting for one under way: the inventory is
     /// shared, so one found before a terminal started would otherwise miss it,
-    /// and its panes, for up to [`DISCOVERY`]. For what must judge a terminal
+    /// and its panes, for up to [`discovery_every`]. For what must judge a terminal
     /// as it is now, such as who the owner is. Takes [`discovery_by`] at most,
     /// twice when one under way is waited for.
     pub fn rediscover_since(&self, since: Instant) {
@@ -711,7 +714,7 @@ impl Terminals {
         {
             let inventory = self.inventory.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, key)) = &inventory.server_key
-                && at.elapsed() < DISCOVERY
+                && at.elapsed() < discovery_every()
             {
                 return Ok(key.clone());
             }

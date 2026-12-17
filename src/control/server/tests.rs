@@ -1765,11 +1765,16 @@ fn this_test(name: &str) -> std::process::Command {
 /// asserts it passed: there no other test serves the harnesses in process,
 /// so the worker discovers terminals as it does running.
 fn alone(name: &str, marker: &str) {
-    let output = this_test(name)
-        .env(marker, "1")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
+    let output = finished_within(
+        this_test(name)
+            .env(marker, "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+        std::time::Duration::from_secs(90),
+    );
     let (stdout, stderr) = (
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
@@ -1778,6 +1783,24 @@ fn alone(name: &str, marker: &str) {
         output.status.success() && stdout.contains("1 passed"),
         "{stdout}{stderr}"
     );
+}
+
+/// What `child` printed once it ended, killed and failing the test if it
+/// has not ended within `limit`.
+fn finished_within(child: std::process::Child, limit: std::time::Duration) -> std::process::Output {
+    let pid = child.id();
+    let (done, output) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(child.wait_with_output());
+    });
+    match output.recv_timeout(limit) {
+        Ok(output) => output.unwrap(),
+        Err(_) => {
+            // SAFETY: kill only signals the child this test started, still unreaped.
+            unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
+            panic!("process {pid} did not end within {limit:?}");
+        }
+    }
 }
 
 /// A worker's instance with its folders in `directory`, whose terminal
@@ -1903,6 +1926,9 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
     }
     let directory = vendetta_layers_testing::tempdir().unwrap();
     let instance = discovering_instance(directory.path(), "late terminal");
+    // The discovery that finds no terminal stands for the whole test, however
+    // slowly the caller reaches its call.
+    instance.set_var("VENDETTA_TEST_TERMINAL_DISCOVERY_MS", "600000");
     let _entered = instance.enter();
     let (server_directory, server) = server();
 
@@ -1957,7 +1983,7 @@ fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() 
     );
 
     caller.stdin.take().unwrap().write_all(b"go\n").unwrap();
-    let output = caller.wait_with_output().unwrap();
+    let output = finished_within(caller, std::time::Duration::from_secs(60));
     let stdout = String::from_utf8_lossy(&output.stdout);
     let answer = stdout
         .lines()
