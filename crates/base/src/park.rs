@@ -586,6 +586,11 @@ impl<C: Connection> Park<C> {
         let parked = self.parked.lock().unwrap();
         parked.waiting.len() + parked.out.len()
     }
+
+    /// No connection open now.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl<C: Connection> Slot<C> {
@@ -842,21 +847,33 @@ mod tests {
             };
             (park, poller)
         };
+        // Each job holds its thread until released, once three run at once.
+        let (started, running) = std::sync::mpsc::channel();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Arc::new(Mutex::new(gate));
         let (done, finished) = std::sync::mpsc::channel();
         let busy = Arc::new(AtomicUsize::new(0));
         let most = Arc::new(AtomicUsize::new(0));
         for _ in 0..12 {
-            let (done, busy, most) = (done.clone(), busy.clone(), most.clone());
+            let (started, gate, done) = (started.clone(), gate.clone(), done.clone());
+            let (busy, most) = (busy.clone(), most.clone());
             pool.run(Box::new(move || {
                 let now = busy.fetch_add(1, Ordering::AcqRel) + 1;
                 most.fetch_max(now, Ordering::AcqRel);
-                thread::sleep(Duration::from_millis(30));
+                started.send(()).unwrap();
+                let released = gate.lock().unwrap().recv_timeout(Duration::from_secs(10));
                 busy.fetch_sub(1, Ordering::AcqRel);
-                done.send(()).unwrap();
+                done.send(released.is_ok()).unwrap();
             }));
         }
+        for _ in 0..3 {
+            running.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
         for _ in 0..12 {
-            finished.recv_timeout(Duration::from_secs(10)).unwrap();
+            release.send(()).unwrap();
+        }
+        for _ in 0..12 {
+            assert!(finished.recv_timeout(Duration::from_secs(10)).unwrap());
         }
         assert_eq!(most.load(Ordering::Acquire), 3);
         assert!(pool.threads() <= 3, "{} threads", pool.threads());
