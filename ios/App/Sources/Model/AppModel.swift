@@ -172,6 +172,7 @@ final class ChatFeed {
             drawn = [:]
             mediaItems = nil
             prerendered = []
+            requote(state)
         }
         let summary = ChatSummary(state, topic: id)
         let (chat, calls, working) = Self.split(summary.topic)
@@ -201,11 +202,45 @@ final class ChatFeed {
         if self.menu != menu { self.menu = menu }
     }
 
+    /// The quote of the message the owner replies to in this chat, as the kit
+    /// works it out: again only when that message's revision changes, so the
+    /// composer redraws for nothing else and never looks through the chat.
+    private(set) var replyQuote: QuoteLine?
+    @ObservationIgnored private var replying: String?
+    /// The revision `replyQuote` was worked out at; `.max` once the message is gone.
+    @ObservationIgnored private var quotedRevision: UInt64?
+
+    /// The owner replies to the message `id` of this chat, or no longer does.
+    func reply(to id: String?, _ state: ChatState) {
+        guard replying != id else { return }
+        replying = id
+        quotedRevision = nil
+        requote(state)
+    }
+
+    private func requote(_ state: ChatState) {
+        guard let replying else {
+            if replyQuote != nil { replyQuote = nil }
+            return
+        }
+        let revision = messages.last { $0.id == replying }?.revision ?? .max
+        if quotedRevision == revision { return }
+        quotedRevision = revision
+        let quote = state.quote(id, id: replying).map { QuoteLine(text: $0.text, from: $0.from) }
+        if replyQuote != quote { replyQuote = quote }
+    }
+
     /// The home list shows this chat as it now is.
     func showHome() {
         if homeUnread != unread { homeUnread = unread }
         if homeMarkable != markable { homeMarkable = markable }
     }
+}
+
+/// A message's quote, as a reply shows it, and who wrote it.
+struct QuoteLine: Equatable {
+    var text: String
+    var from: String?
 }
 
 /// An attachment prepared for upload: its bytes, or, for a video or a large

@@ -7,9 +7,6 @@ struct Composer: View {
     @Environment(AppModel.self) private var model
     let topic: String?
     @Binding var replyTo: Message?
-    /// The quoted message's quote and who wrote it, as the kit works them out
-    /// when it changes.
-    @State private var replyQuote: (text: String, from: String?) = ("Message", nil)
     /// A Progress item replied to instead, as the strip and cards offer.
     @Binding var replyItem: ProgressReply?
     @State private var text = ""
@@ -19,12 +16,11 @@ struct Composer: View {
     @State private var attachments: [OutgoingAttachment] = []
     static let expandWidth: CGFloat = 32
 
-    /// The quoted message as the chat holds it now: an edit while the owner
+    /// The quoted message's quote and who wrote it, as its chat keeps them
+    /// (`ChatFeed.replyQuote`): an edit or a growing turn while the owner
     /// writes quotes it again.
-    private var quoted: [String] {
-        guard let replyTo else { return [] }
-        let now = model.feed(replyTo.topic).messages.last { $0.id == replyTo.id }
-        return [replyTo.id, now?.text ?? "", now?.transcript ?? "", String(now?.edited ?? 0)]
+    private var replyQuote: QuoteLine {
+        replyTo.flatMap { model.feed($0.topic).replyQuote } ?? QuoteLine(text: "Message", from: nil)
     }
     /// The text takes more than one line: the expand button shows.
     @State private var multiline = false
@@ -225,8 +221,9 @@ struct Composer: View {
             .environment(model)
         }
         .onChange(of: replyTo?.id) { _, id in if id != nil { focused = true } }
-        .onChange(of: quoted, initial: true) { _, _ in
-            replyQuote = replyTo.flatMap { model.state.quote($0.topic, id: $0.id) }.map { ($0.text, $0.from) } ?? ("Message", nil)
+        .onChange(of: [replyTo?.topic, replyTo?.id], initial: true) { old, new in
+            if old[0] != new[0] || new[1] == nil { model.feed(old[0]).reply(to: nil, model.state) }
+            if let id = new[1] { model.feed(new[0]).reply(to: id, model.state) }
         }
         .onChange(of: replyItem) { _, item in if item != nil { focused = true } }
         .onAppear {

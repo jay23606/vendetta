@@ -554,6 +554,39 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(listed, "the list's order catches up within a second")
     }
 
+    /// A reply's quote follows its turn as the turn's responses grow, and only
+    /// then: other messages in the chat leave the composer's quote alone.
+    func testAReplysQuoteFollowsItsGrowingTurn() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let running = model.feed("t-running")
+        let before = running.messages.count
+        let updates = 12
+        let stream = Task { await MockSocket.live?.streamTurn(in: "t-running", updates: updates, every: 0.05) }
+        let began = await wait { running.messages.count > before && running.messages.last?.responses?.isEmpty == false }
+        XCTAssertTrue(began)
+        let turn = try XCTUnwrap(running.messages.last?.id)
+        running.reply(to: turn, model.state)
+        let first = try XCTUnwrap(running.replyQuote)
+        let quote = Redraws { _ = running.replyQuote }
+        await stream.value
+        let grown = await wait { model.state.messages["t-running"]?.last?.responses?.count == updates }
+        XCTAssertTrue(grown)
+        let last = try XCTUnwrap(model.state.quote("t-running", id: turn))
+        XCTAssertNotEqual(first.text, last.text)
+        XCTAssertEqual(running.replyQuote, QuoteLine(text: last.text, from: last.from))
+        XCTAssertGreaterThan(quote.count, 0)
+        let followed = quote.count
+        MockSocket.live?.emitMessage(topic: "t-running", from: "owner", text: "Unrelated.")
+        let arrived = await wait { running.messages.last?.text == "Unrelated." }
+        XCTAssertTrue(arrived)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(quote.count, followed)
+        running.reply(to: nil, model.state)
+        XCTAssertNil(running.replyQuote)
+    }
+
     /// Keeping a chat or a history entry goes through the worker; the chat's
     /// topic event and the next history read bring it, and a kept stopped
     /// conversation no longer counts down to its deletion.
