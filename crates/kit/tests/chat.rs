@@ -425,21 +425,49 @@ fn scrolling_up_loads_older_messages_until_the_server_has_no_more() {
 }
 
 #[test]
-fn a_stale_status_shows_while_live_and_is_never_saved() {
+fn a_stale_status_shows_while_live() {
     let mut chat = Chat::new();
     let mut frame = snapshot("e1", 0..1, false);
     frame["topics"][0]["state"] = json!("unknown");
     frame["topics"][0]["stale_ms"] = json!(1_000);
     chat.apply(&frame);
     assert_eq!(chat.state.topics["t1"].stale_ms, Some(1_000));
-    let saved: Value = serde_json::from_str(&chat.save_meta()).unwrap();
-    assert!(saved["topics"]["t1"]["stale_ms"].is_null());
     let now = 1_000 + 3 * 3_600_000 + 5_000;
     assert_eq!(
         vendetta_kit::words::stale_for(1_000, now),
         "Status stale for 3h"
     );
     assert_eq!(vendetta_kit::words::stale_for(1_000, 1_500), "Status stale");
+}
+
+#[test]
+fn saved_and_resumed_with_nothing_missed_a_chat_keeps_what_its_worker_last_said() {
+    // A resumed connection sends only what changed after the saved cursor: the
+    // saved state must hold the worker's times, or a reload shows this device's.
+    let mut chat = Chat::new();
+    let mut frame = snapshot("e1", 0..1, false);
+    frame["topics"][0]["state"] = json!("running");
+    frame["topics"][0]["background"] = json!({"jobs": 2, "since_ms": 5_000});
+    chat.apply(&frame);
+    let mut turn = frame.clone();
+    turn["topics"][0]["id"] = json!("t2");
+    turn["topics"][0]["background"] = Value::Null;
+    turn["topics"][0]["turn_started_ms"] = json!(7_000);
+    turn["topics"][0]["tools"] = json!([{"name": "Bash", "detail": "make"}]);
+    frame["topics"] = json!([frame["topics"][0], turn["topics"][0]]);
+    chat.apply(&frame);
+    let mut loaded = Chat::new();
+    assert!(loaded.load_meta(&chat.save_meta()));
+    loaded.apply(
+        &json!({"type": "welcome", "epoch": "e1", "seq": 1, "device": "d1", "features": {}}),
+    );
+    let (background, turn) = (&loaded.state.topics["t1"], &loaded.state.topics["t2"]);
+    assert_eq!(
+        (background.background_jobs, background.background_since_ms),
+        (Some(2), Some(5_000))
+    );
+    assert_eq!(turn.turn_started_ms, Some(7_000));
+    assert_eq!(turn.tools.len(), 1);
 }
 
 #[test]

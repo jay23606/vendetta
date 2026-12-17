@@ -61,10 +61,11 @@ async function owner(page: Page, timers: Record<string, number> = {}, onDevice =
     w.say = async (text: string) => {
       if (!w.hearing()) throw new Error("nothing is listening yet");
       w.heard.push(text);
-      const context = destination.context;
+      // Both are there once it hears.
+      const context = destination!.context;
       const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(destination);
+      source.buffer = buffer!;
+      source.connect(destination!);
       // About two seconds of the recording's speech: a short utterance.
       source.start(0, 1.8, 2);
       for (const r of live) {

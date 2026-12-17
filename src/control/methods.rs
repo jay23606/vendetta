@@ -5269,20 +5269,17 @@ impl Control {
     pub(crate) fn call_inner_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
         let _within = crate::control::server::Within::enter(name);
         self.depth += 1;
-        let saved_raw = self.raw_reply.take();
         let result = if self.depth == 1 && !self.local_only && !self.without_peers {
             match vendetta_people::people::peers::route::route(self, name, &arguments) {
-                Ok(Some(result)) => Ok(result),
-                Ok(None) => self.call_local(name, arguments),
+                Ok(Some(result)) => Ok(Reply::Value(result)),
+                Ok(None) => self.call_local_reply(name, arguments),
                 Err(error) => Err(error),
             }
         } else if self.depth == 1 && !self.local_only {
-            self.call_local(name, arguments)
+            self.call_local_reply(name, arguments)
         } else {
-            self.call_host(name, arguments)
+            self.call_host_reply(name, arguments)
         };
-        let raw = self.raw_reply.take();
-        self.raw_reply = saved_raw;
         self.depth -= 1;
         if CHANGES_AGENTS.contains(&name) {
             agents_launched();
@@ -5292,29 +5289,30 @@ impl Control {
         }
         // Drawn pictures, on this worker's and its sandboxes' and people's entries alike.
         match result {
-            Ok(mut listing) => {
-                if let Some(raw) = raw {
-                    return Ok(Reply::Raw(raw));
-                }
+            Ok(Reply::Value(mut listing)) => {
                 mark_pictures(name, &mut listing);
                 Ok(Reply::Value(listing))
             }
-            Err(error) => Err(error),
+            other => other,
         }
     }
 
     /// This person's own answer, sandboxes merged, without other people's:
     /// what the peers route builds on.
     pub(crate) fn call_local(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_local_reply(name, arguments)?.into_value()
+    }
+
+    fn call_local_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
         let _within = crate::control::server::Within::enter(name);
         if !self.local_only {
             match vendetta_people::people::admin::route(self, name, &arguments) {
-                Ok(Some(result)) => return Ok(result),
+                Ok(Some(result)) => return Ok(Reply::Value(result)),
                 Ok(None) => {}
                 Err(error) => return Err(error),
             }
             match vendetta_people::people::sharing::route(self, name, &arguments) {
-                Ok(Some(result)) => return Ok(result),
+                Ok(Some(result)) => return Ok(Reply::Value(result)),
                 Ok(None) => {}
                 Err(error) => return Err(error),
             }
@@ -5325,7 +5323,7 @@ impl Control {
                 let (arguments, extra) =
                     match vendetta_projects::projects::placing::place_launch(arguments)? {
                         vendetta_projects::projects::placing::Placed::Answer(answer) => {
-                            return Ok(answer);
+                            return Ok(Reply::Value(answer));
                         }
                         vendetta_projects::projects::placing::Placed::Launch { args, extra } => {
                             (args, extra)
@@ -5345,7 +5343,7 @@ impl Control {
                 {
                     result.extend(extra.clone());
                 }
-                return Ok(result);
+                return Ok(Reply::Value(result));
             }
             match vendetta_people::people::sandboxes::route::route(self, name, &arguments) {
                 Ok(Some(result)) => {
@@ -5353,16 +5351,33 @@ impl Control {
                     if ACTS.contains(&name) && !self.relay {
                         self.acted(&arguments, &result);
                     }
-                    return Ok(result);
+                    return Ok(Reply::Value(result));
                 }
                 Ok(None) => {}
                 Err(error) => return Err(error),
             }
         }
-        self.call_host(name, arguments)
+        self.call_host_reply(name, arguments)
     }
 
     fn call_host(&mut self, name: &str, arguments: Value) -> Result<Value> {
+        self.call_host_reply(name, arguments)?.into_value()
+    }
+
+    /// A method's own answer. One that answers with text kept from before
+    /// ([`Self::set_raw_reply`]) comes back as that text, which a caller
+    /// building on the answer reads as a value.
+    fn call_host_reply(&mut self, name: &str, arguments: Value) -> Result<Reply> {
+        let saved = self.raw_reply.take();
+        let result = self.call_handler(name, arguments);
+        let raw = std::mem::replace(&mut self.raw_reply, saved);
+        match (result, raw) {
+            (Ok(_), Some(raw)) => Ok(Reply::Raw(raw)),
+            (result, _) => result.map(Reply::Value),
+        }
+    }
+
+    fn call_handler(&mut self, name: &str, arguments: Value) -> Result<Value> {
         if self.sandboxes_only
             && let Some(empty) = Self::host_listing_left_out(name)
         {

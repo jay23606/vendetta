@@ -62,7 +62,6 @@ test("a row has its state ring, bottom-right harness chip, dimmed muted style, e
   await crowded(page, 1280);
   const nested = page.locator(".sidebar .row", { hasText: "acme-web pricing copy" });
   const link = (await nested.locator(".row__link").boundingBox())!;
-  const title = (await nested.locator(".row__title").boundingBox())!;
   expect(link.height).toBeLessThanOrEqual(52);
   // State ring around the avatar, bottom-right harness chip; muted dims only the picture (no bell, normal row text/counts/host).
   await expect(nested.locator(".q-mark .q-mark__ring")).toBeVisible();

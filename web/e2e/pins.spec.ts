@@ -73,12 +73,16 @@ test("a dragged manager's team folds and every row shows only its picture and ti
   const notes = row(page, "Release notes");
   const tall = (await notes.boundingBox())!.height;
   // Held: its members go, and every row is shorter, with nothing at its end.
+  // Picked up within its row, as `drag` does, once the list has settled where it is.
   const manager = row(page, "Fix the HUD resize");
+  await settled(page);
   await manager.hover();
   await page.mouse.down();
+  const at = (await manager.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + 2, { steps: 3 });
+  await expect(page.locator("html")).toHaveClass(/is-dragging-row/);
   await page.mouse.move(60, (await notes.boundingBox())!.y, { steps: 4 });
   await expect(member).toHaveCount(0);
-  await expect(page.locator("html")).toHaveClass(/is-dragging-row/);
   await expect.poll(async () => (await notes.boundingBox())!.height).toBeLessThan(tall - 4);
   await expect(notes.locator(".row__end")).toBeHidden();
   // Dropped on the bottom half of its peer, once the rows have glided there, it goes after it, and its team is back.

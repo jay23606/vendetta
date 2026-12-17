@@ -178,8 +178,9 @@ export function handleOlder(ws: any, frame: J) {
   held.sort((a, b) => Number(a.id) - Number(b.id));
   const answer = () =>
     out(ws, JSON.stringify({ type: "older_result", request: frame.request, ...(frame.topic ? { topic: frame.topic } : {}), before: frame.before, messages: held.slice(-limit), more: held.length > limit }));
-  // `/window?delay=MS` answers late, as a slow link does.
-  if (olderDelay.ms) setTimeout(answer, olderDelay.ms);
+  // `/window?delay=MS` answers late, as a slow link does; `/window?hold` not until `/older-release`.
+  if (olderDelay.hold) olderDelay.held.push(answer);
+  else if (olderDelay.ms) setTimeout(answer, olderDelay.ms);
   else answer();
 }
 
@@ -216,7 +217,7 @@ export function handleRetryHistory(frame: J) {
 
 /** The `older` requests the clients sent, for tests to read at `/older`. */
 export const olderRequests: J[] = [];
-export const olderDelay = { ms: 0 };
+export const olderDelay = { ms: 0, hold: false, held: [] as (() => void)[] };
 
 export function handleSend(ws: any, frame: J) {
   const topic = frame.topic ?? null;

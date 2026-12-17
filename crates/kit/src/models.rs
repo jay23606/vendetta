@@ -154,9 +154,8 @@ pub struct Topic {
     pub read: u64,
     pub created_ms: i64,
     pub picture: Option<Picture>,
-    /// Live state, never saved.
     pub tools: Vec<ToolCall>,
-    /// Its working subagents, whatever its state. Live state, never saved.
+    /// Its working subagents, whatever its state.
     #[serde(default)]
     pub subagents: Vec<wire::Subagent>,
     pub pins: Vec<wire::Pin>,
@@ -164,40 +163,35 @@ pub struct Topic {
     pub kept: bool,
     /// It goes once idle for the server's `ephemeral_after_ms`.
     pub ephemeral: bool,
-    /// Live state, never saved.
     pub reload_pending: bool,
-    /// When its status was last reported, while it reports no more. Live
-    /// state, never saved.
+    /// When its status was last reported, while it reports no more.
     #[serde(default)]
     pub stale_ms: Option<i64>,
-    /// While limited: when its usage limit resets, where known. Live state,
-    /// never saved.
+    /// While limited: when its usage limit resets, where known.
     #[serde(default)]
     pub limit_resets_ms: Option<i64>,
     /// While running only for background work its ended turn left: how many
-    /// jobs, and when the turn ended. Live state, never saved.
+    /// jobs, and when the turn ended.
     #[serde(default)]
     pub background_jobs: Option<u32>,
     #[serde(default)]
     pub background_since_ms: Option<i64>,
     /// While running a turn: when it began, by the worker, for its elapsed
-    /// time. Live state, never saved.
+    /// time.
     #[serde(default)]
     pub turn_started_ms: Option<i64>,
-    /// When the owner's Stop reached its agent, while it runs on. Live
-    /// state, never saved.
+    /// When the owner's Stop reached its agent, while it runs on.
     #[serde(default)]
     pub stopping_ms: Option<i64>,
-    /// Its agent runs an older build of its harness: Restart moves it. Live
-    /// state, never saved.
+    /// Its agent runs an older build of its harness: Restart moves it.
     #[serde(default)]
     pub stale_build: Option<wire::StaleBuild>,
     /// Its history could not be read (`failed`: "Couldn't load this chat's
-    /// history" with Retry), or is read again. Live state, never saved.
+    /// history" with Retry), or is read again.
     #[serde(default)]
     pub history: Option<wire::TopicHistory>,
     /// Its exited conversation can't continue: why, shown with Delete in
-    /// place of the composer. Live state, never saved.
+    /// place of the composer.
     #[serde(default)]
     pub ended: Option<String>,
     /// While it is exited and not kept, or ephemeral and idle.

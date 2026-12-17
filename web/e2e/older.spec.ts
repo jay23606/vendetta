@@ -10,7 +10,8 @@ const laidOut = (page: Page) => page.locator(".chat__scroll [data-message]").eva
 
 test("scrolling up to a long chat's top loads its older messages a page at a time, holding what shows", async ({ page }) => {
   await open(page, "#/");
-  await fetch(`${MOCK}/window?n=20&delay=400`);
+  // Older pages wait until released, so their loading shows however slow the host.
+  await fetch(`${MOCK}/window?n=20&hold`);
   // The plugin restarted with a long chat this browser never held.
   await fetch(`${MOCK}/restart?topic=t-long&add=120`);
   await online(page);
@@ -27,6 +28,7 @@ test("scrolling up to a long chat's top loads its older messages a page at a tim
   await expect(loading).toBeVisible();
   const anchor = "While away 100.";
   const before = await chat.getByText(anchor, { exact: true }).evaluate((el) => el.getBoundingClientRect().top);
+  await fetch(`${MOCK}/older-release`);
   await expect(loading).toBeHidden();
   await settled(page);
   const after = await chat.getByText(anchor, { exact: true }).evaluate((el) => el.getBoundingClientRect().top);

@@ -59,7 +59,7 @@ const ringers = new Map<string, () => void>();
 function reset() {
   ringers.clear();
   windowing.size = 0;
-  olderDelay.ms = 0;
+  Object.assign(olderDelay, { ms: 0, hold: false, held: [] });
   olderRequests.length = 0;
   Object.assign(historyRetry, { ms: 600, fails: false });
   setEmpty(false);
@@ -583,10 +583,17 @@ const served = Bun.serve({
       return new Response("changed");
     }
     if (url.pathname === "/window") {
-      // `n`: each chat's newest messages a snapshot carries, as the server's 20; `delay`: how late `older` answers.
+      // `n`: each chat's newest messages a snapshot carries, as the server's 20; `delay`: how late `older` answers; `hold`: not until `/older-release`.
       windowing.size = Number(url.searchParams.get("n") ?? 20);
       olderDelay.ms = Number(url.searchParams.get("delay") ?? 0);
+      olderDelay.hold = url.searchParams.has("hold");
       return new Response("windowed");
+    }
+    if (url.pathname === "/older-release") {
+      // The held `older` replies go, and the next ones answer as `/window` said, unheld.
+      olderDelay.hold = false;
+      for (const answer of olderDelay.held.splice(0)) answer();
+      return new Response("released");
     }
     if (url.pathname === "/older") return new Response(JSON.stringify(olderRequests));
     if (url.pathname === "/history") {

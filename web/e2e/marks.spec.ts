@@ -74,7 +74,7 @@ async function openEditor(page: Page, chat: ReturnType<Page["getByRole"]>) {
   return editor;
 }
 
-type Sent = { text?: string; reply_to?: string; marks: { number: number; blob: string; note: string; rect?: unknown; stroke?: { points: unknown[] } }[]; attachments: { kind: string; mime: string; marks?: number[]; bytes: number }[] };
+type Sent = { text?: string; reply_to?: string; marks: { number: number; blob: string; note: string; rect?: unknown; stroke?: { points: unknown[] }; at_ms?: number; start_ms?: number; end_ms?: number }[]; attachments: { kind: string; mime: string; marks?: number[]; bytes: number }[] };
 
 test("marks two photos of a reply with a box and a highlight, and sends them with their pictures", async ({ page }) => {
   const errors: string[] = [];
@@ -390,7 +390,7 @@ test("marks a video's frames and a segment on its own player, and sends a pictur
   await closeViewer(page);
   await expect(editor).toBeHidden();
   await expect.poll(async () => ((await (await fetch(`${MOCK}/marked-sends`)).json()) as Sent[]).length).toBe(1);
-  const [sent] = (await (await fetch(`${MOCK}/marked-sends`)).json()) as (Sent & { marks: { at_ms?: number; start_ms?: number; end_ms?: number }[] })[];
+  const [sent] = (await (await fetch(`${MOCK}/marked-sends`)).json()) as Sent[];
   // Where it opened, 0, then frame 3 at its middle, 3.5/30 s.
   expect(sent.marks.map((m) => [m.number, m.at_ms, m.start_ms, m.end_ms, !!m.rect])).toEqual([
     [1, 0, undefined, undefined, false],
@@ -448,7 +448,7 @@ test("marks a time and a segment on a sound's waveform", async ({ page }) => {
   await editor.getByTestId("marks-send-confirm").click();
   await closeViewer(page);
   await expect.poll(async () => ((await (await fetch(`${MOCK}/marked-sends`)).json()) as Sent[]).length).toBe(1);
-  const [sent] = (await (await fetch(`${MOCK}/marked-sends`)).json()) as (Sent & { marks: { at_ms?: number; start_ms?: number; end_ms?: number }[] })[];
+  const [sent] = (await (await fetch(`${MOCK}/marked-sends`)).json()) as Sent[];
   expect(sent.marks.map((m) => [m.at_ms, m.start_ms, m.end_ms])).toEqual([
     [450, undefined, undefined],
     [undefined, 450, 1050],

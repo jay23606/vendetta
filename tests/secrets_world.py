@@ -339,7 +339,8 @@ def answer(path):
     out = folder / ("answer-" + path.name[2:] + ".tmp")
     out.write_text(json.dumps(frame))
     out.replace(folder / ("answer-" + path.name[2:]))
-(folder / "ready").write_text(str(os.getpid()))
+(folder / "ready.tmp").write_text(str(os.getpid()))
+(folder / "ready.tmp").replace(folder / "ready")
 while True:
     for path in sorted(folder.glob("ask-*.json")):
         taken = folder / ("q-" + path.name[4:])

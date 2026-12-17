@@ -84,7 +84,10 @@ def main():
             found = wait(lambda: wanted <= named() and named(),
                          lambda: f'the coordinator\'s references never reached the worker: {named()}', timeout=60)
             assert all(plugin.startswith('coordinator-') for plugin, *_ in found), found
-            assert post(hooks_port, fake.value(HOOK_REF)) == 503, 'the hook took a secret not confirmed yet'
+            # The coordinator starts its webhooks plugin on its own: wait until it listens.
+            status = wait(lambda: post(hooks_port, fake.value(HOOK_REF)), 'the coordinator\'s hook never listened',
+                          timeout=60)
+            assert status == 503, f'the hook took a secret not confirmed yet: {status}'
             assert not fake.calls(world.vault, 'reveal'), 'a value was read before confirmation'
         world.check("the coordinator's reference waits for the owner on the worker its ntfy is relayed to", waits)
 

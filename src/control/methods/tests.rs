@@ -1672,3 +1672,20 @@ fn a_whole_history_asked_again_unchanged_is_sent_as_it_was() {
     assert!(!Arc::ptr_eq(&again, &changed));
     assert_eq!(*first, *again);
 }
+
+/// A method that answers with kept text gives a caller building on it, such
+/// as the peers route merging other people's agents into `overview`, its
+/// value: the text never stands in for what that caller then answers.
+#[test]
+fn a_kept_text_answer_reaches_a_caller_building_on_it_as_its_value() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(true);
+    let first = control.call_local("deletions_list", json!({})).unwrap();
+    assert!(first["requests"].is_array(), "{first}");
+    let again = control.call_local("deletions_list", json!({})).unwrap();
+    assert_eq!(first, again);
+    assert!(
+        control.take_raw_reply().is_none(),
+        "no text left to send in place of the caller's answer"
+    );
+}

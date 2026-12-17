@@ -22,6 +22,8 @@ const version = JSON.parse(readFileSync(new URL("node_modules/playwright-core/pa
 
 export default defineConfig({
   testDir: "e2e",
+  // Timing specs run alone, when named (tests/map.toml): beside the other shards a runner's cores skew them.
+  ...(specs.length ? {} : { testIgnore: /-perf\.spec\.ts$/ }),
   // scripts/e2e.ts gives each shard its own.
   outputDir: process.env.E2E_OUTPUT_DIR ?? "test-results",
   timeout: 30_000,
