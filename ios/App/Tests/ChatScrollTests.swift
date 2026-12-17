@@ -1212,7 +1212,7 @@ final class ChatScrollTests: XCTestCase {
             view.contentOffset.y = min(bottom, -insets.top + CGFloat(step) * view.bounds.height / 8)
             settle(0.03)
         }
-        XCTAssertEqual(KitCalls.count - before, 0, "scrolling asked the kit")
+        XCTAssertEqual(KitCalls.count - before, 0, "scrolling asked the kit: \(KitCalls.since(before))")
     }
 
     /// A new newest message takes the chat to its end only while it follows, or when this
