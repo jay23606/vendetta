@@ -154,17 +154,12 @@ public struct AnsweredQuestion: Equatable, Sendable, Identifiable {
     /// Nothing picked or typed: a multi-select left empty, or a cancelled question.
     public var isEmpty: Bool { choices.isEmpty && custom == nil }
 
-    /// Each question of a receipt's answer, without empty fields.
+    /// Each question of a receipt's answer, as the kit cleaned it (`models::answered`).
     public static func list(_ answered: WireAnswered) -> [AnsweredQuestion] {
-        func text(_ value: String?) -> String? {
-            guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-            return value
-        }
-        return answered.items.enumerated().map { index, item in
+        answered.items.enumerated().map { index, item in
             AnsweredQuestion(
-                id: index, header: text(item.header), question: item.question.trimmingCharacters(in: .whitespacesAndNewlines),
-                choices: (item.choices ?? []).compactMap(text), custom: answered.cancelled ? nil : text(item.custom),
-                note: answered.cancelled ? nil : text(item.note))
+                id: index, header: item.header, question: item.question, choices: item.choices ?? [], custom: item.custom,
+                note: item.note)
         }
     }
 

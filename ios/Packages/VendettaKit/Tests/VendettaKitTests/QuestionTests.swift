@@ -115,11 +115,17 @@ final class QuestionTests: XCTestCase {
     }
 
     func testAnswerReceiptsCarryEachQuestionAndItsAnswer() throws {
-        let answer = message(receipt("20", items: [
+        // The kit cleans an answer as it takes the message in.
+        func taken(_ message: Message) throws -> Message {
+            var state = ChatState()
+            state.upsert(message)
+            return try XCTUnwrap(state.find(message.topic, id: message.id))
+        }
+        let answer = try taken(message(receipt("20", items: [
             ["header": "Back date", "question": "Which day?", "custom": "Yesterday ", "note": "  "],
             ["header": "Time", "question": "How long?", "choices": ["~60 min"], "note": "felt slow"],
             ["question": "Extras?", "choices": []],
-        ]))
+        ])))
         let answered = try XCTUnwrap(answer.answered)
         XCTAssertFalse(answered.cancelled)
         let items = AnsweredQuestion.list(answered)
@@ -136,7 +142,7 @@ final class QuestionTests: XCTestCase {
         // Saved and loaded again, the receipt keeps its answer.
         let saved = try JSONDecoder().decode(Message.self, from: JSONEncoder().encode(answer))
         XCTAssertEqual(saved.answered, answered)
-        let cancelled = try XCTUnwrap(message(receipt("21", cancelled: true, items: [["question": "Which day?"]])).answered)
+        let cancelled = try XCTUnwrap(taken(message(receipt("21", cancelled: true, items: [["question": "Which day?"]]))).answered)
         XCTAssertTrue(cancelled.cancelled)
         XCTAssertTrue(AnsweredQuestion.list(cancelled)[0].isEmpty)
     }
