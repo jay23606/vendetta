@@ -342,6 +342,8 @@ pub struct KitTopic {
     /// Its conversation as every endpoint of the fleet names it, for `kit_carry`.
     pub fleet_key: Option<String>,
     pub provider: Option<String>,
+    /// What its menus read of it, as the kit reads it (`chat_menu::Chat::of`).
+    pub menu: crate::ffi_chat_view::KitMenuChat,
 }
 
 fn topic(t: &Topic) -> KitTopic {
@@ -409,6 +411,7 @@ fn topic(t: &Topic) -> KitTopic {
         conversation: t.conversation.clone(),
         fleet_key: t.fleet_key.clone(),
         provider: t.provider.clone(),
+        menu: crate::chat_menu::Chat::of(t).into(),
     }
 }
 

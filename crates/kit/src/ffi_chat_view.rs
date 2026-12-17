@@ -5,7 +5,7 @@ use crate::ffi_chat::{ChatEngine, KitTool};
 use crate::{chat_menu, rich_text};
 use std::collections::HashMap;
 
-/// [`chat_menu::Chat`].
+/// [`chat_menu::Chat`], as the kit reads it of a chat ([`chat_menu::Chat::of`]).
 #[derive(uniffi::Record)]
 pub struct KitMenuChat {
     pub master: bool,
@@ -106,6 +106,11 @@ pub fn chat_menu(
         KitMenuKind::Bar => chat_menu::bar(&chat, &context),
         KitMenuKind::Swipes => chat_menu::swipes(&chat, &context).into(),
     };
+    items(sections)
+}
+
+/// The kit's sections as UniFFI items.
+pub(crate) fn items(sections: Vec<Vec<chat_menu::Item>>) -> Vec<Vec<KitMenuItem>> {
     sections
         .into_iter()
         .map(|section| {

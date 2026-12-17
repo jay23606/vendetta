@@ -107,6 +107,8 @@ mod ffi_mark_draft;
 #[cfg(feature = "ffi")]
 mod ffi_media;
 #[cfg(feature = "ffi")]
+mod ffi_menus;
+#[cfg(feature = "ffi")]
 mod ffi_push;
 #[cfg(feature = "ffi")]
 mod ffi_upload;
