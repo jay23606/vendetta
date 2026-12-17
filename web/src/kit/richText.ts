@@ -69,7 +69,7 @@ export function parseMarkdown(markdown: string): Line[] {
   let code: string[] | undefined;
   for (const p of JSON.parse(richParse(markdown)) as KitParagraph[]) {
     const text = p.runs.map((r) => r.text).join("");
-    // A code block's lines are one of the editor's; a fence's language starts another.
+    // A code block's lines are one of the editor's; the kit marks each block's first line with its fence.
     if (p.block === "code" && code && p.fence === undefined) {
       code.push(text);
       out[out.length - 1].runs = normalize([{ text: code.join("\n"), marks: [] }]);
@@ -98,7 +98,8 @@ export function writeMarkdown(lines: Line[]): string {
       .map((r) => r.text)
       .join("")
       .split("\n")
-      .map((text, i) => ({ block: "code", runs: text ? [{ text, style: 0 }] : [], ...(i === 0 && line.fence ? { fence: line.fence } : {}) }));
+      // Each block's first line carries its fence, empty without a language, so blocks in a row stay apart.
+      .map((text, i) => ({ block: "code", runs: text ? [{ text, style: 0 }] : [], ...(i === 0 ? { fence: line.fence ?? "" } : {}) }));
   });
   return richWrite(JSON.stringify(paragraphs));
 }

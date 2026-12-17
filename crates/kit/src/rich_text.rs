@@ -1,7 +1,8 @@
 //! The Markdown a composer sends, read into styled lines and written back,
 //! for both apps' rich composers. Anything it does not read stays as typed,
-//! so the text round-trips: `write(&parse(text)) == text` for the Markdown it
-//! writes and for plain text.
+//! so `write(&parse(text)) == text` for the Markdown it writes and for plain
+//! text, except that `\r\n` and `\r` are written as `\n`, `• `, `* `, and
+//! `+ ` bullets as `- `, and an indented fence without its indent.
 use serde::{Deserialize, Serialize};
 
 /// Inline styles, as bits.
@@ -47,7 +48,8 @@ pub enum Block {
 pub struct Paragraph {
     pub block: Block,
     pub runs: Vec<Run>,
-    /// The first line of a code block keeps its fence's language.
+    /// The first line of a code block keeps its fence's language, empty for
+    /// none: a code line without one continues the block above.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fence: Option<String>,
 }
@@ -68,18 +70,26 @@ impl Paragraph {
 
 // MARK: Reading
 
+/// The language a code fence names, empty for none, when `line` is one;
+/// a fence may be indented.
+fn fence_of(line: &str) -> Option<&str> {
+    line.trim_start().strip_prefix("```")
+}
+
 /// Markdown as lines: fenced code (an unclosed fence is only text), `> `
 /// quotes, `- `, `* `, `+ `, and `• ` bullets, and plain lines; `\r\n` and `\r` end lines too.
 pub fn parse(markdown: &str) -> Vec<Paragraph> {
     let markdown = markdown.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = markdown.split('\n').collect();
-    let fences = lines.iter().filter(|l| l.starts_with("```")).count();
+    let fences = lines.iter().filter(|l| fence_of(l).is_some()).count();
     let mut fences_left = fences - fences % 2;
     let mut out = Vec::new();
     let mut in_code = false;
     let mut fence: Option<String> = None;
     for line in lines {
-        if line.starts_with("```") && fences_left > 0 {
+        if let Some(language) = fence_of(line)
+            && fences_left > 0
+        {
             fences_left -= 1;
             if in_code {
                 in_code = false;
@@ -88,12 +98,12 @@ pub fn parse(markdown: &str) -> Vec<Paragraph> {
                     out.push(Paragraph {
                         block: Block::Code,
                         runs: vec![],
-                        fence: (!language.is_empty()).then_some(language),
+                        fence: Some(language),
                     });
                 }
             } else {
                 in_code = true;
-                fence = Some(line[3..].to_owned());
+                fence = Some(language.to_owned());
             }
             continue;
         }
@@ -106,7 +116,7 @@ pub fn parse(markdown: &str) -> Vec<Paragraph> {
             out.push(Paragraph {
                 block: Block::Code,
                 runs,
-                fence: fence.take().filter(|f| !f.is_empty()),
+                fence: fence.take(),
             });
             continue;
         }
@@ -324,8 +334,8 @@ fn link_span(chars: &[char], i: usize) -> Option<(usize, usize)> {
 
 // MARK: Writing
 
-/// Lines as Markdown: code lines in a row are one fenced block, a line naming
-/// a language starts another.
+/// Lines as Markdown: code lines in a row are one fenced block, a line with a
+/// fence starts another.
 pub fn write(paragraphs: &[Paragraph]) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut index = 0;

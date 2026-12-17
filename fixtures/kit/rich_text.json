@@ -390,7 +390,8 @@
        "text": "**x**",
        "style": 0
       }
-     ]
+     ],
+     "fence": ""
     }
    ]
   },
@@ -422,7 +423,8 @@
    "lines": [
     {
      "block": "code",
-     "runs": []
+     "runs": [],
+     "fence": ""
     }
    ],
    "written": "```\n\n```"
@@ -545,6 +547,101 @@
     }
    ],
    "written": "one\ntwo\nthree"
+  },
+  {
+   "markdown": "```\na\n```\n```\nb\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ]
+  },
+  {
+   "markdown": "```\na\n\n```\n```py\nb\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    },
+    {
+     "block": "code",
+     "runs": []
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b",
+       "style": 0
+      }
+     ],
+     "fence": "py"
+    }
+   ]
+  },
+  {
+   "markdown": "  ```js\n  x\n  ```\nafter",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "  x",
+       "style": 0
+      }
+     ],
+     "fence": "js"
+    },
+    {
+     "block": "plain",
+     "runs": [
+      {
+       "text": "after",
+       "style": 0
+      }
+     ]
+    }
+   ],
+   "written": "```js\n  x\n```\nafter"
+  },
+  {
+   "markdown": "\t```\nx\n```",
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "x",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ],
+   "written": "```\nx\n```"
   }
  ],
  "writes": [
@@ -818,6 +915,31 @@
     }
    ],
    "markdown": ">"
+  },
+  {
+   "lines": [
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "a",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    },
+    {
+     "block": "code",
+     "runs": [
+      {
+       "text": "b",
+       "style": 0
+      }
+     ],
+     "fence": ""
+    }
+   ],
+   "markdown": "```\na\n```\n```\nb\n```"
   }
  ]
 }

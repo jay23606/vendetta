@@ -18,6 +18,16 @@ describe("rich text", () => {
     expect(writeInline([{ text: "in", marks: [] }, { text: "word", marks: ["i"] }])).toBe("in*word*");
   });
 
+  it("keeps code blocks in a row apart, with or without a language, and reads indented fences", () => {
+    const two = parseMarkdown("```\na\n```\n```\nb\n```");
+    expect(two).toEqual([
+      { kind: "code", runs: [{ text: "a", marks: [] }] },
+      { kind: "code", runs: [{ text: "b", marks: [] }] },
+    ]);
+    expect(writeMarkdown(two)).toBe("```\na\n```\n```\nb\n```");
+    expect(parseMarkdown("  ```js\nx\n  ```")).toEqual([{ kind: "code", runs: [{ text: "x", marks: [] }], fence: "js" }]);
+  });
+
   it("writes the editor's HTML for each kind of line", () => {
     const lines: Line[] = [
       { kind: "p", runs: [{ text: "a<b", marks: ["b"] }] },
