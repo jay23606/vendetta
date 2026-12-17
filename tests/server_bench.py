@@ -17,6 +17,7 @@ Usage, after cargo build --profile itest --locked (or --release, naming target/r
                                   [--strace THREAD] [--perf THREAD] [--processes N] [--counts]
                                   [--lifecycle N] [--peer-polls HZ] [--listers HZ]
                                   [--connections N] [--runtimes N] [--dir PATH] [--router-trace MS]
+                                  [--probe N]
 Run it under `tests/slot --integration`, before and after a change; windows of 300 s or
 more keep status bursts from phase-locking with the worker's scan grid.
 
@@ -29,17 +30,24 @@ agent discovery cadence (VENDETTA_TEST_AGENT_SCAN_MS) to compare cadences. --str
 THREAD counts the syscalls of the worker's threads so named over the idle window
 (with sudo -n); strace slows what it traces, so that run's CPU is not comparable.
 --counts counts, with sudo -n strace, the worker's opens of /proc/PID/stat, stats (of
-history files apart), directory reads and all counted calls: per idle minute, and for the
-median request of list_agents, list_history, read_agent_messages, read_agent_progress,
-idle_agent_status and overview, on the thread that serves it. They vary far less between machines
+history files apart), directory reads, connects, all counted calls, and the tmux clients the
+terminal plugin runs: per idle minute, and
+for the median request of list_agents, list_history, read_agent_messages, read_agent_progress,
+idle_agent_status, and the caller plugin's overview, deletions_list and list_projects, on the
+thread that serves it. They vary far less between machines
 than times do: tests/perf/nightly.py holds them to baselines.
 --perf THREAD samples where those threads spend their time while agents run; give it
 the itest build (target/itest), which keeps symbols (with sudo -n, as --strace).
+--probe N times list_agents, list_history and teams on N connections of their own, 10 calls a
+second each, through every window, and prints their p50 and p99: what concurrent callers wait.
 --processes N starts N idle processes, so each scan of /proc walks as many as a busy
 desktop's. --lifecycle N keeps N deletion requests. --peer-polls HZ (with --peer) has the
 person's side open a link connection and list agents HZ times a second, as a person's
 worker resolving a stale handle does. --listers HZ has one process subscribe on a
 connection and list agents and history on another HZ times a second, as the app does.
+--history-readers HZ has one subscribed connection read the whole history HZ times a second.
+--readers HZ has one subscribed connection read one agent's messages, progress, idle status
+and info in turn, HZ reads a second, as the owner's busiest connections do.
 --runtimes N starts N idle Python processes, which discovery checks as it would an agent's runtime.
 It also times an idle agent's state changes reaching the app while others run. --dir PATH
 puts the owned state directory on that disk, where messaging's saves pay its fsync costs.
@@ -311,6 +319,8 @@ def connections_cost(pid, env, count, settle=10):
           f'context switches {rate_before:.0f} -> {rate_after:.0f}/s')
     for client in clients:
         client.socket.close()
+    closed, _ = idle_switches()
+    print(f'{count} connections closed: threads {closed[0]}, RSS {closed[1]:.1f} MB, PSS {closed[2]:.1f} MB')
 
 
 def concurrent_readers_check(pid, env, expected_agents, count=8):
@@ -467,7 +477,7 @@ def extra_config(root):
 
 
 # What --counts counts: the worker's opens, stats and directory reads, by what they touch.
-COUNTED = ('openat', 'statx', 'newfstatat', 'getdents64', 'readlink')
+COUNTED = ('openat', 'statx', 'newfstatat', 'getdents64', 'readlink', 'connect')
 
 
 def traced(worker, action, method, thread=None):
@@ -515,8 +525,33 @@ def traced(worker, action, method, thread=None):
                 counts['history_stat'] += 1
         if call == 'getdents64':
             counts['getdents'] += 1
+        if call == 'connect':
+            counts['connect'] += 1
     assert requests, f'no request for {method} seen'
     return requests
+
+
+def terminal_execs(worker, pane=None):
+    """Starts counting the programs the tmux terminal plugin runs (each a tmux
+    client), or only those reading `pane`; the returned stop gives how many ran."""
+    _, names = tree_cpu(worker.pid)
+    plugin = next(pid for pid, name in names.items() if name == 'vendetta-termin')
+    out = Path(tempfile.mkdtemp(prefix='vt-x-')) / 'trace'
+    tracer = subprocess.Popen(['sudo', '-n', 'strace', '-qq', '-f', '-e', 'trace=execve',
+                               '-o', str(out), '-p', str(plugin)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    wait_for(lambda: out.exists() or tracer.poll() is not None, 'strace attached', timeout=30)
+    assert tracer.poll() is None, tracer.communicate()[1]
+
+    def stop():
+        subprocess.run(['sudo', '-n', 'kill', '-INT', str(tracer.pid)], capture_output=True)
+        tracer.communicate(timeout=60)
+        # One per program run: a PATH search tries, and fails, many before it.
+        # A pane's viewers are read from the list of every client, which names no pane.
+        named = (f'"{pane}"', '"list-clients"') if pane else ('',)
+        return sum(' execve(' in line and line.endswith(' = 0') and any(name in line for name in named)
+                   for line in out.read_text(errors='replace').splitlines())
+    return stop
 
 
 def idle_counts(worker, seconds=20):
@@ -528,12 +563,13 @@ def idle_counts(worker, seconds=20):
     wait_for(lambda: out.exists() or tracer.poll() is not None, 'strace attached', timeout=30)
     assert tracer.poll() is None, tracer.communicate()[1]
     time.sleep(1.5)  # sleep-ok: strace attaches to every thread before the counted window
+    execs = terminal_execs(worker)
     started = time.time()
     time.sleep(seconds)  # sleep-ok: the idle window measured
     ended = time.time()
+    counts = collections.Counter(tmux=execs())
     subprocess.run(['sudo', '-n', 'kill', '-INT', str(tracer.pid)], capture_output=True)
     tracer.communicate(timeout=60)
-    counts = collections.Counter()
     for line in out.read_text(errors='replace').splitlines():
         match = re.match(r'\d+\s+([\d.]+) (\w+)\((?:AT_FDCWD, |-?\d+, )?(?:"([^"]*)")?', line)
         if not match or not started <= float(match.group(1)) <= ended:
@@ -550,6 +586,8 @@ def idle_counts(worker, seconds=20):
                 counts['history_stat'] += 1
         if call == 'getdents64':
             counts['getdents'] += 1
+        if call == 'connect':
+            counts['connect'] += 1
     return counts, ended - started
 
 
@@ -571,27 +609,52 @@ def count_calls(env, control, root, worker, extra):
     """--counts: what the worker reads while idle, per minute, and per call of
     its hot reads above that, printed as `counts ...: kind=value` lines."""
     idle, seconds = idle_counts(worker)
-    print('counts idle per minute: ' + '  '.join(f'{kind}={60 * idle.get(kind, 0) / seconds:.0f}' for kind in KINDS))
+    print('counts idle per minute: ' + '  '.join(f'{kind}={60 * idle.get(kind, 0) / seconds:.0f}'
+                                                 for kind in KINDS + ('tmux',)))
     # Control calls on a connection of their own, traced on the thread that serves it alone;
     # its handles are its own.
     counted, thread = serving_thread(worker, lambda: owned_worker.Control(env, 'counts'))
-    first = counted.call('list_agents')['agents'][0]['id']
+    listed = counted.call('list_agents')['agents'][0]
+    first = listed['id']
     calls = [('list_agents', None), ('list_history', None), ('read_agent_messages', {'id': first}),
              ('read_agent_progress', {'id': first}), ('idle_agent_status', {'id': first})]
     n = 10
-    for method, params in calls + ([('overview', None)] if extra else []):
-        if method == 'overview':
+    # A supervised plugin's reads, as the app and messaging make them: the caller plugin's.
+    supervised = [('overview', None), ('deletions_list', None), ('list_projects', None)]
+    for method, params in calls + (supervised if extra else []):
+        if method in dict(supervised):
             # The caller plugin's connection: whichever thread received each request.
-            requests = traced(worker, lambda: plugin_timed(root, 'overview', n=n), method)
+            requests = traced(worker, lambda: plugin_timed(root, method, params, n=n), method)
+            tmux = None
         else:
+            # The tmux clients that name the agent's pane: the scheduler's idle checks of
+            # other agents run tmux too.
+            execs = terminal_execs(worker, listed['pane']) if params else None
             requests = traced(worker, lambda: [counted.call(method, params) for _ in range(n)], method, thread)
+            tmux = execs() / n if execs else None
         # The median request: a listing kept for a moment makes most calls cheap and some
         # dear, and a lost reuse moves the median.
         print(f'counts per call {method}: ' + '  '.join(
-            f'{kind}={statistics.median(r.get(kind, 0) for r in requests):.0f}' for kind in KINDS))
+            f'{kind}={statistics.median(r.get(kind, 0) for r in requests):.0f}' for kind in KINDS)
+            + ('' if tmux is None else f'  tmux={tmux:.1f}'))
 
 
-KINDS = ('all', 'proc_stat', 'proc_other', 'stat', 'history_stat', 'getdents')
+KINDS = ('all', 'proc_stat', 'proc_other', 'stat', 'history_stat', 'getdents', 'connect')
+
+
+def probe(env, name, done, times, hz=10):
+    """Times list_agents, list_history and teams in turn on its own connection,
+    `hz` calls a second, until `done`."""
+    client = owned_worker.Control(env, name)
+    methods = ('list_agents', 'list_history', 'teams')
+    turn = 0
+    while not done.wait(1 / hz):
+        method = methods[turn % len(methods)]
+        turn += 1
+        started = time.perf_counter()
+        client.call(method)
+        times[method].append(1000 * (time.perf_counter() - started))
+    client.socket.close()
 
 
 def timed(control, method, params=None, n=10):
@@ -664,10 +727,16 @@ def main():
                         help='with --peer: link connections listing agents, HZ a second')
     parser.add_argument('--listers', type=float, default=0, metavar='HZ',
                         help='listings on an unsubscribed connection of a subscribed process, HZ a second')
+    parser.add_argument('--history-readers', type=float, default=0, metavar='HZ',
+                        help='whole histories read on a subscribed connection, HZ a second, as the app does')
+    parser.add_argument('--readers', type=float, default=0, metavar='HZ',
+                        help="one agent's reads on a subscribed connection, HZ a second, as a busy client's")
     parser.add_argument('--live-mix', action='store_true',
                         help='reproduce the live worker concurrent plugin/coordinator read mix')
     parser.add_argument('--connections', type=int, default=0, metavar='N',
                         help="what N more subscribed control connections cost the worker, idle")
+    parser.add_argument('--probe', type=int, default=0, metavar='N',
+                        help='N connections timing list_agents, list_history and teams, 10 a second each, in every window')
     parser.add_argument('--dir', type=Path, metavar='PATH',
                         help="where the owned state directory goes (default under /tmp); a disk's fsync costs show only on it")
     parser.add_argument('--router-trace', type=int, metavar='MS',
@@ -902,10 +971,18 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         print(f'app {label}: {frame["type"]} median {statistics.median(times):.1f} ms '
               f'min {min(times):.1f} max {max(times):.1f}')
 
+    probed = collections.defaultdict(list)
+
     def window(label, strace=None, perf=None):
         """The worker tree's CPU, memory, and process launches over args.seconds;
         with `strace`, the syscalls of the worker's threads so named instead of
         comparable CPU; with `perf`, where those threads spend their time."""
+        probing = threading.Event()
+        probes = [threading.Thread(target=probe, args=(env, f'bench-probe-{i}', probing, probed), daemon=True)
+                  for i in range(args.probe)]
+        probed.clear()
+        for thread in probes:
+            thread.start()
         before, names = tree_cpu(worker.pid)
         parents = [pid for pid in before if names[pid].startswith('vendetta')]
         threads_before = thread_cpu(parents, names)
@@ -979,6 +1056,13 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             label += ' (under perf)'
         after, names = tree_cpu(worker.pid)
         threads_after = thread_cpu(parents, names)
+        probing.set()
+        for thread in probes:
+            thread.join()
+        for method, times in sorted(probed.items()):
+            times.sort()
+            print(f'probe {method} {label}: n {len(times)}  p50 {times[len(times) // 2]:.2f} ms  '
+                  f'p99 {times[min(len(times) - 1, len(times) * 99 // 100)]:.2f} ms  max {times[-1]:.2f} ms')
         launches = collections.Counter(seen.values())
         print(f'launches/s {label}: ' + '  '.join(f'{parent}:{what}={n / args.seconds:.2f}'
                                                  for (parent, what), n in launches.most_common(10)))
@@ -1037,6 +1121,29 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
             lister.call(method)
             calls[method] += 1
         threading.Thread(target=every, args=(args.listers, lists), daemon=True).start()
+    if args.history_readers:
+        historian = owned_worker.Control(env, 'bench-historian')
+        historian.call('subscribe', {'topics': ['agents', 'history']})
+        print('subscribed ' + timed(historian, 'list_history', {'limit': 2000}))
+
+        def histories():
+            historian.call('list_history', {'limit': 2000})
+            calls['list_history (subscribed)'] += 1
+        threading.Thread(target=every, args=(args.history_readers, histories), daemon=True).start()
+    if args.readers:
+        reader = owned_worker.Control(env, 'bench-reader')
+        reader.call('subscribe', {'topics': ['agents']})
+        # Handles are a connection's own: this one's, listed on it.
+        first = reader.call('list_agents')['agents'][0]['id']
+        reads = (('read_agent_messages', {'id': first}), ('read_agent_progress', {'id': first}),
+                 ('idle_agent_status', {'id': first}), ('agent_info', {'id': first}))
+        read_turn = iter(range(10**9))
+
+        def read():
+            method, params = reads[next(read_turn) % len(reads)]
+            reader.call(method, params)
+            calls[method] += 1
+        threading.Thread(target=every, args=(args.readers, read), daemon=True).start()
     if args.live_mix:
         def spawn_mixer(name, hz, fn):
             c = owned_worker.Control(env, name)

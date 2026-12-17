@@ -11,7 +11,7 @@ conversations, 1,500 idle processes, 12 Claude records, 5 agents running) and, w
 VendettaKit's benchmarks, and takes each metric's median over the runs:
 
 - count.*: the worker's opens of /proc/PID/stat, stats (of history files apart), directory
-  reads and all counted calls, per idle minute and per call of each hot read. Counts barely
+  reads, connects and all counted calls, per idle minute and per call of each hot read. Counts barely
   move between machines, so their tolerance is tight.
 - time.*, kit.*: call and kit timings in ms. cpu.*: % of a core, idle and with agents
   running, for the worker tree, the worker and its control-events thread. mem.*: the

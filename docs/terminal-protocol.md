@@ -81,8 +81,7 @@ you can, so an error means nothing happened.
 | `sessions` | `[server identity, [Session]]`, read in that lifetime. |
 | `capture {pane, lines}` | The last `lines` lines of the pane's screen and scrollback, as text. |
 | `screen {pane, viewer_tty}` | Its Screen. Refuse when `viewer_tty` is that pane's own terminal. |
-| `pane_viewers {pane}` | An opaque string naming who shows the pane; empty when none does. |
-| `input_revision {server, pane}` | An opaque string that changes whenever someone types into the pane. |
+| `input_activity {server, pane, shown}` | An opaque string, with no control character, that changes whenever someone types into pane id `pane` of `server`, or who shows the pane at `shown` changes. |
 | `input_revisions` | An opaque fingerprint of every pane's input revision. |
 | `input {pin, input}` | Type into the pane. Refuse unless its root is still the pinned pid and start, checked where nothing can replace it before the write. |
 | `launch_project {destination}` | The project the destination names, checked against the live terminal. |

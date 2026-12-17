@@ -160,8 +160,8 @@ fn scan_at(at: std::time::Instant, server: &str) -> Arc<Scan> {
         id: 0,
         at,
         server: server.into(),
-        panes: Vec::new(),
-        unplaced: Vec::new(),
+        panes: Arc::default(),
+        unplaced: Arc::default(),
         processes: Arc::new(HashMap::new()),
         pid_info: Arc::new(HashMap::new()),
         generation: scan_generation(),
@@ -796,7 +796,7 @@ fn a_held_handle_names_a_live_conversation_only_while_a_scan_shows_it() {
     };
     let shown = |control: &mut Control, session: &str| {
         let mut scan = scan_at(std::time::Instant::now(), "own");
-        Arc::get_mut(&mut scan).unwrap().panes = vec![pane(session)];
+        Arc::get_mut(&mut scan).unwrap().panes = Arc::new(vec![pane(session)]);
         control.recent = Some(scan);
     };
     let before = pane("before");
@@ -1486,10 +1486,7 @@ fn preempted_send_returns_busy_before_typing_into_pane() {
         fn screen(&self, _: &Pane) -> Result<vendetta_agents::terminals::terminal::Screen> {
             unreachable!()
         }
-        fn pane_viewers(&self, _: &Pane) -> Result<String> {
-            unreachable!()
-        }
-        fn input_revision(&self, _: &str, _: &str) -> Result<String> {
+        fn input_activity(&self, _: &str, _: &str, _: &Pane) -> Result<String> {
             unreachable!()
         }
         fn input_revisions(&self) -> String {
@@ -1639,4 +1636,32 @@ fn deletions_list_never_answers_unchanged_after_worker_restart() {
         assert!(restarted["requests"].is_array());
         assert!(restarted.get("unchanged").is_none());
     });
+}
+
+/// A whole history asked again while nothing it was read from changed is the
+/// text sent last; a change anywhere the worker reports builds it again.
+#[test]
+fn a_whole_history_asked_again_unchanged_is_sent_as_it_was() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(false);
+    let asked = |control: &mut Control, arguments: Value| {
+        control.read_wire("list_history", arguments).unwrap();
+        control
+            .take_raw_reply()
+            .expect("a history goes out as text")
+    };
+    let first = asked(&mut control, json!({"limit": 2000}));
+    let again = asked(&mut control, json!({"limit": 2000}));
+    assert!(
+        Arc::ptr_eq(&first, &again),
+        "the same answer, not built again"
+    );
+    assert!(!Arc::ptr_eq(
+        &first,
+        &asked(&mut control, json!({"limit": 5}))
+    ));
+    bump_state_generation();
+    let changed = asked(&mut control, json!({"limit": 5}));
+    assert!(!Arc::ptr_eq(&again, &changed));
+    assert_eq!(*first, *again);
 }

@@ -24,22 +24,20 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::ErrorKind,
-    os::{
-        fd::AsRawFd,
-        unix::{
-            fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
-            net::{UnixListener, UnixStream},
-        },
+    os::unix::{
+        fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
+        net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Condvar, Mutex,
+        Condvar, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
 };
 use vendetta_base::link::wire::Folder;
+use vendetta_base::poller::{Event, Events, PollMode, Poller};
 use vendetta_base::proxies::HOST;
 use vendetta_base::proxies::{
     AGY_SOCKET, CLAUDE_PLUGIN, CLAUDE_SOCKET, CODEX_SOCKET, GIT_PLUGIN, GITCONFIG, claude, dir,
@@ -229,9 +227,8 @@ struct Listening {
     /// The socket file's device and inode: stopping removes only this one,
     /// never one this worker's own proxy bound there since.
     inode: (u64, u64),
-    stop: Arc<AtomicBool>,
-    wake: Option<UnixStream>,
-    thread: Option<thread::JoinHandle<Option<UnixListener>>>,
+    /// Its listener's key in [`ACCEPTING`].
+    key: u64,
 }
 
 vendetta_instance::instance_local! {
@@ -358,17 +355,9 @@ pub fn adopt_awaiting(items: Vec<AwaitingStream>) {
 pub fn stop_for_handover() -> Handover {
     STOP_SERVING.store(true, Ordering::Release);
     let drained = std::mem::take(&mut *SERVED.lock().unwrap());
-    for listening in drained.values() {
-        listening.stop.store(true, Ordering::Release);
-    }
     let mut listeners = Vec::with_capacity(drained.len());
-    for ((target, socket), mut listening) in drained {
-        drop(listening.wake.take());
-        if let Some(listener) = listening
-            .thread
-            .take()
-            .and_then(|thread| thread.join().ok().flatten())
-        {
+    for ((target, socket), listening) in drained {
+        if let Some(listener) = ACCEPTING.remove(listening.key) {
             listeners.push((target, socket, listening.path, listener));
         }
     }
@@ -523,12 +512,8 @@ fn inode(path: &Path) -> Option<(u64, u64)> {
         .map(|meta| (meta.dev(), meta.ino()))
 }
 
-fn stop(mut listening: Listening) {
-    listening.stop.store(true, Ordering::Release);
-    drop(listening.wake.take());
-    if let Some(thread) = listening.thread.take() {
-        let _ = thread.join();
-    }
+fn stop(listening: Listening) {
+    drop(ACCEPTING.remove(listening.key));
     if inode(&listening.path) == Some(listening.inode) {
         let _ = std::fs::remove_file(&listening.path);
     }
@@ -550,21 +535,13 @@ fn bind(target: &str, socket: &str, path: &Path) -> Result<Listening> {
     };
     let inode = inode(path).context("A socket just bound")?;
     listener.set_nonblocking(true)?;
-    let (wake_r, wake_w) = UnixStream::pair().context("Create proxy wakeup")?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let thread = {
-        let (stop, target, socket) = (stop.clone(), target.to_owned(), socket.to_owned());
-        vendetta_instance::Builder::new()
-            .name(format!("proxy {socket}"))
-            .spawn(move || accept(&target, &socket, listener, &wake_r, &stop))
-            .context("Start a proxy socket's thread")?
-    };
+    let key = ACCEPTING
+        .add(target, socket, listener)
+        .context("Accept on a proxy socket")?;
     Ok(Listening {
         path: path.to_path_buf(),
         inode,
-        stop,
-        wake: Some(wake_w),
-        thread: Some(thread),
+        key,
     })
 }
 
@@ -587,96 +564,198 @@ fn bind_new(target: &str, path: &Path) -> Result<UnixListener> {
     Ok(listener)
 }
 
-/// Carries each connection over the link, or ends it while there is none.
-fn accept(
-    target: &str,
-    socket: &str,
+vendetta_instance::instance_local! {
+    /// Every mirrored socket's listener, accepted on by one thread.
+    static ACCEPTING: Accepting = Accepting::new();
+}
+
+/// The mirrored sockets' listeners, and the one thread that accepts on
+/// them while any is open.
+struct Accepting {
+    poller: Poller,
+    state: Mutex<AcceptState>,
+}
+
+#[derive(Default)]
+struct AcceptState {
+    listeners: std::collections::HashMap<u64, Accepted>,
+    next: u64,
+    running: bool,
+}
+
+struct Accepted {
+    target: String,
+    socket: String,
     listener: UnixListener,
-    wake: &UnixStream,
-    stop: &AtomicBool,
-) -> Option<UnixListener> {
-    // SAFETY: getuid has no failure mode.
-    let me = unsafe { libc::getuid() };
-    let (mut second, mut taken) = (Instant::now(), 0);
-    let listen_fd = listener.as_raw_fd();
-    let wake_fd = wake.as_raw_fd();
-    while !stop.load(Ordering::Acquire) {
-        let stream = match listener.accept() {
-            Ok((stream, _)) => {
-                let _ = stream.set_nonblocking(false);
-                stream
+    /// This second's start, and how many it took in it.
+    second: Instant,
+    taken: u32,
+    /// Taking none until then: it took its second's share, or failed.
+    paused: Option<Instant>,
+}
+
+impl Accepting {
+    fn new() -> Self {
+        Self {
+            poller: Poller::new().expect("the proxies' poller"),
+            state: Mutex::default(),
+        }
+    }
+
+    /// Accepts on `listener`, nonblocking, until [`Self::remove`].
+    fn add(&self, target: &str, socket: &str, listener: UnixListener) -> Result<u64> {
+        let mut state = self.state.lock().unwrap();
+        let key = state.next;
+        state.next += 1;
+        self.poller
+            .add(&listener, Event::readable(key as usize), PollMode::Level)?;
+        state.listeners.insert(
+            key,
+            Accepted {
+                target: target.to_owned(),
+                socket: socket.to_owned(),
+                listener,
+                second: Instant::now(),
+                taken: 0,
+                paused: None,
+            },
+        );
+        if !state.running {
+            let spawned = vendetta_instance::Builder::new()
+                .name("proxy accept".into())
+                .spawn(|| ACCEPTING.run());
+            if let Err(error) = spawned {
+                if let Some(accepted) = state.listeners.remove(&key) {
+                    self.poller.delete(&accepted.listener);
+                }
+                return Err(error.into());
             }
-            Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                let mut fds = [
-                    libc::pollfd {
-                        fd: listen_fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                    libc::pollfd {
-                        fd: wake_fd,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                ];
-                // SAFETY: two valid pollfds.
-                unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
-                continue;
+            state.running = true;
+        }
+        Ok(key)
+    }
+
+    /// Takes listener `key` back: nothing more is accepted on it once this returns.
+    fn remove(&self, key: u64) -> Option<UnixListener> {
+        let accepted = self.state.lock().unwrap().listeners.remove(&key)?;
+        self.poller.delete(&accepted.listener);
+        self.poller.wake();
+        Some(accepted.listener)
+    }
+
+    fn run(&self) {
+        let mut events = Events::new();
+        loop {
+            let wait = {
+                let mut state = self.state.lock().unwrap();
+                if state.listeners.is_empty() {
+                    state.running = false;
+                    return;
+                }
+                state
+                    .listeners
+                    .values()
+                    .filter_map(|accepted| accepted.paused)
+                    .min()
+                    .map(|until| until.saturating_duration_since(Instant::now()))
+            };
+            self.poller.wait(&mut events, wait);
+            // Held while it accepts, so a listener removed takes nothing after.
+            let mut state = self.state.lock().unwrap();
+            for event in events.iter() {
+                let key = event.key as u64;
+                if let Some(accepted) = state.listeners.get_mut(&key) {
+                    self.take(accepted);
+                }
             }
-            Err(_) => {
-                thread::sleep(Duration::from_millis(100));
-                continue;
-            }
-        };
-        if second.elapsed() >= Duration::from_secs(1) {
-            (second, taken) = (Instant::now(), 0);
-        }
-        taken += 1;
-        if taken > ACCEPTS_PER_SECOND {
-            thread::sleep(Duration::from_secs(1).saturating_sub(second.elapsed()));
-            (second, taken) = (Instant::now(), 1);
-        }
-        // This account's processes only, as the proxies' own sockets take.
-        if !vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
-            continue;
-        }
-        let link = vendetta_base::link::link().filter(|link| !link.closed());
-        let login_socket = !is_git(socket);
-        if link.is_none() {
-            if !login_socket {
-                // Unlinked: the client sees its connection end, and tries again later.
-                continue;
-            }
-            if !joined() {
-                refuse_soon(stream, socket, NOT_JOINED);
-                continue;
-            }
-            await_ready(target, socket, stream);
-            continue;
-        }
-        let Some(link) = link else {
-            continue;
-        };
-        if login_socket && !joined() {
-            refuse_soon(stream, socket, NOT_JOINED);
-            continue;
-        }
-        if login_socket && !claude() {
-            refuse_soon(stream, socket, NOT_OFFERED);
-            continue;
-        }
-        if login_socket && !told_of(target, socket) {
-            await_ready(target, socket, stream);
-            continue;
-        }
-        if let Err((stream, error)) = link.try_open_pipe(target, socket, stream) {
-            eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
-            if login_socket && joined() {
-                await_ready(target, socket, stream);
+            let now = Instant::now();
+            for (key, accepted) in state.listeners.iter_mut() {
+                if accepted.paused.is_some_and(|until| now >= until) {
+                    accepted.paused = None;
+                    let _ = self.poller.add(
+                        &accepted.listener,
+                        Event::readable(*key as usize),
+                        PollMode::Level,
+                    );
+                }
             }
         }
     }
-    Some(listener)
+
+    /// Takes what waits on one listener, up to its second's share.
+    fn take(&self, accepted: &mut Accepted) {
+        loop {
+            if accepted.second.elapsed() >= Duration::from_secs(1) {
+                (accepted.second, accepted.taken) = (Instant::now(), 0);
+            }
+            if accepted.taken >= ACCEPTS_PER_SECOND {
+                let until = accepted.second + Duration::from_secs(1);
+                return self.pause(accepted, until);
+            }
+            match accepted.listener.accept() {
+                Ok((stream, _)) => {
+                    accepted.taken += 1;
+                    let _ = stream.set_nonblocking(false);
+                    carry(&accepted.target, &accepted.socket, stream);
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => {
+                    return self.pause(accepted, Instant::now() + Duration::from_millis(100));
+                }
+            }
+        }
+    }
+
+    fn pause(&self, accepted: &mut Accepted, until: Instant) {
+        self.poller.delete(&accepted.listener);
+        accepted.paused = Some(until);
+    }
+}
+
+/// Carries a connection over the link, or ends it while there is none.
+fn carry(target: &str, socket: &str, stream: UnixStream) {
+    // SAFETY: getuid has no failure mode.
+    let me = unsafe { libc::getuid() };
+    // This account's processes only, as the proxies' own sockets take.
+    if !vendetta_protocol::process::peer(&stream).is_ok_and(|(_, uid)| uid == me) {
+        return;
+    }
+    let link = vendetta_base::link::link().filter(|link| !link.closed());
+    let login_socket = !is_git(socket);
+    if link.is_none() {
+        if !login_socket {
+            // Unlinked: the client sees its connection end, and tries again later.
+            return;
+        }
+        if !joined() {
+            refuse_soon(stream, socket, NOT_JOINED);
+            return;
+        }
+        await_ready(target, socket, stream);
+        return;
+    }
+    let Some(link) = link else {
+        return;
+    };
+    if login_socket && !joined() {
+        refuse_soon(stream, socket, NOT_JOINED);
+        return;
+    }
+    if login_socket && !claude() {
+        refuse_soon(stream, socket, NOT_OFFERED);
+        return;
+    }
+    if login_socket && !told_of(target, socket) {
+        await_ready(target, socket, stream);
+        return;
+    }
+    if let Err((stream, error)) = link.try_open_pipe(target, socket, stream) {
+        eprintln!("Coordinator proxies: a {socket} connection: {error:#}");
+        if login_socket && joined() {
+            await_ready(target, socket, stream);
+        }
+    }
 }
 
 vendetta_instance::instance_local! {
@@ -861,6 +940,49 @@ fn refusal(why: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_thread_accepts_on_every_mirrored_socket_and_ends_with_them() {
+        use std::io::Read;
+        let directory = vendetta_layers_testing::tempdir().unwrap();
+        let threads = || {
+            std::fs::read_dir("/proc/self/task")
+                .unwrap()
+                .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
+                .filter(|comm| comm.trim_end() == "proxy accept")
+                .count()
+        };
+        let listening: Vec<_> = (0..12)
+            .map(|index| {
+                let path = directory.path().join(format!("t{index}/git.sock"));
+                (
+                    super::bind(&format!("t{index}"), "git.sock", &path).unwrap(),
+                    path,
+                )
+            })
+            .collect();
+        assert_eq!(threads(), 1);
+        // Unlinked, a git connection on any of them ends at once.
+        for (_, path) in &listening {
+            let mut client = std::os::unix::net::UnixStream::connect(path).unwrap();
+            client
+                .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            assert_eq!(client.read(&mut [0; 8]).unwrap(), 0);
+        }
+        for (listening, path) in listening {
+            super::stop(listening);
+            assert!(!path.exists());
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while threads() > 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the accepting thread stayed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn a_refusal_is_an_api_error_claude_shows() {
         let text = refusal(UNREACHABLE);

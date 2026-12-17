@@ -87,15 +87,15 @@ fn deletions_list(control: &mut Control, name: &str, arguments: Value) -> Result
     }
     let generation = GEN.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     let requests = listed
-        .into_iter()
+        .iter()
         .zip(exited.iter().copied())
         .map(|(request, process_exited)| vendetta_protocol::Deletion {
             process_exited,
-            provider: request.entry.provider,
-            id: request.id,
-            conversation_key: request.conversation_key,
-            process_key: request.process_key,
-            topics: request.topics,
+            provider: request.entry.provider.clone(),
+            id: request.id.clone(),
+            conversation_key: request.conversation_key.clone(),
+            process_key: request.process_key.clone(),
+            topics: request.topics.clone(),
             state: request.state,
         })
         .collect();
@@ -146,8 +146,9 @@ fn deletions_recover_prepared(
     let args: DeletionsRecoverPrepared = serde_json::from_value(arguments)?;
     let directory = vendetta_agents::agents::lifecycle::directory();
     let request = vendetta_agents::agents::lifecycle::list(&directory)?
-        .into_iter()
+        .iter()
         .find(|request| request.id == args.id)
+        .cloned()
         .context("Unknown deletion request")?;
     Ok(serde_json::to_value(Recovered {
         recovered: vendetta_agents::agents::lifecycle::recover_prepared(&directory, &request)?,

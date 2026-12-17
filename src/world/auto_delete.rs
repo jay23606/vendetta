@@ -248,7 +248,7 @@ fn auto_delete_keeps_what_it_must_and_deletes_what_is_due() {
     let requests = || -> Vec<Value> {
         vendetta_agents::agents::lifecycle::list(&vendetta_agents::agents::lifecycle::directory())
             .unwrap()
-            .into_iter()
+            .iter()
             .filter(|request| request.id != "1-1-0")
             .map(|request| json!({"conversation_key": request.conversation_key, "state": request.state}))
             .collect()
