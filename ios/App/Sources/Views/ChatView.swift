@@ -243,7 +243,7 @@ struct ChatView: View {
                 } else {
                     Composer(
                         topic: topic, replyTo: $replyTo, replyItem: $replyItem, running: running,
-                        queues: info?.startView()?.queues == true, showsModes: !running && !starting,
+                        queues: feed.start?.view().queues == true, showsModes: !running && !starting,
                         ruled: ruled)
                 }
             }
@@ -739,7 +739,7 @@ struct ChatView: View {
                 messageRow(message, look, first: look.first)
             case .responses(let run):
                 let id = look.row.id
-                FoldedResponses(run: run, active: look.active, open: look.open) {
+                FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: look.open) {
                     puller.holdPlace()
                     withAnimation(.quietMotion) {
                         if unfolded.contains(id) { unfolded.remove(id) } else { unfolded.insert(id) }
@@ -1047,7 +1047,7 @@ struct ChatTitle: View {
             if model.unreachableWorker(info) != nil {
                 // Out of reach: its last state is no longer known.
                 if label { Text("Unreachable").accessibilityIdentifier("chat-unreachable") }
-            } else if let start = info.startView() {
+            } else if let start = model.feed(info.id).start?.view() {
                 StartMark(view: start, size: 8)
                 if label { Text(start.title).foregroundStyle(start.tone == .quiet ? Quiet.muted : start.tone.ink) }
             } else if !quiet {
@@ -1206,12 +1206,14 @@ extension ChatView {
 /// the newest line; tapping opens or folds the run.
 struct FoldedResponses: View {
     var run: [Message]
+    /// Its newest line, as the kit worked it out with the chat's rows.
+    var latest: LatestLine?
     var active: Bool
     var open: Bool
     var toggle: () -> Void
 
     var body: some View {
-        let line = active ? run.last?.latestLine ?? "" : ""
+        let line = active ? latest?.text ?? "" : ""
         Button {
             Haptics.select()
             toggle()
@@ -1225,8 +1227,8 @@ struct FoldedResponses: View {
                             .foregroundStyle(active ? Quiet.ink2 : Quiet.muted)
                     }
                     // A tool call shows as one, with its icon, never as its line's mark.
-                    if !open, let call = ToolCalls.parse(line) {
-                        ToolCallLine(name: call.name, detail: call.detail)
+                    if !open, active, let tool = latest?.tool {
+                        ToolCallLine(name: tool, detail: latest?.detail)
                     } else if !open, !line.isEmpty {
                         Text(line)
                             .font(.footnote)

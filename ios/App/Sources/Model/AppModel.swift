@@ -103,6 +103,17 @@ final class ChatFeed {
     private(set) var dropped: [MessageQueue.Item]?
     /// The agent's Progress, while it has one, as the strip shows it.
     private(set) var progress: WireProgress?
+    /// Its new agent's start, as the kit words it at each time, while it starts:
+    /// worked out as the start changes, so a tick picks a view without asking the kit.
+    private(set) var start: StartTimeline?
+    @ObservationIgnored private var started: WireStart?
+
+    private func keepStart(_ start: WireStart?) {
+        guard start != started || (start != nil && self.start == nil) else { return }
+        started = start
+        let timeline = start.flatMap(StartTimeline.init)
+        if self.start != timeline { self.start = timeline }
+    }
 
     /// What the chat last drew of its messages, by the options asked, kept until
     /// they change: its view redraws for much else (its state, its bars), its
@@ -160,6 +171,7 @@ final class ChatFeed {
         queue = summary.queue
         dropped = summary.dropped
         progress = id.flatMap { state.progress[$0] }
+        keepStart(topic?.start)
     }
 
     /// Takes this chat's part of `state`, setting only what changed, so views
@@ -177,6 +189,7 @@ final class ChatFeed {
         let summary = ChatSummary(state, topic: id)
         let (chat, calls, working) = Self.split(summary.topic)
         if topic != chat { topic = chat }
+        keepStart(chat?.start)
         if tools != calls { tools = calls }
         if subagents != working { subagents = working }
         if latest != summary.latest { latest = summary.latest }

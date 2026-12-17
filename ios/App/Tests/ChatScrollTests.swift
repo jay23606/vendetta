@@ -1017,7 +1017,7 @@ final class ChatScrollTests: XCTestCase {
             case .responses(let run):
                 return AnyView(
                     VStack(alignment: .leading, spacing: 6) {
-                        FoldedResponses(run: run, active: false, open: look.open) {}
+                        FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: false, open: look.open) {}
                             .padding(.top, 8)
                         if look.open {
                             ForEach(run) { m in
@@ -1066,6 +1066,117 @@ final class ChatScrollTests: XCTestCase {
         for _ in 0..<4 { view.layoutIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertEqual(scroll.layout.frame(of: "responses-r-step-0")?.height ?? 0, collapsedFoldedHeight, accuracy: 0.5)
         XCTAssertEqual(scroll.staleShown, 0)
+    }
+
+    /// Scrolling a chat that holds approvals, a working folded run and a
+    /// working bar asks the kit nothing: every row's look, card and newest
+    /// line were worked out with the rows, and the bar's ticks only format.
+    func testScrollingAChatWithApprovalsAFoldedRunAndAWorkingBarAsksTheKitNothing() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("chat-scroll-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let model = AppModel(
+            factory: MockServer(),
+            keychain: MemoryCredentialStore(nil),
+            persistence: StatePersistence(url: dir.appendingPathComponent("state.json")),
+            blobs: BlobCache(directory: dir.appendingPathComponent("blobs"), kept: dir.appendingPathComponent("kept")))
+        let scroll = ChatScroll(cache: RowHeightCache())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let view = scroll.make()
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        view.frame = window.bounds
+        host.view.addSubview(view)
+        let started = Int64(Date().timeIntervalSince1970 * 1000) - 65_000
+        let bar = UIHostingController(rootView: WorkingBar(width: 390, started: started) { EmptyView() })
+        bar.view.frame = CGRect(x: 0, y: 760, width: 390, height: 60)
+        host.view.addSubview(bar.view)
+        let insets = EdgeInsets(top: 100, leading: 0, bottom: 90, trailing: 0)
+        scroll.holdsRows = true
+        scroll.follow()
+
+        func approval(_ id: String, _ ts: Int64, _ command: String) throws -> Message {
+            var m = Message(id: id, topic: "t-lead", from: .agent, ts: ts, kind: .text, text: "Run \(command)?", format: .plain)
+            m.approval = try JSONDecoder().decode(
+                WireApproval.self, from: Data(#"{"tool": "Bash", "title": "Run the tests", "code": "\#(command)"}"#.utf8))
+            return m
+        }
+        var messages: [Message] = []
+        for i in 0..<12 {
+            messages.append(Message(
+                id: "m\(i)", topic: "t-lead", from: i % 2 == 0 ? .owner : .agent, ts: Int64(100 + i), kind: .text,
+                text: String(repeating: "Line \(i) of a reply about scrolling. ", count: 6), format: .markdown))
+        }
+        messages.append(try approval("a1", 200, "cargo test"))
+        messages.append(try approval("a2", 201, "cargo build"))
+        let run: [Message] = (0..<8).map { i in
+            var m = Message(
+                id: "s\(i)", topic: "t-lead", from: .agent, ts: Int64(300 + i), kind: .text,
+                text: "Step \(i): `Read` crates/kit/src/words.rs", format: .progress)
+            m.step = true
+            return m
+        }
+        messages += run
+        var state = ChatState()
+        _ = state.upsert(contentsOf: messages)
+        let looks = state.rows("t-lead", RowsOptions(rows: 10_000, showThinking: true, showToolCalls: true, foldResponses: true, running: true)).looks
+        XCTAssertNotNil(looks["a1"]?.approval, "the approval's card comes with its look")
+        XCTAssertNotNil(looks["s7"]?.latest, "the folded run's newest line comes with its look")
+
+        let rows: [ChatRow] = messages.prefix(14).map { .message($0) } + [.responses(run)]
+        let items = rows.map { row -> ChatItem in
+            var look = ChatView.RowLook(row: ChatView.steady(row))
+            look.first = true
+            look.last = true
+            if case .responses = row { look.active = true }
+            for m in row.messages { look.looks[m.id] = looks[m.id] }
+            return ChatItem(id: row.id, revision: ChatView.revision(row, look), look: .row(look))
+        }
+        func render(_ item: ChatItem) -> AnyView {
+            guard case .row(let look) = item.look else { return AnyView(EmptyView()) }
+            switch look.row {
+            case .message(let message):
+                return AnyView(
+                    MessageRow(
+                        message: message, look: look.looks[message.id]!, latest: false, running: false,
+                        reply: { _ in }, open: { _ in })
+                    .padding(.horizontal, 12)
+                    .environment(model))
+            case .responses(let run):
+                return AnyView(
+                    FoldedResponses(run: run, latest: run.last.flatMap { look.looks[$0.id]?.latest }, active: look.active, open: false) {}
+                        .padding(.horizontal, 12)
+                        .environment(model))
+            default:
+                return AnyView(EmptyView())
+            }
+        }
+        func settle(_ seconds: TimeInterval = 0.02) {
+            view.layoutIfNeeded()
+            bar.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        }
+        scroll.update(items: items, insets: insets, environment: EnvironmentValues(), render: render)
+        RunLoop.main.run(until: Date().addingTimeInterval(ChatScroll.premeasureRest + ChatScroll.appearRest + 0.03))
+        while scroll.premeasure() {}
+        for _ in 0..<4 { settle() }
+        XCTAssertGreaterThan(view.contentSize.height, view.bounds.height * 2, "the chat scrolls")
+
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        let before = KitCalls.count
+        // Up to the top and back, long enough for the bar's elapsed time to tick.
+        let bottom = view.contentOffset.y
+        for step in 0...40 {
+            view.contentOffset.y = max(-insets.top, bottom - CGFloat(step) * view.bounds.height / 8)
+            settle(0.03)
+        }
+        for step in 0...40 {
+            view.contentOffset.y = min(bottom, -insets.top + CGFloat(step) * view.bounds.height / 8)
+            settle(0.03)
+        }
+        XCTAssertEqual(KitCalls.count - before, 0, "scrolling asked the kit")
     }
 
     /// A new newest message takes the chat to its end only while it follows, or when this

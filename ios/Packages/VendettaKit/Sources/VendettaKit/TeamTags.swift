@@ -46,8 +46,32 @@ public enum TeamTag: Equatable, Sendable {
     /// the first managers' names, then how many more.
     public func names(limit: Int = TeamTag.limit) -> String {
         switch self {
-        case .member(let names, let also): teamMemberNames(names: names, also: also, limit: UInt32(max(0, limit)))
+        case .member(let names, let also):
+            Self.words(Key(names: names, also: also, limit: limit)) {
+                teamMemberNames(names: names, also: also, limit: UInt32(max(0, limit)))
+            }
         }
+    }
+
+    /// The kit's words for a tag, asked once for each: rows draw tags on every pass.
+    private struct Key: Hashable {
+        var names: [String]
+        var also: Bool
+        /// Nil for what VoiceOver reads.
+        var limit: Int?
+    }
+    nonisolated(unsafe) private static var said: [Key: String] = [:]
+    private static let lock = NSLock()
+
+    private static func words(_ key: Key, ask: () -> String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let words = said[key] { return words }
+        let words = ask()
+        // Managers come and go: start over well before it grows.
+        if said.count > 2_000 { said.removeAll() }
+        said[key] = words
+        return words
     }
 
     /// What the tag reads: `↳` and the managers' names.
@@ -56,7 +80,8 @@ public enum TeamTag: Equatable, Sendable {
     /// What VoiceOver reads, the managers' names in full.
     public var spoken: String {
         switch self {
-        case .member(let names, let also): teamMemberSpoken(names: names, also: also)
+        case .member(let names, let also):
+            Self.words(Key(names: names, also: also, limit: nil)) { teamMemberSpoken(names: names, also: also) }
         }
     }
 }

@@ -31,9 +31,10 @@ struct StartBar: View {
     let topic: Topic
 
     var body: some View {
-        // The chat's topic as it is now, read on each tick, so a new phase shows at once.
+        // The chat's start as its model keeps it, so a new phase shows at once.
+        let start = model.feed(topic.id).start
         TimelineView(.periodic(from: .now, by: startTick)) { context in
-            if let view = (model.feed(topic.id).topic ?? topic).startView(at: context.date) {
+            if let view = start?.view(at: context.date) {
                 content(view)
             }
         }
@@ -137,8 +138,9 @@ struct RowStartMark: View {
     let topic: Topic
 
     var body: some View {
+        let start = model.feed(topic.id).start
         TimelineView(.periodic(from: .now, by: startTick)) { context in
-            if let view = (model.feed(topic.id).topic ?? topic).startView(at: context.date) {
+            if let view = start?.view(at: context.date) {
                 StartMark(view: view, size: 11)
                     .accessibilityHidden(false)
                     .accessibilityLabel(view.detail.map { "\(view.title): \($0)" } ?? view.title)
