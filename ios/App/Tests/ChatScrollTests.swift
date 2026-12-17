@@ -1100,6 +1100,17 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertFalse(chat.scroll.following)
     }
 
+    /// A day header reads and sits the same whichever draws it: UIKit's centred, in SwiftUI's words.
+    func testBothDayHeadersReadTheSame() {
+        let date = Date(timeIntervalSince1970: 1_797_465_600)  // 2026-12-17
+        let text = ChatBubble.dayText(date)
+        XCTAssertEqual(text.string, date.formatted(.dateTime.weekday(.wide).day().month()))
+        XCTAssertEqual(text.string, date.formatted(DayHeader.format))
+        if Locale.current.identifier.hasPrefix("en") { XCTAssertTrue(text.string.contains("Dec"), text.string) }
+        let style = text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(style?.alignment, .center)
+    }
+
     /// `ChatBubble.Row` accepts common text rows (including Markdown tools, tables, cards, and
     /// inactive progress), rejects media and active turns, renders in light and dark, and
     /// re-measures in `ChatScroll` when `hidesToolCalls` toggles without a revision bump.

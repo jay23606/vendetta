@@ -511,12 +511,6 @@ enum ChatBubble {
         return formatter
     }()
 
-    private static let days: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
-        return formatter
-    }()
-
     static let thinkingUI = Quiet.thinkingUI
 
     private static var timeFont: UIFont {
@@ -554,8 +548,12 @@ enum ChatBubble {
 
     @MainActor static func dayText(_ date: Date) -> NSAttributedString {
         let footnote = UIFont.preferredFont(forTextStyle: .footnote)
-        return NSAttributedString(string: days.string(from: date), attributes: [
+        // Centred, in `DayHeader`'s words.
+        let centred = NSMutableParagraphStyle()
+        centred.alignment = .center
+        return NSAttributedString(string: date.formatted(DayHeader.format), attributes: [
             .font: UIFont.systemFont(ofSize: footnote.pointSize, weight: .medium), .foregroundColor: Quiet.mutedUI,
+            .paragraphStyle: centred,
         ])
     }
 

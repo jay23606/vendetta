@@ -1255,9 +1255,11 @@ struct FoldedResponses: View {
 
 struct DayHeader: View {
     var date: Date
+    /// "Thursday, Dec 17"; `ChatBubble` draws its days in the same words.
+    static let format = Date.FormatStyle.dateTime.weekday(.wide).day().month()
 
     var body: some View {
-        Text(date, format: .dateTime.weekday(.wide).day().month())
+        Text(date, format: Self.format)
             .font(Quiet.Fonts.meta.weight(.medium))
             .foregroundStyle(Quiet.muted)
             .padding(.top, 16)
