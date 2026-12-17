@@ -2132,9 +2132,9 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
     assert!(answer.starts_with("granted "), "{answer}");
 
     // Configured, its plugin not running: refused until it answers.
-    vendetta_agents::agents::terminal::configure_plugins(&std::collections::BTreeMap::from([(
+    vendetta_agents::agents::terminal::configure_plugins(&vendetta_plugins::Plugins::from([(
         "terminal-tmux".to_owned(),
-        (),
+        serde_json::from_value(json!({})).unwrap(),
     )]));
     let (_, answer) = ask("configured");
     assert!(
