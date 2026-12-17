@@ -245,6 +245,9 @@ def main():
         waiting.wait(lambda: remote().get('state') == 'running',
                      lambda: f'The declared agent is not running after A\'s restart: {remote()}', 60)
         assert remote().get('place') == 'b', remote()
+        # A lists its own tmux agents once its terminal plugin serves again: listings never
+        # wait for a terminal still starting.
+        waiting.wait(lambda: agents(a), 'A did not find its own agent again after its restart', 30)
         assert len(agents(b)) == on_b and len(agents(a)) == 1, (agents(a), agents(b))
         print('PASS the placement sticks across A\'s restart: nothing more starts')
 
