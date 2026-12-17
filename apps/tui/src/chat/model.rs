@@ -1173,6 +1173,27 @@ impl Model {
         }
     }
 
+    /// What Mark as Read on a chat would mark: it and, a manager's, its team
+    /// at any depth, wherever they run, those with anything unread.
+    pub(crate) fn markable(&self, topic: &str) -> Vec<String> {
+        let covers = vendetta_kit::chat_list::read_covers(&self.chat.state.list, &[topic], &[]);
+        let covers: Vec<&str> = covers.iter().map(String::as_str).collect();
+        self.chat.markable(Some(&covers))
+    }
+
+    /// Mark as Read from a chat's menu: what `markable` names, in one request.
+    pub(crate) fn mark_read_covering(&mut self, topic: &str) {
+        let mut reads = Vec::new();
+        for topic in self.markable(topic) {
+            if let Some(upto) = self.chat.mark_all_read(Some(&topic)) {
+                reads.push(json!({"topic": topic, "upto": upto.to_string()}));
+            }
+        }
+        if !reads.is_empty() && self.online() {
+            self.outbox.push(json!({"type": "read", "reads": reads}));
+        }
+    }
+
     /// Mark all as read: every chat, in one request.
     pub(crate) fn mark_all_read(&mut self) {
         let topics: Vec<String> = self.chat.state.topics.keys().cloned().collect();

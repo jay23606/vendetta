@@ -2445,3 +2445,34 @@ fn the_chat_menu_dims_what_the_kit_disables_and_runs_none_of_it() {
     assert!(view.dialog.is_none() && view.chat_menu.is_some());
     assert!(view.model.outbox.is_empty());
 }
+
+#[test]
+fn a_manager_with_only_a_members_unread_offers_mark_as_read_for_its_team() {
+    let mut view = view(&[teams()]);
+    open_row(&mut view, "t1");
+    assert_eq!(view.model.unread("t1"), 0);
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert!(
+        drawn(&mut view, 100, 40)
+            .iter()
+            .any(|r| r.contains(" Mark as Read "))
+    );
+    view.chat_menu = None;
+    view.model.outbox.clear();
+    pick(&mut view, "Mark as Read");
+    let read = view
+        .model
+        .outbox
+        .iter()
+        .find(|f| f["type"] == "read")
+        .unwrap();
+    assert_eq!(read["reads"][0]["topic"], "t2");
+    assert_eq!(view.model.unread("t2"), 0);
+    // Nothing unread left: the menu no longer offers it.
+    view.key(KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT));
+    assert!(
+        !drawn(&mut view, 100, 40)
+            .iter()
+            .any(|r| r.contains(" Mark as Read "))
+    );
+}

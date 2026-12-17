@@ -59,6 +59,7 @@ pub(crate) struct Menu {
 /// What the chat is beyond its topic, for its menu.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct About {
+    /// The chat, or a manager's team at any depth, has something unread.
     pub unread: bool,
     /// Its worker is out of reach.
     pub unreachable: bool,
@@ -176,7 +177,7 @@ impl ChatView {
             return;
         };
         let about = About {
-            unread: self.model.unread(&topic.id) > 0,
+            unread: !self.model.markable(&topic.id).is_empty(),
             unreachable: self.model.unreachable(&topic).is_some(),
             pinned: self.model.pinned(&topic.id),
             pending: self.model.pending_actions(&topic.id),
@@ -355,7 +356,11 @@ impl ChatView {
                     subject: ToastSubject::default(),
                 });
             }
-            Act::Read => self.mark_read(),
+            // The chat and, a manager's, its team at any depth, as the apps.
+            Act::Read => {
+                self.model.mark_read_covering(topic);
+                self.flush();
+            }
             Act::Find => self.start_find(),
             Act::Terminal => return self.terminal(),
             Act::Rename => {
