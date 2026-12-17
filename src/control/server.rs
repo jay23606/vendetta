@@ -1372,7 +1372,7 @@ fn serve_connection(
                 (method, params, None)
             };
             super::load::count(super::load::Count::Served(
-                super::load::name(&method),
+                super::load::served(&method),
                 caller,
             ));
             // A state-changing command under a request ID asked before is

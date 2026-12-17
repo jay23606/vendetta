@@ -69,9 +69,27 @@ pub(crate) fn method(name: &str) -> &'static str {
 /// The most distinct names [`name`] keeps; any past them counts as `other`.
 const NAMES: usize = 512;
 
+/// The longest name [`name`] keeps.
+const NAME_BYTES: usize = 64;
+
+/// Method `text` as the schema names it, or `other` for one no method has:
+/// whatever a caller sends counts under a name it cannot choose.
+pub(crate) fn served(text: &str) -> &'static str {
+    static METHODS: std::sync::OnceLock<std::collections::HashSet<&'static str>> =
+        std::sync::OnceLock::new();
+    METHODS
+        .get_or_init(|| vendetta_protocol::schema::methods().into_iter().collect())
+        .get(text)
+        .copied()
+        .unwrap_or("other")
+}
+
 /// `text` as a name kept for the process's life, so a count never allocates
-/// after its first: method names and callers' programs are few.
+/// after its first: callers' plugins and programs are few.
 pub(crate) fn name(text: &str) -> &'static str {
+    if text.len() > NAME_BYTES {
+        return "other";
+    }
     vendetta_instance::instance_local! {
         static KEPT: Mutex<std::collections::HashSet<&'static str>> =
             Mutex::new(std::collections::HashSet::new());
@@ -174,5 +192,15 @@ mod tests {
         );
         assert!(line.ends_with("served others 3 (0.05/s)"), "{line}");
         assert!(std::ptr::eq(name("m01"), name("m01")));
+    }
+
+    /// A caller names its method, not what the load log keeps: a name no
+    /// method has counts as `other`, however long.
+    #[test]
+    fn only_known_methods_are_named() {
+        assert_eq!(served("list_history"), "list_history");
+        assert_eq!(served("no_such_method"), "other");
+        assert_eq!(served(&"x".repeat(1 << 20)), "other");
+        assert_eq!(name(&"x".repeat(NAME_BYTES + 1)), "other");
     }
 }
