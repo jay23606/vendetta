@@ -213,7 +213,9 @@ struct ChatView: View {
                 if running || feed.progress != nil {
                     WorkingBar(
                         working: running, progress: feed.progress, width: chatWidth,
-                        queued: feed.queued && (running) ? topic : nil, turn: { feed.messages },
+                        queued: feed.queued && (running) ? topic : nil,
+                        turn: { [feed] in TurnMark(feed.messages) },
+                        turnStart: { [model] in model.state.turnStart(topic, seen: $0, started: $1) },
                         label: running ? "Working" : AgentState.starting.label,
                         background: running ? info?.background : nil,
                         started: running ? info?.turnStartedMs : nil
@@ -1608,6 +1610,36 @@ struct UpdateBar: View {
 /// long the turn has taken; while it has a Progress, its counts and the item
 /// in progress, opening to every item by phase. What is queued and the
 /// accessory sit on the right. The choice to open it is remembered.
+/// What the working bar watches of a chat's messages: its count, so older
+/// ones loading count, and its newest.
+struct TurnMark: Equatable {
+    var count: Int
+    var newest: String?
+
+    init(_ messages: [Message]) {
+        count = messages.count
+        newest = messages.last?.id
+    }
+}
+
+/// Works the turn's start out again as the chat's messages or the worker's
+/// start change: it alone reads the messages, so the bar never redraws for them.
+private struct TurnWatch: View {
+    let turn: () -> TurnMark
+    let started: Int64?
+    let changed: () -> Void
+
+    private struct Key: Equatable {
+        var mark: TurnMark
+        var started: Int64?
+    }
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onChange(of: Key(mark: turn(), started: started), initial: true) { changed() }
+    }
+}
+
 struct WorkingBar<Accessory: View>: View {
     /// The agent works, or its conversation resumes: the dot, the label, and the time.
     var working = true
@@ -1617,8 +1649,12 @@ struct WorkingBar<Accessory: View>: View {
     var width: CGFloat = 0
     /// The chat whose queue the line counts, when anything is queued.
     var queued: String? = nil
-    /// The chat's messages, read as the elapsed time is drawn: the owner's prompt starts the turn.
-    var turn: () -> [Message] = { [] }
+    /// What changes as the chat's messages do, read apart from the bar.
+    var turn: () -> TurnMark = { TurnMark([]) }
+    /// When the turn began, given when this device first saw it and the
+    /// worker's start: the kit's, worked out again only as `turn` or `started`
+    /// changes, never each second.
+    var turnStart: (Date, Int64?) -> Date = { seen, _ in seen }
     /// What the line says while working: "Starting…" while a conversation resumes.
     var label = "Working"
     /// Running only for background work its ended turn left: the line says so,
@@ -1632,6 +1668,8 @@ struct WorkingBar<Accessory: View>: View {
     @AppStorage("progressExpanded") private var expanded = false
     /// When this device first saw the turn running, the bar appearing with it.
     @State private var seen = Date()
+    /// When the turn began, as `turnStart` last said.
+    @State private var start: Date?
     @State private var queueOpen = false
     /// What the accessory, the queue count, and the lead (working, time, or
     /// the word) take of the bar: none depends on the item's text, so
@@ -1702,10 +1740,11 @@ struct WorkingBar<Accessory: View>: View {
                                 separator
                                 // How long the turn has taken, each second.
                                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                                    Text(Elapsed.text(context.date.timeIntervalSince(Elapsed.turnStart(turn(), seen: seen, started: started))))
+                                    Text(Elapsed.text(context.date.timeIntervalSince(start ?? seen)))
                                         .font(Quiet.Fonts.time).monospacedDigit().foregroundStyle(Quiet.muted)
                                         .fixedSize()
                                 }
+                                .background(TurnWatch(turn: turn, started: started) { start = turnStart(seen, started) })
                                 .accessibilityIdentifier("working-elapsed")
                             }
                             if progress != nil { separator }

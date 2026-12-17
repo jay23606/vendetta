@@ -2,7 +2,21 @@ import XCTest
 
 @testable import VendettaKit
 
+/// Replays fixtures/kit/turn.json through the kit: when a running turn began,
+/// over the chat's messages, and the call its working line shows.
 final class ElapsedTests: XCTestCase {
+    func fixture() throws -> JSON {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../../fixtures/kit/turn.json").standardized
+        return try JSON.parse(String(contentsOf: url, encoding: .utf8))
+    }
+
+    func tools(_ json: JSON) -> [ToolCall] {
+        (json.array ?? []).map { ToolCall(name: $0["name"].string ?? "", detail: $0["detail"].string, done: $0["done"].bool ?? false) }
+    }
+
+    func call(_ json: JSON) -> ToolCall? { json == .null ? nil : tools([json]).first }
+
     func testTheWorkingLineSaysHowLongTheTurnHasTaken() {
         XCTAssertEqual(Elapsed.text(0), "0s")
         XCTAssertEqual(Elapsed.text(12.9), "12s")
@@ -11,30 +25,35 @@ final class ElapsedTests: XCTestCase {
         XCTAssertEqual(Elapsed.text(-5), "0s")
     }
 
-    func testATurnStartsAtTheOwnersPromptElseWhenTheAppSawItRunning() throws {
-        func message(_ id: String, _ from: String, _ ts: Int64, format: String = "markdown") throws -> Message {
-            try XCTUnwrap(
-                Message(json: wire([
-                    "id": .string(id), "topic": "t", "from": .string(from), "ts": .number(Double(ts)), "text": "x",
-                    "format": .string(format),
-                ])))
+    func testATurnStartsAtTheWorkersStartElseTheOwnersPromptElseWhenSeen() throws {
+        for item in try fixture()["turnStart"].array ?? [] {
+            var state = ChatState()
+            _ = state.apply([
+                "type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": [:], "groups": [],
+                "topics": [[
+                    "id": "t", "title": "t", "state": "running", "master": false, "manager": false, "read": "0",
+                    "created_ms": 1, "muted": false, "kept": false, "ephemeral": false, "reload_pending": false,
+                ]],
+                "messages": item["messages"], "root_read": "0", "queues": [],
+            ])
+            let seen = Date(timeIntervalSince1970: (item["seen"].number ?? 0) / 1000)
+            let started = item["started"].number.map { Int64($0) }
+            let start = state.turnStart("t", seen: seen, started: started)
+            XCTAssertEqual((start.timeIntervalSince1970 * 1000).rounded(), item["start"].number ?? -1, item["case"].string ?? "")
         }
-        let seen = Date(timeIntervalSince1970: 100)
-        let prompt = try message("1", "owner", 40_000)
-        // The prompt began this turn: its time.
-        XCTAssertEqual(Elapsed.turnStart([prompt], seen: seen), prompt.date)
-        let progress = try message("2", "agent", 50_000, format: "progress")
-        XCTAssertEqual(Elapsed.turnStart([prompt, progress], seen: seen), prompt.date)
-        // A final reply after it: that prompt's turn ended; this one began when seen.
-        let reply = try message("3", "agent", 60_000)
-        XCTAssertEqual(Elapsed.turnStart([prompt, reply], seen: seen), seen)
-        XCTAssertEqual(Elapsed.turnStart([], seen: seen), seen)
-        // Never later than first seen running.
-        XCTAssertEqual(Elapsed.turnStart([try message("4", "owner", 200_000)], seen: seen), seen)
-        // The worker says when the turn began: that, whatever the messages, so a turn
-        // a manager or background work started counts from its start on every open.
-        let started = Date(timeIntervalSince1970: 70)
-        XCTAssertEqual(Elapsed.turnStart([prompt, reply], seen: seen, started: 70_000), started)
-        XCTAssertEqual(Elapsed.turnStart([], seen: seen, started: 70_000), started)
+    }
+
+    func testTheWorkingLineShowsTheNewestCallInFlightWhileRunning() throws {
+        let fixture = try fixture()
+        for item in fixture["topicTool"].array ?? [] {
+            let state = AgentState(rawValue: item["state"].string ?? "") ?? .unknown
+            let topic = Topic(id: "t", title: "t", state: state, tools: tools(item["tools"]))
+            let want = item["tool"] == .null ? nil : CurrentTool(call: call(item["tool"]["call"])!, others: Int(item["tool"]["others"].number ?? 0))
+            XCTAssertEqual(topic.currentTool, want, item["case"].string ?? "")
+        }
+        for item in fixture["subagentTool"].array ?? [] {
+            let subagent = Subagent(id: "s", description: "d", tools: tools(item["tools"]))
+            XCTAssertEqual(subagent.currentTool, call(item["tool"]), item["case"].string ?? "")
+        }
     }
 }

@@ -126,6 +126,24 @@ public struct ToolCall: Equatable, Hashable, Sendable {
     }
 }
 
+/// What a working line shows of a chat's calls: one, and how many others are in flight.
+public struct CurrentTool: Equatable, Sendable {
+    public var call: ToolCall
+    public var others: Int
+
+    public init(call: ToolCall, others: Int) {
+        self.call = call
+        self.others = others
+    }
+}
+
+extension ToolCall {
+    /// As the kit takes it.
+    var kit: KitTool { KitTool(name: name, detail: detail, done: done) }
+
+    init(kit: KitTool) { self.init(name: kit.name, detail: kit.detail, done: kit.done) }
+}
+
 /// A subagent working for a chat's agent, as its harness lists it: live
 /// state, never saved.
 public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
@@ -145,7 +163,10 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
     /// What its harness says it is doing, when that differs from its task.
     public var activity: String?
     /// Its calls in flight, oldest first, or with none open its newest, done.
-    public var tools: [ToolCall]
+    public var tools: [ToolCall] { didSet { currentTool = Self.current(tools) } }
+    /// What it is doing, as the kit decides it as its calls change: its
+    /// newest call in flight, else its newest, done.
+    public private(set) var currentTool: ToolCall?
 
     public init(
         id: String, description: String, status: Status = .running, kind: String? = nil, name: String? = nil,
@@ -160,6 +181,11 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
         self.startedMs = startedMs
         self.activity = activity
         self.tools = tools
+        currentTool = Self.current(tools)
+    }
+
+    private static func current(_ tools: [ToolCall]) -> ToolCall? {
+        subagentTool(tools: tools.map(\.kit)).map(ToolCall.init(kit:))
     }
 
     public init(wire: WireSubagent) {
@@ -173,11 +199,6 @@ public struct Subagent: Equatable, Hashable, Sendable, Identifiable {
             id: wire.id, description: wire.description, status: status, kind: wire.kind, name: wire.name,
             model: wire.model, startedMs: wire.started_ms, activity: wire.activity,
             tools: (wire.tools ?? []).map(ToolCall.init(wire:)))
-    }
-
-    /// Its newest call in flight, else its newest, done.
-    public var currentTool: ToolCall? {
-        tools.last { !$0.done } ?? tools.last
     }
 
     /// When it started, if its harness said.
@@ -212,7 +233,7 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     /// The agent's name, without status symbols, icons, or the project.
     public var title: String
-    public var state: AgentState
+    public var state: AgentState { didSet { currentTool = Self.current(state, tools) } }
     public var group: String?
     public var master: Bool
     /// The agent manages a team: the chats whose `managers` name it.
@@ -226,7 +247,11 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
     /// The tool calls the running agent has started and not yet finished,
     /// oldest first, or with none open the turn's newest, done: live state,
     /// never saved.
-    public var tools: [ToolCall] = []
+    public var tools: [ToolCall] = [] { didSet { currentTool = Self.current(state, tools) } }
+    /// What the working line shows while the agent runs, as the kit decides
+    /// it as `state` and `tools` change: the newest call in flight and how
+    /// many others are; with none open the turn's newest, done, alone.
+    public private(set) var currentTool: CurrentTool?
     /// The agent's subagents its harness lists as working, oldest started
     /// first, whatever the chat's state: live state, never saved.
     public var subagents: [Subagent] = []
@@ -348,6 +373,12 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
         self.conversation = conversation
         self.fleetKey = fleetKey
         self.provider = provider
+        currentTool = Self.current(state, tools)
+    }
+
+    private static func current(_ state: AgentState, _ tools: [ToolCall]) -> CurrentTool? {
+        topicTool(state: state.rawValue, tools: tools.map(\.kit))
+            .map { CurrentTool(call: ToolCall(kit: $0.call), others: Int($0.others)) }
     }
 
     public init(wire: WireTopic) {
@@ -387,14 +418,6 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
             declared: try? values.decodeIfPresent(WireDeclared.self, forKey: .declared),
             shared: try? values.decodeIfPresent(WireSharedFrom.self, forKey: .shared),
             shares: (try? values.decodeIfPresent([WireShareTo].self, forKey: .shares)) ?? [])
-    }
-
-    /// The newest call in flight while the agent runs, and how many others are;
-    /// with none open, the turn's newest, done, alone.
-    public var currentTool: (call: ToolCall, others: Int)? {
-        let open = tools.filter { !$0.done }
-        guard state == .running, let call = open.last ?? tools.last else { return nil }
-        return (call, max(0, open.count - 1))
     }
 
     /// The pin of the page a blob holds: the same blob, or a later version of

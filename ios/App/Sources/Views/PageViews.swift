@@ -286,7 +286,7 @@ struct PageSendPanel: View {
     }
 
     @ViewBuilder
-    private func answer(_ reply: PageReply, sent: Message?, running: Bool, tool: (call: ToolCall, others: Int)?) -> some View {
+    private func answer(_ reply: PageReply, sent: Message?, running: Bool, tool: CurrentTool?) -> some View {
         switch reply {
         case .reply(let message) where message.answered != nil:
             if let answered = message.answered {

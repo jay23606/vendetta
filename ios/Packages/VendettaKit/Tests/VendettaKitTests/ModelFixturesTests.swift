@@ -32,11 +32,9 @@ final class ModelFixturesTests: XCTestCase {
         let fixture = try JSON.parse(String(contentsOf: url, encoding: .utf8))
         let corpus = (fixture["messages"].array ?? []).map { $0["wire"] }
         var cases: [JSON] = []
-        var messages: [Message] = []
         let now = Date(timeIntervalSince1970: 1_700_000_030)
         for w in corpus {
             guard let m = Message(json: w) else { cases.append(["wire": w, "message": .null]); continue }
-            messages.append(m)
             cases.append([
                 "wire": w, "message": view(m), "preview": .string(preview(w) ?? ""),
                 "latestLine": .string(m.latestLine), "isBlank": .bool(m.isBlank),
@@ -46,18 +44,7 @@ final class ModelFixturesTests: XCTestCase {
                 "blobs": .array(m.blobs.map { bl in ["id": .string(bl.id), "aspect": bl.aspectRatio.map { .number($0) } ?? .null, "audioFile": .bool(bl.isAudioFile), "markable": .bool(bl.isMarkable), "gone": .bool(bl.isGone), "page": s(bl.pageName), "tracks": .array(bl.tracks.map { .string($0.id) })] }),
             ])
         }
-        // List rules over runs of the corpus.
-        var lists: [JSON] = []
-        for start in stride(from: 0, to: messages.count, by: 7) {
-            for len in [3, 9, 20] {
-                let run = Array(messages[start..<min(messages.count, start + len)])
-                lists.append([
-                    "ids": .array(run.map { .string($0.id) }),
-                    "turnStart": n64(Int64(Elapsed.turnStart(run, seen: Date(timeIntervalSince1970: 1_700_000_500)).timeIntervalSince1970 * 1000)),
-                    "turnStartEarly": n64(Int64(Elapsed.turnStart(run, seen: Date(timeIntervalSince1970: 1_600_000_000)).timeIntervalSince1970 * 1000)),
-                ])
-            }
-        }
+        // Turn starts over runs of the corpus are the engine's: the Rust kit's replay checks them.
         let topics = (fixture["topics"].array ?? []).map { $0["wire"] }
         var topicCases: [JSON] = []
         for w in topics {
@@ -78,10 +65,10 @@ final class ModelFixturesTests: XCTestCase {
         for ms in [1_700_000_000_000, 1_700_000_010_000, 1_700_000_010_499, 1_700_000_010_500, 1_700_000_020_000] as [Int64] {
             remaining.append(["nowMs": n64(ms), "remaining": n(timer.remaining(at: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))), "elapsed": .number(timer.elapsed(at: Date(timeIntervalSince1970: TimeInterval(ms) / 1000), since: Date(timeIntervalSince1970: 1_700_000_000)))])
         }
-        let out: JSON = ["messages": .array(cases), "lists": .array(lists), "topics": .array(topicCases), "clocks": .array(clocks), "timer": .array(remaining), "alerts": .array(AlertSound.allCases.map { ["sound": .string($0.rawValue), "label": .string($0.label), "file": .string($0.file)] })]
+        let out: JSON = ["messages": .array(cases), "topics": .array(topicCases), "clocks": .array(clocks), "timer": .array(remaining), "alerts": .array(AlertSound.allCases.map { ["sound": .string($0.rawValue), "label": .string($0.label), "file": .string($0.file)] })]
         // What the engine reports of each message, the Rust kit's own replay checks.
         let engine: Set<String> = ["rowPreview", "onlyThought", "status", "resendText", "offersSendAgain", "mayBeSpoken", "spokenText", "isOwn", "displayed", "imagesOnly", "inBetween"]
-        for key in ["messages", "lists", "topics", "clocks", "alerts"] {
+        for key in ["messages", "topics", "clocks", "alerts"] {
             let got = out[key].array ?? []
             let want = (fixture[key].array ?? []).map { item -> JSON in
                 guard key == "messages", case .object(let fields) = item else { return item }
