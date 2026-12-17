@@ -19,7 +19,7 @@ import { useHint } from "./shortcuts";
 import { QuickVoiceNote } from "./Composer";
 import { MessageRow } from "./MessageRow";
 import { TeamChoicesDialog } from "./TeamChoices";
-import { type SwipeAction } from "./touch";
+import { type SwipeAction, type SwipeSet } from "./touch";
 import { UsageDialog } from "./Usage";
 import { allows } from "../kit/sharing";
 
@@ -355,8 +355,15 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ...(stopping ? (["stop"] as const) : []),
     ...(deleting ? (["delete"] as const) : []),
   ];
-  const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unread: unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] })), unreachable: away, pinned, under, pending };
-  const sections = chatMenu(topic, context, leaving && leavingName ? { [leaving]: leavingName } : {});
+  const context = { window: !!open, interrupt, voice: voiceOn, voiceMode: voiceOn, unreachable: away, pinned, under, pending };
+  // Built only when they open: the menu on a click, a right-click or a held press; the swipes when a swipe starts.
+  const items = (): MenuItem[] => {
+    const unread = unreadCount > 0 || (topic.manager && store.hasUnread({ chats: [topic.id] }));
+    const sections = chatMenu(topic, { ...context, unread }, leaving && leavingName ? { [leaving]: leavingName } : {});
+    const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
+    // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
+    return away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
+  };
   // A finger's swipe on its row, as the iOS chat list, as the kit lists them: Read to the right; Delete, Stop, Pin, and Voice Note to the left.
   const swipe = ({ action, title: label, destructive }: ChatMenuItem): SwipeAction => {
     const icon = swipeIcons[action];
@@ -375,11 +382,10 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     }
   };
   // Read on a swipe marks only this chat read: its own unread decides it, not its team's.
-  const [leadingSwipes, trailingSwipes] = chatMenu(topic, { ...context, unread: unreadCount > 0, voice: voiceOn && !!allows(topic.shared, "send") }, {}, "swipes");
-  const swipes = { leading: leadingSwipes.map(swipe), trailing: trailingSwipes.map(swipe) };
-  const actions = sections.flatMap((section, i) => [...(i ? [separator] : []), ...section.map(item)]);
-  // Read-only, its worker out of reach: the kit's menu alone, nothing a plugin or a team adds.
-  const items = away ? actions : withPluginItems(withManagerItems(actions, leads), pluginItems);
+  const swipes = (): SwipeSet => {
+    const [leading, trailing] = chatMenu(topic, { ...context, unread: unreadCount > 0, voice: voiceOn && !!allows(topic.shared, "send") }, {}, "swipes");
+    return { leading: leading.map(swipe), trailing: trailing.map(swipe) };
+  };
   return {
     swipes,
     items,
@@ -409,7 +415,7 @@ export function useChatActions(topic: Topic, title: string, onConfirm: (c: Confi
     ),
     layers: (
       <>
-        {menu.at && <Menu items={items} at={menu.at} onClose={menu.close} side={<ChatPreview topic={topic.id} />} />}
+        {menu.at && <Menu items={items()} at={menu.at} onClose={menu.close} side={<ChatPreview topic={topic.id} />} />}
         {recording && <QuickVoiceNote topic={topic.id} title={title} onClose={closeRecording} />}
         {picture && <ChatPictureDialog topic={topic.id} onClose={closePicture} />}
         {usage && <UsageDialog topic={topic.id} onClose={closeUsage} />}
