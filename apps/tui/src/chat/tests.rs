@@ -2255,3 +2255,87 @@ fn the_list_shows_the_servers_order_as_given() {
     let topics: Vec<&str> = view.rows.iter().filter_map(list::Row::topic).collect();
     assert_eq!(topics, ["t2", "t1"]);
 }
+
+fn team_topic(id: &str, title: &str, state: &str, group: Option<&str>, extra: Value) -> Value {
+    let mut t = json!({"created_ms": 1700000000000i64, "ephemeral": false, "id": id, "kept": false,
+        "manager": false, "master": id == "t0", "muted": false, "read": "0", "reload_pending": false,
+        "state": state, "title": title});
+    if let Some(group) = group {
+        t["group"] = json!(group);
+    }
+    for (k, v) in extra.as_object().unwrap() {
+        t[k] = v.clone();
+    }
+    t
+}
+
+/// A running manager, Lead, in vendetta, with one member, Member, whose
+/// own row is in website, and unread there; Failing, a declared agent whose
+/// start failed; and Loose, in no project.
+fn teams() -> Value {
+    let mut s = fixture("sync.json")[0].clone();
+    s["groups"] = json!([{"id": "g1", "name": "vendetta"}, {"id": "g2", "name": "website"}]);
+    s["topics"] = json!([
+        team_topic("t0", "Master", "idle", None, json!({})),
+        team_topic(
+            "t1",
+            "Lead",
+            "running",
+            Some("g1"),
+            json!({"manager": true})
+        ),
+        team_topic(
+            "t2",
+            "Member",
+            "idle",
+            Some("g2"),
+            json!({"managers": ["t1"]})
+        ),
+        team_topic("t3", "Loose", "idle", None, json!({})),
+        team_topic(
+            "t4",
+            "Failing",
+            "exited",
+            Some("g1"),
+            json!({"declared": {"folder": "/p", "id": "failing", "paused": false, "idle_stopped": false, "failed": "crash_loop"}})
+        ),
+    ]);
+    let row = |t: &str, depth: u32| json!({"band": "live", "depth": depth, "topic": t});
+    s["list"] = json!({"master": "t0", "sections": [
+        {"id": "g1", "title": "vendetta", "rows": [row("t1", 0), row("t2", 1), row("t4", 0)]},
+        {"id": "g2", "title": "website", "rows": [row("t2", 0)]},
+        {"id": "Other", "title": "Other", "rows": [row("t3", 0)]},
+    ]});
+    s["messages"] = json!([
+        {"format": "markdown", "from": "agent", "id": "150", "kind": "text", "text": "Member's news", "topic": "t2", "ts": 1700000000150i64},
+    ]);
+    s
+}
+
+/// Opens a listed chat by its row's key.
+fn open_row(view: &mut ChatView, topic: &str) {
+    let at = view
+        .rows
+        .iter()
+        .filter_map(list::Row::topic)
+        .position(|t| t == topic)
+        .unwrap();
+    typed(view, &list::row_key(at).unwrap());
+    assert_eq!(view.model.open.as_deref(), Some(topic));
+}
+
+#[test]
+fn a_member_lists_once_under_its_manager_and_chats_with_no_project_are_other() {
+    let mut view = view(&[teams()]);
+    let shown = drawn(&mut view, 100, 24);
+    let members: Vec<&String> = shown.iter().filter(|r| r.contains("Member ")).collect();
+    assert_eq!(members.len(), 1, "{shown:#?}");
+    assert!(members[0].starts_with(" 3   ○ Member"), "{shown:#?}");
+    // website's only row went under Lead: its project stays listed, empty.
+    assert!(shown.iter().any(|r| r.starts_with("website ")));
+    // Searching "other" finds the chat in no project.
+    press(&mut view, KeyCode::Char('/'));
+    typed(&mut view, "other");
+    let found = drawn(&mut view, 100, 24);
+    assert!(found.iter().any(|r| r.contains("○ Loose")), "{found:#?}");
+}

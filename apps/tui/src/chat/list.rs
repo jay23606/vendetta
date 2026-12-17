@@ -8,7 +8,7 @@ use ratatui::{
     widgets::{List, ListItem, ListState},
 };
 use vendetta_app_wire::ListBand;
-use vendetta_kit::chat_list::{self, SearchChat};
+use vendetta_kit::list_view::{self, ViewChat, ViewOptions};
 use vendetta_kit::models::{AgentState, Topic};
 use vendetta_ui_common::icons::{Icon, IconSet};
 
@@ -91,20 +91,44 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
                 .group
                 .as_ref()
                 .and_then(|id| state.groups.get(id))
-                .map_or("", |g| g.name.as_str());
+                .map_or("Other", |g| g.name.as_str());
             (t, place, group)
         })
         .collect();
-    let chats: Vec<SearchChat> = read
+    let chats: Vec<ViewChat> = read
         .iter()
-        .map(|(t, place, group)| SearchChat {
+        .map(|(t, place, group)| ViewChat {
             topic: &t.id,
             title: &t.title,
             place,
             project: group,
+            group: t.group.as_deref(),
+            exited: t.state == AgentState::Exited,
+            starting: t.start.is_some(),
+            muted: t.muted,
+            unread: model.unread(&t.id),
         })
         .collect();
-    let list = chat_list::search(&state.list, &chats, &filter.query, project.is_none());
+    // A project's page lists its own sections, by title.
+    let entered: Option<Vec<&str>> = project.map(|project| {
+        state
+            .list
+            .sections
+            .iter()
+            .filter(|s| s.title == project)
+            .map(|s| s.id.as_str())
+            .collect()
+    });
+    let searching = !filter.query.trim_matches([' ', '\t']).is_empty();
+    // Every chat, exited too, each once under its manager, as the apps list them.
+    let options = ViewOptions {
+        query: &filter.query,
+        exited: true,
+        sections: entered.as_deref(),
+        once: true,
+        drop_empty: searching,
+    };
+    let list = list_view::view(&state.list, &chats, &options);
     let mut rows = Vec::new();
     if let Some(master) = list
         .master
@@ -122,9 +146,6 @@ pub(crate) fn rows(model: &Model, filter: &Filter) -> Vec<Row> {
     for section in list.sections {
         // The title as given; a shared one's sharer is a mark beside it.
         let title = section.title;
-        if project.is_some_and(|project| project != title) {
-            continue;
-        }
         rows.push(Row::Section {
             id: section.id,
             title,
