@@ -1178,6 +1178,30 @@ impl TestHarness {
             .wait_until("startup ready", |w| w.services_registered);
     }
 
+    /// Waits until the loop's saved state satisfies `pred`: what the loop made of what it
+    /// read, where the fake worker's counts tell only that it asked.
+    fn wait_saved<F>(&self, label: &str, pred: F)
+    where
+        F: Fn(&Value) -> bool,
+    {
+        let deadline = Instant::now() + TEST_TIMEOUT;
+        loop {
+            let saved = std::fs::read(self.state_dir.join("state.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or(Value::Null);
+            if pred(&saved) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for the loop's saved state: {label}: {saved}"
+            );
+            // sleep-ok: the loop's saved state is a file it writes, with no event to wait on
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn stop_loop(&mut self) {
         if let Some(stop) = self.stop.take() {
             stop.store(true, Ordering::Release);
@@ -2094,33 +2118,28 @@ fn e2e_late_transcript_within_grace_and_owner_or_other_agent_turn_isolation() {
     harness
         .worker
         .wait_until("turn 2 submitted", |w| w.prompts.len() == 2);
-    let p_run1 = harness.worker.shared.0.lock().agents_list_polls;
     harness
         .worker
         .set_agent_state("ag-1", State::Running, false);
     harness.bot.wait_until("turn 2 reaction", |b| {
         b.reactions.iter().any(|r| r["message_id"] == 51)
     });
-    harness
-        .worker
-        .wait_until("seen_busy observed", |w| w.agents_list_polls > p_run1);
+    harness.wait_saved("turn 2 seen running", |s| {
+        s["active_turns"]["conv-1"]["seen_busy"] == true
+    });
 
-    let p_idle = harness.worker.shared.0.lock().agents_list_polls;
     harness.worker.set_agent_state("ag-1", State::Input, false);
-    harness
-        .worker
-        .wait_until("idle_since grace started", |w| w.agents_list_polls > p_idle);
+    harness.wait_saved("turn 2's idle grace started", |s| {
+        s["active_turns"]["conv-1"]["idle_since_ms"].is_u64()
+    });
 
-    let polls_before = harness.worker.shared.0.lock().agents_list_polls;
     // Start owner's private turn quickly before grace expires -> retires group turn.
     harness
         .worker
         .set_agent_state("ag-1", State::Running, false);
-    harness
-        .worker
-        .wait_until("list_agents observed Running state", |w| {
-            w.agents_list_polls > polls_before
-        });
+    harness.wait_saved("turn 2 retired by the private turn", |s| {
+        !s.is_null() && s["active_turns"]["conv-1"].is_null()
+    });
     // Also wait out grace by sending a /status probe and verifying owner's reply isn't delivered.
     harness
         .worker

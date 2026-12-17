@@ -3053,6 +3053,9 @@ impl Control {
             let mut deleted: vendetta_protocol::rpc::teams::AgentDeleted = serde_json::from_value(
                 crate::worker::fleet::agent_call(key, "delete_agent", json!({"agent": key}))?,
             )?;
+            if deleted.deleted {
+                crate::worker::fleet::deleted_elsewhere();
+            }
             // Its conversation as this worker names it.
             if let Some((worker, _)) = vendetta_protocol::worker_identity(key)
                 && vendetta_protocol::worker_identity(&deleted.agent).is_none()

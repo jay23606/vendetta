@@ -88,7 +88,7 @@ for (const size of [
       expect(omp).toHaveTextContent("Monthly");
       expect(omp).toHaveTextContent("19%");
 
-      expect(usageEl()).toHaveTextContent("As of 10:00");
+      expect(usageEl()).toHaveTextContent("As of 08:00");
       expect(usageEl()).not.toHaveTextContent("Shared logins");
       expect(usageEl()).not.toHaveTextContent("Top consumers");
       expect(usageEl()).not.toHaveTextContent("tokens today");

@@ -34,7 +34,7 @@ test("desktop Usage lays out one card per login in a grid, refreshes, and captur
   await openUsage(page, true);
 
   const main = usage(page);
-  await expect(main).toContainText("As of 10:00");
+  await expect(main).toContainText("As of 08:00");
   await expect(main.locator(".ui-grid > .ui-section.is-card")).toHaveCount(5);
   await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toContainText("Claude Code, omp");
   await expect(main.getByRole("region", { name: "Claude · Owner · Max 20x" })).toContainText("Weekly · Opus");

@@ -60,13 +60,16 @@ final class VendettaUITests: XCTestCase {
     }
 
     /// Scrolls a list (the home list unless named) until `found` holds: a list draws only the
-    /// rows near the screen.
+    /// rows near the screen. Each step drags it up by two fifths of its height and holds, so it
+    /// stops there (on the hosted simulator, slow swipes left the home list short of its end).
     @discardableResult
     func scroll(_ app: XCUIApplication, in list: XCUIElement? = nil, until found: () -> Bool) -> Bool {
         let list = list ?? app.collectionViews.firstMatch
         for _ in 0..<15 {
             if found() { return true }
-            list.swipeUp(velocity: .slow)
+            let from = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            let to = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            from.press(forDuration: 0.01, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.1)
         }
         return found()
     }
@@ -403,9 +406,11 @@ final class VendettaUITests: XCTestCase {
 
         // A project's screen: its new agent, tasks, and schedules, the same way.
         // The header opens its project, a screen or more down the list.
-        let coach = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-peak-coach'")).firstMatch
-        XCTAssertTrue(scroll(app) { onScreen(app, coach) && coach.isHittable })
-        coach.tap()
+        // Its name, clear of the menu button, tapped where it shows: on the hosted simulator the
+        // header's button reads unhittable even mid-screen.
+        let coach = app.staticTexts["project-peak-coach"]
+        XCTAssertTrue(scroll(app) { onScreen(app, coach) && coach.frame.maxY < menu.frame.minY })
+        coach.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let projectMenu = app.buttons["project-menu"]
         XCTAssertTrue(projectMenu.waitForExistence(timeout: 5))
         projectMenu.tap()

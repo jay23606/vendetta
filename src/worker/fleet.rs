@@ -1120,6 +1120,13 @@ pub fn agent_call(key: &str, method: &str, params: Value) -> Result<Value> {
     )
 }
 
+/// Another worker deleted one of its agents at this worker's call: the
+/// fleet's kept listings name it still, and that worker's event saying so
+/// may come after the answer, so they are asked again.
+pub fn deleted_elsewhere() {
+    forget_kept(None);
+}
+
 /// Conversations of this worker's deleted here: the worker the coordinator's
 /// app is relayed to deletes that app's chats of them (`fleet_chats_deleted`),
 /// on a thread of its own, so no deletion waits on the link. Another worker's

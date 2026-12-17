@@ -1,7 +1,7 @@
 //! Formatting helpers for the Usage page: percentages, durations,
 //! provider/plan names, and local timestamps.
 
-use chrono::{Local, TimeZone};
+use chrono::TimeZone;
 
 /// Percent used, rounded to a whole percent (`0%`–`100%`).
 pub fn percent(used: f64) -> String {
@@ -75,11 +75,16 @@ pub fn resets_in(at_ms: i64, now_ms: i64) -> String {
     }
 }
 
-/// Clock string (`14:32` today, `14 Dec 14:32` on another day).
+/// Clock string (`14:32` today, `14 Dec 14:32` on another day), in local time; in UTC under test,
+/// so the page fixtures read the same in any time zone.
 pub fn clock(ms: i64, now_ms: i64) -> String {
+    #[cfg(not(test))]
+    let zone = chrono::Local;
+    #[cfg(test)]
+    let zone = chrono::Utc;
     let (Some(at), Some(now)) = (
-        Local.timestamp_millis_opt(ms).single(),
-        Local.timestamp_millis_opt(now_ms).single(),
+        zone.timestamp_millis_opt(ms).single(),
+        zone.timestamp_millis_opt(now_ms).single(),
     ) else {
         return String::new();
     };
