@@ -66,6 +66,21 @@ public enum Spans {
         return work.since_ms > 0 ? head + " · " + fill(shapes.background, ms(now) - work.since_ms) : head
     }
 
+    /// A chat's Stop control at `now`, from when its Stop was sent (`stop::stop_control`).
+    public static func stop(_ stoppingMs: Int64?, now: Date = Date()) -> KitStopControl {
+        let stop = shapes.stop
+        guard let stoppingMs else { return stop.stop }
+        let elapsed = max(ms(now) - stoppingMs, 0)
+        if elapsed >= stop.forceAfterMs { return stop.force }
+        let seconds = elapsed / 1000
+        var stopping = stop.stopping
+        stopping.label = stopping.label
+            .replacingOccurrences(of: "{m}", with: String(seconds / 60))
+            .replacingOccurrences(of: "{ss}", with: String(format: "%02d", Int(seconds % 60)))
+        stopping.redrawInMs = 1000 - elapsed % 1000
+        return stopping
+    }
+
     /// Asks the kit for its shapes ahead of the first draw.
     public static func warm() { _ = shapes }
 }

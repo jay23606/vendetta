@@ -1064,7 +1064,7 @@ final class AppModel {
     @ObservationIgnored private var stopTicks: [String: (since: Int64, task: Task<Void, Never>)] = [:]
 
     /// While a chat's agent is stopping, its row's Stop counts ("Stopping 0:07",
-    /// then Force stop): worked out off the main thread each time its label
+    /// then Force stop): filled from the kit's shapes each time its label
     /// changes, so no row asks the kit as it draws.
     private func tickStop(_ id: String, since stoppingMs: Int64?) {
         guard stopTicks[id]?.since != stoppingMs else { return }
@@ -1072,7 +1072,7 @@ final class AppModel {
         guard let stoppingMs else { return }
         let task = Task.detached(priority: .utility) { [weak self] in
             while !Task.isCancelled {
-                let control = stopControl(stoppingMs: stoppingMs, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                let control = Spans.stop(stoppingMs)
                 let shown = StopShown(control)
                 await self?.showStop(shown, for: id)
                 guard let wait = control.redrawInMs else { return }

@@ -290,7 +290,8 @@ public struct StopWording: Equatable, Sendable {
 
 /// A chat's Stop control at `now`, as the kit words it: Stop, then
 /// "Stopping 0:07" with no action while its agent runs on after the Stop,
-/// then Force stop. Phase `stop` is worded by `StopWording`.
+/// then Force stop. Phase `stop` is worded by `StopWording`. Filled from the
+/// kit's shapes (`Spans.stop`), asking it nothing as the clock ticks.
 public func stopControl(_ topic: Topic?, now: Date = Date()) -> KitStopControl {
-    stopControl(stoppingMs: topic?.stoppingMs, nowMs: Int64(now.timeIntervalSince1970 * 1000))
+    Spans.stop(topic?.stoppingMs, now: now)
 }

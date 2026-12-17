@@ -129,6 +129,23 @@ final class KeepTests: XCTestCase {
         XCTAssertEqual(stopControl(nil, now: now).action, "stop")
     }
 
+    /// Stop's control fills from the kit's shapes as the kit words it, asking it nothing per tick.
+    func testStopsTicksFillAsTheKitWordsThemAndAskItNothing() {
+        Spans.warm()
+        let since = nowMs - 70_000
+        for offset in stride(from: Int64(-1_000), through: 125_000, by: 450) {
+            // A tenth of a millisecond on: the clock's milliseconds round down.
+            let at = Date(timeIntervalSince1970: (TimeInterval(since + offset) + 0.1) / 1000)
+            let kit = stopControl(stoppingMs: since, nowMs: since + offset)
+            XCTAssertEqual(Spans.stop(since, now: at), kit, "\(offset)")
+        }
+        KitCalls.counting = true
+        defer { KitCalls.counting = false }
+        let before = KitCalls.count
+        for tick in 0..<240 { _ = Spans.stop(since, now: Date(timeIntervalSince1970: TimeInterval(since + Int64(tick) * 500) / 1000)) }
+        XCTAssertEqual(KitCalls.count - before, 0)
+    }
+
     /// An agent on an older build: its chat carries both builds, worded with Restart beside it.
     func testAnOlderBuildIsCarriedAndWordedForRestart() throws {
         let build: JSON = ["running": "2.1.330", "installed": "2.1.331"]

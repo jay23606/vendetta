@@ -1684,7 +1684,7 @@ struct StopTicker: ViewModifier {
         content.task(id: stoppingMs) {
             while !Task.isCancelled {
                 now = Date()
-                guard let wait = stopControl(stoppingMs: stoppingMs, nowMs: Int64(now.timeIntervalSince1970 * 1000)).redrawInMs
+                guard let wait = Spans.stop(stoppingMs, now: now).redrawInMs
                 else { return }
                 try? await Task.sleep(for: .milliseconds(max(wait, 20)))
             }
