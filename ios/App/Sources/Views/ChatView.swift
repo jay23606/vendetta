@@ -1102,6 +1102,19 @@ struct ChatTitle: View {
     /// The chat's avatar as its row draws it (state ring, harness chip, dimmed while muted),
     /// its name, and its host; below, its state, and a manager's team by state.
     @ViewBuilder
+    /// The change on its way to the chat, worded as its row's mark where the kit words it.
+    private func busy(_ topic: String) -> String? {
+        let words = RowLook.words
+        if model.stopping.contains(topic) || info?.stoppingMs != nil { return words.stopping }
+        if model.forceStopping.contains(topic) { return "Force stopping" }
+        if model.restarting.contains(topic) { return words.restarting }
+        if model.interrupting.contains(topic) { return "Interrupting" }
+        if model.renaming.contains(topic) { return words.renaming }
+        if model.muting.contains(topic) { return words.muting(muted: info?.muted == true) }
+        if model.keeping.contains(topic) { return words.keeping(kept: info?.kept == true) }
+        return nil
+    }
+
     private func chatTitle(_ title: String) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -1118,14 +1131,7 @@ struct ChatTitle: View {
                     // Beside the name only at accessibility sizes, which have no line below.
                     if typeSize.isAccessibilitySize { SharedMark(shared: info.shared) }
                 }
-                if let topic, let busy = model.stopping.contains(topic) || info?.stoppingMs != nil ? "Stopping"
-                    : model.forceStopping.contains(topic) ? "Force stopping"
-                    : model.restarting.contains(topic) ? "Restarting"
-                    : model.interrupting.contains(topic) ? "Interrupting"
-                    : model.renaming.contains(topic) ? "Renaming"
-                    : model.muting.contains(topic) ? (info?.muted == true ? "Unmuting" : "Muting")
-                    : model.keeping.contains(topic) ? RowLook.words.keeping(kept: info?.kept == true) : nil
-                {
+                if let topic, let busy = busy(topic) {
                     Spinner(color: .secondary, lineWidth: 1.5).frame(width: 11, height: 11)
                         .accessibilityLabel(busy)
                 }

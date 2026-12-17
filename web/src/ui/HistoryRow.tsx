@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import { sandboxDown, stateLabel, topicPlace, unreachableWorker } from "../kit/models";
 import { type HistoryEntry, historyMatches, historySections, shownEntry } from "../kit/support";
 import { memberTags } from "../kit/teams";
+import { busyWords } from "../kit/rowLook";
 import { store, useApp } from "../model/store";
 import { type Confirmation, Empty, Menu, type MenuItem, DeletesIn, EphemeralMark, KeptMark, RowHost, SandboxMark, TeamTags, SkeletonRows, Spinner, StateDot, cx, separator, useMenu, ChatMark, age, ProjectBar } from "./common";
 import { useSwipeActions } from "./touch";
@@ -113,7 +114,7 @@ export function HistoryRow({ entry, onResume, onConfirm, query }: { entry: Histo
       </button>
       {deleting ? (
         <span className="row__delete">
-          <Spinner size={15} label={`Deleting ${entry.title}`} />
+          <Spinner size={15} label={`${busyWords().deleting} ${entry.title}`} />
         </span>
       ) : (
         entry.exited && (

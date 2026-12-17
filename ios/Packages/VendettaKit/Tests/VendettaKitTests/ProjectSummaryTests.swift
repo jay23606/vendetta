@@ -105,9 +105,14 @@ final class ProjectSummaryTests: XCTestCase {
         }
     }
 
-    /// A history entry's marks are worded as a chat row's, by the kit.
+    /// A history entry's and a chat header's marks are worded as a chat row's, by the kit.
     func testMarksApartFromARowAreTheKits() {
         XCTAssertEqual(RowLook.words.deleting, "Deleting")
+        XCTAssertEqual(RowLook.words.stopping, "Stopping")
+        XCTAssertEqual(RowLook.words.restarting, "Restarting")
+        XCTAssertEqual(RowLook.words.renaming, "Renaming")
+        XCTAssertEqual(RowLook.words.muting(muted: false), "Muting")
+        XCTAssertEqual(RowLook.words.muting(muted: true), "Unmuting")
         XCTAssertEqual(RowLook.words.keeping(kept: false), "Keeping")
         XCTAssertEqual(RowLook.words.keeping(kept: true), "No longer keeping")
     }

@@ -91,28 +91,41 @@ public struct RowLook: Equatable, Sendable {
 }
 
 extension RowLook {
-    /// The kit's words for marks drawn apart from a chat's row, as a history entry's: asked once.
+    /// The kit's words for marks drawn apart from a chat's row, as a history entry's or a chat
+    /// header's: asked once.
     public struct Words: Sendable {
         public var deleting: String
+        public var stopping: String
+        public var restarting: String
+        public var renaming: String
+        public var muting: String
+        public var unmuting: String
         public var keeping: String
         public var unkeeping: String
 
+        /// Muting it, or unmuting, as its mute is on its way.
+        public func muting(muted: Bool) -> String { muted ? unmuting : muting }
         /// Keeping it, or no longer, as its keep is on its way.
         public func keeping(kept: Bool) -> String { kept ? unkeeping : keeping }
     }
 
     public static let words: Words = {
-        var deleting = Facts(state: .idle)
-        deleting.deleting = true
-        var keeping = Facts(state: .idle)
-        keeping.keeping = true
-        var unkeeping = keeping
-        unkeeping.kept = true
-        let labels = looks([deleting, keeping, unkeeping]).map { look -> String in
+        func busy(_ set: (inout Facts) -> Void) -> Facts {
+            var facts = Facts(state: .idle)
+            set(&facts)
+            return facts
+        }
+        let labels = looks([
+            busy { $0.deleting = true }, busy { $0.stopping = true }, busy { $0.restarting = true },
+            busy { $0.renaming = true }, busy { $0.muting = true }, busy { $0.muting = true; $0.muted = true },
+            busy { $0.keeping = true }, busy { $0.keeping = true; $0.kept = true },
+        ]).map { look -> String in
             if case .busy(let label)? = look.mark { return label }
             return ""
         }
-        return Words(deleting: labels[0], keeping: labels[1], unkeeping: labels[2])
+        return Words(
+            deleting: labels[0], stopping: labels[1], restarting: labels[2], renaming: labels[3],
+            muting: labels[4], unmuting: labels[5], keeping: labels[6], unkeeping: labels[7])
     }()
 }
 

@@ -46,6 +46,40 @@ export function rowLook(facts: RowFacts): RowLook {
   return look;
 }
 
+/** The kit's words for marks drawn apart from a chat's row, as a history entry's or a chat header's. */
+export interface BusyWords {
+  deleting: string;
+  stopping: string;
+  restarting: string;
+  renaming: string;
+  /** Muting it, or unmuting, as its mute is on its way. */
+  muting(muted: boolean): string;
+  /** Keeping it, or no longer, as its keep is on its way. */
+  keeping(kept: boolean): string;
+}
+
+let words: BusyWords | undefined;
+
+/** Asked of the kit once. */
+export function busyWords(): BusyWords {
+  if (words) return words;
+  const label = (busy: RowFacts["busy"], held: Pick<RowFacts, "muted" | "kept"> = {}) => {
+    const mark = rowLook({ state: "idle", ...held, busy }).mark;
+    return mark?.kind === "busy" ? mark.label : "";
+  };
+  const [muting, unmuting] = [label({ muting: true }), label({ muting: true }, { muted: true })];
+  const [keeping, unkeeping] = [label({ keeping: true }), label({ keeping: true }, { kept: true })];
+  words = {
+    deleting: label({ deleting: true }),
+    stopping: label({ stopping: true }),
+    restarting: label({ restarting: true }),
+    renaming: label({ renaming: true }),
+    muting: (muted) => (muted ? unmuting : muting),
+    keeping: (kept) => (kept ? unkeeping : keeping),
+  };
+  return words;
+}
+
 export interface TeamWords {
   /** "3 members", folded "3 members hidden, 1 needs you". */
   summary: string;

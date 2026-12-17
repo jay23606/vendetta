@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../fixtures/kit/chat_row.json";
-import { type RowFacts, rowLook, teamWords } from "./rowLook";
+import { type RowFacts, busyWords, rowLook, teamWords } from "./rowLook";
 import type { AgentState } from "./models";
 
 // Replays fixtures/kit/chat_row.json, which the kit's own tests and iOS read too.
@@ -18,4 +18,12 @@ describe("a manager's team strip", () => {
       expect(words.counts.map(([s, n]) => `${n} ${s}`)).toEqual(t.counts);
     });
   }
+});
+
+describe("marks apart from a row", () => {
+  it("are worded as a row's, by the kit", () => {
+    const words = busyWords();
+    expect([words.deleting, words.stopping, words.restarting, words.renaming]).toEqual(["Deleting", "Stopping", "Restarting", "Renaming"]);
+    expect([words.muting(false), words.muting(true), words.keeping(false), words.keeping(true)]).toEqual(["Muting", "Unmuting", "Keeping", "No longer keeping"]);
+  });
 });

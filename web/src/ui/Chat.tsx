@@ -1,5 +1,6 @@
 // One conversation: its messages, the bars beneath them, and the composer.
 import { above, isManager } from "../kit/teams";
+import { busyWords } from "../kit/rowLook";
 import { ArrowDown, ArrowUpRight, AudioLines, Bell, BellOff, Bookmark, BookmarkOff, Flame, Infinity as Lasting, ChevronDown, UnfoldVertical, Gauge, Hand, ImageIcon, Images, MessageSquareText, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Play, RefreshCw, RotateCw, Search, Server, Share, Square, SlidersHorizontal, SquareTerminal, StopCircle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as chat from "../kit/chatState";
@@ -143,7 +144,8 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     return !!declared && s.fileBusy.has(`${declared.folder} agent:${declared.id}`);
   });
   // A Stop the agent outlived reads as stopping too, until it exits.
-  const busy = useApp((s) => (!topic ? undefined : s.stopping.has(topic) || s.forceStopping.has(topic) || s.state.topics[topic]?.stoppingMs !== undefined ? "Stopping" : s.restarting.has(topic) ? "Restarting" : s.interrupting.has(topic) ? "Interrupting" : s.renaming.has(topic) ? "Renaming" : s.muting.has(topic) ? (s.state.topics[topic]?.muted ? "Unmuting" : "Muting") : s.keeping.has(topic) ? (s.state.topics[topic]?.kept ? "No longer keeping" : "Keeping") : undefined));
+  const words = busyWords();
+  const busy = useApp((s) => (!topic ? undefined : s.stopping.has(topic) || s.forceStopping.has(topic) || s.state.topics[topic]?.stoppingMs !== undefined ? words.stopping : s.restarting.has(topic) ? words.restarting : s.interrupting.has(topic) ? "Interrupting" : s.renaming.has(topic) ? words.renaming : s.muting.has(topic) ? words.muting(!!s.state.topics[topic]?.muted) : s.keeping.has(topic) ? words.keeping(!!s.state.topics[topic]?.kept) : undefined));
   const ephemeraling = useApp((s) => !!topic && s.ephemeraling.has(topic));
   const interrupting = useApp((s) => !!topic && s.interrupting.has(topic));
   const stopRequested = useApp((s) => !!topic && s.stopping.has(topic));
@@ -530,7 +532,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
           {
             label: info?.muted ? "Unmute" : "Mute",
             icon: info?.muted ? <Bell size={15} /> : <BellOff size={15} />,
-            disabled: busy === "Muting" || busy === "Unmuting",
+            disabled: busy === words.muting(false) || busy === words.muting(true),
             onSelect: () => void store.muteAgent(topic, !info?.muted),
           },
           // Auto-delete never removes the Master; a shared chat's keeping is its sharer's. Read-only, its
