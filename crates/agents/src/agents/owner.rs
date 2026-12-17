@@ -128,6 +128,51 @@ fn agent_among_with(
     None
 }
 
+/// How long the configured tmux server's socket is given to accept the
+/// connection that names its listener.
+const LISTENER_BY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The refusal for a terminal `holders` hold that no listed pane matched,
+/// when the configured tmux server is among them.
+fn unlisted_tmux_pane(
+    terminals: &Terminals,
+    holders: &[u32],
+    processes: &Processes,
+) -> Option<Refusal> {
+    let configured = match listener(terminals.socket()) {
+        Ok(Some(server)) => holders.contains(&server),
+        Ok(None) => false,
+        // Where its listener cannot be told, any tmux server is taken for it.
+        Err(_) => holders.iter().any(|holder| {
+            processes
+                .get(holder)
+                .is_some_and(|(_, name)| name.starts_with("tmux"))
+        }),
+    };
+    configured.then_some(Refusal::HostNotAnswering)
+}
+
+/// The process listening on `socket`, as the kernel recorded it when it
+/// listened, whatever path or namespace it bound in; none when nothing
+/// listens there.
+fn listener(socket: &Path) -> std::io::Result<Option<u32>> {
+    let deadline = std::time::Instant::now() + LISTENER_BY;
+    match vendetta_protocol::bounded::connect(socket, deadline) {
+        Ok(stream) => vendetta_protocol::process::peer(&stream)
+            .map(|(pid, _)| Some(pid))
+            .map_err(std::io::Error::other),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// A host's pane as rule 2 needs it: its terminal and the process that
 /// started it, the host's server.
 #[derive(Clone, Debug)]
@@ -141,9 +186,9 @@ pub struct PaneTerminal {
 /// Rule 2: whether terminal `tty` shows to a person. A host's pane must be
 /// in a tab a viewport whose process `owner_client` accepts shows (only that
 /// pane, when it zooms); a terminal a host's server draws but no pane is,
-/// a popup, needs such a viewport of that server; one the configured tmux
-/// server (`configured_server`) draws while no pane of it is listed is
-/// refused until its plugin answers; any other terminal needs every process
+/// a popup, needs such a viewport of that server; one no listed pane
+/// matches is refused as `unlisted` says, as the configured tmux server's is;
+/// any other terminal needs every process
 /// holding it (`holders`, asked only then) to be no agent's.
 pub fn shown(
     tty: u64,
@@ -151,7 +196,7 @@ pub fn shown(
     viewports: &[Viewport],
     holders: impl FnOnce() -> Vec<u32>,
     owner_client: impl Fn(u32) -> bool,
-    configured_server: impl Fn(u32) -> bool,
+    unlisted: impl FnOnce(&[u32]) -> Option<Refusal>,
 ) -> Result<(), Refusal> {
     let viewers = || {
         viewports
@@ -183,10 +228,10 @@ pub fn shown(
             .then_some(())
             .ok_or(Refusal::NoViewer);
     }
-    // A pane of the configured tmux server no terminal plugin lists: its
-    // plugin is down or restarting, and what shows the pane is unknown.
-    if holders.iter().any(|holder| configured_server(*holder)) {
-        return Err(Refusal::HostNotAnswering);
+    // A pane of the configured tmux server no terminal plugin lists: what
+    // shows it is unknown.
+    if let Some(refusal) = unlisted(&holders) {
+        return Err(refusal);
     }
     match holders.iter().find(|holder| !owner_client(**holder)) {
         Some(pid) => Err(Refusal::AgentTerminal { pid: *pid }),
@@ -288,16 +333,7 @@ fn owner_of(pid: u32, terminals: &Terminals, hops: usize) -> Result<(), Refusal>
         &terminals.viewports(),
         || vendetta_protocol::process::terminal_holders(pid),
         |pid| pid > 1 && agent_among(pid, &processes).is_none(),
-        |holder| {
-            vendetta_protocol::process::listens_on(holder, terminals.socket()).unwrap_or_else(
-                // Where the listener cannot be told, any tmux server is taken for it.
-                || {
-                    processes
-                        .get(&holder)
-                        .is_some_and(|(_, name)| name == "tmux")
-                },
-            )
-        },
+        |holders| unlisted_tmux_pane(terminals, holders, &processes),
     ) {
         Err(Refusal::UnknownTerminal) => over_ssh(
             vendetta_protocol::process::ssh_client(pid),
@@ -362,7 +398,7 @@ mod tests {
     }
 
     const AGENT: u32 = 666;
-    /// The configured tmux server, whose plugin lists none of `panes`.
+    /// The configured tmux server, whose plugin does not answer.
     const CONFIGURED_TMUX: u32 = 50;
     const OWNER_CLIENT: u32 = 30;
 
@@ -377,7 +413,11 @@ mod tests {
             viewports,
             || holders,
             owner_client,
-            |pid| pid == CONFIGURED_TMUX,
+            |holders| {
+                holders
+                    .contains(&CONFIGURED_TMUX)
+                    .then_some(Refusal::HostNotAnswering)
+            },
         )
     }
 
@@ -430,8 +470,8 @@ mod tests {
     }
 
     #[test]
-    fn a_pane_of_the_configured_tmux_no_plugin_lists_is_refused_until_it_answers() {
-        // Its plugin down: no pane of it listed, shown or not.
+    fn a_terminal_no_pane_matches_is_refused_as_its_server_says() {
+        // The configured tmux server's, its plugin down: no pane of it listed, shown or not.
         let shown = [viewport(OWNER_CLIENT, "@1", "%1", false)];
         assert_eq!(
             check(500, &shown, vec![CONFIGURED_TMUX]),

@@ -231,44 +231,6 @@ pub fn terminal_holders(pid: u32) -> Vec<u32> {
         .collect()
 }
 
-/// The kernel's listening Unix sockets, in `/proc/net/unix`, whose path is
-/// `socket`'s; then whether `pid` holds one of them.
-pub fn listens_on(pid: u32, socket: &std::path::Path) -> Option<bool> {
-    /// `__SO_ACCEPTCON` in a socket's flags: it listens.
-    const LISTENING: u32 = 1 << 16;
-    let canonical = fs::canonicalize(socket).ok();
-    let same = |path: &std::path::Path| {
-        path == socket
-            || (path.file_name() == socket.file_name()
-                && canonical.is_some()
-                && fs::canonicalize(path).ok() == canonical)
-    };
-    let table = fs::read_to_string("/proc/net/unix").ok()?;
-    // Num RefCount Protocol Flags Type St Inode Path; the path, last, may hold spaces.
-    let wanted: Vec<String> = table
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().take(7).collect();
-            let (flags, inode) = (fields.get(3)?, fields.get(6)?);
-            let listening = u32::from_str_radix(flags, 16).ok()? & LISTENING != 0;
-            let path = line.split_once(&format!(" {inode} "))?.1;
-            (listening && same(std::path::Path::new(path))).then(|| format!("socket:[{inode}]"))
-        })
-        .collect();
-    if wanted.is_empty() {
-        return Some(false);
-    }
-    let descriptors = fs::read_dir(format!("/proc/{pid}/fd")).ok()?;
-    Some(descriptors.flatten().any(|descriptor| {
-        fs::read_link(descriptor.path()).is_ok_and(|target| {
-            wanted
-                .iter()
-                .any(|socket| target.as_os_str() == socket.as_str())
-        })
-    }))
-}
-
 /// Whether `holder` has open the pseudo-terminal master `wanted` names.
 fn holds(holder: u32, wanted: &str) -> bool {
     let Ok(descriptors) = fs::read_dir(format!("/proc/{holder}/fd")) else {
