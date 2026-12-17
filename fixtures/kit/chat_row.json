@@ -47,6 +47,16 @@
       "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Stopping" }, "spoken": "Running" }
     },
     {
+      "name": "a header's force stop",
+      "facts": { "state": "running", "busy": { "force_stopping": true, "restarting": true } },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Force stopping" }, "spoken": "Running" }
+    },
+    {
+      "name": "a header's interrupt",
+      "facts": { "state": "running", "busy": { "interrupting": true, "renaming": true } },
+      "look": { "state": "running", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Interrupting" }, "spoken": "Running" }
+    },
+    {
       "name": "renaming before muting",
       "facts": { "state": "team_working", "busy": { "renaming": true, "muting": true } },
       "look": { "state": "team_working", "tone": "live", "ring": true, "dimmed": false, "unread": false, "count": null, "mark": { "kind": "busy", "label": "Renaming" }, "spoken": "Team working" }

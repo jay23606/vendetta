@@ -145,7 +145,7 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   });
   // A Stop the agent outlived reads as stopping too, until it exits.
   const words = busyWords();
-  const busy = useApp((s) => (!topic ? undefined : s.stopping.has(topic) || s.forceStopping.has(topic) || s.state.topics[topic]?.stoppingMs !== undefined ? words.stopping : s.restarting.has(topic) ? words.restarting : s.interrupting.has(topic) ? "Interrupting" : s.renaming.has(topic) ? words.renaming : s.muting.has(topic) ? words.muting(!!s.state.topics[topic]?.muted) : s.keeping.has(topic) ? words.keeping(!!s.state.topics[topic]?.kept) : undefined));
+  const busy = useApp((s) => (!topic ? undefined : s.stopping.has(topic) || s.state.topics[topic]?.stoppingMs !== undefined ? words.stopping : s.forceStopping.has(topic) ? words.forceStopping : s.restarting.has(topic) ? words.restarting : s.interrupting.has(topic) ? words.interrupting : s.renaming.has(topic) ? words.renaming : s.muting.has(topic) ? words.muting(!!s.state.topics[topic]?.muted) : s.keeping.has(topic) ? words.keeping(!!s.state.topics[topic]?.kept) : undefined));
   const ephemeraling = useApp((s) => !!topic && s.ephemeraling.has(topic));
   const interrupting = useApp((s) => !!topic && s.interrupting.has(topic));
   const stopRequested = useApp((s) => !!topic && s.stopping.has(topic));

@@ -9572,14 +9572,16 @@ public struct KitRowFacts {
     public var failed: String?
     public var deleting: Bool
     public var stopping: Bool
+    public var forceStopping: Bool
     public var restarting: Bool
+    public var interrupting: Bool
     public var renaming: Bool
     public var muting: Bool
     public var keeping: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(state: String, away: Bool, sandboxDown: Bool, unlinked: Bool, muted: Bool, kept: Bool, unread: UInt32, starting: Bool, failed: String?, deleting: Bool, stopping: Bool, restarting: Bool, renaming: Bool, muting: Bool, keeping: Bool) {
+    public init(state: String, away: Bool, sandboxDown: Bool, unlinked: Bool, muted: Bool, kept: Bool, unread: UInt32, starting: Bool, failed: String?, deleting: Bool, stopping: Bool, forceStopping: Bool, restarting: Bool, interrupting: Bool, renaming: Bool, muting: Bool, keeping: Bool) {
         self.state = state
         self.away = away
         self.sandboxDown = sandboxDown
@@ -9591,7 +9593,9 @@ public struct KitRowFacts {
         self.failed = failed
         self.deleting = deleting
         self.stopping = stopping
+        self.forceStopping = forceStopping
         self.restarting = restarting
+        self.interrupting = interrupting
         self.renaming = renaming
         self.muting = muting
         self.keeping = keeping
@@ -9638,7 +9642,13 @@ extension KitRowFacts: Equatable, Hashable {
         if lhs.stopping != rhs.stopping {
             return false
         }
+        if lhs.forceStopping != rhs.forceStopping {
+            return false
+        }
         if lhs.restarting != rhs.restarting {
+            return false
+        }
+        if lhs.interrupting != rhs.interrupting {
             return false
         }
         if lhs.renaming != rhs.renaming {
@@ -9665,7 +9675,9 @@ extension KitRowFacts: Equatable, Hashable {
         hasher.combine(failed)
         hasher.combine(deleting)
         hasher.combine(stopping)
+        hasher.combine(forceStopping)
         hasher.combine(restarting)
+        hasher.combine(interrupting)
         hasher.combine(renaming)
         hasher.combine(muting)
         hasher.combine(keeping)
@@ -9692,7 +9704,9 @@ public struct FfiConverterTypeKitRowFacts: FfiConverterRustBuffer {
                 failed: FfiConverterOptionString.read(from: &buf), 
                 deleting: FfiConverterBool.read(from: &buf), 
                 stopping: FfiConverterBool.read(from: &buf), 
+                forceStopping: FfiConverterBool.read(from: &buf), 
                 restarting: FfiConverterBool.read(from: &buf), 
+                interrupting: FfiConverterBool.read(from: &buf), 
                 renaming: FfiConverterBool.read(from: &buf), 
                 muting: FfiConverterBool.read(from: &buf), 
                 keeping: FfiConverterBool.read(from: &buf)
@@ -9711,7 +9725,9 @@ public struct FfiConverterTypeKitRowFacts: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.failed, into: &buf)
         FfiConverterBool.write(value.deleting, into: &buf)
         FfiConverterBool.write(value.stopping, into: &buf)
+        FfiConverterBool.write(value.forceStopping, into: &buf)
         FfiConverterBool.write(value.restarting, into: &buf)
+        FfiConverterBool.write(value.interrupting, into: &buf)
         FfiConverterBool.write(value.renaming, into: &buf)
         FfiConverterBool.write(value.muting, into: &buf)
         FfiConverterBool.write(value.keeping, into: &buf)

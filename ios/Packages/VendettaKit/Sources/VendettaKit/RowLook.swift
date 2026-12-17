@@ -32,7 +32,10 @@ public struct RowLook: Equatable, Sendable {
         public var failed: String?
         public var deleting = false
         public var stopping = false
+        /// A chat header's alone, as `interrupting`: a row reads a force stop as stopping.
+        public var forceStopping = false
         public var restarting = false
+        public var interrupting = false
         public var renaming = false
         public var muting = false
         public var keeping = false
@@ -57,7 +60,7 @@ public struct RowLook: Equatable, Sendable {
             KitRowFacts(
                 state: state.rawValue, away: away, sandboxDown: sandboxDown, unlinked: unlinked, muted: muted, kept: kept,
                 unread: UInt32(clamping: max(unread, 0)), starting: starting, failed: failed, deleting: deleting, stopping: stopping,
-                restarting: restarting, renaming: renaming, muting: muting, keeping: keeping)
+                forceStopping: forceStopping, restarting: restarting, interrupting: interrupting, renaming: renaming, muting: muting, keeping: keeping)
         }
     }
 
@@ -96,7 +99,9 @@ extension RowLook {
     public struct Words: Sendable {
         public var deleting: String
         public var stopping: String
+        public var forceStopping: String
         public var restarting: String
+        public var interrupting: String
         public var renaming: String
         public var muting: String
         public var unmuting: String
@@ -116,16 +121,17 @@ extension RowLook {
             return facts
         }
         let labels = looks([
-            busy { $0.deleting = true }, busy { $0.stopping = true }, busy { $0.restarting = true },
-            busy { $0.renaming = true }, busy { $0.muting = true }, busy { $0.muting = true; $0.muted = true },
+            busy { $0.deleting = true }, busy { $0.stopping = true }, busy { $0.forceStopping = true },
+            busy { $0.restarting = true }, busy { $0.interrupting = true }, busy { $0.renaming = true }, busy { $0.muting = true }, busy { $0.muting = true; $0.muted = true },
             busy { $0.keeping = true }, busy { $0.keeping = true; $0.kept = true },
         ]).map { look -> String in
             if case .busy(let label)? = look.mark { return label }
             return ""
         }
         return Words(
-            deleting: labels[0], stopping: labels[1], restarting: labels[2], renaming: labels[3],
-            muting: labels[4], unmuting: labels[5], keeping: labels[6], unkeeping: labels[7])
+            deleting: labels[0], stopping: labels[1], forceStopping: labels[2], restarting: labels[3],
+            interrupting: labels[4], renaming: labels[5], muting: labels[6], unmuting: labels[7], keeping: labels[8],
+            unkeeping: labels[9])
     }()
 }
 

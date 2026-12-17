@@ -80,7 +80,9 @@ final class ProjectSummaryTests: XCTestCase {
             facts.failed = f["failed"].string
             facts.deleting = busy["deleting"].bool ?? false
             facts.stopping = busy["stopping"].bool ?? false
+            facts.forceStopping = busy["force_stopping"].bool ?? false
             facts.restarting = busy["restarting"].bool ?? false
+            facts.interrupting = busy["interrupting"].bool ?? false
             facts.renaming = busy["renaming"].bool ?? false
             facts.muting = busy["muting"].bool ?? false
             facts.keeping = busy["keeping"].bool ?? false
@@ -109,7 +111,9 @@ final class ProjectSummaryTests: XCTestCase {
     func testMarksApartFromARowAreTheKits() {
         XCTAssertEqual(RowLook.words.deleting, "Deleting")
         XCTAssertEqual(RowLook.words.stopping, "Stopping")
+        XCTAssertEqual(RowLook.words.forceStopping, "Force stopping")
         XCTAssertEqual(RowLook.words.restarting, "Restarting")
+        XCTAssertEqual(RowLook.words.interrupting, "Interrupting")
         XCTAssertEqual(RowLook.words.renaming, "Renaming")
         XCTAssertEqual(RowLook.words.muting(muted: false), "Muting")
         XCTAssertEqual(RowLook.words.muting(muted: true), "Unmuting")

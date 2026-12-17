@@ -36,7 +36,11 @@ pub fn tone(state: AgentState) -> Tone {
 pub struct Busy {
     pub deleting: bool,
     pub stopping: bool,
+    /// A chat header's alone: a row reads it as stopping.
+    pub force_stopping: bool,
     pub restarting: bool,
+    /// A chat header's alone.
+    pub interrupting: bool,
     pub renaming: bool,
     pub muting: bool,
     pub keeping: bool,
@@ -111,8 +115,12 @@ pub fn look(facts: &RowFacts) -> RowLook {
             Some("Deleting")
         } else if busy.stopping {
             Some("Stopping")
+        } else if busy.force_stopping {
+            Some("Force stopping")
         } else if busy.restarting {
             Some("Restarting")
+        } else if busy.interrupting {
+            Some("Interrupting")
         } else if busy.renaming {
             Some("Renaming")
         } else if busy.muting {

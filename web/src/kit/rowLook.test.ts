@@ -23,7 +23,7 @@ describe("a manager's team strip", () => {
 describe("marks apart from a row", () => {
   it("are worded as a row's, by the kit", () => {
     const words = busyWords();
-    expect([words.deleting, words.stopping, words.restarting, words.renaming]).toEqual(["Deleting", "Stopping", "Restarting", "Renaming"]);
+    expect([words.deleting, words.stopping, words.forceStopping, words.restarting, words.interrupting, words.renaming]).toEqual(["Deleting", "Stopping", "Force stopping", "Restarting", "Interrupting", "Renaming"]);
     expect([words.muting(false), words.muting(true), words.keeping(false), words.keeping(true)]).toEqual(["Muting", "Unmuting", "Keeping", "No longer keeping"]);
   });
 });

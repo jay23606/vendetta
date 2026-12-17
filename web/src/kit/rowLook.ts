@@ -13,7 +13,7 @@ export interface RowFacts {
   unread?: number;
   starting?: boolean;
   failed?: string;
-  busy?: { deleting?: boolean; stopping?: boolean; restarting?: boolean; renaming?: boolean; muting?: boolean; keeping?: boolean };
+  busy?: { deleting?: boolean; stopping?: boolean; force_stopping?: boolean; restarting?: boolean; interrupting?: boolean; renaming?: boolean; muting?: boolean; keeping?: boolean };
 }
 
 export type Tone = "live" | "ready" | "ask" | "alarm" | "limit" | "quiet";
@@ -50,7 +50,10 @@ export function rowLook(facts: RowFacts): RowLook {
 export interface BusyWords {
   deleting: string;
   stopping: string;
+  /** A chat header's alone, as `interrupting`. */
+  forceStopping: string;
   restarting: string;
+  interrupting: string;
   renaming: string;
   /** Muting it, or unmuting, as its mute is on its way. */
   muting(muted: boolean): string;
@@ -72,7 +75,9 @@ export function busyWords(): BusyWords {
   words = {
     deleting: label({ deleting: true }),
     stopping: label({ stopping: true }),
+    forceStopping: label({ force_stopping: true }),
     restarting: label({ restarting: true }),
+    interrupting: label({ interrupting: true }),
     renaming: label({ renaming: true }),
     muting: (muted) => (muted ? unmuting : muting),
     keeping: (kept) => (kept ? unkeeping : keeping),

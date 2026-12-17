@@ -1106,9 +1106,9 @@ struct ChatTitle: View {
     private func busy(_ topic: String) -> String? {
         let words = RowLook.words
         if model.stopping.contains(topic) || info?.stoppingMs != nil { return words.stopping }
-        if model.forceStopping.contains(topic) { return "Force stopping" }
+        if model.forceStopping.contains(topic) { return words.forceStopping }
         if model.restarting.contains(topic) { return words.restarting }
-        if model.interrupting.contains(topic) { return "Interrupting" }
+        if model.interrupting.contains(topic) { return words.interrupting }
         if model.renaming.contains(topic) { return words.renaming }
         if model.muting.contains(topic) { return words.muting(muted: info?.muted == true) }
         if model.keeping.contains(topic) { return words.keeping(kept: info?.kept == true) }
