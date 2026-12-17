@@ -4,6 +4,7 @@ import { type Message, fromWire } from "./models";
 import { askedOf, isResolvedMenu, questionCard, showsButtons } from "./question";
 import type * as Wire from "./wire";
 import { engineState } from "../test/messages";
+import models from "../../../fixtures/kit/models.json";
 
 function wire(fields: Partial<Wire.Message> & Pick<Wire.Message, "id" | "from">): Wire.Message {
   return { ts: 0, kind: "text", text: "", format: "plain", ...fields };
@@ -47,6 +48,13 @@ const answer: Wire.Answered = {
     { header: "Regression", question: "When did it start?", custom: "Yesterday", note: "Only on Safari" },
   ],
 };
+
+// Replays fixtures/kit/models.json's answers: the kit cleans them, and the card draws what it gives.
+describe("answers as their cards show them", () => {
+  for (const { name, wire: answered, shown } of models.answered) {
+    it(name, () => expect(receipt("40", answered as Wire.Answered).answered).toEqual(shown));
+  }
+});
 
 describe("answers", () => {
   it("reads the answer the agent took", () => {
