@@ -205,7 +205,7 @@ impl vendetta_people::people::sandboxes::route::Handle for Control {
     }
 
     fn host_panes(&mut self) -> Result<Vec<Pane>> {
-        Control::host_panes(self)
+        Control::host_panes(self).map(Arc::unwrap_or_clone)
     }
 
     fn scanned_processes(&self) -> Option<Arc<HashMap<u32, (u32, String)>>> {

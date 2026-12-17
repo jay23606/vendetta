@@ -8,10 +8,10 @@ use crate::status::HookRecord;
 use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs, io,
-    os::unix::{fs::MetadataExt, net::UnixStream},
+    fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use vendetta_protocol::State;
 
@@ -306,76 +306,6 @@ pub fn directory() -> Result<PathBuf> {
         "Native interaction state directory must be absolute"
     );
     Ok(state.join("vendetta/interactive"))
-}
-
-// AF_UNIX can block indefinitely when its listener backlog is full. On Linux,
-// retry a nonblocking connect under the same deadline as the request and reply.
-#[cfg(target_os = "linux")]
-pub fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
-    use std::os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
-        unix::ffi::OsStrExt,
-    };
-    #[repr(C)]
-    struct Address {
-        family: u16,
-        path: [u8; 108],
-    }
-    unsafe extern "C" {
-        fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
-        #[link_name = "connect"]
-        fn socket_connect(fd: i32, address: *const std::ffi::c_void, length: u32) -> i32;
-    }
-    let bytes = path.as_os_str().as_bytes();
-    if bytes.contains(&0) || bytes.len() >= 108 {
-        return Err(io::Error::other("Invalid native socket path"));
-    }
-    let mut address = Address {
-        family: 1,
-        path: [0; 108],
-    };
-    address.path[..bytes.len()].copy_from_slice(bytes);
-    loop {
-        remaining(deadline)?;
-        // AF_UNIX | SOCK_STREAM, with atomic CLOEXEC and nonblocking creation.
-        let fd = unsafe { socket(1, 1 | 0x800 | 0x80000, 0) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // The newly created descriptor has one owner, including on every error path.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        let connected = unsafe {
-            socket_connect(
-                fd.as_raw_fd(),
-                (&address as *const Address).cast(),
-                (2 + bytes.len() + 1) as u32,
-            )
-        };
-        if connected == 0 {
-            let stream = UnixStream::from(fd);
-            stream.set_nonblocking(false)?;
-            return Ok(stream);
-        }
-        let error = io::Error::last_os_error();
-        if !matches!(error.raw_os_error(), Some(4 | 11)) {
-            return Err(error);
-        }
-        drop(fd);
-        std::thread::sleep(remaining(deadline)?.min(std::time::Duration::from_millis(10)));
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub fn connect(path: &Path, _: Instant) -> io::Result<UnixStream> {
-    UnixStream::connect(path)
-}
-
-#[cfg(target_os = "linux")]
-fn remaining(deadline: Instant) -> io::Result<std::time::Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|duration| !duration.is_zero())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Native protocol deadline"))
 }
 
 /// What a harness's integration tells an agent of the broken links in its

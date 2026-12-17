@@ -254,14 +254,14 @@ fn inspects_owned_socket_without_emitting_mutations() {
 
 #[test]
 fn reads_a_whole_reply_whose_peer_already_closed() {
-    let (mut reader, mut writer) = UnixStream::pair().unwrap();
+    let (reader, mut writer) = UnixStream::pair().unwrap();
     // Written whole and closed before the reader starts; it fits the
     // socket's buffer on macOS too.
     let mut reply = vec![b'x'; 4096];
     reply.push(b'\n');
     writer.write_all(&reply).unwrap();
     drop(writer);
-    let body = read_response(&mut reader, Instant::now() + TIMEOUT, 64 * 1024).unwrap();
+    let body = read_response(Within::new(&reader, Instant::now() + TIMEOUT), 64 * 1024).unwrap();
     assert_eq!(body.len(), 4096);
 }
 
@@ -579,7 +579,7 @@ fn verifies_kernel_peer_pid_and_owner() {
 
 #[test]
 fn read_deadline_bounds_slow_partial_response() {
-    let (mut reader, mut writer) = UnixStream::pair().unwrap();
+    let (reader, mut writer) = UnixStream::pair().unwrap();
     let deadline = Instant::now() + Duration::from_millis(30);
     let sender = vendetta_instance::spawn(move || {
         for _ in 0..20 {
@@ -589,7 +589,7 @@ fn read_deadline_bounds_slow_partial_response() {
             thread::sleep(Duration::from_millis(10));
         }
     });
-    let error = read_response(&mut reader, deadline, MAX_RESPONSE_BYTES)
+    let error = read_response(Within::new(&reader, deadline), MAX_RESPONSE_BYTES)
         .err()
         .unwrap();
     assert!(matches!(

@@ -23,9 +23,9 @@ These rules are the owner's: change them only when asked.
   this account only; the tools plugin's `shared/` is never the mirror's. Git sockets stay across
   link drops and restarts; a connection while unlinked ends at once. Leaving removes them.
 - `claude.sock` is bound only for targets whose login is the coordinator's, linked or not, so an
-  agent started just after the link finds it. A connection waits up to 10 s (`PROXY_TOLD`) for the
-  coordinator's folder to have the socket; while it cannot serve, it is answered with an API error
-  saying why.
+  agent started just after the link finds it. A connection waits up to 30 s (`PROXY_TOLD`) for the
+  link and the coordinator's folder to have the socket, so it rides through a relink or restart;
+  past that it is answered with an API error saying why.
 - A socket is removed only if it is still the one bound (by inode), so the worker's own proxy
   taking a target over keeps its own.
 - A worker keeps a proxy's reports only from the side that runs it for it now; the Claude proxy's
