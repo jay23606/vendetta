@@ -33,8 +33,11 @@ thread_local! {
 }
 
 /// Threads that run jobs, as many as are busy plus a few kept warm.
-/// Hand-written: the pool crates are fixed-size, and this one grows when a
-/// job waits and shrinks when threads are unneeded.
+/// Hand-written for what the pool crates lack: a job can go back to the
+/// thread that ran its connection last (`run_on`), keeping the connection's
+/// memory in one malloc arena; growth is held back, 8 threads at once and
+/// then one each 2 ms while a job waits (a burst otherwise started 77); and a
+/// thread finishing a job counts as free (`finishing`).
 pub(super) struct Pool {
     name: &'static str,
     state: Mutex<PoolState>,
@@ -443,6 +446,7 @@ impl<C: Connection> Park<C> {
             .is_err()
         {
             drop(parked);
+            self.poller.delete(&slot.connection.fd());
             slot.connection.end();
             return;
         }
