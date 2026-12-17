@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     os::fd::BorrowedFd,
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Mutex},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
@@ -38,7 +38,6 @@ thread_local! {
 pub(super) struct Pool {
     name: &'static str,
     state: Mutex<PoolState>,
-    work: Condvar,
     /// How long an unneeded thread waits for a job before it ends.
     keep: Duration,
     /// Threads kept however idle.
@@ -55,6 +54,9 @@ struct PoolState {
     /// Each with when it was queued.
     jobs: VecDeque<(Job, Instant)>,
     idle: usize,
+    /// Idle threads, the most recently idle last: woken first, as its caches
+    /// (malloc's, the CPU's) are the warmest, and the least used end.
+    sleepers: Vec<thread::Thread>,
     /// Threads whose job is all but done ([`Pool::finishing`]): each takes
     /// the next job queued rather than a new thread.
     finishing: usize,
@@ -80,7 +82,6 @@ impl Pool {
         Arc::new(Self {
             name,
             state: Mutex::new(PoolState::default()),
-            work: Condvar::new(),
             keep,
             warm,
             quick,
@@ -94,7 +95,9 @@ impl Pool {
         let mut state = self.state.lock().unwrap();
         state.jobs.push_back((job, Instant::now()));
         if state.jobs.len() <= state.idle + state.finishing {
-            self.work.notify_one();
+            if let Some(sleeper) = state.sleepers.pop() {
+                sleeper.unpark();
+            }
             return;
         }
         state.threads.retain(|thread| !thread.is_finished());
@@ -168,11 +171,25 @@ impl Pool {
                 return;
             }
             state.idle += 1;
-            let (next, waited) = self.work.wait_timeout(state, self.keep).unwrap();
-            state = next;
+            let me = thread::current();
+            state.sleepers.push(me.clone());
+            let until = Instant::now() + self.keep;
+            let timed_out = loop {
+                drop(state);
+                thread::park_timeout(until.saturating_duration_since(Instant::now()));
+                state = self.state.lock().unwrap();
+                // Still on the list: not woken (a timeout, or a spurious wake).
+                let Some(at) = state.sleepers.iter().position(|t| t.id() == me.id()) else {
+                    break false;
+                };
+                if state.stop || Instant::now() >= until {
+                    state.sleepers.remove(at);
+                    break true;
+                }
+            };
             state.idle -= 1;
             let alive = state.threads.iter().filter(|t| !t.is_finished()).count();
-            if waited.timed_out() && state.jobs.is_empty() && alive > self.warm {
+            if timed_out && state.jobs.is_empty() && alive > self.warm {
                 return;
             }
         }
@@ -199,7 +216,9 @@ impl Pool {
         let threads = {
             let mut state = self.state.lock().unwrap();
             state.stop = true;
-            self.work.notify_all();
+            for sleeper in state.sleepers.drain(..) {
+                sleeper.unpark();
+            }
             std::mem::take(&mut state.threads)
         };
         for thread in threads {
