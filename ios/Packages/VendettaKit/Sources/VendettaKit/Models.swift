@@ -39,26 +39,45 @@ public struct ProjectGroup: Codable, Equatable, Sendable, Identifiable {
     /// A project another person shares: their display name. Its own group,
     /// never merged into one of this person's.
     public var sharedBy: String?
+    /// A project another person shares: whether their Vendetta answers, from
+    /// its chats or, with none yet, the share.
+    public var sharedState: WirePeerState?
     /// The project's sandbox, when it is a sandbox project.
     public var sandbox: WireAgentSandbox?
     /// The project record it is (`agents projects`' `id`); nil for another
     /// person's shared project, and from a worker that keeps no records.
     public var projectId: String?
 
-    public init(id: String, name: String, sharedBy: String? = nil, sandbox: WireAgentSandbox? = nil, projectId: String? = nil) {
+    public init(
+        id: String, name: String, sharedBy: String? = nil, sharedState: WirePeerState? = nil, sandbox: WireAgentSandbox? = nil,
+        projectId: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.sharedBy = sharedBy
+        self.sharedState = sharedState
         self.sandbox = sandbox
         self.projectId = projectId
     }
 
     public init(wire: WireGroup) {
-        self.init(id: wire.id, name: wire.name, sharedBy: wire.shared_by, sandbox: wire.sandbox, projectId: wire.project_id)
+        self.init(
+            id: wire.id, name: wire.name, sharedBy: wire.shared_by, sharedState: wire.shared_state, sandbox: wire.sandbox,
+            projectId: wire.project_id)
     }
 
+    /// Who shares it and whether they answer; nil for one of this person's.
+    public var shared: WireSharedFrom? {
+        // A state this app cannot read takes no input.
+        sharedBy.map { WireSharedFrom(by: $0, state: sharedState ?? .unreachable) }
+    }
+
+    /// Whether its + starts an agent: always in one's own; in a shared one
+    /// at the sharer's, only while their Vendetta answers.
+    public var startsAgents: Bool { sharedBy == nil || sharedState == .linked }
+
     enum CodingKeys: String, CodingKey {
-        case id, name, sharedBy, sandbox, projectId
+        case id, name, sharedBy, sharedState, sandbox, projectId
     }
 
     public init(from decoder: Decoder) throws {
@@ -66,6 +85,7 @@ public struct ProjectGroup: Codable, Equatable, Sendable, Identifiable {
         self.init(
             id: try values.decode(String.self, forKey: .id), name: try values.decode(String.self, forKey: .name),
             sharedBy: try values.decodeIfPresent(String.self, forKey: .sharedBy),
+            sharedState: try? values.decodeIfPresent(WirePeerState.self, forKey: .sharedState),
             sandbox: try? values.decodeIfPresent(WireAgentSandbox.self, forKey: .sandbox),
             projectId: try values.decodeIfPresent(String.self, forKey: .projectId))
     }

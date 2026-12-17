@@ -102,7 +102,13 @@ final class MockSharing: @unchecked Sendable {
     var groups: [JSON] {
         guard Self.on else { return [] }
         let live = Set(received.compactMap { $0["group"]?.string })
-        return [gardenGroup] + receivedGroups.filter { live.contains($0["id"].string ?? "") }
+        // Each received project says whether its sharer answers, chats or none.
+        return [gardenGroup] + receivedGroups.filter { live.contains($0["id"].string ?? "") }.map { group in
+            guard case .object(var fields) = group else { return group }
+            let person = received.first { $0["group"]?.string == group["id"].string }?["person"]?.string ?? ""
+            fields["shared_state"] = .string(stateOf(person))
+            return .object(fields)
+        }
     }
 
     /// The sandbox Georgi's chats of groceries run in, as the group carries it.

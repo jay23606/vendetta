@@ -112,3 +112,36 @@ extension AppModelTests {
         XCTAssertNotEqual(looks[prompt.id]?.kind, .note)
     }
 }
+
+/// A project shared with this person before any chat ran there: its header offers +, which starts
+/// at the sharer's, while their Vendetta answers, as its group says; out of reach, none.
+extension AppModelTests {
+    private func sharedWorld(ana state: String) async throws -> AppModel {
+        MockSharing.testing = true
+        MockSharing.shared.world()
+        MockSharing.shared.setLink("ana", state)
+        addTeardownBlock { @MainActor in
+            MockSharing.testing = false
+            MockSharing.shared.world()
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced && model.listing.groups["g-peer-ana-qa-hello"] != nil }
+        return model
+    }
+
+    func testASharedProjectWithNoChatStartsAgentsWhileItsSharerAnswers() async throws {
+        let model = try await sharedWorld(ana: "linked")
+        let group = try XCTUnwrap(model.listing.groups["g-peer-ana-qa-hello"])
+        XCTAssertFalse(model.state.topics.values.contains { $0.group == group.id }, "no chat ran there yet")
+        XCTAssertTrue(group.startsAgents)
+        XCTAssertEqual(group.shared, WireSharedFrom(by: "Ana", state: .linked))
+    }
+
+    func testASharedProjectOutOfReachOffersNoNewAgent() async throws {
+        let model = try await sharedWorld(ana: "unreachable")
+        let group = try XCTUnwrap(model.listing.groups["g-peer-ana-qa-hello"])
+        XCTAssertFalse(group.startsAgents)
+        XCTAssertEqual(group.shared?.state, .unreachable)
+    }
+}
