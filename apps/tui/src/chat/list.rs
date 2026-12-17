@@ -276,17 +276,6 @@ const ACCENT: Color = crate::dialog::MAUVE;
 const DRAFT: Color = crate::dialog::PEACH;
 const ALARM: Color = crate::dialog::RED;
 
-/// What a row reads of what is on its way, as the apps' rows: a force stop
-/// is stopping, and an interrupt is the chat header's alone.
-fn row_busy(busy: chat_row::Busy) -> chat_row::Busy {
-    chat_row::Busy {
-        stopping: busy.stopping || busy.force_stopping,
-        force_stopping: false,
-        interrupting: false,
-        ..busy
-    }
-}
-
 /// One chat row's line, `key` its open key, and which of its spans is the
 /// one to cut when the row is narrow: the draft, the kit's mark, or what it
 /// is doing.
@@ -340,7 +329,7 @@ pub(crate) fn chat_line(
         unread: unread.try_into().unwrap_or(u32::MAX),
         starting: topic.start.is_some(),
         failed: topic.declared.as_ref().and_then(|d| d.failed.clone()),
-        busy: row_busy(model.busy(&topic.id)),
+        busy: model.busy(&topic.id),
         ..chat_row::RowFacts::default()
     });
     let mut flexible = None;
