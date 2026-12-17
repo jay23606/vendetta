@@ -109,7 +109,6 @@ extension ChatAction {
         voiceMode: Bool = false, unread: Bool = false, unreachable: Bool = false, pinned: Bool = false, under: String? = nil,
         names: [String: String] = [:], pending: [ChatAction] = [], folds: Bool = false
     ) -> [[ChatMenuItem]] {
-        KitCalls.count += 1
         let chat = topic.map { topic in KitMenuChat(
             master: topic.master, manager: topic.manager, managers: topic.managers, muted: topic.muted,
             kept: topic.kept, ephemeral: topic.ephemeral, declared: topic.declared != nil,
@@ -155,11 +154,4 @@ extension ChatAction {
             unreachable: unreachable, pinned: pinned
         ).map { $0.map(\.action) }
     }
-}
-
-/// Calls of the wrappers a chat row could reach the kit through, answered
-/// from a cache or not: its menus and swipes, Stop, and references. Tests
-/// count them while a list draws.
-public enum KitCalls {
-    nonisolated(unsafe) public static var count = 0
 }

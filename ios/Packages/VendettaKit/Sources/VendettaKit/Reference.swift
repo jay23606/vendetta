@@ -8,7 +8,6 @@ extension Reference {
     public static func named(hash: String) -> Reference? { referenceOfParts(hash: hash, anchor: nil) }
 
     public init?(link: String) {
-        KitCalls.count += 1
         guard let reference = referenceParse(link: link) else { return nil }
         self = reference
     }
