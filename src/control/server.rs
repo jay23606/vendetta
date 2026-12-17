@@ -1583,7 +1583,7 @@ impl Session {
         };
         super::load::count(super::load::Count::Served(
             super::load::served(&method),
-            *caller,
+            caller,
         ));
         // A state-changing command under a request ID asked before is
         // answered with its first result, and runs nothing.
