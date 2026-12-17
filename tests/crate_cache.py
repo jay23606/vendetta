@@ -10,6 +10,7 @@ tests/fixtures/rustc-wrapper:
 - a variable naming the checkout (CARGO_MANIFEST_DIR) is any checkout's in a check, and this
   checkout's own in a build;
 - a compile another checkout holds the lock of waits for it and copies its result;
+- past its size or short of free disk, entries go;
 - with VENDETTA_CRATE_CACHE=0 nothing is kept.
 Without bwrap or rustc the checks are skipped.
 
@@ -169,6 +170,11 @@ def main():
         assert not hit()
         compile(b, 'uses')
         assert not hit()
+
+        # Past its size, or short of free disk, the least recently used entries go.
+        (store / 'pruned').unlink()
+        compile(b, 'dep', CC_TEST='2', VENDETTA_CRATE_CACHE_FREE='1000T')
+        assert not any((store / 'e').iterdir()), list((store / 'e').iterdir())
 
         # With the cache off nothing is kept.
         lines = len(log())

@@ -27,8 +27,8 @@ naming the checkout does too in a type check (`--emit=dep-info,metadata`: cargo 
 whose output never runs, and in nothing else. A compile whose first key another checkout is
 compiling waits for it (VENDETTA_CRATE_CACHE_WAIT seconds, 600) and copies its result. Contents
 are hashed once per file state (inode, size, times), kept in digests.sqlite.
-VENDETTA_CRATE_CACHE=0 turns it off; VENDETTA_CRATE_CACHE_SIZE caps it (40G), the entries least
-recently used going first. Each compile adds a line to its log.jsonl, with its keys;
+VENDETTA_CRATE_CACHE=0 turns it off; VENDETTA_CRATE_CACHE_SIZE caps it (100G), and it keeps
+VENDETTA_CRATE_CACHE_FREE (50G) free on its disk, the entries least recently used going first. Each compile adds a line to its log.jsonl, with its keys;
 a/FIRST_KEY lists what went into a first key, to tell why a crate keys differently in two checkouts."""
 import fcntl
 import hashlib
@@ -329,7 +329,8 @@ def keep(store, digest, first, args, real, outdir, stderr, seconds, check):
 
 
 def prune(store):
-    """Drops the least recently used entries past VENDETTA_CRATE_CACHE_SIZE, at most every ten minutes."""
+    """Drops the least recently used entries past VENDETTA_CRATE_CACHE_SIZE, and while the disk has
+    less than VENDETTA_CRATE_CACHE_FREE free, at most every ten minutes."""
     mark = store / 'pruned'
     try:
         if time.time() - mark.stat().st_mtime < 600:
@@ -342,7 +343,8 @@ def prune(store):
         except OSError:
             return
         mark.touch()
-        cap = size(os.environ.get('VENDETTA_CRATE_CACHE_SIZE', '40G'))
+        cap = size(os.environ.get('VENDETTA_CRATE_CACHE_SIZE', '100G'))
+        keep = size(os.environ.get('VENDETTA_CRATE_CACHE_FREE', '50G'))
         entries = []
         for entry in (store / 'e').iterdir():
             try:
@@ -353,7 +355,9 @@ def prune(store):
             entries.append((used, total, entry))
         total = sum(e[1] for e in entries)
         for _, bytes_, entry in sorted(entries):
-            if total <= cap:
+            # An entry's blocks are often shared with a checkout's target (reflinks): dropping it
+            # frees less than it counts, so the disk is measured again each time.
+            if total <= cap and shutil.disk_usage(store).free >= keep:
                 break
             shutil.rmtree(entry, ignore_errors=True)
             total -= bytes_
