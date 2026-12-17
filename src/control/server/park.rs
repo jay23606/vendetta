@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     os::fd::BorrowedFd,
-    sync::{Arc, Condvar, Mutex},
+    sync::{Arc, Mutex},
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
@@ -38,7 +38,6 @@ thread_local! {
 pub(super) struct Pool {
     name: &'static str,
     state: Mutex<PoolState>,
-    work: Condvar,
     /// How long an unneeded thread waits for a job before it ends.
     keep: Duration,
     /// Threads kept however idle.
@@ -54,7 +53,10 @@ pub(super) struct Pool {
 struct PoolState {
     /// Each with when it was queued.
     jobs: VecDeque<(Job, Instant)>,
-    idle: usize,
+    /// Idle threads, the longest idle first.
+    sleepers: VecDeque<thread::Thread>,
+    /// Jobs given to one idle thread ([`Pool::run_on`]).
+    pinned: HashMap<ThreadId, Job>,
     /// Threads whose job is all but done ([`Pool::finishing`]): each takes
     /// the next job queued rather than a new thread.
     finishing: usize,
@@ -80,7 +82,6 @@ impl Pool {
         Arc::new(Self {
             name,
             state: Mutex::new(PoolState::default()),
-            work: Condvar::new(),
             keep,
             warm,
             quick,
@@ -88,18 +89,39 @@ impl Pool {
         })
     }
 
+    /// Runs `job` on `on` when that thread is idle, else as [`Self::run`].
+    pub(super) fn run_on(self: &Arc<Self>, job: Job, on: Option<ThreadId>) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(id) = on
+            && let Some(at) = state.sleepers.iter().position(|t| t.id() == id)
+            && let Some(sleeper) = state.sleepers.remove(at)
+        {
+            state.pinned.insert(id, job);
+            sleeper.unpark();
+            return;
+        }
+        self.queue(&mut state, job);
+    }
+
     /// Runs `job` on an idle thread, or a new one while fewer than `quick`
     /// run; else it waits for [`Self::grow`].
+    #[cfg(test)]
     pub(super) fn run(self: &Arc<Self>, job: Job) {
         let mut state = self.state.lock().unwrap();
+        self.queue(&mut state, job);
+    }
+
+    fn queue(self: &Arc<Self>, state: &mut PoolState, job: Job) {
         state.jobs.push_back((job, Instant::now()));
-        if state.jobs.len() <= state.idle + state.finishing {
-            self.work.notify_one();
+        if state.jobs.len() <= state.sleepers.len() + state.finishing {
+            if let Some(sleeper) = state.sleepers.pop_front() {
+                sleeper.unpark();
+            }
             return;
         }
         state.threads.retain(|thread| !thread.is_finished());
         if state.threads.len() < self.quick {
-            self.spawn(&mut state);
+            self.spawn(state);
         }
     }
 
@@ -136,7 +158,7 @@ impl Pool {
     pub(super) fn grow(self: &Arc<Self>) -> Option<Instant> {
         let mut state = self.state.lock().unwrap();
         let now = Instant::now();
-        let free = state.idle + state.finishing;
+        let free = state.sleepers.len() + state.finishing;
         let waiting = state.jobs.get(free).map(|(_, queued)| *queued)?;
         let due = (waiting + self.grow_after)
             .max(state.grown.map_or(now, |at| at + self.grow_after))
@@ -153,9 +175,14 @@ impl Pool {
     }
 
     fn work(&self) {
+        let me = thread::current();
         let mut state = self.state.lock().unwrap();
         loop {
-            if let Some((job, _)) = state.jobs.pop_front() {
+            let job = state
+                .pinned
+                .remove(&me.id())
+                .or_else(|| state.jobs.pop_front().map(|(job, _)| job));
+            if let Some(job) = job {
                 drop(state);
                 job();
                 state = self.state.lock().unwrap();
@@ -167,12 +194,27 @@ impl Pool {
             if state.stop {
                 return;
             }
-            state.idle += 1;
-            let (next, waited) = self.work.wait_timeout(state, self.keep).unwrap();
-            state = next;
-            state.idle -= 1;
+            state.sleepers.push_back(me.clone());
+            let until = Instant::now() + self.keep;
+            let timed_out = loop {
+                drop(state);
+                thread::park_timeout(until.saturating_duration_since(Instant::now()));
+                state = self.state.lock().unwrap();
+                // Still listed: not woken (a timeout, or a spurious wake).
+                let Some(at) = state.sleepers.iter().position(|t| t.id() == me.id()) else {
+                    break false;
+                };
+                if state.stop || Instant::now() >= until {
+                    state.sleepers.remove(at);
+                    break true;
+                }
+            };
             let alive = state.threads.iter().filter(|t| !t.is_finished()).count();
-            if waited.timed_out() && state.jobs.is_empty() && alive > self.warm {
+            if timed_out
+                && state.jobs.is_empty()
+                && !state.pinned.contains_key(&me.id())
+                && alive > self.warm
+            {
                 return;
             }
         }
@@ -199,7 +241,9 @@ impl Pool {
         let threads = {
             let mut state = self.state.lock().unwrap();
             state.stop = true;
-            self.work.notify_all();
+            for sleeper in state.sleepers.drain(..) {
+                sleeper.unpark();
+            }
             std::mem::take(&mut state.threads)
         };
         for thread in threads {
@@ -237,6 +281,10 @@ struct Slot<C> {
     connection: C,
     since: Instant,
     released: bool,
+    /// The thread that answered it last: it answers it again when idle, so
+    /// what the connection keeps stays in that thread's malloc arena rather
+    /// than each call freeing into another thread's, under its lock.
+    thread: Option<ThreadId>,
 }
 
 impl<C: Connection> Park<C> {
@@ -281,6 +329,7 @@ impl<C: Connection> Park<C> {
                 connection,
                 since: Instant::now(),
                 released: false,
+                thread: None,
             },
         );
     }
@@ -351,25 +400,30 @@ impl<C: Connection> Park<C> {
     /// go of what it kept while idle.
     fn dispatch(self: &Arc<Self>, key: u64, mut slot: Slot<C>, readable: bool) {
         let park = self.clone();
-        self.pool.run(Box::new(move || {
-            let open = if readable {
-                slot.released = false;
-                slot.connection.serve()
-            } else {
-                slot.connection.idle();
-                slot.released = true;
-                true
-            };
-            if readable {
-                slot.since = Instant::now();
-            }
-            // Parked again, what is left takes no time; an end (the
-            // session's cleanup) may, so it counts as busy.
-            if open {
-                park.pool.finishing();
-            }
-            park.back(key, slot, open);
-        }));
+        let on = slot.thread;
+        self.pool.run_on(
+            Box::new(move || {
+                slot.thread = Some(thread::current().id());
+                let open = if readable {
+                    slot.released = false;
+                    slot.connection.serve()
+                } else {
+                    slot.connection.idle();
+                    slot.released = true;
+                    true
+                };
+                if readable {
+                    slot.since = Instant::now();
+                }
+                // Parked again, what is left takes no time; an end (the
+                // session's cleanup) may, so it counts as busy.
+                if open {
+                    park.pool.finishing();
+                }
+                park.back(key, slot, open);
+            }),
+            on,
+        );
     }
 
     /// A connection answered: parked again, or ended.
