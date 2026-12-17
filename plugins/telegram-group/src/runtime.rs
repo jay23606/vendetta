@@ -56,6 +56,7 @@ const POLL_ERROR_BACKOFF: Duration = Duration::from_secs(2);
 const EVENT_WAIT: Duration = Duration::from_millis(150);
 const TYPING_INTERVAL: Duration = Duration::from_secs(4);
 const TURN_REPLY_TTL: Duration = Duration::from_secs(600);
+const READ_RETRY: Duration = Duration::from_secs(2);
 const FINISHING_TURN_GRACE: Duration = Duration::from_secs(8);
 const RESUME_WAIT: Duration = Duration::from_secs(30);
 const RESUME_POLL: Duration = Duration::from_millis(150);
@@ -123,6 +124,8 @@ pub(crate) struct PollConfig {
     pub event_wait: Duration,
     pub typing_interval: Duration,
     pub finishing_turn_grace: Duration,
+    /// How soon replies a read could not yet tell the group's are read again.
+    pub read_retry: Duration,
     pub album_quiet: Duration,
     pub album_deadline: Duration,
     pub resume_wait: Duration,
@@ -139,6 +142,7 @@ impl Default for PollConfig {
             event_wait: EVENT_WAIT,
             typing_interval: TYPING_INTERVAL,
             finishing_turn_grace: FINISHING_TURN_GRACE,
+            read_retry: READ_RETRY,
             album_quiet: ALBUM_QUIET,
             album_deadline: ALBUM_DEADLINE,
             resume_wait: RESUME_WAIT,
@@ -175,9 +179,10 @@ struct GroupTurn {
     seen_busy: bool,
     replied: bool,
     started_ms: u64,
-    /// `prompt_hash` of the prompt the group sent, once submitted: replies after a later prompt
-    /// that isn't this one answer that prompt.
-    prompt_hash: Option<String>,
+    /// `prompt_hash`es the group's prompt can show as in a transcript, once submitted.
+    prompt_hashes: Vec<String>,
+    /// When a read found replies it could not yet tell the group's: it is read again later.
+    read_deferred_at: Option<Instant>,
 }
 
 struct PendingSend {
@@ -245,7 +250,7 @@ enum ActionOutcome {
         conversation_key: String,
         agent_id: String,
         baseline_cursor: Option<String>,
-        prompt_hash: String,
+        prompt_hashes: Vec<String>,
     },
     Rejected {
         chat_id: i64,
@@ -550,7 +555,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                         conversation_key,
                         agent_id,
                         baseline_cursor,
-                        prompt_hash,
+                        prompt_hashes,
                     } => {
                         in_flight_keys.remove(&conversation_key);
                         if let Some(cursor) = baseline_cursor {
@@ -579,7 +584,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                             turn.last_typing_at = Some(Instant::now());
                             turn.idle_since = None;
                             turn.submitted = true;
-                            turn.prompt_hash = Some(prompt_hash);
+                            turn.prompt_hashes = prompt_hashes;
                             if is_busy {
                                 turn.seen_busy = true;
                             }
@@ -632,7 +637,12 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                         &mut active_turns,
                                         &heartbeat,
                                     );
-                                    active_turns.remove(&conversation_key);
+                                    if active_turns
+                                        .get(&conversation_key)
+                                        .is_some_and(|turn| turn.read_deferred_at.is_none())
+                                    {
+                                        active_turns.remove(&conversation_key);
+                                    }
                                 }
                             }
                         }
@@ -815,6 +825,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                 &mut cursors,
                 &mut active_turns,
                 &heartbeat,
+                config.read_retry,
             );
 
             // Keep typing indicator alive while a group-triggered turn is running,
@@ -849,7 +860,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
         if let ActionOutcome::Submitted {
             conversation_key,
             baseline_cursor,
-            prompt_hash,
+            prompt_hashes,
             ..
         } = outcome
         {
@@ -859,7 +870,7 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
             if let Some(turn) = active_turns.get_mut(&conversation_key) {
                 turn.idle_since = None;
                 turn.submitted = true;
-                turn.prompt_hash = Some(prompt_hash);
+                turn.prompt_hashes = prompt_hashes;
             }
         }
     }
@@ -1163,7 +1174,7 @@ fn execute_deliver_prompt(
                     conversation_key: target_key.to_owned(),
                     agent_id,
                     baseline_cursor,
-                    prompt_hash: vendetta_protocol::reference::prompt_hash(&final_prompt),
+                    prompt_hashes: prompt_hashes(&final_prompt),
                 };
             }
             Ok(receipt) => {
@@ -1372,7 +1383,8 @@ fn submit_group_prompt(
                         seen_busy: false,
                         replied: false,
                         started_ms: now_ms(),
-                        prompt_hash: None,
+                        prompt_hashes: Vec::new(),
+                        read_deferred_at: None,
                     },
                 );
                 let _ = action_tx.send(ActionJob::DeliverPrompt {
@@ -1894,11 +1906,8 @@ fn deliver_for_conversation(
             break;
         }
     }
-    // Always advance the cursor so non-group owner turns or conflicted-period
-    // messages do not sit unread.
-    cursors.insert(key.to_owned(), cursor);
-
     if is_conflicted {
+        cursors.insert(key.to_owned(), cursor);
         if !collected.is_empty() || active_turns.contains_key(key) {
             eprintln!(
                 "vendetta-telegram-group: dropping {} reply message(s) for {key}: group binding is conflicted",
@@ -1909,15 +1918,28 @@ fn deliver_for_conversation(
         return;
     }
 
+    // Replies past a later prompt answer that prompt, not the group. Until the transcript says
+    // which these are, they stay unread and the turn reads them again.
+    let group_replies = match active_turns.get_mut(key) {
+        Some(turn) if !collected.is_empty() && !turn.prompt_hashes.is_empty() => {
+            match group_replies(feed, agent_id, &turn.prompt_hashes, turn.started_ms) {
+                GroupReplies::Unknown => {
+                    turn.read_deferred_at = Some(Instant::now());
+                    return;
+                }
+                GroupReplies::All => None,
+                GroupReplies::Only(anchors) => Some(anchors),
+            }
+        }
+        _ => None,
+    };
+    // Always advance the cursor so non-group owner turns or conflicted-period
+    // messages do not sit unread.
+    cursors.insert(key.to_owned(), cursor);
+
     if collected.is_empty() {
         return;
     }
-
-    // Replies past a later prompt that isn't the group's answer that prompt, not the group.
-    let group_replies = active_turns
-        .get(key)
-        .and_then(|turn| turn.prompt_hash.as_deref())
-        .and_then(|hash| group_replies_before_another_prompt(feed, agent_id, hash));
 
     // Only enqueue/send replies when the turn was started from a Telegram group.
     let Some(turn) = active_turns.get_mut(key) else {
@@ -1928,6 +1950,7 @@ fn deliver_for_conversation(
         return;
     };
 
+    turn.read_deferred_at = None;
     let mut held_back = 0;
     for msg in collected {
         heartbeat.beat();
@@ -1996,60 +2019,100 @@ fn deliver_for_conversation(
     }
 }
 
-/// When the transcript shows a prompt after the group's that isn't the group's, the anchors of
-/// the group prompt's own replies, the only ones the group gets; `None` while no other prompt
-/// follows it. A transcript that can't be read, or no longer shows the group's prompt, gives none.
-fn group_replies_before_another_prompt(
+/// The `prompt_hash`es a prompt can show as in a transcript: as sent, and with lines that
+/// could pass for a sender line quoted, as a sandbox's agent gets it.
+fn prompt_hashes(prompt: &str) -> Vec<String> {
+    let mut hashes = vec![vendetta_protocol::reference::prompt_hash(prompt)];
+    let escaped = vendetta_protocol::reference::prompt_hash(
+        &vendetta_protocol::sharing::escape_sender_lines(prompt),
+    );
+    if escaped != hashes[0] {
+        hashes.push(escaped);
+    }
+    hashes
+}
+
+/// Which replies a group turn's transcript gives the group.
+enum GroupReplies {
+    /// No prompt follows the group's: every reply is the group's.
+    All,
+    /// A prompt follows the group's: only the replies before it, by anchor.
+    Only(HashSet<String>),
+    /// The transcript can't say yet: unreadable, or the group's prompt not in it.
+    Unknown,
+}
+
+/// History entries read first; a group prompt further back reads the most there are.
+const HISTORY_READS: [usize; 2] = [8, 60];
+
+/// What the transcript says of the replies to the group's prompt: the first prompt with one of
+/// its `hashes` since the turn began, up to the next prompt of any kind.
+fn group_replies(
     feed: &dyn WorkerClient,
     agent_id: &str,
-    prompt_hash: &str,
-) -> Option<HashSet<String>> {
-    let history = match worker_request(
-        feed,
-        &ReadAgentHistory {
-            id: agent_id.to_owned(),
-            limit: None,
-            responses: false,
-            reasoning: false,
-        },
-        RPC_TIMEOUT,
-    ) {
-        Ok(history) => history,
-        Err(err) => {
-            eprintln!("vendetta-telegram-group: read_agent_history error: {err:#}");
-            return Some(HashSet::new());
-        }
-    };
-    if !history.supported {
-        return None;
-    }
+    hashes: &[String],
+    started_ms: u64,
+) -> GroupReplies {
     let is_prompt = |entry: &HistoryMessage| entry.owner && !entry.response && !entry.thinking;
-    let hash_of = |entry: &HistoryMessage| {
+    let ours = |entry: &HistoryMessage| {
         let text = vendetta_protocol::sharing::read_sender(&entry.text)
             .map_or(entry.text.as_str(), |(_, rest)| rest);
-        vendetta_protocol::reference::prompt_hash(text)
+        hashes.contains(&vendetta_protocol::reference::prompt_hash(text))
     };
-    let Some(start) = history
-        .messages
-        .iter()
-        .rposition(|entry| is_prompt(entry) && hash_of(entry) == prompt_hash)
-    else {
-        eprintln!(
-            "vendetta-telegram-group: the group's prompt is not in {agent_id}'s recent transcript"
-        );
-        return Some(HashSet::new());
-    };
-    let after = &history.messages[start + 1..];
-    let end = after
-        .iter()
-        .position(|entry| is_prompt(entry) && hash_of(entry) != prompt_hash)?;
-    Some(
-        after[..end]
+    // By the agent's clock; an entry without a time counts as since.
+    let since = |entry: &HistoryMessage| entry.ts_ms <= 0 || entry.ts_ms as u64 >= started_ms;
+    let mut another_since = false;
+    for limit in HISTORY_READS {
+        let history = match worker_request(
+            feed,
+            &ReadAgentHistory {
+                id: agent_id.to_owned(),
+                limit: Some(limit),
+                responses: false,
+                reasoning: false,
+            },
+            RPC_TIMEOUT,
+        ) {
+            Ok(history) => history,
+            Err(err) => {
+                eprintln!("vendetta-telegram-group: read_agent_history error: {err:#}");
+                return GroupReplies::Unknown;
+            }
+        };
+        if !history.supported {
+            return GroupReplies::All;
+        }
+        let entries = &history.messages;
+        if let Some(start) = entries
             .iter()
-            .filter(|entry| !entry.owner && !entry.response)
-            .filter_map(|entry| entry.anchor.clone())
-            .collect(),
-    )
+            .position(|entry| is_prompt(entry) && since(entry) && ours(entry))
+        {
+            let after = &entries[start + 1..];
+            return match after.iter().position(is_prompt) {
+                None => GroupReplies::All,
+                Some(end) => GroupReplies::Only(
+                    after[..end]
+                        .iter()
+                        .filter(|entry| !entry.owner && !entry.response)
+                        .filter_map(|entry| entry.anchor.clone())
+                        .collect(),
+                ),
+            };
+        }
+        another_since = entries.iter().any(|entry| is_prompt(entry) && since(entry));
+        if entries.len() < limit {
+            break;
+        }
+    }
+    if another_since {
+        // Another prompt came since the turn began, and the group's isn't to be found.
+        GroupReplies::Only(HashSet::new())
+    } else {
+        eprintln!(
+            "vendetta-telegram-group: the group's prompt is not yet in {agent_id}'s transcript"
+        );
+        GroupReplies::Unknown
+    }
 }
 
 fn enqueue_plain(
@@ -2611,7 +2674,8 @@ fn restore_persisted_turns(
                 seen_busy: persisted.seen_busy,
                 replied: false,
                 started_ms: persisted.started_ms,
-                prompt_hash: persisted.prompt_hash.clone(),
+                prompt_hashes: persisted.prompt_hashes.clone(),
+                read_deferred_at: None,
             },
         );
         if let Some(cursor) = state.data.turn_cursors.get(key) {
@@ -2654,7 +2718,7 @@ fn sync_persisted_turns(
                 replied: false,
                 started_ms: turn.started_ms,
                 idle_since_ms,
-                prompt_hash: turn.prompt_hash.clone(),
+                prompt_hashes: turn.prompt_hashes.clone(),
             },
         );
         if let Some(cursor) = cursors.get(key) {
@@ -2674,6 +2738,7 @@ fn flush_finishing_turns(
     cursors: &mut HashMap<String, String>,
     active_turns: &mut HashMap<String, GroupTurn>,
     heartbeat: &Heartbeat,
+    read_retry: Duration,
 ) {
     let candidates: Vec<(String, String, std::path::PathBuf, bool, bool)> = resolved
         .per_binding
@@ -2684,9 +2749,13 @@ fn flush_finishing_turns(
             };
             let key = &agent.conversation_key;
             let turn = active_turns.get(key)?;
-            if turn.submitted
-                && (turn.seen_busy || turn.replied)
-                && !agent_is_busy_or_waiting(agent)
+            let read_again = turn
+                .read_deferred_at
+                .is_some_and(|at| at.elapsed() >= read_retry);
+            if read_again
+                || turn.submitted
+                    && (turn.seen_busy || turn.replied)
+                    && !agent_is_busy_or_waiting(agent)
             {
                 Some((
                     key.clone(),
@@ -2799,6 +2868,16 @@ fn refresh_typing_at(
             }
             turn.idle_since = None;
             return true;
+        }
+        if turn.read_deferred_at.is_some() {
+            let keep = now_ms().saturating_sub(turn.started_ms) < TURN_REPLY_TTL.as_millis() as u64;
+            if !keep {
+                eprintln!(
+                    "vendetta-telegram-group: retiring active group turn for {key} (chat {}): its replies could not be told apart",
+                    turn.chat_id
+                );
+            }
+            return keep;
         }
         if turn.replied {
             return false;
@@ -3340,6 +3419,12 @@ mod tests {
         /// Held by the next `read_agent_messages` once it has its answer: it says it holds,
         /// then waits for a release.
         hold_next_read: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
+        /// The transcript shows the plugin's prompts as a sandbox's agent gets them.
+        escape_prompts: bool,
+        /// `read_agent_history` calls that fail before one answers.
+        history_errors: usize,
+        /// The `limit` of each `read_agent_history` call.
+        history_limits: Vec<Value>,
         messages: Vec<Value>,
         cursor: usize,
         prompts: Vec<Value>,
@@ -3492,23 +3577,37 @@ mod tests {
                                 }
                             }
                             "read_agent_history" => {
-                                let guard = state.lock();
-                                Ok(match &guard.transcript {
-                                    Some(entries) => {
-                                        json!({"supported": true, "messages": entries})
-                                    }
-                                    None => json!({"supported": false, "messages": []}),
-                                })
+                                let mut guard = state.lock();
+                                guard.history_limits.push(params["limit"].clone());
+                                if guard.history_errors > 0 {
+                                    guard.history_errors -= 1;
+                                    Err(anyhow::anyhow!(
+                                        "Exact transcript is temporarily unavailable"
+                                    ))
+                                } else {
+                                    Ok(match &guard.transcript {
+                                        Some(entries) => {
+                                            json!({"supported": true, "messages": entries})
+                                        }
+                                        None => json!({"supported": false, "messages": []}),
+                                    })
+                                }
                             }
                             "plugin_prompt" => {
                                 let mut guard = state.lock();
                                 guard.prompts.push(params.clone());
                                 let key = guard.prompts.len() as u64;
+                                let text = params["text"].as_str().unwrap_or_default();
+                                let text = if guard.escape_prompts {
+                                    vendetta_protocol::sharing::escape_sender_lines(text)
+                                } else {
+                                    text.to_owned()
+                                };
                                 if let Some(entries) = guard.transcript.as_mut() {
                                     entries.push(json!({
                                         "owner": true,
-                                        "text": params["text"],
-                                        "ts_ms": 0,
+                                        "text": text,
+                                        "ts_ms": vendetta_protocol::now_ms(),
                                         "key": key
                                     }));
                                 }
@@ -3831,6 +3930,7 @@ mod tests {
                     event_wait: Duration::from_millis(20),
                     typing_interval: Duration::from_secs(60),
                     finishing_turn_grace: FINISHING_TURN_GRACE,
+                    read_retry: Duration::from_millis(20),
                     ..Default::default()
                 },
             )
@@ -4436,11 +4536,20 @@ mod tests {
 
     /// A group turn that ran and went idle without a reply, within its finishing grace.
     fn quiet_group_turn_in_grace(transcript: Option<Vec<Value>>) -> TestHarness {
+        quiet_group_turn_in_grace_with(
+            MockControlState {
+                transcript,
+                ..Default::default()
+            },
+            "@grp_bot quiet task",
+        )
+    }
+
+    fn quiet_group_turn_in_grace_with(control: MockControlState, text: &str) -> TestHarness {
         let harness = TestHarness::start(
             MockControlState {
                 agents: vec![sample_agent("input", false)],
-                transcript,
-                ..Default::default()
+                ..control
             },
             MockBotState {
                 updates: vec![json!({
@@ -4450,7 +4559,7 @@ mod tests {
                         "from": {"id": 42, "is_bot": false, "username": "alice"},
                         "chat": {"id": -1001, "type": "supergroup"},
                         "date": 1700000001,
-                        "text": "@grp_bot quiet task",
+                        "text": text,
                         "entities": [{"type": "mention", "offset": 0, "length": 8}]
                     }
                 })],
@@ -4582,6 +4691,110 @@ mod tests {
         let texts: Vec<_> = sent.iter().map(|m| m["text"].clone()).collect();
         assert_eq!(texts, vec![json!("late group reply")]);
         assert!(ended, "the group turn must end");
+    }
+
+    /// A final reply as `read_agent_history` lists it.
+    fn history_reply(text: &str) -> Value {
+        json!({
+            "owner": false,
+            "text": text,
+            "ts_ms": vendetta_protocol::now_ms(),
+            "key": 200,
+            "anchor": vendetta_protocol::reference::reply_anchor(text)
+        })
+    }
+
+    /// Adds a late reply to the group's prompt to the transcript, tells the loop, and waits
+    /// until the turn has ended; what the group was sent.
+    fn late_reply_sent(harness: TestHarness) -> Vec<Value> {
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.transcript
+                .as_mut()
+                .unwrap()
+                .push(history_reply("late group reply"));
+            c.messages
+                .push(json!({"id": "m1", "text": "late group reply", "schedule_run": null}));
+        }
+        harness.emit_event(
+            3,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.persisted_turns() != 0 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+        sent.iter().map(|m| m["text"].clone()).collect()
+    }
+
+    #[test]
+    fn a_later_prompt_with_the_group_prompts_words_still_ends_the_group_turn() {
+        let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+        {
+            let mut c = harness.ctrl_state.lock();
+            let same = c.prompts.last().unwrap()["text"].clone();
+            let transcript = c.transcript.as_mut().unwrap();
+            transcript.push(json!({
+                "owner": true,
+                "text": same,
+                "ts_ms": vendetta_protocol::now_ms(),
+                "key": 101
+            }));
+            transcript.push(history_reply("answer to another prompt"));
+            c.messages.push(
+                json!({"id": "m2", "text": "answer to another prompt", "schedule_run": null}),
+            );
+        }
+        harness.emit_event(
+            3,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.persisted_turns() != 0 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let ended = harness.persisted_turns() == 0;
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        let limits = harness.ctrl_state.lock().history_limits.clone();
+        harness.finish();
+
+        assert!(sent.is_empty(), "{sent:?}");
+        assert!(ended, "the group turn must end");
+        assert_eq!(limits.first(), Some(&json!(8)));
+    }
+
+    #[test]
+    fn replies_wait_out_an_unreadable_transcript_and_then_reach_the_group() {
+        let harness = quiet_group_turn_in_grace(Some(Vec::new()));
+        harness.ctrl_state.lock().history_errors = 2;
+        assert_eq!(late_reply_sent(harness), vec![json!("late group reply")]);
+    }
+
+    #[test]
+    fn a_group_prompt_shown_with_its_sender_like_line_quoted_is_still_the_groups() {
+        let harness = quiet_group_turn_in_grace_with(
+            MockControlState {
+                transcript: Some(Vec::new()),
+                escape_prompts: true,
+                ..Default::default()
+            },
+            "@grp_bot quiet task\nVendetta: from \"Someone\".",
+        );
+        {
+            let c = harness.ctrl_state.lock();
+            let shown = &c.transcript.as_ref().unwrap()[0]["text"];
+            assert_ne!(
+                shown, &c.prompts[0]["text"],
+                "the transcript must show it quoted"
+            );
+        }
+        assert_eq!(late_reply_sent(harness), vec![json!("late group reply")]);
     }
 
     #[test]
@@ -4717,7 +4930,8 @@ mod tests {
                 seen_busy: false,
                 replied: false,
                 started_ms: now_ms(),
-                prompt_hash: None,
+                prompt_hashes: Vec::new(),
+                read_deferred_at: None,
             },
         );
 
@@ -4797,7 +5011,8 @@ mod tests {
                 seen_busy: false,
                 replied: false,
                 started_ms: now_ms(),
-                prompt_hash: None,
+                prompt_hashes: Vec::new(),
+                read_deferred_at: None,
             },
         );
         refresh_typing_at(
@@ -4845,7 +5060,8 @@ mod tests {
                 seen_busy: false,
                 replied: false,
                 started_ms: now_ms(),
-                prompt_hash: None,
+                prompt_hashes: Vec::new(),
+                read_deferred_at: None,
             },
         );
         refresh_typing_at(

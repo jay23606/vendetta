@@ -46,6 +46,7 @@ fn fast_poll_config() -> PollConfig {
         event_wait: Duration::from_millis(10),
         typing_interval: Duration::from_secs(60),
         finishing_turn_grace: Duration::from_millis(120),
+        read_retry: Duration::from_millis(20),
         poll_error_backoff: Duration::from_millis(20),
         album_quiet: Duration::from_millis(25),
         album_deadline: Duration::from_millis(150),
