@@ -164,17 +164,21 @@ arenas, the threads waited on each other's malloc lock: `--probe 6` made 1.7–5
 run against base's 0.27–0.42 M, nearly all in a burst when the agents started, and `list_history`
 p99 rose to 22–48 ms. A warm floor of 8 threads made it worse (8.2 M). Twelve arenas end the wait;
 handing a connection back to the thread that answered it last, when that one is idle, keeps its
-memory in one arena (without it, worker anon PSS rose 8–16 MB). Three interleaved pairs, `--history
-1100 --processes 1500 --claude-records 12 --probe 6`, base → after:
+memory in one arena (without it, worker anon PSS rose 8–16 MB). Interleaved pairs, `--history
+1100 --processes 1500 --claude-records 12`, base → after:
 
-- futex calls 0.32–0.42 → 0.21–0.32 M a run; worker CPU 22.1–23.6 → 23.0–24.0% idle, 28.8–29.0 →
-  28.6–31.0% with 5 running.
-- `list_history` p99 idle 18.6/21.5/25.3 → 18.6/21.6/36.4 ms, 5 running 20.0/20.9/30.7 →
-  17.6/19.3/22.2 ms; `list_agents` p99 idle 7.3/20.3/31.3 → 2.5/2.7/6.9 ms, 5 running 5.5/7.6/9.4
-  → 6.5/7.8/9.3 ms. p50 unchanged.
-- Worker anon PSS idle 41.7–45.4 → 46.5–49.5 MB, 5 running 47.3–47.8 → 48.8–53.5 MB.
-- `--probe 1` (two pairs, ~190 calls a method, so p99 is a single call): `list_history` p99 idle
-  14.7/16.2 → 20.0/22.7 ms, 5 running 13.3/18.6 → 16.6/38.8 ms; anon PSS 33.0–35.6 → 36.0–37.5 MB.
+- `--probe 6`, six pairs: futex calls 0.22–0.34 → 0.16–0.27 M a run; worker CPU with 5 running
+  23.2–25.6 → 24.4–26.5% of a core; anon PSS with 5 running 48.0–52.1 → 49.3–58.4 MB.
+- `list_history` p99, median of the six, idle 15.6 → 16.9 ms, 5 running 16.3 → 19.8 ms; p50 with 5
+  running 7.8–8.4 → 8.1–8.7 ms. `list_agents` p99 idle 9.1 → 6.6 ms, 5 running 7.6 → 7.3 ms.
+  `teams` (the hand-off alone) p50 0.11–0.18 → 0.14–0.17 ms.
+- `--probe 1`, three pairs of ~1,060 calls a method: `list_history` p99 idle 17.7/11.9/17.9 →
+  13.4/13.6/15.9 ms, 5 running 18.3/14.1/17.4 → 15.2/16.4/14.3 ms; `list_agents` p99 idle
+  8.9/8.5/8.4 → 7.7/6.9/6.8 ms.
+- What the extra `list_history` time under `--probe 6` is not: lock waits (futex below base), the
+  hand-off (~30 µs), thread starts (36 a run against base's 77), the arena count (base with twelve
+  keeps its memory and faults), page faults (a 4 MB trim threshold cut them sixfold, p99 unchanged).
+  Keeping idle threads 120 s, or giving each busy connection a thread of its own, made it worse.
 - 100 more subscribed connections: threads 71 → 271 before, 42 → 42 after; PSS 219 → 66 KB a
   connection, 83.0 → 66.5 MB once they closed.
 
