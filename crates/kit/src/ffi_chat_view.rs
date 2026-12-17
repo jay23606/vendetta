@@ -1,7 +1,7 @@
 //! What the open chat and its menus show, for the iOS kit through UniFFI:
 //! the chat menu ([`crate::chat_menu`]), a message read from its wire JSON,
-//! and agent states' labels.
-use crate::ffi_chat::ChatEngine;
+//! agent states' labels, the running turn's start, and the current tool.
+use crate::ffi_chat::{ChatEngine, KitTool};
 use crate::{chat_menu, rich_text};
 use std::collections::HashMap;
 
@@ -285,8 +285,58 @@ pub fn conversation_hash(key: String) -> String {
     crate::references::conversation_hash(&key)
 }
 
+fn tools_in(tools: Vec<KitTool>) -> Vec<crate::models::ToolCall> {
+    tools
+        .into_iter()
+        .map(|t| crate::models::ToolCall {
+            name: t.name,
+            detail: t.detail,
+            done: t.done,
+        })
+        .collect()
+}
+
+fn tool_out(call: crate::models::ToolCall) -> KitTool {
+    KitTool {
+        name: call.name,
+        detail: call.detail,
+        done: call.done,
+    }
+}
+
+/// [`crate::models::CurrentTool`].
+#[derive(uniffi::Record)]
+pub struct KitCurrentTool {
+    pub call: KitTool,
+    pub others: u32,
+}
+
+/// A chat's current tool while its agent, in `state`, runs
+/// (`models::topic_tool`).
+#[uniffi::export]
+pub fn topic_tool(state: String, tools: Vec<KitTool>) -> Option<KitCurrentTool> {
+    let state = crate::models::AgentState::parse(&state);
+    crate::models::topic_tool(state, &tools_in(tools)).map(|current| KitCurrentTool {
+        call: tool_out(current.call),
+        others: current.others as u32,
+    })
+}
+
+/// What a subagent is doing (`models::subagent_tool`).
+#[uniffi::export]
+pub fn subagent_tool(tools: Vec<KitTool>) -> Option<KitTool> {
+    crate::models::subagent_tool(&tools_in(tools)).map(tool_out)
+}
+
 #[uniffi::export]
 impl ChatEngine {
+    /// When a chat's running turn began, in milliseconds, over every message
+    /// held: the worker's `started`, else the owner's prompt, never after
+    /// `seen_ms` (`models::turn_start`).
+    pub fn turn_start(&self, topic: Option<String>, started: Option<i64>, seen_ms: i64) -> i64 {
+        self.with(|chat| chat.turn_start(topic.as_deref(), started, seen_ms))
+    }
+
     /// The chat held here a conversation hash names, `linked` the tapped
     /// message's refs as JSON (`references::topic_of`).
     pub fn reference_topic(&self, hash: String, linked: Option<String>) -> Option<String> {

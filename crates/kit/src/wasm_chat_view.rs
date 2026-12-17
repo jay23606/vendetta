@@ -1,6 +1,6 @@
 //! What the open chat and its menus show, for the web client: the chat menu
 //! ([`crate::chat_menu`]), its arguments and answer as JSON, and a message read
-//! from its wire JSON.
+//! from its wire JSON, the running turn's start, and the current tool.
 use crate::chat_menu;
 use crate::wasm_chat::WebChatEngine;
 use std::collections::HashMap;
@@ -107,8 +107,58 @@ pub fn conversation_hash(key: &str) -> String {
     crate::references::conversation_hash(key)
 }
 
+fn tools_in(tools: &str) -> Vec<crate::models::ToolCall> {
+    let tools: Vec<vendetta_app_wire::ToolCall> = serde_json::from_str(tools).unwrap_or_default();
+    tools
+        .into_iter()
+        .map(|t| crate::models::ToolCall {
+            name: t.name,
+            detail: t.detail,
+            done: t.done,
+        })
+        .collect()
+}
+
+/// A tool call as the web's `ToolCall` JSON: `{name, detail?, done?}`.
+fn tool_json(call: crate::models::ToolCall) -> serde_json::Value {
+    let mut out = serde_json::json!({ "name": call.name });
+    if let Some(detail) = call.detail {
+        out["detail"] = detail.into();
+    }
+    if call.done {
+        out["done"] = true.into();
+    }
+    out
+}
+
+/// A chat's current tool while its agent, in `state`, runs, as JSON `{call,
+/// others}`; `tools` its calls as JSON (`models::topic_tool`).
+#[wasm_bindgen(js_name = topicTool)]
+pub fn topic_tool(state: &str, tools: &str) -> Option<String> {
+    let state = crate::models::AgentState::parse(state);
+    crate::models::topic_tool(state, &tools_in(tools)).map(|current| {
+        serde_json::json!({ "call": tool_json(current.call), "others": current.others }).to_string()
+    })
+}
+
+/// What a subagent is doing as a JSON call, `tools` its calls as JSON
+/// (`models::subagent_tool`).
+#[wasm_bindgen(js_name = subagentTool)]
+pub fn subagent_tool(tools: &str) -> Option<String> {
+    crate::models::subagent_tool(&tools_in(tools)).map(|call| tool_json(call).to_string())
+}
+
 #[wasm_bindgen(js_class = ChatEngine)]
 impl WebChatEngine {
+    /// When a chat's running turn began, in milliseconds, over every message
+    /// held: the worker's `started`, else the owner's prompt, never after
+    /// `seen` (`models::turn_start`).
+    #[wasm_bindgen(js_name = turnStart)]
+    pub fn turn_start(&self, topic: Option<String>, started: Option<f64>, seen: f64) -> f64 {
+        let started = started.map(|ms| ms as i64);
+        self.chat.turn_start(topic.as_deref(), started, seen as i64) as f64
+    }
+
     /// The chat held here a conversation hash names, `linked` the tapped
     /// message's refs as JSON (`references::topic_of`).
     #[wasm_bindgen(js_name = referenceTopic)]

@@ -1286,6 +1286,12 @@ impl Chat {
         self.list(&key(topic)).last().map(|m| m.row_preview(state))
     }
 
+    /// When a chat's running turn began, over every message it holds
+    /// (`models::turn_start`).
+    pub fn turn_start(&self, topic: Option<&str>, started: Option<i64>, seen_ms: i64) -> i64 {
+        crate::models::turn_start(self.list(&key(topic)), started, seen_ms)
+    }
+
     /// A message as the chat shows it: a held one, or by `id~index` one of
     /// a running turn's responses (`Message::displayed`).
     pub fn shown(&self, topic: Option<&str>, id: &str) -> Option<Message> {

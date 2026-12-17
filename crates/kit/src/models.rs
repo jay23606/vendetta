@@ -291,8 +291,46 @@ impl Topic {
     }
 }
 
+/// What a working line shows of a list of calls: the newest in flight and
+/// how many others are, or with none open the newest, done, alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CurrentTool {
+    pub call: ToolCall,
+    pub others: usize,
+}
+
+/// The newest call in flight and how many others are; with none open the
+/// newest, done, alone.
+pub fn current_tool(tools: &[ToolCall]) -> Option<CurrentTool> {
+    let open = tools.iter().filter(|t| !t.done).count();
+    let call = tools.iter().rev().find(|t| !t.done).or(tools.last())?;
+    Some(CurrentTool {
+        call: call.clone(),
+        others: open.saturating_sub(1),
+    })
+}
+
+/// A chat's current tool: only while its agent runs.
+pub fn topic_tool(state: AgentState, tools: &[ToolCall]) -> Option<CurrentTool> {
+    (state == AgentState::Running)
+        .then(|| current_tool(tools))
+        .flatten()
+}
+
+/// What a subagent is doing: its newest call in flight, else its newest, done.
+pub fn subagent_tool(tools: &[ToolCall]) -> Option<ToolCall> {
+    current_tool(tools).map(|current| current.call)
+}
+
+impl Topic {
+    /// Its current tool, while its agent runs ([`topic_tool`]).
+    pub fn current_tool(&self) -> Option<CurrentTool> {
+        topic_tool(self.state, &self.tools)
+    }
+}
+
 /// A blank summary is none: the line reads "AskUserQuestion, done", never " , done".
-fn tool_call(call: wire::ToolCall) -> ToolCall {
+pub(crate) fn tool_call(call: wire::ToolCall) -> ToolCall {
     let detail = call
         .detail
         .map(|detail| detail.trim().to_owned())
@@ -877,9 +915,15 @@ pub fn tracks(blob: &Blob) -> Vec<&wire::Subtitle> {
         .collect()
 }
 
-/// When the running turn began: the newest owner message, when no final
-/// reply came after it, never after `seen_ms`; else `seen_ms`.
-pub fn turn_start(messages: &[Message], seen_ms: i64) -> i64 {
+/// When the running turn began: the worker's `started` whenever it says,
+/// since a turn a manager, a schedule, or background work started has no
+/// owner message; else the newest owner message, when no final reply came
+/// after it (else it began an earlier turn), never after `seen_ms`, when the
+/// app first saw the agent run; else `seen_ms`.
+pub fn turn_start(messages: &[Message], started: Option<i64>, seen_ms: i64) -> i64 {
+    if let Some(started) = started {
+        return started;
+    }
     let Some(owner) = messages.iter().rposition(|m| m.from == Sender::Owner) else {
         return seen_ms;
     };

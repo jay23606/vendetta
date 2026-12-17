@@ -125,12 +125,12 @@ fn lists_time_turns_as_on_ios() {
             .map(|id| all.iter().find(|m| m.id == *id).unwrap().clone())
             .collect();
         assert_eq!(
-            json!(models::turn_start(&run, 1_700_000_500_000)),
+            json!(models::turn_start(&run, None, 1_700_000_500_000)),
             case["turnStart"],
             "{ids:?}"
         );
         assert_eq!(
-            json!(models::turn_start(&run, 1_600_000_000_000)),
+            json!(models::turn_start(&run, None, 1_600_000_000_000)),
             case["turnStartEarly"],
             "{ids:?}"
         );
