@@ -467,3 +467,30 @@ pub fn kept_voice_expired(notes: Vec<notes::KeptVoiceNote>, now_ms: i64) -> Vec<
 pub fn voice_longest_turn() -> f64 {
     level::LONGEST_TURN
 }
+
+/// Voice's times, in seconds.
+#[derive(uniffi::Record)]
+pub struct KitVoiceConstants {
+    /// When a call's transport closes, how long its server's reason may take to follow.
+    pub close_grace: f64,
+    /// How often a call ticks.
+    pub tick: f64,
+    pub vad_hold: f64,
+    pub nudge_quiet: f64,
+    pub nudge_max_age: f64,
+    pub nudge_answer: f64,
+    pub longest_turn: f64,
+}
+
+#[uniffi::export]
+pub fn voice_constants() -> KitVoiceConstants {
+    KitVoiceConstants {
+        close_grace: call::CLOSE_GRACE,
+        tick: call::TICK,
+        vad_hold: level::VAD_HOLD,
+        nudge_quiet: call::NUDGE_QUIET,
+        nudge_max_age: call::NUDGE_MAX_AGE,
+        nudge_answer: call::NUDGE_ANSWER,
+        longest_turn: level::LONGEST_TURN,
+    }
+}

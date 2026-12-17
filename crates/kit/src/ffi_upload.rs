@@ -88,3 +88,10 @@ impl KitUpload {
         self.with(Upload::resume)
     }
 }
+
+/// A video's type as the server takes it, from its file name and type; none
+/// for one that goes as a file.
+#[uniffi::export]
+pub fn upload_video_mime(name: &str, mime: &str) -> Option<String> {
+    upload::video_mime(name, mime).map(str::to_owned)
+}

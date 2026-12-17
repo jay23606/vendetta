@@ -43,6 +43,7 @@ pub fn peer_state_label(state: &str) -> &'static str {
 /// resuming, starting agents) while the sharer answers, and their own mute,
 /// pins, status, and terminal; never what stays the sharer's.
 #[cfg_attr(feature = "wasm", wasm_bindgen::prelude::wasm_bindgen(js_name = sharingAllows))]
+#[cfg_attr(feature = "ffi", uniffi::export(name = "sharing_allows"))]
 pub fn allows(shared: Option<bool>, action: &str) -> bool {
     let Some(linked) = shared else {
         return true;
