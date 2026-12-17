@@ -194,7 +194,25 @@ pub fn snippet(text: &str, query: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::Value;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_muted_chat_with_unread_counts_as_its_own_but_not_in_the_total() {
+        let topic = |id: &str, muted: bool| {
+            json!({"id": id, "title": id, "state": "idle", "master": false, "manager": false,
+                   "read": "0", "created_ms": 1, "muted": muted, "kept": false, "ephemeral": false,
+                   "reload_pending": false})
+        };
+        let message = |id: &str, topic: &str| json!({"id": id, "topic": topic, "from": "agent", "ts": 1, "kind": "text", "text": "Done", "format": "plain"});
+        let mut chat = Chat::new();
+        chat.apply(&json!({"type": "snapshot", "epoch": "e", "seq": 1, "device": "d", "features": {}, "groups": [],
+            "root_read": "0", "queues": [], "topics": [topic("loud", false), topic("quiet", true)],
+            "messages": [message("1", "loud"), message("2", "quiet"), message("3", "quiet")]}));
+        let mut counts = chat.unread_counts();
+        counts.sort();
+        assert_eq!(counts, vec![("loud".into(), 1), ("quiet".into(), 2)]);
+        assert_eq!(chat.total_unread(), 1);
+    }
 
     #[test]
     fn snippets_match_the_fixture() {
