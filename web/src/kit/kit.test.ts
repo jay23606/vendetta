@@ -8,7 +8,7 @@ import { questionCard } from "./question";
 import { taskDue, when } from "./overview";
 import overviewCases from "../../../fixtures/kit/overview.json";
 import { lastReply, teamBadge, todoShare } from "./ui";
-import { parseRuns, parseStatus, scheduleConfig, target } from "./schedules";
+import { parseRuns, parseStatus, scheduleConfig, target, targetLabel } from "./schedules";
 import { RESUME_WAIT, type Resuming, conversationHash, enteredPairing, pairing, parseHistory, parsePairingLink, shownEntry, stillResuming } from "./support";
 import { agentMention, insertMention, mentionMatches, mentionRefs, noteForMe, noteHeading, noteWarning, peopleNamed, personMention, taskMention } from "./mentions";
 import { type PersonalTask, agenda, changeArgs, changeDetails, changeSnooze, countIn, ordered, parseTaskList, taskSections } from "./tasks";
@@ -513,6 +513,8 @@ describe("reusing and on-demand schedules", () => {
     expect(scheduleConfig(standup)).toEqual({ id: "standup", cwd: "/p", tmux_session: "p", prompt: "go", cron: "0 9 * * 1-5", reuse: true, provider: "claude" });
     expect(scheduleConfig(deploy)).toEqual({ id: "deploy", cwd: "/p", tmux_session: "p", prompt: "check", on_demand: true, new: true, provider: "omp" });
     expect(scheduleConfig(exact)).toMatchObject({ cron: "0 3 * * *", provider: "omp", session_id: "omp-1" });
+    // Each target in the kit's words, as iOS reads them; resuming is the kit's `session`.
+    expect((["new", "reuse", "resume"] as const).map(targetLabel)).toEqual(["New each time", "Same agent each time", "Resume one"]);
     expect(scheduleConfig(exact)).not.toHaveProperty("on_demand");
   });
 

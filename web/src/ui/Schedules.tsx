@@ -2,7 +2,7 @@
 // the owner checks the agent and acknowledges; nothing is retried.
 import { AlertTriangle, ArrowRight, CircleHelp, FastForward, OctagonX, Pencil, Play, Plus, Repeat, RotateCw, Send, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, target, targetProviders } from "../kit/schedules";
+import { type RunStatus, type Schedule, type ScheduleConversation, type ScheduleRun, type ScheduleTarget, type TimingPreview, once, parseRuns, runLabel, scheduleConfig, target, targetLabel, targetProviders } from "../kit/schedules";
 import { dayString, formatDay, formatMoment, formatTime, localZone, stamp } from "../kit/time";
 import { shortPath } from "../kit/launch";
 import { routePath, store, useApp } from "../model/store";
@@ -12,9 +12,6 @@ import { usePullToRefresh } from "./touch";
 function when(date: Date): string {
   return formatMoment(date);
 }
-
-/** What each target reads as, in the editor and the schedule's details. */
-const TARGETS: Record<ScheduleTarget, string> = { new: "New each time", reuse: "Same agent each time", resume: "Resumes one conversation" };
 
 function timing(schedule: Schedule): string {
   if (schedule.onDemand) return "On demand";
@@ -309,7 +306,7 @@ function Detail({ id, project }: { id: string; project?: string }) {
               Declared agent <span className="mono">{schedule.file.agent}</span>, while it runs
             </RuledRow>
           ) : (
-            <RuledRow label="Conversation">{TARGETS[target(schedule)]}</RuledRow>
+            <RuledRow label="Conversation">{targetLabel(target(schedule))}</RuledRow>
           )}
           {schedule.reuse && (
             <RuledRow label="Current agent">
@@ -587,9 +584,9 @@ export function ScheduleEditor({ original, project, onClose }: { original?: Sche
                 if (v !== "resume" && !targetProviders(v).includes(provider)) setProvider("");
               }}
               options={[
-                { value: "new", label: "New each time" },
-                { value: "reuse", label: "Same agent each time", title: "The first run starts an agent; later runs prompt that same one, resuming it if it exited" },
-                { value: "resume", label: "Resume one" },
+                { value: "new", label: targetLabel("new") },
+                { value: "reuse", label: targetLabel("reuse"), title: "The first run starts an agent; later runs prompt that same one, resuming it if it exited" },
+                { value: "resume", label: targetLabel("resume") },
               ]}
             />
             <select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">
