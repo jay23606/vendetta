@@ -237,7 +237,7 @@ Events (`type`):
   in its header and details `WORKER · sandbox SANDBOX`, which search matches too (the kit's
   `place`). Off a coordinator a host's own chat names no place.
   `shared` `{by,state}`, only for a chat of a project another person shares (see
-  [Shares](#shares)): `by` their display name, `state` `linked` or `unreachable` (the
+  [Shared projects](#shared-projects)): `by` their display name, `state` `linked` or `unreachable` (the
   last state reported, and no input). A shared project is full access: the chat works as
   one's own, but stopping and deleting it stay with the sharer, as does resuming one
   the sharer's project file declares; its `declared` shows with `folder` empty. Clients
@@ -1322,7 +1322,7 @@ one by `step_label` ("Starting" before the first), the failing one's
 `error`, and offer Retry, the same request again. A job with no `person` acts on the
 admin's own host (adding a person is one); one with no `step` is starting. Events
 are not replayed: a device asks `jobs {request, action: "list"}` when it connects, as it
-does `people` and `shares`, and `jobs_result`'s `value` is `{jobs}`; `args` `{at}` lists
+does `people`, and `jobs_result`'s `value` is `{jobs}`; `args` `{at}` lists
 another fleet worker's (the owner's only).
 
 ### Hosts
@@ -1347,28 +1347,12 @@ Refusals carry `reason`: `admin_only`, `host_busy` (the host is being changed, o
 made, or its agents run: the message names them, `agents run on lab: Fix login, Review PR.
 Stop them first`), and `host_needs_coordinator`.
 
-### Shares
+### Shared projects
 
-`shares {request, action, args?}` replies `shares_result` the same way:
-
-- `list` → `{given: [{id, project, person, name, created_ms}], received: [{id, project,
-  group?, by, person, state}]}`. Each received project is a group here (`group`, its `shared_by`
-  the sharer) whether or not any agent ran in it yet: list it, and offer it in New agent
-  while `state` is `linked`; an agent started with its `group` starts at the sharer's.
-  `person` is the sharer's person name, which `canvas_color` takes to colour the project.
-- `share {project, person}`: a whole sandbox project, in full (`not_sandbox`
-  otherwise; clients offer Share only on those). The share sheet is per project: pick a
-  person, Share, and the current shares with Remove.
-- `unshare {id}`: the sharer's.
-- `leave {id}`: the receiver's.
-
-There is one kind of share, a project, and one level of access, so shares carry
-neither a kind nor a role.
-
-A `shares` event with the same lists follows every change. A share that ends removes
-its project's chats and group with `topic_deleted` events on the receiver's devices; their own
-history copies stay with them.
-A page a shared reply links is copied here as `PERSON--SANDBOX--PAGE`, its state this
+Shares are made and ended through the worker ([Sharing](people.md#sharing)); a received
+project is its own [group](#synchronization), with `shared_by` and `shared_state`.
+A share that ends removes its project's chats and group with `topic_deleted` events on the
+receiver's devices; their own history copies stay with them. A page a shared reply links is copied here as `PERSON--SANDBOX--PAGE`, its state this
 person's own; its images come inline, kept in this person's media store. A shared chat
 alerts this person's devices as their own chats do, with their own mutes.
 
@@ -1380,7 +1364,7 @@ kit's `people_named`, display names, longest first) is a note: it goes to the pe
 the chat, never the agent, and the composer says so while it does ("Only people see
 this; the agent won't."). A note carries no attachments, marks, or reply.
 
-`notes {request, action, args}` replies `notes_result` the same way as `shares`:
+`notes {request, action, args}` replies `notes_result` the same way as `projects`:
 
 - `people {topic}` → `{topic, people: [{name, display_name}]}`: who else sees the chat,
   this person left out. `not_shared` for a chat no one else sees.

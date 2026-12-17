@@ -3,7 +3,7 @@ import XCTest
 
 @testable import VendettaKit
 
-/// People, sandbox projects, and shares (docs/app-protocol.md, "People" to "Shares").
+/// People, sandbox projects, and shares (docs/app-protocol.md, "People" to "Shared projects").
 final class SharingTests: XCTestCase {
     let groceries: JSON = ["name": "groceries", "state": "running"]
 
