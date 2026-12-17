@@ -1434,21 +1434,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_command_agent_line(RustBuffer text, RustC
 RustBuffer uniffi_vendetta_kit_fn_func_command_agent_lines(RustBuffer markdown, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_HEARD
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_HEARD
-RustBuffer uniffi_vendetta_kit_fn_func_command_heard(RustBuffer text, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_NORMALIZE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_NORMALIZE
-RustBuffer uniffi_vendetta_kit_fn_func_command_normalize(RustBuffer text, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_READ_BACK
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_READ_BACK
-RustBuffer uniffi_vendetta_kit_fn_func_command_read_back(RustBuffer card, int8_t allow, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_UNMUTES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_COMMAND_UNMUTES
 int8_t uniffi_vendetta_kit_fn_func_command_unmutes(RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -1554,11 +1539,6 @@ RustBuffer uniffi_vendetta_kit_fn_func_instant_parse(RustBuffer text, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_INSTANT_STAMP
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_INSTANT_STAMP
 RustBuffer uniffi_vendetta_kit_fn_func_instant_stamp(int64_t ms, RustCallStatus *_Nonnull out_status
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_IS_NUDGE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_IS_NUDGE
-int8_t uniffi_vendetta_kit_fn_func_is_nudge(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_FN_FUNC_KEPT_VOICE_EXPIRED
@@ -3134,24 +3114,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_command_agent_lines(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_HEARD
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_HEARD
-uint16_t uniffi_vendetta_kit_checksum_func_command_heard(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_NORMALIZE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_NORMALIZE
-uint16_t uniffi_vendetta_kit_checksum_func_command_normalize(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_READ_BACK
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_READ_BACK
-uint16_t uniffi_vendetta_kit_checksum_func_command_read_back(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_UNMUTES
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_COMMAND_UNMUTES
 uint16_t uniffi_vendetta_kit_checksum_func_command_unmutes(void
@@ -3275,12 +3237,6 @@ uint16_t uniffi_vendetta_kit_checksum_func_instant_parse(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_INSTANT_STAMP
 #define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_INSTANT_STAMP
 uint16_t uniffi_vendetta_kit_checksum_func_instant_stamp(void
-    
-);
-#endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_IS_NUDGE
-#define UNIFFI_FFIDEF_UNIFFI_VENDETTA_KIT_CHECKSUM_FUNC_IS_NUDGE
-uint16_t uniffi_vendetta_kit_checksum_func_is_nudge(void
     
 );
 #endif

@@ -11,12 +11,6 @@ fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
-/// The word as `{word, rest}`, or none.
-#[wasm_bindgen(js_name = commandHeard)]
-pub fn command_heard(text: &str) -> Option<String> {
-    command::heard(text).map(|heard| json(&heard))
-}
-
 #[wasm_bindgen(js_name = commandUnmutes)]
 pub fn command_unmutes(text: &str) -> bool {
     Line::heard_while_muted(text)

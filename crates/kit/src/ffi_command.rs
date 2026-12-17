@@ -1,20 +1,10 @@
 //! Command mode for the iOS kit, through UniFFI: the words that always work,
 //! a reply's agent lines, the engine's priority cards, and the line's state
 //! (`CommandLine`), whose calls say what the app does.
-use crate::command::{self, AgentLine, CardButton, HeardWord, PriorityCard};
+use crate::command::{self, AgentLine, CardButton, PriorityCard};
 use crate::command_line::{CommandAction, Line, PendingAnswer, VoicePhase};
 use crate::ffi_chat::ChatEngine;
 use std::sync::{Arc, Mutex};
-
-#[uniffi::export]
-pub fn command_heard(text: String) -> Option<HeardWord> {
-    command::heard(&text)
-}
-
-#[uniffi::export]
-pub fn command_normalize(text: String) -> String {
-    command::normalize(&text)
-}
 
 /// While muted, whether what was said was "unmute" on its own.
 #[uniffi::export]
@@ -39,11 +29,6 @@ pub fn command_without_agent_lines(
     only: Option<Vec<String>>,
 ) -> String {
     command::without_agent_lines(&markdown, &spoken, only.as_deref())
-}
-
-#[uniffi::export]
-pub fn command_read_back(card: PriorityCard, allow: bool) -> String {
-    command::read_back(&card, allow)
 }
 
 #[uniffi::export]
