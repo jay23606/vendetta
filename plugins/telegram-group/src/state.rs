@@ -34,6 +34,18 @@ pub struct PersistedTurn {
     /// `prompt_hash`es of the group's prompt: hashes, never its text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prompt_hashes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_before: Option<PromptBefore>,
+}
+
+/// The newest prompt a transcript showed just before the group's prompt was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptBefore {
+    /// It showed no prompt at all.
+    None,
+    /// The history entry `key` of that prompt.
+    Key(u64),
 }
 
 /// Non-sensitive persistent metadata stored on disk.
