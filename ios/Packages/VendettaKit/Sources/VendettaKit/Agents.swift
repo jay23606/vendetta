@@ -148,6 +148,12 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
     /// Each of `places` as pickers and the new chat show it, in order: asked
     /// of the kit as the project changes, so views read only these.
     public private(set) var placeViews: [PlaceView] = []
+    /// Starting here asks where: one's own record with more than one place,
+    /// as the kit decides it. A tap on one starts it at once only when there
+    /// is nothing to choose.
+    public private(set) var offersPlaces = false
+    /// A new agent here picks a place: one's own record, or Chats, with more than one.
+    public private(set) var picksPlace = false
     /// A project another person shares: its group here, which starts an
     /// agent at their Vendetta, and who shares it.
     public var group: String? { didSet { look() } }
@@ -192,12 +198,28 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
         look()
     }
 
-    /// Asks the kit, in one call, for its folder and places as views show them.
+    /// Asks the kit, in one call, for its folder and places as views show them,
+    /// and whether starting here asks where.
     private mutating func look() {
-        let json = (try? JSONEncoder().encode(places)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
-        let view = launchSessionView(cwd: cwd, places: json, project: name, chats: isChats)
+        let view = launchSessionView(project: kitJSON)
         shortPath = view.shortPath
         placeViews = view.places
+        offersPlaces = view.offersPlaces
+        picksPlace = view.picksPlace
+    }
+
+    /// The project as the kit's launch reads it (`launch::LaunchProject`).
+    private var kitJSON: String {
+        struct Project: Encodable {
+            var name, cwd: String
+            var record, group: String?
+            var default_place: String
+            var places: [WireProjectPlace]
+            var chats: Bool
+        }
+        let project = Project(
+            name: name, cwd: cwd, record: record, group: group, default_place: defaultPlace, places: places, chats: isChats)
+        return (try? JSONEncoder().encode(project)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 
     /// `place` as views show it, one of `places`.
@@ -239,27 +261,11 @@ public struct ProjectSession: Equatable, Sendable, Identifiable, Hashable {
             ?? places.first { $0.place == defaultPlace } ?? places.first
     }
 
-    /// Whether starting here asks where: one's own record with more than one
-    /// place. A tap on one starts it at once only when there is nothing to choose.
-    public var offersPlaces: Bool { !isChats && group == nil && record != nil && places.count > 1 }
-
-    /// Whether a new agent picks a place: one's own record, or Chats, with more than one.
-    public var picksPlace: Bool { (isChats || (group == nil && record != nil)) && places.count > 1 }
-
     /// What `create` names for an agent on `place`: its record and, away from
     /// the default, the place; Chats names nothing but another worker's place,
     /// and a project with no record its folder.
     public func createArgs(place chosen: String?) -> [String: JSON] {
-        struct Project: Encodable {
-            var name, cwd: String
-            var record, group: String?
-            var default_place: String
-            var places: [WireProjectPlace]
-            var chats: Bool
-        }
-        let project = Project(
-            name: name, cwd: cwd, record: record, group: group, default_place: defaultPlace, places: places, chats: isChats)
-        let json = (try? JSONEncoder().encode(project)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        let json = kitJSON
         let args = launchCreateArgs(project: json, chosen: chosen)
         if case .object(let fields) = try? JSON.parse(args) { return fields }
         return [:]

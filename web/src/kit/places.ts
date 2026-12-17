@@ -74,8 +74,8 @@ export function placeOf(project: ProjectSession, chosen?: string): Wire.ProjectP
 const launchProject = (project: ProjectSession & { group?: string }) =>
   JSON.stringify({ name: project.name, cwd: project.cwd, record: project.id, group: project.group, default_place: project.defaultPlace ?? "", places: placesOf(project), chats: !!project.chats });
 
-/** Whether starting here asks where: one's own record, or Chats, with more than one place; with one, a tap starts it at once. */
-export const offersPlaces = (project: ProjectSession & { group?: string }): boolean => kit.launchPlaceChoice(launchProject(project))[1] === 1;
+/** Whether starting here asks where: one's own record with more than one place; elsewhere a tap starts it at once, Chats on its default (the new chat picks another). */
+export const offersPlaces = (project: ProjectSession & { group?: string }): boolean => kit.launchPlaceChoice(launchProject(project))[0] === 1;
 
 /** The place a new agent of the project shows it starts on: none for a shared project, one with no record, or Chats with only this host's. */
 export const shownPlace = (project: (ProjectSession & { group?: string }) | undefined, chosen?: string): Wire.ProjectPlace | undefined =>

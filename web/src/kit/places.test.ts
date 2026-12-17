@@ -91,7 +91,8 @@ describe("project records", () => {
     );
     const [chats] = parseProjects(fleet);
     expect(placesOf(chats).map((p) => p.place)).toEqual(["host", "vm"]);
-    expect(offersPlaces(chats)).toBe(true);
+    // The dialog starts Chats at once on its default; the new chat picks another.
+    expect(offersPlaces(chats)).toBe(false);
     expect(shownPlace(chats)?.place).toBe("host");
     expect(startsThere(placesOf(chats)[1], true)).toBe(true);
     expect(startsThere(placesOf(chats)[1], false)).toBe(false);
