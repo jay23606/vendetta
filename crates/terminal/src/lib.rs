@@ -195,7 +195,8 @@ pub trait Backend: Send + Sync {
     fn screen(&self, pane: &TerminalRef, viewer_tty: Option<&str>) -> Result<Screen>;
 
     /// An opaque record that changes whenever someone types into pane `pane`
-    /// of `server` or who shows it at `shown` changes, read in one go.
+    /// of `server` or who shows it at `shown` changes, read in one go. One
+    /// line: it goes into activity keys, which hold no control character.
     fn input_activity(&self, server: &str, pane: &str, shown: &TerminalRef) -> Result<String>;
 
     /// An opaque fingerprint of every pane's input revision.

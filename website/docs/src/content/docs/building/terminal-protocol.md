@@ -1,7 +1,7 @@
 ---
 title: "Terminal protocol"
 description: "A terminal plugin gives Vendetta a terminal or multiplexer."
-lastUpdated: 2026-12-16
+lastUpdated: 2026-12-17
 lead: false
 ---
 
@@ -88,7 +88,7 @@ you can, so an error means nothing happened.
 | `sessions` | `[server identity, [Session]]`, read in that lifetime. |
 | `capture {pane, lines}` | The last `lines` lines of the pane's screen and scrollback, as text. |
 | `screen {pane, viewer_tty}` | Its Screen. Refuse when `viewer_tty` is that pane's own terminal. |
-| `input_activity {server, pane, shown}` | An opaque string that changes whenever someone types into pane id `pane` of `server`, or who shows the pane at `shown` changes. |
+| `input_activity {server, pane, shown}` | An opaque string, with no control character, that changes whenever someone types into pane id `pane` of `server`, or who shows the pane at `shown` changes. |
 | `input_revisions` | An opaque fingerprint of every pane's input revision. |
 | `input {pin, input}` | Type into the pane. Refuse unless its root is still the pinned pid and start, checked where nothing can replace it before the write. |
 | `launch_project {destination}` | The project the destination names, checked against the live terminal. |

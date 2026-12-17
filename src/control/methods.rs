@@ -4447,6 +4447,11 @@ impl Control {
         let input = self
             .terminals
             .input_activity(&identity.server, &identity.pane, pane)?;
+        // Clients take an activity key only on one line.
+        ensure!(
+            !input.contains(char::is_control),
+            "its terminal's input record is not one line"
+        );
         Ok(serialized_key(
             "idle-input",
             &[&idle_activity_key(identity, path)?, &input],

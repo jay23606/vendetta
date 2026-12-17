@@ -438,9 +438,9 @@ impl Backend for Kitty {
             .map(u64::to_string)
             .unwrap_or_default();
         Ok(if viewed {
-            format!("{revision}\nfocused {window}")
+            format!("{revision};focused {window}")
         } else {
-            format!("{revision}\n")
+            format!("{revision};")
         })
     }
 

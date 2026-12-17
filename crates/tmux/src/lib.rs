@@ -300,7 +300,7 @@ impl Tmux {
             .split_once('\n')
             .context("Missing tmux input revision")?;
         let viewers = viewers_in_clients(clients, window, shown_pane)?;
-        Ok(format!("{}\n{viewers}", revision.trim()))
+        Ok(format!("{};{viewers}", revision.trim()))
     }
 
     /// `args` run on exactly the server `server` names. One command queue
@@ -976,7 +976,8 @@ fn viewers_in_clients(clients: &str, window: &str, pane: &str) -> Result<String>
         }
     }
     viewers.sort();
-    Ok(viewers.join("\n"))
+    // On one line: an activity key holds no control character.
+    Ok(viewers.join(" "))
 }
 
 /// `TMUX` and `TMUX_PANE` in the environment of process `pid`.
@@ -1135,7 +1136,7 @@ mod tests {
         assert_eq!(viewers("/dev/pts/1\t7\t@1\t1\t%1"), "/dev/pts/1 7");
         assert_eq!(
             viewers("/dev/pts/2\t9\t@1\t1\t%1\n/dev/pts/1\t7\t@1\t0\t%3"),
-            "/dev/pts/1 7\n/dev/pts/2 9"
+            "/dev/pts/1 7 /dev/pts/2 9"
         );
         assert!(viewers_in_clients("/dev/pts/1\t7\t@1\t1\t%1\ninvalid", "@1", "%1").is_err());
         assert!(viewers_in_clients("/dev/pts/1\tx\t@1\t1\t%1", "@1", "%1").is_err());
@@ -1364,8 +1365,8 @@ mod tests {
             &TerminalRef::new("other".into(), shown.target.clone()),
         );
         let _ = tmux.command().arg("kill-server").status();
-        assert_eq!(before.unwrap(), "\n");
-        assert_eq!(revised.unwrap().unwrap(), "7\n");
+        assert_eq!(before.unwrap(), ";");
+        assert_eq!(revised.unwrap().unwrap(), "7;");
         assert!(elsewhere.is_err());
     }
 
