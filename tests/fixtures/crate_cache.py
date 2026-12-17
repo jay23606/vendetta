@@ -45,6 +45,8 @@ ROOT = '\0ROOT\0'
 FIXED = '\0FIXED\0'
 FICLONE = 0x40049409
 MANIFESTS = 8
+# What a link reads from its -L folders (their dep-info names the checkout, and is no input).
+LIBRARIES = ('.rlib', '.rmeta', '.so', '.a')
 
 
 def mapped(arg, real, fixed):
@@ -105,8 +107,8 @@ class Digests:
             self.new = []
 
 
-def compiler(store, tool):
-    """The compiler's identity: its version, kept by its path, size and modification time."""
+def compiler(store, tool, flag='-vV'):
+    """A compiler's or linker's identity: its version, kept by its path, size and modification time."""
     path = shutil.which(tool) or tool
     st = os.stat(path)
     stamp = f'{path}\0{st.st_size}\0{st.st_mtime_ns}\0'
@@ -115,7 +117,7 @@ def compiler(store, tool):
         return kept.read_text()
     except OSError:
         pass
-    version = stamp + subprocess.run([path, '-vV'], capture_output=True, text=True, timeout=30, check=True).stdout
+    version = stamp + subprocess.run([path, flag], capture_output=True, text=True, timeout=30, check=True).stdout
     tmp = f'{kept}.{os.getpid()}.tmp'
     Path(tmp).write_text(version)
     os.replace(tmp, kept)
@@ -135,7 +137,7 @@ def first_key(store, digest, tool, args, real, fixed):
     h = hashlib.sha256(VERSION)
     h.update(compiler(store, tool).encode())
     if links(args):
-        h.update(compiler(store, option(args, 'linker') or 'cc').encode())
+        h.update(compiler(store, option(args, 'linker') or 'cc', '--version').encode())
     words = []
     for arg in args:
         if arg.startswith('@') and os.path.isfile(arg[1:]):
@@ -158,7 +160,7 @@ def first_key(store, digest, tool, args, real, fixed):
                 if folder.startswith(real + '/') and os.path.isdir(folder):
                     for name in sorted(os.listdir(folder)):
                         path = os.path.join(folder, name)
-                        if os.path.isfile(path):
+                        if name.endswith(LIBRARIES) and os.path.isfile(path):
                             h.update(f'{name}\0{digest(path)}\0'.encode())
     for name in ('RUSTC_BOOTSTRAP', 'RUSTC_WORKSPACE_WRAPPER'):
         h.update(f'{name}={os.environ.get(name)}\0'.encode())
@@ -429,7 +431,8 @@ def main(argv):
                 if waited is not None:
                     meta = restore(store, digest, first, real, fixed, outdir, check)
             digest.save()
-        except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error):
+        except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error) as error:
+            log(store, crate=crate(args), error=f'{type(error).__name__}: {error}', cwd=real)
             store = None
         else:
             if meta:
@@ -440,10 +443,11 @@ def main(argv):
                 return 0
     start = time.monotonic()
     if store is None:
-        code = subprocess.run(command).returncode
+        code = subprocess.run(command, close_fds=False).returncode
         captured = ''
     else:
-        child = subprocess.Popen(command, stderr=subprocess.PIPE)
+        # close_fds=False: rustc takes its share of jobs from cargo's jobserver, whose descriptors it inherits.
+        child = subprocess.Popen(command, stderr=subprocess.PIPE, close_fds=False)
         chunks = []
         for line in child.stderr:
             sys.stderr.buffer.write(line)
@@ -463,8 +467,8 @@ def main(argv):
             digest.save()
             log(store, crate=crate(args), hit=False, seconds=round(seconds, 3), waited=round(waited or 0, 3),
                 kept=bool(key), check=check, cwd=real)
-        except (OSError, ValueError, UnicodeError, sqlite3.Error):
-            pass
+        except (OSError, ValueError, UnicodeError, sqlite3.Error) as error:
+            log(store, crate=crate(args), error=f'{type(error).__name__}: {error}', cwd=real)
     if lock:
         lock.close()
     if store is not None and code == 0:

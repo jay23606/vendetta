@@ -76,6 +76,7 @@ def main():
             return [json.loads(line) for line in (store / 'log.jsonl').read_text().splitlines()]
 
         def hit():
+            assert 'error' not in log()[-1], log()[-1]
             return log()[-1]['hit']
 
         build = 'dep-info,metadata,link'
