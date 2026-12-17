@@ -345,9 +345,10 @@ export const Markdown = memo(function Markdown({
 }) {
   const all = parsed(text);
   const toggle = !!onToggle;
+  // Without a toggle or a limit everything shows (the kit's `excerpt::shown`): the kit, which reads the text again, is asked only when it could collapse.
   const view = useMemo(
-    () => JSON.parse(markdownShown(text, limit, !!tail, !!collapsed, toggle)) as { start: number; end: number; collapsible: boolean },
-    [text, limit, tail, collapsed, toggle],
+    () => (toggle && limit !== undefined ? (JSON.parse(markdownShown(text, limit, !!tail, !!collapsed, toggle)) as { start: number; end: number; collapsible: boolean }) : { start: 0, end: all.length, collapsible: false }),
+    [text, limit, tail, collapsed, toggle, all.length],
   );
   const collapsible = view.collapsible;
   const shown = all.slice(view.start, view.end);
