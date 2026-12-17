@@ -216,7 +216,7 @@ fn telegram_stop_allows_prompt_to_resume_exact_saved_conversation() {
 #[test]
 fn local_prepared_recovery_requires_exit_and_retains_history_tombstone() {
     for exited in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = crate::router::harness::state_directory();
         let notifications = directory.path().join("notifications");
         fs::DirBuilder::new()
             .mode(0o700)

@@ -2062,8 +2062,21 @@ pub fn fixture(state: &str) -> (TempDir, Arc<Mutex<Harness>>, Router) {
     platform_fixture(state, false)
 }
 
+/// A private folder for a test's state, in memory where the system has one.
+/// The router syncs each durable write, and a disk busy with other work holds
+/// each fsync for milliseconds: a test of what the router decides waits on
+/// none of them.
+pub fn state_directory() -> TempDir {
+    let memory = std::path::Path::new("/dev/shm");
+    memory
+        .is_dir()
+        .then(|| tempfile::tempdir_in(memory).ok())
+        .flatten()
+        .unwrap_or_else(|| tempfile::tempdir().unwrap())
+}
+
 pub fn platform_fixture(state: &str, telegram: bool) -> (TempDir, Arc<Mutex<Harness>>, Router) {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = state_directory();
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let harness = Arc::new(Mutex::new(Harness {
         agents: vec![agent(state)],

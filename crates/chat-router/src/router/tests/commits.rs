@@ -88,7 +88,7 @@ fn a_crash_at_a_rename_redoes_none_before_it_and_only_confirms_its_own() {
     let renames = renames(&harness);
     // Killed after the third rename's intent was written, before the rename.
     let (crashed, disk) = renames[2].clone();
-    let directory = tempfile::tempdir().unwrap();
+    let directory = crate::router::harness::state_directory();
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let (mut store, _) = StateFile::open(directory.path().join("state.json")).unwrap();
     let mut disk = parse(&disk);
