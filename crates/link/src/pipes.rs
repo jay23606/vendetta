@@ -147,10 +147,6 @@ struct Stream {
     resume: Option<ResumeInfo>,
     socket: OnceLock<UnixStream>,
     state: Mutex<State>,
-    /// Held by the pipes' thread while it reads or writes the socket, and by
-    /// a suspension to wait that out: `state` is held only between, so the
-    /// peer's lines never wait on a socket.
-    io: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -177,15 +173,8 @@ struct State {
     /// Its socket's readiness, as the poller last told and the copying since found.
     readable: bool,
     writable: bool,
-    /// What the poller watches its socket for, once: only what the copying
-    /// waits on. A socket watched for more wakes the thread on every byte
-    /// its local end moves, for nothing.
-    armed: Interest,
     /// Waiting in the thread's list to be copied.
     marked: bool,
-    /// Reading stopped on a full window: acks wake the thread once half of
-    /// it is free, so it reads several chunks a wake, not one.
-    stalled: bool,
 }
 
 /// The pipes' one thread: their sockets, the joins it makes, and the pipes to copy again.
@@ -217,17 +206,9 @@ struct Join {
     registered: bool,
 }
 
-/// Readiness a pipe's socket is watched for.
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Interest {
-    read: bool,
-    write: bool,
-}
-
 /// What one turn of copying sends the peer, once the pipe's lock is let go.
 enum Out {
-    /// The chunk read into the thread's buffer, this long.
-    Data(usize),
+    Data(String),
     Ack(u64),
     Eof,
 }
@@ -316,7 +297,6 @@ impl Pipes {
             resume,
             socket: socket.map(OnceLock::from).unwrap_or_default(),
             state: Mutex::new(state),
-            io: Mutex::new(()),
         })
     }
 
@@ -595,7 +575,7 @@ impl Pipes {
         let added = self
             .poll
             .poller
-            .add(socket, Event::none(stream.key), PollMode::Oneshot);
+            .add(socket, Event::all(stream.key), PollMode::Edge);
         if added.is_ok() {
             polled.driven.insert(stream.key, stream.clone());
         }
@@ -713,8 +693,6 @@ impl Pipes {
             }
             self.undrive(&stream);
             self.unjoin(&stream);
-            // A copy under way finishes, and counts, before the snapshot.
-            drop(stream.io.lock().unwrap());
             let mut state = stream.state.lock().unwrap();
             if let Some(info) = &stream.resume
                 && !state.shut
@@ -777,17 +755,11 @@ impl Pipes {
                 let ack = usize::try_from(n)
                     .unwrap_or(usize::MAX)
                     .min(state.in_flight);
+                let full = state.in_flight >= WINDOW;
                 state.tx_acked += ack as u64;
                 state.unacked.drain(..ack);
                 state.in_flight = state.unacked.len();
-                // Stalled, the copying waits on the window alone: no
-                // readiness wakes it. Half the window still in flight keeps
-                // the peer busy meanwhile.
-                let wake = state.stalled && state.in_flight <= WINDOW / 2;
-                if wake {
-                    state.stalled = false;
-                }
-                wake && !state.sent_eof
+                full && state.readable && !state.sent_eof
             }
             Pipe::Eof { .. } => {
                 state.got_eof = true;
@@ -854,8 +826,6 @@ impl Pipes {
                 } else if let Some(stream) = stream {
                     {
                         let mut state = stream.state.lock().unwrap();
-                        // Fired once: watched for nothing until armed again.
-                        state.armed = Interest::default();
                         state.readable |= event.readable;
                         state.writable |= event.writable;
                     }
@@ -901,36 +871,25 @@ impl Pipes {
     fn turn(&self, stream: &Arc<Stream>, buffer: &mut [u8], out: &mut Vec<Out>) {
         let s = stream.s;
         let mut first = true;
-        // Bytes moved this turn: past a window, the pipe waits its turn
-        // again, so one busy pipe holds up no other.
+        // Bytes moved this turn: past a window each way, the pipe waits its
+        // turn again, so one busy pipe holds up no other.
         let mut moved = 0;
         loop {
             out.clear();
             let (copied, more, done) = {
-                let _io = stream.io.lock().unwrap();
-                {
-                    let mut state = stream.state.lock().unwrap();
-                    if first {
-                        state.marked = false;
-                        first = false;
-                    }
-                    if !state.driving {
-                        return;
-                    }
+                let mut state = stream.state.lock().unwrap();
+                if first {
+                    state.marked = false;
+                    first = false;
                 }
-                let Some(socket) = stream.socket.get() else {
+                let Some(socket) = stream.socket.get().filter(|_| state.driving) else {
                     return;
                 };
-                let mut copied = Self::copy_ready(stream, socket, buffer, out);
-                let mut state = stream.state.lock().unwrap();
+                let copied = Self::copy_ready(&mut state, socket, buffer, out);
                 let more = matches!(copied, Ok(true))
                     && state.readable
                     && !state.sent_eof
                     && state.in_flight < WINDOW;
-                if !more && copied.is_ok() && state.driving {
-                    // Unwatched, a pipe that waits on its socket would wait for ever.
-                    copied = self.arm(&mut state, socket, stream.key).map(|()| false);
-                }
                 (copied, more, state.sent_eof && state.wrote_eof)
             };
             if let Err(error) = copied {
@@ -939,12 +898,10 @@ impl Pipes {
             }
             for line in out.drain(..) {
                 let line = match line {
-                    Out::Data(read) => {
-                        moved += read;
-                        Pipe::Data {
-                            s,
-                            data: STANDARD.encode(&buffer[..read]),
-                        }
+                    Out::Data(data) => {
+                        // Base64: four bytes for every three read.
+                        moved += data.len() / 4 * 3;
+                        Pipe::Data { s, data }
                     }
                     Out::Ack(n) => {
                         moved += n as usize;
@@ -970,7 +927,7 @@ impl Pipes {
             if !more {
                 return;
             }
-            if moved >= WINDOW {
+            if moved >= 2 * WINDOW {
                 let mut state = stream.state.lock().unwrap();
                 if state.driving && !state.marked {
                     state.marked = true;
@@ -983,124 +940,61 @@ impl Pipes {
         }
     }
 
-    /// Watches `socket` for what its copying now waits on: reading once it
-    /// would block with room in the window, writing once a write would block.
-    /// The peer's lines wake the thread for the rest.
-    fn arm(&self, state: &mut State, socket: &UnixStream, key: usize) -> std::io::Result<()> {
-        let wanted = Interest {
-            read: !state.readable && !state.sent_eof && state.in_flight < WINDOW,
-            write: !state.writable && !state.inbound.is_empty(),
-        };
-        if wanted == state.armed || wanted == Interest::default() {
-            return Ok(());
-        }
-        let interest = match (wanted.read, wanted.write) {
-            (true, true) => Event::all(key),
-            (true, false) => Event::readable(key),
-            _ => Event::writable(key),
-        };
-        // Readiness already there is reported at once.
-        self.poll
-            .poller
-            .modify(socket, interest, PollMode::Oneshot)?;
-        state.armed = wanted;
-        Ok(())
-    }
-
     /// Writes the peer's bytes as far as the socket takes them without
-    /// blocking, then reads one chunk into `buffer` as the window lets:
-    /// whether it read one. Under `stream.io`; `stream.state` is taken only
-    /// between the calls, so the peer's lines never wait on the socket.
+    /// blocking, then reads one chunk as the window lets: whether it read one.
     fn copy_ready(
-        stream: &Stream,
+        state: &mut State,
         mut socket: &UnixStream,
         buffer: &mut [u8],
         out: &mut Vec<Out>,
     ) -> std::io::Result<bool> {
         let mut written = 0;
-        loop {
-            // Only this thread takes from `inbound`: the chunk goes back in front.
-            let (chunk, at) = {
-                let mut state = stream.state.lock().unwrap();
-                if !state.writable {
-                    break;
-                }
-                match state.inbound.pop_front() {
-                    Some(chunk) => (chunk, state.written),
-                    None => break,
-                }
-            };
-            let wrote = socket.write(&chunk[at..]);
-            let mut state = stream.state.lock().unwrap();
-            match wrote {
-                Ok(0) => {
-                    state.inbound.push_front(chunk);
-                    return Err(ErrorKind::WriteZero.into());
-                }
+        while state.writable && !state.inbound.is_empty() {
+            let at = state.written;
+            match socket.write(&state.inbound[0][at..]) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
                 Ok(wrote) => {
                     written += wrote;
                     state.written += wrote;
                     state.inbound_bytes -= wrote;
-                    state.rx_written += wrote as u64;
-                    if state.written == chunk.len() {
+                    if state.written == state.inbound[0].len() {
+                        state.inbound.pop_front();
                         state.written = 0;
-                    } else {
-                        state.inbound.push_front(chunk);
                     }
                 }
-                Err(error) => {
-                    state.inbound.push_front(chunk);
-                    match error.kind() {
-                        ErrorKind::WouldBlock => state.writable = false,
-                        ErrorKind::Interrupted => {}
-                        _ => return Err(error),
-                    }
-                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => state.writable = false,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
             }
         }
         if written > 0 {
+            state.rx_written += written as u64;
             out.push(Out::Ack(written as u64));
         }
-        let room = {
-            let mut state = stream.state.lock().unwrap();
-            if state.inbound.is_empty() && state.got_eof && !state.wrote_eof {
-                let _ = socket.shutdown(std::net::Shutdown::Write);
-                state.wrote_eof = true;
-            }
-            state.stalled = state.in_flight >= WINDOW;
-            if !state.readable || state.sent_eof || state.stalled {
-                return Ok(false);
-            }
-            // Acks only make more room meanwhile.
-            (WINDOW - state.in_flight).min(CHUNK)
-        };
-        loop {
-            let read = socket.read(&mut buffer[..room]);
-            let mut state = stream.state.lock().unwrap();
-            return match read {
+        if state.inbound.is_empty() && state.got_eof && !state.wrote_eof {
+            let _ = socket.shutdown(std::net::Shutdown::Write);
+            state.wrote_eof = true;
+        }
+        while state.readable && !state.sent_eof && state.in_flight < WINDOW {
+            let room = (WINDOW - state.in_flight).min(CHUNK);
+            match socket.read(&mut buffer[..room]) {
                 Ok(0) => {
                     state.sent_eof = true;
                     out.push(Out::Eof);
-                    Ok(false)
                 }
                 Ok(read) => {
-                    // Counted even if a suspension came meanwhile: it replays them.
                     state.tx_offset += read as u64;
                     state.unacked.extend(&buffer[..read]);
                     state.in_flight = state.unacked.len();
-                    // The read that fills the window stalls it.
-                    state.stalled = state.in_flight >= WINDOW;
-                    out.push(Out::Data(read));
-                    Ok(true)
+                    out.push(Out::Data(STANDARD.encode(&buffer[..read])));
+                    return Ok(true);
                 }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    state.readable = false;
-                    Ok(false)
-                }
-                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                Err(error) => Err(error),
-            };
+                Err(error) if error.kind() == ErrorKind::WouldBlock => state.readable = false,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
         }
+        Ok(false)
     }
 
     /// Takes join `key` a step: connects, writes its header, starts the pipe
