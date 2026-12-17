@@ -2097,34 +2097,38 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
         "24",
     ]);
 
-    let report_path = directory.path().join("report.sock");
-    let report = UnixListener::bind(&report_path).unwrap();
-    let (streams, stream) = mpsc::channel();
-    let (lines, line) = mpsc::channel();
-    std::thread::spawn(move || {
-        let Ok((connection, _)) = report.accept() else {
-            return;
-        };
-        let _ = streams.send(connection.try_clone().unwrap());
-        for answer in BufReader::new(connection).lines().map_while(Result::ok) {
-            let _ = lines.send(answer);
+    // A caller in a detached window of `tmux`, reporting on `report`: asked
+    // with a connection's name, its pid and the answer to one call on it.
+    let caller = |tmux: &TmuxServer, report: &str| {
+        let report_path = directory.path().join(report);
+        let report = UnixListener::bind(&report_path).unwrap();
+        let (streams, stream) = mpsc::channel();
+        let (lines, line) = mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok((connection, _)) = report.accept() else {
+                return;
+            };
+            let _ = streams.send(connection.try_clone().unwrap());
+            for answer in BufReader::new(connection).lines().map_while(Result::ok) {
+                let _ = lines.send(answer);
+            }
+        });
+        let command = format!(
+            "env {TMUX_PANE_CALLER}={} {TMUX_PANE_REPORT}={} {} --exact {NAME} --test-threads=1 --nocapture",
+            server.path().display(),
+            report_path.display(),
+            std::env::current_exe().unwrap().display(),
+        );
+        tmux.run(&["new-window", "-d", "-t", "home:", &command]);
+        let told: UnixStream = stream.recv_timeout(WAIT).expect("the caller connected");
+        move |connection: &str| -> (u32, String) {
+            writeln!(&told, "{connection}").unwrap();
+            let answer: String = line.recv_timeout(WAIT).expect("the caller answered");
+            let (caller, answer) = answer.split_once(' ').unwrap();
+            (caller.parse().unwrap(), answer.to_owned())
         }
-    });
-    let caller = format!(
-        "env {TMUX_PANE_CALLER}={} {TMUX_PANE_REPORT}={} {} --exact {NAME} --test-threads=1 --nocapture",
-        server.path().display(),
-        report_path.display(),
-        std::env::current_exe().unwrap().display(),
-    );
-    tmux.run(&["new-window", "-d", "-t", "home:", &caller]);
-    let told = stream.recv_timeout(WAIT).expect("the caller connected");
-    // The caller's pid and the answer to one call on `connection`.
-    let ask = |connection: &str| -> (u32, String) {
-        writeln!(&told, "{connection}").unwrap();
-        let answer = line.recv_timeout(WAIT).expect("the caller answered");
-        let (caller, answer) = answer.split_once(' ').unwrap();
-        (caller.parse().unwrap(), answer.to_owned())
     };
+    let ask = caller(&tmux, "report.sock");
 
     // With no terminal-tmux configured, the pane is judged by its holder, the
     // tmux server, which no agent runs.
@@ -2169,6 +2173,22 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
     let moved = directory.path().join("tmux.sock.moved");
     fs::rename(&tmux_socket, &moved).unwrap();
     let (_, answer) = ask("socketless");
+    // A tmux server on another socket meanwhile is not the configured one:
+    // its pane is judged by its holder, as before.
+    let other = TmuxServer("other.sock".into(), directory.path().to_owned());
+    other.run(&[
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        "home",
+        "-x",
+        "80",
+        "-y",
+        "24",
+    ]);
+    let (_, elsewhere) = caller(&other, "other-report.sock")("elsewhere");
     // Back, so the test's own server is killed at its end.
     fs::rename(&moved, &tmux_socket).unwrap();
     assert!(
@@ -2176,4 +2196,5 @@ fn an_owner_call_from_a_tmux_pane_is_judged_by_its_configured_plugin() {
             && answer.contains("no tmux server listens on the socket Vendetta is configured for"),
         "{answer}"
     );
+    assert!(elsewhere.starts_with("granted "), "{elsewhere}");
 }

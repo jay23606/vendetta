@@ -131,6 +131,9 @@ struct Inventory {
     /// Each terminal's last panes, so a terminal restarting reads as unavailable,
     /// not as its agents having moved or ended.
     panes: HashMap<String, (Instant, Vec<crate::Pane>)>,
+    /// Each kind's host processes, by PID and start, as its plugin last
+    /// listed their panes: a tmux server, a Kitty.
+    hosts: HashMap<String, Vec<(u32, String)>>,
     server_key: Option<(Instant, String)>,
 }
 
@@ -834,6 +837,30 @@ impl Terminals {
         inventory
             .panes
             .insert(kind.to_owned(), (Instant::now(), panes.to_vec()));
+        let mut hosts: Vec<(u32, String)> = panes
+            .iter()
+            .filter_map(|pane| crate::server_parts(&pane.server))
+            .map(|(_, pid, start, _)| (pid, start.to_owned()))
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        inventory.hosts.insert(kind.to_owned(), hosts);
+    }
+
+    /// The host processes of `kind` its plugin listed panes of when it last
+    /// answered, each while that same process runs: what it reports, not
+    /// every process of that program, such as a Kitty it does not reach.
+    pub fn reported_hosts(&self, kind: &str) -> Vec<u32> {
+        self.inventory
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .hosts
+            .get(kind)
+            .into_iter()
+            .flatten()
+            .filter(|(pid, start)| vendetta_protocol::process::process_start(*pid) == *start)
+            .map(|(pid, _)| *pid)
+            .collect()
     }
 
     /// Drops the panes kept past [`PANES_OUTLIVE`], which no read uses again:
@@ -1023,6 +1050,59 @@ mod tests {
         assert!(!vendetta_protocol::process::descendant(me, child.id()));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_kind_reports_the_hosts_its_plugin_listed_panes_of_while_each_runs() {
+        let terminals = Terminals::new(
+            PathBuf::from("/tmp/no-such-tmux.sock"),
+            Settings {
+                default_kind: Box::new(|| crate::TMUX.to_owned()),
+                raise: Box::new(|_| {}),
+                discover: false,
+                expected: Box::new(|_| false),
+                local: Vec::new(),
+            },
+        );
+        let me = std::process::id();
+        let start = vendetta_protocol::process::process_start(me);
+        let pane = |server: String| crate::Pane {
+            server,
+            session: "$1".into(),
+            session_name: "p".into(),
+            managed_project: None,
+            attached: true,
+            activity: 0,
+            window: "@1".into(),
+            window_index: 0,
+            window_name: "w".into(),
+            window_active: true,
+            id: "%1".into(),
+            index: 0,
+            active: true,
+            pid: 7,
+            command: "fish".into(),
+            title: "t".into(),
+            cwd: "/".into(),
+            dead: false,
+            program: None,
+            agents: vec![],
+        };
+        assert!(terminals.reported_hosts("kitty").is_empty());
+        // This process as a Kitty, and a pid reused since it was listed.
+        terminals.remember_panes(
+            "kitty",
+            &[
+                pane(format!("kitty:/run/k.sock,{me},{start},boot")),
+                pane(format!("kitty:/run/k.sock,{me},{start},boot")),
+                pane(format!("kitty:/run/j.sock,{me},9{start},boot")),
+            ],
+        );
+        assert_eq!(terminals.reported_hosts("kitty"), vec![me]);
+        assert!(terminals.reported_hosts(crate::TMUX).is_empty());
+        // Its plugin lists none of it any more.
+        terminals.remember_panes("kitty", &[]);
+        assert!(terminals.reported_hosts("kitty").is_empty());
     }
 
     #[test]

@@ -47,12 +47,13 @@ the peer's pid and start time from `SO_PEERCRED`, never a request field:
   the `ssh` process that connected passes these rules itself. A process with no terminal
   (`tmux run-shell -b`, `setsid`, cron, a timer), a pane in a detached window, session,
   or background Kitty tab, and a terminal an agent draws are not. A terminal a configured terminal
-  plugin's host draws (the configured tmux server, or the program a plugin is named for, such as
-  `kitty`) is not the owner's while that plugin does not answer, or when it lists no pane the
-  terminal matches (the process that opened the pane has ended while another runs in it); nor is
-  a tmux pane while no server listens on the configured socket (its file removed while the server
-  runs on). A host whose plugin has no table, or one set `enabled = false`, is judged as a terminal
-  outside every terminal is, by its holder. Checked at a
+  plugin's host draws (the configured tmux server, or a host its plugin has listed panes of, such
+  as a Kitty that listens for it) is not the owner's while that plugin does not answer, or when it
+  lists no pane the terminal matches (the process that opened the pane has ended while another runs
+  in it); nor is a pane of the configured tmux server while it runs on with its socket file
+  removed. Any other host (a tmux server on another socket, a Kitty its plugin does not reach), and
+  one whose plugin has no table or is set `enabled = false`, is judged as a terminal outside every
+  terminal is, by its holder. Checked at a
   connection's first owner call and kept once granted; a refused connection is checked
   again at its next, so a chooser opened in a hidden window works once shown. A refusal
   starts `owner_only:` and says why and what to do. Changes to trust, deletions, teams,
