@@ -1673,6 +1673,25 @@ fn a_whole_history_asked_again_unchanged_is_sent_as_it_was() {
     assert_eq!(*first, *again);
 }
 
+/// A connection idle past a minute lets go of the history text it kept; its
+/// next read builds it again.
+#[test]
+fn an_idle_connection_lets_go_of_its_history_text() {
+    vendetta_layers_testing::serve();
+    let (_dir, mut control) = plugin_control(false);
+    control.read_wire("list_history", json!({})).unwrap();
+    let sent = control
+        .take_raw_reply()
+        .expect("a history goes out as text");
+    assert_eq!(Arc::strong_count(&sent), 2, "kept for the next read");
+    control.release_idle();
+    assert_eq!(Arc::strong_count(&sent), 1, "let go once idle");
+    control.read_wire("list_history", json!({})).unwrap();
+    let again = control.take_raw_reply().unwrap();
+    assert!(!Arc::ptr_eq(&sent, &again));
+    assert_eq!(*sent, *again);
+}
+
 /// A method that answers with kept text gives a caller building on it, such
 /// as the peers route merging other people's agents into `overview`, its
 /// value: the text never stands in for what that caller then answers.
