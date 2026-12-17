@@ -207,15 +207,25 @@ final class ChatFeed {
     /// composer redraws for nothing else and never looks through the chat.
     private(set) var replyQuote: QuoteLine?
     @ObservationIgnored private var replying: String?
+    /// The composer that set `replying`, which alone clears it as it goes: another
+    /// for this chat may already have taken it over.
+    @ObservationIgnored private var replier: UUID?
     /// The revision `replyQuote` was worked out at; `.max` once the message is gone.
     @ObservationIgnored private var quotedRevision: UInt64?
 
-    /// The owner replies to the message `id` of this chat, or no longer does.
-    func reply(to id: String?, _ state: ChatState) {
+    /// The owner replies, in the composer `by`, to the message `id` of this chat, or no longer does.
+    func reply(to id: String?, by composer: UUID, _ state: ChatState) {
+        replier = id == nil ? nil : composer
         guard replying != id else { return }
         replying = id
         quotedRevision = nil
         requote(state)
+    }
+
+    /// The composer `composer` went: the reply it set no longer quotes, unless another took it over.
+    func composerGone(_ composer: UUID, _ state: ChatState) {
+        guard replier == composer else { return }
+        reply(to: nil, by: composer, state)
     }
 
     private func requote(_ state: ChatState) {

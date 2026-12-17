@@ -567,7 +567,8 @@ final class AppModelTests: XCTestCase {
         let began = await wait { running.messages.count > before && running.messages.last?.responses?.isEmpty == false }
         XCTAssertTrue(began)
         let turn = try XCTUnwrap(running.messages.last?.id)
-        running.reply(to: turn, model.state)
+        let composer = UUID()
+        running.reply(to: turn, by: composer, model.state)
         let first = try XCTUnwrap(running.replyQuote)
         let quote = Redraws { _ = running.replyQuote }
         await stream.value
@@ -583,8 +584,48 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(arrived)
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(quote.count, followed)
-        running.reply(to: nil, model.state)
+        running.reply(to: nil, by: composer, model.state)
         XCTAssertNil(running.replyQuote)
+    }
+
+    /// A reply left pending stops its chat quoting once its composer goes, but not
+    /// when another composer for the chat already took it over.
+    func testAReplysQuoteGoesWithItsComposer() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let feed = model.feed("t-running")
+        let message = try XCTUnwrap(feed.messages.last { model.state.quote("t-running", id: $0.id) != nil })
+        final class Box { var reply: Message? }
+        let box = Box()
+        box.reply = message
+        let reply = Binding<Message?>(get: { box.reply }, set: { box.reply = $0 })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let host = UIHostingController(rootView: AnyView(
+            Composer(topic: "t-running", replyTo: reply, replyItem: .constant(nil)).environment(model).environment(AudioPlayback())))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        func settle() {
+            for _ in 0..<4 {
+                host.view.layoutIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+        }
+        settle()
+        let quoting = await wait { feed.replyQuote != nil }
+        XCTAssertTrue(quoting, "the composer's reply quotes")
+        host.rootView = AnyView(EmptyView())
+        settle()
+        let gone = await wait { feed.replyQuote == nil }
+        XCTAssertTrue(gone, "its composer went, so the chat no longer quotes")
+        // Another composer took the reply over before the first went: it stays.
+        let first = UUID(), second = UUID()
+        feed.reply(to: message.id, by: first, model.state)
+        feed.reply(to: message.id, by: second, model.state)
+        feed.composerGone(first, model.state)
+        XCTAssertNotNil(feed.replyQuote)
+        feed.composerGone(second, model.state)
+        XCTAssertNil(feed.replyQuote)
     }
 
     /// Keeping a chat or a history entry goes through the worker; the chat's
