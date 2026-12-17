@@ -56,15 +56,25 @@ These rules are the owner's: change them only when asked.
 SIGTERM, SIGINT, and SIGHUP stop the coordinator at once (`serve.rs` `stop_on_signals`): its
 loop waits in short steps, so a restart never finds the old one still up.
 
-## The link's one thread
+## The link's loop
 
-`base::link::drive` owns the WebSocket; everything on a live link goes through it, and nothing it does may
-wait long. A link that stops reading for the peer's write deadline is dropped and every call in
-flight turns uncertain. So:
+`base::link::Driver` owns the WebSocket; everything on a live link goes through it, and nothing a
+pass does may wait long. A worker runs it on a thread of its own (`drive`); the coordinator parks
+each link (`session.rs`) and runs a pass on its link pool when the socket or the wake fd is
+readable, or its tick is due. A link that stops reading for the peer's write deadline is dropped
+and every call in flight turns uncertain. So:
 
 - Short socket read and write timeouts once the link runs (`serve::prepare`, `worker::coordinator::prepare`).
 - An unread write stays in the socket buffer while the loop reads on; nothing more is queued until it drains.
-- It waits in `poll` on the socket and a wake fd every queued line writes, so a line goes out at once.
+- It wakes on the socket and a wake fd every queued line writes, so a line goes out at once.
+- The coordinator holds no thread per connection: clients (`clients.rs`), links, and the channels
+  workers open (`base::link::Calls`) wait in pollers (`base::park`), a link on its socket and its
+  wake fd, no poller nested in another. Three pools (`serve::Pools`): links, which also read the
+  channels and answer their `hello`, so a call waiting on a worker never holds up the link that
+  brings its answer; clients; and the channels' calls, capped at `CALLS`, so calls stuck on one
+  worker hold up no other worker nor any client.
+- Links due on the clock are served together on one thread; a turn that runs past `ROUND_TURN`
+  brings another thread for the rest.
 - Writes to a channel's local stream time out after `LOCAL_WRITE`, ending that channel, never the link.
 - Queued output is bounded by `QUEUED` lines and `QUEUED_BYTES`; past either, the link closes.
 

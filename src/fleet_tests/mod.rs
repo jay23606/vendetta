@@ -541,15 +541,30 @@ impl StandIn {
             other => panic!("{} was not welcome: {other:?}", self.name),
         }
         serve::prepare(client::tcp(&socket).unwrap()).unwrap();
-        let accept = Box::new(move || {
-            let (near, far) = std::os::unix::net::UnixStream::pair()?;
-            let answer = answer.clone();
-            vendetta_instance::spawn(move || {
-                let _ = vendetta_base::link::serve_frames(far, move |method, params| {
-                    answer(method, params)
-                });
-            });
-            Ok(near)
+        let pool = |name| {
+            vendetta_base::park::Pool::new(
+                name,
+                Duration::from_secs(1),
+                0,
+                4,
+                Duration::from_millis(2),
+                usize::MAX,
+                false,
+            )
+        };
+        let calls = vendetta_base::link::Calls::start(
+            "stand-in calls",
+            pool("stand-in read"),
+            pool("stand-in call"),
+        )
+        .unwrap();
+        let accept = Box::new({
+            let calls = calls.clone();
+            move || {
+                let (near, far) = std::os::unix::net::UnixStream::pair()?;
+                calls.serve(far, answer.clone())?;
+                Ok(near)
+            }
         });
         let (link, lines) = Link::new(vendetta_link::Side::Dialer, accept, Box::new(|_| {}));
         let heard = Arc::new((Mutex::new(Vec::<Own>::new()), Condvar::new()));
@@ -582,6 +597,7 @@ impl StandIn {
             link,
             heard,
             stop,
+            calls,
             instance: self.instance.clone(),
         }
     }
@@ -593,6 +609,7 @@ pub(crate) struct Linked {
     instance: Arc<Instance>,
     heard: Arc<(Mutex<Vec<Own>>, Condvar)>,
     stop: Arc<AtomicBool>,
+    calls: Arc<vendetta_base::link::Calls>,
 }
 
 impl Linked {
@@ -619,6 +636,7 @@ impl Linked {
     pub(crate) fn close(&self) {
         self.stop.store(true, Ordering::Release);
         self.instance.run(|| self.link.close());
+        self.calls.close();
     }
 }
 

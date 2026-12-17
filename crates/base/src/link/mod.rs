@@ -9,11 +9,12 @@
 mod forward;
 pub mod wire;
 
+use crate::park::{self, Park, Pool};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, ErrorKind, Read, Write},
+    io::{BufReader, ErrorKind, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
@@ -164,6 +165,16 @@ impl Link {
 
     pub fn resumable_pipes(&self) -> bool {
         self.resumable_pipes.load(Ordering::Acquire)
+    }
+
+    /// Readable whenever a line is queued, until the next [`Driver::pass`].
+    pub fn wake_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        std::os::fd::AsFd::as_fd(&self.wake.0)
+    }
+
+    /// Lines are queued for the peer.
+    pub fn has_queued(&self) -> bool {
+        self.queued.load(Ordering::Acquire) > 0
     }
 
     pub fn closed(&self) -> bool {
@@ -720,120 +731,38 @@ fn drive_inner<S: Read + Write>(
     suspend_pipes: bool,
 ) -> (Result<()>, Vec<SuspendedPipe>) {
     use std::os::fd::AsRawFd;
-    let silence = wire::silence();
-    let (mut heard, mut pinged) = (Instant::now(), Instant::now());
-    // Since when queued bytes have waited for the peer to read them.
-    let mut stalled: Option<Instant> = None;
-    // The last read took a message: more may be buffered past the socket.
-    let mut busy = true;
     let idle_ms = i32::try_from(idle.as_millis()).unwrap_or(i32::MAX);
-    let result = (|| -> Result<()> {
-        loop {
-            if link.suspending.load(Ordering::Acquire) {
-                if stalled.is_none() {
-                    while let Some(line) = lines.try_recv() {
-                        if socket
-                            .write(Message::text(String::from_utf8(line)?))
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                    let _ = socket.flush();
-                }
-                return Ok(());
+    let mut driver = Driver::new();
+    // A first pass reads at once: the peer may have spoken already.
+    let mut readable = true;
+    let result = loop {
+        let write = match driver.pass(socket, link, lines, readable, &mut own, &mut tick) {
+            Err(error) => break Err(error),
+            Ok(Pass::Ended) => break Ok(()),
+            Ok(Pass::Busy) => {
+                readable = true;
+                continue;
             }
-            ensure!(!link.closed(), "The link was closed");
-            // Queue more only while the socket takes what is queued: a
-            // peer slow to read holds its lines here, where the queue's
-            // bound applies, never blocking this loop's reads.
-            if stalled.is_none() {
-                while let Some(line) = lines.try_recv() {
-                    match socket.write(Message::text(String::from_utf8(line)?)) {
-                        Ok(()) => {}
-                        Err(tungstenite::Error::Io(error)) if waits(&error) => {
-                            // Kept in the socket's buffer, sent by a later flush.
-                            stalled.get_or_insert_with(Instant::now);
-                            break;
-                        }
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-            }
-            match socket.flush() {
-                Ok(()) => stalled = None,
-                Err(tungstenite::Error::Io(error)) if waits(&error) => {
-                    stalled.get_or_insert_with(Instant::now);
-                }
-                Err(error) => return Err(error.into()),
-            }
-            ensure!(
-                stalled.is_none_or(|since| since.elapsed() < vendetta_link::WRITE_DEADLINE),
-                "The other side read nothing for {} s",
-                vendetta_link::WRITE_DEADLINE.as_secs()
-            );
-            let readable = busy || {
-                // Wait for the peer, a line queued, or room to write once stalled.
-                let mut fds = [
-                    libc::pollfd {
-                        fd,
-                        events: libc::POLLIN | if stalled.is_some() { libc::POLLOUT } else { 0 },
-                        revents: 0,
-                    },
-                    libc::pollfd {
-                        fd: link.wake.0.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                ];
-                let queued = stalled.is_none() && link.queued.load(Ordering::Acquire) > 0;
-                // SAFETY: two valid pollfds, for the length given.
-                unsafe { libc::poll(fds.as_mut_ptr(), 2, if queued { 0 } else { idle_ms }) };
-                // Every wake is for lines the next pass takes.
-                while (&link.wake.0)
-                    .read(&mut [0; 256])
-                    .is_ok_and(|read| read > 0)
-                {}
-                fds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0
-            };
-            busy = false;
-            if readable {
-                match socket.read() {
-                    Ok(Message::Text(text)) => {
-                        heard = Instant::now();
-                        busy = true;
-                        let line = Line::parse(text.as_bytes()).context("Invalid link line")?;
-                        match link.received(line)? {
-                            Some(Own::Ping) => link.send(&Line::Other(Own::Pong))?,
-                            Some(Own::Pong) => {}
-                            Some(other) => own(other)?,
-                            None => {}
-                        }
-                    }
-                    Ok(Message::Close(_)) => return Ok(()),
-                    Ok(_) => {
-                        heard = Instant::now();
-                        busy = true;
-                    }
-                    Err(tungstenite::Error::Io(error)) if waits(&error) => {}
-                    Err(
-                        tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed,
-                    ) => {
-                        return Ok(());
-                    }
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            ensure!(heard.elapsed() < silence, "The other side went silent");
-            if pinged.elapsed() >= wire::ping_every() {
-                pinged = Instant::now();
-                link.send(&Line::Other(Own::Ping))?;
-            }
-            if !tick()? {
-                return Ok(());
-            }
-        }
-    })();
+            Ok(Pass::Wait { write }) => write,
+        };
+        // Wait for the peer, a line queued, or room to write once stalled.
+        let mut fds = [
+            libc::pollfd {
+                fd,
+                events: libc::POLLIN | if write { libc::POLLOUT } else { 0 },
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: link.wake.0.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let queued = !write && link.queued.load(Ordering::Acquire) > 0;
+        // SAFETY: two valid pollfds, for the length given.
+        unsafe { libc::poll(fds.as_mut_ptr(), 2, if queued { 0 } else { idle_ms }) };
+        readable = fds[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0;
+    };
     let suspended = if suspend_pipes {
         link.suspend()
     } else {
@@ -843,37 +772,297 @@ fn drive_inner<S: Read + Write>(
     (result, suspended)
 }
 
-/// Serves control frames on a local stream with `handle`, as a control
-/// socket would: the far end of what [`Accept`] returns, for an end that
-/// answers a channel in-process.
-pub fn serve_frames(
-    stream: UnixStream,
-    handle: impl Fn(&str, Value) -> Result<Value> + Send + Sync + 'static,
-) -> Result<()> {
-    let handle = Arc::new(handle);
-    let writer = Arc::new(Mutex::new(stream.try_clone()?));
-    let mut reader = BufReader::new(stream);
-    loop {
-        let Some(frame) = vendetta_protocol::read_frame(&mut reader)? else {
-            return Ok(());
-        };
-        let Frame::Request { id, method, params } = frame else {
-            continue;
-        };
-        // Each request answers on its own, so a slow fan-out holds up none behind it.
-        let (handle, writer) = (handle.clone(), writer.clone());
-        vendetta_instance::Builder::new()
-            .name("coordinator call".into())
-            .spawn(move || {
-                let result = if method == "hello" {
-                    Ok(json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": ""}))
-                } else {
-                    handle(&method, params)
+/// What a pass of a link left it waiting on.
+pub enum Pass {
+    /// The link ended, its peer closing it or `tick` ending it.
+    Ended,
+    /// It read a message: more may be buffered past the socket, so the next
+    /// pass reads without waiting.
+    Busy,
+    /// For the socket to be readable, or writable when `write` (its peer
+    /// has not read what is queued), a line to be queued, or the next tick.
+    Wait { write: bool },
+}
+
+/// A link's loop between passes, which [`drive`] runs on its own thread
+/// and a poller can run a pass at a time ([`Self::pass`]), waking on the
+/// socket's descriptor and [`Link::wake_fd`].
+pub struct Driver {
+    silence: Duration,
+    heard: Instant,
+    pinged: Instant,
+    /// Since when queued bytes have waited for the peer to read them.
+    stalled: Option<Instant>,
+}
+
+impl Default for Driver {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Driver {
+    pub fn new() -> Self {
+        Self {
+            silence: wire::silence(),
+            heard: Instant::now(),
+            pinged: Instant::now(),
+            stalled: None,
+        }
+    }
+
+    /// One pass: queued lines out, at most one message in when `readable`,
+    /// a ping when one is due, then `tick`. The socket's read and write
+    /// timeouts must be short: a read is tried only when `readable`.
+    /// A write the peer is not reading yet waits in the socket's buffer while
+    /// this end goes on reading, so two ends with much to send never wait on
+    /// each other; the link ends only when the peer reads nothing for
+    /// [`vendetta_link::WRITE_DEADLINE`].
+    pub fn pass<S: Read + Write>(
+        &mut self,
+        socket: &mut WebSocket<S>,
+        link: &Arc<Link>,
+        lines: &Lines,
+        readable: bool,
+        own: &mut impl FnMut(Own) -> Result<()>,
+        tick: &mut impl FnMut() -> Result<bool>,
+    ) -> Result<Pass> {
+        // Every wake is for lines this pass takes.
+        while (&link.wake.0)
+            .read(&mut [0; 256])
+            .is_ok_and(|read| read > 0)
+        {}
+        if link.suspending.load(Ordering::Acquire) {
+            if self.stalled.is_none() {
+                while let Some(line) = lines.try_recv() {
+                    if socket
+                        .write(Message::text(String::from_utf8(line)?))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                let _ = socket.flush();
+            }
+            return Ok(Pass::Ended);
+        }
+        ensure!(!link.closed(), "The link was closed");
+        self.write(socket, lines)?;
+        let mut busy = false;
+        if readable {
+            match socket.read() {
+                Ok(Message::Text(text)) => {
+                    self.heard = Instant::now();
+                    busy = true;
+                    let line = Line::parse(text.as_bytes()).context("Invalid link line")?;
+                    match link.received(line)? {
+                        Some(Own::Ping) => link.send(&Line::Other(Own::Pong))?,
+                        Some(Own::Pong) => {}
+                        Some(other) => own(other)?,
+                        None => {}
+                    }
+                }
+                Ok(Message::Close(_)) => return Ok(Pass::Ended),
+                Ok(_) => {
+                    self.heard = Instant::now();
+                    busy = true;
+                }
+                Err(tungstenite::Error::Io(error)) if waits(&error) => {}
+                Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
+                    return Ok(Pass::Ended);
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        ensure!(
+            self.heard.elapsed() < self.silence,
+            "The other side went silent"
+        );
+        if self.pinged.elapsed() >= wire::ping_every() {
+            self.pinged = Instant::now();
+            link.send(&Line::Other(Own::Ping))?;
+        }
+        if !tick()? {
+            return Ok(Pass::Ended);
+        }
+        Ok(if busy {
+            Pass::Busy
+        } else {
+            Pass::Wait {
+                write: self.stalled.is_some(),
+            }
+        })
+    }
+
+    /// Lines queued for the peer, without reading: what a pass does first,
+    /// and all a turn does that only has lines to send. Whether the socket
+    /// waits for its peer to read ([`Pass::Wait`]'s `write`); none when the
+    /// link is ending, for [`Self::pass`] to end it.
+    pub fn send<S: Read + Write>(
+        &mut self,
+        socket: &mut WebSocket<S>,
+        link: &Arc<Link>,
+        lines: &Lines,
+    ) -> Result<Option<bool>> {
+        if link.closed() {
+            return Ok(None);
+        }
+        while (&link.wake.0)
+            .read(&mut [0; 256])
+            .is_ok_and(|read| read > 0)
+        {}
+        self.write(socket, lines)?;
+        Ok(Some(self.stalled.is_some()))
+    }
+
+    fn write<S: Read + Write>(&mut self, socket: &mut WebSocket<S>, lines: &Lines) -> Result<()> {
+        // Queue more only while the socket takes what is queued: a
+        // peer slow to read holds its lines here, where the queue's
+        // bound applies, never blocking this loop's reads.
+        if self.stalled.is_none() {
+            while let Some(line) = lines.try_recv() {
+                match socket.write(Message::text(String::from_utf8(line)?)) {
+                    Ok(()) => {}
+                    Err(tungstenite::Error::Io(error)) if waits(&error) => {
+                        // Kept in the socket's buffer, sent by a later flush.
+                        self.stalled.get_or_insert_with(Instant::now);
+                        break;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        match socket.flush() {
+            Ok(()) => self.stalled = None,
+            Err(tungstenite::Error::Io(error)) if waits(&error) => {
+                self.stalled.get_or_insert_with(Instant::now);
+            }
+            Err(error) => return Err(error.into()),
+        }
+        ensure!(
+            self.stalled
+                .is_none_or(|since| since.elapsed() < vendetta_link::WRITE_DEADLINE),
+            "The other side read nothing for {} s",
+            vendetta_link::WRITE_DEADLINE.as_secs()
+        );
+        Ok(())
+    }
+}
+
+/// What answers a channel's requests in-process: a method and its params.
+pub type Handler = dyn Fn(&str, Value) -> Result<Value> + Send + Sync;
+
+/// Channels the peer opened that this end answers in-process, as a control
+/// socket would: each the far end of what [`Accept`] returns. A channel
+/// waits for its next request in one poller, holding no thread; a thread of
+/// the `read` pool reads it and answers `hello`, and each other request is
+/// answered on its own thread of the `calls` pool, so a slow fan-out holds
+/// up nothing behind it. Only the calls count to that pool's cap: a full
+/// one never stops another channel being read, or its `hello` answered.
+pub struct Calls {
+    park: Arc<Park<Served>>,
+    pool: Arc<Pool>,
+}
+
+impl Calls {
+    /// Starts the poller, a thread named `name`, whose channels `read`
+    /// reads and `calls` answers.
+    pub fn start(name: &str, read: Arc<Pool>, calls: Arc<Pool>) -> std::io::Result<Arc<Self>> {
+        let park = Park::new(read, NEVER_IDLE)?;
+        park.grows(calls.clone());
+        let pool = calls;
+        {
+            let park = park.clone();
+            vendetta_instance::Builder::new()
+                .name(name.into())
+                .spawn(move || park.run())?;
+        }
+        Ok(Arc::new(Self { park, pool }))
+    }
+
+    /// Answers `stream`'s requests with `handle` until it ends.
+    pub fn serve(&self, stream: UnixStream, handle: Arc<Handler>) -> Result<()> {
+        // Its writer is the link's reader of channels, which never stops
+        // reading for long; a frame begun comes whole at once.
+        stream.set_write_timeout(Some(LOCAL_WRITE))?;
+        stream.set_read_timeout(Some(LOCAL_WRITE))?;
+        self.park.add(Served {
+            writer: Arc::new(Mutex::new(stream.try_clone()?)),
+            reader: BufReader::new(stream),
+            handle,
+            pool: self.pool.clone(),
+        });
+        Ok(())
+    }
+
+    /// Stops the poller: every channel ends.
+    pub fn close(&self) {
+        self.park.close();
+    }
+
+    /// Channels open now.
+    pub fn len(&self) -> usize {
+        self.park.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// A channel parked between requests never lets go of anything.
+const NEVER_IDLE: Duration = Duration::from_secs(365 * 24 * 3600);
+
+/// One channel [`Calls`] serves.
+struct Served {
+    reader: BufReader<UnixStream>,
+    writer: Arc<Mutex<UnixStream>>,
+    handle: Arc<Handler>,
+    pool: Arc<Pool>,
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+impl park::Connection for Served {
+    fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        use std::os::fd::AsFd;
+        self.reader.get_ref().as_fd()
+    }
+
+    /// Reads what it has: `hello` it answers itself, each other request
+    /// on a thread of the calls pool, so none waits on another.
+    fn serve(&mut self) -> bool {
+        loop {
+            let frame = match vendetta_protocol::read_frame(&mut self.reader) {
+                Ok(Some(frame)) => frame,
+                Ok(None) | Err(_) => return false,
+            };
+            if let Frame::Request { id, method, params } = frame {
+                let writer = self.writer.clone();
+                let answer = move |result| {
+                    let frame = Frame::response(id, result, "The answer is too large");
+                    let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
                 };
-                let frame = Frame::response(id, result, "The answer is too large");
-                let _ = vendetta_protocol::write_frame(&mut *writer.lock().unwrap(), &frame);
-            })?;
-        let _ = reader.fill_buf();
+                if method == "hello" {
+                    answer(Ok(
+                        json!({"protocol": vendetta_protocol::PROTOCOL, "tmux_socket": ""}),
+                    ));
+                } else {
+                    let handle = self.handle.clone();
+                    let call: Job = Box::new(move || answer(handle(&method, params)));
+                    self.pool.run(call);
+                }
+            }
+            if self.reader.buffer().is_empty() && !park::readable_now(self.fd()) {
+                return true;
+            }
+        }
+    }
+
+    fn idle(&mut self) {}
+
+    fn end(self) {
+        let _ = self.reader.get_ref().shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -948,16 +1137,42 @@ mod tests {
         });
     }
 
+    /// Channels served in-process, as the coordinator serves them.
+    fn calls() -> Arc<Calls> {
+        capped_calls(16)
+    }
+
+    /// [`calls`], answering `most` calls at once.
+    fn capped_calls(most: usize) -> Arc<Calls> {
+        let pool = |name, most| {
+            Pool::new(
+                name,
+                Duration::from_secs(1),
+                0,
+                4,
+                Duration::from_millis(2),
+                most,
+                false,
+            )
+        };
+        Calls::start(
+            "test calls",
+            pool("test reading", usize::MAX),
+            pool("test answering", most),
+        )
+        .unwrap()
+    }
+
     fn end(side: Side, name: &'static str, events: SyncSender<Event>) -> (Arc<Link>, Lines) {
+        let calls = calls();
+        let handle: Arc<Handler> = Arc::new(move |method: &str, params| {
+            Ok(json!({"answered_by": name, "method": method, "params": params}))
+        });
         Link::new(
             side,
             Box::new(move || {
                 let (near, far) = UnixStream::pair()?;
-                vendetta_instance::spawn(move || {
-                    serve_frames(far, move |method, params| {
-                        Ok(json!({"answered_by": name, "method": method, "params": params}))
-                    })
-                });
+                calls.serve(far, handle.clone())?;
                 Ok(near)
             }),
             Box::new(move |event| {
@@ -973,6 +1188,125 @@ mod tests {
             .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
             .filter(|comm| comm.trim_end() == name)
             .count()
+    }
+
+    /// A request frame, as a channel's peer writes it.
+    fn request(id: u64, method: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let request = Frame::Request {
+            id,
+            method: method.into(),
+            params: json!({}),
+        };
+        vendetta_protocol::write_frame(&mut bytes, &request).unwrap();
+        bytes
+    }
+
+    /// The next answer on `stream`: its id and the method it answered.
+    fn answer(stream: &mut BufReader<UnixStream>) -> (u64, Value) {
+        match vendetta_protocol::read_frame(stream).unwrap() {
+            Some(Frame::Response { id, result, .. }) => {
+                let result = result.unwrap();
+                (id, result.get("method").cloned().unwrap_or(result))
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// A channel to `calls`, whose reads give up after 10 s.
+    fn channel(calls: &Calls, handle: &Arc<Handler>) -> BufReader<UnixStream> {
+        let (near, far) = UnixStream::pair().unwrap();
+        near.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        calls.serve(far, handle.clone()).unwrap();
+        BufReader::new(near)
+    }
+
+    /// A handler whose `slow` calls wait to be released (10 s at most).
+    fn held() -> (Arc<Handler>, mpsc::Sender<()>) {
+        let (release, released) = mpsc::channel::<()>();
+        let released = Arc::new(Mutex::new(released));
+        let handle: Arc<Handler> = Arc::new(move |method: &str, _| {
+            if method == "slow" {
+                let waited = released
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10));
+                anyhow::ensure!(waited.is_ok(), "never released");
+            }
+            Ok(json!({"method": method}))
+        });
+        (handle, release)
+    }
+
+    #[test]
+    fn idle_channels_hold_no_thread_and_a_slow_call_holds_up_none_behind_it() {
+        let calls = calls();
+        let (handle, release) = held();
+        let mut channels: Vec<_> = (0..50).map(|_| channel(&calls, &handle)).collect();
+        for channel in &mut channels {
+            channel.get_mut().write_all(&request(1, "quick")).unwrap();
+            assert_eq!(answer(channel), (1, json!("quick")));
+        }
+        // Two slow calls, one on a channel that asks again behind it, in
+        // one write: the quick ones are answered while they wait.
+        let both = [request(2, "slow"), request(3, "quick")].concat();
+        channels[0].get_mut().write_all(&both).unwrap();
+        channels[1]
+            .get_mut()
+            .write_all(&request(2, "slow"))
+            .unwrap();
+        assert_eq!(answer(&mut channels[0]), (3, json!("quick")));
+        channels[2]
+            .get_mut()
+            .write_all(&request(2, "quick"))
+            .unwrap();
+        assert_eq!(answer(&mut channels[2]), (2, json!("quick")));
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(answer(&mut channels[0]), (2, json!("slow")));
+        assert_eq!(answer(&mut channels[1]), (2, json!("slow")));
+        // 50 idle channels: the poller and a few threads, never one each.
+        let threads = threads_named("test answering") + threads_named("test reading");
+        assert!(threads <= 8, "{threads} threads for 50 idle channels");
+        assert_eq!(calls.len(), 50);
+        drop(channels);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !calls.is_empty() {
+            assert!(Instant::now() < deadline, "the channels never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        calls.close();
+    }
+
+    #[test]
+    fn a_full_calls_pool_still_reads_every_channel_and_answers_hello() {
+        let calls = capped_calls(2);
+        let (handle, release) = held();
+        let mut channels: Vec<_> = (0..3).map(|_| channel(&calls, &handle)).collect();
+        // Two slow calls fill the pool; a third call waits for one.
+        for channel in &mut channels[..2] {
+            channel.get_mut().write_all(&request(1, "slow")).unwrap();
+        }
+        channels[2]
+            .get_mut()
+            .write_all(&request(1, "quick"))
+            .unwrap();
+        // Another channel's hello is read and answered all the same.
+        let mut late = channel(&calls, &handle);
+        late.get_mut().write_all(&request(1, "hello")).unwrap();
+        let (id, hello) = answer(&mut late);
+        assert_eq!(
+            (id, &hello["protocol"]),
+            (1, &json!(vendetta_protocol::PROTOCOL))
+        );
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        assert_eq!(answer(&mut channels[2]), (1, json!("quick")));
+        for channel in &mut channels[..2] {
+            assert_eq!(answer(channel), (1, json!("slow")));
+        }
+        calls.close();
     }
 
     #[test]

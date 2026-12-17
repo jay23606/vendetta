@@ -1,5 +1,6 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use vendetta_base::conduit;
 use vendetta_plugins::Manifest;
 use vendetta_protocol::Client;
 
@@ -319,7 +320,7 @@ fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
     }
     assert_eq!(conduit.written.queued.load(Ordering::Acquire), QUEUE as u64);
     hub.publish(&Event::History);
-    let writer = outgoing.start().unwrap();
+    let writer = outgoing.start("control-subscriber").unwrap();
     conduit.written.wait(Duration::from_secs(5));
     assert_eq!(*conduit.written.done.lock().unwrap(), QUEUE as u64);
     drop(hub);
@@ -345,7 +346,7 @@ fn subscribers_get_their_topics_in_order_and_resync_after_overflow() {
 fn a_stuck_subscriber_holds_up_no_other_and_its_answers_still_go() {
     let mut hub = Hub::default();
     let outgoing = Arc::new(Outgoing::default());
-    let writer = outgoing.start().unwrap();
+    let writer = outgoing.start("control-subscriber").unwrap();
     let (stuck_near, stuck_far) = UnixStream::pair().unwrap();
     let (quick_near, quick_far) = UnixStream::pair().unwrap();
     let stuck = Conduit::new(&stuck_near, &outgoing).unwrap();
@@ -1443,7 +1444,7 @@ fn a_missing_transcript_is_looked_up_again_when_its_turn_starts() {
 fn the_list_order_event_is_written_before_the_answer_waits_and_only_on_change() {
     let mut hub = Hub::default();
     let outgoing = Arc::new(Outgoing::default());
-    let thread = outgoing.start().unwrap();
+    let thread = outgoing.start("control-subscriber").unwrap();
     let (left, right) = UnixStream::pair().unwrap();
     let conduit = Conduit::new(&left, &outgoing).unwrap();
     let written = &conduit.written;
@@ -1550,6 +1551,8 @@ fn a_stop_waits_on_a_change_under_way_but_not_on_a_read() {
             0,
             1,
             Duration::from_millis(20),
+            usize::MAX,
+            true,
         );
         pool.run(Box::new(move || {
             let _call = UnderWay::begin(connection, method, pid);

@@ -3,14 +3,24 @@
 //! link: its first line is `hello`, `join`, or `leave`, and after a `welcome`
 //! it stays open, pinged both ways, until it ends, goes silent, or the worker
 //! is removed. Everything a connection says is untrusted until its token checks.
+//! No connection holds a thread while it waits: clients, links, and the
+//! channels workers open are parked in pollers and served from three pools
+//! ([`Pools`]).
 
-use super::{Line, Own, enroll::Invites, leases::Leases, registry::Registry};
-use anyhow::{Context, Result, bail, ensure};
+use super::{
+    Line, Own,
+    clients::{Clients, Subscribers},
+    enroll::Invites,
+    leases::Leases,
+    registry::Registry,
+    session::Session,
+};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io::{BufReader, ErrorKind},
+    io::ErrorKind,
     net::{TcpListener, TcpStream},
     os::{
         fd::{AsRawFd, OwnedFd},
@@ -18,8 +28,8 @@ use std::{
     },
     path::PathBuf,
     sync::{
-        Arc, Condvar, Mutex, Weak,
-        atomic::{AtomicI32, AtomicU64, Ordering},
+        Arc, Condvar, Mutex,
+        atomic::{AtomicI32, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -27,33 +37,77 @@ use std::{
 use tungstenite::{
     Message, WebSocket, handshake::server::ErrorResponse, protocol::WebSocketConfig,
 };
-use vendetta_protocol::{
-    Event, Frame, Subscribe, Topic, Welcome,
-    rpc::coordinator::{
-        CoordinatorInvite, CoordinatorRemove, ListReleases, ListReleasesReply, ListWorkers,
-        ListWorkersReply, RolloutStart, RolloutStatus, RolloutStatusReply, WorkerSetIcon,
-    },
+use vendetta_base::{
+    conduit::Outgoing,
+    link::Calls,
+    park::{Park, Pool},
 };
+use vendetta_protocol::rpc::coordinator::{ListWorkersReply, WorkerSetIcon};
 
 /// How long a new connection has to say its first line.
 const FIRST_LINE: Duration = Duration::from_secs(10);
 /// How often a link's loop looks up from its socket while nothing comes.
 pub const TICK: Duration = Duration::from_millis(500);
-/// A client that reads nothing this long loses its connection.
-const WRITE_DEADLINE: Duration = Duration::from_secs(5);
 /// Control connections at once.
 const MAX_CONTROL: usize = 64;
 /// Worker connections at once, linked or arriving.
 const MAX_LINKS: usize = 256;
 /// How often a link looks at its worker's proxy folders.
-const FOLDERS: Duration = Duration::from_secs(1);
+pub(super) const FOLDERS: Duration = Duration::from_secs(1);
+/// Calls on the channels workers open answered at once at most: past them
+/// a call waits for one to end.
+const CALLS: usize = 64;
+/// How long a pool's thread no job needs waits before it ends.
+const POOL_KEEP: Duration = Duration::from_secs(10);
+/// Threads each pool keeps however idle.
+const POOL_WARM: usize = 1;
+/// Threads a pool starts at once for jobs ready together; past them, one
+/// more each [`POOL_GROW_AFTER`] while a job waits.
+const POOL_QUICK: usize = 4;
+const POOL_GROW_AFTER: Duration = Duration::from_millis(2);
+/// A parked connection never lets go of anything for being idle.
+const NEVER_IDLE: Duration = Duration::from_secs(365 * 24 * 3600);
+
+/// The coordinator's threads, as many as are busy plus one kept warm each.
+/// Links have a pool of their own, which also reads the channels workers
+/// open and answers their `hello`: a call waiting on a worker never holds up
+/// the link that brings its answer. Clients have theirs, and the channels'
+/// calls theirs, capped: calls stuck on one slow worker hold up neither
+/// another worker's link and channels nor any client.
+struct Pools {
+    links: Arc<Pool>,
+    clients: Arc<Pool>,
+    calls: Arc<Pool>,
+}
+
+impl Pools {
+    /// Answering `calls` of the channels' calls at once at most.
+    fn new(calls: usize) -> Self {
+        let pool = |name, most| {
+            Pool::new(
+                name,
+                POOL_KEEP,
+                POOL_WARM,
+                POOL_QUICK,
+                vendetta_protocol::timer("COORDINATOR_POOL_GROW", POOL_GROW_AFTER),
+                most,
+                false,
+            )
+        };
+        Self {
+            links: pool("coord-link", usize::MAX),
+            clients: pool("coord-cli", usize::MAX),
+            calls: pool("coord-call", calls),
+        }
+    }
+}
 
 pub struct SuspendedPipeEntry {
     pub pipe: vendetta_link::pipes::SuspendedPipe,
     pub expires: Instant,
 }
 
-fn suspend_ttl() -> Duration {
+pub(super) fn suspend_ttl() -> Duration {
     vendetta_protocol::timer("PIPE_TTL", Duration::from_secs(30))
 }
 
@@ -98,6 +152,8 @@ pub struct Coordinator {
     pub suspended_pipes: Mutex<HashMap<(String, String), SuspendedPipeEntry>>,
     pub pipe_ready: Condvar,
     pub active_sessions: Mutex<(usize, HashMap<String, usize>)>,
+    /// The channels linked workers open, answered here.
+    pub calls: Arc<Calls>,
 }
 
 impl Coordinator {
@@ -119,54 +175,6 @@ impl Coordinator {
                 .map(|grant| (grant.job, grant.holder))
                 .collect(),
         }
-    }
-}
-
-/// Control connections subscribed to events.
-#[derive(Default)]
-struct Subscribers(Mutex<Vec<(Weak<Connection>, Vec<Topic>)>>);
-
-impl Subscribers {
-    fn publish(&self, event: &Event) {
-        let topic = event.topic();
-        let mut subscribers = self.0.lock().unwrap();
-        subscribers.retain(|(connection, _)| connection.strong_count() > 0);
-        for (connection, topics) in subscribers.iter() {
-            if topics.contains(&topic)
-                && let Some(connection) = connection.upgrade()
-            {
-                connection.event(event.clone());
-            }
-        }
-    }
-}
-
-/// A control connection's writing half: answers, and events numbered in
-/// order. A write that fails ends the connection.
-pub(super) struct Connection {
-    writer: Mutex<UnixStream>,
-    seq: AtomicU64,
-}
-
-impl Connection {
-    pub(super) fn new(stream: &UnixStream) -> Result<Arc<Self>> {
-        stream.set_write_timeout(Some(WRITE_DEADLINE))?;
-        Ok(Arc::new(Self {
-            writer: Mutex::new(stream.try_clone()?),
-            seq: AtomicU64::new(0),
-        }))
-    }
-
-    pub(super) fn write(&self, frame: &Frame) {
-        let mut writer = self.writer.lock().unwrap();
-        if vendetta_protocol::write_frame(&mut *writer, frame).is_err() {
-            let _ = writer.shutdown(std::net::Shutdown::Both);
-        }
-    }
-
-    pub(super) fn event(&self, event: Event) {
-        let seq = self.seq.fetch_add(1, Ordering::Relaxed) + 1;
-        self.write(&Frame::Event { seq, event });
     }
 }
 
@@ -194,6 +202,8 @@ pub fn serve() -> Result<()> {
         .with_context(|| format!("Listen on {}", config.coordinator.listen))?;
     let address = listener.local_addr()?;
     let subscribers = Arc::new(Subscribers::default());
+    let pools = Pools::new(CALLS);
+    let calls = Calls::start("coord-poll-fleet", pools.links.clone(), pools.calls.clone())?;
     let coordinator = Arc::new(Coordinator {
         registry: Registry::open(
             state.join("workers.json"),
@@ -232,19 +242,43 @@ pub fn serve() -> Result<()> {
         suspended_pipes: Mutex::new(HashMap::new()),
         pipe_ready: Condvar::new(),
         active_sessions: Mutex::new((0, HashMap::new())),
+        calls,
     });
     adopt_handover(&coordinator);
-    {
-        let coordinator = coordinator.clone();
+    let outgoing = Arc::new(Outgoing::default());
+    outgoing.start("coord-events")?;
+    let clients = Arc::new(Clients {
+        park: Park::new(pools.clients, NEVER_IDLE)?,
+        outgoing,
+        subscribers,
+        open: Arc::default(),
+    });
+    let (links_pool, links) = (pools.links.clone(), Park::new(pools.links, NEVER_IDLE)?);
+    for (name, run) in [
+        ("coord-poll-cli", {
+            let park = clients.park.clone();
+            Box::new(move || park.run()) as Box<dyn FnOnce() + Send>
+        }),
+        ("coord-poll-link", {
+            let park = links.clone();
+            Box::new(move || park.run())
+        }),
+    ] {
         vendetta_instance::Builder::new()
-            .name("coordinator control".into())
-            .spawn(move || accept_control(control, coordinator, subscribers))?;
+            .name(name.into())
+            .spawn(run)?;
     }
     {
         let coordinator = coordinator.clone();
         vendetta_instance::Builder::new()
-            .name("coordinator link".into())
-            .spawn(move || accept_links(listener, coordinator))?;
+            .name("coordinator control".into())
+            .spawn(move || accept_control(control, coordinator, clients))?;
+    }
+    {
+        let coordinator = coordinator.clone();
+        vendetta_instance::Builder::new()
+            .name("coord-accept".into())
+            .spawn(move || accept_links(listener, coordinator, links_pool, links))?;
     }
     {
         let coordinator = coordinator.clone();
@@ -365,7 +399,7 @@ pub fn stop() {
     STOPPED.store(true, Ordering::Release);
 }
 
-fn stopping() -> Option<&'static str> {
+pub(super) fn stopping() -> Option<&'static str> {
     #[cfg(feature = "test-hooks")]
     if STOPPED.load(Ordering::Acquire) {
         return Some("stop");
@@ -391,151 +425,65 @@ fn bind_control(path: &std::path::Path) -> Result<UnixListener> {
     vendetta_protocol::bind_private_socket(path, "A coordinator")
 }
 
-fn accept_control(
-    listener: UnixListener,
-    coordinator: Arc<Coordinator>,
-    subscribers: Arc<Subscribers>,
-) {
-    let open = Arc::new(AtomicU64::new(0));
+/// Accepts this account's clients: the coordinator's relayed plugins each
+/// on a thread of their own (`plugins.rs`), every other parked.
+fn accept_control(listener: UnixListener, coordinator: Arc<Coordinator>, clients: Arc<Clients>) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else {
             thread::sleep(Duration::from_millis(100));
             continue;
         };
-        if open.load(Ordering::Acquire) >= MAX_CONTROL as u64 {
+        if clients.open.load(Ordering::Acquire) >= MAX_CONTROL {
             continue;
         }
-        open.fetch_add(1, Ordering::AcqRel);
-        let (coordinator, subscribers, open) =
-            (coordinator.clone(), subscribers.clone(), open.clone());
-        let _ = vendetta_instance::Builder::new()
-            .name("coordinator client".into())
-            .spawn(move || {
-                if let Err(error) = control_connection(stream, &coordinator, &subscribers) {
-                    eprintln!("Coordinator: a client: {error:#}");
-                }
-                open.fetch_sub(1, Ordering::AcqRel);
-            });
-    }
-}
-
-fn control_connection(
-    stream: UnixStream,
-    coordinator: &Arc<Coordinator>,
-    subscribers: &Subscribers,
-) -> Result<()> {
-    let (peer, uid) = vendetta_protocol::process::peer(&stream)?;
-    ensure!(uid == unsafe { libc::getuid() }, "A client of another user");
-    // The coordinator's own app or ntfy: relayed to a worker.
-    if let Some(plugin) = coordinator.supervision.plugin(peer)
-        && vendetta_base::link::wire::relayed(&plugin).is_some()
-    {
-        return super::plugins::relay(stream, &plugin, coordinator);
-    }
-    // The coordinator's Claude and git proxies: answered here.
-    if let Some(plugin) = coordinator.supervision.plugin(peer)
-        && super::proxies::is_proxy(&plugin)
-    {
-        return super::proxies::serve(stream, &plugin, coordinator);
-    }
-    let connection = Connection::new(&stream)?;
-    let gate = vendetta_agents::agents::owner::Gate::new(peer);
-    let mut reader = BufReader::new(stream);
-    while let Some(frame) = vendetta_protocol::read_frame(&mut reader)? {
-        let Frame::Request { id, method, params } = frame else {
-            continue;
-        };
-        let result = (|| -> Result<Value> {
-            match method.as_str() {
-                "hello" => Ok(serde_json::to_value(Welcome {
-                    protocol: vendetta_protocol::PROTOCOL,
-                    tmux_socket: Default::default(),
-                    build: coordinator.registry.build().clone(),
-                })?),
-                // Another plugin of the coordinator's reading a `{ secret }` its table names.
-                vendetta_protocol::secrets::SECRET_CONFIG => {
-                    let plugin = coordinator
-                        .supervision
-                        .plugin(peer)
-                        .context("secret_config is a plugin's")?;
-                    super::plugins::secret_config(coordinator, &plugin, params)
-                }
-                "subscribe" => {
-                    let subscribe: Subscribe = serde_json::from_value(params)?;
-                    subscribers
-                        .0
-                        .lock()
-                        .unwrap()
-                        .push((Arc::downgrade(&connection), subscribe.topics));
-                    Ok(json!({}))
-                }
-                "list_workers" => {
-                    let _: ListWorkers = serde_json::from_value(params)?;
-                    let mut workers = coordinator.registry.list();
-                    let sandboxes = linked_sandboxes(coordinator);
-                    for worker in &mut workers {
-                        worker.leases = coordinator.leases.held_by(&worker.id);
-                        worker.sandboxes = sandboxes.get(&worker.id).cloned().unwrap_or_default();
-                    }
-                    Ok(serde_json::to_value(ListWorkersReply { workers })?)
-                }
-                "coordinator_invite" => {
-                    owner(&gate, &method)?;
-                    let invite: CoordinatorInvite = serde_json::from_value(params)?;
-                    Ok(serde_json::to_value(
-                        coordinator.invites.invite(invite.name)?,
-                    )?)
-                }
-                "list_releases" => {
-                    owner(&gate, &method)?;
-                    let _: ListReleases = serde_json::from_value(params)?;
-                    Ok(serde_json::to_value(ListReleasesReply {
-                        releases: coordinator.rollouts.list(),
-                    })?)
-                }
-                "rollout_start" => {
-                    owner(&gate, &method)?;
-                    let start: RolloutStart = serde_json::from_value(params)?;
-                    Ok(serde_json::to_value(
-                        coordinator
-                            .rollouts
-                            .start(&coordinator.registry, &start.revision)?,
-                    )?)
-                }
-                "rollout_status" => {
-                    let _: RolloutStatus = serde_json::from_value(params)?;
-                    Ok(serde_json::to_value(RolloutStatusReply {
-                        rollout: coordinator.rollouts.status(),
-                    })?)
-                }
-                "worker_set_icon" => {
-                    owner(&gate, &method)?;
-                    let set: WorkerSetIcon = serde_json::from_value(params)?;
-                    coordinator.registry.set_icon(&set.id, set.icon)?;
-                    Ok(json!({}))
-                }
-                "coordinator_remove" => {
-                    owner(&gate, &method)?;
-                    let remove: CoordinatorRemove = serde_json::from_value(params)?;
-                    remove_worker(coordinator, &remove.id)?;
-                    Ok(serde_json::to_value(
-                        vendetta_protocol::rpc::control::Done {},
-                    )?)
-                }
-                _ => bail!(
-                    "Unknown method {method}: this is a coordinator, which serves list_workers, worker_set_icon, coordinator_invite, coordinator_remove, list_releases, rollout_start, and rollout_status"
-                ),
+        let pid = match vendetta_protocol::process::peer(&stream) {
+            Ok((pid, uid)) if uid == unsafe { libc::getuid() } => pid,
+            Ok(_) => {
+                eprintln!("Coordinator: a client: A client of another user");
+                continue;
             }
-        })();
-        connection.write(&Frame::response(id, result, "The answer is too large"));
+            Err(error) => {
+                eprintln!("Coordinator: a client: {error:#}");
+                continue;
+            }
+        };
+        let plugin = coordinator.supervision.plugin(pid);
+        // The coordinator's own app or ntfy: relayed to a worker.
+        if let Some(plugin) = plugin
+            .as_ref()
+            .filter(|plugin| vendetta_base::link::wire::relayed(plugin).is_some())
+        {
+            let (coordinator, plugin, open) =
+                (coordinator.clone(), plugin.clone(), clients.open.clone());
+            open.fetch_add(1, Ordering::AcqRel);
+            let spawned = vendetta_instance::Builder::new()
+                .name("coord-relay".into())
+                .spawn({
+                    let open = open.clone();
+                    move || {
+                        if let Err(error) = super::plugins::relay(stream, &plugin, &coordinator) {
+                            eprintln!("Coordinator: a client: {error:#}");
+                        }
+                        open.fetch_sub(1, Ordering::AcqRel);
+                    }
+                });
+            if spawned.is_err() {
+                open.fetch_sub(1, Ordering::AcqRel);
+            }
+            continue;
+        }
+        // The coordinator's Claude and git proxies: answered here.
+        let proxy = plugin.filter(|plugin| super::proxies::is_proxy(plugin));
+        if let Err(error) = clients.add(stream, pid, proxy, &coordinator) {
+            eprintln!("Coordinator: a client: {error:#}");
+        }
     }
-    Ok(())
 }
 
 /// Each linked worker's sandboxes as its `list_sandboxes` says, `outdated`
 /// when made from another image than that worker's install; one slow to
 /// answer is left out.
-fn linked_sandboxes(
+pub(super) fn linked_sandboxes(
     coordinator: &Coordinator,
 ) -> std::collections::HashMap<String, Vec<vendetta_protocol::rpc::coordinator::WorkerSandbox>> {
     let Ok(listed) =
@@ -569,32 +517,33 @@ fn linked_sandboxes(
         .collect()
 }
 
-/// The owner, on a coordinator: a caller no agent runs (docs/dev/coordinator.md).
-fn owner(gate: &vendetta_agents::agents::owner::Gate, method: &str) -> Result<()> {
-    gate.not_agent()
-        .map_err(|refusal| anyhow::anyhow!("{method} is the owner's: {refusal}"))
-}
-
-fn accept_links(listener: TcpListener, coordinator: Arc<Coordinator>) {
-    let open = Arc::new(AtomicU64::new(0));
+/// Accepts workers' connections: each says its first line on the link
+/// pool, and once welcome is parked in `links`.
+fn accept_links(
+    listener: TcpListener,
+    coordinator: Arc<Coordinator>,
+    pool: Arc<Pool>,
+    links: Arc<Park<Session>>,
+) {
+    let open = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let Ok(stream) = stream else {
             thread::sleep(Duration::from_millis(100));
             continue;
         };
-        if open.load(Ordering::Acquire) >= MAX_LINKS as u64 {
+        if open.load(Ordering::Acquire) >= MAX_LINKS {
             continue;
         }
         open.fetch_add(1, Ordering::AcqRel);
-        let (coordinator, open) = (coordinator.clone(), open.clone());
-        let _ = vendetta_instance::Builder::new()
-            .name("coordinator worker".into())
-            .spawn(move || {
-                if let Err(error) = link(stream, &coordinator) {
-                    eprintln!("Coordinator: a worker's link: {error:#}");
-                }
+        let (coordinator, open, links) = (coordinator.clone(), open.clone(), links.clone());
+        pool.run(Box::new(move || match link(stream, &coordinator, &open) {
+            Ok(Some(session)) => links.add(session),
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("Coordinator: a worker's link: {error:#}");
                 open.fetch_sub(1, Ordering::AcqRel);
-            });
+            }
+        }));
     }
 }
 
@@ -671,9 +620,20 @@ pub fn prepare(stream: &TcpStream) -> Result<()> {
     Ok(())
 }
 
+/// A worker's connection up to its session: a one-off exchange answered
+/// whole, or a hello welcome. An error, or none, ended it; a session ends
+/// it once parked.
 // tungstenite gives the handshake callback its error type.
 #[allow(clippy::result_large_err)]
-fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
+fn link(
+    stream: TcpStream,
+    coordinator: &Arc<Coordinator>,
+    open: &Arc<AtomicUsize>,
+) -> Result<Option<Session>> {
+    let done = |result: Result<()>| {
+        open.fetch_sub(1, Ordering::AcqRel);
+        result.map(|()| None)
+    };
     // Until the link runs: a first line and one-off exchanges, whole.
     stream.set_read_timeout(Some(TICK))?;
     stream.set_write_timeout(Some(vendetta_link::WRITE_DEADLINE))?;
@@ -689,13 +649,20 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
             Err(refused)
         }
     };
-    let mut socket = handshake(stream, callback)?;
+    let mut socket = match handshake(stream, callback) {
+        Ok(socket) => socket,
+        Err(error) => return done(Err(error)),
+    };
     let answer = |socket: &mut WebSocket<TcpStream>, own: Own| {
         let _ = send(socket, &Line::Other(own));
         let _ = socket.close(None);
         let _ = socket.flush();
     };
-    let hello = match first(&mut socket)? {
+    let first = match first(&mut socket) {
+        Ok(first) => first,
+        Err(error) => return done(Err(error)),
+    };
+    let hello = match first {
         Line::Other(Own::Hello(hello)) => hello,
         Line::Other(Own::Join(join)) => {
             let own = match coordinator.invites.join(&coordinator.registry, join) {
@@ -708,7 +675,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                 },
             };
             answer(&mut socket, own);
-            return Ok(());
+            return done(Ok(()));
         }
         Line::Other(Own::Upload {
             worker_id,
@@ -732,7 +699,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                 },
             };
             answer(&mut socket, own);
-            return Ok(());
+            return done(Ok(()));
         }
         Line::Other(Own::Fetch {
             worker_id,
@@ -755,7 +722,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                     },
                 ),
             }
-            return Ok(());
+            return done(Ok(()));
         }
         Line::Other(Own::UpdateReport {
             worker_id,
@@ -779,7 +746,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                 }
             };
             answer(&mut socket, own);
-            return Ok(());
+            return done(Ok(()));
         }
         Line::Other(Own::Leave { worker_id, token }) => {
             let own = match coordinator
@@ -795,7 +762,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                 },
             };
             answer(&mut socket, own);
-            return Ok(());
+            return done(Ok(()));
         }
         _ => {
             answer(
@@ -805,7 +772,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                         .into(),
                 },
             );
-            return Ok(());
+            return done(Ok(()));
         }
     };
     let id = hello.worker_id.clone();
@@ -818,7 +785,7 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
                     error: format!("{error:#}"),
                 },
             );
-            return Ok(());
+            return done(Ok(()));
         }
     };
     if let Some(plugins) = &hello.plugins_state {
@@ -829,29 +796,37 @@ fn link(stream: TcpStream, coordinator: &Arc<Coordinator>) -> Result<()> {
     let peer_protocol = hello
         .protocol
         .min(vendetta_protocol::rpc::coordinator::LINK_PROTOCOL);
-    let result = session_loop(
-        &mut socket,
+    Ok(Session::start(
+        socket,
         coordinator,
         &id,
         &hello_name(coordinator, &id),
         session,
         peer_protocol,
-    );
-    if !coordinator.registry.holds(&id, session)
+        open.clone(),
+    ))
+}
+
+/// A session's link ended: told it was removed when it was, else closed.
+pub(super) fn ended(
+    socket: &mut WebSocket<TcpStream>,
+    coordinator: &Coordinator,
+    id: &str,
+    session: u64,
+) {
+    if !coordinator.registry.holds(id, session)
         && coordinator.registry.list().iter().all(|w| w.id != id)
     {
-        answer(
-            &mut socket,
-            Own::Refused {
+        let _ = send(
+            socket,
+            &Line::Other(Own::Refused {
                 error: "This worker was removed: join again".into(),
-            },
+            }),
         );
-    } else {
-        let _ = socket.close(None);
-        let _ = socket.flush();
     }
-    coordinator.registry.unlink(&id, session);
-    result
+    let _ = socket.close(None);
+    let _ = socket.flush();
+    coordinator.registry.unlink(id, session);
 }
 
 fn handshake<C: tungstenite::handshake::server::Callback>(
@@ -883,11 +858,14 @@ fn hello_name(coordinator: &Coordinator, id: &str) -> String {
         .unwrap_or_default()
 }
 
-/// A linked worker: welcome, then the link both ways until it ends, goes
-/// silent, or the worker is removed or relinks.
 /// A call from worker `id` on a channel it opened: the fleet's (`route.rs`),
 /// the projects' (`projects.rs`), or its leases' (`leases.rs`).
-fn worker_call(coordinator: &Coordinator, id: &str, method: &str, params: Value) -> Result<Value> {
+pub(super) fn worker_call(
+    coordinator: &Coordinator,
+    id: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
     if method == "fleet_master" {
         let master = coordinator
             .master
@@ -1032,7 +1010,7 @@ fn hosts_call(
 
 /// Removes an enrolled worker: its token refused, its leases, projects'
 /// places, and sealed keys gone.
-fn remove_worker(coordinator: &Coordinator, id: &str) -> Result<()> {
+pub(super) fn remove_worker(coordinator: &Coordinator, id: &str) -> Result<()> {
     ensure!(
         coordinator.registry.remove(id)?,
         "No worker {id} is enrolled"
@@ -1044,291 +1022,7 @@ fn remove_worker(coordinator: &Coordinator, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn session_loop(
-    socket: &mut WebSocket<TcpStream>,
-    coordinator: &Arc<Coordinator>,
-    id: &str,
-    name: &str,
-    session: u64,
-    peer_protocol: u32,
-) -> Result<()> {
-    let master_told = coordinator.master.resolve(&coordinator.registry);
-    send(
-        socket,
-        &Line::Other(Own::Welcome {
-            worker_id: id.to_owned(),
-            build: coordinator.registry.build().clone(),
-            master: master_told.clone(),
-            proxies: coordinator.proxies.clone(),
-            protocol: (peer_protocol >= 7).then_some(peer_protocol),
-        }),
-    )?;
-    let mut master_told = master_told;
-    socket
-        .get_ref()
-        .set_read_timeout(Some(Duration::from_millis(50)))?;
-    let accept = {
-        let (coordinator, id) = (Arc::downgrade(coordinator), id.to_owned());
-        Box::new(move || -> Result<UnixStream> {
-            let (near, far) = UnixStream::pair()?;
-            let (coordinator, id) = (coordinator.clone(), id.clone());
-            vendetta_instance::Builder::new()
-                .name("coordinator fleet".into())
-                .spawn(move || {
-                    let _ = super::link::serve_frames(far, move |method, params| {
-                        let coordinator = coordinator
-                            .upgrade()
-                            .context("The coordinator is stopping")?;
-                        worker_call(&coordinator, &id, method, params)
-                    });
-                })?;
-            Ok(near)
-        })
-    };
-    let on_event = {
-        let (coordinator, id) = (Arc::downgrade(coordinator), id.to_owned());
-        Box::new(move |event| {
-            if let Some(coordinator) = coordinator.upgrade() {
-                // Its proxy targets may have changed: the proxies ask again.
-                if matches!(event, Event::ProxyTargets | Event::Sandboxes) {
-                    coordinator.proxy_targets.changed();
-                }
-                coordinator.router.event(&id, event);
-            }
-        })
-    };
-    let (link, lines) = super::link::Link::new(vendetta_link::Side::Listener, accept, on_event);
-    link.set_resumable_pipes(peer_protocol >= 7);
-    struct SessionGuard<'a> {
-        coordinator: &'a Coordinator,
-        id: &'a str,
-    }
-    impl Drop for SessionGuard<'_> {
-        fn drop(&mut self) {
-            let mut active = self.coordinator.active_sessions.lock().unwrap();
-            active.0 = active.0.saturating_sub(1);
-            if let Some(count) = active.1.get_mut(self.id) {
-                *count = count.saturating_sub(1);
-                if *count == 0 {
-                    active.1.remove(self.id);
-                }
-            }
-            self.coordinator.pipe_ready.notify_all();
-        }
-    }
-    {
-        let mut active = coordinator.active_sessions.lock().unwrap();
-        active.0 += 1;
-        *active.1.entry(id.to_owned()).or_insert(0) += 1;
-    }
-    let _session_guard = SessionGuard { coordinator, id };
-    let mut told = 0;
-    // The shared stores' versions this link last heard: none yet.
-    let mut shared_told: [Option<u64>; 4] = [None; 4];
-    let mut settings_told: Option<u64> = None;
-    let mut installs_told: Option<u64> = None;
-    let mut schedules_told = 0;
-    let mut credentials_told = 0;
-    // Its own link changed the list: it asks once linked, not again for that.
-    let mut workers_told = coordinator.registry.version();
-    coordinator.router.add(id, name, link.clone());
-    super::proxies::linked(coordinator, id);
-    if peer_protocol >= 7 {
-        let now = Instant::now();
-        let mut map = coordinator.suspended_pipes.lock().unwrap();
-        map.retain(|_, entry| entry.expires > now);
-        let opener_keys: Vec<_> = map
-            .iter()
-            .filter(|((worker_id, _), entry)| {
-                worker_id == id
-                    && entry.pipe.target == super::tools::TARGET
-                    && entry.pipe.socket_name == super::tools::SOCKET
-            })
-            .map(|(k, _)| k.clone())
-            .collect();
-        let opener_pipes: Vec<_> = opener_keys
-            .into_iter()
-            .filter_map(|key| map.remove(&key).map(|entry| entry.pipe))
-            .collect();
-        if !opener_pipes.is_empty() {
-            link.resume_pipes(opener_pipes);
-        }
-    }
-    let mut folders_told = super::proxies::Told::default();
-    let mut folders_at = Instant::now() - FOLDERS;
-    // Every other worker rereads: this one's agents joined the fleet.
-    for event in [Event::Agents, Event::History, Event::Sandboxes] {
-        coordinator.router.event(id, event);
-    }
-    prepare(socket.get_ref())?;
-    let fd = std::os::fd::AsRawFd::as_raw_fd(socket.get_ref());
-    let (result, suspended) = super::link::drive_suspending(
-        socket,
-        fd,
-        TICK,
-        &link,
-        &lines,
-        |other| match other {
-            Own::Paired { devices, web_push } => {
-                if let Err(error) =
-                    super::plugins::adopt(coordinator, id, &devices, web_push.as_ref())
-                {
-                    eprintln!("Coordinator: {name}'s devices: {error:#}");
-                }
-                Ok(())
-            }
-            Own::PluginsState(plugins) => {
-                coordinator.installs.report(id, name, &plugins);
-                Ok(())
-            }
-            Own::Reads { reads } => {
-                if let Err(error) = super::plugins::take_reads(&reads) {
-                    eprintln!("Coordinator: {name}'s read markers: {error:#}");
-                }
-                Ok(())
-            }
-            // A connection to one of its own proxy targets, never another's.
-            Own::Connect {
-                s,
-                target,
-                socket,
-                id: pipe_id,
-            } => {
-                match target.strip_prefix("tools:") {
-                    // Another gateway's, this worker's tools plugin asking.
-                    Some(provider) => {
-                        super::tools::pipe(coordinator, id, &link, s, provider, &socket)
-                    }
-                    None => link.join_pipe_resumable(
-                        s,
-                        pipe_id,
-                        &target,
-                        &socket,
-                        super::proxies::socket(coordinator, id, &target, &socket),
-                    ),
-                }
-                Ok(())
-            }
-            Own::ResumePipe {
-                s,
-                id: pipe_id,
-                rx_written,
-                wrote_eof,
-            } => {
-                let entry = take_suspended_pipe(coordinator, id, &pipe_id);
-                match entry {
-                    Some(entry) => link.resume_accepted(s, entry.pipe, rx_written, wrote_eof),
-                    None => link.refuse_pipe(s, "Pipe timed out or ended before relink"),
-                }
-                Ok(())
-            }
-            Own::ResumedPipe {
-                s,
-                rx_written,
-                wrote_eof,
-            } => {
-                link.finish_resume_open(s, rx_written, wrote_eof);
-                Ok(())
-            }
-            other => bail!("Unexpected line from a linked worker: {other:?}"),
-        },
-        || {
-            // What this worker is told on its link: the grants when they
-            // change, its part in a rollout, and the Master's worker.
-            // The workers changed, as one linked or its icon: it asks again.
-            let workers = coordinator.registry.version();
-            if workers != workers_told {
-                workers_told = workers;
-                link.event(&Event::Workers);
-            }
-            let leases = coordinator.leases.version();
-            if leases != told {
-                told = leases;
-                link.send(&Line::Other(Own::Leases {
-                    grants: coordinator.leases.all(),
-                }))?;
-            }
-            // Every schedule, whenever they change: the worker's cache.
-            if coordinator.schedules.version() != schedules_told {
-                let (version, records) = coordinator.schedules.records();
-                schedules_told = version;
-                link.send(&Line::Other(Own::Schedules { version, records }))?;
-            }
-            for own in coordinator.rollouts.take(id) {
-                link.send(&Line::Other(own))?;
-            }
-            let credentials = coordinator.credentials.version();
-            if credentials != credentials_told {
-                credentials_told = credentials;
-                link.send(&Line::Other(Own::Credentials {
-                    versions: coordinator.credentials.versions(),
-                }))?;
-            }
-            // The Master's worker moved: this worker hears it at once.
-            let now = coordinator.master.resolve(&coordinator.registry);
-            if now != master_told {
-                link.send(&Line::Other(Own::Master(now.clone())))?;
-                master_told = now;
-            }
-            // Its proxy targets' folders, for it to mirror, when they change.
-            if folders_at.elapsed() >= FOLDERS {
-                folders_at = Instant::now();
-                if let Some(own) = folders_told.next(coordinator, id) {
-                    link.send(&Line::Other(own))?;
-                }
-            }
-            // Teams, mutes, order, and pins, whole, at first and whenever one changes.
-            for (index, version) in coordinator.shared.versions().into_iter().enumerate() {
-                if shared_told[index] != Some(version) {
-                    let (store, version, value) = coordinator.shared.whole(index);
-                    link.send(&Line::Other(Own::Shared {
-                        store: store.to_owned(),
-                        version,
-                        value,
-                    }))?;
-                    shared_told[index] = Some(version);
-                }
-            }
-            // Shared settings and placement rules, at first and on each change.
-            if settings_told != Some(coordinator.settings.version()) {
-                let held = coordinator.settings.held();
-                settings_told = Some(held.version);
-                link.send(&Line::Other(Own::SharedSettings {
-                    version: held.version,
-                    name: name.to_owned(),
-                    entries: held.entries,
-                    placement: held.placement,
-                }))?;
-            }
-            // Plugins installed where enabled, at first and on each change.
-            if installs_told != Some(coordinator.installs.version()) {
-                let installs = coordinator.installs.whole();
-                installs_told = Some(installs.version);
-                link.send(&Line::Other(Own::Installs(installs)))?;
-            }
-            Ok(stopping().is_none() && coordinator.registry.holds(id, session))
-        },
-    );
-    if !suspended.is_empty() && coordinator.registry.holds(id, session) {
-        let expires = Instant::now() + suspend_ttl();
-        let mut map = coordinator.suspended_pipes.lock().unwrap();
-        map.retain(|_, entry| entry.expires > Instant::now());
-        for pipe in suspended {
-            let key = (id.to_owned(), pipe.id.clone());
-            map.insert(key, SuspendedPipeEntry { pipe, expires });
-        }
-    }
-    coordinator.pipe_ready.notify_all();
-    coordinator.router.remove(id, &link);
-    coordinator.proxy_targets.changed();
-    // And again: its agents left the fleet.
-    for event in [Event::Agents, Event::History, Event::Sandboxes] {
-        coordinator.router.event(id, event);
-    }
-    result
-}
-
-fn take_suspended_pipe(
+pub(super) fn take_suspended_pipe(
     coordinator: &Coordinator,
     worker_id: &str,
     pipe_id: &str,
@@ -1431,5 +1125,109 @@ fn handover_on_stop(coordinator: &Coordinator) {
         &raw,
     ) {
         eprintln!("Coordinator handover: {error:#}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::fd::{AsFd, BorrowedFd};
+    use std::sync::mpsc;
+    use vendetta_base::{link::Handler, park::Connection};
+    use vendetta_protocol::Frame;
+
+    /// A client answering each line with itself, as a control call is.
+    struct Echo(BufReader<UnixStream>);
+
+    impl Connection for Echo {
+        fn fd(&self) -> BorrowedFd<'_> {
+            self.0.get_ref().as_fd()
+        }
+        fn serve(&mut self) -> bool {
+            let mut line = String::new();
+            matches!(self.0.read_line(&mut line), Ok(1..))
+                && self.0.get_mut().write_all(line.as_bytes()).is_ok()
+        }
+        fn idle(&mut self) {}
+        fn end(self) {}
+    }
+
+    fn request(id: u64, method: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let frame = Frame::Request {
+            id,
+            method: method.into(),
+            params: json!({}),
+        };
+        vendetta_protocol::write_frame(&mut bytes, &frame).unwrap();
+        bytes
+    }
+
+    fn answer(stream: &mut BufReader<UnixStream>) -> (u64, Value) {
+        match vendetta_protocol::read_frame(stream).unwrap() {
+            Some(Frame::Response { id, result, .. }) => (id, result.unwrap()),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn calls_stuck_on_one_worker_hold_up_no_client_nor_another_workers_hello() {
+        let pools = Pools::new(2);
+        let calls = Calls::start("test-fleet", pools.links.clone(), pools.calls.clone()).unwrap();
+        let clients = Park::new(pools.clients.clone(), NEVER_IDLE).unwrap();
+        let poller = {
+            let clients = clients.clone();
+            thread::spawn(move || clients.run())
+        };
+        let (release, released) = mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let stuck: Arc<Handler> = Arc::new(move |_: &str, _| {
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+            Ok(json!("late"))
+        });
+        let channel = || {
+            let (near, far) = UnixStream::pair().unwrap();
+            near.set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            calls.serve(far, stuck.clone()).unwrap();
+            BufReader::new(near)
+        };
+        // One worker's calls fill the pool.
+        let mut slow: Vec<_> = (0..2).map(|_| channel()).collect();
+        for channel in &mut slow {
+            channel
+                .get_mut()
+                .write_all(&request(1, "fleet_slow"))
+                .unwrap();
+        }
+        // Another worker's hello, and a client's call, are answered.
+        let mut other = channel();
+        other.get_mut().write_all(&request(1, "hello")).unwrap();
+        let (id, hello) = answer(&mut other);
+        assert_eq!(
+            (id, &hello["protocol"]),
+            (1, &json!(vendetta_protocol::PROTOCOL))
+        );
+        let (mut client, far) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        clients.add(Echo(BufReader::new(far)));
+        client.write_all(b"list_workers\n").unwrap();
+        let mut line = String::new();
+        BufReader::new(&client).read_line(&mut line).unwrap();
+        assert_eq!(line, "list_workers\n");
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        for channel in &mut slow {
+            assert_eq!(answer(channel), (1, json!("late")));
+        }
+        calls.close();
+        clients.close();
+        poller.join().unwrap();
     }
 }

@@ -32,10 +32,8 @@ use vendetta_protocol::{
     Caller, CallerKind, Dictation, Event, Frame, Hello, PROTOCOL, Subscribe, Topic, Welcome,
 };
 
-mod conduit;
-mod park;
-
-use conduit::{Conduit, Outgoing, QUEUE, respond, respond_raw};
+use vendetta_base::conduit::{Conduit, Outgoing, QUEUE, respond, respond_raw};
+use vendetta_base::park::{self, Frames};
 
 /// How many notifications the HUD can show.
 const NOTIFICATIONS: usize = 100;
@@ -792,7 +790,7 @@ impl Server {
                 .spawn(move || list_order::list_loop(&tmux_socket, &hub, &stop))?;
         }
         let outgoing = Arc::new(Outgoing::default());
-        let writer = outgoing.start()?;
+        let writer = outgoing.start("control-subscriber")?;
         let context = Arc::new(Shared {
             tmux_socket,
             hub: hub.clone(),
@@ -808,6 +806,8 @@ impl Server {
             POOL_WARM,
             POOL_QUICK,
             vendetta_protocol::timer("CONTROL_POOL_GROW", POOL_GROW_AFTER),
+            usize::MAX,
+            true,
         );
         let park = park::Park::new(pool.clone(), IDLE_RELEASE)?;
         let poller = {
@@ -878,24 +878,6 @@ type Connections = Arc<Mutex<HashMap<u64, UnixStream>>>;
 /// How long a connection's thread waits for the rest of a frame its client
 /// began, before it ends the connection.
 const STALLED: Duration = Duration::from_secs(30);
-
-/// A connection's stream, read by one deadline per frame ([`STALLED`]):
-/// a client that trickles a frame, or stops inside it, holds its thread no
-/// longer.
-struct Frames {
-    stream: UnixStream,
-    stalled: Duration,
-    deadline: Instant,
-}
-
-impl std::io::Read for Frames {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        std::io::Read::read(
-            &mut vendetta_protocol::bounded::Within::new(&self.stream, self.deadline),
-            buf,
-        )
-    }
-}
 
 /// Threads kept for connections however idle.
 const POOL_WARM: usize = 2;
@@ -1320,7 +1302,7 @@ fn serve_as(
     coordinator: bool,
 ) -> Result<()> {
     let outgoing = Arc::new(Outgoing::default());
-    let _writer = outgoing.start()?;
+    let _writer = outgoing.start("control-subscriber")?;
     let context = Arc::new(Shared {
         tmux_socket: tmux_socket.to_path_buf(),
         hub: hub.clone(),

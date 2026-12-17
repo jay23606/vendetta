@@ -1,6 +1,7 @@
-//! A connection's way out: its answers, written by the thread answering it,
-//! and its events, queued and written by the server's one events writer,
-//! which never waits on a slow reader.
+//! A control connection's way out: its answers, written by the thread
+//! answering it, and its events, queued and written by the server's one
+//! events writer, which never waits on a slow reader. The worker's control
+//! socket and the coordinator's write their connections here.
 
 use anyhow::Result;
 use rustix::net::{SendFlags, send};
@@ -24,20 +25,20 @@ use vendetta_protocol::{Event, Frame, bounded::Within};
 
 /// Events queued for one connection at most; past it, its reader gets one
 /// `resync` in their place.
-pub(super) const QUEUE: usize = 256;
+pub const QUEUE: usize = 256;
 
 /// How many events were queued for a connection, and how many its writer
 /// has written or dropped.
 #[derive(Default)]
-pub(super) struct Written {
-    pub(super) queued: AtomicU64,
-    pub(super) done: Mutex<u64>,
+pub struct Written {
+    pub queued: AtomicU64,
+    pub done: Mutex<u64>,
     advanced: std::sync::Condvar,
 }
 
 impl Written {
     /// Waits, up to `limit`, until every event queued so far is written.
-    pub(super) fn wait(&self, limit: Duration) {
+    pub fn wait(&self, limit: Duration) {
         let queued = self.queued.load(Ordering::Acquire);
         let done = self.done.lock().unwrap();
         let _ = self
@@ -55,13 +56,13 @@ impl Written {
 }
 
 /// What goes out on one connection.
-pub(super) struct Conduit {
+pub struct Conduit {
     out: Mutex<Out>,
     /// The connection's stream, for watching whether its peer is still
     /// there, and which the events writer waits on for room.
     peer: UnixStream,
     events: Mutex<Queue>,
-    pub(super) written: Written,
+    pub written: Written,
     /// On the events writer's list to write.
     scheduled: AtomicBool,
     /// The events writer found an answer being written: its writer hands
@@ -88,7 +89,7 @@ struct Queue {
 }
 
 impl Conduit {
-    pub(super) fn new(stream: &UnixStream, outgoing: &Arc<Outgoing>) -> std::io::Result<Arc<Self>> {
+    pub fn new(stream: &UnixStream, outgoing: &Arc<Outgoing>) -> std::io::Result<Arc<Self>> {
         let out = stream.try_clone()?;
         Ok(Arc::new(Self {
             out: Mutex::new(Out {
@@ -108,13 +109,13 @@ impl Conduit {
     }
 
     /// The connection's stream, to watch for its peer's end.
-    pub(super) fn peer(&self) -> std::io::Result<UnixStream> {
+    pub fn peer(&self) -> std::io::Result<UnixStream> {
         self.peer.try_clone()
     }
 
     /// Queues `event` for the events writer; a full queue drops it and
     /// sends `resync` once there is room. False once the connection ended.
-    pub(super) fn queue(self: &Arc<Self>, event: &Event) -> bool {
+    pub fn queue(self: &Arc<Self>, event: &Event) -> bool {
         if self.closed.load(Ordering::Acquire) {
             return false;
         }
@@ -135,7 +136,7 @@ impl Conduit {
     }
 
     /// The connection ended: nothing more is written to it.
-    pub(super) fn close(self: &Arc<Self>) {
+    pub fn close(self: &Arc<Self>) {
         self.closed.store(true, Ordering::Release);
         self.outgoing.schedule(self);
     }
@@ -144,10 +145,7 @@ impl Conduit {
     /// deadline ([`reply_wait`]): it waits on the reader, as only the thread
     /// answering this connection does. Past it, or on any failure, the
     /// connection is shut: nothing more is written to it.
-    pub(super) fn answer(
-        self: &Arc<Self>,
-        write: impl FnOnce(&mut Within) -> Result<()>,
-    ) -> Result<()> {
+    pub fn answer(self: &Arc<Self>, write: impl FnOnce(&mut Within) -> Result<()>) -> Result<()> {
         let result = {
             let mut out = self.out.lock().unwrap();
             let out = &mut *out;
@@ -271,7 +269,7 @@ const SEND: SendFlags = SendFlags::DONTWAIT.union(SendFlags::NOSIGNAL);
 const SEND: SendFlags = SendFlags::DONTWAIT;
 
 /// The events writer's list: connections with events to write.
-pub(super) struct Outgoing {
+pub struct Outgoing {
     ready: Mutex<Vec<Arc<Conduit>>>,
     poller: Poller,
     stop: AtomicBool,
@@ -301,16 +299,16 @@ impl Outgoing {
     }
 
     /// Ends the writer started by [`Self::start`].
-    pub(super) fn stop(&self) {
+    pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
         self.poke();
     }
 
-    /// Starts the one thread that writes every connection's events.
-    pub(super) fn start(self: &Arc<Self>) -> std::io::Result<JoinHandle<()>> {
+    /// Starts the one thread, named `name`, that writes every connection's events.
+    pub fn start(self: &Arc<Self>, name: &str) -> std::io::Result<JoinHandle<()>> {
         let outgoing = self.clone();
         vendetta_instance::Builder::new()
-            .name("control-subscriber".into())
+            .name(name.into())
             .spawn(move || outgoing.run())
     }
 
@@ -384,7 +382,7 @@ fn unread(error: anyhow::Error) -> anyhow::Error {
 }
 
 /// One answer, serialized into `buf` and written whole.
-pub(super) fn respond(
+pub fn respond(
     conduit: &Arc<Conduit>,
     buf: &mut Vec<u8>,
     id: u64,
@@ -402,7 +400,7 @@ pub(super) fn respond(
 }
 
 /// One answer whose result is already JSON text.
-pub(super) fn respond_raw(
+pub fn respond_raw(
     conduit: &Arc<Conduit>,
     buf: &mut Vec<u8>,
     id: u64,
