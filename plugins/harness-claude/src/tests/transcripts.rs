@@ -22,6 +22,41 @@ const PNG: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 
 both! {
+    fn history_lists_a_slash_command_as_its_prompt() {
+        let dir = tempdir();
+        let (path, mut file) = claude_file(dir.path());
+        let records = [
+            claude_record(
+                dir.path(),
+                "command",
+                "user",
+                "",
+                json!("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the diff</command-args>"),
+            ),
+            claude_record(
+                dir.path(),
+                "bare",
+                "user",
+                "",
+                json!("<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"),
+            ),
+        ];
+        for record in &records {
+            writeln!(file, "{record}").unwrap();
+        }
+        let entries = history("claude", CLAUDE_SESSION, Some(&path), 10, false)
+            .unwrap()
+            .unwrap();
+        let prompts: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.owner)
+            .map(|entry| entry.text.as_str())
+            .collect();
+        assert!(prompts.ends_with(&["/review the diff", "/compact"]), "{prompts:?}");
+    }
+}
+
+both! {
     fn history_lists_prompts_and_finals_without_tool_text_or_wrappers() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());
@@ -31,7 +66,7 @@ both! {
                 "wrapper",
                 "user",
                 "",
-                json!("<command-name>/clear</command-name>"),
+                json!("<local-command-stdout>PRIVATE_COMMAND_OUTPUT</local-command-stdout>"),
             ),
             claude_record(
                 dir.path(),
