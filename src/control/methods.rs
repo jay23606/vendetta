@@ -1393,17 +1393,20 @@ impl Control {
         }
         // Single-flight across shared connections: one thread scans at a time,
         // and concurrent readers wait for and reuse that scan if it is usable.
+        // Outside a read's scope (writes, `read_agent`) none is: they guard
+        // on the agent's state as it is now.
         let shared = self.shared.clone();
         let _in_flight = match shared.as_ref() {
             Some(shared) => match shared.acquire(|scan| {
                 self.adopts
                     && self.forgotten.is_none_or(|at| at < scan.at)
                     && scan.server == server
-                    && (self.scope.is_some_and(|since| {
-                        scan.at >= since
+                    && self.scope.is_some_and(|since| {
+                        (scan.at >= since
                             && (scan.generation == scan_generation()
-                                || (self.coordinator_link && scan.launches == launch_generation()))
-                    }) || self.usable_scan(scan, recent_read()))
+                                || (self.coordinator_link && scan.launches == launch_generation())))
+                            || self.usable_scan(scan, recent_read())
+                    })
             }) {
                 Ok(scan) => {
                     self.unplaced = scan.unplaced.clone();
