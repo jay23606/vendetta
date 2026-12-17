@@ -8,6 +8,7 @@ import { type Mention, insertMention, mentionMatches, mentionRefs, noteWarning, 
 import type { Message } from "../kit/models";
 import type { NotePerson } from "../kit/wire";
 import { clock } from "../kit/time";
+import { leftLabel } from "../kit/voice";
 import { Recorder, type VoiceNote } from "../model/recorder";
 import { type Outgoing, type ProgressReply, type ReplyTarget, store, useApp, voiceModeOn } from "../model/store";
 import { MAX_MESSAGE_UPLOADS, MAX_UPLOAD, uploads, videoMime } from "../model/upload";
@@ -323,7 +324,7 @@ function TimeLeft({ recorder }: { recorder: Recorder }) {
   if (left === undefined) return null;
   return (
     <span className="recording__left num" role="timer" aria-label={`${left} ${left === 1 ? "second" : "seconds"} left`} title="Sent when the time runs out">
-      {clock(left)} left
+      {leftLabel(left)}
     </span>
   );
 }
