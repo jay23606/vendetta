@@ -177,6 +177,10 @@ struct WebMessage<'a> {
     /// A text message without text, media, or buttons; a timer or an alert shows without text.
     #[serde(skip_serializing_if = "skip")]
     blank: bool,
+    /// A question menu's title (`asked::title`), as a lone menu's card shows it;
+    /// a resolved thread's carry every question's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question_titles: Option<Vec<String>>,
 }
 
 /// The media marks name, as the wire has them.
@@ -256,6 +260,11 @@ fn message(m: &Message) -> WebMessage<'_> {
         step: m.step,
         thought: m.is_thinking,
         blank: m.is_blank(),
+        question_titles: m
+            .question
+            .as_ref()
+            .map(crate::asked::title)
+            .map(|t| if t.is_empty() { vec![] } else { vec![t] }),
     }
 }
 
