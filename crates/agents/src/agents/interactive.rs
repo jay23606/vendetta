@@ -17,8 +17,9 @@ use std::{
     path::{Component, Path, PathBuf},
     time::{Duration, Instant},
 };
-pub use vendetta_harness::native::{connect, directory};
+pub use vendetta_harness::native::directory;
 use vendetta_media::Image;
+use vendetta_protocol::bounded::{Within, connect};
 use vendetta_protocol::{
     Answer, InputBlockReason, MAX_ID_BYTES, MAX_QUESTION_BYTES, Question, valid_nonce,
 };
@@ -852,15 +853,14 @@ impl Client {
             return Ok(None);
         };
         let deadline = Instant::now() + TIMEOUT;
-        let mut stream = connect(&path, deadline)
+        let stream = connect(&path, deadline)
             .map_err(|_| anyhow!("Cannot connect to native interaction socket"))?;
         verify_peer(&stream, &self.identity, before.uid())?;
         self.current_process()?;
         same_socket(&self.directory, &path, &before)?;
         {
             let writer = DeadlineWriter {
-                stream: &mut stream,
-                deadline,
+                within: Within::new(&stream, deadline),
                 written: 0,
                 maximum: MAX_REQUEST_BYTES,
             };
@@ -879,7 +879,7 @@ impl Client {
                 .and_then(|()| writer.flush())
                 .map_err(|_| anyhow!("Cannot write native interaction request"))?;
         }
-        let body = read_response(&mut stream, deadline, limit)
+        let body = read_response(Within::new(&stream, deadline), limit)
             .map_err(|_| anyhow!("Cannot read bounded native interaction response"))?;
         self.current_process()?;
         same_socket(&self.directory, &path, &before)?;
@@ -1006,16 +1006,9 @@ fn verify_peer(stream: &UnixStream, identity: &Identity, owner: u32) -> Result<(
     Ok(())
 }
 
-fn remaining(deadline: Instant) -> io::Result<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|duration| !duration.is_zero())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "Native protocol deadline"))
-}
-
+/// Writes by the exchange's deadline, at most `maximum` bytes.
 struct DeadlineWriter<'a> {
-    stream: &'a mut UnixStream,
-    deadline: Instant,
+    within: Within<'a>,
     written: usize,
     maximum: usize,
 }
@@ -1024,9 +1017,7 @@ impl Write for DeadlineWriter<'_> {
         if bytes.len() > self.maximum - self.written {
             return Err(io::Error::other("Native protocol size limit"));
         }
-        self.stream
-            .set_write_timeout(Some(remaining(self.deadline)?))?;
-        let written = self.stream.write(bytes)?;
+        let written = self.within.write(bytes)?;
         self.written += written;
         Ok(written)
     }
@@ -1035,21 +1026,12 @@ impl Write for DeadlineWriter<'_> {
     }
 }
 
-fn read_response(stream: &mut UnixStream, deadline: Instant, limit: usize) -> io::Result<Vec<u8>> {
+fn read_response(mut within: Within<'_>, limit: usize) -> io::Result<Vec<u8>> {
     let mut body = Vec::with_capacity(8192);
     let mut chunk = [0; 8192];
     loop {
-        // macOS refuses socket options once the peer has closed, as a peer
-        // that wrote its whole reply may have; a read then never blocks.
-        match stream.set_read_timeout(Some(remaining(deadline)?)) {
-            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-            result => result?,
-        }
         let capacity = chunk.len().min(limit + 1 - body.len());
-        let read = match stream.read(&mut chunk[..capacity]) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            result => result?,
-        };
+        let read = within.read(&mut chunk[..capacity])?;
         if read == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,

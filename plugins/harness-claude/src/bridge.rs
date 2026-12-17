@@ -740,7 +740,7 @@ fn reclaim_owned_socket(
             same_private_socket(socket, &owner),
             "Socket identity mismatch"
         );
-        match native::connect(path, Instant::now() + IO_TIME) {
+        match vendetta_protocol::bounded::connect(path, Instant::now() + IO_TIME) {
             Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => (),
             _ => bail!("Stale socket still accepts connections or has unknown state"),
         }

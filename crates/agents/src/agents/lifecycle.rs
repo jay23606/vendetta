@@ -130,15 +130,17 @@ pub fn processes_exited(requests: &[Request]) -> Vec<bool> {
 
 /// The requests, read again only after the folder changes: listings, the
 /// overview, and auto-delete ask several times a second, and a worker can
-/// hold a thousand requests.
-pub fn list(directory: &Path) -> Result<Vec<Request>> {
+/// hold a thousand requests. Shared with the kept listing, never copied.
+pub fn list(directory: &Path) -> Result<std::sync::Arc<Vec<Request>>> {
     Ok(list_stamped(directory)?.1)
 }
 
-/// Like [`list`], also returning the settled folder stamp when the folder
-/// exists and has settled past [`SETTLED`].
-pub fn list_stamped(directory: &Path) -> Result<(Option<FolderStamp>, Vec<Request>)> {
-    type Listed = Option<(PathBuf, FolderStamp, Vec<Request>)>;
+/// Like [`list`], also returning the settled
+/// folder stamp when the folder exists and has settled past [`SETTLED`].
+pub fn list_stamped(
+    directory: &Path,
+) -> Result<(Option<FolderStamp>, std::sync::Arc<Vec<Request>>)> {
+    type Listed = Option<(PathBuf, FolderStamp, std::sync::Arc<Vec<Request>>)>;
     vendetta_instance::instance_local! {
         static LISTED: std::sync::Mutex<Listed> = std::sync::Mutex::new(None);
     }
@@ -154,7 +156,7 @@ pub fn list_stamped(directory: &Path) -> Result<(Option<FolderStamp>, Vec<Reques
     {
         return Ok((Some(stamp), requests.clone()));
     }
-    let requests = list_afresh(&path)?;
+    let requests = std::sync::Arc::new(list_afresh(&path)?);
     let settled = stamp.is_some_and(|(_, seconds, nanos, _, _)| {
         let changed = std::time::UNIX_EPOCH
             + std::time::Duration::new(seconds.max(0) as u64, nanos.clamp(0, 999_999_999) as u32);

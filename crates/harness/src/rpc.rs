@@ -18,7 +18,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use vendetta_protocol::{FinalReference, Profile, ProviderId};
+use vendetta_protocol::{FinalReference, Profile, ProviderId, bounded::Within};
 
 const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
@@ -377,12 +377,18 @@ pub fn answer(harness: &dyn Harness, request: Request) -> Result<Value> {
 
 /// A harness in another process: the plugin the worker supervises as pid
 /// `pid`, started at `start`, which every connection's peer must be.
+/// Connections kept between calls: well inside the plugin's [`IDLE`].
+const KEPT: Duration = Duration::from_secs(20);
+/// The most connections kept to one harness.
+const KEPT_MOST: usize = 4;
+
 #[derive(Debug)]
 pub struct Remote {
     path: PathBuf,
     id: ProviderId,
     pid: u32,
     start: String,
+    idle: vendetta_protocol::idle::Idle,
 }
 
 impl Remote {
@@ -394,6 +400,7 @@ impl Remote {
             id,
             pid,
             start,
+            idle: vendetta_protocol::idle::Idle::new(KEPT_MOST, KEPT),
         };
         let hello: Hello = remote.call(&Request::Hello)?;
         ensure!(
@@ -426,6 +433,29 @@ impl Remote {
         Unavailable(format!("{} {why}", self.id)).into()
     }
 
+    /// A new connection by `deadline`, served by this harness's process
+    /// alone. A kept one stays its: a process's connection outlives no process.
+    fn open(&self, deadline: Instant) -> Result<UnixStream> {
+        let stream =
+            vendetta_protocol::bounded::connect(&self.path, deadline).map_err(|error| {
+                // A full backlog: it runs, and took nothing in time.
+                self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
+                    "did not take the call in time"
+                } else {
+                    "is not running"
+                })
+            })?;
+        let served = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
+            pid == self.pid
+                && uid == vendetta_protocol::process::uid()
+                && vendetta_protocol::process::process_start(pid) == self.start
+        });
+        if !served {
+            return Err(self.unavailable("is served by another process"));
+        }
+        Ok(stream)
+    }
+
     fn call<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
         let limits = request.limits();
         let started = Instant::now();
@@ -438,22 +468,41 @@ impl Remote {
         );
         request.check_counts()?;
         line.push(b'\n');
-        let stream =
-            UnixStream::connect(&self.path).map_err(|_| self.unavailable("is not running"))?;
-        let served = vendetta_protocol::process::peer(&stream).is_ok_and(|(pid, uid)| {
-            pid == self.pid
-                && uid == vendetta_protocol::process::uid()
-                && vendetta_protocol::process::process_start(pid) == self.start
-        });
-        if !served {
-            return Err(self.unavailable("is served by another process"));
-        }
-        stream.set_write_timeout(Some(limits.deadline))?;
-        (&stream)
-            .write_all(&line)
-            .map_err(|_| self.unavailable("ended before answering"))?;
-        let answer = read_answer(&stream, limits.answer, started + limits.deadline)
+        // Every call ends by its own deadline, on a kept connection too.
+        let deadline = started + limits.deadline;
+        let send = |stream: &UnixStream| Within::new(stream, deadline).write_all(&line);
+        let sent = |result: std::io::Result<()>| {
+            result.map_err(|error| {
+                self.unavailable(if error.kind() == std::io::ErrorKind::TimedOut {
+                    "did not take the call in time"
+                } else {
+                    "ended before answering"
+                })
+            })
+        };
+        let stream = match self.idle.take() {
+            // Closed by the plugin since its check (it restarted): nothing was
+            // read, so the call goes once more on a connection of its own.
+            Some(kept) => match send(&kept) {
+                Err(error) if vendetta_protocol::idle::closed_by_peer(&error) => {
+                    let stream = self.open(deadline)?;
+                    sent(send(&stream))?;
+                    stream
+                }
+                result => sent(result).map(|()| kept)?,
+            },
+            None => {
+                let stream = self.open(deadline)?;
+                sent(send(&stream))?;
+                stream
+            }
+        };
+        // A call that failed or timed out drops its connection: never kept out of step.
+        let (answer, whole) = read_answer(Within::new(&stream, deadline), limits.answer)
             .map_err(|why| self.unavailable(why))?;
+        if whole {
+            self.idle.give(stream);
+        }
         let mut answer: Value =
             serde_json::from_slice(&answer).context("Invalid harness answer")?;
         if let Some(error) = answer.get("error").and_then(Value::as_str) {
@@ -463,34 +512,18 @@ impl Remote {
     }
 }
 
-/// One answer line of at most `cap` bytes, read by `deadline`.
-fn read_answer(
-    mut stream: &UnixStream,
-    cap: usize,
-    deadline: Instant,
-) -> Result<Vec<u8>, &'static str> {
+/// One answer line of at most `cap` bytes, read by `within`'s deadline, and
+/// whether nothing followed it: only then may the connection carry another call.
+fn read_answer(mut within: Within<'_>, cap: usize) -> Result<(Vec<u8>, bool), &'static str> {
     let mut answer = Vec::new();
     let mut chunk = vec![0; 64 * KIB];
     loop {
-        let left = deadline
-            .checked_duration_since(Instant::now())
-            .filter(|left| !left.is_zero())
-            .ok_or("did not answer in time")?;
-        // macOS refuses a timeout once the peer has closed (EINVAL); what it wrote is
-        // still there to read, and a read of a closed peer never blocks.
-        let _ = stream.set_read_timeout(Some(left));
-        let read = match stream.read(&mut chunk) {
+        let read = match within.read(&mut chunk) {
             Ok(0) => return Err("ended before answering"),
             Ok(read) => read,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
                 return Err("did not answer in time");
             }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => return Err("ended before answering"),
         };
         let part = &chunk[..read];
@@ -499,7 +532,7 @@ fn read_answer(
             return if answer.len() > cap {
                 Err("answered past its cap")
             } else {
-                Ok(answer)
+                Ok((answer, end + 1 == part.len()))
             };
         }
         answer.extend_from_slice(part);

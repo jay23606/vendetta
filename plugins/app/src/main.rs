@@ -45,7 +45,7 @@ enum Command {
 }
 
 fn main() {
-    vendetta_protocol::few_arenas();
+    vendetta_protocol::few_arenas(vendetta_protocol::ARENAS);
     vendetta_protocol::run_main("Error", run);
 }
 

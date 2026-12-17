@@ -234,8 +234,8 @@ fn ephemeral_conversations_go_once_idle_and_nothing_else_does() {
     let mut requested: Vec<String> =
         vendetta_agents::agents::lifecycle::list(&vendetta_agents::agents::lifecycle::directory())
             .unwrap()
-            .into_iter()
-            .map(|request| request.conversation_key)
+            .iter()
+            .map(|request| request.conversation_key.clone())
             .collect();
     requested.sort();
     assert_eq!(requested, want);

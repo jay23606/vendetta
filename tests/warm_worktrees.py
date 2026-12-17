@@ -6,7 +6,8 @@ leaving out cargo's old-layout folders and the units that built the seed's path 
 track CARGO_MANIFEST_DIR); files equal in both take the seed's times, others keep
 theirs. A seed whose build lock is held is passed over. tests/fixtures/rustc-wrapper compiles our
 crates (incremental) with the checkout at the fixed path, the environment's real paths kept and the
-dep-info turned back to them, and hands everything else to sccache as it is. Builds nothing.
+dep-info turned back to them, and hands everything else to sccache, a dependency whose build-script
+output is in a checkout with that checkout's path read as the fixed one. Builds nothing.
 
 Without bwrap (macOS) nothing is seeded, and tests/slot leaves no `.fixed-root` mark, as the wrapper
 compiles in place there; where the clone fails (no reflinks) the first build starts cold, nothing
@@ -207,6 +208,13 @@ def main():
 
         done = wrap('--crate-name', 'dep', '--out-dir', str(out_dir))
         assert done.returncode == 0 and log.read_text() == f'sccache {rustc} --crate-name dep --out-dir {out_dir}\n'
+        # A dependency's build-script output in a checkout reads as the fixed path; one elsewhere does not.
+        built = f'{new}/target/debug/build/dep/x/out'
+        done = wrap('--crate-name', 'dep', '--out-dir', str(out_dir), OUT_DIR=built)
+        assert log.read_text() == (f'sccache {rustc} --crate-name dep --out-dir {out_dir} '
+                                   f'--remap-path-prefix={new}={fixed}\n'), log.read_text()
+        done = wrap('--crate-name', 'dep', '--out-dir', str(out_dir), OUT_DIR=f'{temp}/target/debug/out')
+        assert log.read_text() == f'sccache {rustc} --crate-name dep --out-dir {out_dir}\n', log.read_text()
         # Outside a checkout, and with the fixed path off, our crates compile in place.
         for cwd, more in [(temp, {}), (new, {'VENDETTA_FIXED_ROOT': '0'})]:
             wrap('-C', 'incremental=i', cwd=cwd, **more)

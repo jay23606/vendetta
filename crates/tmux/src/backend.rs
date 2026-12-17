@@ -76,12 +76,8 @@ impl Backend for Tmux {
         Tmux::at(pane)?.screen(&pane.target, viewer_tty)
     }
 
-    fn pane_viewers(&self, pane: &TerminalRef) -> Result<String> {
-        Tmux::pane_viewers(self, pane)
-    }
-
-    fn input_revision(&self, server: &str, pane: &str) -> Result<String> {
-        Tmux::input_revision(self, server, pane)
+    fn input_activity(&self, server: &str, pane: &str, shown: &TerminalRef) -> Result<String> {
+        Tmux::input_activity(self, server, pane, shown)
     }
 
     fn input_revisions(&self) -> String {

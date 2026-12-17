@@ -86,7 +86,8 @@ the commit `install.sh` built it from (absent for another build) and `build` a h
 executable. `plugin` is only a label. Each connection owns its agent
 handles: an `id` from `list_agents` is valid only on the connection that listed it.
 A connection answers one request at a time, so give slow calls their own. A malformed
-frame ends the connection without a response.
+frame ends the connection without a response, as does a reply its client leaves unread
+for 30 s. `Client` gives up on a worker that has not welcomed it within 60 s.
 
 An error response means the core reports the outcome. A connection that ends,
 or a timeout, after a request was written is **uncertain**: the core may have
