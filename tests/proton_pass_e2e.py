@@ -320,23 +320,15 @@ def main():
         with owned_worker.worker(binary, temp / 'tmux.sock', config, env, log):
             owner = owned_worker.Control(env, 'e2e-owner')
 
-            # Before anyone asks: secrets-pass is declared for the worker alone, the
-            # owner's own calls to it are refused, and nothing has run pass-cli yet.
+            # Before anyone asks: Proton Pass runs on demand, so nothing serves
+            # secrets-pass yet and nothing has run pass-cli.
             def declared():
                 services = owner.call('services')['services']
                 return next((service for service in services if service['name'] == 'secrets-pass'), None)
 
-            service = wait(declared, 'secrets-pass was never declared')
-            assert service['plugin'] == 'proton-pass', service
-            assert [method['name'] for method in service['methods']] == METHODS, service
-            for method in service['methods']:
-                assert method['callers'] == [] and method['deadline_ms'] == 60000, method
-            for method in METHODS:
-                error = owner.call('service_call', {'service': 'secrets-pass', 'method': method, 'args': {}},
-                                   error=True)
-                assert error.startswith('service_refused'), error
+            assert declared() is None, declared()
             assert not (fake / 'calls.jsonl').exists(), (fake / 'calls.jsonl').read_text()
-            print('PASS secrets-pass is the worker\'s alone, refuses the owner, and ran nothing before it was asked')
+            print('PASS secrets-pass is idle and ran nothing before it was asked')
 
             def status():
                 return owner.call('secret_status')
@@ -350,7 +342,19 @@ def main():
                 [('s-agents', True), ('s-personal', True), ('s-shared', False)], ready
             calls = [json.loads(line) for line in (fake / 'calls.jsonl').read_text().splitlines()]
             assert {'busctl', 'secret-tool', 'pass-cli'} <= {call['tool'] for call in calls}, calls
-            print('PASS status: the shipped plugin is trusted unasked, signed in with the keyring\'s token')
+            print('PASS status: the shipped plugin starts when asked, trusted unasked, signed in with the keyring\'s token')
+
+            # Started, secrets-pass is declared for the worker alone.
+            service = declared()
+            assert service and service['plugin'] == 'proton-pass', service
+            assert [method['name'] for method in service['methods']] == METHODS, service
+            for method in service['methods']:
+                assert method['callers'] == [] and method['deadline_ms'] == 60000, method
+            for method in METHODS:
+                error = owner.call('service_call', {'service': 'secrets-pass', 'method': method, 'args': {}},
+                                   error=True)
+                assert error.startswith('service_refused'), error
+            print('PASS secrets-pass is the worker\'s alone and refuses the owner')
 
             # Config: the reference and [secrets] wait for the owner.
             view = owner.call('secret_policy')
