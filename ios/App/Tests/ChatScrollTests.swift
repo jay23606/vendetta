@@ -1260,6 +1260,33 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertGreaterThan(scroll.layout.frame(of: "nb-12")?.height ?? 0, originBefore + 10)
         XCTAssertEqual(scroll.staleShown, 0)
     }
+
+    /// A plan step's mark changes at once: its ring never animates a change of path, color or
+    /// stroke (isim crashed animating one between shapes), only the current step's turn.
+    func testAStepMarkChangesWithoutImplicitAnimations() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let mark = StepMark(frame: CGRect(x: 0, y: 0, width: 16, height: 16))
+        window.addSubview(mark)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let ring = try XCTUnwrap(mark.layer.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
+        func drawn() {
+            _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        }
+        drawn()
+        for status: QuietStep.Status in [.done, .pending, .blocked, .abandoned, .done, .current, .done, .pending] {
+            mark.status = status
+            mark.frame.size = CGSize(width: mark.frame.width + 2, height: mark.frame.height + 2)
+            mark.layoutIfNeeded()
+            drawn()
+            XCTAssertEqual(Set(ring.animationKeys() ?? []), status == .current ? ["turn"] : [], "\(status)")
+            // What shows is what was set, unless it turns.
+            guard status != .current else { continue }
+            let shown = try XCTUnwrap(ring.presentation())
+            XCTAssertEqual(shown.path?.boundingBox, ring.path?.boundingBox, "\(status)")
+            XCTAssertEqual(shown.frame, ring.frame, "\(status)")
+        }
+    }
 }
 
 @MainActor @Observable

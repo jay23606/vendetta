@@ -1640,6 +1640,11 @@ final class StepMark: UIView {
     private func update() {
         let size = bounds.width
         guard size > 0 else { return }
+        // A standalone layer animates each change by itself: the mark changes at once (isim
+        // crashed animating the ring's path between shapes); the current step's turn still runs.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         let traits = traitCollection
         func cg(_ color: UIColor) -> CGColor { color.resolvedColor(with: traits).cgColor }
         ring.frame = bounds
