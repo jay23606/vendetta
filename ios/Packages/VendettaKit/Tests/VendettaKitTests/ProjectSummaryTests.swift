@@ -105,6 +105,13 @@ final class ProjectSummaryTests: XCTestCase {
         }
     }
 
+    /// A history entry's marks are worded as a chat row's, by the kit.
+    func testMarksApartFromARowAreTheKits() {
+        XCTAssertEqual(RowLook.words.deleting, "Deleting")
+        XCTAssertEqual(RowLook.words.keeping(kept: false), "Keeping")
+        XCTAssertEqual(RowLook.words.keeping(kept: true), "No longer keeping")
+    }
+
     /// A conversation counts as exited only where no chat the app holds shows it,
     /// listed or not, as on the web: the Master's ended one counts nowhere.
     func testAConversationOfAHeldChatCountsNowhere() {

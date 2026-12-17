@@ -476,7 +476,7 @@ struct HistoryRow: View {
                     SandboxMark(sandbox: entry.sandbox)
                     if model.keeping.contains(model.keepKey(entry)) {
                         Spinner(color: Quiet.muted, lineWidth: 1.5).frame(width: 11, height: 11)
-                            .accessibilityLabel(entry.kept ? "No longer keeping" : "Keeping")
+                            .accessibilityLabel(RowLook.words.keeping(kept: entry.kept))
                     }
                     Spacer(minLength: 4)
                     // An agent still starting has no activity yet.
@@ -499,7 +499,7 @@ struct HistoryRow: View {
                     DeletesIn(deletesMs: entry.deletesMs, font: Quiet.Fonts.time)
                     if model.deletingAgents.contains(entry.id) {
                         Spinner(color: Quiet.alarm, lineWidth: 1.5).frame(width: 13, height: 13)
-                            .accessibilityLabel("Deleting")
+                            .accessibilityLabel(RowLook.words.deleting)
                     } else if exited {
                         Label("Resume", systemImage: "play.circle").labelStyle(.iconOnly).foregroundStyle(Quiet.ink2)
                     }

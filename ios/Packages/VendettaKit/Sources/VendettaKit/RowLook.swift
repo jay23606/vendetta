@@ -90,6 +90,32 @@ public struct RowLook: Equatable, Sendable {
     }
 }
 
+extension RowLook {
+    /// The kit's words for marks drawn apart from a chat's row, as a history entry's: asked once.
+    public struct Words: Sendable {
+        public var deleting: String
+        public var keeping: String
+        public var unkeeping: String
+
+        /// Keeping it, or no longer, as its keep is on its way.
+        public func keeping(kept: Bool) -> String { kept ? unkeeping : keeping }
+    }
+
+    public static let words: Words = {
+        var deleting = Facts(state: .idle)
+        deleting.deleting = true
+        var keeping = Facts(state: .idle)
+        keeping.keeping = true
+        var unkeeping = keeping
+        unkeeping.kept = true
+        let labels = looks([deleting, keeping, unkeeping]).map { look -> String in
+            if case .busy(let label)? = look.mark { return label }
+            return ""
+        }
+        return Words(deleting: labels[0], keeping: labels[1], unkeeping: labels[2])
+    }()
+}
+
 /// A manager's team strip, as the kit words it (`chat_row::team_fold`).
 public struct TeamFoldWords: Equatable, Sendable {
     public var summary: String
