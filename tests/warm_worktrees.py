@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ['tests/fixtures/rustc-wrapper', 'tests/fixtures/seed_target.py']
+SCRIPTS = ['tests/fixtures/rustc-wrapper', 'tests/fixtures/crate_cache.py', 'tests/fixtures/seed_target.py']
 OLD = 1_000_000_000_000_000_000
 # A stand-in compiler: where it ran, with what, and a dep-info naming its working folder.
 RUSTC = r'''#!/bin/sh

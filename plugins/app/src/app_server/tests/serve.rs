@@ -150,7 +150,8 @@ fn media_urls_say_gone_only_for_removed_copies_and_end_on_revocation() {
     // A valid video with a long tail, so its response outlasts the socket buffers.
     let source = fixture.directory.join("long.mp4");
     let mut bytes = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
     )
     .unwrap();
     let tail = 64 * 1024 * 1024;

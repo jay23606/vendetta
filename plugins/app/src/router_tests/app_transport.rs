@@ -441,7 +441,7 @@ fn app_pushes_are_suppressed_while_the_topic_is_open() {
     hub.lock().push = vec![sender];
     router.tick().unwrap();
     let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
-    hub.lock().foreground.insert(1, Some(topic));
+    hub.lock().set_foreground(1, true, Some(topic));
     harness.lock().batches.insert(
         Some("baseline".into()),
         batch("next", &[("m1", "visible reply")], false),
@@ -589,9 +589,11 @@ fn app_uploaded_videos_and_large_documents_reach_the_agent_as_private_files() {
     let (directory, harness, hub, mut router) = app_fixture("idle");
     router.tick().unwrap();
     let topic = app_topic(&hub)["id"].as_str().unwrap().to_owned();
-    let video =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"))
-            .unwrap();
+    let video = fs::read(
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
+    )
+    .unwrap();
     // Past the 20 MiB an inline document may be.
     let large: Vec<u8> = (0..21 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
     let mut uploads = crate::app_upload::Uploads::open(directory.path().join("uploads")).unwrap();
@@ -1941,7 +1943,7 @@ fn app_alerts_fired_after_start_sound_once_in_the_chat_that_set_them() {
     assert!(app_alerts(&hub).is_empty());
 
     // A device in the foreground plays it live; the others get the push.
-    hub.lock().foreground.insert(1, Some(topic.clone()));
+    hub.lock().set_foreground(1, true, Some(topic.clone()));
     hub.lock().devices.insert(1, "watching".into());
     harness.lock().alerts = vec![
         fired(7, "Back to work", "chime", None),
@@ -2220,7 +2222,8 @@ fn app_marks_reach_the_agent_after_the_message_is_gone() {
     // itself went with a restart.
     let video_path = directory.path().join("intro.mp4");
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
         &video_path,
     )
     .unwrap();
@@ -2633,7 +2636,8 @@ fn spoken_fixture(says: &[(u16, Option<&'static str>)], waits: &[u16]) -> Spoken
     let (topic, other) = (topic_of("Worker"), topic_of("Other"));
     let video_path = directory.path().join("intro.mp4");
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
         &video_path,
     )
     .unwrap();
@@ -3097,7 +3101,8 @@ fn app_reply_audio_comes_in_link_order_and_sounds_once() {
     let (sender, receiver) = std::sync::mpsc::sync_channel(32);
     hub.lock().push = vec![sender];
     let files = tempfile::tempdir().unwrap();
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/media");
     let copy = |from: &str, to: &str| {
         let path = files.path().join(to);
         std::fs::copy(fixtures.join(from), &path).unwrap();
@@ -3193,7 +3198,8 @@ fn app_reply_tracks_go_with_their_video_on_its_blob() {
     let (_directory, harness, hub, mut router) = app_fixture("idle");
     router.tick().unwrap();
     let files = tempfile::tempdir().unwrap();
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/media");
     let copy = |from: &str, to: &str| {
         let path = files.path().join(to);
         std::fs::copy(fixtures.join(from), &path).unwrap();

@@ -282,8 +282,12 @@ fn worker(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        let chat = notice.topic.as_deref().unwrap_or("root");
         // Linked: the coordinator's app pushes to every iPhone.
         if notice.quiet {
+            if !notice.is_clear() {
+                eprintln!("App push skipped for topic {chat}: linked to coordinator");
+            }
             continue;
         }
         let Ok(devices) = store.read() else {
@@ -296,10 +300,16 @@ fn worker(
             .filter_map(|device| device.push.clone().map(|push| (device.id.clone(), push)))
             .collect();
         if targets.is_empty() {
+            if !notice.is_clear() {
+                eprintln!("App push skipped for topic {chat}: no eligible push devices");
+            }
             continue;
         }
         // Until the key loads (its loader says why not), notices are not sent.
         let Ok(jwt) = signer.lock().unwrap().token(&settings) else {
+            if !notice.is_clear() {
+                eprintln!("App push skipped for topic {chat}: APNs key not loaded");
+            }
             continue;
         };
         let payload = payload(&settings, &notice);
@@ -321,7 +331,11 @@ fn worker(
                 priority: if notice.is_clear() { 5 } else { 10 },
                 payload: &payload,
             }) {
-                Ok(Delivery::Sent) => {}
+                Ok(Delivery::Sent) => {
+                    let short: String = device.chars().take(8).collect();
+                    let kind = if notice.is_clear() { "clear" } else { "alert" };
+                    eprintln!("App push ({kind}) for topic {chat} sent to device {short}");
+                }
                 Ok(Delivery::Unregistered) => {
                     let _ = store.update(|devices| {
                         if let Some(record) = devices.devices.iter_mut().find(|d| d.id == device)

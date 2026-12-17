@@ -25,7 +25,10 @@ struct Fixture {
 }
 
 fn fake() -> String {
-    format!("{}/tests/fake.py", env!("CARGO_MANIFEST_DIR"))
+    format!(
+        "{}/tests/fake.py",
+        std::env::var("CARGO_MANIFEST_DIR").unwrap()
+    )
 }
 
 fn fixtures() -> Value {
@@ -111,10 +114,7 @@ fn tools(root: &std::path::Path, bus: bool) -> Tools {
 
 #[test]
 fn settings_schema_is_current() {
-    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-        "proton-pass",
-        env!("CARGO_MANIFEST_DIR"),
-    );
+    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("proton-pass");
 }
 
 fn test_keyring() -> Vec<(String, String)> {

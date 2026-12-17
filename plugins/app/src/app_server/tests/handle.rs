@@ -338,7 +338,8 @@ fn videos_and_large_documents_upload_in_pieces_and_send_as_kept_files() {
         .unwrap();
     let (mut socket, _, _) = pair(&fixture);
     let video = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
     )
     .unwrap();
     let large: Vec<u8> = (0..21 * 1024 * 1024).map(|i| (i % 253) as u8).collect();
@@ -493,7 +494,8 @@ fn a_message_carries_seven_uploaded_videos() {
         .unwrap();
     let (mut socket, _, _) = pair(&fixture);
     let video = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
     )
     .unwrap();
     let ids: Vec<String> = (0..7).map(|index| format!("m-u{index}")).collect();

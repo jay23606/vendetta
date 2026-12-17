@@ -331,7 +331,8 @@ fn owner_media_streams_uploads_resume_and_revocation_ends_them() {
 
     // A video in pieces, resumed on a new connection where the server is.
     let mut video = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
     )
     .unwrap();
     video.resize(5 * 1024 * 1024 + 123, 0);

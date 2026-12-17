@@ -9,7 +9,9 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+fn root() -> PathBuf {
+    PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+}
 
 struct Owned {
     _temporary: tempfile::TempDir,
@@ -118,10 +120,9 @@ fn copy_folder(from: &Path, to: &Path) {
 
 #[test]
 fn the_docs_example_is_the_published_one() {
-    let docs = std::fs::read_to_string(Path::new(ROOT).join("docs/plugin-authoring.md")).unwrap();
+    let docs = std::fs::read_to_string(root().join("docs/plugin-authoring.md")).unwrap();
     let script =
-        std::fs::read_to_string(Path::new(ROOT).join("examples/plugins/alert-log/alert-log.py"))
-            .unwrap();
+        std::fs::read_to_string(root().join("examples/plugins/alert-log/alert-log.py")).unwrap();
     assert!(
         docs.contains(&format!("```python\n{script}```")),
         "examples/plugins/alert-log/alert-log.py differs from docs/plugin-authoring.md"
@@ -133,7 +134,7 @@ fn a_plugin_installs_from_a_repository_with_yes_and_turns_on() {
     let owned = Owned::new();
     let repo = owned.root.join("repo");
     copy_folder(
-        &Path::new(ROOT).join("examples/plugins/alert-log"),
+        &root().join("examples/plugins/alert-log"),
         &repo.join("plugins/alert-log"),
     );
     git(&repo, &["init", "-q", "-b", "main"]);

@@ -158,8 +158,8 @@ fn a_person_s_sidebar_lists_one_master_chats_and_the_shared_project() {
         "topics": snapshot["topics"],
         "list": snapshot["list"],
     });
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/mock/fixtures/person-sidebar.json");
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../web/mock/fixtures/person-sidebar.json");
     let expected = serde_json::to_string_pretty(&fixture).unwrap() + "\n";
     if std::env::var_os("UPDATE_WIRE").is_some() {
         fs::write(&path, &expected).unwrap();
