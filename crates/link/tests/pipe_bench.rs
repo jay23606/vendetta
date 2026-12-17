@@ -153,6 +153,7 @@ fn bench() {
     let each = 4 << 20;
     let clients: Vec<_> = (0..open).map(|_| connect(&near, &far, &echo)).collect();
     // The echo server's threads, one per connection, start as it accepts.
+    // sleep-ok: a bench, not a check: the echo threads settle before they are counted.
     std::thread::sleep(Duration::from_millis(300));
     let open_threads = threads();
     let (started, spent) = (Instant::now(), cpu());
@@ -183,6 +184,7 @@ fn bench() {
         })
         .collect();
     let rss_during = {
+        // sleep-ok: a bench, not a check: memory sampled once the load is under way.
         std::thread::sleep(Duration::from_millis(200));
         status("RssAnon:")
     };
