@@ -1866,6 +1866,18 @@ fn an_agent_whose_mod_waits_on_the_policy_says_so_until_the_mod_reports() {
     assert_eq!((shown.state, shown.policy_wait), (State::Idle, false));
 }
 
+/// Makes the record folder unwritable even to root (nightly's tests run as root in a container,
+/// where a folder's mode keeps nothing out): a file takes its place, and the folder waits beside it.
+fn unwritable(records: &Path) {
+    fs::rename(records, records.with_extension("held")).unwrap();
+    fs::write(records, b"").unwrap();
+}
+
+fn writable(records: &Path) {
+    fs::remove_file(records).unwrap();
+    fs::rename(records.with_extension("held"), records).unwrap();
+}
+
 #[test]
 fn an_unwritable_or_missing_record_folder_does_not_exit_the_helper_and_recovers() {
     let dir = tempfile::tempdir().unwrap();
@@ -1883,24 +1895,17 @@ fn an_unwritable_or_missing_record_folder_does_not_exit_the_helper_and_recovers(
     assert!(host.hook.exists());
     assert!(!host.unwritten);
 
-    // An unwritable or unsearchable folder records failure once without failing persist().
-    fs::set_permissions(&records, fs::Permissions::from_mode(0o500)).unwrap();
-    *host.written.as_mut().unwrap() = (
-        host.written.as_ref().unwrap().0.clone(),
-        Instant::now() - BEAT,
-    );
-    host.persist().unwrap();
-    assert!(host.unwritten);
-
-    fs::set_permissions(&records, fs::Permissions::from_mode(0o000)).unwrap();
-    *host.written.as_mut().unwrap() = (
-        host.written.as_ref().unwrap().0.clone(),
-        Instant::now() - BEAT,
-    );
-    let second = host.persist();
-    fs::set_permissions(&records, fs::Permissions::from_mode(0o700)).unwrap();
-    second.unwrap();
-    assert!(host.unwritten);
+    // An unwritable folder records failure once without failing persist(), beat after beat.
+    unwritable(&records);
+    for _ in 0..2 {
+        *host.written.as_mut().unwrap() = (
+            host.written.as_ref().unwrap().0.clone(),
+            Instant::now() - BEAT,
+        );
+        host.persist().unwrap();
+        assert!(host.unwritten);
+    }
+    writable(&records);
 
     // Once writable again, the helper writes its record and clears unwritten.
     *host.written.as_mut().unwrap() = (
@@ -1935,14 +1940,14 @@ fn a_failed_write_is_retried_within_beat_even_when_state_reverts() {
     let initial: NativeRecord = serde_json::from_slice(&fs::read(&host.hook).unwrap()).unwrap();
 
     // A transition write fails on an unwritable folder.
-    fs::set_permissions(&records, fs::Permissions::from_mode(0o500)).unwrap();
+    unwritable(&records);
     host.snapshot.as_mut().unwrap().state = State::Running;
     host.persist().unwrap();
     assert!(host.unwritten);
 
     // Reverting to the previously persisted state within BEAT still retries now
     // that the folder is writable again.
-    fs::set_permissions(&records, fs::Permissions::from_mode(0o700)).unwrap();
+    writable(&records);
     next_ms();
     host.snapshot.as_mut().unwrap().state = State::Idle;
     host.persist().unwrap();
