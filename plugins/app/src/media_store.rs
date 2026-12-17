@@ -1221,7 +1221,8 @@ mod tests {
     }
 
     fn fixture() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4")
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4")
     }
 
     #[test]

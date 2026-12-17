@@ -51,7 +51,8 @@ fn projection(chat: &Chat) -> Value {
 
 #[test]
 fn server_fixtures_leave_the_state_ios_left() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/app");
+    let dir =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/app");
     let mut count = 0;
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();

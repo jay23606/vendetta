@@ -101,8 +101,5 @@ fn a_sandbox_launch_allows_everything_and_a_model_is_its_flag() {
 
 #[test]
 fn settings_schema_is_current() {
-    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-        "harness-opencode",
-        env!("CARGO_MANIFEST_DIR"),
-    );
+    vendetta_protocol::plugin_settings::check_settings_schema::<Settings>("harness-opencode");
 }

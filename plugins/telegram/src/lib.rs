@@ -116,10 +116,7 @@ mod tests {
 
     #[test]
     fn settings_schema_is_current() {
-        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(
-            PLUGIN,
-            env!("CARGO_MANIFEST_DIR"),
-        );
+        vendetta_protocol::plugin_settings::check_settings_schema::<Settings>(PLUGIN);
     }
 
     const TABLE: &str = "[plugins.telegram]\nowner_id = 42\ntoken = { env = \"TEST_TOKEN\" }\n";

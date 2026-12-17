@@ -178,10 +178,8 @@ mod tests {
     /// web/scripts/chat-menu-fixture.ts writes from web's chatMenu.
     #[test]
     fn every_case_lists_what_the_web_lists() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/chat_menu.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/chat_menu.json");
         let fixture: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let cases = fixture["cases"].as_array().unwrap();

@@ -4,7 +4,7 @@ use super::*;
 use std::path::Path;
 
 fn fixture(name: &str) -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("../../fixtures/app")
         .join(name);
     let raw: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();

@@ -7,7 +7,7 @@ use std::{
 };
 
 fn stand_in() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/stand_in_mcp.py")
+    Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../tests/stand_in_mcp.py")
 }
 
 fn server(name: &str, tools_file: &Path) -> Server {
