@@ -189,9 +189,11 @@ pub(crate) fn transcript(
         out.spans.push((row.id.clone(), start..out.lines.len()));
     }
     if options.running {
-        let since = view.turn_started_ms.unwrap_or_else(|| {
-            models::turn_start(messages, view.seen_running_ms.unwrap_or(now_ms))
-        });
+        let since = models::turn_start(
+            messages,
+            view.turn_started_ms,
+            view.seen_running_ms.unwrap_or(now_ms),
+        );
         let elapsed = models::elapsed_text((now_ms - since) as f64 / 1000.0);
         out.ticks(next_second(since, now_ms));
         if !out.lines.is_empty() {

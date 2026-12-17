@@ -37,14 +37,13 @@ pub const TRANSCRIPT_SLACK: usize = 60;
 /// Plain text as it shows collapsed: its first `limit` characters and "…",
 /// once it runs more than `slack` past them.
 pub fn short(text: &str, limit: usize, slack: usize) -> Option<String> {
-    let cut = text.char_indices().nth(limit + slack).map(|_| {
+    text.char_indices().nth(limit + slack).map(|_| {
         let end = text
             .char_indices()
             .nth(limit)
             .map_or(text.len(), |(at, _)| at);
         format!("{}…", &text[..end])
-    });
-    cut
+    })
 }
 
 /// Where a message's Markdown cuts collapsed: from the start at [`LIMIT`],
