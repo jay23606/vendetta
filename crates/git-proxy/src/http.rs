@@ -139,7 +139,8 @@ pub fn read_head(
 }
 
 /// Like [`read_head`], returning `Ok(None)` while `stop` is set and no request
-/// head has started arriving yet.
+/// head has started arriving yet: pass it only between a connection's
+/// requests, since one may be on its way.
 pub fn read_head_until(
     reader: &mut impl BufRead,
     idle: Duration,

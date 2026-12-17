@@ -10,7 +10,7 @@ use std::{
     thread::{self, JoinHandle, ThreadId},
     time::{Duration, Instant},
 };
-use vendetta_base::poller::{Event, Events, PollMode, Poller};
+use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 
 /// A parked connection's side of the bargain.
 pub(super) trait Connection: Send + 'static {

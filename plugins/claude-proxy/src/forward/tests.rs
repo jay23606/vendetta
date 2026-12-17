@@ -339,3 +339,27 @@ fn without_a_kept_policy_a_lapsed_login_is_refused() {
     served.join().unwrap().unwrap();
     assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
 }
+
+/// A connection accepted as the proxy began to drain has its request
+/// answered, not closed unanswered; the connection ends after it.
+#[test]
+fn a_connection_taken_while_draining_is_answered() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut client, server) = std::os::unix::net::UnixStream::pair().unwrap();
+    let context = connection(directory.path(), HEAD_IDLE, HEAD_DEADLINE);
+    context.draining.store(true, Ordering::Release);
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(serve(server, &context));
+    });
+    client
+        .write_all(b"HEAD /api/hello HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer:?}");
+    assert!(matches!(
+        result.recv_timeout(Duration::from_secs(5)),
+        Ok(Ok(()))
+    ));
+}

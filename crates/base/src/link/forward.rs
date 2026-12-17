@@ -3,13 +3,13 @@
 //! closes the channel. The thread runs while any stream is open.
 
 use super::{Line, Link};
-use crate::poller::{Event, Events, PollMode, Poller};
 use rustix::net::{RecvFlags, recv};
 use std::{
     collections::HashMap,
     os::unix::net::UnixStream,
     sync::{Arc, Mutex, Weak},
 };
+use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 
 /// Bytes read from one stream before the others get their turn.
 const TURN: usize = 1 << 20;

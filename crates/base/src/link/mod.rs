@@ -378,16 +378,7 @@ impl Link {
         if let Err(error) = accepted {
             return refuse(format!("{error:#}"));
         }
-        let pipes = self.pipes.clone();
-        let spawned = vendetta_instance::Builder::new()
-            .name("pipe connect".into())
-            .spawn(move || match pipe_connect(&path) {
-                Ok(stream) => pipes.start(s, stream),
-                Err(error) => pipes.shut(s, Some(error.to_string()), true),
-            });
-        if spawned.is_err() {
-            self.pipes.shut(s, Some("Could not connect".into()), true);
-        }
+        self.pipes.join(s, path, Vec::new());
     }
 
     /// The peer's pipe `s`, accepted at once, then joined to the local
@@ -397,25 +388,7 @@ impl Link {
         if let Err(error) = self.pipes.accept(s) {
             return self.refuse_pipe(s, &format!("{error:#}"));
         }
-        let pipes = self.pipes.clone();
-        let spawned = vendetta_instance::Builder::new()
-            .name("pipe connect".into())
-            .spawn(move || {
-                let deadline = Instant::now() + pipe_wait();
-                let joined =
-                    vendetta_protocol::bounded::connect(&path, deadline).and_then(|stream| {
-                        vendetta_protocol::bounded::Within::new(&stream, deadline)
-                            .write_all(&header)?;
-                        Ok(stream)
-                    });
-                match joined {
-                    Ok(stream) => pipes.start(s, stream),
-                    Err(error) => pipes.shut(s, Some(error.to_string()), true),
-                }
-            });
-        if spawned.is_err() {
-            self.pipes.shut(s, Some("Could not connect".into()), true);
-        }
+        self.pipes.join(s, path, header);
     }
 
     /// The peer's pipe `s`, joined to `stream`, a local end this side made.
@@ -961,17 +934,6 @@ pub fn schedules(method: &str, params: Value) -> Result<Value> {
     ask(&link, method, params, SCHEDULE_TIME)
 }
 
-/// How long joining a pipe to its local socket may take: a server whose
-/// backlog is full, or that stopped reading, holds no thread longer.
-fn pipe_wait() -> Duration {
-    vendetta_protocol::deadline("PIPE_CONNECT", Duration::from_secs(10))
-}
-
-/// Connects a pipe to its local socket by [`pipe_wait`].
-fn pipe_connect(path: &std::path::Path) -> std::io::Result<UnixStream> {
-    vendetta_protocol::bounded::connect(path, Instant::now() + pipe_wait())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1467,5 +1429,69 @@ mod tests {
             "protocol 6 Welcome must omit protocol field: {welcome_v6}"
         );
         assert!(worker.suspend().is_empty());
+    }
+
+    /// Requests through two links' pipes, one at a time, each on a pipe of
+    /// its own to a server that answers 64 bytes once the request ended: p50
+    /// and p99. `cargo test --release -p vendetta-base pipe_requests_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn pipe_requests_bench() {
+        use std::os::unix::net::UnixListener;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("proxy.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        vendetta_instance::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { return };
+                vendetta_instance::spawn(move || {
+                    let _ = std::io::copy(&mut &stream, &mut std::io::sink());
+                    let _ = (&stream).write_all(&[2u8; 64]);
+                });
+            }
+        });
+        let (to_worker, _worker_events) = mpsc::sync_channel(8);
+        let (to_coordinator, _coordinator_events) = mpsc::sync_channel(8);
+        let (worker, worker_out) = end(Side::Dialer, "worker", to_worker);
+        let (coordinator, coordinator_out) = end(Side::Listener, "coordinator", to_coordinator);
+        {
+            let coordinator = coordinator.clone();
+            let path = path.clone();
+            vendetta_instance::spawn(move || {
+                while let Some(line) = worker_out.recv() {
+                    match Line::parse(&line).unwrap() {
+                        Line::Other(Own::Connect { s, .. }) => {
+                            coordinator.join_pipe(s, Some(path.clone()))
+                        }
+                        line => {
+                            let _ = coordinator.received(line);
+                        }
+                    }
+                }
+            });
+        }
+        pump(coordinator_out, worker.clone());
+        for (size, count) in [(1 << 10, 1000), (64 << 10, 1000), (4 << 20, 100)] {
+            let body = vec![1u8; size];
+            let mut times = Vec::new();
+            for _ in 0..count {
+                let at = Instant::now();
+                let (client, near) = UnixStream::pair().unwrap();
+                worker.open_pipe("host", "claude.sock", near).unwrap();
+                (&client).write_all(&body).unwrap();
+                client.shutdown(std::net::Shutdown::Write).unwrap();
+                let mut answer = Vec::new();
+                (&client).read_to_end(&mut answer).unwrap();
+                assert_eq!(answer.len(), 64);
+                times.push(at.elapsed());
+            }
+            times.sort();
+            println!(
+                "BENCH link request {} KiB: p50 {} us, p99 {} us",
+                size >> 10,
+                times[times.len() / 2].as_micros(),
+                times[times.len() * 99 / 100].as_micros()
+            );
+        }
     }
 }

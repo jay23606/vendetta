@@ -101,36 +101,50 @@ impl Write for Within<'_> {
 /// Connects to the Unix socket at `path` by `deadline`: a server whose
 /// backlog is full, as one that stopped accepting, would hold a blocking
 /// connect for as long as it stays so. The stream returned blocks.
-#[cfg(target_os = "linux")]
 pub fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
-    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, socket_with};
-    let address = SocketAddrUnix::new(path)?;
     loop {
         remaining(deadline)?;
-        let fd = socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
-            None,
-        )?;
-        match rustix::net::connect(&fd, &address) {
-            Ok(()) => {
-                let stream = UnixStream::from(fd);
-                stream.set_nonblocking(false)?;
-                return Ok(stream);
-            }
-            // A full backlog refuses a nonblocking connect at once: ask again.
-            Err(Errno::AGAIN | Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
+        if let Some(stream) = try_connect(path)? {
+            stream.set_nonblocking(false)?;
+            return Ok(stream);
         }
-        drop(fd);
-        std::thread::sleep(remaining(deadline)?.min(Duration::from_millis(10)));
+        std::thread::sleep(remaining(deadline)?.min(CONNECT_AGAIN));
     }
 }
 
+/// How long to wait before connecting again to a server whose backlog was full.
+pub const CONNECT_AGAIN: Duration = Duration::from_millis(10);
+
+/// One nonblocking connect to the Unix socket at `path`: on Linux, none
+/// while the server's backlog is full, to ask again after [`CONNECT_AGAIN`].
+/// The stream returned does not block.
+#[cfg(target_os = "linux")]
+pub fn try_connect(path: &Path) -> io::Result<Option<UnixStream>> {
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, socket_with};
+    let address = SocketAddrUnix::new(path)?;
+    let fd = socket_with(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+        None,
+    )?;
+    match rustix::net::connect(&fd, &address) {
+        Ok(()) => Ok(Some(UnixStream::from(fd))),
+        // A full backlog refuses a nonblocking connect at once.
+        Err(Errno::AGAIN | Errno::INTR) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// On macOS and the other kqueue platforms a full backlog refuses a connect
+/// at once with `ECONNREFUSED`, as a socket no one listens on does: the two
+/// cannot be told apart, so this never returns none, and a full backlog is
+/// an error rather than a wait.
 #[cfg(not(target_os = "linux"))]
-pub fn connect(path: &Path, _: Instant) -> io::Result<UnixStream> {
-    UnixStream::connect(path)
+pub fn try_connect(path: &Path) -> io::Result<Option<UnixStream>> {
+    let stream = UnixStream::connect(path)?;
+    stream.set_nonblocking(true)?;
+    Ok(Some(stream))
 }
 
 /// Runs a cut, such as shutting a socket, once a wait passes, unless

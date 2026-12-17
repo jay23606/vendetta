@@ -16,6 +16,7 @@ use std::{
     thread,
     time::Duration,
 };
+use vendetta_protocol::poller::{Event, Events, PollMode, Poller};
 
 /// Where a socket is served, and for whom.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,8 +36,7 @@ pub struct Spot {
 
 /// One socket per target, with its connections.
 pub struct Listener {
-    pub stop: Arc<AtomicBool>,
-    pub handover: Arc<AtomicBool>,
+    pub signals: Arc<Signals>,
     /// The connections being served, each removed once it ends, so stopping
     /// can end them all.
     pub connections: Connections,
@@ -54,6 +54,37 @@ impl Listener {
     pub fn present(&self) -> bool {
         std::fs::symlink_metadata(&self.path)
             .is_ok_and(|meta| std::os::unix::fs::FileTypeExt::is_socket(&meta.file_type()))
+    }
+}
+
+/// What ends a listener's accepting: each wakes its thread, which waits on its
+/// socket and on these alone.
+pub struct Signals {
+    stop: AtomicBool,
+    handover: AtomicBool,
+    poller: Poller,
+}
+
+impl Signals {
+    fn new() -> std::io::Result<Arc<Self>> {
+        Ok(Arc::new(Self {
+            stop: AtomicBool::new(false),
+            handover: AtomicBool::new(false),
+            poller: Poller::new()?,
+        }))
+    }
+
+    /// Stops accepting; the thread removes the socket.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+        self.poller.wake();
+    }
+
+    /// Stops accepting and keeps the socket, which the thread returns, for
+    /// the next process.
+    pub fn hand_over(&self) {
+        self.handover.store(true, Ordering::Release);
+        self.stop();
     }
 }
 
@@ -292,9 +323,13 @@ pub fn listen_existing(
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
     listener.set_nonblocking(true)?;
+    let signals = Signals::new().context("Make a listener's poller")?;
+    signals
+        .poller
+        .add(&listener, Event::readable(0), PollMode::Edge)
+        .context("Watch a listener")?;
     let state = Listener {
-        stop: Arc::new(AtomicBool::new(false)),
-        handover: Arc::new(AtomicBool::new(false)),
+        signals,
         connections: Arc::default(),
         open: Arc::new(AtomicUsize::new(0)),
         refused_ms: Arc::new(AtomicU64::new(0)),
@@ -307,8 +342,7 @@ pub fn listen_existing(
         owner: spot.owner.clone(),
         path,
         slots: slots.clone(),
-        stop: state.stop.clone(),
-        handover: state.handover.clone(),
+        signals: state.signals.clone(),
         connections: state.connections.clone(),
         open: state.open.clone(),
         refused: state.refused_ms.clone(),
@@ -340,8 +374,8 @@ pub struct Accepting {
     pub owner: String,
     pub path: PathBuf,
     pub slots: Arc<Slots>,
-    pub stop: Arc<AtomicBool>,
-    pub handover: Arc<AtomicBool>,
+    /// Its poller watches `listener`, edge-triggered.
+    pub signals: Arc<Signals>,
     pub connections: Connections,
     pub open: Arc<AtomicUsize>,
     pub refused: Arc<AtomicU64>,
@@ -350,6 +384,9 @@ pub struct Accepting {
     pub handler: Handler,
 }
 
+/// Accepts until stopped, waiting on the socket's poller whenever the queue
+/// is empty: it is edge-triggered, so each wait follows an accept that found
+/// none.
 pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListener> {
     let Accepting {
         id,
@@ -357,8 +394,7 @@ pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListen
         owner,
         path,
         slots,
-        stop,
-        handover,
+        signals,
         connections,
         open,
         refused,
@@ -366,16 +402,27 @@ pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListen
         handler,
     } = accepting;
     let mut next = 0u64;
-    while !stop.load(Ordering::Acquire) {
+    let mut events = Events::new();
+    while !signals.stop.load(Ordering::Acquire) {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(25));
+                signals.poller.wait(&mut events, None);
                 continue;
             }
             Err(error) => {
+                // Out of descriptors, say: tried again after a while, which a
+                // connection arriving does not cut short, so the log gets a
+                // line a while at most. Stopping does.
                 eprintln!("{}: {id} accept: {error}", crate::program());
-                thread::sleep(Duration::from_millis(200));
+                let until = std::time::Instant::now() + ACCEPT_AGAIN;
+                while !signals.stop.load(Ordering::Acquire) {
+                    let left = until.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    signals.poller.wait(&mut events, Some(left));
+                }
                 continue;
             }
         };
@@ -428,7 +475,8 @@ pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListen
             );
         }
     }
-    if handover.load(Ordering::Acquire) {
+    signals.poller.delete(&listener);
+    if signals.handover.load(Ordering::Acquire) {
         return Some(listener);
     }
     let _ = std::fs::remove_file(path);
@@ -436,7 +484,7 @@ pub fn accept(listener: UnixListener, accepting: Accepting) -> Option<UnixListen
 }
 
 pub fn stop_listener(listener: Listener) {
-    listener.stop.store(true, Ordering::Release);
+    listener.signals.stop();
     for (_, stream) in listener.connections.lock().unwrap().drain() {
         let _ = stream.shutdown(std::net::Shutdown::Both);
     }
@@ -451,8 +499,7 @@ pub fn stop_listener(listener: Listener) {
 pub fn stop_listener_handover(
     listener: Listener,
 ) -> (Option<UnixListener>, Connections, Arc<AtomicUsize>) {
-    listener.handover.store(true, Ordering::Release);
-    listener.stop.store(true, Ordering::Release);
+    listener.signals.hand_over();
     let unix_listener = listener
         .thread
         .and_then(|thread| thread.join().ok().flatten());
@@ -470,6 +517,9 @@ pub struct Limits {
 }
 
 pub const REFUSED_FOR: u64 = 3600 * 1000;
+
+/// How long a listener waits after an accept fails before it tries again.
+const ACCEPT_AGAIN: Duration = Duration::from_millis(200);
 
 #[cfg(test)]
 mod tests {
@@ -541,6 +591,122 @@ mod tests {
         assert!(listener.connections.lock().unwrap().is_empty());
         assert_eq!(slots.held(), (0, 0));
         stop_listener(listener);
+    }
+
+    fn spot(dir: &Path) -> Spot {
+        Spot {
+            id: "test".into(),
+            dir: dir.join("target"),
+            inside: dir.join("target"),
+            // SAFETY: getuid has no preconditions.
+            uid: unsafe { libc::getuid() },
+            owner: String::new(),
+        }
+    }
+
+    fn echo() -> Handler {
+        Arc::new(|stream: UnixStream| {
+            let mut line = String::new();
+            if BufReader::new(&stream).read_line(&mut line).is_ok() && line == "echo\n" {
+                let _ = (&stream).write_all(b"ok\n");
+            }
+        })
+    }
+
+    /// Runs `f` on a thread of its own, and fails if it has not returned by
+    /// `VENDETTA_TEST_LISTEN_MS`: a listener that blocks must still end.
+    fn returns<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+        let wait = vendetta_protocol::deadline("LISTEN", Duration::from_secs(10));
+        let (sent, got) = std::sync::mpsc::channel();
+        thread::spawn(move || sent.send(f()));
+        got.recv_timeout(wait).expect("it returned")
+    }
+
+    /// An idle listener waits on its socket alone, and stopping it wakes it:
+    /// its thread ends and its socket is removed.
+    #[test]
+    fn stopping_wakes_an_idle_listener() {
+        let dir = tempfile::tempdir().unwrap();
+        let spot = spot(dir.path());
+        let slots = Slots::new(Limits {
+            per_target: 8,
+            per_person: 8,
+            in_all: 8,
+        });
+        let listener = listen(&spot, "test.sock", &slots, None, echo()).unwrap();
+        let path = spot.dir.join("test.sock");
+        // Served once, so the thread has accepted and gone back to waiting.
+        let mut client = UnixStream::connect(&path).unwrap();
+        client.write_all(b"echo\n").unwrap();
+        let mut answer = String::new();
+        client.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, "ok\n");
+        returns(move || stop_listener(listener));
+        assert!(!path.exists());
+    }
+
+    /// Handing over an idle listener wakes it too, and gives its socket back,
+    /// still bound and still queued to.
+    #[test]
+    fn handing_over_wakes_an_idle_listener() {
+        let dir = tempfile::tempdir().unwrap();
+        let spot = spot(dir.path());
+        let slots = Slots::new(Limits {
+            per_target: 8,
+            per_person: 8,
+            in_all: 8,
+        });
+        let listener = listen(&spot, "test.sock", &slots, None, echo()).unwrap();
+        let (unix, _, open) = returns(move || stop_listener_handover(listener));
+        let unix = unix.expect("handover returns the listener");
+        assert_eq!(open.load(Ordering::Acquire), 0);
+        let path = spot.dir.join("test.sock");
+        let mut queued = UnixStream::connect(&path).unwrap();
+        queued.write_all(b"echo\n").unwrap();
+        let next = listen_existing(unix, &spot, "test.sock", &slots, None, echo()).unwrap();
+        let mut answer = String::new();
+        queued.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, "ok\n");
+        returns(move || stop_listener(next));
+    }
+
+    /// A burst of connections queued at once is served whole: the listener
+    /// takes every queued one before it waits again.
+    #[test]
+    fn many_connections_at_once_are_all_served() {
+        const AT_ONCE: usize = 64;
+        let dir = tempfile::tempdir().unwrap();
+        let spot = spot(dir.path());
+        let slots = Slots::new(Limits {
+            per_target: AT_ONCE,
+            per_person: AT_ONCE,
+            in_all: AT_ONCE,
+        });
+        let listener = listen(&spot, "test.sock", &slots, None, echo()).unwrap();
+        let path = spot.dir.join("test.sock");
+        let start = Arc::new(std::sync::Barrier::new(AT_ONCE));
+        let clients: Vec<_> = (0..AT_ONCE)
+            .map(|_| {
+                let (path, start) = (path.clone(), start.clone());
+                thread::spawn(move || {
+                    start.wait();
+                    let mut client = UnixStream::connect(&path).unwrap();
+                    client.write_all(b"echo\n").unwrap();
+                    let mut answer = String::new();
+                    client.read_to_string(&mut answer).unwrap();
+                    answer
+                })
+            })
+            .collect();
+        let answers = returns(move || {
+            clients
+                .into_iter()
+                .map(|client| client.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(answers.iter().all(|answer| answer == "ok\n"));
+        returns(move || stop_listener(listener));
+        assert_eq!(slots.held(), (0, 0));
     }
 
     #[test]

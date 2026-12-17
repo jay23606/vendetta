@@ -1,6 +1,6 @@
 //! The `polling` crate's poller (epoll, kqueue) with its one unsafe call
 //! kept here: what the worker's one-thread pollers (parked connections, the
-//! events writer, link channels, proxy accepts) wait on.
+//! events writer, link channels and pipes, proxy accepts) wait on.
 
 use std::{
     os::fd::{AsFd, AsRawFd},
