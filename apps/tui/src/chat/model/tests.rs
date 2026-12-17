@@ -280,6 +280,51 @@ fn a_refused_request_says_why() {
     );
 }
 
+/// The frames the engine passes on, as `vendetta_kit::passed` reads them.
+#[test]
+fn passed_frames_settle_requests_and_say_what_failed() {
+    let mut model = online(&fixture("sync.json")[..1]);
+    model.apply(Incoming::Frame(
+        json!({"type": "toast", "text": "Saved", "warning": false}),
+    ));
+    assert_eq!(model.toast, Some(("Saved".into(), false)));
+    // Refused before it ran.
+    model.delete("t1");
+    let out = sent(&mut model);
+    model.apply(Incoming::Frame(json!({"type": "error", "code": "request",
+        "request": "agents", "id": out[0]["request"], "message": "Unknown action"})));
+    assert_eq!(model.toast, Some(("Unknown action".into(), true)));
+    assert!(!model.busy.contains("t1"));
+    // An outcome not known says so.
+    model.rename("t1", "B");
+    let out = sent(&mut model);
+    model.apply(Incoming::Frame(
+        json!({"type": "agents_result", "request": out[0]["request"],
+        "ok": false, "uncertain": true, "message": "Timed out."}),
+    ));
+    let (text, _) = model.toast.clone().unwrap();
+    assert!(
+        text.starts_with("Timed out. It may have happened"),
+        "{text}"
+    );
+    // A queue change answers whole.
+    model.queue("t1", "later");
+    let out = sent(&mut model);
+    model.apply(Incoming::Frame(
+        json!({"type": "queue_result", "request": out[0]["request"],
+        "ok": false, "message": "Queue full"}),
+    ));
+    assert_eq!(model.toast, Some(("Queue full".into(), true)));
+    // A hub that can't list tasks says nothing.
+    model.toast = None;
+    model.apply(Incoming::Frame(json!({"type": "error", "code": "request",
+        "request": "tasks", "message": "No hub"})));
+    assert_eq!(model.toast, None);
+    model.apply(Incoming::Frame(json!({"type": "error", "code": "request",
+        "request": "notes", "message": "Bad note"})));
+    assert_eq!(model.toast, Some(("Bad note".into(), true)));
+}
+
 #[test]
 fn older_messages_come_only_past_the_top_and_once_at_a_time() {
     let mut model = online(&[json!({"type": "snapshot", "epoch": "e", "seq": 1,
@@ -549,7 +594,7 @@ fn an_attachment_opens_from_its_file_its_fetched_copy_or_its_media_url() {
     model.open_blob(&blob("m-big", "application/zip", "big.zip"));
     let request = sent(&mut model)[0]["request"].clone();
     model.apply(Incoming::Frame(
-        json!({"type": "error", "id": request, "message": "Too large"}),
+        json!({"type": "error", "code": "request", "request": "fetch", "id": request, "message": "Too large"}),
     ));
     let media = sent(&mut model).remove(0);
     assert_eq!(

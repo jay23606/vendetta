@@ -7,7 +7,7 @@ use super::transcript::TranscriptView;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use vendetta_kit::chat::{Chat, Effect, KNOWN_KEYS};
+use vendetta_kit::chat::{Chat, Effect, KNOWN_KEYS, RequestResult};
 use vendetta_kit::connect::{Endpoints, Worker};
 use vendetta_kit::models::{AgentState, Delivery, Sender, Topic};
 
@@ -396,9 +396,9 @@ impl Model {
         // The plugins' contributions and their actions' replies are the
         // app's, not the chat engine's.
         if matches!(frame["type"].as_str(), Some("ui" | "ui_action_result")) {
-            return self.passed(frame);
+            return self.plugin_frame(frame);
         }
-        let effects = self.chat.apply(frame);
+        let effects = vendetta_kit::passed::expand(self.chat.apply(frame), frame);
         let mut changed = self.changes();
         let events: Vec<&Value> = if frame["type"] == "events" {
             frame["events"]
@@ -430,7 +430,7 @@ impl Model {
             if frame["type"] == "events"
                 && matches!(event["type"].as_str(), Some("ui" | "ui_action_result"))
             {
-                changed.merge(self.passed(event));
+                changed.merge(self.plugin_frame(event));
             }
             if event["type"] == "lost" {
                 self.send_lost(event);
@@ -527,20 +527,21 @@ impl Model {
                     link: false,
                 };
             }
-            Effect::Pass(index) => return self.passed(passed(index)),
-            Effect::Connected
+            Effect::Toast { text, warning } => self.toast = Some((text, warning)),
+            Effect::Rejected { message, .. } => self.toast = Some((message, true)),
+            // Tasks are only offered: a hub that can't list them leaves the @ menu its agents.
+            Effect::RequestFailed { request, .. } if request == "tasks" => {}
+            Effect::RequestFailed { message, .. } => self.toast = Some((message, true)),
+            Effect::Tasks(index) => self.tasks_pushed(passed(index)),
+            Effect::Blob { id, data, .. } => self.fetched(&id, &data),
+            Effect::Result(result) => return self.result(result),
+            Effect::Pass(_)
+            | Effect::Connected
             | Effect::Paired { .. }
             | Effect::Incoming { .. }
             | Effect::Alerted { .. }
             | Effect::Unshared { .. }
-            | Effect::ProjectFiles(_) => {}
-            // The apps' reading of passed frames, which this reads itself above.
-            Effect::Rejected { .. }
-            | Effect::Toast { .. }
-            | Effect::Blob { .. }
-            | Effect::Tasks(_)
-            | Effect::RequestFailed { .. }
-            | Effect::Result(_)
+            | Effect::ProjectFiles(_)
             | Effect::NarrationPart { .. }
             | Effect::PushRegistered
             | Effect::WebPushRegistered
@@ -550,8 +551,67 @@ impl Model {
         Changed::default()
     }
 
-    /// A frame the engine leaves to the app: results, toasts, refusals.
-    fn passed(&mut self, frame: &Value) -> Changed {
+    /// The reply to a request: one of `requests`, a `media` link, or a refused fetch.
+    fn result(&mut self, result: RequestResult) -> Changed {
+        let RequestResult {
+            request,
+            ok,
+            message,
+            uncertain,
+            value,
+            ..
+        } = result;
+        let message = message.unwrap_or_else(|| "Vendetta refused it".to_owned());
+        if self.opening_media.remove(&request) {
+            self.media_result(if ok { Ok(value) } else { Err(message) });
+            return Changed::default();
+        }
+        let Some(pending) = self.requests.get(&request) else {
+            if !ok && !self.fetch_refused(&request, &message) {
+                self.toast = Some((message, true));
+            }
+            return Changed::default();
+        };
+        let outcome = if !ok && uncertain {
+            Err(format!(
+                "{message} It may have happened; check the chat before trying again."
+            ))
+        } else if !ok {
+            Err(message)
+        } else if matches!(pending.kind, Pending::Queue(_)) {
+            // A queue change answers whole.
+            if value["ok"] == false {
+                Err(failure(&value))
+            } else {
+                Ok(Value::Null)
+            }
+        } else {
+            Ok(value)
+        };
+        self.settle(&request, outcome)
+    }
+
+    /// The pushed task list, open tasks only, for the @ menu.
+    fn tasks_pushed(&mut self, frame: &Value) {
+        self.tasks = frame["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|task| !matches!(task["status"].as_str(), Some("done" | "canceled")))
+            .filter_map(|task| {
+                let id = task["id"].as_str()?.to_owned();
+                let title = task["title"].as_str()?.to_owned();
+                let project = task["project_ids"][0]
+                    .as_str()
+                    .unwrap_or("Personal")
+                    .to_owned();
+                Some((id, title, project))
+            })
+            .collect();
+    }
+
+    /// A plugin frame, the app's own: the contributions, or an action's reply.
+    fn plugin_frame(&mut self, frame: &Value) -> Changed {
         match frame["type"].as_str().unwrap_or_default() {
             "ui" => {
                 self.contributions = frame["contributions"]
@@ -567,69 +627,6 @@ impl Model {
                     Err(failure(frame))
                 } else {
                     Ok(frame.clone())
-                };
-                return self.settle(&id, outcome);
-            }
-            "toast" => {
-                if let Some(text) = frame["text"].as_str() {
-                    self.toast = Some((text.to_owned(), frame["warning"] == true));
-                }
-            }
-            "tasks" => {
-                self.tasks = frame["tasks"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|task| !matches!(task["status"].as_str(), Some("done" | "canceled")))
-                    .filter_map(|task| {
-                        let id = task["id"].as_str()?.to_owned();
-                        let title = task["title"].as_str()?.to_owned();
-                        let project = task["project_ids"][0]
-                            .as_str()
-                            .unwrap_or("Personal")
-                            .to_owned();
-                        Some((id, title, project))
-                    })
-                    .collect();
-            }
-            // Tasks are only offered: a hub that can't list them leaves the @ menu its agents.
-            "error" if frame["request"] == "tasks" => {}
-            "blob" => self.fetched(frame),
-            "media_result" => self.media_result(frame),
-            "error" => {
-                let message = failure(frame);
-                match frame["id"].as_str().or(frame["request"].as_str()) {
-                    Some(id) if self.requests.contains_key(id) => {
-                        return self.settle(id, Err(message));
-                    }
-                    Some(id) if self.fetch_refused(id, &message) => {}
-                    _ => self.toast = Some((message, true)),
-                }
-            }
-            "agents_result" | "notes_result" => {
-                let Some(id) = frame["request"].as_str().map(str::to_owned) else {
-                    return Changed::default();
-                };
-                let outcome = if frame["ok"] == true {
-                    Ok(frame["value"].clone())
-                } else if frame["uncertain"] == true {
-                    Err(format!(
-                        "{} It may have happened; check the chat before trying again.",
-                        failure(frame)
-                    ))
-                } else {
-                    Err(failure(frame))
-                };
-                return self.settle(&id, outcome);
-            }
-            "queue_result" => {
-                let Some(id) = frame["request"].as_str().map(str::to_owned) else {
-                    return Changed::default();
-                };
-                let outcome = if frame["ok"] == false {
-                    Err(failure(frame))
-                } else {
-                    Ok(Value::Null)
                 };
                 return self.settle(&id, outcome);
             }
