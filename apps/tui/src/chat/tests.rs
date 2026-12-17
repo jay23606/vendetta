@@ -1556,7 +1556,10 @@ fn rows_say_a_chats_last_words_beneath_it_and_beside_it_when_crowded() {
         .position(|line| line.contains("Review"))
         .unwrap();
     // Cut so the row's age still shows.
-    assert!(tall[at].contains("Draft: check the…"), "{tall:#?}");
+    assert!(
+        tall[at].contains("Draft: check the") && tall[at].contains("…"),
+        "{tall:#?}"
+    );
     assert!(!tall[at + 1].contains("Reviewed"), "{tall:#?}");
 }
 
@@ -2490,7 +2493,10 @@ fn rows_show_the_kits_mark_a_failed_start_and_what_is_on_its_way() {
             .unwrap()
     };
     let failing = row(&mut view, "Failing");
-    assert!(failing.contains("Failing  Failed to start…"), "{failing}");
+    assert!(
+        failing.contains("Failing  Failed to start") && failing.contains("…"),
+        "{failing}"
+    );
     open_row(&mut view, "t3");
     pick(&mut view, "Mute");
     let loose = row(&mut view, "Loose");

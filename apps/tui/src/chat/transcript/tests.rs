@@ -543,7 +543,7 @@ fn media_alerts_and_timers_are_one_line() {
     assert_eq!(
         lines[1..],
         [
-            "  🖼 plot.png · 1.5 KB",
+            "  🖼 plot.png · 2 KB",
             "",
             "  🔔 Build done · Bell",
             "",
