@@ -1131,7 +1131,7 @@ pub enum OriginKind {
     Schedule,
     /// The owner's dictation.
     Dictation,
-    /// Another person a share lets prompt (docs/protocol.md, "Shares"):
+    /// Another person a share lets prompt (docs/protocol.md, "People and shares"):
     /// `name` is their display name.
     Person,
     /// A plugin (`plugin_prompt`): `name` is its label, such as "Changes".
