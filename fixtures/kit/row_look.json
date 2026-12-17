@@ -1,9 +1,12 @@
 {
- "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\". Days are in UTC (`dayOffsetMs`).",
+ "about": "What each shown message's row shows (`vendetta_kit::row_look`), as iOS's chat chose it: its card, the day and run it heads or ends, the quote of what it replies to and who wrote that, how its text collapses (`short` is shown here by its length), its footer and \"edited\". Days are by `dayStarts`, where the reader's local days start, as the app's calendar works them out.",
  "cases": [
   {
    "name": "a day of replies, runs, an origin card and an alert",
-   "dayOffsetMs": 0,
+   "dayStarts": [
+    1699920000000,
+    1700006400000
+   ],
    "messages": [
     {
      "id": "1",
@@ -199,7 +202,10 @@
   },
   {
    "name": "a day starts at the reader's midnight",
-   "dayOffsetMs": 7200000,
+   "dayStarts": [
+    1699912800000,
+    1699999200000
+   ],
    "messages": [
     {
      "id": "1",
@@ -218,6 +224,64 @@
      "from": "owner",
      "format": "plain",
      "text": "After midnight at UTC+2"
+    }
+   ],
+   "days": [
+    true,
+    true
+   ],
+   "looks": [
+    {
+     "id": "1",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    },
+    {
+     "id": "2",
+     "kind": "bubble",
+     "first": true,
+     "last": true,
+     "quote": null,
+     "quoteFrom": null,
+     "collapse": null,
+     "short": null,
+     "footer": true,
+     "edited": false
+    }
+   ]
+  },
+  {
+   "name": "days follow the reader's calendar across a clock change, not a fixed offset",
+   "dayStarts": [
+    1792789200000,
+    1792875600000,
+    1792965600000
+   ],
+   "messages": [
+    {
+     "id": "1",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1792872000000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Late"
+    },
+    {
+     "id": "2",
+     "kind": "text",
+     "rev": 0,
+     "ts": 1792877400000,
+     "from": "owner",
+     "format": "plain",
+     "text": "Past midnight in summer time"
     }
    ],
    "days": [

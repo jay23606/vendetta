@@ -66,6 +66,13 @@ pub struct MessageLook {
     pub edited: bool,
 }
 
+/// A time's day, by the reader's local day starts (ms, ascending), as the
+/// app's calendar works them out for the chat's messages: how many start at
+/// or before it. Calendar days and time zones stay with the app.
+pub fn day_of(starts: &[i64]) -> impl Fn(i64) -> i64 + '_ {
+    move |ts| starts.partition_point(|&start| start <= ts) as i64
+}
+
 /// What a row shows of the day: it starts one, the row before it ending on another.
 pub fn days(drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<bool> {
     let mut before: Option<i64> = None;
@@ -83,7 +90,7 @@ pub fn days(drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<bool> {
 
 /// Each shown message's row, in `drawn.shown`'s order. `list` is the chat's
 /// whole list, where replies find what they quote; `day` a time's calendar
-/// day in the reader's zone.
+/// day in the reader's zone ([`day_of`]).
 pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Vec<MessageLook> {
     let mut runs = vec![(false, false); drawn.shown.len()];
     for (index, row) in drawn.rows.iter().enumerate() {

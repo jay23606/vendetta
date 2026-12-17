@@ -29,7 +29,8 @@ function ChatPreview({ topic }: { topic: string }) {
   // Each resolved question as one message, its pages inside, and how each row draws: worked out as its messages change.
   // A running turn's status stays out, as the chat shows it in its bar.
   const running = useApp((s) => s.state.topics[topic]?.state === "running");
-  const drawn = useMemo(() => chat.rows(store.state, topic, { rows: 12, showThinking: true, showToolCalls: true, foldResponses: false, running }), [messages, topic, running]);
+  const zone = chat.readerZone();
+  const drawn = useMemo(() => chat.rows(store.state, topic, { rows: 12, showThinking: true, showToolCalls: true, foldResponses: false, running }), [messages, topic, running, zone]);
   const shown = drawn.shown;
   const name = useApp((s) => (s.state.topics[topic]?.master ? "Master" : chat.displayName(s.state, topic)));
   const ref = useRef<HTMLDivElement>(null);

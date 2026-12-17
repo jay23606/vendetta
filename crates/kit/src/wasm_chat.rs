@@ -495,15 +495,14 @@ struct WebRow<'a> {
 }
 
 /// What a chat draws (`rows::ChatRows`), in the web's shapes.
-fn rows_json(list: &[Message], day_offset_ms: f64, drawn: &rows::ChatRows) -> String {
-    let offset = day_offset_ms as i64;
-    let day = |ts: i64| (ts + offset).div_euclid(86_400_000);
-    let days = crate::row_look::days(drawn, day);
+fn rows_json(list: &[Message], day_starts: &[i64], drawn: &rows::ChatRows) -> String {
+    let day = crate::row_look::day_of(day_starts);
+    let days = crate::row_look::days(drawn, &day);
     let out = json!({
         "start": drawn.start,
         "earlier": drawn.earlier,
         "shown": drawn.shown.iter().map(message).collect::<Vec<_>>(),
-        "looks": crate::row_look::looks(list, drawn, day),
+        "looks": crate::row_look::looks(list, drawn, &day),
         "rows": drawn.rows.iter().zip(days).map(|(r, day)| WebRow { id: &r.id, folded: r.folded, messages: &r.messages, day }).collect::<Vec<_>>(),
         "status": drawn.status.as_ref().map(message),
         "threads": threads(&drawn.threads),
@@ -671,7 +670,8 @@ impl WebChatEngine {
 
     /// What a chat draws of its messages, as JSON: `{start, earlier, shown,
     /// rows: [{id, folded, messages}], status, threads: [{id, run, ending}],
-    /// interrupted, working}`, as `rows::chat_rows` works it out.
+    /// interrupted, working}`, as `rows::chat_rows` works it out; days by the
+    /// reader's local `day_starts` (`row_look::day_of`).
     pub fn rows(
         &self,
         topic: Option<String>,
@@ -680,7 +680,7 @@ impl WebChatEngine {
         show_tool_calls: bool,
         fold_responses: bool,
         running: bool,
-        day_offset_ms: f64,
+        day_starts: Vec<f64>,
     ) -> String {
         let options = rows::RowsOptions {
             rows: rows as usize,
@@ -690,7 +690,8 @@ impl WebChatEngine {
             running,
         };
         let list = self.chat.list(&chat::key(topic.as_deref()));
-        rows_json(list, day_offset_ms, &rows::chat_rows(list, &options))
+        let starts: Vec<i64> = day_starts.into_iter().map(|start| start as i64).collect();
+        rows_json(list, &starts, &rows::chat_rows(list, &options))
     }
 
     /// How many rows a chat's messages from `from` on draw.

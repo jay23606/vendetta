@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a chat shows its messages.
-public struct RowsOptions: Equatable, Sendable {
+public struct RowsOptions: Hashable, Sendable {
     /// How many of the newest rows the window holds.
     public var rows: Int
     public var showThinking: Bool
@@ -10,20 +10,82 @@ public struct RowsOptions: Equatable, Sendable {
     public var foldResponses: Bool
     /// The chat's agent is running a turn.
     public var running: Bool
+    /// The reader's time zone, whose calendar days the rows' days follow.
+    public var zone: String
 
-    public init(rows: Int, showThinking: Bool, showToolCalls: Bool, foldResponses: Bool, running: Bool = false) {
+    public init(
+        rows: Int, showThinking: Bool, showToolCalls: Bool, foldResponses: Bool, running: Bool = false,
+        zone: String = TimeZone.current.identifier
+    ) {
         self.rows = rows
         self.showThinking = showThinking
         self.showToolCalls = showToolCalls
         self.foldResponses = foldResponses
         self.running = running
+        self.zone = zone
     }
 
-    var kit: KitRowsOptions {
+    func kit(dayStarts: [Int64] = []) -> KitRowsOptions {
         KitRowsOptions(
             rows: UInt32(clamping: rows), showThinking: showThinking, showToolCalls: showToolCalls,
-            foldResponses: foldResponses, running: running,
-            dayOffsetMs: Int64(TimeZone.current.secondsFromGMT()) * 1000)
+            foldResponses: foldResponses, running: running, dayStarts: dayStarts)
+    }
+
+    /// Where `zone`'s days start, in ms, from the day of `messages`' oldest to
+    /// past their newest: the calendar's days, whatever their length.
+    func dayStarts(_ messages: [Message]) -> [Int64] {
+        guard let oldest = messages.lazy.map(\.ts).min(), let newest = messages.lazy.map(\.ts).max() else { return [] }
+        return DayStarts.shared.covering(oldest, newest, zone: zone)
+    }
+}
+
+/// Where a zone's calendar days start, in ms, worked out once and widened as
+/// older or newer messages ask, so a chat's rows ask the calendar for no day
+/// they asked for before.
+final class DayStarts: @unchecked Sendable {
+    static let shared = DayStarts()
+    private let lock = NSLock()
+    private var zone = ""
+    private var starts: [Int64] = []
+
+    /// The starts of the days from `oldest`'s to the one after `newest`'s.
+    func covering(_ oldest: Int64, _ newest: Int64, zone: String) -> [Int64] {
+        lock.withLock {
+            var calendar = Calendar.current
+            calendar.timeZone = TimeZone(identifier: zone) ?? .current
+            let date = { (ms: Int64) in Date(timeIntervalSince1970: TimeInterval(ms) / 1000) }
+            let ms = { (date: Date) in Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+            if zone != self.zone || starts.isEmpty {
+                self.zone = zone
+                starts = [ms(calendar.startOfDay(for: date(oldest)))]
+            }
+            var earlier: [Int64] = []
+            var first = starts[0]
+            while first > oldest, let day = calendar.date(byAdding: .day, value: -1, to: date(first)) {
+                first = ms(day)
+                earlier.append(first)
+            }
+            if !earlier.isEmpty { starts = earlier.reversed() + starts }
+            while let last = starts.last, last <= newest, let day = calendar.date(byAdding: .day, value: 1, to: date(last)) {
+                starts.append(ms(day))
+            }
+            let from = max(0, starts.partitioningIndex { $0 > oldest } - 1)
+            let to = min(starts.count, starts.partitioningIndex { $0 > newest } + 1)
+            return Array(starts[from..<to])
+        }
+    }
+}
+
+extension Array {
+    /// The first index whose element is `past`, those before it all not: a
+    /// binary search over elements ordered so.
+    fileprivate func partitioningIndex(where past: (Element) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if past(self[mid]) { high = mid } else { low = mid + 1 }
+        }
+        return low
     }
 }
 
@@ -85,11 +147,12 @@ extension ChatState {
     /// albums, question threads, folded runs, the running turn's status and
     /// working row, and where "Interrupted" marks go.
     public func rows(_ topic: String?, _ options: RowsOptions) -> ChatRows {
-        ChatRows(kit: engine.engine.rows(topic: topic, options: options.kit))
+        let starts = options.dayStarts(messages[Self.key(topic)] ?? [])
+        return ChatRows(kit: engine.engine.rows(topic: topic, options: options.kit(dayStarts: starts)))
     }
 
     /// How many rows a chat's messages from `index` on draw, as the window counts them.
     public func rowCount(_ topic: String?, from index: Int, _ options: RowsOptions) -> Int {
-        Int(engine.engine.rowCount(topic: topic, from: UInt32(clamping: max(0, index)), options: options.kit))
+        Int(engine.engine.rowCount(topic: topic, from: UInt32(clamping: max(0, index)), options: options.kit()))
     }
 }

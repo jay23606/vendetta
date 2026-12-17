@@ -301,3 +301,13 @@ describe("a chat's rows", () => {
     }
   });
 });
+
+describe("a chat's days", () => {
+  it("start at the reader's local midnights, from the oldest message's day to the one after the newest", () => {
+    const at = (y: number, m: number, d: number, h: number) => new Date(y, m, d, h).getTime();
+    const message = (ts: number) => ({ ts }) as Message;
+    const starts = chat.dayStarts([message(at(2026, 9, 26, 1)), message(at(2026, 9, 24, 23)), message(at(2026, 9, 25, 12))]);
+    expect(starts).toEqual([at(2026, 9, 24, 0), at(2026, 9, 25, 0), at(2026, 9, 26, 0), at(2026, 9, 27, 0)]);
+    expect(chat.dayStarts([])).toEqual([]);
+  });
+});

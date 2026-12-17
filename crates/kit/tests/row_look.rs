@@ -24,11 +24,11 @@ fn every_row_looks_as_listed() {
             running: false,
         };
         let drawn = rows::chat_rows(list, &options);
-        let offset = case["dayOffsetMs"].as_i64().unwrap();
-        let day = |ts: i64| (ts + offset).div_euclid(86_400_000);
+        let starts: Vec<i64> = serde_json::from_value(case["dayStarts"].clone()).unwrap();
+        let day = row_look::day_of(&starts);
         let name = &case["name"];
-        assert_eq!(json!(row_look::days(&drawn, day)), case["days"], "{name}");
-        let looks: Vec<Value> = row_look::looks(list, &drawn, day)
+        assert_eq!(json!(row_look::days(&drawn, &day)), case["days"], "{name}");
+        let looks: Vec<Value> = row_look::looks(list, &drawn, &day)
             .iter()
             .zip(&drawn.shown)
             .map(|(look, m)| {

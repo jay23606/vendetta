@@ -1148,8 +1148,9 @@ pub struct KitRowsOptions {
     pub show_tool_calls: bool,
     pub fold_responses: bool,
     pub running: bool,
-    /// The reader's zone, ahead of UTC, for where days start.
-    pub day_offset_ms: i64,
+    /// Where the reader's local days start, in ms, ascending, covering the
+    /// chat's messages, as the app's calendar has them (`row_look::day_of`).
+    pub day_starts: Vec<i64>,
 }
 
 impl From<KitRowsOptions> for rows::RowsOptions {
@@ -1203,10 +1204,10 @@ pub struct KitChatRows {
     pub working: Option<u32>,
 }
 
-fn kit_rows(list: &[Message], day_offset_ms: i64, drawn: rows::ChatRows) -> KitChatRows {
-    let day = |ts: i64| (ts + day_offset_ms).div_euclid(86_400_000);
-    let days = crate::row_look::days(&drawn, day);
-    let looks = crate::row_look::looks(list, &drawn, day);
+fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitChatRows {
+    let day = crate::row_look::day_of(day_starts);
+    let days = crate::row_look::days(&drawn, &day);
+    let looks = crate::row_look::looks(list, &drawn, &day);
     KitChatRows {
         start: drawn.start as u32,
         earlier: drawn.earlier,
@@ -1259,12 +1260,12 @@ fn kit_rows(list: &[Message], day_offset_ms: i64, drawn: rows::ChatRows) -> KitC
 impl ChatEngine {
     /// What a chat draws of its messages: the window of its newest
     /// `options.rows` rows, as `rows::chat_rows` works it out.
-    pub fn rows(&self, topic: Option<String>, options: KitRowsOptions) -> KitChatRows {
-        let offset = options.day_offset_ms;
+    pub fn rows(&self, topic: Option<String>, mut options: KitRowsOptions) -> KitChatRows {
+        let starts = std::mem::take(&mut options.day_starts);
         let options = options.into();
         self.with(|chat| {
             let list = chat.list(&chat::key(topic.as_deref()));
-            kit_rows(list, offset, rows::chat_rows(list, &options))
+            kit_rows(list, &starts, rows::chat_rows(list, &options))
         })
     }
 

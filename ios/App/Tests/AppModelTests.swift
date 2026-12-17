@@ -750,6 +750,32 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(ChatAction.worked - before, first)
     }
 
+    /// The open chat's rows stay worked out while the list's peek at the same
+    /// chat asks with options of its own.
+    func testAChatsRowsSurviveItsPeekAsking() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        let feed = model.feed("t-lead")
+        let chat = RowsOptions(rows: 60, showThinking: false, showToolCalls: true, foldResponses: true)
+        let peek = RowsOptions(rows: 12, showThinking: true, showToolCalls: true, foldResponses: false)
+        var made = 0
+        let make = { (options: RowsOptions) -> ChatRows in
+            made += 1
+            return model.rows("t-lead", options)
+        }
+        _ = feed.rows(chat, make: make)
+        _ = feed.rows(peek, make: make)
+        _ = feed.rows(chat, make: make)
+        _ = feed.rows(peek, make: make)
+        XCTAssertEqual(made, 2)
+        // Another zone's days are other rows.
+        var abroad = chat
+        abroad.zone = "Pacific/Kiritimati"
+        _ = feed.rows(abroad, make: make)
+        XCTAssertEqual(made, 3)
+    }
+
     /// Prompts the owner did not send arrive with their sender, are never the
     /// owner's to track, and start their own run.
     func testPromptsSomeoneElseSentCarryTheirSender() async throws {

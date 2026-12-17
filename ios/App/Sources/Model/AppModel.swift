@@ -104,19 +104,22 @@ final class ChatFeed {
     /// The agent's Progress, while it has one, as the strip shows it.
     private(set) var progress: WireProgress?
 
-    /// What the chat last drew of its messages, kept until they change: its view
-    /// redraws for much else (its state, its bars), and working the rows out again
-    /// copies every message it shows out of the kit.
-    @ObservationIgnored private var drawn: (options: RowsOptions, rows: ChatRows)?
+    /// What the chat last drew of its messages, by the options asked, kept until
+    /// they change: its view redraws for much else (its state, its bars), its
+    /// peek in the list asks with options of its own, and working the rows out
+    /// again copies every message it shows out of the kit.
+    @ObservationIgnored private var drawn: [RowsOptions: ChatRows] = [:]
     @ObservationIgnored private var mediaItems: [MediaItem]?
     /// The shown messages already rendered ahead (`Prerender`), until they change.
     @ObservationIgnored var prerendered: Set<String> = []
 
     /// The chat's rows as `make` works them out, again only once its messages or `options` change.
     func rows(_ options: RowsOptions, make: (RowsOptions) -> ChatRows) -> ChatRows {
-        if let drawn, drawn.options == options { return drawn.rows }
+        if let rows = drawn[options] { return rows }
         let rows = make(options)
-        drawn = (options, rows)
+        // A window that grew leaves its smaller self behind: keep a few.
+        if drawn.count >= 4 { drawn.removeAll() }
+        drawn[options] = rows
         return rows
     }
 
@@ -166,7 +169,7 @@ final class ChatFeed {
         // The engine says it changed: no list compare, which costs as much as the chat is long.
         if changed {
             messages = state.messages[ChatState.key(id)] ?? []
-            drawn = nil
+            drawn = [:]
             mediaItems = nil
             prerendered = []
         }

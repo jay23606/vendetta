@@ -267,10 +267,12 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
   // Each response on its own, albums, a resolved question's pages and typed replies
   // as one, folded runs, and the running turn's status, which lives in a bar above
   // the composer, not in the list: as the kit works them out, again only as they change.
+  // Days follow the reader's calendar: a new zone works them out again.
+  const zone = chat.readerZone();
   const drawn = useMemo(
     () => chat.rows(store.state, topic, { rows: shown, showThinking, showToolCalls, foldResponses: folding, running }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, topic, shown, showThinking, showToolCalls, folding, running],
+    [list, topic, shown, showThinking, showToolCalls, folding, running, zone],
   );
   const { start, rows, working } = drawn;
   const messages = drawn.shown;

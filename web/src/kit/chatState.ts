@@ -747,15 +747,56 @@ function threaded(shown: Message[], threads: KitThread[]): Message[] {
   });
 }
 
+/** The reader's time zone, whose calendar days a chat's rows follow: a view's rows are worked out again when it changes. */
+export const readerZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Where the reader's calendar days start, in ms: worked out once per zone, widened as older or newer messages ask. */
+const days = { zone: "", starts: [] as number[] };
+
+/** The first index whose start is past `ts`. */
+function pastIndex(starts: readonly number[], ts: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (starts[mid] > ts) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
+/** Where the reader's days start, from the day of `messages`' oldest to the one after their newest, by the local calendar, whatever a day's length. */
+export function dayStarts(messages: readonly Message[]): number[] {
+  if (!messages.length) return [];
+  let oldest = Infinity;
+  let newest = -Infinity;
+  for (const m of messages) {
+    oldest = Math.min(oldest, m.ts);
+    newest = Math.max(newest, m.ts);
+  }
+  const midnight = (ms: number, step = 0) => {
+    const day = new Date(ms);
+    day.setDate(day.getDate() + step);
+    day.setHours(0, 0, 0, 0);
+    return day.getTime();
+  };
+  const zone = readerZone();
+  if (days.zone !== zone || !days.starts.length) Object.assign(days, { zone, starts: [midnight(oldest)] });
+  const earlier: number[] = [];
+  for (let first = days.starts[0]; first > oldest; ) earlier.push((first = midnight(first, -1)));
+  if (earlier.length) days.starts = [...earlier.reverse(), ...days.starts];
+  const starts = days.starts;
+  while (starts[starts.length - 1] <= newest) starts.push(midnight(starts[starts.length - 1], 1));
+  return starts.slice(Math.max(0, pastIndex(starts, oldest) - 1), Math.min(starts.length, pastIndex(starts, newest) + 1));
+}
+
 const NO_ROWS: ChatRows = { start: 0, earlier: false, shown: [], rows: [], interrupted: new Set(), working: -1, looks: new Map(), days: [] };
 
 /** What a chat draws: the window of its newest `options.rows` rows, each running turn's responses on their own, albums, question threads, folded runs, the running turn's status and working row, and where "Interrupted" marks go. */
 export function rows(state: ChatState, topic: string | undefined, options: RowsOptions): ChatRows {
   const engine = engines.get(state);
   if (!engine) return NO_ROWS;
-  // Days start at the reader's midnight.
-  const dayOffsetMs = -new Date().getTimezoneOffset() * 60_000;
-  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running, dayOffsetMs)) as {
+  const drawn = JSON.parse(engine.rows(topic, options.rows, options.showThinking, options.showToolCalls, options.foldResponses, options.running, new Float64Array(dayStarts(state.messages[key(topic)] ?? [])))) as {
     start: number;
     earlier: boolean;
     shown: Message[];

@@ -635,6 +635,30 @@ final class ChatStateTests: XCTestCase {
         names.map { WireHarness(id: $0.key, name: $0.value, logo: nil, capabilities: [], efforts: [], launchable: true, running: true) }
     }
 
+    /// Days follow the reader's calendar across a clock change: in Athens, 00:30
+    /// in summer time starts a day though today's offset would put it before
+    /// midnight, and the 25-hour day of the change is one day.
+    func testRowsStartDaysByTheReadersCalendarAcrossAClockChange() throws {
+        let athens = try XCTUnwrap(TimeZone(identifier: "Europe/Athens"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = athens
+        func ms(_ day: Int, _ hour: Int, _ minute: Int) -> Double {
+            let date = calendar.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
+            return (date.timeIntervalSince1970 * 1000).rounded()
+        }
+        var state = ChatState()
+        _ = state.apply(snapshot(messages: []))
+        let times = [ms(24, 23, 0), ms(25, 0, 30), ms(25, 23, 30), ms(26, 0, 30)]
+        for (index, ts) in times.enumerated() {
+            _ = state.apply(messageEvent(index + 6, [
+                "id": .string(String(100 + index)), "topic": "t1", "from": "owner", "ts": .number(ts), "text": "Hi",
+            ]))
+        }
+        let options = RowsOptions(rows: 100, showThinking: true, showToolCalls: true, foldResponses: false, zone: athens.identifier)
+        XCTAssertEqual(state.rows("t1", options).days, [true, true, false, true])
+        XCTAssertEqual(state.rows("t1", options).looks["101"]?.first, true)
+    }
+
     func testThinkingResponsesAreMarkedAndNeverSpokenOrPreviewed() {
         var state = loaded()
         _ = state.apply(messageEvent(6, [
