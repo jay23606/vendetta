@@ -32,13 +32,15 @@ public struct RowLook: Equatable, Sendable {
         public var failed: String?
         public var deleting = false
         public var stopping = false
-        /// A chat header's alone, as `interrupting`: a row reads a force stop as stopping.
+        /// A header names it; a row reads it as stopping.
         public var forceStopping = false
         public var restarting = false
         public var interrupting = false
         public var renaming = false
         public var muting = false
         public var keeping = false
+        /// Drawn in the chat's header: a force stop and an interrupt show.
+        public var header = false
 
         public init(state: AgentState) {
             self.state = state
@@ -60,7 +62,8 @@ public struct RowLook: Equatable, Sendable {
             KitRowFacts(
                 state: state.rawValue, away: away, sandboxDown: sandboxDown, unlinked: unlinked, muted: muted, kept: kept,
                 unread: UInt32(clamping: max(unread, 0)), starting: starting, failed: failed, deleting: deleting, stopping: stopping,
-                forceStopping: forceStopping, restarting: restarting, interrupting: interrupting, renaming: renaming, muting: muting, keeping: keeping)
+                forceStopping: forceStopping, restarting: restarting, interrupting: interrupting, renaming: renaming, muting: muting, keeping: keeping,
+                header: header)
         }
     }
 
@@ -117,6 +120,7 @@ extension RowLook {
     public static let words: Words = {
         func busy(_ set: (inout Facts) -> Void) -> Facts {
             var facts = Facts(state: .idle)
+            facts.header = true
             set(&facts)
             return facts
         }

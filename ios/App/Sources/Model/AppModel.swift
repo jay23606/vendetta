@@ -207,6 +207,14 @@ final class ChatFeed {
         if self.look != look { self.look = look }
     }
 
+    /// The change on its way to the chat, as its header's spinner names it
+    /// (`chat_row::look`'s mark); nil while none is.
+    private(set) var busy: String?
+
+    func showBusy(_ busy: String?) {
+        if self.busy != busy { self.busy = busy }
+    }
+
     /// The chat's row menu, swipes and Stop, as the kit lists them: plain values
     /// its row draws, worked out when the chat or what its menu reads changes.
     private(set) var menu = RowMenu()
@@ -694,7 +702,7 @@ final class AppModel {
     /// Chats whose agent is being restarted, until the server answers.
     var restarting: Set<String> = [] { didSet { busyChanged(oldValue, restarting) } }
     /// Chats whose agent's turn is being interrupted, until the server answers.
-    var interrupting: Set<String> = [] { didSet { refreshMenus(oldValue.symmetricDifference(interrupting)) } }
+    var interrupting: Set<String> = [] { didSet { busyChanged(oldValue, interrupting) } }
     /// Turns this device interrupted, by chat: when. The server adds nothing
     /// to the chat; it shows the mark until a message newer than that comes.
     var interrupted: [String: Date] = [:]
@@ -974,6 +982,7 @@ final class AppModel {
     private func refreshLooks(_ ids: some Sequence<String>) {
         let chats = Array(ids)
         var changed: [(ChatFeed, RowLook.Facts)] = []
+        var headers: [(ChatFeed, RowLook.Facts)] = []
         for id in chats {
             guard let feed = feeds[id], let topic = feed.topic else { continue }
             var facts = RowLook.Facts(topic)
@@ -982,18 +991,38 @@ final class AppModel {
             facts.away = unreachableWorker(topic) != nil
             facts.unread = feed.homeUnread
             facts.deleting = deletingAgents.contains(id)
-            facts.stopping = facts.stopping || stopping.contains(id) || forceStopping.contains(id)
+            facts.stopping = facts.stopping || stopping.contains(id)
+            facts.forceStopping = forceStopping.contains(id)
             facts.restarting = restarting.contains(id)
+            facts.interrupting = interrupting.contains(id)
             facts.renaming = renaming.contains(id)
             facts.muting = muting.contains(id)
             facts.keeping = keeping.contains(id)
+            // The chat's header: what is on its way alone.
+            var header = facts
+            header.header = true
+            header.starting = false
+            header.failed = nil
+            header.unread = 0
+            if headerFacts[id] != header {
+                headerFacts[id] = header
+                headers.append((feed, header))
+            }
             guard lookFacts[id] != facts else { continue }
             lookFacts[id] = facts
             changed.append((feed, facts))
         }
-        for ((feed, _), look) in zip(changed, RowLook.looks(changed.map(\.1))) { feed.show(look) }
+        // One crossing for the rows and headers whose facts changed.
+        let looks = RowLook.looks(changed.map(\.1) + headers.map(\.1))
+        for ((feed, _), look) in zip(changed, looks) { feed.show(look) }
+        for ((feed, _), look) in zip(headers, looks.dropFirst(changed.count)) {
+            if case .busy(let label)? = look.mark { feed.showBusy(label) } else { feed.showBusy(nil) }
+        }
         refreshMenus(chats)
     }
+
+    /// What each chat's header mark was last worked out from.
+    @ObservationIgnored private var headerFacts: [String: RowLook.Facts] = [:]
 
     /// What each row's menu was last worked out from, so only rows whose facts changed go to the kit.
     @ObservationIgnored private var menuFacts: [String: RowMenu.Facts] = [:]

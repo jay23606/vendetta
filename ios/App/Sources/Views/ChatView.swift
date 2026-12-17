@@ -951,18 +951,6 @@ struct ChatTitle: View {
             .accessibilityIdentifier("chat-title")
     }
 
-    /// The change on its way to the chat, worded as its row's mark where the kit words it.
-    private func busy(_ topic: String) -> String? {
-        let words = RowLook.words
-        if model.stopping.contains(topic) || info?.stoppingMs != nil { return words.stopping }
-        if model.forceStopping.contains(topic) { return words.forceStopping }
-        if model.restarting.contains(topic) { return words.restarting }
-        if model.interrupting.contains(topic) { return words.interrupting }
-        if model.renaming.contains(topic) { return words.renaming }
-        if model.muting.contains(topic) { return words.muting(muted: info?.muted == true) }
-        if model.keeping.contains(topic) { return words.keeping(kept: info?.kept == true) }
-        return nil
-    }
 
     /// The chat's avatar as its row draws it (state ring, harness chip, dimmed while muted),
     /// its name, and its host; below, its state, and a manager's team by state.
@@ -983,7 +971,7 @@ struct ChatTitle: View {
                     // Beside the name only at accessibility sizes, which have no line below.
                     if typeSize.isAccessibilitySize { SharedMark(shared: info.shared) }
                 }
-                if let topic, let busy = busy(topic) {
+                if let busy = model.feed(topic).busy {
                     Spinner(color: .secondary, lineWidth: 1.5).frame(width: 11, height: 11)
                         .accessibilityLabel(busy)
                 }
