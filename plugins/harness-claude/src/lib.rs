@@ -424,7 +424,7 @@ impl Plugin for Claude {
         reminder_content(value)
     }
 
-    fn history_text(&self, value: &Value) -> Option<String> {
+    fn hidden_input(&self, value: &Value) -> bool {
         slash_command(value)
     }
 
@@ -839,22 +839,17 @@ fn read_image(block: &Value) -> Result<MessageImage> {
 }
 
 /// The user-input content of a record, for reminder association.
-/// A slash command the owner typed, as typed (`/review the diff`): Claude logs it as tags.
-fn slash_command(value: &Value) -> Option<String> {
-    let text = reminder_content(value)?.as_str()?.trim_start();
-    if !text.starts_with("<command-") {
-        return None;
-    }
-    let tag = |name: &str| {
-        let (_, rest) = text.split_once(&format!("<{name}>"))?;
-        let (inner, _) = rest.split_once(&format!("</{name}>"))?;
-        Some(inner.trim())
-    };
-    let name = tag("command-name").filter(|name| name.starts_with('/') && name.len() > 1)?;
-    Some(match tag("command-args").filter(|args| !args.is_empty()) {
-        Some(args) => format!("{name} {args}"),
-        None => name.to_owned(),
-    })
+/// A slash command the owner typed: Claude logs it as tags, `<command-name>/review</command-name>`.
+fn slash_command(value: &Value) -> bool {
+    reminder_content(value)
+        .and_then(Value::as_str)
+        .map(str::trim_start)
+        .is_some_and(|text| {
+            text.starts_with("<command-")
+                && text
+                    .split_once("<command-name>/")
+                    .is_some_and(|(_, rest)| rest.contains("</command-name>"))
+        })
 }
 
 fn reminder_content(value: &Value) -> Option<&Value> {

@@ -321,6 +321,7 @@ pub(crate) fn peek(
         HistoryContent {
             responses: true,
             reasoning: false,
+            hidden: false,
         },
         &PEEK_SCAN_BYTES,
     )?
@@ -385,6 +386,7 @@ fn scan_history(
                     response: true,
                     thinking: true,
                     anchor: None,
+                    hidden: false,
                 });
             }
         }
@@ -398,6 +400,7 @@ fn scan_history(
                 response: false,
                 thinking: false,
                 anchor: None,
+                hidden: false,
             });
         }
         let entry = if let Some(text) = history_prompt(provider, &value) {
@@ -409,6 +412,21 @@ fn scan_history(
                 response: false,
                 thinking: false,
                 anchor: None,
+                hidden: false,
+            })
+        } else if content.hidden
+            && provider.is_logged_prompt(&value)
+            && provider.hidden_input(&value)
+        {
+            Some(HistoryEntry {
+                owner: true,
+                text: String::new(),
+                ts_ms,
+                key,
+                response: false,
+                thinking: false,
+                anchor: None,
+                hidden: true,
             })
         } else if provider.is_final_record(&value)
             && !(provider.is_transient_error(&value)
@@ -435,6 +453,7 @@ fn scan_history(
                     key,
                     response: false,
                     thinking: false,
+                    hidden: false,
                 })
         } else if content.responses {
             history_response(provider, &value).map(|text| HistoryEntry {
@@ -445,6 +464,7 @@ fn scan_history(
                 response: true,
                 thinking: false,
                 anchor: None,
+                hidden: false,
             })
         } else {
             None

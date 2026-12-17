@@ -350,6 +350,7 @@ macro_rules! support {
                 $crate::wire::HistoryContent {
                     responses,
                     reasoning: false,
+                    hidden: false,
                 },
             )
         }

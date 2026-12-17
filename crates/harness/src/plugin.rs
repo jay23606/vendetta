@@ -488,6 +488,12 @@ pub trait Plugin: Send + Sync {
         None
     }
 
+    /// The owner's input in a record history shows no prompt for: a slash command it
+    /// logs as markup of its own. Shown as an entry with no text when history asks.
+    fn hidden_input(&self, _value: &Value) -> bool {
+        false
+    }
+
     /// The record of a prompt it logs, when it logs each in several.
     fn is_logged_prompt(&self, _value: &Value) -> bool {
         true

@@ -66,6 +66,9 @@ pub struct HistoryEntry {
     /// schedule's run. Others are known by the worker's `prompts` listing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) origin: Option<crate::agents::prompts::Origin>,
+    /// The owner's input history shows no prompt for: no text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 impl HistoryEntry {
@@ -80,13 +83,14 @@ impl HistoryEntry {
             thinking: self.thinking,
             anchor: self.anchor,
             origin: self.origin,
+            hidden: self.hidden,
         }
     }
 }
 
 impl From<wire::HistoryEntry> for HistoryEntry {
     fn from(entry: wire::HistoryEntry) -> Self {
-        let origin = (entry.owner && !entry.response && !entry.thinking)
+        let origin = (entry.owner && !entry.response && !entry.thinking && !entry.hidden)
             .then(|| prompt_origin(&entry.text))
             .flatten();
         Self {
@@ -98,6 +102,7 @@ impl From<wire::HistoryEntry> for HistoryEntry {
             thinking: entry.thinking,
             anchor: entry.anchor,
             origin,
+            hidden: entry.hidden,
         }
     }
 }
@@ -150,6 +155,7 @@ pub fn history(
         HistoryContent {
             responses,
             reasoning: false,
+            hidden: false,
         },
     )
 }

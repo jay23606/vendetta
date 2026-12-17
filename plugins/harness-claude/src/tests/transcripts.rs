@@ -22,7 +22,7 @@ const PNG: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 
 both! {
-    fn history_lists_a_slash_command_as_its_prompt() {
+    fn history_shows_a_slash_command_only_as_a_hidden_entry_when_asked() {
         let dir = tempdir();
         let (path, mut file) = claude_file(dir.path());
         let records = [
@@ -35,24 +35,37 @@ both! {
             ),
             claude_record(
                 dir.path(),
-                "bare",
+                "stdout",
                 "user",
                 "",
-                json!("<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"),
+                json!("<local-command-stdout>PRIVATE_COMMAND_OUTPUT</local-command-stdout>"),
             ),
         ];
         for record in &records {
             writeln!(file, "{record}").unwrap();
         }
-        let entries = history("claude", CLAUDE_SESSION, Some(&path), 10, false)
+        // What the apps read: no entry for it.
+        let shown = history("claude", CLAUDE_SESSION, Some(&path), 10, false)
             .unwrap()
             .unwrap();
-        let prompts: Vec<_> = entries
-            .iter()
-            .filter(|entry| entry.owner)
-            .map(|entry| entry.text.as_str())
-            .collect();
-        assert!(prompts.ends_with(&["/review the diff", "/compact"]), "{prompts:?}");
+        assert!(shown.iter().all(|entry| !entry.hidden && !entry.text.contains("review")));
+        let with_hidden = history_of(
+            "claude",
+            CLAUDE_SESSION,
+            Some(&path),
+            10,
+            HistoryContent {
+                responses: false,
+                reasoning: false,
+                hidden: true,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let hidden: Vec<_> = with_hidden.iter().filter(|entry| entry.hidden).collect();
+        assert_eq!(hidden.len(), 1, "{with_hidden:?}");
+        assert!(hidden[0].owner && hidden[0].text.is_empty());
+        assert_eq!(with_hidden.len(), shown.len() + 1);
     }
 }
 
@@ -66,7 +79,7 @@ both! {
                 "wrapper",
                 "user",
                 "",
-                json!("<local-command-stdout>PRIVATE_COMMAND_OUTPUT</local-command-stdout>"),
+                json!("<command-name>/clear</command-name>"),
             ),
             claude_record(
                 dir.path(),
@@ -240,6 +253,7 @@ both! {
                 HistoryContent {
                     responses: true,
                     reasoning,
+                    hidden: false,
                 },
             )
             .unwrap()
