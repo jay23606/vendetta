@@ -33,7 +33,7 @@ use vendetta_protocol::{
 };
 
 use vendetta_base::conduit::{self, Conduit, Outgoing, QUEUE, respond, respond_raw};
-use vendetta_base::park;
+use vendetta_base::park::{self, Frames};
 
 /// How many notifications the HUD can show.
 const NOTIFICATIONS: usize = 100;
@@ -877,24 +877,6 @@ type Connections = Arc<Mutex<HashMap<u64, UnixStream>>>;
 /// How long a connection's thread waits for the rest of a frame its client
 /// began, before it ends the connection.
 const STALLED: Duration = Duration::from_secs(30);
-
-/// A connection's stream, read by one deadline per frame ([`STALLED`]):
-/// a client that trickles a frame, or stops inside it, holds its thread no
-/// longer.
-struct Frames {
-    stream: UnixStream,
-    stalled: Duration,
-    deadline: Instant,
-}
-
-impl std::io::Read for Frames {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        std::io::Read::read(
-            &mut vendetta_protocol::bounded::Within::new(&self.stream, self.deadline),
-            buf,
-        )
-    }
-}
 
 /// Threads kept for connections however idle.
 const POOL_WARM: usize = 2;

@@ -7,6 +7,7 @@
 //! `src/worker/coordinator.rs`.
 
 pub mod client;
+mod clients;
 pub mod credentials;
 pub mod enroll;
 pub mod installs;
@@ -21,6 +22,7 @@ pub mod rollout;
 pub mod route;
 pub mod schedules;
 pub mod serve;
+mod session;
 pub mod settings;
 pub mod setup;
 pub mod shared;

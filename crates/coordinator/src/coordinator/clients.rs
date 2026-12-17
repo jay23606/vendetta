@@ -1,0 +1,313 @@
+//! The coordinator's control socket's clients, the owner's and its proxy
+//! plugins': each parked between its requests ([`vendetta_base::park`]),
+//! answered on the call pool one request at a time, in order; its events
+//! go out on the one events writer ([`vendetta_base::conduit`]), which no
+//! slow reader holds up. Relayed plugins' connections are `plugins.rs`'s.
+
+use super::serve::Coordinator;
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    io::BufReader,
+    os::unix::net::UnixStream,
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use vendetta_agents::agents::owner::Gate;
+use vendetta_base::{
+    conduit::{Conduit, Outgoing, respond},
+    park::{self, Frames, Park},
+};
+use vendetta_protocol::{
+    Event, Frame, Subscribe, Topic, Welcome,
+    rpc::coordinator::{
+        CoordinatorInvite, CoordinatorRemove, ListReleases, ListReleasesReply, ListWorkers,
+        ListWorkersReply, RolloutStart, RolloutStatus, RolloutStatusReply, WorkerSetIcon,
+    },
+};
+
+/// How long a client may take to send a frame it began.
+const STALLED: Duration = Duration::from_secs(30);
+
+/// Control connections subscribed to events.
+#[derive(Default)]
+pub(super) struct Subscribers(Mutex<Vec<(Weak<Conduit>, Vec<Topic>)>>);
+
+impl Subscribers {
+    pub(super) fn publish(&self, event: &Event) {
+        let topic = event.topic();
+        let mut subscribers = self.0.lock().unwrap();
+        subscribers.retain(|(conduit, topics)| match conduit.upgrade() {
+            Some(conduit) => !topics.contains(&topic) || conduit.queue(event),
+            None => false,
+        });
+    }
+}
+
+/// Where the clients wait, and what they share.
+pub(super) struct Clients {
+    pub(super) park: Arc<Park<Client>>,
+    pub(super) outgoing: Arc<Outgoing>,
+    pub(super) subscribers: Arc<Subscribers>,
+    /// Clients open now, parked or answered.
+    pub(super) open: Arc<AtomicUsize>,
+}
+
+impl Clients {
+    /// Parks `stream`, a client whose peer is `pid`: one of the proxy
+    /// plugins `proxy` names, else the owner's or an agent's.
+    pub(super) fn add(
+        &self,
+        stream: UnixStream,
+        pid: u32,
+        proxy: Option<String>,
+        coordinator: &Arc<Coordinator>,
+    ) -> Result<()> {
+        let stalled = vendetta_protocol::deadline("CONTROL_STALLED", STALLED);
+        let conduit = Conduit::new(&stream, &self.outgoing)?;
+        self.open.fetch_add(1, Ordering::AcqRel);
+        self.park.add(Client {
+            reader: BufReader::new(Frames {
+                stream,
+                stalled,
+                deadline: Instant::now() + stalled,
+            }),
+            conduit,
+            coordinator: coordinator.clone(),
+            subscribers: self.subscribers.clone(),
+            kind: match proxy {
+                Some(plugin) => Kind::Proxy {
+                    plugin,
+                    watch: None,
+                },
+                None => Kind::Owner {
+                    gate: Gate::new(pid),
+                    pid,
+                },
+            },
+            buf: Vec::with_capacity(4096),
+            open: self.open.clone(),
+        });
+        Ok(())
+    }
+}
+
+/// One client, parked between its requests.
+pub(super) struct Client {
+    reader: BufReader<Frames>,
+    conduit: Arc<Conduit>,
+    coordinator: Arc<Coordinator>,
+    subscribers: Arc<Subscribers>,
+    kind: Kind,
+    buf: Vec<u8>,
+    open: Arc<AtomicUsize>,
+}
+
+enum Kind {
+    Owner {
+        gate: Gate,
+        pid: u32,
+    },
+    /// The coordinator's Claude or git proxy, answered here.
+    Proxy {
+        plugin: String,
+        /// Once it subscribed: a change in the enrolled workers or in a
+        /// worker's targets is told as `proxy_targets`, so a new target is
+        /// served within a moment.
+        watch: Option<Watch>,
+    },
+}
+
+struct Watch {
+    told: (BTreeSet<String>, u64),
+    next: Instant,
+}
+
+impl park::Connection for Client {
+    fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        use std::os::fd::AsFd;
+        self.reader.get_ref().stream.as_fd()
+    }
+
+    fn serve(&mut self) -> bool {
+        if let Kind::Proxy {
+            watch: Some(watch), ..
+        } = &mut self.kind
+            && Instant::now() >= watch.next
+        {
+            watch.next = Instant::now() + super::proxies::WATCH;
+            let now = super::proxies::watched(&self.coordinator);
+            if now != watch.told {
+                watch.told = now;
+                self.conduit.queue(&Event::ProxyTargets);
+            }
+        }
+        loop {
+            // Due, or answered all it sent: parked again.
+            if self.reader.buffer().is_empty() && !park::readable_now(self.fd()) {
+                return true;
+            }
+            let frames = self.reader.get_mut();
+            frames.deadline = Instant::now() + frames.stalled;
+            let frame = match vendetta_protocol::read_frame(&mut self.reader) {
+                Ok(Some(frame)) => frame,
+                Ok(None) => return false,
+                Err(error) => {
+                    eprintln!("Coordinator: a client: {error:#}");
+                    return false;
+                }
+            };
+            let Frame::Request { id, method, params } = frame else {
+                continue;
+            };
+            let result = match &mut self.kind {
+                Kind::Owner { gate, pid } => control(
+                    &self.coordinator,
+                    &self.subscribers,
+                    &self.conduit,
+                    gate,
+                    *pid,
+                    &method,
+                    params,
+                ),
+                Kind::Proxy { plugin, watch } => {
+                    let result = super::proxies::answer(&self.coordinator, plugin, &method, params);
+                    if method == "subscribe" && watch.is_none() {
+                        *watch = Some(Watch {
+                            told: super::proxies::watched(&self.coordinator),
+                            next: Instant::now() + super::proxies::WATCH,
+                        });
+                    }
+                    result
+                }
+            };
+            if respond(&self.conduit, &mut self.buf, id, result).is_err() {
+                return false;
+            }
+        }
+    }
+
+    fn idle(&mut self) {}
+
+    fn due(&self) -> Option<Instant> {
+        match &self.kind {
+            Kind::Proxy {
+                watch: Some(watch), ..
+            } => Some(watch.next),
+            _ => None,
+        }
+    }
+
+    fn end(self) {
+        self.conduit.close();
+        // Its peer sees the end, though the events writer holds a clone.
+        let _ = self
+            .reader
+            .get_ref()
+            .stream
+            .shutdown(std::net::Shutdown::Both);
+        self.open.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// One request of a client's, the owner's or an agent's.
+fn control(
+    coordinator: &Arc<Coordinator>,
+    subscribers: &Subscribers,
+    conduit: &Arc<Conduit>,
+    gate: &Gate,
+    pid: u32,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
+    match method {
+        "hello" => Ok(serde_json::to_value(Welcome {
+            protocol: vendetta_protocol::PROTOCOL,
+            tmux_socket: Default::default(),
+            build: coordinator.registry.build().clone(),
+        })?),
+        // Another plugin of the coordinator's reading a `{ secret }` its table names.
+        vendetta_protocol::secrets::SECRET_CONFIG => {
+            let plugin = coordinator
+                .supervision
+                .plugin(pid)
+                .context("secret_config is a plugin's")?;
+            super::plugins::secret_config(coordinator, &plugin, params)
+        }
+        "subscribe" => {
+            let subscribe: Subscribe = serde_json::from_value(params)?;
+            subscribers
+                .0
+                .lock()
+                .unwrap()
+                .push((Arc::downgrade(conduit), subscribe.topics));
+            Ok(json!({}))
+        }
+        "list_workers" => {
+            let _: ListWorkers = serde_json::from_value(params)?;
+            let mut workers = coordinator.registry.list();
+            let sandboxes = super::serve::linked_sandboxes(coordinator);
+            for worker in &mut workers {
+                worker.leases = coordinator.leases.held_by(&worker.id);
+                worker.sandboxes = sandboxes.get(&worker.id).cloned().unwrap_or_default();
+            }
+            Ok(serde_json::to_value(ListWorkersReply { workers })?)
+        }
+        "coordinator_invite" => {
+            owner(gate, method)?;
+            let invite: CoordinatorInvite = serde_json::from_value(params)?;
+            Ok(serde_json::to_value(
+                coordinator.invites.invite(invite.name)?,
+            )?)
+        }
+        "list_releases" => {
+            owner(gate, method)?;
+            let _: ListReleases = serde_json::from_value(params)?;
+            Ok(serde_json::to_value(ListReleasesReply {
+                releases: coordinator.rollouts.list(),
+            })?)
+        }
+        "rollout_start" => {
+            owner(gate, method)?;
+            let start: RolloutStart = serde_json::from_value(params)?;
+            Ok(serde_json::to_value(
+                coordinator
+                    .rollouts
+                    .start(&coordinator.registry, &start.revision)?,
+            )?)
+        }
+        "rollout_status" => {
+            let _: RolloutStatus = serde_json::from_value(params)?;
+            Ok(serde_json::to_value(RolloutStatusReply {
+                rollout: coordinator.rollouts.status(),
+            })?)
+        }
+        "worker_set_icon" => {
+            owner(gate, method)?;
+            let set: WorkerSetIcon = serde_json::from_value(params)?;
+            coordinator.registry.set_icon(&set.id, set.icon)?;
+            Ok(json!({}))
+        }
+        "coordinator_remove" => {
+            owner(gate, method)?;
+            let remove: CoordinatorRemove = serde_json::from_value(params)?;
+            super::serve::remove_worker(coordinator, &remove.id)?;
+            Ok(serde_json::to_value(
+                vendetta_protocol::rpc::control::Done {},
+            )?)
+        }
+        _ => bail!(
+            "Unknown method {method}: this is a coordinator, which serves list_workers, worker_set_icon, coordinator_invite, coordinator_remove, list_releases, rollout_start, and rollout_status"
+        ),
+    }
+}
+
+/// The owner, on a coordinator: a caller no agent runs (docs/dev/coordinator.md).
+fn owner(gate: &Gate, method: &str) -> Result<()> {
+    gate.not_agent()
+        .map_err(|refusal| anyhow::anyhow!("{method} is the owner's: {refusal}"))
+}

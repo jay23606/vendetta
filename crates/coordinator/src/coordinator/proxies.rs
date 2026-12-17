@@ -22,21 +22,17 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    io::BufReader,
-    os::unix::{
-        fs::{FileTypeExt, MetadataExt},
-        net::UnixStream,
-    },
+    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     thread,
     time::Duration,
 };
 use vendetta_base::link::wire::{File, Folder};
-use vendetta_protocol::{Event, Frame, Welcome, rpc::coordinator::Proxies};
+use vendetta_protocol::{Welcome, rpc::coordinator::Proxies};
 
 pub const CLAUDE: &str = "claude-proxy";
 pub const GIT: &str = "git-proxy";
@@ -44,7 +40,7 @@ pub const TOOLS: &str = "tools";
 use vendetta_base::proxies::HOST;
 
 /// How often a proxy plugin hears that the workers or their targets changed.
-const WATCH: Duration = Duration::from_millis(500);
+pub(super) const WATCH: Duration = Duration::from_millis(500);
 /// How long a worker has to answer one of its proxies' questions.
 const CALL: Duration = Duration::from_secs(10);
 /// A gitconfig's size, at most.
@@ -408,7 +404,12 @@ fn people(coordinator: &Coordinator) -> Value {
         .unwrap_or_else(|| json!({"people": []}))
 }
 
-fn answer(coordinator: &Coordinator, plugin: &str, method: &str, params: Value) -> Result<Value> {
+pub(super) fn answer(
+    coordinator: &Coordinator,
+    plugin: &str,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
     Ok(match method {
         "hello" => serde_json::to_value(Welcome {
             protocol: vendetta_protocol::PROTOCOL,
@@ -445,51 +446,8 @@ fn answer(coordinator: &Coordinator, plugin: &str, method: &str, params: Value) 
     })
 }
 
-/// Serves one of a proxy plugin's control connections until it ends. A
-/// change in the enrolled workers or in a worker's targets is told as
-/// `proxy_targets`, so a new target is served within a moment.
-pub fn serve(stream: UnixStream, plugin: &str, coordinator: &Arc<Coordinator>) -> Result<()> {
-    let connection = super::serve::Connection::new(&stream)?;
-    let done = Arc::new(AtomicBool::new(false));
-    let mut reader = BufReader::new(stream);
-    let mut watching = false;
-    let result = (|| -> Result<()> {
-        while let Some(frame) = vendetta_protocol::read_frame(&mut reader)? {
-            let Frame::Request { id, method, params } = frame else {
-                continue;
-            };
-            let result = answer(coordinator, plugin, &method, params);
-            connection.write(&Frame::response(id, result, "The answer is too large"));
-            if method == "subscribe" && !watching {
-                watching = true;
-                let mut told = watched(coordinator);
-                let (connection, done) = (connection.clone(), done.clone());
-                let coordinator = Arc::downgrade(coordinator);
-                vendetta_instance::Builder::new()
-                    .name("proxy targets".into())
-                    .spawn(move || {
-                        while !done.load(Ordering::Acquire) {
-                            thread::sleep(WATCH);
-                            let Some(coordinator) = coordinator.upgrade() else {
-                                return;
-                            };
-                            let now = watched(&coordinator);
-                            if now != told {
-                                told = now;
-                                connection.event(Event::ProxyTargets);
-                            }
-                        }
-                    })
-                    .context("Start the proxy's watch")?;
-            }
-        }
-        Ok(())
-    })();
-    done.store(true, Ordering::Release);
-    result
-}
-
-fn watched(coordinator: &Coordinator) -> (BTreeSet<String>, u64) {
+/// What the proxies watch: the enrolled workers, and their targets' version.
+pub(super) fn watched(coordinator: &Coordinator) -> (BTreeSet<String>, u64) {
     let enrolled = coordinator
         .registry
         .list()

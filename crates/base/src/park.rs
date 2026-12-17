@@ -550,6 +550,35 @@ fn slot_deadline<C: Connection>(
         .and_then(|slot| slot.wake(idle_after))
 }
 
+/// A parked connection's stream, read by one deadline per frame, which
+/// its reader sets before each: a client that trickles a frame, or stops
+/// inside it, holds its thread no longer.
+pub struct Frames {
+    pub stream: std::os::unix::net::UnixStream,
+    /// How long a frame may take.
+    pub stalled: Duration,
+    pub deadline: Instant,
+}
+
+impl std::io::Read for Frames {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        std::io::Read::read(
+            &mut vendetta_protocol::bounded::Within::new(&self.stream, self.deadline),
+            buf,
+        )
+    }
+}
+
+/// Whether `fd` has something to read, or has closed, now.
+pub fn readable_now(fd: BorrowedFd<'_>) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(&now)).is_ok_and(|ready| ready > 0)
+}
+
 /// Its next request, or its end, which reads as readable too.
 fn watched(key: u64) -> Event {
     Event::readable(key as usize)
