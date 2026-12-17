@@ -618,6 +618,20 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                         turn.seen_busy = true;
                                     }
                                 } else {
+                                    // Done: read once more for what it wrote between the two.
+                                    deliver_for_conversation(
+                                        &feed,
+                                        &mut outbound_queue,
+                                        &conversation_key,
+                                        &read_agent_id,
+                                        &agent_cwd,
+                                        is_sandboxed,
+                                        false,
+                                        is_conflicted,
+                                        &mut cursors,
+                                        &mut active_turns,
+                                        &heartbeat,
+                                    );
                                     active_turns.remove(&conversation_key);
                                 }
                             }
@@ -4568,6 +4582,50 @@ mod tests {
         let texts: Vec<_> = sent.iter().map(|m| m["text"].clone()).collect();
         assert_eq!(texts, vec![json!("late group reply")]);
         assert!(ended, "the group turn must end");
+    }
+
+    #[test]
+    fn a_turn_done_at_submit_posts_what_it_wrote_between_the_reads() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                append_reply_on_prompt: Some(
+                    json!({"id": "m1", "text": "part one", "schedule_run": null}),
+                ),
+                append_after_reply_read: Some(
+                    json!({"id": "m2", "text": "part two", "schedule_run": null}),
+                ),
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 13,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot quick",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.len() < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        let texts: Vec<_> = sent.iter().map(|m| m["text"].clone()).collect();
+        assert_eq!(texts, vec![json!("part one"), json!("part two")]);
     }
 
     #[test]
