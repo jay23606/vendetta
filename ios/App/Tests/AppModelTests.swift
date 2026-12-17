@@ -1709,7 +1709,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(card.actions, [])
         XCTAssertTrue(card.submitsOnPick)
         XCTAssertEqual(card.options.map(\.label), ["How does this work?", "Turn them on", "Not now"])
-        XCTAssertEqual(QuestionThread.title(try XCTUnwrap(menu.question)), "Mods")
         // Command mode offers its options, as for any question picked at once.
         XCTAssertEqual(
             model.state.priorityCards.first { $0.message == menu.id }?.options.map(\.text),

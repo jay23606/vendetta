@@ -106,40 +106,43 @@ public struct QuestionThread: Equatable, Sendable, Identifiable {
     public var ending: Ending
 
     /// How the question can still be answered, or why not, when it ended
-    /// without an answer from here.
-    public var note: String? {
-        Approvals.note(menus.last?.question?.answerable)
-    }
+    /// without an answer from here, as the kit words it.
+    public let note: String?
     /// The answer's receipt right after the menus, shown in their place.
     public var receipt: Message?
 
-    /// Each question as last shown, in order, and what each asked as one
-    /// line, as the kit chose them (`crates/kit/src/asked.rs`); a lone menu's
-    /// own card without them.
+    /// Each question as last shown, in order, the owner's typed replies to
+    /// each, and what each asked as one line, as the kit chose them
+    /// (`crates/kit/src/asked.rs`); a lone menu's own card, its question
+    /// alone with the title the kit gave its row.
     public let questions: [WireQuestion]
+    public let answers: [[Message]]
     public let titles: [String]
 
+    /// `asked`: each question's menu, by its place in `menus`, and the IDs of its replies among `replies`.
     public init(
-        menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil, asked: [Int]? = nil,
-        titles: [String]? = nil
+        menus: [Message], replies: [Message] = [], ending: Ending, receipt: Message? = nil,
+        asked: [(menu: Int, replies: [String])]? = nil, titles: [String] = [], note: String? = nil
     ) {
         self.menus = menus
         self.replies = replies
         self.ending = ending
         self.receipt = receipt
-        questions = asked.map { $0.compactMap { menus[$0].question } } ?? Array(menus.compactMap(\.question).suffix(1))
-        self.titles = titles ?? questions.map(Self.title).filter { !$0.isEmpty }
+        self.note = note
+        let shown = asked?.filter { menus.indices.contains($0.menu) && menus[$0.menu].question != nil }
+        if let shown {
+            let byID = Dictionary(replies.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            questions = shown.compactMap { menus[$0.menu].question }
+            answers = shown.map { $0.replies.compactMap { byID[$0] } }
+        } else {
+            questions = Array(menus.compactMap(\.question).suffix(1))
+            answers = questions.map { _ in [] }
+        }
+        self.titles = titles
     }
 
     /// The message the chat shows it as: its receipt, or else its first menu.
     public var id: String { receipt?.id ?? menus[0].id }
-
-    /// A question's header, or else its first line. A card's prompt is its
-    /// header and question, one line apart.
-    public static func title(_ card: WireQuestion) -> String {
-        card.prompt.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty } ?? ""
-    }
 }
 
 /// One question of an answer the agent took: what it asked, and what the

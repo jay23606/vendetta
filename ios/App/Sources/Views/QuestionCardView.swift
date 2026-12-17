@@ -9,7 +9,7 @@ struct QuestionCardView: View {
     let message: Message
     /// Makes the chat's composer reply to this card, as a row's Reply does.
     var reply: (Message) -> Void = { _ in }
-    /// Whether its buttons show (`Message.showsButtons`); without them its
+    /// Whether its buttons show (`MessageLook.showsButtons`); without them its
     /// options show but take no answer from here.
     var buttons = true
     @State private var pending: String?
@@ -253,8 +253,8 @@ struct ResolvedQuestionView: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(thread.questions.enumerated()), id: \.offset) { _, card in
-                        AskedQuestion(card: card)
+                    ForEach(Array(thread.questions.enumerated()), id: \.offset) { index, card in
+                        AskedQuestion(card: card, replies: thread.answers.indices.contains(index) ? thread.answers[index] : [])
                     }
                 }
                 .padding(.horizontal, 12)
@@ -305,6 +305,8 @@ struct ResolvedQuestionView: View {
 /// One question as it was asked, its options listed, nothing to press.
 struct AskedQuestion: View {
     let card: WireQuestion
+    /// What the owner typed in answer to it.
+    var replies: [Message] = []
     var divided = true
 
     var body: some View {
@@ -335,6 +337,18 @@ struct AskedQuestion: View {
             }
             ForEach(card.extras, id: \.self) { extra in
                 Text(extra).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(replies) { reply in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\u{203A}").font(.footnote.weight(.semibold)).foregroundStyle(Quiet.muted)
+                    Text(reply.text).font(.footnote).foregroundStyle(Quiet.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Quiet.paper2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .accessibilityIdentifier("asked-reply")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

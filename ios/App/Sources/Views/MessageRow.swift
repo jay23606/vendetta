@@ -73,7 +73,11 @@ struct MessageRow: View, Equatable {
                 case .timer: if let timer = message.timer { TimerCard(message: message, timer: timer) }
                 case .alert: AlertBubble(message: message)
                 case .answered: if let answered = message.answered { AnsweredCard(answered: answered, thread: thread) }
-                case .resolved: ResolvedQuestionView(thread: thread ?? QuestionThread(menus: [message], ending: .resolved))
+                case .resolved:
+                    ResolvedQuestionView(
+                        thread: thread
+                            ?? QuestionThread(
+                                menus: [message], ending: .resolved, titles: look.asked.map { [$0] } ?? [], note: look.askedNote))
                 case .progressCard: if let progress = message.progress { ProgressCard(message: message, progress: progress).turnRule() }
                 case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update).turnRule() }
                 case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
