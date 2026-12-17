@@ -100,6 +100,7 @@ export function Inspector({ topic }: { topic?: string }) {
   const restarting = useApp((s) => !!topic && s.restarting.has(topic));
   // Another worker's out of reach: its last state is no longer known, and it is read-only.
   const away = useApp((s) => !!unreachableWorker(info, s.endpoints));
+  const restarts = useMemo(() => !!info && restartOffered(info, away), [info, away]);
   const place = info ? topicPlace(info) : undefined;
   const [queueOpen, setQueueOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirmation>();
@@ -193,7 +194,7 @@ export function Inspector({ topic }: { topic?: string }) {
             Voice
           </Button>
         )}
-        {restartOffered(info, away) && (
+        {restarts && (
           <Button size="sm" icon={<RefreshCw size={15} />} busy={restarting} onClick={() => void restartAgent(topic!, setConfirm)}>
             Restart
           </Button>

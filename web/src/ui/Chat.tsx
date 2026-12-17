@@ -619,11 +619,13 @@ export function Chat({ topic, inspector, inspectorRoom = inspector, command, bes
     ...(stopRequested ? (["stop"] as const) : []),
     ...(deletingThis ? (["delete"] as const) : []),
   ];
-  const barSections = chatMenu(
-    info,
-    { voiceMode: voiceOn, unread: unreadCount > 0 || (!!topic && !!info?.manager && store.hasUnread({ chats: [topic] })), unreachable: !!away, pinned: agentPinned, root: !topic, folds: foldResponses, pending: barPending },
-    {},
-    "bar",
+  // A manager's team counts too: asked again only as the chats change.
+  const barUnread = useMemo(() => unreadCount > 0 || (!!topic && !!info?.manager && store.hasUnread({ chats: [topic] })), [unreadCount, topic, info?.manager, state]);
+  const barPendingKey = barPending.join(" ");
+  // Worked out again only when what it reads changes, not on each frame that redraws the chat.
+  const barSections = useMemo(
+    () => chatMenu(info, { voiceMode: voiceOn, unread: barUnread, unreachable: !!away, pinned: agentPinned, root: !topic, folds: foldResponses, pending: barPendingKey ? (barPendingKey.split(" ") as ChatAction[]) : [] }, {}, "bar"),
+    [info, voiceOn, barUnread, away, agentPinned, topic, foldResponses, barPendingKey],
   );
   // A waiting update, which leads the menu, is counted on its button.
   const barBadge = barSections.some((section) => section.some((item) => item.badge));
