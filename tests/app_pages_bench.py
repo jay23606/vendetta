@@ -202,6 +202,9 @@ def main():
                 print(f'app plugin, 3 pages open, after {window * args.seconds} s of republishes: RSS {now[0]:.1f} MB, '
                       f'PSS {now[1]:.1f}, anon {now[2]:.1f}; CPU {100 * (cpu(app) - started) / args.seconds:.2f}% '
                       f'of a core; {patches} patches so far')
+                mine = memory(worker.pid)
+                print(f'worker after {window * args.seconds} s of republishes: RSS {mine[0]:.1f} MB, '
+                      f'PSS {mine[1]:.1f}, anon {mine[2]:.1f}')
             assert patches > 0, 'no patch reached the device'
             # A device opening each page now gets what the first one holds
             # after its patches, at the same revision.

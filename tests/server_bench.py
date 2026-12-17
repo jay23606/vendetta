@@ -1029,6 +1029,14 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         probed.clear()
         for thread in probes:
             thread.start()
+        sampled_anon = []
+
+        def sample_anon():
+            # Each second: glibc's trims make any one reading a matter of when.
+            while not probing.wait(1):
+                sampled_anon.append(pss(worker.pid, 'Pss_Anon'))
+        anon_sampler = threading.Thread(target=sample_anon, daemon=True)
+        anon_sampler.start()
         before, names = tree_cpu(worker.pid)
         parents = [pid for pid in before if names[pid].startswith('vendetta')]
         threads_before = thread_cpu(parents, names)
@@ -1116,6 +1124,10 @@ def bench(args, env, root, state, agents, projects, plugin, port, worker, stop, 
         probing.set()
         for thread in probes:
             thread.join()
+        anon_sampler.join()
+        if sampled_anon:
+            print(f'worker PSS anon MB {label}, each second: mean {statistics.mean(sampled_anon):.1f}  '
+                  f'min {min(sampled_anon):.1f}  max {max(sampled_anon):.1f}')
         for method, times in sorted(probed.items()):
             times.sort()
             print(f'probe {method} {label}: n {len(times)}  p50 {times[len(times) // 2]:.2f} ms  '
