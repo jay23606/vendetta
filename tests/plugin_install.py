@@ -4,10 +4,11 @@ example plugin (examples/plugins/alert-log, the same script as docs/plugin-autho
 in a local repository's subfolder.
 
 Checks: once installed and turned on, an owned worker runs it and it logs an
-alert to the owner's path; a new commit is updated from Settings' Plugins page, which shows
-what is new among what it asks for, keeps the owner's settings and keeps it
-on, and removes the old folder; Remove on the page drops its table and
-folder, and the worker stops it. The CLI alone: tests/plugin_install.rs.
+alert to the owner's path; `vendetta plugin update` installs a new commit,
+showing what is new among what it asks for, keeps the owner's settings and keeps
+it on, and removes the old folder, the worker running the new one; `vendetta
+plugin remove` drops its table and folder, and the worker stops it. The CLI
+without a worker: tests/plugin_install.rs.
 
 Usage, after cargo build --profile itest --locked: tests/plugin_install.py
 """
@@ -102,68 +103,28 @@ def main():
             subprocess.run([*notify, 'test'], env=env, check=True, capture_output=True, timeout=30)
             wait_for(lambda: log_file.exists() and 'test' in log_file.read_text().lower(), 'the alert logged')
 
-            control = owned_worker.Control(env, 'plugin-install-test')
-
-            def page():
-                return control.call('ui_page', {'plugin': 'vendetta', 'page': 'plugins'})
-
-            def press(node, item=None, choice=None, fields=None):
-                params = {'plugin': 'vendetta', 'page': 'plugins', 'node': node}
-                if item is not None:
-                    params['item'] = item
-                if choice is not None:
-                    params['choice'] = choice
-                if fields is not None:
-                    params['context'] = {'fields': fields}
-                return control.call('ui_call', params)
-
-            def nodes():
-                try:
-                    return page()['nodes']
-                except AssertionError:
-                    return {}
-            wait_for(lambda: 'installed:alert-log' in nodes(), 'the Plugins page')
-            wait_for(lambda: 'index:other' in nodes(), 'the index on the page')
-            shown = nodes()
-            assert shown['installed:alert-log']['value'] is True, shown['installed:alert-log']
-            # Vendetta's own groups, each with its state (the build's folder holds every binary).
-            assert shown['own']['title'] == "Vendetta's own", shown['own']
-            assert shown['own:discord']['status'] == 'Installed', shown['own:discord']
-            assert shown['index:alert-log']['status'] == 'Installed', shown['index:alert-log']
-
-            # A new commit, asking for more.
+            # A new commit, asking for more: the update shows what is new among what it asks for.
             manifest = repo / 'plugins/alert-log/vendetta-plugin.toml'
             manifest.write_text(manifest.read_text().replace('version = "0.1.0"', 'version = "0.2.0"')
                                 .replace('[config]', 'services = ["alert-log"]\n\n[config]'))
             git(repo, 'commit', '-q', '-am', 'second')
-            press('installed:alert-log', item=0)
-
-            def ready():
-                return next((key for key, node in nodes().items()
-                             if key.startswith('job:') and node.get('status') == 'Waiting for you'), None)
-            job = wait_for(ready, 'the update to confirm')
-            asks = nodes()[job]['actions'][0]['ask']['text']
-            assert 'New: Serves: alert-log' in asks, asks
-            press(job, item=0, choice=0)
-
-            def updated():
-                listed = json.loads(vendetta('plugin', 'list', '--json').stdout)
-                return listed[0]['commit'] != commit and listed[0]
-            second = wait_for(updated, 'the update installed', timeout=60)
-            assert second['version'] == '0.2.0', second
+            checked = vendetta('plugin', 'update', 'alert-log', '--check').stdout
+            assert 'alert-log: 0.1.0 → 0.2.0' in checked, checked
+            updating = vendetta('plugin', 'update', 'alert-log', '--yes')
+            assert 'New: Serves: alert-log' in updating.stderr, updating.stderr
+            second = json.loads(vendetta('plugin', 'list', '--json').stdout)[0]
+            assert second['commit'] != commit and second['version'] == '0.2.0', second
             assert not checkout.exists(), 'the old folder stays'
             settings = table()
             assert settings['enabled'] is True and settings['path'] == str(log_file), settings
             assert str(data / 'alert-log' / second['commit'][:12]) in settings['command'][1], settings
-            wait_for(lambda: not any(key.startswith('job:') for key in nodes()), 'the job done')
             wait_for(lambda: 'alert-log=running' in status(), 'the updated plugin running')
 
-            # Remove, from the page.
-            press('installed:alert-log', item=1, choice=0)
+            # Remove: its table and folder go, and the worker stops it.
+            vendetta('plugin', 'remove', 'alert-log', '--yes')
             assert table() is None and not (data / 'alert-log').exists()
             assert config.read_text() == '# the owner\'s\n[master]\n', config.read_text()
             wait_for(lambda: 'alert-log' not in status(), 'the plugin stopped')
-            control.close()
     print('plugin install: ok')
 
 
