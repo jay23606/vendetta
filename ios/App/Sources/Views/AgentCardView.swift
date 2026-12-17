@@ -149,7 +149,7 @@ struct DashboardCardView: View {
         }
         if let chat, chat.state == .running && chat.access.drives && !away {
             Button { Task { await model.interrupt(topic: chat.id) } } label: {
-                Label("Interrupt", systemImage: "hand.raised")
+                Label(ChatAction.interrupt.title, systemImage: ChatAction.interrupt.symbol)
             }
             .disabled(model.interrupting.contains(chat.id))
         }
@@ -164,11 +164,12 @@ struct DashboardCardView: View {
                 }
             }
             Button { Task { await model.setMuted(topic: chat.id, !muted) } } label: {
-                Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell" : "bell.slash")
+                let action: ChatAction = muted ? .unmute : .mute
+                Label(action.title, systemImage: action.symbol)
             }
             .disabled(model.muting.contains(chat.id))
             if !chat.master && chat.declared == nil && chat.access.manages && !away {
-                Button { renaming = true } label: { Label("Rename…", systemImage: "pencil") }
+                Button { renaming = true } label: { Label(ChatAction.rename.title, systemImage: ChatAction.rename.symbol) }
             }
             if !away {
                 PluginMenuItems(topic: chat.id, live: chat.state != .exited)
