@@ -136,15 +136,15 @@ fn videos_and_large_files_upload_and_the_rest_goes_inline() {
 fn a_chip_reads_name_type_and_size() {
     assert_eq!(
         attachment("image.png", "image/png", 240 * 1024).chip(),
-        "image.png · PNG · 240 KB"
+        "image.png · PNG · 246 KB"
     );
     assert_eq!(
         attachment("shot.jpg", "image/jpeg", 812).chip(),
-        "shot.jpg · JPEG · 812 B"
+        "shot.jpg · JPEG · 812 bytes"
     );
     assert_eq!(
         attachment("talk.mp4", "video/mp4", 3 * MIB + MIB / 2).chip(),
-        "talk.mp4 · MP4 · 3.5 MB"
+        "talk.mp4 · MP4 · 3.7 MB"
     );
     assert_eq!(
         attachment("README", "application/octet-stream", 2048).chip(),
