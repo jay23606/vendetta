@@ -867,6 +867,47 @@
       }
     },
     {
+      "name": "bar: a starting agent keeps Interrupt first and its Stop",
+      "menu": "bar",
+      "chat": {
+        "starting": true
+      },
+      "context": {},
+      "sections": [
+        [
+          "interrupt",
+          "terminal",
+          "photos",
+          "refresh",
+          "search",
+          "usage",
+          "inBetween"
+        ],
+        [
+          "pin",
+          "mute",
+          "plugins"
+        ],
+        [
+          "keep",
+          "ephemeral",
+          "rename",
+          "managers",
+          "picture",
+          "stop",
+          "delete"
+        ]
+      ],
+      "items": {
+        "interrupt": {
+          "enabled": false
+        },
+        "stop": {
+          "enabled": true
+        }
+      }
+    },
+    {
       "name": "bar: a shared chat",
       "menu": "bar",
       "chat": {

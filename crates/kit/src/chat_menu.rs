@@ -369,7 +369,8 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
         update.push("restart");
     }
     let mut reads = vec![];
-    if agent && drives && !away && !topic.starting {
+    // Always first in an agent's chat, so it never moves.
+    if agent && drives && !away {
         reads.push("interrupt");
     }
     if c.voice_mode && drives && !away {
@@ -426,7 +427,7 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
             if restartable && !topic.update {
                 changes.push("restart");
             }
-            if !topic.starting && !(topic.exited && declared) {
+            if !(topic.exited && declared) {
                 changes.push(if declared { "pause" } else { "stop" });
             }
             changes.push("delete");

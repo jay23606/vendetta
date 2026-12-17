@@ -192,8 +192,14 @@ fn tokens(line: &str, out: &mut Out) {
         }
     }
     flush(&mut word, out);
-    if let Some((start, _)) = string {
-        out.push(&line[start..], CodeKind::String);
+    match string {
+        // A backtick left open is a backtick: what follows it is code.
+        Some((start, '`')) => {
+            out.push("`", CodeKind::Plain);
+            tokens(&line[start + 1..], out);
+        }
+        Some((start, _)) => out.push(&line[start..], CodeKind::String),
+        None => {}
     }
 }
 

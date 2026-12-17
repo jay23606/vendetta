@@ -34,6 +34,9 @@ pub fn parse(link: &str) -> Option<Reference> {
         .get(..PREFIX.len())
         .filter(|p| p.eq_ignore_ascii_case(PREFIX))
         .map(|_| &link[PREFIX.len()..])?;
+    // A query is ignored, and a trailing slash taken.
+    let rest = rest.split_once('?').map_or(rest, |(path, _)| path);
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
     let (hash, anchor) = match rest.split_once('/') {
         None => (rest, None),
         Some((hash, tail)) => {
@@ -189,6 +192,17 @@ mod tests {
             )),
             reply
         );
+        // A trailing slash is taken and a query ignored.
+        assert_eq!(
+            parse(&format!(
+                "vendetta://conversation/{HASH}/reply/{ANCHOR}/?from=share"
+            )),
+            reply
+        );
+        assert_eq!(
+            parse(&format!("vendetta://conversation/{HASH}/")).map(|r| r.hash),
+            Some(HASH.into())
+        );
         assert_eq!(
             link(reply.as_ref().unwrap()),
             format!("vendetta://conversation/{HASH}/reply/{ANCHOR}")
@@ -198,7 +212,6 @@ mod tests {
             format!("vendetta://conversation/{HASH}/reply/abc"),
             format!("vendetta://conversation/{HASH}/reply/{ANCHOR}0"),
             format!("vendetta://conversation/{HASH}/other/{ANCHOR}"),
-            format!("vendetta://conversation/{HASH}/"),
             "https://example.com".into(),
         ] {
             assert_eq!(parse(&bad), None, "{bad}");

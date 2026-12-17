@@ -57,6 +57,7 @@ struct ChatBarMenuItems: View {
             let control = stopControl(info, now: stopNow)
             if control.phase == "stop" {
                 Button(role: .destructive) { confirmStop = true } label: { Label(item.title, systemImage: action.symbol) }
+                    .disabled(!item.enabled)
             } else {
                 // Stopping counts, then Force stop, which asks first.
                 Button(role: control.destructive ? .destructive : nil) { confirmForceStop = true } label: {

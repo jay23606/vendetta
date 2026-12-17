@@ -11,6 +11,7 @@
     {"code": "it 'is'", "tokens": [["plain", "it "], ["string", "'is'"]]},
     {"code": "\"a\\\"b\" c", "tokens": [["string", "\"a\\\"b\""], ["plain", " c"]]},
     {"code": "echo `date` \"open", "language": "sh", "tokens": [["keyword", "echo"], ["plain", " "], ["string", "`date`"], ["plain", " "], ["string", "\"open"]]},
+    {"code": "let a = `b + 1", "language": "rust", "tokens": [["keyword", "let"], ["plain", " a = `b + "], ["number", "1"]]},
     {"code": "if a\nelse b", "tokens": [["keyword", "if"], ["plain", " a\n"], ["keyword", "else"], ["plain", " b"]]},
     {"code": "Ärger 3rd_x", "tokens": [["type", "Ärger"], ["plain", " "], ["number", "3rd_x"]]},
     {"code": "", "tokens": []}
