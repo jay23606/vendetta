@@ -285,10 +285,9 @@ export interface SharedProject {
   sharedBy: string;
 }
 
-/** The projects others share with this person while their Vendetta is linked, as its chats last said. */
-export function sharedProjects(groups: Readonly<Record<string, ProjectGroup>>, topics: Readonly<Record<string, Topic>>): SharedProject[] {
-  const linked = new Set(Object.values(topics).flatMap((t) => (t.group && t.shared?.state === "linked" ? [t.group] : [])));
-  return Object.values(groups).flatMap((g) => (g.sharedBy && linked.has(g.id) ? [{ id: g.id, name: g.name, sharedBy: g.sharedBy }] : []));
+/** The projects others share with this person while their Vendetta is linked, as each group says. */
+export function sharedProjects(groups: Readonly<Record<string, ProjectGroup>>): SharedProject[] {
+  return Object.values(groups).flatMap((g) => (g.sharedBy && g.sharedState === "linked" ? [{ id: g.id, name: g.name, sharedBy: g.sharedBy }] : []));
 }
 
 /** Chats as a new agent's project: no folder of its own to name. */

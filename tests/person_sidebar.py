@@ -10,8 +10,9 @@ the real `vendetta people add` (tests/people.py) with their Chats sandbox and Ma
 The admin shares `atlas` with them. In the real web client, built and served from
 the person's own app endpoint (tests/person_sidebar_browser.mjs, one browser profile
 throughout), "+" starts an agent in the shared project and one in a sandbox project
-of their own. Then their units restart, their project's container loses its
-process, and `vendetta people update` brings it back.
+of their own. Then their units restart; their project's container loses its
+process, which its runtime brings back; and stopped, `vendetta people update` brings
+it back.
 
 Checked each time, in the list their app endpoint sends and in the rendered
 sidebar: one Chats, first, holding no row; the Master above the sections, once; the
@@ -298,11 +299,16 @@ listen = "{relay_socket}"
         checked('restarted')
 
         box = f'vendetta.{person}.{own_name}'
-        process = int(run([RUNTIME, 'inspect', '--format', '{{.State.Pid}}', box]).stdout.strip())
+        state = lambda: run([RUNTIME, 'inspect', '--format', '{{.State.Running}} {{.State.Pid}}', box]).stdout.split()
+        process = int(state()[1])
         assert process > 0, process
+        # A sandbox's process dying is brought back by its runtime (--restart=always).
         os.kill(process, signal.SIGKILL)
-        wait(lambda: run([RUNTIME, 'inspect', '--format', '{{.State.Running}}', box]).stdout.strip() == 'false',
-             'their container\'s process gone', timeout=60)
+        wait(lambda: state()[0] == 'true' and int(state()[1]) not in (0, process),
+             lambda: f'their container back after its process died: {state()}', timeout=60)
+        # One stopped is brought back by `people update`.
+        run([RUNTIME, 'stop', '--time', '0', box])
+        assert state()[0] == 'false', state()
         people.people('update', '--', person)
         people.wait_running(person, timeout=120)
         checked('updated')

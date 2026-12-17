@@ -339,7 +339,9 @@ extension Topic {
 
 extension ProjectGroup {
     init(kit g: KitProjectGroup) {
-        self.init(id: g.id, name: g.name, sharedBy: g.sharedBy, sandbox: decoded(g.sandbox), projectId: g.projectId)
+        self.init(
+            id: g.id, name: g.name, sharedBy: g.sharedBy, sharedState: g.sharedState.flatMap(WirePeerState.init(rawValue:)),
+            sandbox: decoded(g.sandbox), projectId: g.projectId)
     }
 }
 

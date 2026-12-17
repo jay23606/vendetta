@@ -1347,7 +1347,7 @@ before = ["itest", "sandbox", "web"]
 needs = "Podman, Chrome, and Node"
 dirs = "real"  # rootless Podman
 timeout = 3600
-note = "A new person's sidebar in the real web client from their own endpoint: Chats and Master, an agent by \"+\" in a project the admin shares and one in their own, through a unit restart and a dead container brought back by `people update`. VENDETTA_TEST_SHOTS=DIR keeps its screenshots."
+note = "A new person's sidebar in the real web client from their own endpoint: Chats and Master, an agent by \"+\" in a project the admin shares and one in their own, through a unit restart, a container whose process died back by its runtime, and a stopped one brought back by `people update`. VENDETTA_TEST_SHOTS=DIR keeps its screenshots."
 
 [[test]]
 run = "python3 tests/sandboxes.py --runtime podman --people"

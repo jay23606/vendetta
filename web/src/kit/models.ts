@@ -3,7 +3,7 @@ import type * as Wire from "./wire";
 import { type Timer } from "./timers";
 import { agentNeedsAttention, agentStateLabel, blobAspectRatio, elapsedText as kitElapsedText, originLabel as kitOriginLabel, latestLine as kitLatestLine, messageFromWire, originTitle as kitOriginTitle, placeFull, placeShort, subagentTool as kitSubagentTool, toolCallLine, toolKind, topicTool } from "./rust";
 import { type Ref } from "./references";
-import { type ShareTo, type SharedFrom } from "./sharing";
+import { type PeerState, type ShareTo, type SharedFrom } from "./sharing";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
@@ -60,6 +60,8 @@ export interface ProjectGroup {
   name: string;
   /** A project another person shares: their display name. */
   sharedBy?: string;
+  /** A project another person shares: whether their Vendetta answers, from its chats or, with none yet, the share. */
+  sharedState?: PeerState;
   /** The project's sandbox, when it is a sandbox project. */
   sandbox?: AgentSandbox;
   /** The project record it is (`agents projects`' `id`); absent for another person's shared project. */

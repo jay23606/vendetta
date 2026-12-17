@@ -705,6 +705,9 @@ export interface MessageCopy {
 	message?: Message;
 }
 
+/** Whether another person's worker answers. */
+export type PeerState = "linked" | "unreachable";
+
 /** Whether a project sandbox can be reached (docs/sandboxes.md). */
 export type SandboxState = "running" | "stopped" | "unreachable" | "unavailable" | "updating";
 
@@ -719,6 +722,11 @@ export interface Group {
 	name: string;
 	/** A project another person shares: their display name. */
 	shared_by?: string;
+	/**
+	 * A project another person shares: whether their worker answers, from
+	 * its chats or, with none yet, from the share.
+	 */
+	shared_state?: PeerState;
 	/** The project's sandbox, when it is a sandbox project. */
 	sandbox?: AgentSandbox;
 	/**
@@ -728,9 +736,6 @@ export interface Group {
 	 */
 	project_id?: string;
 }
-
-/** Whether another person's worker answers. */
-export type PeerState = "linked" | "unreachable";
 
 /** A project another person shares with this one, in full. */
 export interface SharedFrom {

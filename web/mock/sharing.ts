@@ -4,7 +4,7 @@
 // fixtures stay as they are; MOCK_SHARING=1 or `/sharing?on` turns it on (and resets).
 //   /sharing?on | ?off            the world, reset
 //   /sharing/peer?name=ana&state=unreachable|linked
-//                                 a person's link: their chats follow
+//                                 a person's link: their projects' groups and chats follow
 //   /sharing/revoke?id=r-ana-recipes
 //                                 a sharer ends a share: its chats go (topic_deleted)
 //   /sharing/prompt?topic=t9&text=…
@@ -90,9 +90,9 @@ export function createSharing(d: SharingDeps) {
     world();
     d.features.admin = true;
     d.groups.push(
-      { id: "g-peer-ana-recipes", name: "recipes", shared_by: "Ana", sandbox: { name: "recipes", state: "running" } },
-      { id: "g-peer-boris-trip", name: "trip", shared_by: "Boris", sandbox: { name: "trip", state: "running" } },
-      { id: "g-peer-ana-qa-hello", name: "qa-hello", shared_by: "Ana" },
+      { id: "g-peer-ana-recipes", name: "recipes", shared_by: "Ana", shared_state: stateOf("ana"), sandbox: { name: "recipes", state: "running" } },
+      { id: "g-peer-boris-trip", name: "trip", shared_by: "Boris", shared_state: stateOf("boris"), sandbox: { name: "trip", state: "running" } },
+      { id: "g-peer-ana-qa-hello", name: "qa-hello", shared_by: "Ana", shared_state: stateOf("ana") },
     );
     const shared = (id: string, title: string, group: string, state: string, share: string, person: string, sandbox: string, ago: number) => {
       sharedTopics[id] = { share, person };
@@ -193,7 +193,14 @@ export function createSharing(d: SharingDeps) {
     return need[frame.action] ? refusal(topic, need[frame.action]) : undefined;
   }
 
+  /** A person's link changed: their projects' groups and chats say so. */
   const refreshTopics = (person: string) => {
+    for (const share of received.filter((s) => s.person === person)) {
+      const group = d.groups.find((g) => g.id === share.group);
+      if (!group) continue;
+      group.shared_state = stateOf(person);
+      d.emit({ type: "group", group });
+    }
     for (const [id, s] of Object.entries(sharedTopics)) if (s.person === person && d.topics[id]) d.emit({ type: "topic", topic: d.topics[id] });
   };
 

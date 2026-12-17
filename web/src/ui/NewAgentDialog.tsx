@@ -44,10 +44,9 @@ function liveIn(state: chat.ChatState): Map<string, number> {
 export function NewAgentDialog({ project, members: chosen, manager = false, onClose }: { project?: string; members?: string[]; manager?: boolean; onClose: () => void }) {
   const listed = useApp((s) => s.projects);
   const groups = useApp((s) => s.state.groups);
-  const topics = useApp((s) => s.state.topics);
   const admin = useApp((s) => s.state.admin);
   // A manager starts in one's own projects only.
-  const shared = useMemo(() => (manager ? [] : sharedProjects(groups, topics)), [manager, groups, topics]);
+  const shared = useMemo(() => (manager ? [] : sharedProjects(groups)), [manager, groups]);
   const projects = useMemo(() => (listed || shared.length ? launchProjects(listed ?? [], shared) : undefined), [listed, shared]);
   const projectsError = useApp((s) => s.projectsError);
   const projectsLoading = useApp((s) => s.projectsLoading);

@@ -112,3 +112,55 @@ extension AppModelTests {
         XCTAssertNotEqual(looks[prompt.id]?.kind, .note)
     }
 }
+
+/// A project shared with this person before any chat ran there: its header offers +, which starts
+/// at the sharer's, while their Vendetta answers, as its group says; out of reach, none.
+extension AppModelTests {
+    private func sharedWorld(ana state: String) async throws -> AppModel {
+        MockSharing.testing = true
+        MockSharing.shared.world()
+        MockSharing.shared.setLink("ana", state)
+        addTeardownBlock { @MainActor in
+            MockSharing.testing = false
+            MockSharing.shared.world()
+        }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced && model.listing.groups["g-peer-ana-qa-hello"] != nil }
+        return model
+    }
+
+    func testASharedProjectWithNoChatStartsAgentsWhileItsSharerAnswers() async throws {
+        let model = try await sharedWorld(ana: "linked")
+        let group = try XCTUnwrap(model.listing.groups["g-peer-ana-qa-hello"])
+        XCTAssertFalse(model.state.topics.values.contains { $0.group == group.id }, "no chat ran there yet")
+        XCTAssertTrue(group.startsAgents)
+        XCTAssertEqual(group.shared, WireSharedFrom(by: "Ana", state: .linked))
+    }
+
+    func testASharedProjectOutOfReachOffersNoNewAgent() async throws {
+        let model = try await sharedWorld(ana: "unreachable")
+        let group = try XCTUnwrap(model.listing.groups["g-peer-ana-qa-hello"])
+        XCTAssertFalse(group.startsAgents)
+        XCTAssertEqual(group.shared?.state, .unreachable)
+    }
+}
+
+/// A sandbox project with no chat yet is known by its record starting in its sandbox, so a new
+/// agent there takes no login: its sandbox's Sharing grants them.
+extension AppModelTests {
+    func testASandboxProjectWithNoChatIsKnownByItsRecord() async throws {
+        setenv("MUX_FLEET_PLACES", "1", 1)
+        addTeardownBlock { unsetenv("MUX_FLEET_PLACES") }
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjects()
+        XCTAssertFalse(model.isSandboxProject("shop"), "it starts on gpu-box")
+        let shop = try XCTUnwrap(model.record("shop"))
+        let set = await model.setProject(shop, defaultPlace: "shop")
+        XCTAssertTrue(set)
+        XCTAssertFalse(model.listing.groups.values.contains { $0.name == "shop" && $0.sandbox != nil }, "no chat says so")
+        XCTAssertTrue(model.isSandboxProject("shop"))
+    }
+}

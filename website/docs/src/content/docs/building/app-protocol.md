@@ -1,7 +1,7 @@
 ---
 title: "Native app protocol"
 description: "The app messaging transport serves one WebSocket endpoint, /v1, on a loopback address."
-lastUpdated: 2026-12-16
+lastUpdated: 2026-12-17
 lead: false
 ---
 
@@ -109,12 +109,14 @@ and `seq` with the content of its last, so a new message is still a `message`.
 
 Events (`type`):
 
-- `group` `{group:{id,name,shared_by?,sandbox?,project_id?}}`: a project, one group per
+- `group` `{group:{id,name,shared_by?,shared_state?,sandbox?,project_id?}}`: a project, one group per
   [project record](/building/protocol/#projects): `project_id` is its record's id, `chats` for Chats,
   and `name` the record's, sent again when the record is renamed. `sandbox` `{name,state}` for a
   sandbox project; `shared_by`, the sharer's display name, for a project another
   person shares, which is its own group, never merged into one of this person's, and has
-  no `project_id` (the sharer's ids are theirs). A group from a worker that keeps no records
+  no `project_id` (the sharer's ids are theirs). Its `shared_state` (`linked`, `unreachable`)
+  says whether the sharer's worker answers, from its chats or, with none yet, from the share:
+  clients offer a new agent there while it is `linked`, which starts at the sharer's. A group from a worker that keeps no records
   has none either and is keyed by its name.
 - `group_removed` `{id}`: a group merged into its project's, or one whose every chat moved to
   one other project's; its chats follow as `topic` events.

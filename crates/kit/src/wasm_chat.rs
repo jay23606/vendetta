@@ -408,6 +408,9 @@ fn report(
                 if let Some(by) = &g.shared_by {
                     group["sharedBy"] = json!(by);
                 }
+                if let Some(state) = &g.shared_state {
+                    group["sharedState"] = json!(state);
+                }
                 if let Some(sandbox) = &g.sandbox {
                     group["sandbox"] = json!(sandbox);
                 }

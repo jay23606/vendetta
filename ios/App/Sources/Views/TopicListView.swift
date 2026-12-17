@@ -431,7 +431,10 @@ private struct ChatsTabView: View, Equatable {
                                 .accessibilityLabel("\(section.title) schedules, \(scheduled)")
                                 .accessibilityIdentifier("project-schedules-\(section.title)")
                             }
-                            NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
+                            // A shared project's agents start at its sharer's: none while they are out of reach.
+                            if model.listing.groups[section.id]?.startsAgents ?? true {
+                                NewAgentHere(project: section.title) { newAgent = .init(project: section.title, here: true) }
+                            }
                             Menu { projectMenu(section.title, group: section.id) } label: { SectionMenuLabel() }
                                 .accessibilityIdentifier("project-menu-\(section.title)")
                         }
@@ -2056,7 +2059,7 @@ struct ProjectHeader: View {
             title
             if let need { FileNeedTag(need: need) }
             if let status = section.status { ProjectStatusTag(status: status) }
-            GroupMark(project: section.title)
+            GroupMark(group: section.id)
             if let summary, let fit {
                 switch fit.counts {
                 case .full: ProjectCounts(summary: summary)
@@ -3040,15 +3043,15 @@ struct SharedComposerNote: View {
     }
 }
 
-/// A project another person shares: who shares it.
+/// A project another person shares: who shares it, dimmed while their Vendetta is out of reach.
 struct GroupMark: View {
     @Environment(AppModel.self) private var model
-    /// The project's name, as its section is titled.
-    var project: String
+    /// The project's group, its section's id.
+    var group: String
 
     var body: some View {
-        if let by = model.listing.groups.values.first(where: { $0.name == project })?.sharedBy {
-            SharedMark(shared: WireSharedFrom(by: by, state: .linked))
+        if let shared = model.listing.groups[group]?.shared {
+            SharedMark(shared: shared)
         }
     }
 }

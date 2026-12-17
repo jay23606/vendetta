@@ -2,13 +2,18 @@
 
 import { obj, str } from "../../kit/models";
 import { type LaunchPlace, launchPlace } from "../../kit/launch";
+import { placeOf } from "../../kit/places";
 import type { NotePerson } from "../../kit/wire";
 import type { AppStore } from "../store";
 
 export class SharingSlice {
-  /** Where an agent in `project` starts, for saying so: its sandbox, the project (an app-only person), or the host's Agents window. */
+  /**
+   * Where an agent in `project` starts, for saying so: its sandbox, the project (an app-only person), or the host's Agents
+   * window. A sandbox project is known by its chats' sandbox, or with none yet, by its record starting in one.
+   */
   launchPlace(this: AppStore, project: string): LaunchPlace {
-    const sandbox = Object.values(this.state.groups).some((g) => g.name === project && !!g.sandbox);
+    const record = this.projectRecord(project);
+    const sandbox = Object.values(this.state.groups).some((g) => g.name === project && !!g.sandbox) || (!!record && placeOf(record)?.kind === "sandbox");
     return launchPlace(this.state.admin, sandbox);
   }
 

@@ -422,6 +422,8 @@ pub struct KitProjectGroup {
     pub id: String,
     pub name: String,
     pub shared_by: Option<String>,
+    /// Whether a shared project's sharer answers: `linked` or `unreachable`.
+    pub shared_state: Option<String>,
     pub sandbox: Option<String>,
     /// The project record it is; none for another person's shared project.
     pub project_id: Option<String>,
@@ -931,6 +933,13 @@ fn report(chat: &mut Chat, effects: Vec<Effect>, everything: bool) -> KitReport 
                     id: g.id.clone(),
                     name: g.name.clone(),
                     shared_by: g.shared_by.clone(),
+                    shared_state: g.shared_state.map(|state| {
+                        match state {
+                            vendetta_app_wire::PeerState::Linked => "linked",
+                            vendetta_app_wire::PeerState::Unreachable => "unreachable",
+                        }
+                        .to_owned()
+                    }),
                     sandbox: some_json(&g.sandbox),
                     project_id: g.project_id.clone(),
                 })

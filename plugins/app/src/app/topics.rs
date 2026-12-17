@@ -370,13 +370,12 @@ impl State {
             .filter(|topic| !topic.deleted && topic.group.as_deref() == Some(id))
             .map(|topic| &topic.id)
             .collect();
-        let shared_by = shared.and_then(|_| {
+        let from = shared.and_then(|_| {
             chats
                 .iter()
                 .find_map(|topic| self.shared.get(*topic))
-                .map(|shared| shared.by.clone())
-                // A received project with no chats yet: its share says who.
-                .or_else(|| self.received.get(project).cloned())
+                // A received project with no chats yet: its share says who, and whether they answer.
+                .or_else(|| self.received.get(project))
         });
         let name = match shared {
             Some((name, _)) => name,
@@ -396,7 +395,8 @@ impl State {
         wire::Group {
             id: id.to_owned(),
             name: name.to_owned(),
-            shared_by,
+            shared_by: from.map(|from| from.by.clone()),
+            shared_state: from.map(|from| from.state),
             sandbox,
             project_id: if project == vendetta_protocol::CHATS {
                 Some(vendetta_protocol::rpc::projects::CHATS_ID.to_owned())
@@ -1333,12 +1333,12 @@ impl State {
     /// The group of a project another person shares with this one, made
     /// when it has none yet, so it is listed, and an agent can start in it,
     /// before anyone does.
-    pub(crate) fn received_group(&mut self, project: &str, by: &str) -> Result<String> {
-        let changed = self
-            .received
-            .insert(project.to_owned(), by.to_owned())
-            .as_deref()
-            != Some(by);
+    pub(crate) fn received_group(
+        &mut self,
+        project: &str,
+        from: wire::SharedFrom,
+    ) -> Result<String> {
+        let changed = self.received.insert(project.to_owned(), from.clone()) != Some(from);
         if let Some(id) = self.group_of(project) {
             if changed {
                 let group = self.wire_group(&id, project);
