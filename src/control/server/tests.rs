@@ -1753,3 +1753,171 @@ fn a_client_stopped_or_trickling_inside_a_frame_loses_its_connection_and_thread(
         thread::sleep(Duration::from_millis(10));
     }
 }
+
+/// Set in the process [`an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts`]
+/// runs again as the worker, discovering terminals as a worker does.
+const LATE_TERMINAL_WORKER: &str = "VENDETTA_TEST_LATE_TERMINAL_WORKER";
+/// Set in its caller: the control socket to call.
+const LATE_TERMINAL_CALLER: &str = "VENDETTA_TEST_LATE_TERMINAL_CALLER";
+
+#[test]
+fn an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts() {
+    use std::io::{BufRead, Write};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::fs::DirBuilderExt;
+    const NAME: &str = "control::server::tests::an_owner_call_from_a_pane_no_one_shows_is_refused_once_its_terminal_starts";
+    let again = |env: (&str, &Path)| {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", NAME, "--test-threads=1", "--nocapture"])
+            .env(env.0, env.1);
+        command
+    };
+    if let Some(path) = std::env::var_os(LATE_TERMINAL_CALLER) {
+        // The caller: in a pane of the late terminal, it calls once told to.
+        let mut go = String::new();
+        std::io::stdin().read_line(&mut go).unwrap();
+        let client = Client::connect(Path::new(&path), "late-terminal-caller").unwrap();
+        let answer = client.call(
+            "trust_project",
+            json!({"project_id": "local:host:0000000000000000", "trusted": false}),
+        );
+        println!(
+            "ANSWER {}",
+            match answer {
+                Ok(value) => format!("granted {value}"),
+                Err(error) => format!("{error:#}"),
+            }
+        );
+        return;
+    }
+    if std::env::var_os(LATE_TERMINAL_WORKER).is_none() {
+        // A process of its own, where no other test serves the harnesses in
+        // process: there the worker discovers terminals as it does running.
+        let output = again((LATE_TERMINAL_WORKER, Path::new("1")))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let (stdout, stderr) = (
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{stderr}"
+        );
+        return;
+    }
+    assert!(!vendetta_base::harnesses::in_process());
+    let directory = vendetta_layers_testing::tempdir().unwrap();
+    let instance = vendetta_instance::Instance::new("late terminal");
+    for (variable, folder) in [
+        ("XDG_STATE_HOME", "state"),
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_RUNTIME_DIR", "run"),
+    ] {
+        let folder = directory.path().join(folder);
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(&folder)
+            .unwrap();
+        instance.set_var(variable, folder);
+    }
+    let _entered = instance.enter();
+    let (server_directory, server) = server();
+
+    // The caller, in a terminal of its own, waits to be told to call.
+    let (mut main, mut side) = (-1, -1);
+    // SAFETY: openpty writes the two descriptors it opens, which are owned here at once.
+    let opened = unsafe {
+        libc::openpty(
+            &mut main,
+            &mut side,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    assert_eq!(opened, 0, "{}", std::io::Error::last_os_error());
+    // SAFETY: both were just opened, and nothing else owns them.
+    let (_main, side) = unsafe { (OwnedFd::from_raw_fd(main), OwnedFd::from_raw_fd(side)) };
+    let side_fd = side.as_raw_fd();
+    let mut command = again((LATE_TERMINAL_CALLER, server.path()));
+    command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    // SAFETY: setsid and the ioctl only make the pty this session's terminal;
+    // nothing else runs before exec.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        command.pre_exec(move || {
+            if libc::setsid() < 0 || libc::ioctl(side_fd, libc::TIOCSCTTY, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut caller = command.spawn().unwrap();
+    drop(side);
+
+    // The worker's connections share one terminal inventory, which finds no
+    // terminal yet.
+    let early =
+        vendetta_agents::terminals::terminal::open(Some(server_directory.path().join("no-tmux")))
+            .unwrap();
+    assert!(early.panes().unwrap().is_empty());
+
+    // Now a terminal starts with the caller's pane in a window no client shows.
+    let socket = vendetta_terminal::rpc::shared_socket("fake").unwrap();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(socket.parent().unwrap())
+        .unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let pane = json!({
+        "server": "fake:1", "session": "$1", "session_name": "hidden", "managed_project": null,
+        "attached": false, "activity": 0, "window": "@2", "window_index": 2,
+        "window_name": "hidden", "window_active": false, "id": "%3", "index": 0,
+        "active": true, "pid": caller.id(), "command": "caller", "title": "", "cwd": "/",
+        "dead": false,
+    });
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let pane = pane.clone();
+            std::thread::spawn(move || {
+                let mut writer = stream.try_clone().unwrap();
+                for line in BufReader::new(stream).lines() {
+                    let Ok(line) = line else { return };
+                    let request: Value = serde_json::from_str(&line).unwrap();
+                    let answer = match request["method"].as_str() {
+                        Some("hello") => json!({"ok": {"kind": "fake", "persistent": false}}),
+                        Some("panes") => json!({"ok": [pane]}),
+                        Some("viewports") => json!({"ok": []}),
+                        _ => json!({"error": "not in this terminal"}),
+                    };
+                    let mut text = serde_json::to_vec(&answer).unwrap();
+                    text.push(b'\n');
+                    if writer.write_all(&text).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+
+    caller.stdin.take().unwrap().write_all(b"go\n").unwrap();
+    let output = caller.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let answer = stdout
+        .lines()
+        .find_map(|line| line.split_once("ANSWER ").map(|(_, answer)| answer))
+        .unwrap_or_else(|| panic!("{stdout}{}", String::from_utf8_lossy(&output.stderr)));
+    assert!(
+        answer.contains("owner_only") && answer.contains("a pane no client of yours shows"),
+        "{answer}"
+    );
+    drop(early);
+}
