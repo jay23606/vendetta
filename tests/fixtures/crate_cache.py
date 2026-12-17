@@ -11,30 +11,36 @@ crate builds in (CARGO_MANIFEST_DIR, CARGO_BIN_EXE_*) names the real checkout. T
 writes is turned back to the real paths for cargo. VENDETTA_FIXED_ROOT=0, or no bwrap, compiles in
 place.
 
-A type check (`--emit=dep-info,metadata`: cargo check, clippy) is a function of its arguments
-(the same in every checkout, at the fixed path), the compiler, the crates it links (by content),
-the files its dep-info names and the environment variables it read. Its `.rmeta`, `.d` and what it
-printed are kept in VENDETTA_CRATE_CACHE_DIR (~/.cache/vendetta/crate-cache) under that key, and a
-checkout that asks for the same check gets a reflink copy and the same messages, rustc never run.
-rustc's incremental folder is left as it was: a stale one only makes its next compile redo more.
-Which files and variables a crate reads is known after it compiled, so a first key (arguments,
-compiler, linked crates) names the input lists its compiles had, and each list gives a full key.
-Paths of the checkout in what is kept stand for any checkout's. Compiles with code (builds, tests)
-are not kept. VENDETTA_CRATE_CACHE=0 turns it off; VENDETTA_CRATE_CACHE_SIZE caps it (20G), the
-entries least recently used going first. Each compile adds a line to its log.jsonl."""
+A compile is a function of its arguments (the same in every checkout, at the fixed path), the
+compiler, the crates it links (by content: the `--extern`s, and for an executable or proc-macro
+every file in its `-L` folders, the crates it links in all), the files its dep-info names and the
+environment variables it read. Its outputs (`.rmeta`, `.rlib`, an executable, the `.d`) and what
+it printed are kept in VENDETTA_CRATE_CACHE_DIR (~/.cache/vendetta/crate-cache) under that key, and
+a checkout that asks for the same compile gets reflink copies and the same messages, rustc never
+run. rustc's incremental folder is left as it was: a stale one only makes its next compile redo
+more. Which files and variables a crate reads is known after it compiled, so a first key
+(arguments, compiler, linked crates) names the input lists its compiles had, and each list gives a
+full key. Paths of the checkout in what is kept stand for any checkout's; a variable's value
+naming the checkout does too in a type check (`--emit=dep-info,metadata`: cargo check, clippy),
+whose output never runs, and in nothing else. A compile whose first key another checkout is
+compiling waits for it (VENDETTA_CRATE_CACHE_WAIT seconds, 600) and copies its result. Contents
+are hashed once per file state (inode, size, times), kept in digests.sqlite.
+VENDETTA_CRATE_CACHE=0 turns it off; VENDETTA_CRATE_CACHE_SIZE caps it (40G), the entries least
+recently used going first. Each compile adds a line to its log.jsonl."""
 import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-VERSION = b'crate-cache 1\0'
+VERSION = b'crate-cache 2\0'
 ROOT = '\0ROOT\0'
 FIXED = '\0FIXED\0'
 FICLONE = 0x40049409
@@ -69,9 +75,34 @@ def out_dir(args):
     return None
 
 
-def digest(path):
-    with open(path, 'rb') as f:
-        return hashlib.file_digest(f, 'sha256').hexdigest()
+class Digests:
+    """Files' contents' sha256, kept by path and state (inode, size, modification and change times)."""
+
+    def __init__(self, store):
+        self.db = sqlite3.connect(store / 'digests.sqlite', timeout=30, isolation_level=None)
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('PRAGMA synchronous=OFF')
+        self.db.execute('CREATE TABLE IF NOT EXISTS d (path TEXT PRIMARY KEY, state TEXT, digest TEXT)')
+        self.new = []
+
+    def __call__(self, path):
+        st = os.stat(path)
+        state = f'{st.st_ino}:{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}'
+        row = self.db.execute('SELECT digest FROM d WHERE path = ? AND state = ?', (path, state)).fetchone()
+        if row:
+            return row[0]
+        with open(path, 'rb') as f:
+            value = hashlib.file_digest(f, 'sha256').hexdigest()
+        self.new.append((path, state, value))
+        return value
+
+    def save(self):
+        if self.new:
+            try:
+                self.db.executemany('INSERT OR REPLACE INTO d VALUES (?, ?, ?)', self.new)
+            except sqlite3.Error:
+                pass
+            self.new = []
 
 
 def compiler(store, tool):
@@ -91,10 +122,20 @@ def compiler(store, tool):
     return version
 
 
-def first_key(store, tool, args, real, fixed):
+def links(args):
+    """Whether the compile links an executable or a library rustc loads, every crate it uses in it."""
+    kinds = {args[i + 1] for i, a in enumerate(args[:-1]) if a == '--crate-type'}
+    kinds |= {a[13:] for a in args if a.startswith('--crate-type=')}
+    return 'link' in emits(args) and ('--test' in args or bool(kinds & {'bin', 'proc-macro', 'dylib', 'cdylib',
+                                                                       'staticlib'}))
+
+
+def first_key(store, digest, tool, args, real, fixed):
     """Arguments (argument files read), the compiler and linked crates' contents."""
     h = hashlib.sha256(VERSION)
     h.update(compiler(store, tool).encode())
+    if links(args):
+        h.update(compiler(store, option(args, 'linker') or 'cc').encode())
     words = []
     for arg in args:
         if arg.startswith('@') and os.path.isfile(arg[1:]):
@@ -110,6 +151,15 @@ def first_key(store, tool, args, real, fixed):
                 word = f'--extern {name}={digest(unmapped(path, real, fixed))}'
         extern = word == '--extern'
         h.update(word.encode() + b'\0')
+    if links(args):
+        for i, word in enumerate(words[:-1]):
+            if word == '-L':
+                folder = unmapped(words[i + 1].partition('=')[2] or words[i + 1], real, fixed)
+                if folder.startswith(real + '/') and os.path.isdir(folder):
+                    for name in sorted(os.listdir(folder)):
+                        path = os.path.join(folder, name)
+                        if os.path.isfile(path):
+                            h.update(f'{name}\0{digest(path)}\0'.encode())
     for name in ('RUSTC_BOOTSTRAP', 'RUSTC_WORKSPACE_WRAPPER'):
         h.update(f'{name}={os.environ.get(name)}\0'.encode())
     return h.hexdigest()
@@ -133,9 +183,9 @@ def dep_info(text):
     return targets, files, env
 
 
-def full_key(first, inputs, real):
-    """The first key with the contents of the input list's files and its variables' values now;
-    None when a file is gone."""
+def full_key(digest, first, inputs, real, check):
+    """The first key with the contents of the input list's files and its variables' values now
+    (the checkout's path in them any checkout's, in a check); None when a file is gone."""
     h = hashlib.sha256(first.encode())
     for name in inputs['files']:
         path = name if os.path.isabs(name) else os.path.join(real, name)
@@ -145,7 +195,9 @@ def full_key(first, inputs, real):
             return None
     for name in inputs['env']:
         value = os.environ.get(name)
-        h.update(f'{name}\0{None if value is None else value.replace(real, ROOT)}\0'.encode())
+        if value is not None and check:
+            value = value.replace(real, ROOT)
+        h.update(f'{name}\0{value}\0'.encode())
     return h.hexdigest()
 
 
@@ -157,6 +209,7 @@ def clone(src, dest):
             fcntl.ioctl(d.fileno(), FICLONE, s.fileno())
         except OSError:
             shutil.copyfileobj(s, d)
+    os.chmod(tmp, os.stat(src).st_mode & 0o7777)
     os.replace(tmp, dest)
 
 
@@ -172,14 +225,14 @@ def crate(args):
     return f"{option(args, 'crate-name')}{' (test)' if '--test' in args else ''}"
 
 
-def restore(store, first, real, fixed, outdir):
-    """Puts a kept check's outputs in outdir and prints its messages; whether one was there."""
+def restore(store, digest, first, real, fixed, outdir, check):
+    """Puts a kept compile's outputs in outdir and prints its messages; its meta, or None."""
     try:
         lists = json.loads((store / 'm' / first).read_text())
     except (OSError, ValueError):
-        return False
+        return None
     for inputs in lists:
-        key = full_key(first, inputs, real)
+        key = full_key(digest, first, inputs, real, check)
         entry = store / 'e' / key if key else None
         if not entry or not (entry / 'meta.json').exists():
             continue
@@ -201,7 +254,7 @@ def restore(store, first, real, fixed, outdir):
             errors='surrogateescape'))
         sys.stderr.buffer.flush()
         return meta
-    return False
+    return None
 
 
 def option(args, name):
@@ -217,8 +270,8 @@ def option(args, name):
     return None
 
 
-def keep(store, first, args, real, outdir, stderr, seconds):
-    """Keeps a check's outputs under its key and the input list under its first key."""
+def keep(store, digest, first, args, real, outdir, stderr, seconds, check):
+    """Keeps a compile's outputs under its key and the input list under its first key."""
     name = f"{option(args, 'crate-name')}{option(args, 'extra-filename') or ''}.d"
     targets, files, env = dep_info(Path(outdir, name).read_text())
     outputs = sorted({os.path.basename(t) for t in targets if os.path.dirname(t) == outdir})
@@ -227,7 +280,7 @@ def keep(store, first, args, real, outdir, stderr, seconds):
     rel = sorted({os.path.relpath(f, real) if f.startswith(real + '/') else f for f in files
                   if not (os.path.dirname(f) == outdir and os.path.basename(f) in outputs)})
     inputs = {'files': rel, 'env': sorted(env)}
-    key = full_key(first, inputs, real)
+    key = full_key(digest, first, inputs, real, check)
     if not key:
         return None
     entry = store / 'e' / key
@@ -273,7 +326,7 @@ def prune(store):
         except OSError:
             return
         mark.touch()
-        cap = size(os.environ.get('VENDETTA_CRATE_CACHE_SIZE', '20G'))
+        cap = size(os.environ.get('VENDETTA_CRATE_CACHE_SIZE', '40G'))
         entries = []
         for entry in (store / 'e').iterdir():
             try:
@@ -291,6 +344,28 @@ def prune(store):
         for tmp in (store / 'tmp').iterdir():
             if time.time() - tmp.stat().st_mtime > 3600:
                 shutil.rmtree(tmp, ignore_errors=True)
+        for lock in (store / 'locks').iterdir():
+            if time.time() - lock.stat().st_mtime > 86400:
+                lock.unlink(missing_ok=True)
+
+
+def wait(path):
+    """The compile's lock, taken once no other checkout's compile holds it (VENDETTA_CRATE_CACHE_WAIT
+    seconds at most: None past that), and the seconds it waited (None when nothing held it)."""
+    lock = open(path, 'w')
+    start = time.monotonic()
+    limit = float(os.environ.get('VENDETTA_CRATE_CACHE_WAIT', '600'))
+    held = None
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock, held and time.monotonic() - start
+        except BlockingIOError:
+            held = True
+            if time.monotonic() - start > limit:
+                lock.close()
+                return None, time.monotonic() - start
+            time.sleep(0.1)
 
 
 def size(text):
@@ -336,24 +411,32 @@ def main(argv):
     outdir = unmapped(outdir, real, fixed) if outdir else None
     command = ['bwrap', '--dev-bind', '/', '/', '--bind', real, fixed, '--chdir', fixed, '--die-with-parent',
                '--', argv[0], *args]
-    store = None
-    if os.environ.get('VENDETTA_CRATE_CACHE', '1') != '0' and outdir and emits(args) == {'dep-info', 'metadata'}:
+    store = lock = None
+    check = emits(args) == {'dep-info', 'metadata'}
+    waited = None
+    if os.environ.get('VENDETTA_CRATE_CACHE', '1') != '0' and outdir and 'dep-info' in emits(args):
         store = Path(os.environ.get('VENDETTA_CRATE_CACHE_DIR') or os.path.join(
             os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'vendetta/crate-cache'))
         try:
-            for sub in ('c', 'e', 'm', 'tmp'):
+            for sub in ('c', 'e', 'm', 'tmp', 'locks'):
                 (store / sub).mkdir(parents=True, exist_ok=True)
             start = time.monotonic()
-            first = first_key(store, argv[0], args, real, fixed)
-            meta = restore(store, first, real, fixed, outdir)
-        except (OSError, ValueError, subprocess.SubprocessError):
+            digest = Digests(store)
+            first = first_key(store, digest, argv[0], args, real, fixed)
+            meta = restore(store, digest, first, real, fixed, outdir, check)
+            if not meta:
+                lock, waited = wait(store / 'locks' / first)
+                if waited is not None:
+                    meta = restore(store, digest, first, real, fixed, outdir, check)
+            digest.save()
+        except (OSError, ValueError, subprocess.SubprocessError, sqlite3.Error):
             store = None
         else:
             if meta:
                 for name in moved:
                     os.unlink(name)
                 log(store, crate=crate(args), hit=True, seconds=round(time.monotonic() - start, 3),
-                    saved=meta['seconds'], cwd=real)
+                    waited=round(waited or 0, 3), saved=meta['seconds'], check=check, cwd=real)
                 return 0
     start = time.monotonic()
     if store is None:
@@ -376,10 +459,18 @@ def main(argv):
     if store is not None and code == 0:
         try:
             text = captured.replace(fixed, FIXED).replace(real, ROOT)
-            key = keep(store, first, args, real, outdir, text, seconds)
-            log(store, crate=crate(args), hit=False, seconds=round(seconds, 3), kept=bool(key), cwd=real)
+            key = keep(store, digest, first, args, real, outdir, text, seconds, check)
+            digest.save()
+            log(store, crate=crate(args), hit=False, seconds=round(seconds, 3), waited=round(waited or 0, 3),
+                kept=bool(key), check=check, cwd=real)
+        except (OSError, ValueError, UnicodeError, sqlite3.Error):
+            pass
+    if lock:
+        lock.close()
+    if store is not None and code == 0:
+        try:
             prune(store)
-        except (OSError, ValueError, UnicodeError):
+        except OSError:
             pass
     return code
 
