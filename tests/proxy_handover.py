@@ -823,6 +823,8 @@ agy = "/bin/false"
                 'delayed successor never took over',
                 15,
             )[0]
+            # Until it hands over, the old proxy accepts, and serves what it took while it drains.
+            waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'the old proxy never handed over', 15)
             assert sock_path.stat().st_ino == orig_ino, 'socket inode changed across late handover'
             assert count_tokens(sock_path) == 200
             print('PASS grace expiry: old proxy keeps serving until late successor takes over same socket')
