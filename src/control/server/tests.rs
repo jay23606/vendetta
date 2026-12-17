@@ -1,5 +1,6 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use vendetta_base::conduit;
 use vendetta_plugins::Manifest;
 use vendetta_protocol::Client;
 

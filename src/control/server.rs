@@ -32,7 +32,7 @@ use vendetta_protocol::{
     Caller, CallerKind, Dictation, Event, Frame, Hello, PROTOCOL, Subscribe, Topic, Welcome,
 };
 
-use vendetta_base::conduit::{self, Conduit, Outgoing, QUEUE, respond, respond_raw};
+use vendetta_base::conduit::{Conduit, Outgoing, QUEUE, respond, respond_raw};
 use vendetta_base::park::{self, Frames};
 
 /// How many notifications the HUD can show.

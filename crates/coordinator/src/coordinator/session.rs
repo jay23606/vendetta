@@ -30,6 +30,15 @@ use vendetta_protocol::Event;
 /// past them the link is due at once, behind the jobs already waiting.
 const PASSES: usize = 64;
 
+/// The next tick: every link's on one clock, so a round of ticks wakes
+/// one pool thread for them all ([`park::Park`] serves those due together).
+fn next_tick() -> Instant {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let epoch = *EPOCH.get_or_init(Instant::now);
+    let ticks = epoch.elapsed().as_nanos() / TICK.as_nanos() + 1;
+    epoch + TICK * u32::try_from(ticks).unwrap_or(u32::MAX)
+}
+
 /// The inner poller's keys.
 const SOCKET: usize = 0;
 const WAKE: usize = 1;
@@ -260,9 +269,12 @@ impl Connection for Session {
             );
             match pass {
                 Ok(Pass::Busy) => self.busy = true,
+                // What the pass queued (a pong, what its tick told) goes
+                // out at once, as the loop on a thread of its own sends it.
+                Ok(Pass::Wait { write: false }) if link.has_queued() => self.busy = false,
                 Ok(Pass::Wait { write }) => {
                     self.busy = false;
-                    self.next = Instant::now() + TICK;
+                    self.next = next_tick();
                     if write != self.writing {
                         let interest = if write {
                             Interest::all(SOCKET)

@@ -172,6 +172,11 @@ impl Link {
         std::os::fd::AsFd::as_fd(&self.wake.0)
     }
 
+    /// Lines are queued for the peer.
+    pub fn has_queued(&self) -> bool {
+        self.queued.load(Ordering::Acquire) > 0
+    }
+
     pub fn closed(&self) -> bool {
         self.closed.load(Ordering::Acquire) || self.suspending.load(Ordering::Acquire)
     }

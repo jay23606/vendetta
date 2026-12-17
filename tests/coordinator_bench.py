@@ -58,6 +58,20 @@ def threads(pid):
     return names
 
 
+def per_thread(pid):
+    """CPU time (ns) and voluntary switches by thread name."""
+    names = collections.defaultdict(lambda: [0, 0])
+    for task in Path(f'/proc/{pid}/task').iterdir():
+        with contextlib.suppress(OSError):
+            name = (task / 'comm').read_text().strip()
+            ran = int((task / 'schedstat').read_text().split()[0])
+            switches = next(line for line in (task / 'status').read_text().splitlines()
+                            if line.startswith('voluntary_ctxt_switches'))
+            names[name][0] += ran
+            names[name][1] += int(switches.split()[1])
+    return names
+
+
 def memory(pid):
     """RssAnon and PSS, in MB."""
     status = dict(line.split(':', 1) for line in Path(f'/proc/{pid}/status').read_text().splitlines())
@@ -160,9 +174,16 @@ def main():
         print(f'coordinator CPU under the calls {busy:.2f} s')
         for client in burst_clients:
             client.close()
-        cpu, started = cpu_seconds(pid), time.monotonic()
+        cpu, started, before = cpu_seconds(pid), time.monotonic(), per_thread(pid)
         time.sleep(args.idle)  # sleep-ok: the idle window whose CPU is measured.
-        idle = (cpu_seconds(pid) - cpu) / (time.monotonic() - started)
+        seconds = time.monotonic() - started
+        idle = (cpu_seconds(pid) - cpu) / seconds
+        after = per_thread(pid)
+        wakes = {name: ((after[name][0] - before[name][0]) / 1e6, (after[name][1] - before[name][1]) / seconds)
+                 for name in after}
+        print('coordinator idle, by thread: ' + ', '.join(
+            f'{name} {cpu:.1f} ms {rate:.1f} wakes/s'
+            for name, (cpu, rate) in sorted(wakes.items(), key=lambda item: -item[1][1]) if rate >= .1 or cpu >= .1))
         anon, pss = memory(pid)
         print(f'coordinator idle CPU {100 * idle:.2f}% of a core  RssAnon {anon:.1f} MB  PSS {pss:.1f} MB')
         names = threads(pid)

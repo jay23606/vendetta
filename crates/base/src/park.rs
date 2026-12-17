@@ -80,6 +80,10 @@ struct PoolState {
     /// Threads whose job is all but done ([`Pool::finishing`]): each takes
     /// the next job queued rather than a new thread.
     finishing: usize,
+    /// Sleepers woken for a queued job that have not yet taken it: free,
+    /// as [`Pool::grow`] counts, so a job they take starts no thread nor
+    /// wakes the poller for one.
+    woken: usize,
     threads: Vec<JoinHandle<()>>,
     /// When [`Pool::grow`] last started a thread.
     grown: Option<Instant>,
@@ -133,7 +137,7 @@ impl Pool {
     pub fn run(self: &Arc<Self>, job: Job) {
         let mut state = self.state.lock().unwrap();
         self.queue(&mut state, job);
-        let waits = state.jobs.len() > state.sleepers.len() + state.finishing;
+        let waits = state.jobs.len() > state.sleepers.len() + state.finishing + state.woken;
         drop(state);
         if waits && let Some(wake) = self.waker.get() {
             wake();
@@ -149,6 +153,7 @@ impl Pool {
                 state.sleepers.pop_back()
             };
             if let Some(sleeper) = sleeper {
+                state.woken += 1;
                 sleeper.unpark();
             }
             return;
@@ -192,7 +197,7 @@ impl Pool {
     pub fn grow(self: &Arc<Self>) -> Option<Instant> {
         let mut state = self.state.lock().unwrap();
         let now = Instant::now();
-        let free = state.sleepers.len() + state.finishing;
+        let free = state.sleepers.len() + state.finishing + state.woken;
         let waiting = state.jobs.get(free).map(|(_, queued)| *queued)?;
         if self.most != usize::MAX {
             state.threads.retain(|thread| !thread.is_finished());
@@ -243,6 +248,9 @@ impl Pool {
                 state = self.state.lock().unwrap();
                 // Still listed: not woken (a timeout, or a spurious wake).
                 let Some(at) = state.sleepers.iter().position(|t| t.id() == me.id()) else {
+                    if !state.pinned.contains_key(&me.id()) {
+                        state.woken = state.woken.saturating_sub(1);
+                    }
                     break false;
                 };
                 if state.stop || Instant::now() >= until {
@@ -425,11 +433,28 @@ impl<C: Connection> Park<C> {
                 .filter(|(_, slot)| slot.connection.due().is_some_and(|due| now >= due))
                 .map(|(key, _)| *key)
                 .collect();
-            for key in due {
-                if let Some(slot) = parked.waiting.remove(&key) {
+            // Due together, served one after another on one thread: a
+            // clock's turns are quick, and wake one thread, not one each.
+            let due: Vec<(u64, Slot<C>)> = due
+                .into_iter()
+                .filter_map(|key| {
+                    let slot = parked.waiting.remove(&key)?;
                     parked.out.insert(key);
-                    self.dispatch(key, slot, true);
-                }
+                    Some((key, slot))
+                })
+                .collect();
+            if !due.is_empty() {
+                let park = self.clone();
+                let on = due[0].1.thread;
+                self.pool.run_on(
+                    Box::new(move || {
+                        let last = due.len() - 1;
+                        for (index, (key, slot)) in due.into_iter().enumerate() {
+                            park.turn(key, slot, true, index == last);
+                        }
+                    }),
+                    on,
+                );
             }
             let idle: Vec<u64> = parked
                 .waiting
@@ -458,32 +483,34 @@ impl<C: Connection> Park<C> {
 
     /// Hands `slot` to a thread: to answer it when `readable`, else to let
     /// go of what it kept while idle.
-    fn dispatch(self: &Arc<Self>, key: u64, mut slot: Slot<C>, readable: bool) {
+    fn dispatch(self: &Arc<Self>, key: u64, slot: Slot<C>, readable: bool) {
         let park = self.clone();
         let on = slot.thread;
-        self.pool.run_on(
-            Box::new(move || {
-                slot.thread = Some(thread::current().id());
-                let open = if readable {
-                    slot.released = false;
-                    slot.connection.serve()
-                } else {
-                    slot.connection.idle();
-                    slot.released = true;
-                    true
-                };
-                if readable {
-                    slot.since = Instant::now();
-                }
-                // Parked again, what is left takes no time; an end (the
-                // session's cleanup) may, so it counts as busy.
-                if open {
-                    park.pool.finishing();
-                }
-                park.back(key, slot, open);
-            }),
-            on,
-        );
+        self.pool
+            .run_on(Box::new(move || park.turn(key, slot, readable, true)), on);
+    }
+
+    /// On a pool thread: answers `slot` when `readable`, else lets go of
+    /// what it kept while idle; `last` of its job's.
+    fn turn(&self, key: u64, mut slot: Slot<C>, readable: bool, last: bool) {
+        slot.thread = Some(thread::current().id());
+        let open = if readable {
+            slot.released = false;
+            slot.connection.serve()
+        } else {
+            slot.connection.idle();
+            slot.released = true;
+            true
+        };
+        if readable {
+            slot.since = Instant::now();
+        }
+        // Parked again, what is left takes no time; an end (the
+        // session's cleanup) may, so it counts as busy.
+        if open && last {
+            self.pool.finishing();
+        }
+        self.back(key, slot, open);
     }
 
     /// A connection answered: parked again, or ended.
