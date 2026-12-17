@@ -168,12 +168,13 @@ per request cost a 4 MiB request about 1 ms. Oneshot arming, copying off the pip
 waking the reader at half a window were each measured slower and dropped. Interleaved, main →
 after:
 
-- `tests/coordinator_proxies.py`, three pairs: peak threads under 24 connections of 4 MiB at once,
-  worker 151–152 → 104–105, coordinator 99 → 52; their throughput 562–623 → 580–637 MiB/s.
-  1 KiB and 64 KiB requests one at a time p50 25.08–25.10 ms both, a streamed answer's first
-  byte p50 19.6–24.9 → 19.4–19.7 ms: the proxy listener's 25 ms accept poll sets these (#560).
-  One 4 MiB request 33–40 → 39–40 ms; 20 of them one at a time p50 24.1–25.1 → 30.1–42.1 ms, p99
-  34–43 → 48–50 ms, a gap the in-process benches below don't show.
+- `tests/coordinator_proxies.py`, three interleaved triples: main → main with blocking proxy
+  listeners → after. Requests of 1 KiB and 64 KiB one at a time, p50 25.1 → 12.1–13.0 →
+  12.9–13.0 ms, p99 25.5–27.1 → 14.1–14.3 → 14.1–14.2 ms; a streamed answer's first byte p50
+  24.9 → 12.0–12.8 → 12.8–12.9 ms; 20 requests of 4 MiB one at a time p50 25.0–27.9 → 18.1–19.9
+  → 18.0–19.9 ms; one 32 MiB request 366–448 → 448–549 → 552–587 MiB/s. 24 requests of 4 MiB at
+  once 558–596 → 439–587 → 629–641 MiB/s, with peak threads worker 151–152 → 153 → 106,
+  coordinator 99 → 99 → 52.
 - `crates/base/src/link/mod.rs` `pipe_requests_bench` (release, two links in one process, the
   coordinator's join): request p50/p99 1 KiB 136–163/239–269 → 89–98/122–154 µs, 64 KiB
   199–232/281–324 → 143–165/198–237 µs, 4 MiB 4.7–4.9/6.2–8.1 → 3.8–4.6/4.8–5.9 ms.
@@ -182,6 +183,11 @@ after:
   ~210 → ~125 MB anon; one pipe 771–819 → 831–997 MiB/s; 4 MiB requests p50 5.1 → 3.8–4.9 ms;
   64-byte round trip unchanged. All pipes' encoding runs on one thread per end, so the 128-pipe
   aggregate is that thread's.
+
+A proxy listener (`crates/git-proxy/src/listen.rs`: every Claude and git socket a target
+connects to) looked for a connection every 25 ms, which every request waited on, so request
+latency came in 25 ms steps. It now blocks on its socket's poller, edge-triggered, and stop and
+handover wake it.
 
 Pool threads serve any connection, so a connection's memory spread over every arena and, at eight
 arenas, the threads waited on each other's malloc lock: `--probe 6` made 1.7–5.4 M futex calls a
