@@ -57,6 +57,25 @@ public enum Spans {
     public static func elapsed(_ seconds: TimeInterval) -> String {
         fill(shapes.elapsed, seconds > 0 ? Int64(seconds * 1000) : 0)
     }
+
+    /// Background work keeping an ended turn running: "Background · 2 jobs · 12m",
+    /// the time since the turn ended. Its head is asked once for each count of jobs.
+    public static func background(_ work: WireTopicBackground, now: Date = Date()) -> String {
+        let head = backgroundHead(work.jobs)
+        return work.since_ms > 0 ? head + " · " + fill(shapes.background, ms(now) - work.since_ms) : head
+    }
+
+    nonisolated(unsafe) private static var heads: [UInt32: String] = [:]
+    private static let headsLock = NSLock()
+
+    private static func backgroundHead(_ jobs: UInt32) -> String {
+        headsLock.withLock {
+            if let head = heads[jobs] { return head }
+            let head = wordsBackgroundHead(jobs: jobs)
+            heads[jobs] = head
+            return head
+        }
+    }
 }
 
 extension Blob {
