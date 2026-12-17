@@ -709,10 +709,10 @@ impl VoiceMode {
         self.listening += 1;
         self.out.push(VoiceModeAction::CancelMic);
         if on {
-            if self.phase == VoiceModePhase::Speaking {
-                if let Some(reading) = self.reading.clone() {
-                    self.queue.push_front(reading);
-                }
+            if self.phase == VoiceModePhase::Speaking
+                && let Some(reading) = self.reading.clone()
+            {
+                self.queue.push_front(reading);
             }
             self.reading = None;
             self.reading_text = None;

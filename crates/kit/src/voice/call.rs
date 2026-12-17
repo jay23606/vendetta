@@ -334,13 +334,13 @@ impl VoiceCallSession {
         {
             value.as_object_mut().map(|o| o.remove("reason"));
         }
-        if let Ok(event) = serde_json::from_value::<VoiceCall>(value) {
-            if self.ending.is_none() {
-                if self.session.is_none() {
-                    self.early.push(Early::Voice(event));
-                } else {
-                    self.voice_in(event);
-                }
+        if let Ok(event) = serde_json::from_value::<VoiceCall>(value)
+            && self.ending.is_none()
+        {
+            if self.session.is_none() {
+                self.early.push(Early::Voice(event));
+            } else {
+                self.voice_in(event);
             }
         }
         self.done()
