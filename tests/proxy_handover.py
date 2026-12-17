@@ -14,10 +14,10 @@
 import base64
 import contextlib
 import hashlib
-import http.client
 import http.server
 import json
 import os
+import select
 from pathlib import Path
 import signal
 import socket
@@ -208,6 +208,19 @@ def count_tokens(sock_path: Path) -> int:
     )
     assert body, code
     return code
+
+
+def accepting(pid: int) -> bool:
+    """Whether proxy `pid` has a socket's accept thread (`proxy TARGET SOCKET`)."""
+    try:
+        tasks = list(Path(f'/proc/{pid}/task').iterdir())
+    except FileNotFoundError:
+        return False
+    names = []
+    for task in tasks:
+        with contextlib.suppress(OSError):
+            names.append((task / 'comm').read_text().strip())
+    return any(name.startswith('proxy ') and name != 'proxy conn' for name in names)
 
 
 def proxy_pids_of(parent_pid: int) -> list[int]:
@@ -815,36 +828,36 @@ agy = "/bin/false"
             # Request enters backlog during grace and completes as soon as old proxy resumes accepting.
             assert count_tokens(sock_path) == 200
             assert sock_path.stat().st_ino == orig_ino
-            # Now release delayed successor and verify late handover still completes cleanly,
-            # with requests arriving throughout: until it hands over, the old proxy accepts,
-            # and each one it took gets its answer while it drains, never a closed connection.
-            answers, loading = [], threading.Event()
-
-            def load():
-                while not loading.is_set():
-                    try:
-                        answers.append(count_tokens(sock_path))
-                    except (OSError, http.client.HTTPException, AssertionError) as error:
-                        answers.append(repr(error))
-            clients = [threading.Thread(target=load) for _ in range(4)]
-            for client in clients:
-                client.start()
+            # A connection the old proxy takes before it hands over, whose first request
+            # comes only once it drains: it is answered, not closed.
+            taken = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            taken.settimeout(30)
+            taken.connect(str(sock_path))
+            # Queued after it: once this is answered, the old proxy has taken it.
+            assert count_tokens(sock_path) == 200
+            # Now release delayed successor and verify late handover still completes cleanly.
             delay_flag.unlink()
             held_conn.sendall(b'x')
             held_conn.close()
-            try:
-                new_pid = waiting.wait(
-                    lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
-                    'delayed successor never took over',
-                    15,
-                )[0]
-                waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'the old proxy never handed over', 15)
-            finally:
-                loading.set()
-                for client in clients:
-                    client.join()
-            failed = [answer for answer in answers if answer != 200]
-            assert answers and not failed, (len(answers), failed[:5])
+            new_pid = waiting.wait(
+                lambda: [p for p in proxy_pids_of(worker_proc.pid) if p != old_pid],
+                'delayed successor never took over',
+                15,
+            )[0]
+            waiting.wait(lambda: not accepting(old_pid), 'the old proxy never stopped accepting', 15)
+            # Longer than a head read's wait (`HEAD_READ`), in which a draining proxy
+            # that ends untouched connections would end this one.
+            closed, _, _ = select.select([taken], [], [], 1.0)
+            assert not closed, 'the draining proxy ended a connection it had taken, unanswered'
+            taken.sendall(b'POST /v1/messages/count_tokens?beta=true HTTP/1.1\r\nHost: localhost\r\n'
+                          b'authorization: Bearer ssh-placeholder\r\ncontent-type: application/json\r\n'
+                          b'content-length: 2\r\n\r\n{}')
+            answer = b''
+            while chunk := taken.recv(65536):
+                answer += chunk
+            taken.close()
+            assert answer.startswith(b'HTTP/1.1 200'), answer[:200]
+            waiting.wait(lambda: not Path(f'/proc/{old_pid}').exists(), 'the old proxy never ended', 15)
             assert sock_path.stat().st_ino == orig_ino, 'socket inode changed across late handover'
             assert count_tokens(sock_path) == 200
             print('PASS grace expiry: old proxy keeps serving until late successor takes over same socket')
