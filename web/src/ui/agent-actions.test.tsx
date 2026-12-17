@@ -108,16 +108,8 @@ test("an agent on an older build says so and restarts; a busy one restarts after
   const first = (await screen.findAllByRole("menuitem"))[0];
   expect(first).toHaveAccessibleName("Restart · Update Available");
   expect(first.querySelector(".menu__badge")).toHaveTextContent("1");
-<<<<<<< HEAD
-  await pick(user, "Restart · update available");
-  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
-||||||| parent of bfd2552 (kit: code colors, excerpts, references, asked questions, the bar menu and swipes decided once)
-  await pick(user, "Restart · update available");
-  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted$/));
-=======
   await pick(user, "Restart · Update Available");
-  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted$/));
->>>>>>> bfd2552 (kit: code colors, excerpts, references, asked questions, the bar menu and swipes decided once)
+  await waitFor(() => expect(document.querySelector(".toast")).toHaveTextContent(/^Restarted \S/));
   await waitFor(() => expect(moreButton()).toBeNull());
   expect(head().querySelector(".more-badge")).toBeNull();
   expect(restarts.filter((f) => f.action === "restart").map((f) => f.args)).toEqual([{ topic: "t9" }]);
