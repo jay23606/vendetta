@@ -26,6 +26,10 @@
     "count.idle_agent_status.stat": {
       "value": 26.0
     },
+    "count.idle_agent_status.tmux": {
+      "value": 1.0,
+      "floor": 0.5
+    },
     "count.idle_per_minute.all": {
       "value": 132182.0
     },
@@ -47,6 +51,10 @@
     },
     "count.idle_per_minute.stat": {
       "value": 81495.0
+    },
+    "count.idle_per_minute.tmux": {
+      "value": 84.0,
+      "floor": 30
     },
     "count.list_agents.all": {
       "value": 931.0
@@ -140,6 +148,10 @@
     "count.read_agent_messages.stat": {
       "value": 3.0
     },
+    "count.read_agent_messages.tmux": {
+      "value": 0.0,
+      "floor": 0.5
+    },
     "count.read_agent_progress.all": {
       "value": 17.0
     },
@@ -161,6 +173,10 @@
     },
     "count.read_agent_progress.stat": {
       "value": 11.0
+    },
+    "count.read_agent_progress.tmux": {
+      "value": 0.0,
+      "floor": 0.5
     },
     "cpu.idle.control_events": {
       "value": 1.0

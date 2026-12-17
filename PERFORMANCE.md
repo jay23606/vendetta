@@ -211,6 +211,10 @@ text.
   connects and 7.6 → 4.6 ms; the harness plugin 1.45 → 0.93% of a core with agents running.
 - A control peer's start time is read once as it connects; every privileged check read
   `/proc/PID/stat` again to look the peer up among supervised plugins.
+- An idle check ran two tmux clients, one for the pane's input revision and one for its
+  viewers; one terminal call (`input_activity`) now asks both in one tmux command queue: 2 → 1
+  per `idle_agent_status`, 3.1 → 1.8 ms, the terminal plugin 3.2 → 2.0% of a core idle under
+  `--readers 30`. `server_bench --counts` counts tmux clients per idle minute and per read.
 
 ## Measuring
 

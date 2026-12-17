@@ -30,7 +30,8 @@ agent discovery cadence (VENDETTA_TEST_AGENT_SCAN_MS) to compare cadences. --str
 THREAD counts the syscalls of the worker's threads so named over the idle window
 (with sudo -n); strace slows what it traces, so that run's CPU is not comparable.
 --counts counts, with sudo -n strace, the worker's opens of /proc/PID/stat, stats (of
-history files apart), directory reads, connects and all counted calls: per idle minute, and
+history files apart), directory reads, connects, all counted calls, and the tmux clients the
+terminal plugin runs: per idle minute, and
 for the median request of list_agents, list_history, read_agent_messages, read_agent_progress,
 idle_agent_status, and the caller plugin's overview, deletions_list and list_projects, on the
 thread that serves it. They vary far less between machines
@@ -528,6 +529,29 @@ def traced(worker, action, method, thread=None):
     return requests
 
 
+def terminal_execs(worker, pane=None):
+    """Starts counting the programs the tmux terminal plugin runs (each a tmux
+    client), or only those reading `pane`; the returned stop gives how many ran."""
+    _, names = tree_cpu(worker.pid)
+    plugin = next(pid for pid, name in names.items() if name == 'vendetta-termin')
+    out = Path(tempfile.mkdtemp(prefix='vt-x-')) / 'trace'
+    tracer = subprocess.Popen(['sudo', '-n', 'strace', '-qq', '-f', '-e', 'trace=execve',
+                               '-o', str(out), '-p', str(plugin)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    wait_for(lambda: out.exists() or tracer.poll() is not None, 'strace attached', timeout=30)
+    assert tracer.poll() is None, tracer.communicate()[1]
+
+    def stop():
+        subprocess.run(['sudo', '-n', 'kill', '-INT', str(tracer.pid)], capture_output=True)
+        tracer.communicate(timeout=60)
+        # One per program run: a PATH search tries, and fails, many before it.
+        # A pane's viewers are read from the list of every client, which names no pane.
+        named = (f'"{pane}"', '"list-clients"') if pane else ('',)
+        return sum(' execve(' in line and line.endswith(' = 0') and any(name in line for name in named)
+                   for line in out.read_text(errors='replace').splitlines())
+    return stop
+
+
 def idle_counts(worker, seconds=20):
     """The worker's counted syscalls, every thread, over `seconds` idle."""
     out = Path(tempfile.mkdtemp(prefix='vt-c-')) / 'trace'
@@ -537,12 +561,13 @@ def idle_counts(worker, seconds=20):
     wait_for(lambda: out.exists() or tracer.poll() is not None, 'strace attached', timeout=30)
     assert tracer.poll() is None, tracer.communicate()[1]
     time.sleep(1.5)  # sleep-ok: strace attaches to every thread before the counted window
+    execs = terminal_execs(worker)
     started = time.time()
     time.sleep(seconds)  # sleep-ok: the idle window measured
     ended = time.time()
+    counts = collections.Counter(tmux=execs())
     subprocess.run(['sudo', '-n', 'kill', '-INT', str(tracer.pid)], capture_output=True)
     tracer.communicate(timeout=60)
-    counts = collections.Counter()
     for line in out.read_text(errors='replace').splitlines():
         match = re.match(r'\d+\s+([\d.]+) (\w+)\((?:AT_FDCWD, |-?\d+, )?(?:"([^"]*)")?', line)
         if not match or not started <= float(match.group(1)) <= ended:
@@ -582,11 +607,13 @@ def count_calls(env, control, root, worker, extra):
     """--counts: what the worker reads while idle, per minute, and per call of
     its hot reads above that, printed as `counts ...: kind=value` lines."""
     idle, seconds = idle_counts(worker)
-    print('counts idle per minute: ' + '  '.join(f'{kind}={60 * idle.get(kind, 0) / seconds:.0f}' for kind in KINDS))
+    print('counts idle per minute: ' + '  '.join(f'{kind}={60 * idle.get(kind, 0) / seconds:.0f}'
+                                                 for kind in KINDS + ('tmux',)))
     # Control calls on a connection of their own, traced on the thread that serves it alone;
     # its handles are its own.
     counted, thread = serving_thread(worker, lambda: owned_worker.Control(env, 'counts'))
-    first = counted.call('list_agents')['agents'][0]['id']
+    listed = counted.call('list_agents')['agents'][0]
+    first = listed['id']
     calls = [('list_agents', None), ('list_history', None), ('read_agent_messages', {'id': first}),
              ('read_agent_progress', {'id': first}), ('idle_agent_status', {'id': first})]
     n = 10
@@ -596,12 +623,18 @@ def count_calls(env, control, root, worker, extra):
         if method in dict(supervised):
             # The caller plugin's connection: whichever thread received each request.
             requests = traced(worker, lambda: plugin_timed(root, method, params, n=n), method)
+            tmux = None
         else:
+            # The tmux clients that name the agent's pane: the scheduler's idle checks of
+            # other agents run tmux too.
+            execs = terminal_execs(worker, listed['pane']) if params else None
             requests = traced(worker, lambda: [counted.call(method, params) for _ in range(n)], method, thread)
+            tmux = execs() / n if execs else None
         # The median request: a listing kept for a moment makes most calls cheap and some
         # dear, and a lost reuse moves the median.
         print(f'counts per call {method}: ' + '  '.join(
-            f'{kind}={statistics.median(r.get(kind, 0) for r in requests):.0f}' for kind in KINDS))
+            f'{kind}={statistics.median(r.get(kind, 0) for r in requests):.0f}' for kind in KINDS)
+            + ('' if tmux is None else f'  tmux={tmux:.1f}'))
 
 
 KINDS = ('all', 'proc_stat', 'proc_other', 'stat', 'history_stat', 'getdents', 'connect')
