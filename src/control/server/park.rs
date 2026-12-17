@@ -30,6 +30,28 @@ type Job = Box<dyn FnOnce() + Send>;
 thread_local! {
     /// This pool thread's job said it is finishing.
     static FINISHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The pool this thread runs jobs for, for [`lingering`].
+    static POOL: std::cell::RefCell<Option<Arc<Pool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `wait`, a job's wait for more of its own work, as time the pool
+/// does not count against its burst: a job queued meanwhile gets a thread
+/// at once rather than waiting to grow.
+pub(super) fn lingering<T>(wait: impl FnOnce() -> T) -> T {
+    let pool = POOL.with_borrow(Clone::clone);
+    let Some(pool) = pool else {
+        return wait();
+    };
+    {
+        let mut state = pool.state.lock().unwrap();
+        state.lingering += 1;
+        if state.jobs.len() > state.idle + state.finishing {
+            pool.spawn(&mut state);
+        }
+    }
+    let result = wait();
+    pool.state.lock().unwrap().lingering -= 1;
+    result
 }
 
 /// Threads that run jobs, as many as are busy plus a few kept warm.
@@ -59,6 +81,8 @@ struct PoolState {
     /// the next job queued rather than a new thread.
     finishing: usize,
     threads: Vec<JoinHandle<()>>,
+    /// Threads in [`lingering`]: they do not count against `quick`.
+    lingering: usize,
     /// A thread could not be started: none is tried again until then.
     no_threads_until: Option<Instant>,
     stop: bool,
@@ -96,7 +120,7 @@ impl Pool {
             return;
         }
         state.threads.retain(|thread| !thread.is_finished());
-        if state.threads.len() < self.quick {
+        if state.threads.len() < self.quick + state.lingering {
             self.spawn(&mut state);
         }
     }
@@ -111,8 +135,10 @@ impl Pool {
         let pool = self.clone();
         match vendetta_instance::Builder::new()
             .name(self.name.into())
-            .spawn(move || pool.work())
-        {
+            .spawn(move || {
+                POOL.set(Some(pool.clone()));
+                pool.work();
+            }) {
             Ok(thread) => {
                 state.threads.push(thread);
                 true
@@ -134,11 +160,12 @@ impl Pool {
         let mut state = self.state.lock().unwrap();
         let now = Instant::now();
         let free = state.idle + state.finishing;
+        // Lingering threads hold a job up no longer than it takes to start one.
         let stuck = state
             .jobs
             .iter()
             .skip(free)
-            .filter(|(_, queued)| now >= *queued + self.grow_after)
+            .filter(|(_, queued)| state.lingering > 0 || now >= *queued + self.grow_after)
             .count();
         let mut started = 0;
         while started < stuck && self.spawn(&mut state) {
@@ -633,6 +660,60 @@ mod tests {
         }
         park.close();
         poller.join().unwrap();
+        pool.end(|_| false);
+    }
+
+    #[test]
+    fn a_job_queued_behind_a_lingering_thread_starts_at_once() {
+        // One thread at once, and growth that never comes: only lingering frees one.
+        let pool = Pool::new(
+            "linger test",
+            Duration::from_secs(10),
+            0,
+            1,
+            Duration::from_secs(60),
+        );
+        let (lingered, started) = (
+            Arc::new(std::sync::Barrier::new(2)),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        {
+            let (lingered, release) = (lingered.clone(), release.clone());
+            pool.run(Box::new(move || {
+                lingering(|| {
+                    lingered.wait();
+                    let (lock, cv) = &*release;
+                    let _unused = cv.wait_while(lock.lock().unwrap(), |go| !*go).unwrap();
+                });
+            }));
+        }
+        lingered.wait();
+        let queued = Instant::now();
+        let done = Arc::new((Mutex::new(false), Condvar::new()));
+        {
+            let (started, done) = (started.clone(), done.clone());
+            pool.run(Box::new(move || {
+                started.fetch_add(1, Ordering::SeqCst);
+                *done.0.lock().unwrap() = true;
+                done.1.notify_all();
+            }));
+        }
+        let (lock, cv) = &*done;
+        let (_ran, waited) = cv
+            .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(5), |ran| !*ran)
+            .unwrap();
+        assert!(
+            !waited.timed_out(),
+            "the second job waited for the lingering one"
+        );
+        assert!(
+            queued.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            queued.elapsed()
+        );
+        *release.0.lock().unwrap() = true;
+        release.1.notify_all();
         pool.end(|_| false);
     }
 }
