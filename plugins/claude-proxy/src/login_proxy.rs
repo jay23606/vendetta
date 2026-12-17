@@ -367,7 +367,8 @@ mod tests {
     }
 
     /// A connection accepted as the proxy began to drain has its request
-    /// answered, not closed unanswered.
+    /// answered, not closed unanswered, and so has the next one it had sent
+    /// already.
     #[test]
     fn a_connection_taken_while_draining_is_answered() {
         let (mut client, server) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -383,12 +384,16 @@ mod tests {
             let _ = done.send(serve(server, &context, &Nothing));
         });
         client
-            .write_all(b"GET /anything HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .write_all(
+                b"GET /anything HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                    .repeat(2)
+                    .as_slice(),
+            )
             .unwrap();
         // Answered, then ended: draining ends it between requests.
         let mut answer = String::new();
         client.read_to_string(&mut answer).unwrap();
-        assert!(answer.starts_with("HTTP/1.1 403"), "{answer:?}");
+        assert_eq!(answer.matches("HTTP/1.1 403").count(), 2, "{answer:?}");
         let ended = result.recv_timeout(Duration::from_secs(5));
         assert!(matches!(ended, Ok(Ok(()))), "{ended:?}");
     }
