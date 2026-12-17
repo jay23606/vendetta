@@ -355,6 +355,17 @@ fn item(
     }
 }
 
+/// Whether an agent's chat can restart it: the owner's own, live, in reach, not starting.
+fn restartable(topic: &Chat, unreachable: bool) -> bool {
+    !topic.exited && !topic.starting && topic.shared.is_none() && !unreachable
+}
+
+/// Whether the open chat's bar offers Restart, enabled, for an agent's chat,
+/// without building the menu.
+pub fn restart_offered(topic: &Chat, unreachable: bool) -> bool {
+    restartable(topic, unreachable) && !topic.stopping
+}
+
 /// The open chat's bar menu: a waiting update's Restart first; then what
 /// reads and drives it; then its pin, mute, and the plugins' items
 /// (`plugins`); then, for the owner's own chat in reach, what changes or
@@ -364,7 +375,7 @@ pub fn bar_actions(topic: &Chat, c: &Context) -> Vec<Vec<&'static str>> {
     let manages = topic.shared.is_none();
     let away = c.unreachable;
     let agent = !c.root;
-    let restartable = agent && !topic.exited && !topic.starting && manages && !away;
+    let restartable = agent && restartable(topic, away);
     let mut update = vec![];
     if restartable && topic.update {
         update.push("restart");
@@ -537,6 +548,19 @@ mod tests {
                 .collect();
             let expected: Vec<Vec<String>> =
                 serde_json::from_value(case["sections"].clone()).unwrap();
+            // The bar's one flag agrees with the bar it stands for.
+            if case["menu"].as_str() == Some("bar") && !c.root && c.pending.is_empty() {
+                let offered = shown
+                    .iter()
+                    .flatten()
+                    .any(|i| i.action == "restart" && i.enabled);
+                if restart_offered(&t, c.unreachable) != offered {
+                    wrong.push(format!(
+                        "{}: restart_offered is not {offered}",
+                        case["name"]
+                    ));
+                }
+            }
             if got != expected {
                 wrong.push(format!(
                     "{}\n  want: {expected:?}\n  got:  {got:?}",
