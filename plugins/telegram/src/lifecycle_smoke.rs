@@ -112,6 +112,20 @@ fn owned_router(has_master: bool) -> (PathBuf, Router) {
     (owned, router)
 }
 
+/// The smoke worker's first listing that names an agent: its tmux agents are
+/// listed once its terminal plugin serves, and listings never wait for one
+/// still starting.
+fn first_listing(router: &mut Router) -> Vec<Agent> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let agents = router.discover().unwrap();
+        if !agents.is_empty() || Instant::now() >= deadline {
+            return agents;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 #[ignore = "requires parent-owned real OMP and loopback Telegram fixtures"]
 fn telegram_owned_lifecycle_smoke() {
@@ -120,7 +134,7 @@ fn telegram_owned_lifecycle_smoke() {
         serde_json::from_str(&std::env::var("VENDETTA_LIFECYCLE_IDS").unwrap()).unwrap();
     assert_eq!(ids.len(), 1);
     assert!(router.state.topics.is_empty());
-    let agents = router.discover().unwrap();
+    let agents = first_listing(&mut router);
     assert_eq!(agents.len(), 1);
     assert!(
         agents
@@ -244,7 +258,7 @@ fn telegram_owned_master_reset_smoke() {
     } else {
         "master-reset-finish"
     };
-    let before = router.discover().unwrap();
+    let before = first_listing(&mut router);
     assert_eq!(before.len(), 1);
     // The worker marks it the Master; the worker smoke's router has none.
     assert!(before[0].master);
