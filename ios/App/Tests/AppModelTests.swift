@@ -721,8 +721,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.path, [.settings])
     }
 
-    /// Prompts the owner did not send arrive with their sender, are never the
-    /// owner's to track, and start their own run.
     /// SwiftUI builds a row's menu and swipe actions with the row: each is asked
     /// of the kit once, and drawing the list again asks for none.
     func testListedChatsAskForNoMenuUntilOpened() async throws {
@@ -752,6 +750,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(ChatAction.worked - before, first)
     }
 
+    /// Prompts the owner did not send arrive with their sender, are never the
+    /// owner's to track, and start their own run.
     func testPromptsSomeoneElseSentCarryTheirSender() async throws {
         let model = model()
         model.start()
@@ -774,10 +774,20 @@ final class AppModelTests: XCTestCase {
         let options = RowsOptions(rows: 1000, showThinking: true, showToolCalls: true, foldResponses: false)
         XCTAssertEqual(model.rows(nil, options).looks[alert.id]?.kind, .alert)
         XCTAssertEqual(root.first { $0.timer != nil }?.alertSource, "From shortcuts")
-        // The owner's own prompt right after is its own run.
+        // The owner's own prompt and a team update right after it are runs of their own.
         model.send(text: "Hold off until the tests are green", topic: "t-lead")
         let mine = try XCTUnwrap(model.state.messages["t-lead"]?.last { $0.isOwn })
-        XCTAssertNotNil(model.rows("t-lead", options).looks[mine.id])
+        MockSocket.live?.emitMessage(
+            topic: "t-lead", from: "owner", text: "Deploy is green.",
+            extra: ["origin": ["kind": "worker", "name": "Team update"]])
+        let arrived = { model.state.messages["t-lead"]?.last { $0.text == "Deploy is green." } }
+        _ = await wait { arrived() != nil }
+        let next = try XCTUnwrap(arrived())
+        let looks = model.rows("t-lead", options).looks
+        XCTAssertEqual(looks[mine.id]?.last, true)
+        XCTAssertEqual(looks[next.id]?.first, true)
+        XCTAssertEqual(looks[update.id]?.first, true)
+        XCTAssertEqual(looks[update.id]?.last, true)
         // Resend shows only for the owner's dropped prompts; this one never has a receipt.
         XCTAssertNil(model.state.messages["t-lead"]?.first { $0.id == update.id }?.receipt)
     }
