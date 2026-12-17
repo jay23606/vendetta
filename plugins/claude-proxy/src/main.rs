@@ -457,8 +457,7 @@ fn pause_targets(
             last_used.insert(id.clone(), used);
         }
         for listener in [&live.claude, &live.codex, &live.agy].into_iter().flatten() {
-            listener.handover.store(true, Ordering::Release);
-            listener.stop.store(true, Ordering::Release);
+            listener.signals.hand_over();
         }
     }
     let mut target_info = Vec::with_capacity(targets.len());
