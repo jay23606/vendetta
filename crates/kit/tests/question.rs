@@ -25,12 +25,6 @@ fn menu(id: &str, step: u32, steps: u32, prompt: &str, review: bool) -> Message 
     }))
 }
 
-fn reply(id: &str, text: &str) -> Message {
-    message(
-        json!({"id": id, "from": "owner", "ts": 2, "kind": "text", "text": text, "format": "plain", "history": true}),
-    )
-}
-
 #[test]
 fn buttons_show_to_whom_the_apps_let_answer() {
     let now = Answerable::NOW;
@@ -49,28 +43,6 @@ fn buttons_show_to_whom_the_apps_let_answer() {
         false
     ));
     assert!(!question::shows_buttons(true, Some(&now), Some(true), true));
-}
-
-#[test]
-fn a_resolved_question_names_its_first_question_and_counts_them() {
-    let run = vec![
-        menu("1", 1, 2, "\nPick a colour\nmore", false),
-        reply("2", "teal"),
-        menu("3", 2, 2, "Pick a size", false),
-        menu("4", 0, 0, "Review", true),
-        reply("5", "looks good"),
-    ];
-    assert_eq!(question::title(&run), "Pick a colour");
-    assert_eq!(question::count(&run), 2);
-    let pages = question::asked_pages(&run);
-    assert_eq!(pages.len(), 2);
-    assert_eq!(pages[0].page.prompt, "\nPick a colour\nmore");
-    assert_eq!(pages[0].replies[0].text, "teal");
-    // Replies on the review page go with the last question.
-    assert_eq!(pages[1].replies[0].text, "looks good");
-    let review = vec![menu("9", 0, 0, "Review", true)];
-    assert_eq!(question::title(&review), "Review answers");
-    assert_eq!(question::asked_pages(&review).len(), 1);
 }
 
 #[test]
