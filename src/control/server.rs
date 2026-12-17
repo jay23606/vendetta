@@ -875,9 +875,27 @@ fn peer(stream: &UnixStream) -> Result<(u32, u32)> {
 
 type Connections = Arc<Mutex<HashMap<u64, UnixStream>>>;
 
-/// How long a connection's thread waits on a client that stopped midway,
-/// sending a frame or reading an answer, before it ends the connection.
+/// How long a connection's thread waits for the rest of a frame its client
+/// began, before it ends the connection.
 const STALLED: Duration = Duration::from_secs(30);
+
+/// A connection's stream, read by one deadline per frame ([`STALLED`]):
+/// a client that trickles a frame, or stops inside it, holds its thread no
+/// longer.
+struct Frames {
+    stream: UnixStream,
+    stalled: Duration,
+    deadline: Instant,
+}
+
+impl std::io::Read for Frames {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        std::io::Read::read(
+            &mut vendetta_protocol::bounded::Within::new(&self.stream, self.deadline),
+            buf,
+        )
+    }
+}
 
 /// Threads kept for connections however idle.
 const POOL_WARM: usize = 2;
@@ -966,7 +984,7 @@ enum Label {
 
 /// One connection, parked between its requests ([`park`]).
 struct Connection {
-    reader: BufReader<UnixStream>,
+    reader: BufReader<Frames>,
     writer: Writer,
     context: Arc<Shared>,
     stage: Stage,
@@ -1004,14 +1022,17 @@ impl Connection {
     ) -> Result<Self> {
         // Read only once readable, a connection waits here only inside a
         // frame its client stopped sending; an answer, only on a client that
-        // stopped reading. Either ends the connection, freeing its thread.
-        // Events never wait: they are sent without blocking.
+        // stopped reading ([`conduit::Conduit::answer`]). Either ends the
+        // connection by its deadline, freeing its thread. Events never wait:
+        // they are sent without blocking.
         let stalled = vendetta_protocol::deadline("CONTROL_STALLED", STALLED);
-        stream.set_read_timeout(Some(stalled))?;
-        stream.set_write_timeout(Some(stalled))?;
         Ok(Self {
             writer: Conduit::new(&stream, &context.outgoing)?,
-            reader: BufReader::new(stream),
+            reader: BufReader::new(Frames {
+                stream,
+                stalled,
+                deadline: Instant::now() + stalled,
+            }),
             context: context.clone(),
             stage: Stage::Hello {
                 peer,
@@ -1026,6 +1047,8 @@ impl Connection {
 
     /// Reads and answers one frame; false once the connection is over.
     fn step(&mut self) -> Result<bool> {
+        let frames = self.reader.get_mut();
+        frames.deadline = Instant::now() + frames.stalled;
         let Some(frame) = vendetta_protocol::read_frame(&mut self.reader)? else {
             return Ok(false);
         };
@@ -1169,7 +1192,7 @@ fn readable_within(fd: std::os::fd::BorrowedFd<'_>, wait: Duration) -> bool {
 impl park::Connection for Connection {
     fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
         use std::os::fd::AsFd;
-        self.reader.get_ref().as_fd()
+        self.reader.get_ref().stream.as_fd()
     }
 
     fn serve(&mut self) -> bool {
@@ -1238,7 +1261,7 @@ impl park::Connection for Connection {
         if let Some(key) = key {
             context.connections.lock().unwrap().remove(&key);
         }
-        let _ = reader.get_ref().shutdown(std::net::Shutdown::Both);
+        let _ = reader.get_ref().stream.shutdown(std::net::Shutdown::Both);
     }
 }
 

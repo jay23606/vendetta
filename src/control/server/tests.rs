@@ -1702,24 +1702,45 @@ fn service_call_over_coordinator_link_requires_linked_owner() {
 }
 
 #[test]
-fn a_client_stopped_inside_a_frame_loses_its_connection_and_thread() {
+fn a_client_stopped_or_trickling_inside_a_frame_loses_its_connection_and_thread() {
     use std::io::{Read, Write};
-    // SAFETY: nextest runs each test in a process of its own.
-    unsafe { std::env::set_var("VENDETTA_TEST_CONTROL_STALLED_MS", "300") };
     vendetta_layers_testing::serve();
+    let instance = vendetta_instance::Instance::new("stalled frames");
+    instance.set_var("VENDETTA_TEST_CONTROL_STALLED_MS", "300");
+    let _entered = instance.enter();
     let (_directory, server) = server();
     // Half a frame, then nothing.
     let mut half = UnixStream::connect(server.path()).unwrap();
     half.write_all(br#"{"type":"request","id":1,"#).unwrap();
-    half.set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    // A frame a byte at a time, each well inside a socket timeout's reach,
+    // never finished.
+    let trickle = UnixStream::connect(server.path()).unwrap();
+    let trickling = {
+        let mut trickle = trickle.try_clone().unwrap();
+        thread::spawn(move || {
+            for byte in br#"{"type":"request","id":1,"method":"list_order","params":{}"#.repeat(20)
+            {
+                if trickle.write_all(&[byte]).is_err() {
+                    return;
+                }
+                // sleep-ok: the trickle is the client under test.
+                thread::sleep(Duration::from_millis(50));
+            }
+        })
+    };
     let started = std::time::Instant::now();
-    assert_eq!(half.read(&mut [0; 64]).unwrap_or(0), 0);
+    for mut stream in [&half, &trickle] {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        assert_eq!(stream.read(&mut [0; 64]).unwrap_or(0), 0);
+    }
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "{:?}",
         started.elapsed()
     );
+    trickling.join().unwrap();
     // Another client is answered meanwhile and after.
     let client = Client::connect(server.path(), "test").unwrap();
     assert!(client.call("list_order", json!({})).is_ok());
@@ -1727,7 +1748,7 @@ fn a_client_stopped_inside_a_frame_loses_its_connection_and_thread() {
     while server.park.len() > 1 {
         assert!(
             std::time::Instant::now() < deadline,
-            "the stalled connection stayed"
+            "a stalled connection stayed"
         );
         thread::sleep(Duration::from_millis(10));
     }

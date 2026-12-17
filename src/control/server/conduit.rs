@@ -17,10 +17,10 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering, fence},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use vendetta_base::poller::{Event as Interest, Events, PollMode, Poller};
-use vendetta_protocol::{Event, Frame};
+use vendetta_protocol::{Event, Frame, bounded::Within};
 
 /// Events queued for one connection at most; past it, its reader gets one
 /// `resync` in their place.
@@ -140,17 +140,20 @@ impl Conduit {
         self.outgoing.schedule(self);
     }
 
-    /// Writes an answer, after the rest of any event begun: it waits on the
-    /// reader, as only the thread answering this connection does.
+    /// Writes an answer, after the rest of any event begun, both by one
+    /// deadline ([`reply_wait`]): it waits on the reader, as only the thread
+    /// answering this connection does. Past it, or on any failure, the
+    /// connection is shut: nothing more is written to it.
     pub(super) fn answer(
         self: &Arc<Self>,
-        write: impl FnOnce(&mut UnixStream) -> Result<()>,
+        write: impl FnOnce(&mut Within) -> Result<()>,
     ) -> Result<()> {
         let result = {
             let mut out = self.out.lock().unwrap();
             let out = &mut *out;
+            let mut within = Within::new(&out.stream, Instant::now() + reply_wait());
             let begun = if out.sent < out.pending.len() {
-                let written = out.stream.write_all(&out.pending[out.sent..]);
+                let written = within.write_all(&out.pending[out.sent..]);
                 out.pending.clear();
                 out.sent = 0;
                 self.written.took(std::mem::take(&mut out.holds));
@@ -158,7 +161,12 @@ impl Conduit {
             } else {
                 Ok(())
             };
-            begun.and_then(|()| write(&mut out.stream))
+            let result = begun.and_then(|()| write(&mut within)).map_err(unread);
+            if result.is_err() {
+                self.closed.store(true, Ordering::Release);
+                let _ = out.stream.shutdown(std::net::Shutdown::Both);
+            }
+            result
         };
         // Unlocked before `deferred` is read, as [`Self::flush`] sets it
         // before it tries the lock again: one of the two sees the other.
@@ -350,6 +358,28 @@ impl Outgoing {
         for conduit in blocked.values() {
             self.poller.delete(&conduit.peer);
         }
+    }
+}
+
+/// How long an answer may wait on a client that does not read it before the
+/// connection ends: a client that stopped reading would otherwise hold its
+/// connection's thread, and every answer after, for good.
+fn reply_wait() -> Duration {
+    vendetta_protocol::deadline("CONTROL_REPLY", Duration::from_secs(30))
+}
+
+/// An answer that timed out says so; other errors stay as they are.
+fn unread(error: anyhow::Error) -> anyhow::Error {
+    let timed_out = error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == ErrorKind::TimedOut);
+    if timed_out {
+        error.context(format!(
+            "The client read no reply in {} s",
+            reply_wait().as_secs_f32()
+        ))
+    } else {
+        error
     }
 }
 
