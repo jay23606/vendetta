@@ -105,6 +105,76 @@ fn status(field: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// A server that reads each connection's request to its half-close, then
+/// answers 64 bytes: one request a pipe, as a proxied call.
+fn answering(dir: &std::path::Path) -> std::path::PathBuf {
+    let path = dir.join("answer.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut &stream, &mut std::io::sink());
+                let _ = (&stream).write_all(&[2u8; 64]);
+            });
+        }
+    });
+    path
+}
+
+/// Requests of `size` bytes, each on a pipe of its own, one at a time:
+/// p50 and p99 from opening the pipe to the whole answer.
+fn requests(
+    near: &Arc<Pipes>,
+    far: &Arc<Pipes>,
+    server: &std::path::Path,
+    size: usize,
+    count: usize,
+) {
+    let body = vec![1u8; size];
+    let mut times = Vec::new();
+    for _ in 0..count {
+        let at = Instant::now();
+        let client = connect(near, far, server);
+        (&client).write_all(&body).unwrap();
+        client.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answer = Vec::new();
+        (&client).read_to_end(&mut answer).unwrap();
+        assert_eq!(answer.len(), 64);
+        times.push(at.elapsed());
+    }
+    times.sort();
+    println!(
+        "BENCH request {} KiB: p50 {} us, p99 {} us",
+        size >> 10,
+        times[times.len() / 2].as_micros(),
+        times[times.len() * 99 / 100].as_micros()
+    );
+}
+
+#[test]
+#[ignore]
+fn requests_one_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = answering(dir.path());
+    let (near, far) = pair();
+    for (size, count) in [(1 << 10, 1000), (64 << 10, 1000), (4 << 20, 200)] {
+        requests(&near, &far, &server, size, count);
+    }
+}
+
+#[test]
+#[ignore]
+fn requests_beside_an_idle_pipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, echo) = (answering(dir.path()), echo(dir.path()));
+    let (near, far) = pair();
+    let _idle = connect(&near, &far, &echo);
+    for (size, count) in [(1 << 10, 1000), (64 << 10, 1000), (4 << 20, 200)] {
+        requests(&near, &far, &server, size, count);
+    }
+}
+
 #[test]
 #[ignore]
 fn bench() {

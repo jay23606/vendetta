@@ -147,6 +147,10 @@ struct Stream {
     resume: Option<ResumeInfo>,
     socket: OnceLock<UnixStream>,
     state: Mutex<State>,
+    /// Held by the pipes' thread while it reads or writes the socket, and by
+    /// a suspension to wait that out: `state` is held only between, so the
+    /// peer's lines never wait on a socket.
+    io: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -173,8 +177,15 @@ struct State {
     /// Its socket's readiness, as the poller last told and the copying since found.
     readable: bool,
     writable: bool,
+    /// What the poller watches its socket for, once: only what the copying
+    /// waits on. A socket watched for more wakes the thread on every byte
+    /// its local end moves, for nothing.
+    armed: Interest,
     /// Waiting in the thread's list to be copied.
     marked: bool,
+    /// Reading stopped on a full window: acks wake the thread once half of
+    /// it is free, so it reads several chunks a wake, not one.
+    stalled: bool,
 }
 
 /// The pipes' one thread: their sockets, the joins it makes, and the pipes to copy again.
@@ -206,9 +217,17 @@ struct Join {
     registered: bool,
 }
 
+/// Readiness a pipe's socket is watched for.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Interest {
+    read: bool,
+    write: bool,
+}
+
 /// What one turn of copying sends the peer, once the pipe's lock is let go.
 enum Out {
-    Data(String),
+    /// The chunk read into the thread's buffer, this long.
+    Data(usize),
     Ack(u64),
     Eof,
 }
@@ -297,6 +316,7 @@ impl Pipes {
             resume,
             socket: socket.map(OnceLock::from).unwrap_or_default(),
             state: Mutex::new(state),
+            io: Mutex::new(()),
         })
     }
 
@@ -575,7 +595,7 @@ impl Pipes {
         let added = self
             .poll
             .poller
-            .add(socket, Event::all(stream.key), PollMode::Edge);
+            .add(socket, Event::none(stream.key), PollMode::Oneshot);
         if added.is_ok() {
             polled.driven.insert(stream.key, stream.clone());
         }
@@ -584,8 +604,9 @@ impl Pipes {
             self.shut(stream.s, Some("Could not start the pipe".into()), true);
             return;
         }
-        drop(polled);
+        // Under `polled`, as the thread's check to end reads `dirty`.
         self.poll.dirty.lock().unwrap().push(stream.clone());
+        drop(polled);
         self.poll.poller.wake();
     }
 
@@ -602,25 +623,28 @@ impl Pipes {
         polled.running
     }
 
-    /// Takes `stream`'s socket from the pipes' thread.
+    /// Takes `stream`'s socket from the pipes' thread, and wakes it: the
+    /// last pipe gone, it ends.
     fn undrive(&self, stream: &Stream) {
         let driven = self.poll.state.lock().unwrap().driven.remove(&stream.key);
-        if let (Some(_), Some(socket)) = (driven, stream.socket.get()) {
-            self.poll.poller.delete(socket);
+        if let Some(driven) = driven {
+            if let Some(socket) = driven.socket.get() {
+                self.poll.poller.delete(socket);
+            }
+            self.poll.poller.wake();
         }
     }
 
     /// Drops a join under way for `stream`.
     fn unjoin(&self, stream: &Stream) {
-        let join = self.poll.state.lock().unwrap().joining.remove(&stream.key);
-        if let Some(Join {
-            socket: Some(socket),
-            registered: true,
-            ..
-        }) = &join
-        {
+        let Some(join) = self.poll.state.lock().unwrap().joining.remove(&stream.key) else {
+            return;
+        };
+        if let (true, Some(socket)) = (join.registered, &join.socket) {
             self.poll.poller.delete(socket);
         }
+        // The last join gone, the thread ends.
+        self.poll.poller.wake();
     }
 
     /// Ends pipe `s` both ways, telling the peer when `tell`.
@@ -628,13 +652,32 @@ impl Pipes {
         let Some(stream) = self.streams.lock().unwrap().remove(&s) else {
             return;
         };
+        self.end(&stream, error, tell);
+    }
+
+    /// Ends `stream`, unless its number is another pipe's since.
+    fn shut_stream(&self, stream: &Stream, error: Option<String>, tell: bool) {
+        let removed = {
+            let mut streams = self.streams.lock().unwrap();
+            match streams.get(&stream.s) {
+                Some(open) if std::ptr::eq(open.as_ref(), stream) => streams.remove(&stream.s),
+                _ => None,
+            }
+        };
+        if let Some(stream) = removed {
+            self.end(&stream, error, tell);
+        }
+    }
+
+    fn end(&self, stream: &Stream, error: Option<String>, tell: bool) {
+        let s = stream.s;
         {
             let mut state = stream.state.lock().unwrap();
             state.shut = true;
             state.driving = false;
         }
-        self.undrive(&stream);
-        self.unjoin(&stream);
+        self.undrive(stream);
+        self.unjoin(stream);
         if let Some(socket) = stream.socket.get() {
             let _ = socket.shutdown(std::net::Shutdown::Both);
         }
@@ -670,6 +713,8 @@ impl Pipes {
             }
             self.undrive(&stream);
             self.unjoin(&stream);
+            // A copy under way finishes, and counts, before the snapshot.
+            drop(stream.io.lock().unwrap());
             let mut state = stream.state.lock().unwrap();
             if let Some(info) = &stream.resume
                 && !state.shut
@@ -732,11 +777,17 @@ impl Pipes {
                 let ack = usize::try_from(n)
                     .unwrap_or(usize::MAX)
                     .min(state.in_flight);
-                let full = state.in_flight >= WINDOW;
                 state.tx_acked += ack as u64;
                 state.unacked.drain(..ack);
                 state.in_flight = state.unacked.len();
-                full && state.readable && !state.sent_eof
+                // Stalled, the copying waits on the window alone: no
+                // readiness wakes it. Half the window still in flight keeps
+                // the peer busy meanwhile.
+                let wake = state.stalled && state.in_flight <= WINDOW / 2;
+                if wake {
+                    state.stalled = false;
+                }
+                wake && !state.sent_eof
             }
             Pipe::Eof { .. } => {
                 state.got_eof = true;
@@ -750,8 +801,10 @@ impl Pipes {
         };
         if wake && state.driving && !state.marked {
             state.marked = true;
+            // Under `state`: a shut, which clears `driving` first, then wakes
+            // the thread, finds this entry in `dirty` when the thread ends.
+            self.poll.dirty.lock().unwrap().push(stream.clone());
             drop(state);
-            self.poll.dirty.lock().unwrap().push(stream);
             self.poll.poller.wake();
         }
     }
@@ -801,6 +854,8 @@ impl Pipes {
                 } else if let Some(stream) = stream {
                     {
                         let mut state = stream.state.lock().unwrap();
+                        // Fired once: watched for nothing until armed again.
+                        state.armed = Interest::default();
                         state.readable |= event.readable;
                         state.writable |= event.writable;
                     }
@@ -820,10 +875,10 @@ impl Pipes {
                 self.join_step(key);
             }
             let mut polled = self.poll.state.lock().unwrap();
-            if polled.driven.is_empty()
-                && polled.joining.is_empty()
-                && self.poll.dirty.lock().unwrap().is_empty()
-            {
+            if polled.driven.is_empty() && polled.joining.is_empty() {
+                // Nothing driven: what is left in `dirty` was shut since,
+                // and no pipe is pushed again until one is driven.
+                self.poll.dirty.lock().unwrap().clear();
                 polled.running = false;
                 return;
             }
@@ -843,35 +898,58 @@ impl Pipes {
 
     /// Copies what `stream`'s socket and the peer allow now, telling the peer
     /// of each chunk as it is read, as a pipe's own thread would.
-    fn turn(&self, stream: &Stream, buffer: &mut [u8], out: &mut Vec<Out>) {
+    fn turn(&self, stream: &Arc<Stream>, buffer: &mut [u8], out: &mut Vec<Out>) {
         let s = stream.s;
         let mut first = true;
+        // Bytes moved this turn: past a window, the pipe waits its turn
+        // again, so one busy pipe holds up no other.
+        let mut moved = 0;
         loop {
             out.clear();
             let (copied, more, done) = {
-                let mut state = stream.state.lock().unwrap();
-                if first {
-                    state.marked = false;
-                    first = false;
+                let _io = stream.io.lock().unwrap();
+                {
+                    let mut state = stream.state.lock().unwrap();
+                    if first {
+                        state.marked = false;
+                        first = false;
+                    }
+                    if !state.driving {
+                        return;
+                    }
                 }
-                let Some(socket) = stream.socket.get().filter(|_| state.driving) else {
+                let Some(socket) = stream.socket.get() else {
                     return;
                 };
-                let copied = Self::copy_ready(&mut state, socket, buffer, out);
+                let mut copied = Self::copy_ready(stream, socket, buffer, out);
+                let mut state = stream.state.lock().unwrap();
                 let more = matches!(copied, Ok(true))
                     && state.readable
                     && !state.sent_eof
                     && state.in_flight < WINDOW;
+                if !more && copied.is_ok() && state.driving {
+                    // Unwatched, a pipe that waits on its socket would wait for ever.
+                    copied = self.arm(&mut state, socket, stream.key).map(|()| false);
+                }
                 (copied, more, state.sent_eof && state.wrote_eof)
             };
             if let Err(error) = copied {
-                self.shut(s, Some(error.to_string()), true);
+                self.shut_stream(stream, Some(error.to_string()), true);
                 return;
             }
             for line in out.drain(..) {
                 let line = match line {
-                    Out::Data(data) => Pipe::Data { s, data },
-                    Out::Ack(n) => Pipe::Ack { s, n },
+                    Out::Data(read) => {
+                        moved += read;
+                        Pipe::Data {
+                            s,
+                            data: STANDARD.encode(&buffer[..read]),
+                        }
+                    }
+                    Out::Ack(n) => {
+                        moved += n as usize;
+                        Pipe::Ack { s, n }
+                    }
                     Out::Eof => Pipe::Eof { s },
                 };
                 if !(self.send)(line) {
@@ -880,7 +958,7 @@ impl Pipes {
                         stream.state.lock().unwrap().driving = false;
                         self.undrive(stream);
                     } else {
-                        self.shut(s, None, false);
+                        self.shut_stream(stream, None, false);
                     }
                     return;
                 }
@@ -892,64 +970,137 @@ impl Pipes {
             if !more {
                 return;
             }
+            if moved >= WINDOW {
+                let mut state = stream.state.lock().unwrap();
+                if state.driving && !state.marked {
+                    state.marked = true;
+                    self.poll.dirty.lock().unwrap().push(stream.clone());
+                    drop(state);
+                    self.poll.poller.wake();
+                }
+                return;
+            }
         }
     }
 
+    /// Watches `socket` for what its copying now waits on: reading once it
+    /// would block with room in the window, writing once a write would block.
+    /// The peer's lines wake the thread for the rest.
+    fn arm(&self, state: &mut State, socket: &UnixStream, key: usize) -> std::io::Result<()> {
+        let wanted = Interest {
+            read: !state.readable && !state.sent_eof && state.in_flight < WINDOW,
+            write: !state.writable && !state.inbound.is_empty(),
+        };
+        if wanted == state.armed || wanted == Interest::default() {
+            return Ok(());
+        }
+        let interest = match (wanted.read, wanted.write) {
+            (true, true) => Event::all(key),
+            (true, false) => Event::readable(key),
+            _ => Event::writable(key),
+        };
+        // Readiness already there is reported at once.
+        self.poll
+            .poller
+            .modify(socket, interest, PollMode::Oneshot)?;
+        state.armed = wanted;
+        Ok(())
+    }
+
     /// Writes the peer's bytes as far as the socket takes them without
-    /// blocking, then reads one chunk as the window lets: whether it read one.
+    /// blocking, then reads one chunk into `buffer` as the window lets:
+    /// whether it read one. Under `stream.io`; `stream.state` is taken only
+    /// between the calls, so the peer's lines never wait on the socket.
     fn copy_ready(
-        state: &mut State,
+        stream: &Stream,
         mut socket: &UnixStream,
         buffer: &mut [u8],
         out: &mut Vec<Out>,
     ) -> std::io::Result<bool> {
         let mut written = 0;
-        while state.writable && !state.inbound.is_empty() {
-            let at = state.written;
-            match socket.write(&state.inbound[0][at..]) {
-                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+        loop {
+            // Only this thread takes from `inbound`: the chunk goes back in front.
+            let (chunk, at) = {
+                let mut state = stream.state.lock().unwrap();
+                if !state.writable {
+                    break;
+                }
+                match state.inbound.pop_front() {
+                    Some(chunk) => (chunk, state.written),
+                    None => break,
+                }
+            };
+            let wrote = socket.write(&chunk[at..]);
+            let mut state = stream.state.lock().unwrap();
+            match wrote {
+                Ok(0) => {
+                    state.inbound.push_front(chunk);
+                    return Err(ErrorKind::WriteZero.into());
+                }
                 Ok(wrote) => {
                     written += wrote;
                     state.written += wrote;
                     state.inbound_bytes -= wrote;
-                    if state.written == state.inbound[0].len() {
-                        state.inbound.pop_front();
+                    state.rx_written += wrote as u64;
+                    if state.written == chunk.len() {
                         state.written = 0;
+                    } else {
+                        state.inbound.push_front(chunk);
                     }
                 }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => state.writable = false,
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
+                Err(error) => {
+                    state.inbound.push_front(chunk);
+                    match error.kind() {
+                        ErrorKind::WouldBlock => state.writable = false,
+                        ErrorKind::Interrupted => {}
+                        _ => return Err(error),
+                    }
+                }
             }
         }
         if written > 0 {
-            state.rx_written += written as u64;
             out.push(Out::Ack(written as u64));
         }
-        if state.inbound.is_empty() && state.got_eof && !state.wrote_eof {
-            let _ = socket.shutdown(std::net::Shutdown::Write);
-            state.wrote_eof = true;
-        }
-        while state.readable && !state.sent_eof && state.in_flight < WINDOW {
-            let room = (WINDOW - state.in_flight).min(CHUNK);
-            match socket.read(&mut buffer[..room]) {
+        let room = {
+            let mut state = stream.state.lock().unwrap();
+            if state.inbound.is_empty() && state.got_eof && !state.wrote_eof {
+                let _ = socket.shutdown(std::net::Shutdown::Write);
+                state.wrote_eof = true;
+            }
+            state.stalled = state.in_flight >= WINDOW;
+            if !state.readable || state.sent_eof || state.stalled {
+                return Ok(false);
+            }
+            // Acks only make more room meanwhile.
+            (WINDOW - state.in_flight).min(CHUNK)
+        };
+        loop {
+            let read = socket.read(&mut buffer[..room]);
+            let mut state = stream.state.lock().unwrap();
+            return match read {
                 Ok(0) => {
                     state.sent_eof = true;
                     out.push(Out::Eof);
+                    Ok(false)
                 }
                 Ok(read) => {
+                    // Counted even if a suspension came meanwhile: it replays them.
                     state.tx_offset += read as u64;
                     state.unacked.extend(&buffer[..read]);
                     state.in_flight = state.unacked.len();
-                    out.push(Out::Data(STANDARD.encode(&buffer[..read])));
-                    return Ok(true);
+                    // The read that fills the window stalls it.
+                    state.stalled = state.in_flight >= WINDOW;
+                    out.push(Out::Data(read));
+                    Ok(true)
                 }
-                Err(error) if error.kind() == ErrorKind::WouldBlock => state.readable = false,
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    state.readable = false;
+                    Ok(false)
+                }
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => Err(error),
+            };
         }
-        Ok(false)
     }
 
     /// Takes join `key` a step: connects, writes its header, starts the pipe
@@ -1523,6 +1674,7 @@ mod tests {
     }
 
     /// Threads of this process named `name`.
+    #[cfg(target_os = "linux")]
     fn threads(name: &str) -> usize {
         std::fs::read_dir("/proc/self/task")
             .unwrap()
@@ -1563,6 +1715,69 @@ mod tests {
             pair.near.is_empty() && pair.far.is_empty()
         });
         wait_until("the threads ended", || threads("link pipes") == 0);
+    }
+
+    /// Four pipes carrying bytes, two of them resumable, and the clients' ends.
+    #[cfg(target_os = "linux")]
+    fn busy(pair: &Pair, server: &std::path::Path) -> Vec<(u32, UnixStream)> {
+        let carried: Vec<_> = (0..4)
+            .map(|n| {
+                if n % 2 == 0 {
+                    return connect_from(&pair.near, &pair.far, server);
+                }
+                let (client, near_end) = UnixStream::pair().unwrap();
+                let id = format!("pipe-{n}");
+                let s = pair
+                    .near
+                    .open_resumable(id.clone(), "host".into(), "echo.sock".into())
+                    .unwrap();
+                pair.far
+                    .accept_resumable(s, id, "host".into(), "echo.sock".into())
+                    .unwrap();
+                pair.near.start(s, near_end);
+                pair.far.start(s, UnixStream::connect(server).unwrap());
+                (s, client)
+            })
+            .collect();
+        for (_, client) in &carried {
+            (&*client).write_all(b"ping").unwrap();
+            let mut answer = [0; 4];
+            (&*client).read_exact(&mut answer).unwrap();
+        }
+        assert_eq!(threads("link pipes"), 2);
+        carried
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_threads_end_with_the_last_pipe_however_it_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = echo(dir.path());
+        let ended = || wait_until("the threads ended", || threads("link pipes") == 0);
+        // The link ends: each end shuts what it holds.
+        let ends = pair();
+        let _clients = busy(&ends, &server);
+        ends.cut.store(true, Ordering::Release);
+        ends.near.shut_all();
+        ends.far.shut_all();
+        ended();
+        // The link is replaced: each end suspends what it holds.
+        let ends = pair();
+        let _clients = busy(&ends, &server);
+        ends.cut.store(true, Ordering::Release);
+        assert_eq!(ends.near.suspend_all().len(), 2);
+        assert_eq!(ends.far.suspend_all().len(), 2);
+        ended();
+        // The peer shuts each pipe: the last one's shut comes from its line.
+        let ends = pair();
+        let clients = busy(&ends, &server);
+        for (s, _) in &clients {
+            ends.near.shut(*s, None, true);
+        }
+        wait_until("both ends shut", || {
+            ends.near.is_empty() && ends.far.is_empty()
+        });
+        ended();
     }
 
     #[test]
@@ -1609,6 +1824,7 @@ mod tests {
         wait_until("both ends shut", || {
             pair.near.is_empty() && pair.far.is_empty()
         });
+        #[cfg(target_os = "linux")]
         assert_eq!(threads("pipe connect"), 0);
     }
 
@@ -1702,7 +1918,11 @@ mod tests {
         let mut some = [0; 4096];
         (&server).read_exact(&mut some).unwrap();
         drop(server);
-        assert_eq!((&client).read_to_end(&mut Vec::new()).unwrap(), 0);
+        // Its end shut with the client's bytes unread: an end of file, or a reset.
+        match (&client).read_to_end(&mut Vec::new()) {
+            Ok(read) => assert_eq!(read, 0),
+            Err(error) => assert_eq!(error.kind(), ErrorKind::ConnectionReset),
+        }
         writing.join().unwrap();
         wait_until("both ends shut", || {
             pair.near.is_empty() && pair.far.is_empty()

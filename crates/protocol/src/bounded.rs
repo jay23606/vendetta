@@ -115,9 +115,9 @@ pub fn connect(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
 /// How long to wait before connecting again to a server whose backlog was full.
 pub const CONNECT_AGAIN: Duration = Duration::from_millis(10);
 
-/// One nonblocking connect to the Unix socket at `path`: none while the
-/// server's backlog is full, to ask again after [`CONNECT_AGAIN`]. The stream
-/// returned does not block.
+/// One nonblocking connect to the Unix socket at `path`: on Linux, none
+/// while the server's backlog is full, to ask again after [`CONNECT_AGAIN`].
+/// The stream returned does not block.
 #[cfg(target_os = "linux")]
 pub fn try_connect(path: &Path) -> io::Result<Option<UnixStream>> {
     use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, socket_with};
@@ -136,6 +136,10 @@ pub fn try_connect(path: &Path) -> io::Result<Option<UnixStream>> {
     }
 }
 
+/// On macOS and the other kqueue platforms a full backlog refuses a connect
+/// at once with `ECONNREFUSED`, as a socket no one listens on does: the two
+/// cannot be told apart, so this never returns none, and a full backlog is
+/// an error rather than a wait.
 #[cfg(not(target_os = "linux"))]
 pub fn try_connect(path: &Path) -> io::Result<Option<UnixStream>> {
     let stream = UnixStream::connect(path)?;
