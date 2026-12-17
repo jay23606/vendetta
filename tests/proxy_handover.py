@@ -847,6 +847,7 @@ agy = "/bin/false"
             waiting.wait(lambda: not accepting(old_pid), 'the old proxy never stopped accepting', 15)
             # Longer than a head read's wait (`HEAD_READ`), in which a draining proxy
             # that ends untouched connections would end this one.
+            # sleep-ok: proving a connection is not ended takes a window in which it would be.
             closed, _, _ = select.select([taken], [], [], 1.0)
             assert not closed, 'the draining proxy ended a connection it had taken, unanswered'
             taken.sendall(b'POST /v1/messages/count_tokens?beta=true HTTP/1.1\r\nHost: localhost\r\n'
