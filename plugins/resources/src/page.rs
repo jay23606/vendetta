@@ -794,7 +794,7 @@ mod tests {
     const NOW: i64 = 1_796_000_000_000;
 
     fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
             .join("../../tests/fixtures")
             .join(name)
     }

@@ -559,7 +559,8 @@ mod tests {
 
     #[test]
     fn the_shipped_review_workflow_reads_and_names_only_its_params() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workflows/vendetta");
+        let folder = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../workflows/vendetta");
         let workflow = load(&folder).unwrap();
         let manifest = &workflow.manifest;
         assert_eq!(manifest.name, "vendetta");
@@ -587,7 +588,8 @@ mod tests {
 
     #[test]
     fn every_shipped_workflow_reads_under_its_folder_name_and_names_only_its_params() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../workflows");
+        let root =
+            Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../workflows");
         let mut names = Vec::new();
         for entry in std::fs::read_dir(&root).unwrap() {
             let folder = entry.unwrap().path();

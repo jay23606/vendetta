@@ -60,10 +60,8 @@ mod tests {
 
     #[test]
     fn notes_keep_what_both_apps_kept() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/voice_notes.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/voice_notes.json");
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         for case in fixture["limit"].as_array().unwrap() {
             assert_eq!(

@@ -412,7 +412,7 @@ mod tests {
 
     fn fixture(name: &str) -> Vec<u8> {
         std::fs::read(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
                 .join("../../fixtures/media")
                 .join(name),
         )

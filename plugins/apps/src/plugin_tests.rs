@@ -73,7 +73,7 @@ struct Rig {
 }
 
 fn marketplace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../marketplace")
+    Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../marketplace")
 }
 
 fn copy_dir(from: &Path, to: &Path) {

@@ -162,10 +162,8 @@ mod tests {
 
     #[test]
     fn the_published_index_parses() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../website/site/public/plugins.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../website/site/public/plugins.json");
         let text = std::fs::read(path).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&text).unwrap();
         let listing = parse(&text).unwrap();

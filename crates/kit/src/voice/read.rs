@@ -229,10 +229,8 @@ mod tests {
     /// Each case is a script of calls on one timeline and what each returned.
     #[test]
     fn timelines_play_as_the_apps_played() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/voice_read.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/voice_read.json");
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         for case in fixture["cases"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();

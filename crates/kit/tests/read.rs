@@ -16,7 +16,8 @@ fn strs(value: &Value) -> Vec<&str> {
 
 #[test]
 fn mark_as_read_covers_each_target_recursively() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kit/read.json");
+    let path = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../fixtures/kit/read.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let groups: Vec<(&str, &str)> = fixture["groups"]
         .as_array()

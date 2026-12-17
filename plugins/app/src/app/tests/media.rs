@@ -8,7 +8,8 @@ fn reply_media_is_kept_and_its_history_copy_matches_the_live_messages() {
     let files = tempfile::tempdir().unwrap();
     let video = files.path().join("intro.mp4");
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"),
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
         &video,
     )
     .unwrap();
@@ -129,7 +130,8 @@ fn reply_media_is_kept_and_its_history_copy_matches_the_live_messages() {
     // A reply never delivered live is kept from its file as it is now.
     let other = files.path().join("again.mp4");
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny-rotated.mov"),
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny-rotated.mov"),
         &other,
     )
     .unwrap();
@@ -283,9 +285,11 @@ fn history_copies_files_within_a_budget_per_tick_and_skips_refused_ones() {
     let (_directory, hub, mut app) = hub();
     let destination = topic(&mut app);
     let files = tempfile::tempdir().unwrap();
-    let fixture =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/tiny.mp4"))
-            .unwrap();
+    let fixture = fs::read(
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/media/tiny.mp4"),
+    )
+    .unwrap();
     // A "video" that is not one, the size of a real one.
     let bad = files.path().join("bad.mp4");
     fs::write(&bad, vec![7u8; fixture.len()]).unwrap();
@@ -355,7 +359,8 @@ fn a_reply_decides_its_videos_once() {
     let (directory, _hub, mut app) = hub();
     let destination = topic(&mut app);
     let files = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/media");
     let first = files.path().join("intro.mp4");
     let second = files.path().join("again.mov");
     let broken = files.path().join("broken.mp4");
@@ -453,7 +458,8 @@ fn a_video_that_cannot_play_is_converted_and_follows_its_reply() {
     let (_directory, hub, mut app) = hub();
     let destination = topic(&mut app);
     let files = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/media");
     // A stand-in ffmpeg: writes the tiny MP4 where it is told to, or fails for "bad".
     let script = files.path().join("ffmpeg");
     fs::write(
@@ -628,7 +634,8 @@ fn reply_audio_is_kept_named_labelled_and_sounds_once() {
     let (sender, receiver) = std::sync::mpsc::sync_channel(8);
     hub.lock().push = vec![sender];
     let files = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/media");
     let copy = |from: &str, to: &str| {
         let path = files.path().join(to);
         fs::copy(fixtures.join(from), &path).unwrap();
@@ -709,7 +716,8 @@ fn history_tracks_are_decided_within_the_budget_per_tick() {
     let (_directory, _hub, mut app) = hub();
     let destination = topic(&mut app);
     let files = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/media");
     let video = files.path().join("intro.mp4");
     fs::copy(fixtures.join("tiny.mp4"), &video).unwrap();
     let mut paths = vec![video.clone()];
@@ -754,7 +762,8 @@ fn a_track_shared_by_two_videos_takes_a_cue_mark_on_each() {
         .as_str()
         .map(str::to_owned);
     let files = tempfile::tempdir().unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media");
+    let fixtures =
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../fixtures/media");
     let video = fs::read(fixtures.join("tiny.mp4")).unwrap();
     // Two different videos, each with the same narration: one kept track.
     let mut shown = Vec::new();

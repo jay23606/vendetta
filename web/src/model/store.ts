@@ -576,6 +576,9 @@ export class AppStore {
     }, 300);
   }
   private foreground = document.visibilityState === "visible" && document.hasFocus();
+  private idle = false;
+  private idleTimer?: ReturnType<typeof setTimeout>;
+  private presenceTimer?: ReturnType<typeof setInterval>;
   /** Bumped when the commands are dropped, so a list asked for before is not kept. */
   commandsGeneration = 0;
 
@@ -625,8 +628,8 @@ export class AppStore {
       if (!caught) this.followHash();
     });
     this.noteVisit();
-    const focus = () => this.setForeground(document.visibilityState === "visible" && document.hasFocus());
-    document.addEventListener("visibilitychange", focus);
+    const updatePresence = () => this.setForeground(this.computeForeground());
+    document.addEventListener("visibilitychange", updatePresence);
     let hiddenAt = 0;
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
@@ -644,13 +647,21 @@ export class AppStore {
       }
       else this.reconnectNow();
     });
-    window.addEventListener("focus", focus);
-    window.addEventListener("blur", focus);
+    window.addEventListener("focus", updatePresence);
+    window.addEventListener("blur", updatePresence);
+    const active = () => this.noteActivity();
+    window.addEventListener("pointerdown", active, { passive: true });
+    window.addEventListener("keydown", active);
+    window.addEventListener("scroll", active, { passive: true, capture: true });
     window.addEventListener("online", () => this.pathChanged());
     window.addEventListener("offline", () => this.pathChanged());
     networkInformation()?.addEventListener?.("change", () => this.pathChanged(currentPath(), true));
     this.networkPath = currentPath();
-    window.addEventListener("pagehide", () => this.flush());
+    window.addEventListener("pagehide", () => {
+      this.setForeground(false);
+      this.flush();
+    });
+    if (this.foreground) this.syncForegroundTimers(true);
   }
 
   subscribe = (listener: Listener) => {
@@ -2344,9 +2355,44 @@ export class AppStore {
     return reads.length;
   }
 
+  private computeForeground(): boolean {
+    return document.visibilityState === "visible" && document.hasFocus() && !this.idle;
+  }
+
+  private noteActivity() {
+    this.idle = false;
+    if (this.isActiveWindow()) {
+      this.resetIdleTimer();
+      this.setForeground(true);
+    }
+  }
+
+  private resetIdleTimer() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.idle = true;
+      this.setForeground(false);
+    }, 120_000);
+  }
+
+  private isActiveWindow(): boolean {
+    return document.visibilityState === "visible" && document.hasFocus();
+  }
+
+  private syncForegroundTimers(active: boolean) {
+    clearTimeout(this.idleTimer);
+    clearInterval(this.presenceTimer);
+    this.idleTimer = undefined;
+    this.presenceTimer = undefined;
+    if (!active) return;
+    this.resetIdleTimer();
+    this.presenceTimer = setInterval(() => this.sendPresence(), 60_000);
+  }
+
   private setForeground(value: boolean) {
     if (value === this.foreground) return;
     this.foreground = value;
+    this.syncForegroundTimers(value);
     this.sendPresence();
     if (value) {
       this.reconnectNow();

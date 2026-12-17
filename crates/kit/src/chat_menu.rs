@@ -518,10 +518,8 @@ mod tests {
     /// app's context, and the sections its menu lists.
     #[test]
     fn every_case_lists_its_sections() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/chat_menu.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/chat_menu.json");
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut wrong = Vec::new();
         for case in fixture["cases"].as_array().unwrap() {
