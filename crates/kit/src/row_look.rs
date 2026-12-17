@@ -78,6 +78,11 @@ pub struct MessageLook {
     pub asked: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asked_note: Option<String>,
+    /// Its buttons show, to whom `sharing::allows` lets take this action
+    /// (`approve` or `answer`): none when it has none or takes no answer from
+    /// here now (`question::shows_buttons`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buttons: Option<String>,
 }
 
 /// A folded run's newest line: a tool call as its tool and what it was given.
@@ -185,6 +190,26 @@ pub fn looks(list: &[Message], drawn: &ChatRows, day: impl Fn(i64) -> i64) -> Ve
     looks
 }
 
+/// The action a message's buttons take, while they show to someone.
+fn buttons(message: &Message) -> Option<String> {
+    let approval = message.approval.is_some();
+    let answerable = if approval {
+        message
+            .approval
+            .as_ref()
+            .and_then(|a| a.answerable.as_ref())
+    } else {
+        message
+            .question
+            .as_ref()
+            .and_then(|q| q.answerable.as_ref())
+    };
+    let action = if approval { "approve" } else { "answer" };
+    // Shown to the owner in their own chat; `sharing::allows` says who else.
+    crate::question::shows_buttons(!message.buttons.is_empty(), answerable, None, approval)
+        .then(|| action.to_owned())
+}
+
 /// One message's row, `target` the message it replies to.
 pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool) -> MessageLook {
     let owner = message.from == Sender::Owner;
@@ -198,6 +223,7 @@ pub fn look(message: &Message, target: Option<&Message>, first: bool, last: bool
         latest: None,
         asked: resolved.map(crate::asked::title),
         asked_note: resolved.and_then(|q| crate::approval::answerable_note(q.answerable.as_ref())),
+        buttons: buttons(message),
         first,
         last,
         quote: target.map(quote),
