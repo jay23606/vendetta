@@ -212,10 +212,8 @@ mod tests {
     /// runs as `[kind, text]`.
     #[test]
     fn every_case_colors_as_listed() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/highlight.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/highlight.json");
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut wrong = Vec::new();
         for case in fixture["cases"].as_array().unwrap() {

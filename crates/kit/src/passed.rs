@@ -225,10 +225,8 @@ mod tests {
     /// asks of the app as `crates/kit/src/wasm_chat.rs` gives them to the web.
     #[test]
     fn every_case_reads_its_effects() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../fixtures/kit/passed.json"
-        );
+        let path = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
+            .join("../../fixtures/kit/passed.json");
         let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut wrong = Vec::new();
         for case in fixture["cases"].as_array().unwrap() {
