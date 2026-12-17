@@ -211,7 +211,9 @@ test("swiping the calendar left shows the next day, right the one before; a vert
   await expect(month).toHaveCount(1);
   const today = Number(await month.textContent());
   const calendar = page.locator(".calendar__timeline");
-  const next = new Date(Date.now() + 86_400_000).getDate();
+  // Tomorrow in the tasks' zone, which the calendar shows, not this machine's.
+  const zone = (await page.locator(".calendar__zone").textContent())!;
+  const next = Number(new Intl.DateTimeFormat("en", { day: "numeric", timeZone: zone }).format(new Date(Date.now() + 86_400_000)));
   await swipeOn(page, calendar, -150, 10);
   await expect(month).toHaveText(String(next));
   await swipeOn(page, calendar, 150, -10);
