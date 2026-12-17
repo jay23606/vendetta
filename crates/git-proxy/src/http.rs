@@ -3,8 +3,9 @@
 //! they go to, over TLS or plain HTTP to loopback.
 use anyhow::{Context, Result, bail, ensure};
 use std::{
-    io::{BufRead, Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{TcpStream, ToSocketAddrs},
+    os::unix::net::UnixStream,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -135,24 +136,53 @@ pub fn read_head(
     idle: Duration,
     deadline: Duration,
 ) -> Result<Option<Request>> {
-    read_head_until(reader, idle, deadline, None)
+    read_head_or(reader, idle, deadline, |_| false)
 }
 
-/// Like [`read_head`], returning `Ok(None)` while `stop` is set and no request
-/// head has started arriving yet: pass it only between a connection's
-/// requests, since one may be on its way.
+/// Like [`read_head`], returning `Ok(None)` while `stop` is set, no request
+/// head has started arriving yet and none waits to be read: pass it only
+/// between a connection's requests, since one may be on its way.
 pub fn read_head_until(
-    reader: &mut impl BufRead,
+    reader: &mut BufReader<UnixStream>,
     idle: Duration,
     deadline: Duration,
     stop: Option<&AtomicBool>,
+) -> Result<Option<Request>> {
+    read_head_or(reader, idle, deadline, |reader| {
+        stop.is_some_and(|flag| flag.load(Ordering::Acquire)) && !pending(reader)
+    })
+}
+
+/// Whether bytes wait to be read on `reader`, in its buffer or its socket,
+/// without waiting for any.
+pub fn pending(reader: &BufReader<UnixStream>) -> bool {
+    if !reader.buffer().is_empty() {
+        return true;
+    }
+    // Peeked, it stays in the socket; never waits.
+    let mut byte = [0u8; 1];
+    rustix::net::recv(
+        reader.get_ref(),
+        &mut byte,
+        rustix::net::RecvFlags::PEEK | rustix::net::RecvFlags::DONTWAIT,
+    )
+    .is_ok_and(|(read, _)| read > 0)
+}
+
+/// [`read_head`], returning `Ok(None)` when `stop` says so before a request
+/// head has started arriving.
+fn read_head_or<R: BufRead>(
+    reader: &mut R,
+    idle: Duration,
+    deadline: Duration,
+    stop: impl Fn(&R) -> bool,
 ) -> Result<Option<Request>> {
     let waiting = Instant::now();
     let mut started: Option<Instant> = None;
     let mut head = Vec::new();
     loop {
         match started {
-            None if stop.is_some_and(|flag| flag.load(Ordering::Acquire)) => return Ok(None),
+            None if stop(reader) => return Ok(None),
             None if waiting.elapsed() >= idle => return Ok(None),
             Some(at) => ensure!(at.elapsed() < deadline, "The request head came too slowly"),
             None => {}
@@ -434,7 +464,59 @@ pub fn discard(framing: Framing, reader: &mut impl BufRead) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::BufReader;
+
+    /// A request already sent waits, in the reader's buffer or still in the
+    /// socket; nothing sent, or the peer gone, does not.
+    #[test]
+    fn pending_sees_bytes_in_the_buffer_or_the_socket() {
+        let (client, server) = UnixStream::pair().unwrap();
+        let mut reader = BufReader::with_capacity(4, server);
+        assert!(!pending(&reader));
+        (&client).write_all(b"GET / HTTP/1.1\r\n").unwrap();
+        // In the socket alone.
+        assert!(pending(&reader));
+        // The buffer holds four bytes of it, the socket the rest.
+        reader.fill_buf().unwrap();
+        assert!(pending(&reader));
+        let mut rest = Vec::new();
+        reader.consume(4);
+        while pending(&reader) {
+            let read = reader.fill_buf().unwrap();
+            rest.extend_from_slice(read);
+            let n = read.len();
+            reader.consume(n);
+        }
+        assert_eq!(rest, b"/ HTTP/1.1\r\n");
+        drop(client);
+        assert!(!pending(&reader));
+    }
+
+    /// A drained connection's next request, already sent, is read, not dropped;
+    /// with none waiting, it ends.
+    #[test]
+    fn a_request_waiting_is_read_though_stopped() {
+        let (client, server) = UnixStream::pair().unwrap();
+        server.set_read_timeout(Some(HEAD_READ)).unwrap();
+        let mut reader = BufReader::new(server);
+        let stop = AtomicBool::new(true);
+        (&client)
+            .write_all(b"GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n")
+            .unwrap();
+        for path in ["/a", "/b"] {
+            let request = read_head_until(&mut reader, HEAD_IDLE, HEAD_DEADLINE, Some(&stop))
+                .unwrap()
+                .expect("the request waiting");
+            assert_eq!(request.target, path);
+        }
+        let started = Instant::now();
+        assert!(
+            read_head_until(&mut reader, HEAD_IDLE, HEAD_DEADLINE, Some(&stop))
+                .unwrap()
+                .is_none()
+        );
+        // At once, not after a read's wait.
+        assert!(started.elapsed() < HEAD_READ);
+    }
 
     #[test]
     fn chunked_bodies_relay_raw_and_decode_for_the_tap() {
