@@ -78,7 +78,7 @@ struct MessageRow: View, Equatable {
                 case .progressUpdate: if let update = message.progressUpdate { ProgressUpdateLine(update: update).turnRule() }
                 case .secret: if let secret = message.secret { SecretCardView(card: secret, message: message) }
                 case .approval:
-                    if let card = Approvals.card(message) {
+                    if let card = look.approval {
                         ApprovalCardView(
                             card: card, message: message, place: place == .none ? .alone : place,
                             buttons: buttons)

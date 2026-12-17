@@ -40,7 +40,7 @@ enum ChatBubble {
                 message.timer == nil, message.alert == nil, message.answered == nil, message.question == nil,
                 message.approval == nil, message.secret == nil, message.refusal == nil, message.buttons.isEmpty,
                 !message.replyPrompt, message.page == nil, message.progressItem == nil,
-                !message.isResolvedQuestion, Approvals.card(message) == nil
+                !message.isResolvedQuestion
             else { return nil }
             // A card in the owner's place is the owner's message from someone else.
             if message.origin != nil && message.from != .owner { return nil }
