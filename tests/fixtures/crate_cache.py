@@ -26,7 +26,8 @@ whose output never runs, and in nothing else. A compile whose first key another 
 compiling waits for it (VENDETTA_CRATE_CACHE_WAIT seconds, 600) and copies its result. Contents
 are hashed once per file state (inode, size, times), kept in digests.sqlite.
 VENDETTA_CRATE_CACHE=0 turns it off; VENDETTA_CRATE_CACHE_SIZE caps it (40G), the entries least
-recently used going first. Each compile adds a line to its log.jsonl."""
+recently used going first. Each compile adds a line to its log.jsonl, with its keys;
+a/FIRST_KEY lists what went into a first key, to tell why a crate keys differently in two checkouts."""
 import fcntl
 import hashlib
 import json
@@ -145,6 +146,7 @@ def first_key(store, digest, tool, args, real, fixed):
         else:
             words.append(arg)
     extern = False
+    hashed = []
     for word in words:
         if extern or word.startswith('--extern='):
             spec = word[9:] if word.startswith('--extern=') else word
@@ -152,6 +154,7 @@ def first_key(store, digest, tool, args, real, fixed):
             if path:
                 word = f'--extern {name}={digest(unmapped(path, real, fixed))}'
         extern = word == '--extern'
+        hashed.append(word)
         h.update(word.encode() + b'\0')
     if links(args):
         for i, word in enumerate(words[:-1]):
@@ -161,10 +164,19 @@ def first_key(store, digest, tool, args, real, fixed):
                     for name in sorted(os.listdir(folder)):
                         path = os.path.join(folder, name)
                         if name.endswith(LIBRARIES) and os.path.isfile(path):
+                            hashed.append(f'{name}={digest(path)}')
                             h.update(f'{name}\0{digest(path)}\0'.encode())
     for name in ('RUSTC_BOOTSTRAP', 'RUSTC_WORKSPACE_WRAPPER'):
+        hashed.append(f'{name}={os.environ.get(name)}')
         h.update(f'{name}={os.environ.get(name)}\0'.encode())
-    return h.hexdigest()
+    first = h.hexdigest()
+    # What went into it, to tell why the same crate keys differently in two checkouts.
+    kept = store / 'a' / first
+    if not kept.exists():
+        tmp = f'{kept}.{os.getpid()}.tmp'
+        Path(tmp).write_text('\n'.join(hashed))
+        os.replace(tmp, kept)
+    return first
 
 
 def dep_info(text):
@@ -346,9 +358,9 @@ def prune(store):
         for tmp in (store / 'tmp').iterdir():
             if time.time() - tmp.stat().st_mtime > 3600:
                 shutil.rmtree(tmp, ignore_errors=True)
-        for lock in (store / 'locks').iterdir():
-            if time.time() - lock.stat().st_mtime > 86400:
-                lock.unlink(missing_ok=True)
+        for old in [*(store / 'locks').iterdir(), *(store / 'a').iterdir()]:
+            if time.time() - old.stat().st_mtime > 86400:
+                old.unlink(missing_ok=True)
 
 
 def wait(path):
@@ -420,7 +432,7 @@ def main(argv):
         store = Path(os.environ.get('VENDETTA_CRATE_CACHE_DIR') or os.path.join(
             os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'vendetta/crate-cache'))
         try:
-            for sub in ('c', 'e', 'm', 'tmp', 'locks'):
+            for sub in ('a', 'c', 'e', 'm', 'tmp', 'locks'):
                 (store / sub).mkdir(parents=True, exist_ok=True)
             start = time.monotonic()
             digest = Digests(store)
@@ -439,7 +451,7 @@ def main(argv):
                 for name in moved:
                     os.unlink(name)
                 log(store, crate=crate(args), hit=True, seconds=round(time.monotonic() - start, 3),
-                    waited=round(waited or 0, 3), saved=meta['seconds'], check=check, cwd=real)
+                    waited=round(waited or 0, 3), saved=meta['seconds'], check=check, first=first, cwd=real)
                 return 0
     start = time.monotonic()
     if store is None:
@@ -466,7 +478,7 @@ def main(argv):
             key = keep(store, digest, first, args, real, outdir, text, seconds, check)
             digest.save()
             log(store, crate=crate(args), hit=False, seconds=round(seconds, 3), waited=round(waited or 0, 3),
-                kept=bool(key), check=check, cwd=real)
+                kept=bool(key), check=check, first=first, key=key, cwd=real)
         except (OSError, ValueError, UnicodeError, sqlite3.Error) as error:
             log(store, crate=crate(args), error=f'{type(error).__name__}: {error}', cwd=real)
     if lock:
