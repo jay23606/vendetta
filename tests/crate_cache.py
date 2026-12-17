@@ -5,7 +5,9 @@ Two checkouts of a two-crate project, compiled with the real rustc through
 tests/fixtures/rustc-wrapper:
 - a check or build the other checkout already made is copied, with its warning and its dep-info
   naming this checkout's files, rustc never run; a copied test binary runs;
-- an edited file, a changed variable the crate read, or a changed crate it links compiles again;
+- an edited file, a changed variable the crate read, or a changed crate of ours it links compiles
+  again; a third-party crate (sources under CARGO_HOME) counts by its file name, cargo's unit hash,
+  as its contents differ between checkouts;
 - a variable naming the checkout (CARGO_MANIFEST_DIR) is any checkout's in a check, and this
   checkout's own in a build;
 - a compile another checkout holds the lock of waits for it and copies its result;
@@ -29,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LIB = 'pub fn answer() -> u32 { let unused = 1; option_env!("CC_TEST").map_or(41, |_| 42) }\n'
 APP = 'pub fn twice() -> u32 { dep::answer() * 2 }\n#[test]\nfn doubles() { assert_eq!(twice(), 82); }\n'
 HOME = 'pub fn home() -> &\'static str { env!("CARGO_MANIFEST_DIR") }\n'
+USES = 'pub fn uses() -> u32 { reg::seven() }\n'
 
 
 def checkout(path):
@@ -36,7 +39,7 @@ def checkout(path):
         (path / script).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / script, path / script)
     (path / 'Cargo.lock').write_text('')
-    for name, text in (('dep', LIB), ('app', APP), ('home', HOME)):
+    for name, text in (('dep', LIB), ('app', APP), ('home', HOME), ('uses', USES)):
         (path / name / 'src').mkdir(parents=True)
         (path / name / 'src/lib.rs').write_text(text)
 
@@ -51,7 +54,12 @@ def main():
         a, b = temp / 'a', temp / 'b'
         for path in (a, b):
             checkout(path)
-        env = {**os.environ, 'VENDETTA_FIXED_ROOT': str(temp / 'fixed'), 'VENDETTA_CRATE_CACHE_DIR': str(store)}
+        cargo = temp / 'cargo'
+        registry = cargo / 'registry/src/index/reg/src/lib.rs'
+        registry.parent.mkdir(parents=True)
+        registry.write_text('pub fn seven() -> u32 { 7 }\n')
+        env = {**os.environ, 'VENDETTA_FIXED_ROOT': str(temp / 'fixed'), 'VENDETTA_CRATE_CACHE_DIR': str(store),
+               'CARGO_HOME': str(cargo)}
         for name in ('VENDETTA_SCCACHE', 'CC_TEST', 'VENDETTA_CRATE_CACHE', 'VENDETTA_CRATE_CACHE_WAIT'):
             env.pop(name, None)
 
@@ -64,6 +72,8 @@ def main():
                     f'{name}/src/lib.rs']
             if name == 'app':
                 args += ['--extern', f'dep={where}/target/dep/libdep-x.rlib', '-L', f'dependency={where}/target/dep']
+            if name == 'uses':
+                args += ['--extern', f'reg={where}/target/reg/libreg-r.rlib']
             return [str(where / 'tests/fixtures/rustc-wrapper'), *args]
 
         def compile(where, name, emit='dep-info,metadata', test=False, **more):
@@ -147,6 +157,19 @@ def main():
             assert not hit() and log()[-1]['cwd'] == str(a)
         assert waiting.wait(timeout=60) == 0, waiting.stderr.read()
         assert hit() and log()[-1]['cwd'] == str(b) and log()[-1]['waited'] > 0, log()[-1]
+
+        # A third-party crate, built in each checkout (as sccache does) to other bytes under one
+        # unit name: what links it is copied all the same.
+        for where, metadata in ((a, 'one'), (b, 'two')):
+            (where / 'target/reg').mkdir(parents=True)
+            subprocess.run(['rustc', '--crate-name', 'reg', '--edition', '2021', '--crate-type', 'lib',
+                            '--emit=dep-info,metadata,link', '-C', f'metadata={metadata}', '-C', 'extra-filename=-r',
+                            '--out-dir', str(where / 'target/reg'), str(registry)], check=True, timeout=120)
+        assert (a / 'target/reg/libreg-r.rlib').read_bytes() != (b / 'target/reg/libreg-r.rlib').read_bytes()
+        compile(a, 'uses')
+        assert not hit()
+        compile(b, 'uses')
+        assert hit()
 
         # With the cache off nothing is kept.
         lines = len(log())
