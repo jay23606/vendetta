@@ -760,8 +760,11 @@ impl WorkerClient for FakeWorkerClient {
         self.call_timeout(method, params, Duration::from_secs(30))
     }
 
+    /// The fake worker never closes the connection. Stopping the loop is not
+    /// a closed connection: read as one, a stop between the loop's check of
+    /// `stop` and of this failed the run with "Control connection closed".
     fn closed(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+        false
     }
 
     fn call_timeout(&self, method: &str, params: Value, _timeout: Duration) -> Result<Value> {
