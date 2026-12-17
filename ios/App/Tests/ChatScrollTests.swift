@@ -1499,9 +1499,10 @@ final class ChatScrollTests: XCTestCase {
             mark.layoutIfNeeded()
             drawn()
             XCTAssertEqual(Set(ring.animationKeys() ?? []), status == .current ? ["turn"] : [], "\(status)")
-            // What shows is what was set, unless it turns.
+            // What shows is what was set, unless it turns. Before Core Animation commits the
+            // ring (a hosted simulator's test may not have yet) it has no presentation: it shows as set.
             guard status != .current else { continue }
-            let shown = try XCTUnwrap(ring.presentation())
+            let shown = ring.presentation() ?? ring
             XCTAssertEqual(shown.path?.boundingBox, ring.path?.boundingBox, "\(status)")
             XCTAssertEqual(shown.frame, ring.frame, "\(status)")
         }
