@@ -579,6 +579,8 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                             if is_busy {
                                 turn.seen_busy = true;
                             }
+                            // Keep the turn through this read: the agent list predates it, so
+                            // an idle agent here may already be running and still replying.
                             deliver_for_conversation(
                                 &feed,
                                 &mut outbound_queue,
@@ -586,12 +588,35 @@ pub(crate) fn run_loop<F: WorkerClient, A: WorkerClient>(
                                 read_agent_id,
                                 agent_cwd,
                                 is_sandboxed,
-                                is_busy,
+                                true,
                                 is_conflicted,
                                 &mut cursors,
                                 &mut active_turns,
                                 &heartbeat,
                             );
+                            if !is_busy
+                                && active_turns
+                                    .get(&conversation_key)
+                                    .is_some_and(|turn| turn.replied)
+                            {
+                                // A reply came in after that list: list again to tell a turn that
+                                // has finished from one still writing its later replies.
+                                if let Ok(fresh_agents) = fetch_agents(&feed) {
+                                    agents = fresh_agents;
+                                    resolved = resolve_current(&settings, &agents, &history);
+                                }
+                                let busy_now = agents
+                                    .iter()
+                                    .find(|a| a.conversation_key == conversation_key)
+                                    .is_some_and(agent_is_busy_or_waiting);
+                                if busy_now {
+                                    if let Some(turn) = active_turns.get_mut(&conversation_key) {
+                                        turn.seen_busy = true;
+                                    }
+                                } else {
+                                    active_turns.remove(&conversation_key);
+                                }
+                            }
                         }
                     }
                     ActionOutcome::Rejected {
@@ -3177,6 +3202,8 @@ mod tests {
         resume_into_agent: Option<Value>,
         resume_calls: usize,
         append_reply_on_prompt: Option<Value>,
+        /// Agents listed once a read returns messages: the agent turned busy as it replied.
+        agents_after_reply_read: Option<Vec<Value>>,
         messages: Vec<Value>,
         cursor: usize,
         prompts: Vec<Value>,
@@ -3301,6 +3328,11 @@ mod tests {
                                         Vec::new()
                                     };
                                     guard.cursor = guard.messages.len();
+                                    if !msgs.is_empty()
+                                        && let Some(agents) = guard.agents_after_reply_read.take()
+                                    {
+                                        guard.agents = agents;
+                                    }
                                     Ok(json!({
                                         "id": params["id"],
                                         "cursor": guard.cursor.to_string(),
@@ -4168,6 +4200,68 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["text"], "fast post-resume reply");
         assert_eq!(sent[0]["reply_to_message_id"], 44);
+    }
+
+    #[test]
+    fn a_reply_read_before_the_agent_lists_busy_keeps_the_turn_for_its_later_replies() {
+        let harness = TestHarness::start(
+            MockControlState {
+                agents: vec![sample_agent("input", false)],
+                // The first reply is in the transcript while the agent still lists idle.
+                append_reply_on_prompt: Some(
+                    json!({"id": "m1", "text": "part one", "schedule_run": null}),
+                ),
+                agents_after_reply_read: Some(vec![sample_agent("running", false)]),
+                ..Default::default()
+            },
+            MockBotState {
+                updates: vec![json!({
+                    "update_id": 1,
+                    "message": {
+                        "message_id": 12,
+                        "from": {"id": 42, "is_bot": false, "username": "alice"},
+                        "chat": {"id": -1001, "type": "supergroup"},
+                        "date": 1700000001,
+                        "text": "@grp_bot two parts",
+                        "entities": [{"type": "mention", "offset": 0, "length": 8}]
+                    }
+                })],
+                ..Default::default()
+            },
+            json!({
+                "token": {"env": "UNUSED"},
+                "allowed_user_ids": [42],
+                "groups": [{"chat_id": -1001, "title": "^backend-api$"}]
+            }),
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.is_empty() {
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        {
+            let mut c = harness.ctrl_state.lock();
+            c.agents = vec![sample_agent("input", false)];
+            c.messages
+                .push(json!({"id": "m2", "text": "part two", "schedule_run": null}));
+        }
+        harness.emit_event(1, Event::Agents);
+        harness.emit_event(
+            2,
+            Event::Transcript {
+                process_key: "proc-1".into(),
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && harness.bot_state.lock().sent_messages.len() < 2 {
+            thread::sleep(Duration::from_millis(15));
+        }
+        let sent = harness.bot_state.lock().sent_messages.clone();
+        harness.finish();
+
+        let texts: Vec<_> = sent.iter().map(|m| m["text"].clone()).collect();
+        assert_eq!(texts, vec![json!("part one"), json!("part two")]);
     }
 
     #[test]
