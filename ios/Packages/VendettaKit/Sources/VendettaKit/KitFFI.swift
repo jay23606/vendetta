@@ -16542,6 +16542,11 @@ public struct MessageLook {
      * here now (`question::shows_buttons`).
      */
     public var buttons: String?
+    /**
+     * Each of its files' sizes, by blob id, as its row shows them beside
+     * their names (`words::file_size`).
+     */
+    public var sizes: [String: String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -16581,7 +16586,11 @@ public struct MessageLook {
          * Its buttons show, to whom `sharing::allows` lets take this action
          * (`approve` or `answer`): none when it has none or takes no answer from
          * here now (`question::shows_buttons`).
-         */buttons: String?) {
+         */buttons: String?, 
+        /**
+         * Each of its files' sizes, by blob id, as its row shows them beside
+         * their names (`words::file_size`).
+         */sizes: [String: String]) {
         self.kind = kind
         self.first = first
         self.last = last
@@ -16596,6 +16605,7 @@ public struct MessageLook {
         self.asked = asked
         self.askedNote = askedNote
         self.buttons = buttons
+        self.sizes = sizes
     }
 }
 
@@ -16648,6 +16658,9 @@ extension MessageLook: Equatable, Hashable {
         if lhs.buttons != rhs.buttons {
             return false
         }
+        if lhs.sizes != rhs.sizes {
+            return false
+        }
         return true
     }
 
@@ -16666,6 +16679,7 @@ extension MessageLook: Equatable, Hashable {
         hasher.combine(asked)
         hasher.combine(askedNote)
         hasher.combine(buttons)
+        hasher.combine(sizes)
     }
 }
 
@@ -16691,7 +16705,8 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
                 latest: FfiConverterOptionTypeLatestLine.read(from: &buf), 
                 asked: FfiConverterOptionString.read(from: &buf), 
                 askedNote: FfiConverterOptionString.read(from: &buf), 
-                buttons: FfiConverterOptionString.read(from: &buf)
+                buttons: FfiConverterOptionString.read(from: &buf), 
+                sizes: FfiConverterDictionaryStringString.read(from: &buf)
         )
     }
 
@@ -16710,6 +16725,7 @@ public struct FfiConverterTypeMessageLook: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.asked, into: &buf)
         FfiConverterOptionString.write(value.askedNote, into: &buf)
         FfiConverterOptionString.write(value.buttons, into: &buf)
+        FfiConverterDictionaryStringString.write(value.sizes, into: &buf)
     }
 }
 
