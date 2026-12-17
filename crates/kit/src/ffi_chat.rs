@@ -1187,9 +1187,18 @@ pub struct KitQuestionThread {
     /// `answered`, `cancelled`, or `resolved`.
     pub ending: String,
     pub receipt: Option<Vec<u8>>,
-    /// Each question as last shown, by its menu's place in `menus` (`asked`).
-    pub asked: Vec<u32>,
+    /// Each question as last shown, by its menu's place in `menus`, with the
+    /// owner's typed replies to it (`asked`).
+    pub asked: Vec<KitAsked>,
     pub titles: Vec<String>,
+}
+
+/// A question as last shown: its menu's place in its thread's `menus`, and
+/// the IDs of the owner's replies to it, among the thread's `replies`.
+#[derive(uniffi::Record)]
+pub struct KitAsked {
+    pub menu: u32,
+    pub replies: Vec<String>,
 }
 
 /// What a chat draws (`rows::ChatRows`); messages packed.
@@ -1242,13 +1251,16 @@ fn kit_rows(list: &[Message], day_starts: &[i64], drawn: rows::ChatRows) -> KitC
                     t.asked()
                         .iter()
                         .filter_map(|a| {
-                            menus.iter().position(|m| {
+                            let menu = menus.iter().position(|m| {
                                 m.question
                                     .as_ref()
                                     .is_some_and(|q| std::ptr::eq(q, a.question))
+                            })?;
+                            Some(KitAsked {
+                                menu: menu as u32,
+                                replies: a.replies.iter().map(|r| r.id.clone()).collect(),
                             })
                         })
-                        .map(|i| i as u32)
                         .collect()
                 },
                 titles: t.titles(),
