@@ -809,6 +809,7 @@ note = "On its own `E2E_MOCK_PORT` and `E2E_WEB_PORT` when other agents run it t
 [[test]]
 run = "cd web && bun run e2e e2e/chat-perf.spec.ts --project=chrome"
 tier = "nightly"
+exclusive = true  # timing; the full suite leaves it out
 paths = []
 before = ["web"]
 needs = "Chrome"
@@ -816,6 +817,7 @@ needs = "Chrome"
 [[test]]
 run = "cd web && bun run e2e e2e/diff-perf.spec.ts --project=chrome"
 tier = "nightly"
+exclusive = true  # timing; the full suite leaves it out
 paths = []
 before = ["web"]
 needs = "Chrome"
