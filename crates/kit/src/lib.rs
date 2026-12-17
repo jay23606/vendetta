@@ -92,6 +92,8 @@ mod ffi_c;
 #[cfg(feature = "ffi")]
 mod ffi_chat;
 #[cfg(feature = "ffi")]
+mod ffi_chat_view;
+#[cfg(feature = "ffi")]
 mod ffi_command;
 #[cfg(feature = "ffi")]
 mod ffi_link;
@@ -107,12 +109,12 @@ mod ffi_push;
 mod ffi_upload;
 #[cfg(feature = "ffi")]
 mod ffi_voice;
-#[cfg(feature = "ffi")]
-mod ffi_chat_view;
 #[cfg(feature = "wasm")]
 mod wasm;
 #[cfg(feature = "wasm")]
 mod wasm_chat;
+#[cfg(feature = "wasm")]
+mod wasm_chat_view;
 #[cfg(feature = "wasm")]
 mod wasm_command;
 #[cfg(feature = "wasm")]
@@ -129,8 +131,6 @@ mod wasm_push;
 mod wasm_upload;
 #[cfg(feature = "wasm")]
 mod wasm_voice;
-#[cfg(feature = "wasm")]
-mod wasm_chat_view;
 
 /// The kit's version, which both apps can show beside their own.
 pub fn version() -> &'static str {
