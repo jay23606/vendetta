@@ -588,6 +588,24 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(running.replyQuote)
     }
 
+    /// A request's reply that changes no chat, such as the project files read,
+    /// redraws no view of the whole state, however late it lands.
+    func testARequestsReplyRedrawsNoViewOfTheState() async throws {
+        let model = model()
+        model.start()
+        _ = await wait { model.isOnline && model.synced }
+        await model.refreshProjectFiles()
+        let state = Redraws { _ = model.state }
+        await model.refreshProjectFiles()
+        await model.refreshColors()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(state.count, 0)
+        // A chat's new message does.
+        MockSocket.live?.emitMessage(topic: "t-running", from: "owner", text: "Counted.")
+        let counted = await wait { state.count > 0 }
+        XCTAssertTrue(counted)
+    }
+
     /// A reply left pending stops its chat quoting once its composer goes, but not
     /// when another composer for the chat already took it over.
     func testAReplysQuoteGoesWithItsComposer() async throws {

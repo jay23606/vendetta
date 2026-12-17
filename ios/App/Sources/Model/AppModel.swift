@@ -1070,10 +1070,17 @@ final class AppModel {
 
     /// Changes the state in place, as `body` does through the engine, and
     /// brings up to date only the feeds and listing of what it reports changed.
+    /// `quiet`: the change may be none at all, as a reply's, which tells only
+    /// those reading the whole state, and only when the engine says it changed.
     @discardableResult
-    private func change(_ body: (inout ChatState) -> Changes) -> Changes {
+    private func change(quiet: Bool = false, _ body: (inout ChatState) -> Changes) -> Changes {
         var changes = Changes()
-        withMutation(keyPath: \.state) { changes = body(&chat) }
+        if quiet {
+            changes = body(&chat)
+            if !changes.isEmpty { withMutation(keyPath: \.state) {} }
+        } else {
+            withMutation(keyPath: \.state) { changes = body(&chat) }
+        }
         let settings = chat.personalHub != listing.personalHub || chat.transcription != listing.transcription
             || chat.admin != listing.admin
         // A working agent's tool calls change its chat every few seconds; the
@@ -1610,7 +1617,10 @@ final class AppModel {
             logos.list(harnesses)
         }
         var effects: [Effect] = []
-        let changes = change { state in
+        // Replies to requests pass through the engine, all but older messages unchanged:
+        // a read the app keeps apart, such as project files, redraws no view of the state.
+        let replies = events.allSatisfy { $0["type"].string?.hasSuffix("_result") == true }
+        let changes = change(quiet: replies) { state in
             let applied = state.applying(frame, text: text)
             effects = applied.effects
             return applied.changes
